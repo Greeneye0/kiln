@@ -204,6 +204,7 @@ internal static class ContentLink
         if (Interlocked.Exchange(ref _done, 1) != 0) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // global, not owned by the mod that happened to touch Kiln.Creatures first
+        using var noModFlow = ModAttribution.WithoutModFlow();
         try
         {
             Events.On<ContentReadyEvent>(_ =>

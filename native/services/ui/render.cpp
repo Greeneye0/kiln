@@ -28,6 +28,7 @@
 #include "gpu_frames.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
+#include "overlay.h"
 #include "ui.h"
 
 namespace kui {
@@ -395,11 +396,14 @@ const KilnRenderApi kTable = {
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
     // 0.2.0-dev.33.10, appended without a version bump: held-weapon mesh glow (mesh_glow.cpp, kiln#325)
     &kui::mglow::set, &kui::mglow::clear, &kui::mglow::clear_owner, &kui::mglow::status,
+    // 1.0, appended without a version bump: whole-character overlays (overlay.cpp)
+    &kui::overlay::image_create, &kui::overlay::image_destroy, &kui::overlay::set, &kui::overlay::clear_owner,
+    &kui::overlay::status,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 384 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
-              offsetof(KilnRenderApi, glow_set) == 352,
-              "kiln.render v9 with scene surfaces (33.3) and mesh glow (33.10): 384 bytes");
+static_assert(sizeof(kTable) == 424 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+              offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384,
+              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10) and overlays (1.0): 424 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -497,6 +501,7 @@ void render_owner_retired(KilnOwner owner) {
             g_render_demand.store(demand_locked(), std::memory_order_relaxed);
     }
     mglow::clear_owner(owner);
+    overlay::clear_owner(owner);
 }
 bool render_camera(krender::Camera* out) { return out && math_camera(out); }
 void render_surface_demand(uint32_t surfaces) {

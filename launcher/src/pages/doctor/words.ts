@@ -2,6 +2,7 @@
 // (components/SfiWarningDialog.tsx) say the same thing.
 import type { DoctorFinding } from "../../api/commands";
 import { hasKey, type TFunction } from "../../i18n";
+import { fmtTime } from "../../ui/format";
 
 /** The kiln-files finding's case: another DLL at dinput8.dll, files missing, files changed, or both. */
 export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" | "both" {
@@ -67,9 +68,14 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     return { title, text: [text, worldsNote].filter(Boolean).join(" ") };
   }
   if (f.check === "missing-content") {
+    const kept = f.args.kept && hasKey(`${base}.kept`) ? t(`${base}.kept`, args) : "";
+    // nothing was lost: what a missing mod placed stands as plain things of the game
+    if (f.args.reason === "kept" && hasKey(`${base}.keptTitle`) && hasKey(`${base}.keptText`)) {
+      return { title: t(`${base}.keptTitle`, args), text: [t(`${base}.keptText`, args), kept].filter(Boolean).join(" ") };
+    }
     const parts = (["placed", "items"] as const).map((k) => f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : "");
     const copy = f.args.reason && hasKey(`${base}.${f.args.reason}`) ? t(`${base}.${f.args.reason}`, args) : "";
-    return { title, text: [text, ...parts, copy].filter(Boolean).join(" ") };
+    return { title, text: [text, ...parts, kept, copy].filter(Boolean).join(" ") };
   }
   if (f.check === "compat-layers") {
     const reason = f.args.reason;
@@ -93,11 +99,16 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   if (reason === "verifyLoop") {
     // (0.2.0-dev.33.13) Steam's check already ran and the files changed again: steps, never another check. The size
     // line of the mismatch it replaces leads; Kiln's own find of the loader and its old backup follows, when it has one.
-    if (!hasKey(`${base}.verifyLoopTitle`) || !hasKey(`${base}.verifyLoop`)) return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
+    // (33.25, KR-2QZ6) a request Kiln has not seen finish ("waiting") is no proof that Steam's check ran, so never the
+    // verifyLoop words: its own (verifyLoopWaitingTitle, verifyLoopWaiting, with the request's time in the shown
+    // language's format). A launcher without them shows the backend's English, which words it by the record's state.
+    const loop = f.args.verifyState === "waiting" ? "verifyLoopWaiting" : "verifyLoop";
+    if (!hasKey(`${base}.${loop}Title`) || !hasKey(`${base}.${loop}`)) return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
     const { mismatch } = f.args;
     const detail = (mismatch === "size" || mismatch === "missing" || mismatch === "different") && hasKey(`${base}.${mismatch}`) ? t(`${base}.${mismatch}`, args) : "";
     const found = f.args.staleBackupLoaders && f.args.staleBackupFiles && hasKey(`${base}.verifyLoopLoaders`) ? t(`${base}.verifyLoopLoaders`, args) : "";
-    return { title: t(`${base}.verifyLoopTitle`, args), text: [detail, t(`${base}.verifyLoop`, args), found, mods].filter(Boolean).join(" ") };
+    const loopArgs = { ...args, verifyAt: f.args.verifyAt ? fmtTime(f.args.verifyAt) : "" };
+    return { title: t(`${base}.${loop}Title`, loopArgs), text: [detail, t(`${base}.${loop}`, loopArgs), found, mods].filter(Boolean).join(" ") };
   }
   if (reason === "staleBackupAfterVerify") {
     const kTitle = `${base}.staleBackupAfterVerifyTitle`;

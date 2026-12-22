@@ -52,6 +52,14 @@
     "previous": {
       "$ref": "common.schema.json#/$defs/semver",
       "description": "The version before the last update (Undo goes back to it)."
+    },
+    "managed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Mods (<kind>/<id>) the player updates on their own: an update of the pack leaves them as the profile has them."
     }
   },
   "additionalProperties": true

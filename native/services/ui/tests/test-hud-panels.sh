@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by services/ui/tests/run.sh)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out="${KILN_OUT:?}/hud-panels"

@@ -8,6 +8,9 @@
 //    a definition), it is missing when the game has no template under that GUID;
 //  - a world that a Kiln before 0.2.0-dev.33.23 saved last has no such record: the items that place things name some, and
 //    whether or not one is missing, the world is copied once;
+//  - before the game reads the save, a missing mod's chest, decor, bench, bed, sign, door, lever or teleporter gets a
+//    stand-in under its own GUID (StandInPlaced), so it stays, with what it holds, as a plain one of the game until the mod
+//    is back;
 //  - if one is missing, the world file as the game loaded it and Kiln's records of it are copied before the first save
 //    (native/core/src/save_backup.h run_world, through kiln.internal.boot): off the tick thread, and the first save's
 //    event waits for it, at most SaveWaitLimit.
@@ -39,6 +42,12 @@ internal static unsafe partial class GameDataMissing
         /// <summary>The slots of a new inventory of it (InventorySetupOverwrite's genericSlotCount, else InventorySetup's). Null: it has no
         /// inventory, or it was not read. Since 0.2.0-dev.33.23.</summary>
         public int? Slots { get; set; }
+        /// <summary>Its last save held it as a stand-in, with its mod missing: the world as it was with the mod's own is in the copy made
+        /// then, so a start that finds it so again asks for no other. Since 1.0.</summary>
+        public bool StoodIn { get; set; }
+        /// <summary>Its mod defined it only after the game had read a world (a WorldLoadedEvent handler, a timer): with the mod there it
+        /// is not missing at a load, only not here yet. Since 1.0.</summary>
+        public bool Late { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -61,6 +70,8 @@ internal static unsafe partial class GameDataMissing
         public string? Doubt;
         /// <summary>Copied because Kiln's record of it cannot be read.</summary>
         public bool Unread;
+        /// <summary>Everything that is missing has a stand-in: nothing was lost when the game loaded it.</summary>
+        public bool AllKept;
         public Task<CopyAnswer>? Copy;
         public bool Told;
         /// <summary>A save waited for the copy already: the saves after it do not wait again.</summary>
@@ -84,6 +95,9 @@ internal static unsafe partial class GameDataMissing
     private static bool _unidentifiedAsked;
     private static (string File, Task<CopyAnswer> Copy)? _blind;  // the copy of a world Kiln could not tell, until its end is told
     private static readonly Dictionary<string, string> _shapeOf = new(StringComparer.OrdinalIgnoreCase);  // GUID -> the definition its Root and shape were read for
+    private static readonly HashSet<Guid> _standIns = [];  // the templates that are stand-ins and were in the game for the load
+    private static readonly HashSet<Guid> _metStandIn = [];  // those their mod defined while a stand-in was in the game (DefinedLate)
+    private static HashSet<Guid>? _firstLoad;  // mods' templates that were in the game when it had read this process's first world
 
     private static void ResetPlacedForTests()
     {
@@ -99,6 +113,9 @@ internal static unsafe partial class GameDataMissing
         _unidentifiedAsked = false;
         _blind = null;
         _shapeOf.Clear();
+        _standIns.Clear();
+        _metStandIn.Clear();
+        _firstLoad = null;
         SaveWaitLimit = TimeSpan.FromSeconds(10);
     }
 
@@ -130,6 +147,7 @@ internal static unsafe partial class GameDataMissing
             _unidentified = _unsureTries = 0;
             _unidentifiedAsked = false;
             _loadedWorld = new LoadedWorld(e.WorldId, e.Revision, e.WorldFile) { Checked = e.NewWorld };
+            if (_firstLoad is null && HasServerWorld && Content.TryGameDataDefinitions(out var now)) _firstLoad = [.. now.Where(InGame).Select(d => d.Guid)];
             if (e.NewWorld || !HasServerWorld) return;
             MissingContent.WorldLoaded();  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
             CheckLoaded(force: false);
@@ -256,6 +274,7 @@ internal static unsafe partial class GameDataMissing
         s.Mod = d.Mod;
         s.DisplayName = DisplayOf(d.DefinitionJson);
         s.Family = info?.Family ?? "";
+        s.StoodIn = false;  // the mod's own is in the game
         NoteShape(s, d, defs);
         s.LastSeen = now;
         return added;
@@ -326,6 +345,124 @@ internal static unsafe partial class GameDataMissing
 
     private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var x) ? x : null;
 
+    // A thing a mod defined stays in the world while the mod is missing: a stand-in under the thing's own GUID, a clone of the
+    // game's template the mod's one was built on, with exactly its components (kiln.gamedata shapes it from
+    // "placeholder"."components") and at least its slots. The save keeps the same records, so the mod's return needs nothing.
+    // Whatever is not sure gets none, and is copied and told as before.
+
+    // The families a stand-in can hold still, chests first (they get the room first). A station that works on its own takes its
+    // inputs when a cycle starts, a plant grows into the next template, a water source writes into the world: none of those gets one.
+    private static readonly string[] StandInFamilies = ["Container", "Prop", "Sign", "Switch", "Teleporter"];
+
+    // Components that do something by themselves, whatever the family: a stand-in would run them with the base's values (a spawner
+    // makes the base's creatures, a trap hurts, what turns into something else or goes away does so).
+    internal static readonly string[] RunsByItself =
+    [
+        "FactoryStation", "Growth", "Upgrade", "Fuel", "FuelSetup", "InteractionLootRefill", "TransformToLoot",
+        "WaterDispenser", "WaterDrain", "WaterEffector",
+        "BasicSpawnerComponent", "TriggerSpawner", "TriggerBoxMultiSpawner", "WhiteboxRandomSpawner", "RayCastSpawner",
+        "RandomSpawner", "RandomSpawnerCommands", "RandomSpawnerSettings", "RandomLootEntitySpawner",
+        "SimpleTrapActor", "LogicLauncher", "UnitTransformer", "WildlifeTransformer",
+        "ConditionalDespawn", "DespawnAfterSequence", "DestroyOnState",
+    ];
+
+    private static bool HasInventory(List<string> components) =>
+        components.Contains("InventorySetup") || components.Contains("InventorySetupOverwrite");
+
+    // Why a thing of the record gets no stand-in; null: it gets one.
+    private static string? NoStandIn(SeenPlaced seen)
+    {
+        if (seen.Family is "Animal" or "Npc") return "a pet or a villager gets none";
+        if (seen.Family is "Factory" or "Plant" or "Water" || seen.Components?.Any(RunsByItself.Contains) == true)
+            return "it goes on by itself, which a stand-in cannot hold still";
+        if (!StandInFamilies.Contains(seen.Family) || seen is not { Root: not null, Components.Count: > 0 } ||
+            seen.Slots is null && (seen.Family == "Container" || HasInventory(seen.Components)))
+            return "its record does not say what it was built of";
+        return null;
+    }
+
+    private static void StandInPlaced(Record rec, IReadOnlyList<GameDataDefinition> defs)
+    {
+        var todo = new List<(Guid Guid, SeenPlaced Seen)>();
+        var none = new List<string>();
+        foreach (var (key, seen) in rec.Placed)
+        {
+            // an altar is the game's own template in a save, and tombstones are made by the game
+            if (seen.Family is "Altar" or "Tombstone" || !Guid.TryParse(key, out var guid)) continue;
+            // the mod's own (or an earlier world's stand-in) is in the game; a definition it refused is not
+            if (defs.FirstOrDefault(d => d.Section == GameDataSection.Templates && d.Guid == guid && d.State != "error") is { } have)
+            {
+                if (have.IsPlaceholder) _standIns.Add(guid);
+                continue;
+            }
+            if (TemplateOf(guid) is { LoadedByGame: true }) continue;
+            // (one its mod defined and was refused is missing, whenever it was defined before)
+            var late = seen.Late && seen.Mod is { } mod && Mods.IsLoaded(mod) && !defs.Any(d => d.Section == GameDataSection.Templates && d.Guid == guid);
+            if ((late ? "its mod adds it only after the game has read the world, and a stand-in would keep the mod's own out" : NoStandIn(seen)) is { } why) none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
+            else todo.Add((guid, seen));
+        }
+        if (todo.Count > 0) DefineStandIns([.. todo.OrderBy(t => Array.IndexOf(StandInFamilies, t.Seen.Family))], none);
+        if (none.Count > 0)
+            Log(LogLevel.Warn, $"{none.Count} placed thing(s) of mods that are not in the game get no stand-in, so the game leaves them out with " +
+                               $"what is in them (the world is copied first): {string.Join("; ", none)}");
+    }
+
+    private static void DefineStandIns(List<(Guid Guid, SeenPlaced Seen)> todo, List<string> none)
+    {
+        var t = Content.T;
+        var errors = new List<string>();
+        if (t != null)
+        {
+            var list = new JsonArray();
+            foreach (var (g, seen) in todo) list.Add(StandIn(g, seen));
+            errors = ApplyAdds(t, new() { ["templates"] = list }).Errors;
+        }
+        // only what the game really holds now counts
+        var held = Content.TryGameDataDefinitions(out var defs) ? Held(defs) : [];
+        var made = new List<string>(todo.Count);
+        foreach (var (g, seen) in todo)
+        {
+            if (held.Contains(g))
+            {
+                _standIns.Add(g);
+                made.Add($"{seen.Mod ?? "?"}:{seen.Name}");
+                continue;
+            }
+            var prefix = $"templates.add {seen.Name}: ";
+            var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..] ??
+                      defs.FirstOrDefault(d => d.Guid == g)?.Error ?? "kiln.gamedata did not register it";
+            none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
+        }
+        if (made.Count > 0) Log(LogLevel.Info, $"{made.Count} stand-in(s) for placed things of mods that are not loaded: {Names(made)}");
+    }
+
+    private static HashSet<Guid> Held(IReadOnlyList<GameDataDefinition> defs) =>
+        [.. defs.Where(d => d.Section == GameDataSection.Templates && d is { IsPlaceholder: true, State: "registered" }).Select(d => d.Guid)];
+
+    /// <summary>A mod defined a template that a stand-in is in the game for: kiln.gamedata keeps the stand-in for this run. A mod that
+    /// does so at every start would never have its own again, so the next save notes it (<see cref="SeenPlaced.Late"/>).</summary>
+    internal static void DefinedLate(Guid guid) => _metStandIn.Add(guid);
+
+    private static JsonObject StandIn(Guid guid, SeenPlaced seen)
+    {
+        var components = seen.Components!;
+        var fields = new JsonObject();  // the slots of a new inventory, where the game reads them
+        if (components.Contains("InventorySetup") && seen.Slots is not null)
+        {
+            fields["InventorySetup.genericSlotCount"] = seen.Slots;
+            fields["InventorySetup.availableSlotCount"] = seen.Slots;
+        }
+        if (components.Contains("InventorySetupOverwrite") && seen.Slots is not null) fields["InventorySetupOverwrite.genericSlotCount"] = seen.Slots;
+        return new JsonObject
+        {
+            ["guid"] = guid.ToString("D"),
+            ["name"] = seen.Name,
+            ["base"] = seen.Root,
+            ["fields"] = fields,
+            ["placeholder"] = new JsonObject { ["mod"] = seen.Mod ?? "?", ["components"] = new JsonArray([.. components.Select(c => (JsonNode)c)]) },
+        };
+    }
+
     // The save about to be made holds no placed thing of a template the game has not got: the record says the same from here on.
     private static void RecordSaved(uint revision)
     {
@@ -338,9 +475,17 @@ internal static unsafe partial class GameDataMissing
             else _live.Clear();                   // no game data service in this run: no mod's template is in the game
         }
         // a template the game still has stays, whatever Kiln's list says of it now (a reload refused its new definition): the save
-        // keeps its placed things
+        // keeps its placed things. So does a stand-in's: the next start needs the record to make it again
         foreach (var key in rec.Placed.Keys.Where(k => !_live.Contains(k)).ToList())
-            if (!Guid.TryParse(key, out var g) || TemplateOf(g) is not { LoadedByGame: true }) rec.Placed.Remove(key);
+            if (!Guid.TryParse(key, out var g) || !_standIns.Contains(g) && TemplateOf(g) is not { LoadedByGame: true }) rec.Placed.Remove(key);
+        // not while this load's copy failed or is still being made: the next start asks for it again
+        if (_loadedWorld?.Copy is not { } copy || copy.IsCompletedSuccessfully && copy.Result.Kept)
+            foreach (var (key, seen) in rec.Placed)
+                if (Guid.TryParse(key, out var g) && _standIns.Contains(g)) seen.StoodIn = true;
+        foreach (var (key, seen) in rec.Placed)
+            if (!Guid.TryParse(key, out var g)) continue;
+            else if (_live.Contains(key)) seen.Late = _firstLoad?.Contains(g) == false;
+            else if (_metStandIn.Contains(g)) seen.Late = true;
         rec.PlacedAt = revision;
     }
 
@@ -356,7 +501,8 @@ internal static unsafe partial class GameDataMissing
             StartCopy(w, [], []);
             return;
         }
-        if (!Content.TryGameDataDefinitions(out var defs) && Content.GD != null && !force) return;
+        if (Content.TryGameDataDefinitions(out var defs)) _standIns.IntersectWith(Held(defs));  // one of an earlier world the game did not take again is none
+        else if (Content.GD != null && !force) return;
         w.Checked = true;
         try
         {
@@ -375,7 +521,9 @@ internal static unsafe partial class GameDataMissing
         var here = new HashSet<Guid>(defs.Where(InGame).Select(d => d.Guid));
         bool Gone(Guid g) => !here.Contains(g) && TemplateOf(g) is not { LoadedByGame: true };
         var placed = new List<MissingThing>();
+        var kept = new List<MissingThing>();  // missing, but in the world as stand-ins
         var items = new List<MissingThing>();
+        var newlyKept = false;  // one that no earlier save held as a stand-in: the world with the mod's own is not copied yet
         // players know a thing by the item that places it: a template has no name of its own for them
         var placedBy = new Dictionary<Guid, MissingContent.SavedItem>();
         foreach (var item in MissingContent.AtLastSave)
@@ -384,12 +532,16 @@ internal static unsafe partial class GameDataMissing
             if (item.Lost) items.Add(new(item.Mod, item.Name, item.DisplayName));
         }
         foreach (var (key, seen) in rec.Placed)
-            if (Guid.TryParse(key, out var g) && Gone(g)) placed.Add(new(seen.Mod, seen.Name, seen.DisplayName ?? placedBy.GetValueOrDefault(g)?.DisplayName));
+        {
+            if (!Guid.TryParse(key, out var g) || !_standIns.Contains(g) && !Gone(g)) continue;
+            (_standIns.Contains(g) ? kept : placed).Add(new(seen.Mod, seen.Name, seen.DisplayName ?? placedBy.GetValueOrDefault(g)?.DisplayName));
+            newlyKept |= _standIns.Contains(g) && !seen.StoodIn;
+        }
         // a world last saved by a Kiln before 0.2.0-dev.33.23 has no templates in its record: the items that place them name them
         if (rec.PlacedAt == 0)
             foreach (var (g, item) in placedBy)
                 if (!rec.Placed.ContainsKey(g.ToString("D")) && Gone(g)) placed.Add(new(item.Mod, item.Name, item.DisplayName));
-        if (placed.Count == 0 && items.Count == 0)
+        if (placed.Count == 0 && items.Count == 0 && kept.Count == 0)
         {
             var match = WorldData.Loaded;
             if (match == DataMatch.None)
@@ -410,8 +562,19 @@ internal static unsafe partial class GameDataMissing
             }
             w.Unlisted = true;
         }
-        StartCopy(w, placed, items);
+        // nothing is lost and nothing stands in for the first time: no copy. One at every start would in time push out a copy that
+        // holds something lost later (save_backup.h kKeepPerWorld)
+        else if (placed.Count == 0 && items.Count == 0 && !newlyKept)
+        {
+            SayKept(w, kept, "");
+            return;
+        }
+        StartCopy(w, placed, items, kept);
     }
+
+    private static void SayKept(LoadedWorld w, IReadOnlyCollection<MissingThing> kept, string end) =>
+        Log(LogLevel.Warn, $"world {w.Id} holds things from mods that this start does not have, which stay in it as plain ones of the " +
+                           $"game until the mod is back: {ByMod(kept)}{end}");
 
     /// <summary>Something of a mod that the world was saved with and this start does not have.</summary>
     internal sealed record MissingThing(string? Mod, string Name, string? DisplayName)
@@ -466,9 +629,13 @@ internal static unsafe partial class GameDataMissing
     // The launcher's Doctor reads these lines (crates/kiln-manage/src/doctor/missing_content.rs): "world <id> was saved with things
     // from mods that this start does not have. <What>. Whatever of them ...",
     // "the copy of world <id> from before that is <folder> in the game folder" and "world <id> is NOT copied (<why>)".
-    private static void StartCopy(LoadedWorld w, IReadOnlyCollection<MissingThing> placed, IReadOnlyCollection<MissingThing> items)
+    private static void StartCopy(LoadedWorld w, IReadOnlyCollection<MissingThing> placed, IReadOnlyCollection<MissingThing> items,
+                                  IReadOnlyCollection<MissingThing>? kept = null)
     {
-        w.Missing = [.. placed.Concat(items).Select(t => t.Label).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        kept ??= [];
+        var gone = placed.Concat(items).Concat(kept).ToList();
+        w.Missing = [.. gone.Select(t => t.Label).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        w.AllKept = kept.Count > 0 && placed.Count == 0 && items.Count == 0 && w is { Doubt: null, Unread: false, Unlisted: false };
         var what = new List<string>(2);
         if (placed.Count > 0) what.Add($"placeable things: {ByMod(placed)}");
         if (items.Count > 0) what.Add($"items that may have been in its chests: {ByMod(items)}");
@@ -483,11 +650,12 @@ internal static unsafe partial class GameDataMissing
         else if (w.Unlisted)
             Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
                                "all of it is still there is not known, so the world is copied once, before its first save");
-        else
+        else if (placed.Count > 0 || items.Count > 0)
             Log(LogLevel.Warn, $"world {w.Id} was saved with things from mods that this start does not have. " +
                                $"{Capital(string.Join("; and ", what))}. Whatever of them was placed in it" +
                                $"{(items.Count > 0 ? ", or lay in its chests" : "")}, the game left out when it loaded the world, with what was " +
                                "inside. Its next save makes that final, so Kiln copies the world first");
+        if (kept.Count > 0) SayKept(w, kept, w.AllKept ? ". Kiln copies the world first all the same" : "");
         if (w.File is not { } file)
         {
             w.Copy = Task.FromResult(new CopyAnswer("failed", null, "Kiln does not know which file the world was loaded from", 0));
@@ -501,7 +669,7 @@ internal static unsafe partial class GameDataMissing
             ["note"] = w.Doubt is not null ? "Made because Kiln could not tell whether things from mods are missing from this world"
                 : w.Unread ? "Made because Kiln could not read its record of this world"
                 : w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
-                : $"Made before this world was saved without: {Names([.. placed.Concat(items).Select(t => $"{t.Friendly} ({t.Mod ?? "?"})").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])}",
+                : $"Made before this world was saved without: {Names([.. gone.Select(t => $"{t.Friendly} ({t.Mod ?? "?"})").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])}",
             ["missing"] = new JsonArray([.. w.Missing.Select(m => (JsonNode)m)]),
             ["unknown"] = w.Doubt is not null || w.Unread,  // nothing known, so pruned like a loss: this may repeat at every start
         });
@@ -551,6 +719,10 @@ internal static unsafe partial class GameDataMissing
             Log(a.Kept ? LogLevel.Info : LogLevel.Error, a.Kept
                 ? $"world {id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
                 : $"world {id} is NOT copied ({WhyNot(a)})");
+        else if (w.AllKept)
+            Log(a.Kept ? LogLevel.Info : LogLevel.Warn, a.Kept
+                ? $"world {id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms); nothing was lost when it was loaded"
+                : $"world {id} is NOT copied ({WhyNot(a)}); nothing was lost when it was loaded");
         else if (a.Kept)
             Log(LogLevel.Warn, $"the copy of world {id} from before that is {CopyFolder(a)} ({a.Ms:F0} ms). To have the things back: stop the game or " +
                                "the server, install the mod again or repair its block, restore that copy in the Kiln Launcher (Backups), then start. Do it before " +

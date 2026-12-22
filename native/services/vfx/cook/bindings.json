@@ -106,6 +106,18 @@
               "stride": 4
             },
             {
+              "binding": 35,
+              "name": "g_decalUnsortedList",
+              "type": 11,
+              "stride": 112
+            },
+            {
+              "binding": 36,
+              "name": "g_decalSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
               "binding": 37,
               "name": "g_previousModelTransformSource",
               "type": 9,
@@ -249,6 +261,18 @@
               "name": "g_modelInstanceCounter",
               "type": 11,
               "stride": 4
+            },
+            {
+              "binding": 35,
+              "name": "g_decalUnsortedList",
+              "type": 11,
+              "stride": 112
+            },
+            {
+              "binding": 36,
+              "name": "g_decalSortData",
+              "type": 11,
+              "stride": 8
             },
             {
               "binding": 37,

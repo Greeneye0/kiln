@@ -237,9 +237,12 @@ internal static unsafe partial class VisualsRuntime
         var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("Visuals.HeldGlowChanged", callerAssembly);
         if (mod is { Alive: false })
             throw new InvalidOperationException("the mod is unloading");
-        WatchMod(mod);
+        if (Unloaded("Visuals.HeldGlowChanged", mod) || !WatchMod(mod)) return;
         lock (StateLock)
+        {
+            if (mod is { Gone: true }) return;
             _heldGlowChanged = [.. _heldGlowChanged, new GlowChangedHandler(handler, mod)];
+        }
     }
 
     internal static void RemoveHeldGlowChanged(Action<EntityId, WeaponGlow?>? handler)
@@ -329,7 +332,7 @@ internal static unsafe partial class VisualsRuntime
             boundItem = held;
         }
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         List<(EntityId, WeaponGlow?)>? changedEvents = null;
         GlowWireRecord? delta = null;
 
@@ -360,12 +363,13 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearHeldGlow(EntityId entity)
     {
         const string api = "Visuals.ClearHeldGlow";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         if (entity.IsNone)
             throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
         List<(EntityId, WeaponGlow?)>? changedEvents = null;
         GlowWireRecord? delta = null;
@@ -418,7 +422,7 @@ internal static unsafe partial class VisualsRuntime
         if (mod is { Alive: false })
             throw new InvalidOperationException("the mod is unloading");
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         lock (StateLock)
         {
             if (!SyncGlowPreviewSessionLocked(out var session, out var local))
@@ -436,10 +440,11 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearLocalHeldGlowPreview(Assembly callerAssembly)
     {
         const string api = "Visuals.ClearLocalHeldGlowPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSideGlow(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
         lock (StateLock)
         {

@@ -79,6 +79,8 @@ public sealed class BuildContractTests : ContractTest
         Assert.False(zone.Ok);
         Assert.True(zone.Refused);
         Assert.Contains("zone 7", zone.Reason);
+        // no zone to name: the check itself could not answer
+        Assert.Contains("could not be checked", (zone with { Zone = uint.MaxValue }).Reason);
         foreach (var refusal in Enum.GetValues<BuildRefusal>())
         {
             var r = new BuildResult(0, 0, false, false, default, 0, refusal);

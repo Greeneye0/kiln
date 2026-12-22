@@ -85,6 +85,7 @@ std::map<KilnOwner, std::string> owner_labels = {
     {2, "gamedata definitions"},
     {10, "pack mod_a"},
     {11, "mod mod_a"},
+    {30, "kiln.gamedata placeholders"},
 };
 
 // The world's template infos, GUID -> data. RegisterTemplateInfo with force 0 leaves a GUID it has as it is (docs/re/gamedata.md).
@@ -171,6 +172,7 @@ TType t_collider_var, t_collider_arr_raw, t_collider_arr_td;
 TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_collider_comp;
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
 TType t_perk, t_sub_sequence, t_sub_sequence_arr, t_sequence;
+TType t_scale_comp, t_vfx_offset, t_vfx_comp;
 
 void reg_type(TType& t) { all_types.push_back(&t); }
 
@@ -288,6 +290,15 @@ void init_types() {
     t_tag_list_comp.hash = kc::fnv1a(t_tag_list_comp.name), t_tag_list_comp.inner_rec = rec(t_comp_base);
     t_tag_list_comp.fields = {{"ids", rec(t_u32_arr), 0}, {"unsafeItems", rec(t_unsafe_arr), 8}};
 
+    t_scale_comp.name = "keen::ecs::ScaleComponent", t_scale_comp.brief = "ScaleComponent", t_scale_comp.kind = K_STRUCT, t_scale_comp.size = 4,
+    t_scale_comp.hash = kc::fnv1a(t_scale_comp.name), t_scale_comp.inner_rec = rec(t_comp_base);
+    t_scale_comp.fields = {{"uniformScale", rec(t_f32), 0}};
+    t_vfx_offset.name = "keen::ecs::Offset", t_vfx_offset.brief = "Offset", t_vfx_offset.kind = K_STRUCT, t_vfx_offset.size = 28, t_vfx_offset.hash = kc::fnv1a(t_vfx_offset.name);
+    t_vfx_offset.fields = {{"worldOffset", rec(t_vec3), 0}, {"orientationOffset", rec(t_quat), 12}};
+    t_vfx_comp.name = "keen::ecs::VfxComponent", t_vfx_comp.brief = "VfxComponent", t_vfx_comp.kind = K_STRUCT, t_vfx_comp.size = 28,
+    t_vfx_comp.hash = kc::fnv1a(t_vfx_comp.name), t_vfx_comp.inner_rec = rec(t_comp_base);
+    t_vfx_comp.fields = {{"attachmentOffset", rec(t_vfx_offset), 0}};
+
     t_perk.name = "keen::Perk", t_perk.brief = "Perk", t_perk.kind = K_STRUCT, t_perk.size = 16, t_perk.hash = kc::fnv1a(t_perk.name);
     t_perk.fields = {{"debugName", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"isSet", rec(t_bool), 12}};
     t_sub_sequence.name = "keen::actor::ActorSubSequenceResource", t_sub_sequence.brief = "ActorSubSequenceResource", t_sub_sequence.kind = K_STRUCT,
@@ -308,7 +319,8 @@ void init_types() {
                      &t_collider_var, &t_collider_arr_raw, &t_collider_arr_td, &t_jolt_setup, &t_jolt_arr,
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
                      &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp,
-                     &t_perk, &t_sub_sequence, &t_sub_sequence_arr, &t_sequence})
+                     &t_perk, &t_sub_sequence, &t_sub_sequence_arr, &t_sequence,
+                     &t_scale_comp, &t_vfx_offset, &t_vfx_comp})
         reg_type(*t);
 }
 
@@ -1682,6 +1694,104 @@ void test_forward_template_refs() {
     check(cleared, "Seq_Seedling warnings cleared after forward reference resolved");
 }
 
+// The component types of a registered clone, in its order.
+std::vector<std::string> component_briefs(const GEntry& e) {
+    uintptr_t data = 0;
+    uint32_t count = 0;
+    std::vector<std::string> out;
+    if (!blob_array(e.addr + 8, &data, &count)) return out;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t h = 0, sz = 0;
+        uintptr_t p = 0;
+        const TType* t = blob_variant(data + i * 12, &h, &p, &sz) ? type_hash(h) : nullptr;
+        out.push_back(t ? t->brief : "?");
+    }
+    return out;
+}
+
+// A stand-in for a placed thing of a missing mod: the recorded components on the game's base, under the thing's own GUID.
+void test_missing_thing_stand_in() {
+    const std::vector<std::string> recorded = {"CurrentTransform", "TagListComponent"};
+    const auto stand_in = [&](const char* guid, const char* name) {
+        return kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_WithDestr"},
+                          {"placeholder", {{"mod", "gone"}, {"components", recorded}}}});
+    };
+    const auto own = [](const char* guid, const char* name) {
+        return kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_WithDestr"}});
+    };
+    const auto define_as = [](KilnOwner owner, const kc::gjson& def) {
+        std::string rep;
+        clones_define(owner, KILN_GD_TEMPLATES, def.dump(), false, "test", &rep);
+        return kc::gjson::parse(rep, nullptr, false);
+    };
+    const auto entry = [](const char* guid) {
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        return greg(KILN_GD_TEMPLATES).get(kc::fnv1a(g, 16));
+    };
+
+    const char* gone = "80000000-0000-4000-8000-000000000001";
+    kc::gjson r = define_as(30, stand_in(gone, "gone.chest"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder", "a stand-in registers: " + r.dump());
+    check(entry(gone) && component_briefs(*entry(gone)) == recorded, "with exactly the recorded components, none of the base's others");
+    check(r["entry"]["definition"].value("removeComponents", kc::gjson::array()) == kc::gjson({"Destructible"}),
+          "and its definition says so for clients: " + r.dump());
+
+    // the mod comes back while the game runs: what stands there was built from the stand-in, which stays
+    r = define_as(11, own(gone, "gone.chest"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder", "a later definition waits for the next start: " + r.dump());
+    check(entry(gone) && component_briefs(*entry(gone)) == recorded, "nothing is swapped under what stands in the world");
+
+    // a definition its mod's error refused is not in the game: the stand-in takes its place
+    const char* refused = "80000000-0000-4000-8000-000000000002";
+    kc::gjson bad = own(refused, "gone.refused");
+    bad["addComponents"] = {"NoSuchComponent"};
+    r = define_as(11, bad);
+    check(!r.value("ok", true), "setup: the mod's definition is refused");
+    r = define_as(30, stand_in(refused, "gone.refused"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder" && entry(refused) && component_briefs(*entry(refused)) == recorded,
+          "a refused definition counts as missing: " + r.dump());
+
+    // one the mod defines itself needs none
+    const char* there = "80000000-0000-4000-8000-000000000003";
+    define_as(11, own(there, "here.chest"));
+    r = define_as(30, stand_in(there, "here.chest"));
+    check(r.value("state", "") == "defined" && entry(there) && component_briefs(*entry(there)).size() == 2 &&
+          component_briefs(*entry(there))[1] == "Destructible", "the mod's own stays as it is: " + r.dump());
+
+    // the last places of the template table are left to mods that are loaded
+    const uint64_t count = fake::tstorage.count;
+    fake::tstorage.count = fake::tstorage.cap - kStandInReserve;
+    const char* full = "80000000-0000-4000-8000-000000000004";
+    r = define_as(30, stand_in(full, "gone.full"));
+    check(!r.value("ok", true) && r.value("error", "").find("kept for mods that are loaded") != std::string::npos,
+          "no stand-in takes a reserved place: " + r.dump());
+    r = define_as(11, own("80000000-0000-4000-8000-000000000005", "here.late"));
+    check(r.value("ok", false), "a loaded mod's definition does: " + r.dump());
+    // the room is kept for just this: the refused stand-in is not in the game, so nothing keeps its own mod out
+    kc::gjson late = own(full, "gone.full");
+    late["base"] = "Base_Bare";  // (the mod may build it on another template than the record says)
+    r = define_as(11, late);
+    check(r.value("ok", false) && r.value("state", "") == "restored" && entry(full) &&
+          component_briefs(*entry(full)) == std::vector<std::string>{"CurrentTransform"}, "so does the refused stand-in's own mod: " + r.dump());
+    fake::tstorage.count = count;
+
+    // a component the base has not got starts as zeros: a scale and a rotation of zeros would show nothing
+    const char* scaled = "80000000-0000-4000-8000-000000000006";
+    kc::gjson with = stand_in(scaled, "gone.scaled");
+    with["placeholder"]["components"] = {"CurrentTransform", "ScaleComponent", "VfxComponent"};
+    r = define_as(30, with);
+    float scale = 0, w = 0, x = 1;
+    check(r.value("ok", false) && entry(scaled) && read_field(*entry(scaled), "ScaleComponent.uniformScale", &scale) && scale == 1 &&
+          read_field(*entry(scaled), "VfxComponent.attachmentOffset.orientationOffset.w", &w) && w == 1 &&
+          read_field(*entry(scaled), "VfxComponent.attachmentOffset.orientationOffset.x", &x) && x == 0,
+          "an added component has a scale of 1 and no rotation: " + r.dump());
+    check(r["entry"]["definition"].value("fields", kc::gjson::object()).value("ScaleComponent.uniformScale", 0) == 1, "clients get the same: " + r.dump());
+    const char* plain = "80000000-0000-4000-8000-000000000007";
+    r = define_as(30, stand_in(plain, "gone.plain"));
+    check(r.value("ok", false) && !r["entry"]["definition"].contains("fields"), "one without them gets no fields of Kiln's: " + r.dump());
+}
+
 void test_blocks_owner_base_resolution_and_remove_components() {
     // Register blocks:<mod> and blocks:<mod>:kind:<plan> owners (matching Kiln.Blocks BlockJson / KindApply).
     fake::owner_labels[20] = "blocks:living-larder";
@@ -2042,6 +2152,7 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
+    test_missing_thing_stand_in();
     test_span_arena_runtime_clone_refusal();
     test_clone_with_an_override_waiting();
     test_overrides_between_worlds();

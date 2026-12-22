@@ -130,7 +130,7 @@ test("every backend error is the screen's own words, chosen by its code", () => 
 });
 
 test("the error lines are in every locale", () => {
-  const dir = new URL("../src/i18n/", import.meta.url).pathname;
+  const dir = import.meta.dir + "/../src/i18n/";
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
     const table = flatten(JSON.parse(readFileSync(dir + f, "utf8")));
     for (const k of ["errGone", "errNotWaiting", "errUnreachable", "errEndFailed", "errStillHeld", "errFailed"])

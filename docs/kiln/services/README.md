@@ -258,10 +258,10 @@ grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, a
 `owner_id(owner, buf, cap, out_len)`: an owner's id as the core keeps it (`mod:<manifest id>` for a Kiln mod's owner from
 Kiln.Host, a native mod's or a plugin's own id); kiln.registry resolves it with min_version 2 and binds a caller to its mod
 with it (the id without its kind prefix, lower case). An owner that is not alive is `KILN_ERR_REVOKED`, a buffer too small
-`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. Since 1.0 (v3, appended at offset 32) it also has
-`managed_host(owner)`: 1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world
-resolves it with min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a
-binding with such an owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
+`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. The same table (v3, appended at offset 32) also has `managed_host(owner)`:
+1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world resolves it with
+min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a binding with such an
+owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
 
 One table is a service's and is read by the managed host (Kiln.Host and, since v5, Kiln.Content): `kiln.internal.registry`
 (`native/services/content/include/kiln_registry_host.h`), published by kiln-content.dll. Kiln.Host calls
@@ -368,7 +368,8 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   logical thread descends from a gone mod (the flow Kiln writes at every entry rides into the mod's threads, timers and
   continuations). Kiln's own call with no mod is never late.
 - **Read the caller** with `ModContext.TryCaller("Area.Member", out var mod)` and, when it answers false, return the
-  member's "did nothing" value (void, false, null, an inert handle). Do not throw: the late caller is a thread, a timer or
+  member's "did nothing" value (void, false, null, an inert handle; a result that has a reason says `Ok = false` and "the
+  calling mod has unloaded", and still hands back the inert handle where a caller may use it unasked). Do not throw: the late caller is a thread, a timer or
   a pool continuation, where an exception faults a task nobody observes or ends the process. It logs one line per mod
   instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
   dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. A member that has to know a caller with no mod on
@@ -387,6 +388,10 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
   redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
   and nothing while a reload of the mod runs).
+  A member that Kiln's services call as well, some from their cleanups with the leaving mod on the thread, asks
+  Kiln.Api's internal `LateFromMod("Area.Member", Assembly.GetCallingAssembly())`: a service's call is never refused.
+- **A handle's owner check.** A handle whose mod is named by its code, with no mod on the thread, was Kiln's own in 33.23.
+  A later check that compares the thread's mod with the handle's must still pass there (`ToolWearRule.Dispose`).
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
   `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
   once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its

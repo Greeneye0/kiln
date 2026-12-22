@@ -3,7 +3,7 @@
 // and scans the sources so that a page cannot reach a Kilnwarden-only op past it.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { configureAdmin } from "../src/api/admin";
 import {
   KILNWARDEN_ONLY_OPS, KILNWARDEN_ONLY_PAGES, KILNWARDEN_ONLY_TOPICS, hostAllowsOp, hostAllowsTopic, hostHasFeature, hostIsKilnwarden, pageListed,
@@ -41,7 +41,7 @@ describe("the host gate", () => {
 
 });
 
-/** Every .ts/.tsx under src/admin (the pages and what they use), as [path relative to src, text]. */
+/** Every .ts/.tsx under src/admin (the pages and what they use), as [path relative to src with /, text]. */
 function sources(): [string, string][] {
   const out: [string, string][] = [];
   const walk = (dir: string) => {
@@ -50,7 +50,7 @@ function sources(): [string, string][] {
       if (statSync(p).isDirectory()) {
         if (name === "mock" || name === "harness") continue;  // the browser mock and the web harness are test stand-ins
         walk(p);
-      } else if (/\.tsx?$/.test(name)) out.push([relative(SRC, p), readFileSync(p, "utf8")]);
+      } else if (/\.tsx?$/.test(name)) out.push([relative(SRC, p).replaceAll(sep, "/"), readFileSync(p, "utf8")]);
     }
   };
   walk(join(SRC, "admin"));

@@ -265,6 +265,9 @@ int main() {
     static_assert(KILN_PROGRAM_WORLD_SLOTS==0x10000u && KILN_WORLD_CAP_WORLD_SLOTS==(1u<<8),
                   "frozen at 1.0, and the 33.x port carries the same values: never renumber them");
     static_assert((KILN_PROGRAM_WORLD_SLOTS&0x5e1du)==0,"no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
+    static_assert((KILN_WORLD_CAP_WORLD_SLOTS&(KILN_WORLD_CAP_WRITE_OTHER|KILN_WORLD_CAP_MULTI_EVENTS|
+                    KILN_WORLD_CAP_BIND_PROGRAM|KILN_WORLD_CAP_TRACKED_WRITES|KILN_WORLD_CAP_ECS_READ|KILN_WORLD_CAP_ECS_WRITE|
+                    KILN_WORLD_CAP_NAMED_READ|KILN_WORLD_CAP_NAMED_WRITE))==0,"no other capability's bit");
     static uintptr_t fake_world[4]{};
     static uintptr_t fake_registry[64]{};
     fake_world[0]=reinterpret_cast<uintptr_t>(fake_registry);

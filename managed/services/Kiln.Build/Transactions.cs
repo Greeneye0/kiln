@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>An explicit group of Build calls (cells, shapes, props and pastes) recorded as one edit. Pass
@@ -8,8 +11,12 @@ public sealed class BuildTransaction : IDisposable
 {
     private readonly JournalEntry _entry;
     private readonly string _caller;
+    // The mod whose unload closes it: the one that opened it, also from an await that had no mod on its thread.
     private readonly ModContext? _mod;
     private bool _closed, _sealed;
+    // What a late call gets (Kiln 1.0, services/README.md "Late calls"): no edit joins it, no member of it throws.
+    private readonly bool _inert;
+    internal bool IsInert => _inert;
     private readonly bool _jobOwned;
     private int _pendingWater;
     private bool _retiring;
@@ -29,19 +36,36 @@ public sealed class BuildTransaction : IDisposable
             if (--transaction._pendingWater == 0 && transaction._retiring) transaction.Close();
         }
     }
-    internal BuildTransaction(BuildOptions options, bool jobOwned = false)
+    internal BuildTransaction(BuildOptions options, ModContext? mod, bool jobOwned = false)
+    {
+        Check(options);
+        _caller = Build.Caller;
+        _jobOwned = jobOwned;
+        _mod = mod;
+        _entry = new(BuildEditKind.Transaction, Journal.OwnerOf(options)) { Label = options.Label ?? "transaction" };
+        Options = Joined(options);
+        if (!jobOwned) _mod?.TryOnRetiring(Retire);
+        JournalStates.Opened(this);
+    }
+    private BuildTransaction(BuildOptions options, bool jobOwned)
+    {
+        _inert = true;
+        _jobOwned = jobOwned;
+        _caller = Build.Caller;
+        _entry = new(BuildEditKind.Transaction, Journal.OwnerOf(options)) { Label = options.Label ?? "transaction" };
+        Options = Joined(options);
+    }
+    /// <summary>A late call's transaction: its <see cref="Options"/> make every Build call answer "canceled".</summary>
+    internal static BuildTransaction Inert(BuildOptions? options, bool jobOwned = false) =>
+        new(options ?? BuildOptions.Default, jobOwned);
+    /// <summary>The checks the options of a new transaction must pass.</summary>
+    internal static void Check(BuildOptions options)
     {
         if (options.Transaction is not null) throw new ArgumentException("a transaction cannot contain another transaction", nameof(options));
         if (!options.Journal) throw new ArgumentException("transactions require journaling", nameof(options));
-        _caller = Build.Caller;
-        _jobOwned = jobOwned;
-        _mod = ModContext.CurrentMod;
-        _entry = new(BuildEditKind.Transaction, Journal.OwnerOf(options)) { Label = options.Label ?? "transaction" };
-        Options = new BuildOptions { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
-            LoadTimeout = options.LoadTimeout, KeepFilledContainers = options.KeepFilledContainers, Transaction = this };
-        if (!jobOwned && _mod is not null) _mod.Retiring += Retire;
-        JournalStates.Opened(this);
     }
+    private BuildOptions Joined(BuildOptions options) => new() { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
+        LoadTimeout = options.LoadTimeout, KeepFilledContainers = options.KeepFilledContainers, Transaction = this };
     /// <summary>Options carrying this transaction and the original actor, flags, label, timeout and
     /// <see cref="BuildOptions.KeepFilledContainers"/> (since 0.2.0-dev.32.18).</summary>
     public BuildOptions Options { get; }
@@ -54,6 +78,7 @@ public sealed class BuildTransaction : IDisposable
     internal JournalEntry Entry => _entry;
     internal void Validate(BuildOptions options)
     {
+        if (_inert) return;
         if (_closed) throw new InvalidOperationException("the build transaction has already committed");
         if (_sealed) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
         if (_caller != Build.Caller || Journal.OwnerOf(options) != Owner)
@@ -62,6 +87,7 @@ public sealed class BuildTransaction : IDisposable
     }
     internal void Append(JournalEntry entry)
     {
+        if (_inert) return;
         if (_closed) throw new InvalidOperationException("the build transaction has already committed");
         _entry.Append(entry);
     }
@@ -69,6 +95,7 @@ public sealed class BuildTransaction : IDisposable
     [TickThreadOnly]
     public long Commit()
     {
+        if (_inert) return 0;
         Services.RequireTickThread("BuildTransaction.Commit");
         if (_closed) return JournalId;
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
@@ -117,10 +144,17 @@ public static partial class Build
     public static bool TransactionsAvailable { get { Rows.Ensure(); return Available; } }
     /// <summary>Opens an explicit transaction. Existing calls with no Transaction option remain independent edits.
     /// Since 0.2.0-dev.32.16.</summary>
-    [TickThreadOnly, RequiresCapability("build.transactions")]
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) opens
+    /// nothing: every Build call made with the returned transaction's options answers "canceled". Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
     public static BuildTransaction BeginTransaction(BuildOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.BeginTransaction", Assembly.GetCallingAssembly(), out var mod))
+            return BuildTransaction.Inert(options);
         Ensure("Build.BeginTransaction");
-        return new(options ?? BuildOptions.Default);
+        var o = options ?? BuildOptions.Default;
+        BuildTransaction.Check(o);
+        if (ModContext.LateCall("Build.BeginTransaction", mod)) return BuildTransaction.Inert(o);  // the retired instance
+        return new(o, mod);
     }
 }

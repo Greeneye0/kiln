@@ -7,6 +7,7 @@
 // its one consumer: once a step, in Pre, it reads the frozen batch of change records and posts the events, and it
 // follows the watches' states. Nothing here is called from native code: there is no callback, no GCHandle, nothing a
 // game thread could run into. While no watch exists, nothing runs at all.
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
@@ -117,7 +118,8 @@ public sealed record ComponentWatchRequest(ComponentWatchScope Scope, IReadOnlyL
 /// <summary>The answer of <see cref="ComponentChanges.Watch"/> and <see cref="ComponentChanges.Resume"/>. Since 0.2.0-dev.29.</summary>
 /// <param name="Ok">True: the watch is ready.</param>
 /// <param name="Reason">Why not (a budget, a root that cannot be followed, no server world); null when <paramref name="Ok"/>.</param>
-/// <param name="Watch">The watch (for Watch: null when it was not made; for Resume: the same object).</param>
+/// <param name="Watch">The watch (for Watch: null when it was not made, except for a call of a mod that has unloaded, since
+/// 1.0: a watch that has already ended; for Resume: the same object).</param>
 /// <param name="Pairs">The present (entity, component) pairs it covers, or would have needed.</param>
 public sealed record ComponentWatchResult(bool Ok, string? Reason, ComponentWatch? Watch, int Pairs) : IKilnResult;
 
@@ -340,15 +342,25 @@ public static unsafe class ComponentChanges
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // the caller of a mod's await is the calling assembly's (1.0)
     public static ComponentWatchResult Watch(ComponentWatchRequest request)
     {
+        const string api = "ComponentChanges.Watch";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return Unloaded(request, mod);
         ArgumentNullException.ThrowIfNull(request);
         var roots = Validate(request);
         Services.RequireTickThread("ComponentChanges.Watch");
         var t = Use();
-        var mod = ModContext.CurrentMod;
         var owner = mod?.Owner is { } o && o != 0 ? o : _owner;
         if (owner == 0) throw ServiceCaps.Unavailable(Capability, "no owner could be made for the watch");
+        if (ModContext.LateCall(api, mod)) return Unloaded(request, mod);
+        if (mod is not null)
+            lock (Mods)
+                if (!Mods.Contains(mod))
+                {
+                    if (!mod.TryOnRetiring(() => Release(mod))) return Unloaded(request, mod);
+                    Mods.Add(mod);
+                }
         var rq = new ComponentChangesNative.WatchRequest
         {
             Size = (uint)sizeof(ComponentChangesNative.WatchRequest),
@@ -371,11 +383,16 @@ public static unsafe class ComponentChanges
         watch.Update(st.Status, null, st.LastCompleteStep, (int)st.Pairs);
         Registry[watch.Id] = watch;
         Interlocked.Increment(ref _watchCount);
-        if (mod is not null)
-            lock (Mods)
-                if (Mods.Add(mod)) mod.Retiring += () => Release(mod);
         StartPump();
         return new ComponentWatchResult(true, null, watch, (int)st.Pairs);
+    }
+
+    // 1.0: a late call makes nothing. The watch handed back has already ended, so code that uses it finds it stopped.
+    private static ComponentWatchResult Unloaded(ComponentWatchRequest request, ModContext? mod)
+    {
+        var watch = new ComponentWatch(0, 0, mod, request, 0);
+        watch.Update((uint)ComponentWatchState.Disposed, "the calling mod has unloaded", 0, 0);
+        return new ComponentWatchResult(false, watch.Reason, watch, 0);
     }
 
     /// <summary>Resumes a suspended watch from scratch: its roots must still be the same lives, and it must fit the
@@ -390,6 +407,7 @@ public static unsafe class ComponentChanges
     public static ComponentWatchResult Resume(ComponentWatch watch)
     {
         ArgumentNullException.ThrowIfNull(watch);
+        if (watch.Id == 0) return new ComponentWatchResult(false, watch.Reason, watch, 0);  // a late call's: it never was one
         Services.RequireTickThread("ComponentChanges.Resume");
         if (watch.State == ComponentWatchState.Disposed) return new ComponentWatchResult(false, watch.Reason ?? "the watch ended", watch, 0);
         var t = Use();

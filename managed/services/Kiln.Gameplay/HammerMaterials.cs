@@ -62,8 +62,12 @@ public static unsafe class HammerMaterials
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here (kiln-gameplay is not loaded, this
     /// game build lacks the site, or the hook failed).</exception>
     [RequiresCapability(Capability)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static HammerMaterialResult Set(EntityId player, int cellId)
     {
+        const string api = "HammerMaterials.Set";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return HammerMaterialResult.No("the mod has unloaded");
         if (player.IsNone) throw new ArgumentException("a player entity is required", nameof(player));
         var t = HammerNative.T;
         if (t == null) throw ServiceCaps.Unavailable(Capability, "kiln.gameplay.hammer is not here (a kiln-gameplay before 0.2.0-dev.32.16)");
@@ -71,8 +75,10 @@ public static unsafe class HammerMaterials
         if (cellId is < 1 or > 255) return HammerMaterialResult.No($"{cellId} is no voxel material cell id (1..255)");
         if (Defined(cellId) is { } undefined) return HammerMaterialResult.No(undefined);
         if (Players.Available && !Players.IsPlayer(player)) return HammerMaterialResult.No($"entity {player.Value} is not a player in game");
+        // the unloading instance's own call: kiln.gameplay refuses its owner, as 33.23 answered
+        if (mod is not null && ModContext.LateCall(api, mod)) return HammerMaterialResult.No("the mod is unloading");
         WatchPlayers();
-        var rc = t->Set(Owner, player.Value, (uint)cellId);
+        var rc = t->Set(mod?.Owner ?? 0, player.Value, (uint)cellId);
         return rc switch
         {
             HammerNative.Ok => HammerMaterialResult.Done,
@@ -86,10 +92,14 @@ public static unsafe class HammerMaterials
 
     /// <summary>Takes away <paramref name="player"/>'s hammer material if the calling mod set it: the selected item's
     /// material is used again. False when the calling mod set none for that player (another mod's stays). Any thread.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool Clear(EntityId player)
     {
+        const string api = "HammerMaterials.Clear";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return false;
         var t = HammerNative.T;
-        return t != null && !player.IsNone && t->Clear(Owner, player.Value) == HammerNative.Ok;
+        if (t == null || player.IsNone || mod is not null && ModContext.LateCall(api, mod)) return false;
+        return t->Clear(mod?.Owner ?? 0, player.Value) == HammerNative.Ok;
     }
 
     /// <summary>The cell id of <paramref name="player"/>'s hammer material (set by any mod), or null when none. Its name:
@@ -102,7 +112,6 @@ public static unsafe class HammerMaterials
         return t->Get(player.Value, &m, null) == HammerNative.Ok ? (int)m : null;
     }
 
-    private static ulong Owner => ModContext.CurrentMod?.Owner ?? 0;
 
     /// <summary>Why a cell id is no material the game defines; null when it is one (the game's voxel material catalog; a
     /// test's own).</summary>

@@ -1,0 +1,92 @@
+// What the player reads about a mod update: one plain sentence for every reason a mod waits or did not go in. The keys
+// are under `modInstall.` in the locale files; the engine's own sentence is shown only where it says more than ours.
+import type { TFunction } from "../i18n";
+import type { Blocked, Failed, PlanMod, Rule, Waiting, Why } from "./api";
+
+const WHY_KEY: Record<Why, string> = {
+  "not-checked": "notChecked", "not-newer": "notNewer", "no-checksum": "noChecksum", "needs-newer-kiln": "needsNewerKiln",
+  "not-premium": "notPremium", pinned: "pinned", stays: "stays", undone: "undone", unavailable: "unavailable",
+};
+
+/** `sourceMoved`: the check found another place to update from (its status says `source_conflict`). */
+export function blockedSentence(t: TFunction, b: Blocked, sourceMoved = false): string {
+  const key = b.why === "not-checked" && sourceMoved ? "sourceMoved" : WHY_KEY[b.why];
+  return t(`modInstall.why.${key}`, { name: b.name, version: b.version ?? "" });
+}
+
+/** The same without the mod's name, for a line that already shows it. */
+export const shortWhy = (t: TFunction, why: Why) => t(`modInstall.short.${WHY_KEY[why]}`);
+
+const RULE_KEY: Record<Rule, string> = {
+  "switched-off": "", "not-chosen": "", "server-bound": "serverBound", "server-elsewhere": "serverElsewhere", "pack-brings": "packBrings",
+  "pack-copy": "packCopy", "from-nexus": "fromNexus", "game-open": "gameOpen", busy: "busy", "not-checked": "notChecked",
+  "same-version": "sameVersion", "not-compatible": "notCompatible", "other-source": "otherSource", "other-owner": "otherOwner",
+  "other-author": "otherAuthor", "brings-another": "bringsAnother", "shared-with-server": "sharedWithServer", "data-too-big": "dataTooBig",
+  "no-way-back": "noWayBack", "no-date": "noDate", "future-date": "futureDate", "wrong-clock": "wrongClock", "just-seen": "tooNew",
+  "too-new": "tooNew", "group-waits": "groupWaits",
+};
+
+/** Why an automatic update waits: its first rule (they come in the order a player should hear them), else why it has no
+ *  Update at all. Empty: nothing to say. */
+export function waitingSentence(t: TFunction, w: Pick<Waiting, "rules"> & Partial<Pick<Waiting, "with" | "blocked">>): string {
+  const key = w.rules.length ? RULE_KEY[w.rules[0]] : "";
+  if (key) return t(`modInstall.wait.${key}`, { other: w.with ?? "" });
+  return w.blocked && w.blocked !== "not-newer" ? shortWhy(t, w.blocked) : "";
+}
+
+/** What the player has to know before pressing Update, per mod of a plan. */
+export function planReasons(t: TFunction, m: PlanMod): string[] {
+  const out: string[] = [];
+  const who = { name: m.name, version: m.version };
+  if (m.fit === "unknown") out.push(t("modInstall.ask.unknownFit", who));
+  if (m.sharedWithServer) out.push(t("modInstall.ask.shared", who));
+  if (m.dataTooBig) out.push(t("modInstall.ask.dataTooBig", who));
+  return out;
+}
+
+/** An author's notes without the marks of Markdown, which are made for a web page. It stays plain text: nothing in it
+ *  becomes a link, a picture or markup. */
+export function plainNotes(text: string): string {
+  return text.replace(/<!--[\s\S]{0,5000}?-->/g, "").split("\n").map((line) => line
+    .replace(/^\s{0,3}#{1,6}\s+/, "")
+    .replace(/^(\s{0,20})[-*+]\s+/, "$1• ")
+    .replace(/!?\[([^[\]]{0,300})\]\([^()\s]{0,2000}\)/g, "$1")
+    .replace(/(\*\*|__)([^*_]{1,500})\1/g, "$2")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Who made it is in question: the player can say yes (`conflict` with `detail.reason`). */
+export const isQuestion = (f: Failed) => f.error.code === "conflict" && typeof (f.error.detail as { reason?: unknown } | null | undefined)?.reason === "string";
+
+/** The key of the mod the question is about: a yes is for that one alone. */
+export const questionAbout = (f: Failed): string => {
+  const mod = (f.error.detail as { mod?: unknown } | null | undefined)?.mod;
+  return typeof mod === "string" ? mod : f.mods[0] ?? f.group;
+};
+
+const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").join(", ") : "");
+
+/** Why a group did not go in: our sentence, and the engine's where it names what ours cannot. */
+export function failedSentence(t: TFunction, f: Failed): { text: string; detail: string | null } {
+  const say = (key: string, detail = false) => ({ text: t(`modInstall.fail.${key}`), detail: detail ? f.error.message : null });
+  if (isQuestion(f)) {
+    const d = f.error.detail as { reason: string; name?: unknown; installed?: unknown; candidate?: unknown };
+    const name = typeof d.name === "string" ? d.name : f.names.join(", ");
+    if (d.reason === "authors") return { text: t("modInstall.ask.authors", { name, candidate: names(d.candidate), installed: names(d.installed) }), detail: null };
+    if (d.reason === "not-installed") return { text: t("modInstall.ask.notInstalled", { name }), detail: null };
+    return { text: t("modInstall.ask.authorsUnknown", { name }), detail: null };
+  }
+  switch (f.error.code) {
+    case "network": return say("network");
+    case "hash_mismatch": return say("hashMismatch");
+    case "refused": {
+      const stops = (f.error.detail as { stops?: unknown } | null | undefined)?.stops;
+      return typeof stops === "string" ? { text: t("modInstall.fail.stops", { other: stops }), detail: null } : say("refused", true);
+    }
+    case "unsupported": return f.api ? say("needsKiln") : say("unsupported", true);
+    case "conflict": return say("changed", true);
+    case "not_found": return say("gone", true);
+    case "permission": case "io": return say("disk", true);
+    case "canceled": return say("canceled");
+    default: return say("unknown", true);
+  }
+}

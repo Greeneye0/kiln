@@ -54,7 +54,9 @@ static KilnResult KILN_CALL subscribe(KilnOwner, int32_t, KilnTickFn, void*, Kil
 // Exercise the actual late-check/refusal path. The binding decoder has its own fixture tests; here only its verdict is faked.
 enum class ResourceRead { Missing, Null, Throws, Found };
 static ResourceRead resource_read = ResourceRead::Found;
-static bool bindings_ok = true;
+static bool bindings_ok = true, decal_slots_ok = true;
+static unsigned decal_rows = 0;  // times the late check reported the vfx.decals row
+static void report_decals_row() { ++decal_rows; }
 static unsigned resource_reads = 0;
 static KilnResult KILN_CALL resource_data(const KilnAssetKey*, const void** p, size_t* n) {
     ++resource_reads;
@@ -68,7 +70,7 @@ namespace kvb {
 Guid vfx_gpc_guid() { return {}; }
 const BindingLayouts& binding_layouts() { static const BindingLayouts layouts; return layouts; }
 BindingCheck check_bindings(const BindingLayouts&, uint32_t, const uint8_t*, size_t) {
-    BindingCheck c; c.ok = bindings_ok; c.why = "fixture verdict"; return c;
+    BindingCheck c; c.ok = bindings_ok; c.why = "fixture verdict"; c.decals_ok = bindings_ok && decal_slots_ok; return c;
 }
 }
 static void check_own_data() {}
@@ -137,5 +139,14 @@ int main() {
     resource_read = ResourceRead::Found; bindings_ok = true; g_off.store(false); g_late_done.store(false);
     build_on_update(nullptr);
     check(g_late_done && !g_off && !build_refuses(cooked.b), "a verified layout admits Kiln's VFX");
+    check(!g_decals_off && decal_rows == 0, "matching decal slots leave the decal row alone");
+    // only the decal list's slots changed: the effects that draw decals are refused, the others still play
+    kvb::Guid with_decals{}; with_decals.b[0] = 2;
+    g_built[with_decals].decals = true;
+    decal_slots_ok = false; g_late_done.store(false);
+    build_on_update(nullptr);
+    check(!g_off && g_decals_off && decal_rows == 1, "changed decal slots turn off decals alone and report their row");
+    check(build_refuses(with_decals.b) && !build_refuses(cooked.b), "only the effects with decals are refused");
+    check(!g_skip_decals.empty() && g_skip_decals_reason == KILN_CAP_REASON_FAULTED, "the row has its reason");
     std::printf("boot build: %u checks, %u failures\n", checks, failures); return failures ? 1 : 0;
 }

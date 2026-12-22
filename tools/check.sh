@@ -89,7 +89,8 @@
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
-#           (native/**/tests/*_test.sh and the run.sh drivers, a few CPU hours in all) and the Rust tests (cargo test; kiln-manage
+#           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
+#           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
 #           on Windows and Linux; relay's one test above is the only Rust test run here). They run on their own, split over the
 #           shared runners (the waves: tools/run native <worktree> native, tools/run cargo <worktree> --need windows|linux test -p
 #           kiln-manage; content/run.sh runs its suites one after another for about 1.5 h, past the PC runner's 2,700 s cap on one

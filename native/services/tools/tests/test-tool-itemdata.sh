@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (needs compiler output and extracted game data as arguments)
 # Run through the build limiter. Inputs are a compiler-emitted JSON descriptor, an independently extracted
 # TypeDb JSON and the original Small brush ItemInfo resource. Game data stays in assigned scratch, never this tree.
 set -euo pipefail

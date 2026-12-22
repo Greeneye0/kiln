@@ -194,7 +194,7 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   if (done) {
     return (
       <Dialog name="crucible-done" title={t("crucible.install.done", { name: done.name })} onClose={onClose} backLabel={t("common.close")}
-        buttons={<><DeckButton onClick={() => { void done.undo(); onClose(); }} id="crucible-undo">{t("common.undo")}</DeckButton><DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton></>}>
+        buttons={<><DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton><DeckButton onClick={() => { void done.undo(); onClose(); }} id="crucible-undo">{t("common.undo")}</DeckButton></>}>
         <p className="deck-line">{t("crucible.install.doneDetail")}</p>
       </Dialog>
     );

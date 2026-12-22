@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.71): part 3 of 4
+# Native ABI rows (mod API 0.2.72): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -149,7 +149,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 216 bytes
+### KilnQueriesApi — 224 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -176,6 +176,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
+- kiln_queries.h `KilnQueriesApi.ray_usage` @216 `upcoming` — ray_usage: tick thread.
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -223,7 +224,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 384 bytes
+### KilnRenderApi — 424 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -271,6 +272,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
+- kiln_render.h `KilnRenderApi.overlay_image_create` @384 `upcoming` — whole-character overlays (1.0, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.overlay_image_destroy` @392 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_set` @400 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_clear_owner` @408 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_status` @416 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

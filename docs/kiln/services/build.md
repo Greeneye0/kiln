@@ -107,6 +107,26 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   Since 0.2.0-dev.30.6, requested protection fails closed: without `InBases`, missing/unreadable base mappings refuse
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
+- **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
+  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Touching a face, edge
+  or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
+  box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
+  count), a prop's the 1 m box round its position, water's the box checked, fringe included, a site's its footprint.
+  "Smallest wins" zones decide position by position, as `zone_denies` does: a plot can be filled to its faces, and plots
+  side by side lift the deny around them together, also where rounding leaves up to 1 mm between them. A shape `ADD`
+  whose surface lies on a zone's face is still refused, as before, when the zone's cells there are air: `ADD` gives the
+  air cells next to its surface its material, so it does write into the zone. Keep it a cell (0.5 m) away.
+  kiln.gameplay answers for the whole box at once ([gameplay.md](gameplay.md), `kiln.internal.zone_box`): one pass over
+  the zones, and box zones are exact. So are one or two sphere or cylinder zones that hold a part of the box between them;
+  where three or more meet, the box is split, down to 1 cm, and a part still open then is refused. One check does a
+  bounded amount of work (normally far under a millisecond) and refuses what is left ("too intricate to check"): only
+  three or more round zones, one of them a sphere, that meet with a few millimetres to spare have come to that. Where
+  kiln.gameplay's table is missing, block edits and water are refused, and `PlanSite` and `ApplySite` report the
+  conflict `Unavailable`; nothing is written.
+- **A refusal and what is already written (since 1.0).** A single edit is checked whole before it writes. A paste asks
+  about every one of its props before anything is written, so one refused prop (or one that cannot be checked) refuses
+  the whole paste. A paced edit (a job, a water fill or clear) can be refused after part of it is written: its result
+  says how much (`BuildJobResult.CellsChanged` with `RollbackComplete`; `WaterResult.CellsAdded` and `CellsRemoved`).
 
 ## Surface previews (since 0.2.0-dev.32.16)
 
@@ -654,7 +674,8 @@ rollback rather than being lost when the native error is thrown.
 
 `job.Progress` is an immutable snapshot for the queued transform (`TotalCells`, `CellsProcessed`, `CellsChanged`, `State`, `Reason`),
 `job.Cancel()` requests rollback, and `await job.Completed` returns `BuildJobResult`. Completed does not fault:
-`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId` and `Reason` describe the outcome. Cancellation and rollback
+`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId`, `Reason` and, since 1.0, `CellsChanged` (how much was written
+before it ended) describe the outcome. Cancellation and rollback
 are over subsequent ticks, not synchronous. Later changes are left alone during rollback too. Failed/incomplete
 rollback retains a history entry for the remaining edit (subject to the configured owner depth). Mod unload cancels
 a job and releases its kernel; the service continues rollback without invoking unloaded mod code. A server stop

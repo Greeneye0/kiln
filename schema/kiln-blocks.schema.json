@@ -619,7 +619,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count, age. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },
@@ -828,7 +828,7 @@
           ]
         },
         "releaseAt": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds into the animation the spell leaves the staff." },
-        "channel": { "type": "object", "description": "Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. Since 0.2.0-dev.32.37.", "properties": { "manaPerSecond": { "type": "integer", "minimum": 0, "description": "Mana each second it is held, paid twice a second." } }, "additionalProperties": false },
+        "channel": { "type": "object", "description": "Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. What shows on the caster while it charges is the Shroud Beam's effect; cast.vfx replaces it (since 1.0.0). Since 0.2.0-dev.32.37.", "properties": { "manaPerSecond": { "type": "integer", "minimum": 0, "description": "Mana each second it is held, paid twice a second." }, "shroudFatigue": { "type": "boolean", "description": "Whether holding the cast brings Shroud Fatigue, as the game's Shroud Beam does (the game takes Time in the Shroud). false: no Shroud Fatigue on the cast and no Time in the Shroud taken by the item. Default: false in a mod made for mod API 1.0.0 or later, true in one made for 0.x. Since 1.0.0." } }, "additionalProperties": false },
         "aim": { "enum": ["view", "ground"], "description": "How the player aims it (a spell only). ground: the spell's item shows the game's ground ring while the staff aims (Pillar of Flames'), and its aim (at: aim, a teleport to the aim) is the ring's point. Default view: no ring, the view ray. Since 0.2.0-dev.32.37." },
         "aimRadius": { "type": "number", "exclusiveMinimum": 0, "maximum": 50, "description": "With aim ground: the ring's radius in metres. Default: the radius of what the spell puts at the aim (a zone, an area, a dig), else the ring's own size." },
         "aimRange": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "With aim ground: how far the ring reaches, in metres (the game's cursor reaches 31 m at most). Default: the longest aimRange of what the spell puts at the aim, else 50 (a like spell: its own)." },

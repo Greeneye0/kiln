@@ -180,6 +180,27 @@ Read is `Result8*(out, Character*, Reader**, ReadContext*)`; the version is u32 
 
 JoinApply is `Result8*(out, PtrSize* uploadedBlob, ServerInstance*, u32 zeroBasedSlot, const WorldTransform56* spawnTransform)`. On success the reserved player entity is **slot +1**, not slot: the dispatcher passes connection ID &0x3f and the spawn wrapper requests entity slot +1 (`decomp/s-storage-call-contracts.c:624,874-903`). Scope Read hooks to an active JoinApply; unrelated character reads are not join offers.
 
+### A character that was never saved joins without JoinApply
+
+The join caller (server 27235125 `0x7c95f0`, client 27410447 `0xe83760`) asks the Save2 slot whether the upload carried a
+saved entity: record +0x144 (the upload's result) is 0 and +0x14c is 1 (server `0x709990`, client `0xe05a50`). A character
+with no save uploads `isNewCharacter` = 1 with only the creator's choices (`characters.md` section 4; client builder
+`0xe161a0`, byte 2 from the character slot's +0x150 bit 0), so the caller spawns the default player instead and calls no
+JoinApply: **characters/Read never runs for it**. Both branches then release the upload (server `0x6fce00`, client
+`0xdf44b0`: +0x144 = 0x3a), and the world save's capture loop takes every slot with a handle and that value (client
+`0xe24570`, its only call of characters/Capture). So the first native view of a new character is the first world save's
+Capture, and kiln.items joins its storage there (`join_unsaved`).
+
+With carried pairs on, that join also publishes the character's carried JOIN map, complete and without pairs (it
+brought no items), and the joining Capture goes on as a capture of its own, flagged unrestored (storage stages nothing
+from it), so that its CAPTURE map names what the character picked up before this first save.
+
+A missing Read alone does not prove a new character: JoinApply may have failed, Kiln may have missed the hook, or it may
+have started after the login. kiln.items joins from a capture only when it watched the login from its start (the player
+record's handle first seen while `JOINING`; every login has its own) and JoinApply never ran for that handle. Any other
+character without a join stays `Waiting`, and its stored copy stays as it is. JoinApply failing, or a failed upload
+(server `0x705aa0`), sets record state 6, a kick, so such a login does not normally reach play.
+
 ## Tombstone to player association
 
 `player_items_loot` runs on the **already created tombstone**. Its 16-byte job row names the current tombstone at +0 and the source player at +4. `CurrentEntityId` reads +0; the source getter server `0x65eec0` reads +4 (`decomp/s-tombstone-link.c:4-13`; `decomp/s-owner-and-ammo.c:4-13`). The program reads Actor, SlotSelection and InventorySetup for that source ID, not for the tombstone (`decomp/s-player_items_loot-1aa7a0.c:100-131`). State 1 calls the transfer helper with `(tx, sourcePlayer, currentTombstone, mode)` (:243-252), commits (:254), then changes state to 2 or 3 (:269-291).

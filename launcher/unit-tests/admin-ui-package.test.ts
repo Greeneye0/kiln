@@ -7,7 +7,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parseSync } from "vite";
 
 const LAUNCHER = resolve(import.meta.dir, "..");
@@ -92,7 +92,7 @@ function graph(entry: string, types: boolean) {
       } else bare.add(s);
     }
   }
-  return { files: [...files].map((f) => relative(LAUNCHER, f)), bare: [...bare] };
+  return { files: [...files].map((f) => relative(LAUNCHER, f).replaceAll(sep, "/")), bare: [...bare] };
 }
 
 const LAUNCHER_ONLY = [/^src\/api\/commands\.ts$/, /^src\/api\/mock/, /^src\/api\/adminTauri\.ts$/, /^src\/api\/fallback\.ts$/, /^src\/components\//, /^src\/ui\/(TaskProgress|DropZone|dialogFolder)\./, /^src\/pages\//, /^src\/shell\/(?!serverNav\.ts$)/, /^src\/admin\/mock\//];

@@ -5863,7 +5863,8 @@
       "closedAll": {
         "other": "お知らせ {count} 件を閉じました"
       },
-      "closeAllCount": "すべて閉じる（{count}）"
+      "closeAllCount": "すべて閉じる（{count}）",
+      "earlierButton": "{button}: {title}"
     }
   },
   "api": {
@@ -8549,6 +8550,8 @@
         "standaloneEml": "前回の起動時に {writer} が Kiln のクリーンなバックアップ一式を保持せずに {file} をパッチしました。{writerFile} がゲームフォルダに残ったまま Steam で整合性を確認しても、次回起動時に同じ不一致が繰り返されます。{writerFile} を使い続ける場合は Steam の整合性確認を繰り返さないでください。Kiln に任せる場合は {writerFile} をゲームフォルダ外へ移動してから Steam で一度だけ整合性を確認してください。",
         "verifyLoopTitle": "Steam でゲームファイルの確認は済んでいますが、起動のたびに何かが再び書き換えています",
         "verifyLoop": "このゲームでは Steam のファイル確認がすでに実行されましたが、データファイルが再び変わっています。別の Mod ローダーかツールがゲームの起動のたびに書き換えているため、Steam でもう一度確認しても解決しません。",
+        "verifyLoopWaitingTitle": "Kiln は Steam にゲームファイルの確認を依頼しましたが、その後また変わっています",
+        "verifyLoopWaiting": "Kiln は {verifyAt} に Steam にゲームファイルの確認を依頼しましたが、その確認が終わったことをまだ確認できていません。その後、データファイルが変わっています。別の Mod ローダーかツールがゲームの起動のたびに書き換えている場合、Steam でもう一度確認しても解決しません。",
         "verifyLoopLoaders": "Kiln は {staleBackupLoaders} と古いバックアップ {staleBackupFiles} を見つけました。もう一度確認する前に、古いバックアップをゲームフォルダの外へ移動し、これらのローダーも移動するか無効にしてください。"
       },
       "outside-loader": {
@@ -8647,7 +8650,10 @@
         "placed": "設置できるもの：{placed}。",
         "items": "チェストに入っていた可能性があるアイテム：{items}。",
         "copied": "Kiln はその前のワールドを {folder} にコピーしました。",
-        "notCopied": "Kiln は事前にワールドをコピーできませんでした：{why}。"
+        "notCopied": "Kiln は事前にワールドをコピーできませんでした：{why}。",
+        "keptTitle": "Mod がありません: 設置されたものは通常のものとして残ります",
+        "keptText": "今回の起動には、ワールドに設置されたものを持つ Mod がありません。何も失われません: Mod が戻るまで、中身ごとゲーム標準のものとして残ります。その間、Mod 独自の施錠やルールは効きません。",
+        "kept": "通常のものとして保持: {kept}。"
       },
       "voxel-store": {
         "title": "ワールドがバニラの建築メモリ上限を超えています",
@@ -8694,7 +8700,8 @@
       "missing-content": {
         "copied": "ゲームを閉じるか、サーバーを停止してください。その前にこのワールドで遊び続けないでください。コピーにはその後の出来事は含まれません。\n足りない Mod をもう一度インストールしてください。インストール済みでエラーが出ていた場合は、更新または修復してください。\nセーブのページ（サーバーの場合はそのバックアップのページ）で「Mod コンテンツの保護コピー」と表示されたコピーを復元してください。戻るのはこのワールドだけです。\nもう一度 Kiln から起動してください。",
         "notCopied": "遊び続ける前に、セーブフォルダーを安全な場所にコピーしてください。その中の「backup」フォルダーには、ゲーム自身の古いセーブがあります。\n足りない Mod をもう一度インストールしてください。インストール済みでエラーが出ていた場合は、更新または修復してください。\nなくなっている場合は、それより前のセーブに戻してから、もう一度 Kiln から起動してください。",
-        "unknown": "遊び続ける前に、セーブフォルダーを安全な場所にコピーしてください。その中の「backup」フォルダーには、ゲーム自身の古いセーブがあります。\n足りない Mod をもう一度インストールしてください。インストール済みでエラーが出ていた場合は、更新または修復してください。\nなくなっている場合は、それより前のセーブに戻してから、もう一度 Kiln から起動してください。"
+        "unknown": "遊び続ける前に、セーブフォルダーを安全な場所にコピーしてください。その中の「backup」フォルダーには、ゲーム自身の古いセーブがあります。\n足りない Mod をもう一度インストールしてください。インストール済みでエラーが出ていた場合は、更新または修復してください。\nなくなっている場合は、それより前のセーブに戻してから、もう一度 Kiln から起動してください。",
+        "kept": "足りない Mod を入れ直してください。入っていてもエラーがあった場合は、更新か修復をしてください。\nKiln からもう一度起動してください。"
       },
       "voxel-store": "大きなワールドを読み込む前に、ブラウザや他のゲームなどメモリを多く使うアプリを閉じて空き RAM を確保してください。\n手動上限を設定している場合は {config} を開き、{setting} を増やすか 0 に設定してシステム RAM に合わせて自動拡張させてください。",
       "compat-layers": "下の「Windows の設定」で「修復」をクリックします。Windows が一度だけ管理者の承認を求めます。元に戻すで復元できます。\n手動で変更する場合（{programs}）：プログラムを右クリックし、プロパティ > 互換性 > 「すべてのユーザーの設定を変更」を開いて、「管理者としてこのプログラムを実行する」と互換モードのチェックを外してください。"
@@ -9217,6 +9224,209 @@
     },
     "sponsored": {
       "label": "スポンサー"
+    }
+  },
+  "modInstall": {
+    "update": "{version} に更新",
+    "newUpload": "再アップロード版を入手",
+    "newUploadOf": "{version}(再アップロード)",
+    "updateButton": "更新する",
+    "updateCount": {
+      "other": "{count} 個のモッドを更新"
+    },
+    "updateAll": "すべて更新 ({count})",
+    "whatsNew": "変更内容",
+    "checking": "確認中…",
+    "updating": "更新中…",
+    "waiting": "ゲーム終了後に更新されます。",
+    "openPage": "ページを開く",
+    "checkAgain": "もう一度確認",
+    "tryAgain": "もう一度試す",
+    "updateKiln": "Kiln を更新",
+    "updateKilnThenMod": "Kiln を更新してからモッドを更新",
+    "noKilnYet": "これを動かせる Kiln はまだ公開されていません。",
+    "updatesWith": "{pack} と一緒に更新",
+    "manageMyself": "自分で管理する",
+    "letPack": "{pack} に管理を任せる",
+    "goBack": "{version} に戻す",
+    "staysOn": "{version} のまま",
+    "news": {
+      "other": "{count} 個のモッドを更新しました。"
+    },
+    "failedTitle": "更新は反映されませんでした",
+    "why": {
+      "notChecked": "{name} を確認できませんでした。もう一度確認してください。",
+      "sourceMoved": "{name} の更新元が変わりました。モッドのメニューで確認してから、もう一度確認してください。",
+      "notNewer": "{name} に新しいバージョンはありません。",
+      "noChecksum": "Kiln は {name} のダウンロードを確認できません。モッドのページから入手してください。",
+      "needsNewerKiln": "{name} {version} には新しい Kiln が必要です。",
+      "notPremium": "ここで {name} をダウンロードするには Nexus Mods の Premium が必要です。モッドのページから入手してください。",
+      "pinned": "{name} は Modpack に含まれていて、Modpack と一緒に更新されます。",
+      "stays": "{name} はこのバージョンのままにする設定です。",
+      "undone": "{name} {version} から戻しました。モッドのバージョン一覧には残っています。",
+      "unavailable": "{name} はここでは更新できません。"
+    },
+    "short": {
+      "notChecked": "確認できませんでした",
+      "notNewer": "新しいバージョンなし",
+      "noChecksum": "ダウンロードを確認できません",
+      "needsNewerKiln": "新しい Kiln が必要",
+      "notPremium": "Nexus Mods の Premium が必要",
+      "pinned": "Modpack に含まれています",
+      "stays": "このバージョンのままにしています",
+      "undone": "このバージョンから戻しました",
+      "unavailable": "ここでは更新できません"
+    },
+    "ask": {
+      "unknownFit": "{name} {version} がお使いのゲームに合うかどうか、Kiln には分かりません。",
+      "shared": "{name} はサーバーとプレイヤーで同じバージョンが必要です。",
+      "dataTooBig": "{name} のデータは 64 MB を超えるため、Kiln はコピーを作りません。古いバージョンには戻せますが、古いデータには戻せません。",
+      "together": "これらはまとめて更新されます。",
+      "running": "ゲームが起動中です。今ダウンロードを始め、ゲームを終了すると反映されます。",
+      "serverProfile": "このプロファイルはサーバー用です。サーバーは今のバージョンを必要とするかもしれません。",
+      "keepsNone": "設定で以前のバージョンを保持しないため、元に戻せません。",
+      "brings": "{name} には {others} も必要です。追加しますか?",
+      "authors": "{name} の作者表記が変わりました: {candidate}。お手元のものは {installed} 作です。",
+      "authorsUnknown": "{name} のこのバージョンを誰が作ったのか、Kiln には分かりません。",
+      "notInstalled": "{name} のこのバージョンは、お持ちでない Crucible パックのものです。",
+      "canGoBack": "うまく動かないときは {from} に戻せます。"
+    },
+    "window": {
+      "title": "更新",
+      "titleOne": "{name} を更新",
+      "titleAll": "すべて更新",
+      "titleResult": "アップデート",
+      "planning": "何が変わるか調べています…",
+      "working": "ダウンロードして確認しています…",
+      "nothing": "更新するものはありません。",
+      "notUpdating": "更新しないもの",
+      "include": "{name} を更新",
+      "fits": "お使いの Kiln で動きます",
+      "size": "ダウンロード {size}",
+      "published": "公開: {date}",
+      "fromPack": "Crucible パック {pack} から",
+      "changes": "変更内容を読む",
+      "unknown": {
+        "other": "このうち {count} 個のモッドがお使いのゲームに合うかどうか、Kiln には分かりません。"
+      },
+      "unknownBack": "うまく動かないときは、今のバージョンに戻せます。",
+      "leaveOut": "これらを外す",
+      "notes": "{version} の変更点",
+      "background": "バックグラウンドで続ける",
+      "canceling": "キャンセルしています…",
+      "canceled": "キャンセルしました。何も変更していません。",
+      "notCheckedMany": {
+        "other": "{count} 個のモッドを確認できませんでした。もう一度確認してください。"
+      },
+      "pinnedMany": {
+        "other": "{count} 個のモッドは Modpack に含まれていて、一緒に更新されます。"
+      }
+    },
+    "result": {
+      "done": {
+        "other": "{count} 個のモッドを更新しました"
+      },
+      "failed": {
+        "other": "{count} 件は更新されませんでした"
+      },
+      "addAndUpdate": "追加して更新",
+      "notNow": "今はしない",
+      "updateAnyway": "それでも更新"
+    },
+    "fail": {
+      "network": "ダウンロードが途切れました。",
+      "hashMismatch": "ダウンロードしたファイルがページの記載と一致しないため、何も変更していません。",
+      "refused": "Kiln はインストールしませんでした。何も変更していません。",
+      "needsKiln": "新しい Kiln が必要です。",
+      "unsupported": "Kiln はこのファイルを使えません。",
+      "changed": "その間にモッドの構成が変わりました。",
+      "gone": "プロファイルか新しいバージョンがなくなっています。",
+      "disk": "Kiln がファイルを書き込めませんでした。ディスクの空きを確認してください。",
+      "canceled": "キャンセルしました。",
+      "unknown": "反映されませんでした。",
+      "stops": "{other} が動かなくなるため、何も変更していません。"
+    },
+    "wait": {
+      "prefix": "自動更新していません: {why}",
+      "serverBound": "このプロファイルはサーバー用です。",
+      "serverElsewhere": "サーバーは別のコンピューターで動いています。",
+      "packBrings": "Modpack に含まれるモッドです。",
+      "packCopy": "Crucible パックから入れたものです。",
+      "fromNexus": "Nexus Mods からの更新は、更新ボタンを押すまで待ちます。",
+      "gameOpen": "ゲームが終了するのを待っています。",
+      "busy": "Kiln は別の処理中です。",
+      "notChecked": "前回の更新確認が完了しませんでした。",
+      "sameVersion": "同じバージョンが再アップロードされました。",
+      "notCompatible": "合うかどうか Kiln には分かりません。",
+      "otherSource": "お手元のものと同じ配布元かどうか、Kiln には分かりません。",
+      "otherOwner": "ダウンロードページが別のアカウントのものになりました。",
+      "otherAuthor": "同じ作者かどうか Kiln には分かりません。",
+      "bringsAnother": "別のモッドも変わってしまいます。",
+      "sharedWithServer": "サーバーとプレイヤーで同じバージョンが必要です。",
+      "dataTooBig": "データが大きすぎてコピーできません。",
+      "noWayBack": "設定で、戻るための以前のバージョンを保持していません。",
+      "noDate": "配布元に公開日がありません。",
+      "futureDate": "公開日が未来の日付です。",
+      "wrongClock": "コンピューターの時計がずれているようです。",
+      "tooNew": "公開の 1 日後に自動で反映します。",
+      "groupWaits": "{other} と一緒に更新しますが、{other} が待機中です。"
+    },
+    "choice": {
+      "label": "このモッドの更新",
+      "automatic": "自動",
+      "ask": "確認する",
+      "stay": "{version} のまま",
+      "mainOff": "自動更新はオフです。",
+      "turnOn": "オンにする"
+    },
+    "toast": {
+      "updatedOne": "{name} を {version} に更新しました",
+      "updatedMany": {
+        "other": "{count} 個のモッドを更新しました"
+      },
+      "wentBack": "{name} を {version} に戻しました",
+      "wentBackMany": "元の状態に戻しました",
+      "removed": "{name} をもう一度削除しました",
+      "canceled": "キャンセルしました。ゲームを終了しても何も変わりません。",
+      "notWaiting": "すでに待機していませんでした。",
+      "afterClose": "ゲーム終了後に更新しました: {names}",
+      "notApplied": "{names} は更新されませんでした",
+      "notAppliedAll": "待機中の更新は反映されませんでした",
+      "atStart": "前回の更新について",
+      "needsAnswer": "更新について確認が必要です",
+      "show": "表示",
+      "found": "更新できるモッドはリストに表示されます。まだ何もダウンロードしていません。"
+    },
+    "undo": {
+      "title": "元に戻す",
+      "action": "元に戻す",
+      "failed": "元に戻せませんでした",
+      "no": "この更新はもう元に戻せません。",
+      "backTo": "{name} を {version} に戻します。",
+      "asBefore": "{name} を更新前の状態に戻します。",
+      "settingsGone": "設定のコピーは整理済みのため、設定は今のままです。",
+      "dataOf": "{name} のデータ",
+      "keepData": "今のデータを残す",
+      "oldData": "以前のデータを使う",
+      "alsoFor": "{profiles} のデータも変わります。",
+      "noCopy": "以前のデータのコピーがないため、今のデータが残ります。",
+      "leaves": "更新で追加されたため、取り除きます: {names}"
+    },
+    "history": {
+      "open": "変更の履歴",
+      "title": "変更の履歴",
+      "empty": "まだ更新はありません。",
+      "added": "{name} を追加",
+      "undone": "元に戻しました"
+    },
+    "settings": {
+      "automatic": "モッドを自動で更新する",
+      "automaticHint": "Kiln は 1 日 1 回確認し、詳細で「自動」にしたモッドを更新します。新しいバージョンは 1 日待ってから入ります。",
+      "shared": "サーバーとプレイヤーで同じバージョンが必要なモッドも更新する",
+      "sharedHint": "サーバーが別のバージョンを受け付けると分かっている場合以外は、オフのままにしてください。",
+      "newer": "新しい Kiln Launcher がこの設定を保存したため、自動更新はオフです。",
+      "unreadable": "保存された設定を読み込めないため、自動更新はオフです。どれかを変更すると保存し直します。",
+      "notSaved": "設定は保存されませんでした"
     }
   }
 }

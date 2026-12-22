@@ -387,6 +387,22 @@ Since 0.2.0-dev.32.37 a spell can be held, as the game's Shroud Beam is: `Cast.C
   its length following `Range`; a `Vfx`'s `parameters`, `tint` and `size` (a game VFX's too) go into the beam's parameter
   block. The game's beam VFX given as the `Vfx` (by name or GUID, to tint it) still follows `Range`; another VFX keeps its
   own length.
+- **Its charge-up** (since 1.0.0). While the cast charges, the game shows an effect on the caster: the Shroud Beam's, or the
+  Fireball's with `"look": "fireball"`. `cast.vfx` replaces it with a game VFX or a `VfxBlock` of your own:
+
+  ```jsonc
+  "cast": { "channel": { "manaPerSecond": 16 }, "vfx": { "name": "game:VFX_Ability_Casting_Water", "tint": "#40c0ff" } }
+  ```
+
+  Kiln copies the object the game shows there and puts your VFX on it, so it lasts from the charge's start until the beam has
+  come (give it a VFX that lasts that long), others see it too, and the game's charge sounds stay. A tint needs a VFX with a
+  colour: the Shroud Beam's and the Fireball's own effects have none. The game writes the charge's time into the VFX's
+  `spell_charge_duration` parameter, when it has one.
+- **Shroud Fatigue** (since 1.0.0). The game's Shroud Beam brings Shroud Fatigue, which takes Time in the Shroud from the
+  caster. `"cast": { "channel": { "shroudFatigue": false } }` (C# `ShroudFatigue = false`) leaves it off: no Shroud Fatigue from
+  the cast and no Time in the Shroud taken by the item. `true` casts as the game's Shroud Beam does. Left out, it is off in a
+  mod made for mod API 1.0.0 or later, and on in a mod made for 0.x, which so casts as it did before (`kiln.log` says it once).
+  With it off, a `bonus` of your own on `shroud-time` still applies.
 - **Mana per second.** The game's channel pays twice a second while it is held, half of `ManaPerSecond` each time (an odd
   number's larger half first), and the cast stops when the player can't pay. The tooltip's Mana Cost is that half, as on the
   game's channel spells. `Charges`: one charge at each payment, or 0 for none.
@@ -394,8 +410,8 @@ Since 0.2.0-dev.32.37 a spell can be held, as the game's Shroud Beam is: `Cast.C
   `Ammo_T2_Spell_Bone_Channel_lvl15`) with a `projectile` delivery and no `cast.channel` fires one Kiln projectile at each of
   that channel's spawns, at its rhythm and mana per payment ([spells.md](spells.md#a-spell-like-a-game-spell)).
 - **What it can't do (yet).** Only a spell holds a cast, and only a beam is held: a held cone, zone or projectile is an
-  error by name, as are `ManaCost`, `ReleaseAt`, a cast `Vfx` and another animation on a held cast, and `Seconds` on its
-  beam.
+  error by name, as are `ManaCost`, `ReleaseAt` and another animation on a held cast, and `Seconds` on its beam. A bolt's or
+  a lob's `cast.vfx` is the effect at its release, not its charge-up.
 
 ## Deliveries
 How a spell, a wand's attack or an ability gets there. A spell's staff and a wand place it at the hand, an ability at the caster, facing where they aim.
@@ -843,6 +859,9 @@ var burst = Blocks.Define("frost_burst", new VfxBlock
 ```
 Every field is in [the builder's guide](../services/vfx-cook.md#the-definition). PNGs go in the mod's `vfx/` folder.
 
+Since 1.0 a block can also lay **ground decals** (`Decals`): the mod's own image flat on the ground, with a size, a lifetime and a fade
+([effects guide](vfx.md#decals-an-image-on-the-ground)).
+
 **A block in a data file is there from the first start. One from code is there from the next**, because the game lists its VFX once, before mod code runs. Built with Kiln.Sdk, a mod has its code's VFX at the first start too: the build bakes them into `blocks/generated/<mod>.json` ([baked.md](baked.md)). Until then what names it shows nothing, `handle.Status` says `Pending`, and the log and a toast say so. The definition is kept in `kiln/data/vfx/pending/<mod>/` and built at the next start. That file stays until deleted, even if the mod stops defining the block.
 
 Attach one with a `Vfx` field. It takes what `Define` returned or a block's name, `"other-mod:name"`, or `"game:<name>"` for one of the game's (`VfxRef.Game(...)` in C#). A game name is a template that carries the VFX, a sequence that plays it, or a GUID. Kiln picks the route:
@@ -855,7 +874,7 @@ Attach one with a `Vfx` field. It takes what `Define` returned or a block's name
 | `AreaBlock.Vfx` | The same | Where the area is, once. Its size is the VFX's own: it does not follow `Radius` |
 | `StatusBlock.Vfx` | A holder attachment for a looping `VfxBlock`, the buff's `whileApplied` entry for game effects and one-shots | On whoever has it, in place of the look's |
 | An `OnApply` effect's `Vfx` | The buff's `onCreate` entry, when it has no `Chance` and is on the target | When the status starts. Any other runs as an effect |
-| `Vfx.PlayAt(burst, position)` from code | A play. On a server, a relay on `kiln:vfx` | Kiln clients near it. A joiner does not see it |
+| `Vfx.PlayAt(burst, position)` from code | A play. On a server, a relay on `kiln:vfx` | Kiln clients near it. A joiner does not see it, unless the block has [ground decals](../services/vfx.md#how-long-an-effect-runs) |
 
 The game replicates the data routes to players in range, including joiners. A dedicated server carries the references and each client draws its own copy.
 
@@ -870,7 +889,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
 | `Attach` | Follow the slot while it plays, the default. What an effect spawns stays where the effect happened |
 | `Seconds` | On an effect, how long it plays. A VFX that runs until stopped needs this on an effect, or it is refused. A game VFX defaults to its template's life, else 5 s. Since 0.2.0-dev.32.37 a game VFX with a number parameter `duration` (a cast's ring, a status's glow) also runs that long, on every route, where its block is written: by GUID, by name when `Tint`, `Size` or `Parameters` are set too (or set `Parameters = { ["duration"] = ... }` yourself) |
 | `Loop` | On a zone: play it again each time it ends, until the zone does ([Zones](#zones)). Elsewhere an error: the game plays a VFX once there. Since 0.2.0-dev.32.37 |
-| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count` |
+| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count`, `age` |
 | `Tint` | A colour, `"#rrggbb"` or `"#rrggbbaa"`: a `VfxBlock`'s `color`, a game VFX's colour parameter (the one named `color`, else its first). Since 0.2.0-dev.32.37 |
 | `Size` | How big it draws: a `VfxBlock`'s `size` factor, a game VFX's `scaleMultiplier`, `scale` or `size` (the first it has). Since 0.2.0-dev.32.37 |
 
@@ -932,7 +951,7 @@ An affix's and an affix pool's id is `"mod:name"` itself, as rolled items keep i
 
 To rename a block, keep the oldest name in `Was`: `Blocks.Define("frostlance", new SpellBlock { Was = "frostbolt", ... })`. Nothing in a save notices.
 
-A rename without `Was` makes a new block. Stacks of the old item stay as `[Missing: mod:item]`. Anything placed in the world from the old block does not stay: the game leaves it out as it loads the world, with what was inside, and the next save makes that final. The same happens when a block has an error and is refused. Kiln logs a warning naming the old block, `kiln blocks list` shows it, and since 0.2.0-dev.33.23 Kiln [copies the world before that save](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+A rename without `Was` makes a new block. Stacks of the old item stay as `[Missing: mod:item]`. What was placed in the world from the old block is kept only as a plain thing of the game, where it can be (since 1.0: chests, decor, benches, beds, signs, doors, levers and teleporters, [what stays](../client.md#what-stays-as-a-plain-thing-since-10)); stations that work on their own, plants and water sources are left out as the game loads the world, with what was inside, and the next save makes that final. The same happens when a block has an error and is refused. A lock or rule your code enforced on a placed thing does not hold while the block is away. Kiln logs a warning naming the old block, `kiln blocks list` shows it, and since 0.2.0-dev.33.23 Kiln [copies the world before that save](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
 
 To get placed things back, add `Was` (or repair the block), restore that copy and start again. `Was` keeps the old block's GUIDs, so a chest in the copy is your renamed chest, with the same items.
 

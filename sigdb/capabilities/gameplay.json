@@ -172,7 +172,7 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:573-586",
+        "native/services/gameplay/gameplay.cpp:585-598",
         "native/services/gameplay/hooks.cpp:102-329",
         "native/services/gameplay/hooks.cpp:809-826"
       ],
@@ -261,7 +261,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:809-826",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:362"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:385"
       ],
       "confidence": "checked",
       "note": "The session row of the build hook group (state of the on-demand install)."
@@ -338,7 +338,7 @@
         "ItemCraftedEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:564",
+        "native/services/gameplay/gameplay.cpp:576",
         "native/services/gameplay/hooks.cpp:528-569",
         "native/services/gameplay/hooks.cpp:821"
       ],
@@ -379,7 +379,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:528-569",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:692"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:743"
       ],
       "confidence": "checked",
       "note": "Session row of the craft hook group: an observe detour (see gameplay.craft for the kiln-items station context it sets)."
@@ -403,7 +403,7 @@
         "ItemCraftedEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:565-572",
+        "native/services/gameplay/gameplay.cpp:577-584",
         "native/services/gameplay/craft_phase.h:31-39"
       ],
       "confidence": "checked",
@@ -454,7 +454,7 @@
         "ItemTossEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:608-614",
+        "native/services/gameplay/gameplay.cpp:620-626",
         "native/services/gameplay/intercept.cpp:458-545"
       ],
       "confidence": "checked"
@@ -560,7 +560,7 @@
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/entities.cpp:238-240",
         "native/services/gameplay/entities.cpp:286-292",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:504"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:556"
       ],
       "confidence": "checked",
       "note": "Session row of the entity hook group."
@@ -922,7 +922,7 @@
         ]
       },
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:555-559",
+        "native/services/gameplay/gameplay.cpp:567-571",
         "native/services/gameplay/intercept.cpp:220-259",
         "native/services/gameplay/intercept.cpp:265-283"
       ],
@@ -997,7 +997,7 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:606-607",
+        "native/services/gameplay/gameplay.cpp:618-619",
         "native/services/gameplay/hooks.cpp:603-665",
         "native/services/gameplay/hooks.cpp:869-870"
       ],
@@ -1058,7 +1058,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:603-665",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:347"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
       ],
       "confidence": "checked",
       "note": "Session row of the natural-spawn hook group."
@@ -1171,7 +1171,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:392-445",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:347"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
       ],
       "confidence": "checked",
       "note": "Session row of the terraform hook group. Class 4: a denial writes the impact result struct at compiled-in offsets (+0 code 0x18, +4, +8)."
@@ -1216,7 +1216,7 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:593-602",
+        "native/services/gameplay/gameplay.cpp:605-614",
         "native/services/gameplay/hooks.cpp:403-446"
       ],
       "note": "Since 0.2.0-dev.32.37. Off: unowned terraforming passes Kiln's zones as before (terra_owner.h Owner::Unknown)."
@@ -1300,7 +1300,7 @@
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47",
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104",
         "native/services/gameplay/protect.cpp:602",
-        "managed/services/Kiln.Gameplay/Protection.cs:436-437"
+        "managed/services/Kiln.Gameplay/Protection.cs:447-448"
       ],
       "note": "Reported from kiln.gameplay.protect's status (ranked_zones); the decision runs inside kiln.gameplay's zone_check, which the building, terraform and intercept checks already call. Zones without the flag are unchanged."
     },
@@ -1576,8 +1576,8 @@
         "Gameplay.WatchTeleports"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:404-423",
-        "native/services/gameplay/gameplay.cpp:531-608",
+        "native/services/gameplay/gameplay.cpp:416-435",
+        "native/services/gameplay/gameplay.cpp:543-620",
         "native/services/gameplay/intercept.cpp:97-105",
         "native/services/gameplay/intercept.cpp:401-412",
         "native/services/gameplay/program.cpp:92-106"

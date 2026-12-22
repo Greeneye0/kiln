@@ -227,6 +227,11 @@ key=$HOME/.config/kiln-release/updater.key
 # (the preflight alone signs nothing)
 ((preflight_only)) || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
 # ---------------------------------------------------------------- preflight, part 1 (nothing written yet)
+# KILN_SITE_DIR (the site checkout the MCP data bundle reads): the environment, else ~/.config/kiln-release/site.env. One
+# that is not a checkout of its site stops here: the MCP data would lack the wiki pages, or hold the wrong ones
+source "$lib/site-env.sh"
+load_site_env
+check_site_env "$here/roadmap.py"
 # The roadmap (tools/release/roadmap.py, releasing.md "The roadmap"): a release needs its entry on frostdev.io/kiln/roadmap
 # (the first upcoming one in tools/release/roadmap/roadmap.json), which publish.sh moves to the released ones. Checked
 # before anything is built; a test build (--beta, --worktree) only warns.
@@ -1229,11 +1234,13 @@ windows_launchers() {
   ((signing)) && wargs+=(--config "{\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"$here/authenticode.sh\",\"args\":[\"sign\",\"%1\"]}}}}")
   rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
   (cd "$src" && quiet low "${win_env[@]}" "${direct[@]}" tools/launcher/build-windows.sh --runtime none "${wargs[@]}")
+  quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --present
   made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
     (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus --runtime "$runtime_zip" "${wargs[@]}")
+    quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --absent
     made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
   stage_done launcher-windows -- "${made[@]}"
@@ -1256,6 +1263,8 @@ fi
 if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
 (cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles appimage --runtime none --version "$version" --config "$(resources "$notices")")
+# the front end is packed compressed into the binary, where the check of the packages cannot read it: checked here
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1263,6 +1272,7 @@ rm -rf "$lin_target/release/bundle" "$KILN_OUT/bundles/linux-nexus"
 # no test build in the Nexus build (KILN_LAUNCHER_CHANNEL is empty here: test builds have no Nexus build)
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --nexus --bundles appimage,deb --runtime "$runtime_zip" --version "$version" \
   --config "$(resources "$notices")")
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --absent
 made+=("$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)" "$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)")
 fi
 stage_done launcher-linux-final -- "${made[@]}"

@@ -245,7 +245,10 @@ public static unsafe partial class Assets
             throw ServiceCaps.Unavailable(Caps.Catalog, T == null ? "kiln.assets is not loaded"
                 : "kiln.assets is older than 0.2.0-dev.28: it has no blob catalog");
         if (!Capabilities.Is(Caps.Catalog)) throw ServiceCaps.Unavailable(Caps.Catalog);
-        var owner = Owner();
+        if (!TryCaller("Assets.OpenBlobCatalog", out var mod))
+            return new BlobCatalogOpenResult(false, "the calling mod has unloaded", null,
+                new BlobCatalogInfo(0, 0, BlobCatalogStatus.Unavailable, false, false, default));
+        var owner = mod.Owner;
         var raw = new AssetsNative.CatalogInfo { Size = (uint)sizeof(AssetsNative.CatalogInfo) };
         ulong handle = 0;
         var rc = ex->BlobCatalogOpen(owner, (uint)mode, &handle, &raw);

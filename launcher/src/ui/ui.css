@@ -405,9 +405,11 @@
 .k-toast-detail[data-cut] { -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .k-toast-detail[data-open] { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .k-toast-more { align-self: flex-start; margin-top: 2px; font-size: 14.5px; }
-/* (O3) under a detail: "Show all" on the left, the card's buttons on the right, 8 px below the text */
+/* (O3) under a detail (33.25: or under the title, OK and two more without one): "Show all" on the left, the card's
+   buttons on the right, 8 px below the text */
 .k-toast-foot { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
-.k-toast-foot > .k-toast-actions { margin: 7px 0 0 auto; align-self: auto; }
+/* (33.25) OK · Get <requirement> · Get <requirement> · Undo can be wider than the card: they wrap, right-aligned */
+.k-toast-foot > .k-toast-actions { margin: 7px 0 0 auto; align-self: auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .k-toast-foot > .k-toast-more { margin-right: auto; }
 .k-toast-earlier { margin-top: 6px; }
 .k-toast-earlier-title { color: var(--k-text-0); }

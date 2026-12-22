@@ -3,6 +3,7 @@
 // World.Update<T>, World.WriteField and World.WriteAt change a component through the game's own write tracking, inside
 // Kiln's write program, so the save and replication see the change. Capability world.tracked_writes. Guide:
 // docs/kiln/services/world.md; evidence: docs/re/world.md "Tracked writes".
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -292,10 +293,14 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
     public static Task<WorldWriteResult> Write<T>(EntityId entity, T value) where T : unmanaged, IGameComponent<T>
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.Write", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return WorldWrites.Unloaded(entity, T.Name);
         var t = WorldWrites.Use("World.Write", entity);
         if (WorldWrites.LayoutProblem(typeof(T), T.Name, T.QualifiedName, T.Size, sizeof(T), entity) is { } bad) return Task.FromResult(bad);
+        if (late is not null) return WorldWrites.Unloaded(entity, T.Name);
         return WorldWrites.Submit(t, entity, T.Name, 0, new ReadOnlySpan<byte>(&value, sizeof(T)), whole: true, change: null);
     }
 
@@ -313,13 +318,17 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<WorldWriteResult> Update<T>(EntityId entity, WorldChange<T> change) where T : unmanaged, IGameComponent<T>
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.Update", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return WorldWrites.Unloaded(entity, T.Name);
         ArgumentNullException.ThrowIfNull(change);
         var t = WorldWrites.Use("World.Update", entity);
         if (WorldWrites.LayoutProblem(typeof(T), T.Name, T.QualifiedName, T.Size, sizeof(T), entity) is { } bad) return Task.FromResult(bad);
         if (WorldWrites.UpdateWhyNot?.Invoke(typeof(T)) is { } why)
             return Task.FromResult(new WorldWriteResult { Status = WorldWriteStatus.LayoutMismatch, Entity = entity, Component = T.Name, Reason = why });
+        if (late is not null) return WorldWrites.Unloaded(entity, T.Name);
         return WorldWrites.Submit(t, entity, T.Name, 0, default, whole: true, change: (data, size) =>
         {
             if (size != (uint)sizeof(T)) return false;  // another layout on this build: leave the component alone
@@ -340,8 +349,11 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<WorldWriteResult> WriteField(EntityId entity, string component, string path, object? value)
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.WriteField", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return WorldWrites.Unloaded(entity, component);
         ArgumentException.ThrowIfNullOrEmpty(component);
         var t = WorldWrites.Use("World.WriteField", entity);
         if (!GameTypes.Available) throw new KilnUnavailableException("kiln.types", "World.WriteField reads the field's place from the game's type table");
@@ -351,6 +363,7 @@ public static unsafe partial class World
         if (!GameValueCodec.IsScalar(field.Kind)) throw new ArgumentException($"{path} is a {field.Kind}; set its fields one by one", nameof(path));
         Span<byte> bytes = stackalloc byte[8];
         GameValueCodec.Write(bytes, field.Kind, field.Size, value, field.EnumValues, path);
+        if (late is not null) return WorldWrites.Unloaded(entity, type.Name);
         return WorldWrites.Submit(t, entity, type.Name, offset, bytes[..field.Size], whole: false, change: null);
     }
 
@@ -365,11 +378,15 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<WorldWriteResult> WriteAt<T>(EntityId entity, string component, int offset, T value) where T : unmanaged
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.WriteAt", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return WorldWrites.Unloaded(entity, component);
         ArgumentException.ThrowIfNullOrEmpty(component);
         if (offset < 0) throw new ArgumentException("an offset is not negative", nameof(offset));
         var t = WorldWrites.Use("World.WriteAt", entity);
+        if (late is not null) return WorldWrites.Unloaded(entity, component);
         return WorldWrites.Submit(t, entity, component, offset, new ReadOnlySpan<byte>(&value, sizeof(T)), whole: false, change: null);
     }
 
@@ -456,6 +473,12 @@ internal static unsafe class WorldWrites
         }
     }
 
+    /// <summary>Since 1.0 the answer to a write asked for by a mod that unloaded: it never ran.</summary>
+    internal static Task<WorldWriteResult> Unloaded(EntityId entity, string component) => Task.FromResult(new WorldWriteResult
+    {
+        Status = WorldWriteStatus.Dropped, Entity = entity, Component = component, Reason = "the calling mod has unloaded",
+    });
+
     /// <summary>The checks every write starts with: the argument, the thread, the capability.</summary>
     internal static WorldWritesTable* Use(string api, EntityId entity)
     {
@@ -497,12 +520,9 @@ internal static unsafe class WorldWrites
             PendingById[cookie] = pending;
             if (mod is not null)
             {
-                if (!ByMod.TryGetValue(mod, out var set))
-                {
-                    ByMod[mod] = set = [];
-                    mod.Retiring += () => Retire(mod);
-                }
-                set.Add(cookie);
+                // a gone mod is on the thread only for a Kiln service's write in its cleanup: that one is not tracked
+                if (!ByMod.TryGetValue(mod, out var set) && mod.TryOnRetiring(() => Retire(mod))) ByMod[mod] = set = [];
+                set?.Add(cookie);
             }
         }
         var id = Encoding.UTF8.GetBytes(who ?? mod?.Info.Id ?? "");

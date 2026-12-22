@@ -96,6 +96,8 @@ pub fn run() {
     #[cfg(feature = "self-update")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
+        // a restart must not repeat this start's link or file
+        .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
             // the release version the relay hears, as About shows it (commands/community.rs)
@@ -425,6 +427,21 @@ pub fn run() {
             commands::app::app_render_report,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_rows,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_plan,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_update,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_switch,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_apply_queued,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_cancel,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_history,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_undo_preview,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_undo,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_settings,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_set,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_told,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_manage,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_auto,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_news,
             commands::app::app_desktop_set,
             commands::app::app_locales,
             commands::app::app_sandbox_set,
@@ -640,6 +657,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         for line in kiln_manage::saves::profile_saves::recover_all(&d) {
             commands::app::launcher_log("saves", &line);
         }
+        // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
+        #[cfg(feature = "self-update")]
+        commands::mod_updates::startup(app.clone(), &d);
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)

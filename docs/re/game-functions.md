@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.46, stable
+- Version: 0.1.47, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -669,6 +669,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 | `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
+| `render.allocateBindlessRange` | Allocate Bindless Range | client | any | internal | call | `ui.model_overlay` | `render/AllocateBindlessRange` | - |
 
 ## Signatures and taps
 
@@ -7891,4 +7892,14 @@ The water simulation's maintenance, once a step where this process runs a world'
 - Stability: internal; capability: `build.water_wake_retry`
 - Parameters: simulation: opaquePtr (rcx)
 - Returns: `void`
+
+### `render.allocateBindlessRange`
+
+Takes a range of slots in the graphics device's bindless texture table, for the device's life; it locks the allocator itself. Returns the first slot in the low 32 bits and the count in the high 32 (0 when the table has no room) (native/services/ui/overlay_store.cpp).
+
+- Stable id: `0x00360290`
+- Symbol: `render/AllocateBindlessRange` (client, any, win64)
+- Stability: internal; capability: `ui.model_overlay`
+- Parameters: device: opaquePtr (rcx), flag: u8 (dl), count: u32 (r8d)
+- Returns: `u64`
 

@@ -79,6 +79,10 @@ public sealed class NativeTamingTests : IDisposable
             return Ready;
         }
 
+        // the mod each ray, spawn and spawn notice of a bait ran for (its ray budget, EntitySpawnedEvent.Origin)
+        public readonly List<(string Call, string? Mod)> RanFor = new();
+        private void Ran(string call) => RanFor.Add((call, ModContext.CurrentMod?.Info.Id));
+
         public BaitIdentity Identity(EntityId entity)
         {
             if (FailLookup) throw new InvalidOperationException("identity offline");
@@ -87,12 +91,14 @@ public sealed class NativeTamingTests : IDisposable
 
         public void PublishBait(EntityRef bait, Guid template, WorldPosition at)
         {
+            Ran("publish");
             Published.Add(bait);
             OnPublish?.Invoke(bait);
         }
 
         public WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why)
         {
+            Ran("ray");
             GroundAsked.Add((from, maxDown));
             why = GroundY is null ? GroundWhy : null;
             return GroundY is { } y ? new WorldPosition(from.X, y, from.Z) : null;
@@ -105,6 +111,7 @@ public sealed class NativeTamingTests : IDisposable
         {
             why = SpawnWhy;
             if (SpawnWhy is not null) return EntityRef.None;
+            Ran("spawn");
             Spawned.Add((template, at));
             var e = new EntityId(9000u + (uint)Spawned.Count);
             Alive.Add(e);

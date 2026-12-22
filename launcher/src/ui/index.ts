@@ -15,7 +15,7 @@ export { Field, TextInput, TextArea, Select, NumberInput, Slider, Toggle, WellIn
 export type { FieldProps, ToggleProps, SliderProps, SelectProps, NumberInputProps, WellInputProps } from "./Form";
 export { Modal, ConfirmDanger, ArchText, typeToConfirm, setTypeToConfirm } from "./Modal";
 export type { ModalProps, ConfirmDangerProps } from "./Modal";
-export { toast, Toaster, useToasts, notifyPlacementCleanup, openLines } from "./Toast";
+export { toast, Toaster, useToasts, notifyPlacementCleanup, openLines, undoAction } from "./Toast";
 export type { ToastAction, ToastOptions } from "./Toast";
 export { TaskProgress, TaskTray, ProgressBar, StepPip, StepTrack, useTaskStep, runTask, waitTask, useTasks, useTaskFeed } from "./TaskProgress";
 export type { RunTaskOptions, PipState, StepTrackProps } from "./TaskProgress";
@@ -34,5 +34,5 @@ export { SortableList } from "./SortableList";
 export { Menu, useRowContextMenu } from "./Menu";
 export type { MenuItem } from "./Menu";
 export { PathText } from "./PathText";
-export { fmtBytes, fmtAgo, fmtTime, shortHash, errorText, installNote, splitPath } from "./format";
+export { fmtBytes, fmtAgo, fmtTime, fmtDay, shortHash, errorText, installNote, splitPath } from "./format";
 export { KILN_EASE, animateIn, animateSwitch, glimmerProps, motionOff, prefersReducedMotion, sparkGlimmer, stopMotion, useRevealGroup } from "./motion";

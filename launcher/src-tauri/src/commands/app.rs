@@ -7,6 +7,7 @@ use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -496,6 +497,20 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
     let r = start(&running);
     drop(map);
     r
+}
+
+/// Whether a task runs, other than one of `kind`.
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+pub(crate) fn busy_besides(kind: &str) -> bool {
+    TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && e.task.kind != kind)
+}
+
+/// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+pub(crate) fn cancel_tasks(kind: &str) {
+    for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
+        e.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Serializes a task result (for `spawn_task` closures).
@@ -1641,6 +1656,61 @@ fn copy_assets_task(app: &AppHandle, kind: &str, from: std::path::PathBuf) -> Re
         }
         to_value(assets_status()?)
     }))
+}
+
+/// The flags that say how this launcher runs. Everything else a start is given is for that start only: a link, a file
+/// to open, a check.
+const RESTART_ARGS: [&str; 8] = ["--deck", "--desktop", crate::render::ARG_SOFTWARE, crate::render::ARG_GPU,
+    crate::render::ARG_DMABUF, crate::render::ARG_NO_DMABUF, crate::sandbox::ARG_OFF, crate::sandbox::ARG_ON];
+
+/// The program and the flags a restart keeps. Passing on all of them would open the first start's link again.
+fn restart_args(args: Vec<OsString>) -> Vec<OsString> {
+    args.into_iter().enumerate()
+        .filter(|(i, a)| *i == 0 || a.to_str().is_some_and(|a| RESTART_ARGS.contains(&a)))
+        .map(|(_, a)| a)
+        .collect()
+}
+
+/// Tauri's record of how the launcher was started, with a restart's arguments only: its own restart and the Windows
+/// installer of a self-update pass them on. Managed by the builder, so it stands instead of the one Tauri would make.
+pub fn restart_env() -> tauri::Env {
+    let mut env = tauri::Env::default();
+    env.args_os = restart_args(std::mem::take(&mut env.args_os));
+    env
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+    use tauri::Manager;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_restart_keeps_how_the_launcher_runs_and_nothing_it_was_asked_to_do_once() {
+        for once in [&["--link", "kiln://crucible/H7QK-3MZP"][..], &["kiln://crucible/H7QK-3MZP"],
+            &["--nxm", "nxm://enshrouded/mods/1/files/2"], &["nxm://enshrouded/mods/1/files/2"],
+            &["--open-mod", "/home/p/glow.kiln"], &["/home/p/glow.kiln"], &["--selftest", "--out", "/tmp/x"], &["--mcp"]] {
+            let start: Vec<&str> = ["kiln-launcher", "--deck"].into_iter().chain(once.iter().copied()).collect();
+            assert_eq!(restart_args(args(&start)), args(&["kiln-launcher", "--deck"]), "{once:?}");
+        }
+        let flags = ["kiln-launcher", "--desktop", "--software-render", "--gpu-render", "--dmabuf", "--no-dmabuf",
+            "--no-webkit-sandbox", "--webkit-sandbox"];
+        assert_eq!(restart_args(args(&flags)), args(&flags));
+        // the program stays whatever it is called
+        assert_eq!(restart_args(args(&["/opt/Kiln Launcher/kiln-launcher"])), args(&["/opt/Kiln Launcher/kiln-launcher"]));
+        assert_eq!(restart_args(Vec::new()), Vec::<OsString>::new());
+    }
+
+    #[test]
+    fn tauri_restarts_with_the_record_the_builder_managed() {
+        let mut env = restart_env();
+        env.args_os = args(&["kiln-launcher", "--kept-by-the-builder"]);
+        let app = tauri::test::mock_builder().manage(env).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        assert_eq!(app.env().args_os, args(&["kiln-launcher", "--kept-by-the-builder"]));
+    }
 }
 
 #[cfg(test)]

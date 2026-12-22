@@ -597,6 +597,7 @@ public static partial class Build
 
     internal static bool Editing(BuildEditKind kind, CellBox box, BuildOptions o)
     {
+        if (o.Transaction is { IsInert: true }) return false;  // a late call's: its edit would have no history
         o.Transaction?.Validate(o);
         if (!Events.HasSubscribers<BuildEditingEvent>()) return true;
         return !Events.Post(new BuildEditingEvent(kind, box, o.Actor, Caller, o.Label)).Canceled;

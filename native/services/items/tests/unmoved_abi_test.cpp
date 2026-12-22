@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Exercise the published production table with every game feature unavailable. No game memory or files are accessed.
 #include <windows.h>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include "kiln_api.h"
@@ -39,8 +40,15 @@ int main(int argc, char** argv) {
     if (main(&api, 1, &info) != KILN_OK || !items) return 1;
     int checks = 0, failed = 0;
     auto check = [&](bool ok, const char* text) { ++checks; if (!ok) { ++failed; std::printf("FAIL %s\n", text); } };
-    check(items->header.version == 9 && items->header.size == 424 && items->read_marked,
+    // v9 is append-only: read_marked, then the perk slots pair, then the item configs pair (kiln_items.h).
+    static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
+                  offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
+                  offsetof(KilnItemsApi, item_configs_write) == 432 && sizeof(KilnItemsApi) == 440);
+    check(items->header.version == 9 && items->header.size == 440 && items->read_marked,
           "the production table preserves v9 and read_marked at 400");
+    check(items->item_configs_read && items->item_configs_write &&
+          items->item_configs_write(1, nullptr) == KILN_ERR_UNAVAILABLE,
+          "item configs are appended but unavailable on an unverified host");
     check(items->perk_slots_read && items->perk_slots_write && items->perk_slots_write(1, nullptr) == KILN_ERR_UNAVAILABLE,
           "perk slots are appended but unavailable on an unverified host");
     KilnItemsPerkSlots slots{sizeof(KilnItemsPerkSlots), 42, 7, 88, 1, {99}};

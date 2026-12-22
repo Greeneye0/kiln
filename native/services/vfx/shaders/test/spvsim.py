@@ -629,6 +629,10 @@ class Sim:
             return (struct.unpack("<e", struct.pack("<H", lo))[0], struct.unpack("<e", struct.pack("<H", hi))[0])
         if n == 66:
             return f32(math.sqrt(sum(p * p for p in x[0])))
+        if n == 73:     # FindILsb
+            return map1(lambda p: (p & -p).bit_length() - 1 if p else U32)
+        if n == 75:     # FindUMsb
+            return map1(lambda p: p.bit_length() - 1 if p else U32)
         if n == 68:
             a_, b = x
             return (f32(a_[1] * b[2] - a_[2] * b[1]), f32(a_[2] * b[0] - a_[0] * b[2]), f32(a_[0] * b[1] - a_[1] * b[0]))

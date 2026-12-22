@@ -134,33 +134,55 @@ public static class Offers
     /// refused (no such entity, a player, the game's own offer, another mod's offer); use <see cref="TryAdd"/> to get
     /// the reason without an exception.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static void Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null)
     {
-        if (!TryAdd(entity, text, verb, handler, out var why, options))
+        // late: nothing is offered and nothing thrown
+        if (!ModContext.TryCallerOrRetired("Offers.Add", System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return;
+        if (!TryAddAs(mod, entity, text, verb, handler, out var why, options))
             throw new InvalidOperationException($"Offers.Add({entity}): {why}");
     }
 
     /// <summary><see cref="Add"/> that returns false and the reason instead of throwing.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool TryAdd(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason,
         OfferOptions? options = null)
+    {
+        if (!ModContext.TryCallerOrRetired("Offers.TryAdd", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+        {
+            reason = "the mod has unloaded";
+            return false;
+        }
+        return TryAddAs(mod, entity, text, verb, handler, out reason, options);
+    }
+
+    // TryAdd for a caller already named (also Kiln.Blocks' UpgradeStation.Offer).
+    internal static bool TryAddAs(ModContext? owner, EntityId entity, string? text, uint verb, Action<OfferAccepted> handler,
+        out string reason, OfferOptions? options)
     {
         Services.RequireTickThread("Offers.Add");
         ArgumentNullException.ThrowIfNull(handler);
         var spec = SpecOf(text, verb, options);
-        var owner = ModContext.CurrentMod;
         reason = Offer(entity.Value, spec, owner, handler);
         return reason.Length == 0;
     }
 
     /// <summary>Spawns <paramref name="template"/> (as <c>Spawn.Entity</c>) and puts an offer on it. The task completes
     /// with the entity once it exists; a refused offer throws (the entity stays: destroy it if you do not want it).</summary>
-    public static async Task<EntityId> SpawnWithOffer(string template, WorldPosition position, string? text, uint verb,
-        Action<OfferAccepted> handler, OfferOptions? options = null, SpawnOptions? spawn = null)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static Task<EntityId> SpawnWithOffer(string template, WorldPosition position, string? text, uint verb,
+        Action<OfferAccepted> handler, OfferOptions? options = null, SpawnOptions? spawn = null) =>
+        // the offer is the caller's, whatever runs the continuation; late: nothing is spawned
+        ModContext.TryCallerOrRetired("Offers.SpawnWithOffer", System.Reflection.Assembly.GetCallingAssembly(), out var owner)
+            ? SpawnWithOfferAs(owner, template, position, text, verb, handler, options, spawn)
+            : Task.FromResult(EntityId.None);
+
+    private static async Task<EntityId> SpawnWithOfferAs(ModContext? owner, string template, WorldPosition position, string? text,
+        uint verb, Action<OfferAccepted> handler, OfferOptions? options, SpawnOptions? spawn)
     {
         Gameplay.Used();
         ArgumentNullException.ThrowIfNull(handler);
         var spec = SpecOf(text, verb, options);  // a bad text throws before anything is spawned
-        var owner = ModContext.CurrentMod;       // the offer is the caller's, whatever runs the continuation
         var e = await Spawn.Entity(template, position, 0, spawn);
         Services.RequireTickThread("Offers.SpawnWithOffer");
         var why = Offer(e.Value, spec, owner, handler);
@@ -170,23 +192,34 @@ public static class Offers
 
     /// <summary>Takes your offer off <paramref name="entity"/>: Kiln removes only the components it added (within a step
     /// or two). False when the calling mod has no offer there. Tick thread.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool Remove(EntityId entity)
     {
+        // the calling mod's offers, also from its own thread (they are filed under it); late: nothing
+        if (!ModContext.TryCallerOrRetired("Offers.Remove", System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return false;
         Gameplay.Used();
         Services.RequireTickThread("Offers.Remove");
-        return RemoveAs(entity.Value, ModContext.CurrentMod);
+        return RemoveAs(entity.Value, mod);
     }
 
     /// <summary>The calling mod has an offer on <paramref name="entity"/> (pending or active; EMF's offer_active).</summary>
-    public static bool IsActive(EntityId entity) => Status(entity) is OfferStatus.Pending or OfferStatus.Active;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool IsActive(EntityId entity) =>
+        ModContext.TryCallerOrRetired("Offers.IsActive", System.Reflection.Assembly.GetCallingAssembly(), out var mod) &&
+        StatusAs(mod, entity) is OfferStatus.Pending or OfferStatus.Active;
 
     /// <summary>Where the calling mod's offer on <paramref name="entity"/> stands.</summary>
-    public static OfferStatus Status(EntityId entity)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static OfferStatus Status(EntityId entity) =>
+        ModContext.TryCallerOrRetired("Offers.Status", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? StatusAs(mod, entity)
+            : OfferStatus.None;
+
+    private static OfferStatus StatusAs(ModContext? owner, EntityId entity)
     {
         Services.RequireTickThread("Offers.Status");
         Gameplay.Used();
         SyncWorld();
-        var owner = ModContext.CurrentMod;
         if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !Present(e))
             return OfferStatus.None;
         if (e.Removing) return OfferStatus.Removing;
@@ -346,7 +379,8 @@ public static class Offers
 
     private static void Watch(ModContext? owner)
     {
-        if (owner != null && Watched.Add(owner)) owner.Retiring += () => Retire(owner);
+        // never add first: the cleanup of a gone mod never runs, so the set would keep it
+        if (owner != null && !Watched.Contains(owner) && owner.TryOnRetiring(() => Retire(owner))) Watched.Add(owner);
     }
 
     private static bool RemoveAs(uint entity, ModContext? owner)

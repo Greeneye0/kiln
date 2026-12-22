@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: the held-weapon mesh glow's SPIR-V matcher and rewriter (mesh_glow_patch.h; kiln#325).
 #include "mesh_glow_patch.h"
+#include "spirv_uses.h"
 
 #include <bit>
 #include <cstdio>
@@ -13,6 +14,8 @@
 
 namespace kui::mesh_glow {
 namespace {
+
+using kui::spirv::for_each_ssa_use_slot;
 
 constexpr uint32_t kMagic = 0x07230203u, kMaxVersion = 0x00010600u, kMaxId = 0x3FFFFFu;
 constexpr size_t kMaxWords = size_t{1} << 26;
@@ -147,152 +150,6 @@ constexpr uint32_t kGlslFMix = 46;
 constexpr uint32_t kGlslNormalize = 69;
 constexpr uint32_t kGlslNMax = 80;
 constexpr uint32_t kGlslNClamp = 81;
-
-// Visits every operand word offset k in [1, wc) of a function-body instruction that holds an SSA value-use ID
-// (never result type, result ID, literal operands, or OpPhi incoming block labels).
-template <typename Fn>
-void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
-    auto visit = [&](uint32_t k) {
-        if (k < wc) fn(k);
-    };
-    auto visit_range = [&](uint32_t first) {
-        for (uint32_t k = first; k < wc; ++k) fn(k);
-    };
-    switch (op) {
-        case OpNop:
-        case OpLine:
-        case OpNoLine:
-        case OpFunction:
-        case OpFunctionParameter:
-        case OpFunctionEnd:
-        case OpLabel:
-        case OpBranch:
-        case OpSelectionMerge:
-        case OpLoopMerge:
-        case OpKill:
-        case OpReturn:
-        case OpUnreachable:
-        case OpTerminateInvocation:
-        case OpIgnoreIntersectionKHR:
-        case OpTerminateRayKHR:
-        case OpDemoteToHelperInvocation:
-        case OpEmitVertex:
-        case OpEndPrimitive:
-        case OpEmitStreamVertex:
-        case OpEndStreamPrimitive:
-        case OpControlBarrier:
-        case OpMemoryBarrier:
-        case OpLifetimeStart:
-        case OpLifetimeStop:
-            return;
-        case OpBranchConditional:
-        case OpSwitch:
-        case OpReturnValue:
-            visit(1);
-            return;
-        case OpPhi:
-            for (uint32_t k = 3; k < wc; k += 2) fn(k);
-            return;
-        case OpExtInst:
-        case OpExtInstWithForwardRefsKHR:
-            visit_range(5);  // w[3]=extSet, w[4]=literal instruction opcode
-            return;
-        case OpLoad:
-        case OpArrayLength:
-        case OpCompositeExtract:
-            visit(3);  // w[4..]=memory access / array member / literal indices
-            return;
-        case OpStore:
-        case OpCopyMemory:
-            visit(1);
-            visit(2);  // w[3..]=memory access literals
-            return;
-        case OpCopyMemorySized:
-        case OpAtomicFlagClear:
-            visit(1);
-            visit(2);
-            visit(3);
-            return;
-        case OpAtomicStore:
-            visit(1);
-            visit(2);
-            visit(3);
-            visit(4);
-            return;
-        case OpVariable:
-            visit(4);  // w[3]=storage class literal; w[4]=optional initializer ID
-            return;
-        case OpVectorShuffle:
-        case OpCompositeInsert:
-        case OpSDot:
-        case OpUDot:
-        case OpSUDot:
-            visit(3);
-            visit(4);  // w[5..]=literal components / indices / optional PackedVectorFormat
-            return;
-        case OpSDotAccSat:
-        case OpUDotAccSat:
-        case OpSUDotAccSat:
-            visit(3);
-            visit(4);
-            visit(5);  // w[6]=optional PackedVectorFormat literal
-            return;
-        case OpGroupNonUniformBallotBitCount:
-            visit(3);
-            visit_range(5);  // w[4]=GroupOperation literal
-            return;
-        case OpImageSampleImplicitLod:
-        case OpImageSampleExplicitLod:
-        case OpImageSampleProjImplicitLod:
-        case OpImageSampleProjExplicitLod:
-        case OpImageFetch:
-        case OpImageRead:
-        case OpImageSparseSampleImplicitLod:
-        case OpImageSparseSampleExplicitLod:
-        case OpImageSparseSampleProjImplicitLod:
-        case OpImageSparseSampleProjExplicitLod:
-        case OpImageSparseFetch:
-        case OpImageSparseRead:
-            visit(3);
-            visit(4);
-            visit_range(6);  // w[5]=optional ImageOperands bitmask literal
-            return;
-        case OpImageSampleDrefImplicitLod:
-        case OpImageSampleDrefExplicitLod:
-        case OpImageSampleProjDrefImplicitLod:
-        case OpImageSampleProjDrefExplicitLod:
-        case OpImageGather:
-        case OpImageDrefGather:
-        case OpImageSparseSampleDrefImplicitLod:
-        case OpImageSparseSampleDrefExplicitLod:
-        case OpImageSparseSampleProjDrefImplicitLod:
-        case OpImageSparseSampleProjDrefExplicitLod:
-        case OpImageSparseGather:
-        case OpImageSparseDrefGather:
-            visit(3);
-            visit(4);
-            visit(5);
-            visit_range(7);  // w[6]=optional ImageOperands bitmask literal
-            return;
-        case OpImageWrite:
-            visit(1);
-            visit(2);
-            visit(3);
-            visit_range(5);  // w[4]=optional ImageOperands bitmask literal
-            return;
-        default:
-            if ((op >= OpGroupIAdd && op <= OpGroupSMax) ||
-                (op >= OpGroupNonUniformIAdd && op <= OpGroupNonUniformLogicalXor) ||
-                (op >= OpGroupIAddNonUniformAMD && op <= OpGroupSMaxNonUniformAMD)) {
-                visit(3);
-                visit_range(5);  // w[4]=GroupOperation literal
-                return;
-            }
-            // Standard value-producing instructions: w[1]=result type, w[2]=result ID, w[3..]=operand IDs.
-            visit_range(3);
-            return;
-    }
-}
 
 constexpr uint32_t pack4(char a, char b, char c, char d) {
     return uint32_t(uint8_t(a)) | uint32_t(uint8_t(b)) << 8 | uint32_t(uint8_t(c)) << 16 | uint32_t(uint8_t(d)) << 24;

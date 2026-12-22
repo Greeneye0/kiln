@@ -4,7 +4,7 @@
 // matches.
 //  - A creature or another world entity: EntityData's positional identity (template and position at the save), through a
 //    Kiln service attachment of the strict scope kiln:gate (one value per entity: its key text). So it is saved, matched
-//    after a restart, kept 3 sessions when never found and dropped with the entity exactly as Kiln.World's transform scales
+//    after a restart, kept waiting while it is not found and dropped with a destroyed entity exactly as Kiln.World's transform scales
 //    are, and an uncertain match (two candidates) is refused, never guessed (R4). Text "t:<template>@x,y,z".
 //  - A player's entity, or a character: CharacterKey, "c:<account hex>.<character id>". Never a miss while the character is
 //    not in game ("away").

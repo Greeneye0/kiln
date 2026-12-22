@@ -7,6 +7,7 @@ import { LibraryCard } from "../../../components/LibrarySettings";
 import { ProfilesCard } from "../../../components/ProfilesSettings";
 import { CruciblePacksCard } from "../../../crucible/Profiles";
 import { useCrucibleOn } from "../../../crucible/state";
+import { AutoUpdateRows } from "../../../modInstall";
 import { saveSettings } from "../../../deck/mode";
 import { NumberInput, Toggle, setTypeToConfirm, typeToConfirm } from "../../../ui";
 import { CardGroup, Group, SettingRow } from "../parts";
@@ -37,13 +38,14 @@ function AddingGroup() {
   const set = useSetSettings();
   const v = s.data;
   return (
-    <Group id="adding" items={["addToActive", "folderNotes", "dailyUpdates", "typeToConfirm"]}>
+    <Group id="adding" items={["addToActive", "folderNotes", "dailyUpdates", "autoUpdates", "autoShared", "typeToConfirm"]}>
       <SettingRow id="addToActive" htmlFor="st-add-active"
         control={<Toggle id="st-add-active" checked={v?.addToActiveProfile !== false} disabled={!v} onChange={(on) => set({ addToActiveProfile: on })} />} />
       <SettingRow id="folderNotes" htmlFor="st-folder-notes"
         control={<Toggle id="st-folder-notes" checked={v?.modFolderNotes !== false} disabled={!v} onChange={(on) => set({ modFolderNotes: on })} />} />
       <SettingRow id="dailyUpdates" htmlFor="st-daily-updates"
         control={<Toggle id="st-daily-updates" checked={v?.modUpdatesDaily === true} disabled={!v} onChange={(on) => set({ modUpdatesDaily: on })} />} />
+      <AutoUpdateRows />
       <TypeToConfirmRow />
     </Group>
   );

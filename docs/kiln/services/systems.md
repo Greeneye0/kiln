@@ -77,7 +77,9 @@ wrap.Dispose();   // or let the mod's unload remove it
   the next step: no call starts after it) or when the mod unloads (the unload waits until no call of the mod's stages
   runs, up to 2 s; a still-running callback remains rooted and is reaped after it finishes). `Stats` sums calls, entities, time, faults and budget overruns over the wrap's stages.
 - **Refusals.** `Ok = false`: the program is not in that world, it has no update there, native SET is loaded (it
-  replaces the game's program runner, so Kiln stays out of it and takes existing wraps out). A capability that is off
+  replaces the game's program runner, so Kiln stays out of it and takes existing wraps out), or, since 1.0, the calling
+  mod has unloaded (then `Wrap` is a wrap that does nothing, not null, so leftover code that uses it does not throw).
+  A capability that is off
   throws `KilnUnavailableException`. `WorldKind.Prediction` throws `ArgumentException` where `systems.wraps.prediction`
   is off (the prediction storage has no table of its own; before 0.2.0-dev.29.18 always); where it is on, see
   [the prediction storage](#the-prediction-storage-worldkindprediction-since-020-dev2918).

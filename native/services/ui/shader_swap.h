@@ -10,7 +10,9 @@
 //    driver hands out again never matches;
 //  - a refused or crashed compile is made again with the game's own modules in the same call.
 // Records: "<size>-<hash>-<patched hash> v<version>" when the patched copy depends on more than the game's shader (Config.record_result:
-// another set of hooks is tried again), else "<size>-<hash> v<version>". Hashes are FNV-1a 64 of the SPIR-V bytes.
+// another set of hooks is tried again), else "<size>-<hash> v<version>". Hashes are FNV-1a 64 of the SPIR-V bytes. A patch that makes
+// both kinds of copy (Config.result_version) sets Entry::key.result for the ones that carry more: those are recorded in the
+// first form, with result_version, the rest in the second.
 // Everything here runs on the game's threads inside its Vulkan calls: one mutex per patch, no waits on another thread.
 #pragma once
 #include <windows.h>
@@ -132,6 +134,7 @@ struct Config {
     uint32_t version;         // a record of another version is not read
     bool record_result;       // the record names the patched copy's hash
     size_t miss_cache_max;    // past this cache size, don't keep more unrelated candidates
+    uint32_t result_version = 0;  // without record_result: the version of records of entries whose patcher set Key.result
 };
 
 class Swap {
@@ -147,11 +150,13 @@ public:
         logf(level, "ui: %s: %s", c_.name, b);
     }
 
+    uint32_t version_of(const Key& key) const { return !c_.record_result && key.result ? c_.result_version : c_.version; }
+
     std::string record_of(const Key& key) const {
         char b[96];
-        if (c_.record_result)
+        if (c_.record_result || key.result)
             std::snprintf(b, sizeof b, "%llu-%016llx-%016llx v%u", static_cast<unsigned long long>(key.size),
-                          static_cast<unsigned long long>(key.hash), static_cast<unsigned long long>(key.result), c_.version);
+                          static_cast<unsigned long long>(key.hash), static_cast<unsigned long long>(key.result), version_of(key));
         else
             std::snprintf(b, sizeof b, "%llu-%016llx v%u", static_cast<unsigned long long>(key.size),
                           static_cast<unsigned long long>(key.hash), c_.version);
@@ -161,10 +166,13 @@ public:
     bool parse_record(const std::string& line, Key* key, unsigned* version) const {
         unsigned long long size = 0, hash = 0, result = 0;
         unsigned v = 0;
-        if (c_.record_result ? std::sscanf(line.c_str(), "%llu-%llx-%llx v%u", &size, &hash, &result, &v) != 4
-                             : std::sscanf(line.c_str(), "%llu-%llx v%u", &size, &hash, &v) != 3)
-            return false;
-        *key = Key{size, hash, c_.record_result ? result : 0};
+        const bool three = (c_.record_result || c_.result_version) &&
+                           std::sscanf(line.c_str(), "%llu-%llx-%llx v%u", &size, &hash, &result, &v) == 4;
+        if (!three) {
+            result = 0;
+            if (c_.record_result || std::sscanf(line.c_str(), "%llu-%llx v%u", &size, &hash, &v) != 3) return false;
+        }
+        *key = Key{size, hash, result};
         *version = v;
         return true;
     }
@@ -205,12 +213,15 @@ public:
             if (end == std::string::npos) end = off.size();
             Key key;
             unsigned version = 0;
-            if (parse_record(off.substr(at, end - at), &key, &version) && version == c_.version && !is_off_locked(key))
+            if (parse_record(off.substr(at, end - at), &key, &version) && version == version_of(key) && !is_off_locked(key))
                 off_.push_back(key);
             at = end + 1;
         }
         return crashed;
     }
+
+    // Inside a patcher only (it runs under this patch's lock): whether the copy that key names is on the off list.
+    bool off_locked(const Key& key) const { return is_off_locked(key); }
 
     struct Got {
         Entry* entry = nullptr;

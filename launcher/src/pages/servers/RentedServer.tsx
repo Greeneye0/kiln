@@ -17,7 +17,7 @@ import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
-import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, fmtBytes, pickPaths, runTask, toast, type MenuItem } from "../../ui";
+import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
@@ -230,7 +230,7 @@ function RentedServerPage({ id }: { id: string }) {
       const backup = applied?.backup;
       const undo = backup && (plan.what === "remove" || plan.what === "change");
       toast.ok(t("servers.rented.plan.written"), t("servers.rented.plan.restartHost"),
-        undo ? { ms: 20_000, actions: [{ label: t("servers.mods.undo"), onClick: () => void ask({ kind: "restore", backup }) }] } : {});
+        undo ? { ms: 20_000, actions: [undoAction(() => void ask({ kind: "restore", backup }), t("servers.mods.undo"))] } : {});
       setPlan(null);
       qc.invalidateQueries({ queryKey: rk.backups(id) });
     } catch (e) {

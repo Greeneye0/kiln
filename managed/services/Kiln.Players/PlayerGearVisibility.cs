@@ -684,39 +684,45 @@ internal static unsafe class PlayerGearVisibilityRuntime
 
     internal static Task<PlayerGearVisibilityResult> SetByEntity(EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return NotRun(entity, slots, hidden & slots);
         if (!entity.IsPlayer)
             throw new ArgumentException($"{api}: {entity} is not a player entity (1 to 1023)", nameof(entity));
         CheckRequiredMask(slots, nameof(slots));
         CheckOptionalMask(hidden, nameof(hidden));
         RequireServerWrite(api);
         var requested = hidden & slots;
+        if (Outdated(api, mod)) return NotRun(entity, slots, requested);
         var live = FindLivePlayer(entity);
         if (live is null)
             return Task.FromResult(StaleResult(entity, slots, requested, $"player entity {entity} is not an in-game player session"));
-        return SubmitForLive(live, slots, requested, isReplay: false);
+        return SubmitForLive(live, slots, requested, mod);
     }
 
     internal static Task<PlayerGearVisibilityResult> SetByPlayer(Player player, PlayerGearSlots slots, PlayerGearSlots hidden, string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return NotRun(player?.Entity ?? default, slots, hidden & slots);
         ArgumentNullException.ThrowIfNull(player);
         CheckRequiredMask(slots, nameof(slots));
         CheckOptionalMask(hidden, nameof(hidden));
         RequireServerWrite(api);
         var requested = hidden & slots;
+        if (Outdated(api, mod)) return NotRun(player.Entity, slots, requested);
         if (!player.InGame || !player.Entity.IsPlayer)
             return Task.FromResult(StaleResult(player.Entity, slots, requested, "that player snapshot is not in game"));
         var live = FindLivePlayer(player.Entity);
         if (live is null || !SamePlayerSession(live, player))
             return Task.FromResult(StaleResult(player.Entity, slots, requested, "that player session has ended or the entity slot changed hands"));
-        return SubmitForLive(live, slots, requested, isReplay: false);
+        return SubmitForLive(live, slots, requested, mod);
     }
 
     internal static Task<PlayerGearVisibilityResult> SetByRef(PlayerRef player, PlayerGearSlots slots, PlayerGearSlots hidden, string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return NotRun(player.Entity.Id, slots, hidden & slots);
         CheckRequiredMask(slots, nameof(slots));
         CheckOptionalMask(hidden, nameof(hidden));
         RequireServerWrite(api);
         var requested = hidden & slots;
+        if (Outdated(api, mod)) return NotRun(player.Entity.Id, slots, requested);
         if (player.IsNone)
             return Task.FromResult(StaleResult(EntityId.None, slots, requested, "PlayerRef.None names no player"));
 
@@ -754,7 +760,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
             if (live is null)
                 return Task.FromResult(StaleResult(EntityId.None, slots, requested, "that player is not currently online"));
         }
-        return SubmitForLive(live, slots, requested, isReplay: false);
+        return SubmitForLive(live, slots, requested, mod);
     }
 
     private static void RequireServerWrite(string api)
@@ -783,6 +789,16 @@ internal static unsafe class PlayerGearVisibilityRuntime
         (snapshot.AccountId == 0 || live.AccountId == snapshot.AccountId) &&
         (snapshot.SteamId == 0 || live.SteamId == snapshot.SteamId);
 
+    // A late call's answer: a finished task that wrote nothing.
+    private static Task<PlayerGearVisibilityResult> NotRun(EntityId entity, PlayerGearSlots slots, PlayerGearSlots requested) =>
+        Task.FromResult(new PlayerGearVisibilityResult(entity, slots, requested, null, null, PlayerGearVisibilityStatus.Dropped,
+            "the calling mod has unloaded: nothing was written", null, null, null, null));
+
+    // The retired instance's own write (Kiln running its code as it unloads) goes through, as in 33.23: the choice is saved
+    // with the character and nothing else puts it back. Not once a newer instance of the mod runs: that one's choice wins.
+    private static bool Outdated(string api, ModContext? mod) =>
+        mod is { Gone: true } && ModContext.Replaced(mod) && ModContext.LateCall(api, mod);
+
     private static PlayerGearVisibilityResult StaleResult(EntityId entity, PlayerGearSlots slots, PlayerGearSlots requested, string reason) =>
         new(entity, slots, requested, null, null, PlayerGearVisibilityStatus.StaleSession, reason, null, null, null, null);
 
@@ -799,9 +815,10 @@ internal static unsafe class PlayerGearVisibilityRuntime
         }
     }
 
-    private static Task<PlayerGearVisibilityResult> SubmitForLive(Player live, PlayerGearSlots slots, PlayerGearSlots requested, bool isReplay)
+    // mod: the mod that asked (null: Kiln's own); a replay of a saved choice is Kiln's own.
+    private static Task<PlayerGearVisibilityResult> SubmitForLive(Player live, PlayerGearSlots slots, PlayerGearSlots requested,
+        ModContext? mod, bool isReplay = false)
     {
-        var mod = isReplay ? null : ModContext.CurrentMod;
         var owner = isReplay ? 0UL : Services.CallerOwner;
         var key = KeyOf(live);
         // Opening a store can itself announce a load. Do it before registering the first request in that world.
@@ -817,15 +834,16 @@ internal static unsafe class PlayerGearVisibilityRuntime
         {
             PendingById.Add(id, pending);
             state.Pending.Add(id, pending);
-            if (mod is not null)
+            // Tracked so the mod's unload cancels it. Not the retired instance's own write (it must reach the save, and
+            // nothing would take it out again), and not one whose mod went gone just now: nothing here holds that mod.
+            var tracked = false;
+            if (mod is { Gone: false })
             {
-                if (!PendingByMod.TryGetValue(mod, out var set))
-                {
+                if (!PendingByMod.TryGetValue(mod, out var set) && mod.TryOnRetiring(() => RetireMod(mod)))
                     PendingByMod[mod] = set = [];
-                    mod.Retiring += () => RetireMod(mod);
-                }
-                set.Add(id);
+                tracked = set?.Add(id) == true;
             }
+            if (!tracked) pending.Mod = null;
         }
 
         int rc;
@@ -855,19 +873,21 @@ internal static unsafe class PlayerGearVisibilityRuntime
 
     internal static bool ReleaseByEntity(EntityId entity, PlayerGearSlots slots, string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return false;
         if (!entity.IsPlayer)
             throw new ArgumentException($"{api}: {entity} is not a player entity (1 to 1023)", nameof(entity));
         CheckRequiredMask(slots, nameof(slots));
         RequireServerWrite(api);
-        return FindLivePlayer(entity) is { } live && ReleaseForLive(live, slots, api);
+        return !Outdated(api, mod) && FindLivePlayer(entity) is { } live && ReleaseForLive(live, slots, api);
     }
 
     internal static bool ReleaseByPlayer(Player player, PlayerGearSlots slots, string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return false;
         ArgumentNullException.ThrowIfNull(player);
         CheckRequiredMask(slots, nameof(slots));
         RequireServerWrite(api);
-        if (!player.InGame || !player.Entity.IsPlayer) return false;
+        if (Outdated(api, mod) || !player.InGame || !player.Entity.IsPlayer) return false;
         return FindLivePlayer(player.Entity) is { } live && SamePlayerSession(live, player) && ReleaseForLive(live, slots, api);
     }
 
@@ -1079,7 +1099,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
             slots &= ~state.Handled;
             if (rec is null || slots == 0 || b.Read(player.Entity) is not { Source: PlayerStateOrigin.Server } snapshot ||
                 (snapshot.Known & slots) != slots) continue;
-            try { _ = SubmitForLive(player, slots, (PlayerGearSlots)rec.Hidden & slots, isReplay: true); }
+            try { _ = SubmitForLive(player, slots, (PlayerGearSlots)rec.Hidden & slots, mod: null, isReplay: true); }
             catch (KilnUnavailableException) { return; } // capability changed while this tick was being dispatched
         }
     }

@@ -41,11 +41,20 @@ public static partial class Items
     /// </code></example>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    public static async Task<GiveOrDropResult> GiveOrDrop(EntityId target, ItemId item, int count = 1, Gear? gear = null,
-        GiveOptions options = GiveOptions.None)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static Task<GiveOrDropResult> GiveOrDrop(EntityId target, ItemId item, int count = 1, Gear? gear = null,
+        GiveOptions options = GiveOptions.None) =>
+        ModContext.TryCallerOrRetired("Items.GiveOrDrop", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? GiveOrDropAs(mod, target, item, count, gear, options)
+            : Task.FromResult(new GiveOrDropResult(ItemsResult.Fail(ItemsStatus.Unavailable, target, item, count, Unloaded), 0,
+                EntityId.None, Unloaded));
+
+    // Not in the public member: an async method's frames are not the caller's (GetCallingAssembly would name Kiln.Items).
+    private static async Task<GiveOrDropResult> GiveOrDropAs(ModContext? mod, EntityId target, ItemId item, int count, Gear? gear,
+        GiveOptions options)
     {
         if (count is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(count), count, "Items.GiveOrDrop: 1 to 65535");
-        var given = await Give(target, item, count, gear, options & ~GiveOptions.AllOrNothing);
+        var given = await GiveAs(mod, target, item, count, gear, options & ~GiveOptions.AllOrNothing, null);
         var rest = RestOf(given, count);
         if (rest == 0) return new GiveOrDropResult(given, 0, EntityId.None, null);
         if (rest < 0 || options.HasFlag(GiveOptions.DryRun))

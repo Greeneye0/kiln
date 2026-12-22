@@ -82,10 +82,13 @@ public static unsafe partial class Items
     [RequiresCapability(Caps.Instances)]
     [ServerOnly]
     [TickThreadOnly]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static Task<ItemsResult> Replace(EntityId owner, ItemInstanceRef old, ItemId item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None)
     {
         const string api = "Items.Replace";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return LateResult(owner, item, count);
         Require(api);
         if (!ReplacesAvailable)
             return Task.FromResult(ItemsResult.Fail(ItemsStatus.Unavailable, owner, item, count, ReplacesMissing()));
@@ -118,7 +121,7 @@ public static unsafe partial class Items
         if (options.HasFlag(GiveOptions.DryRun)) r.Flags |= ItemsNative.DryRun;
         r.Slot = now.Location.Slot.Value;
         r.Pide = old.Entity.Id.Value;
-        return SubmitReplace(ReplaceRequestOf(r, old.Item, stamp, socket), api);
+        return SubmitReplace(mod, ReplaceRequestOf(r, old.Item, stamp, socket), api);
     }
 
     /// <summary>The whole native request of a replacement: the give, sized as a KilnItemsReplaceRequest, then the old item,

@@ -114,6 +114,8 @@ public sealed class VfxParametersTests
         Assert.Equal(VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["color"] = "#4080ff", ["size"] = 2f }, (f, w) => new Exception(w)),
             l.Block(new VfxParams().Set("color", new Color(0x40, 0x80, 0xff)).Set("size", 2f)));
         Assert.Equal("color", l.TintParameter!.Name);
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "age"], l.Parameters.Select(p => p.Name));  // age since 1.0
+        Assert.Equal(VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2f }, (f, w) => new Exception(w)), l.Block(new VfxParams().Set("age", 2f)));
         Assert.Null(Vfx.Layout(VfxId.Of(Guid.NewGuid())));
     }
 

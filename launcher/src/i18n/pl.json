@@ -7560,7 +7560,8 @@
         "many": "Zamknięto {count} powiadomień",
         "other": "Zamknięto {count} powiadomień"
       },
-      "closeAllCount": "Zamknij wszystkie ({count})"
+      "closeAllCount": "Zamknij wszystkie ({count})",
+      "earlierButton": "{button}: {title}"
     },
     "banner": {
       "hide": "Ukryj",
@@ -10589,6 +10590,8 @@
         "standaloneEml": "{writer} zmodyfikował {file} podczas ostatniego uruchomienia bez zachowania pełnej pary czystych kopii zapasowych Kiln. Weryfikacja plików w Steam, dopóki {writerFile} pozostaje w folderze gry, powtórzy tę rozbieżność przy kolejnym uruchomieniu. Nadal korzystaj z {writerFile} bez powtarzania weryfikacji w Steam albo przenieś {writerFile} poza folder gry przed jednorazową weryfikacją w Steam dla Kiln.",
         "verifyLoopTitle": "Steam już sprawdził pliki gry, ale coś zmienia je ponownie przy każdym uruchomieniu",
         "verifyLoop": "Sprawdzanie plików przez Steam zostało już wykonane dla tej gry, ale dane znów się zmieniły. Inny loader modów lub inne narzędzie zapisuje je od nowa przy każdym uruchomieniu gry, więc ponowne sprawdzenie w Steam tego nie naprawi.",
+        "verifyLoopWaitingTitle": "Kiln poprosił Steam o sprawdzenie plików gry, ale potem znów się zmieniły",
+        "verifyLoopWaiting": "Kiln poprosił Steam o sprawdzenie plików gry ({verifyAt}) i nie widział jeszcze, żeby to sprawdzanie się zakończyło, ale potem dane się zmieniły. Jeśli inny loader modów lub inne narzędzie zapisuje je od nowa przy każdym uruchomieniu gry, ponowne sprawdzenie w Steam tego nie naprawi.",
         "verifyLoopLoaders": "Kiln znalazł {staleBackupLoaders} i starą kopię zapasową {staleBackupFiles}: zanim ponownie sprawdzisz pliki, przenieś starą kopię poza folder gry, a te loadery też przenieś albo wyłącz."
       },
       "outside-loader": {
@@ -10705,7 +10708,10 @@
         "placed": "Rzeczy do postawienia: {placed}.",
         "items": "Przedmioty, które mogły być w jego skrzyniach: {items}.",
         "copied": "Kiln skopiował świat sprzed tego do {folder}.",
-        "notCopied": "Kiln nie mógł wcześniej skopiować świata: {why}."
+        "notCopied": "Kiln nie mógł wcześniej skopiować świata: {why}.",
+        "keptTitle": "Brakuje moda: to, co postawił, stoi jako zwykłe przedmioty",
+        "keptText": "W tym uruchomieniu brakuje moda, którego rzeczy stoją w świecie. Nic z nich nie ginie: stoją tam jako zwykłe przedmioty z gry, z całą zawartością, dopóki mod nie wróci. W tym czasie własne zamki i zasady moda nie działają.",
+        "kept": "Zachowane jako zwykłe przedmioty: {kept}."
       },
       "voxel-store": {
         "title": "Świat przekracza standardową pamięć budowania",
@@ -10752,7 +10758,8 @@
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
         "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",
-        "unknown": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln."
+        "unknown": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",
+        "kept": "Zainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nUruchom ponownie przez Kiln."
       },
       "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u).",
       "compat-layers": "Kliknij Napraw w sekcji Ustawienia Windows poniżej. Windows raz poprosi o zgodę administratora, a Cofnij wszystko przywraca.\nLub zmień to ręcznie ({programs}): kliknij program prawym przyciskiem, otwórz Właściwości > Zgodność, kliknij „Zmień ustawienia dla wszystkich użytkowników” i odznacz „Uruchom ten program jako administrator” oraz tryb zgodności."
@@ -11313,6 +11320,233 @@
     },
     "sponsored": {
       "label": "Sponsorowane"
+    }
+  },
+  "modInstall": {
+    "update": "Zaktualizuj do {version}",
+    "newUpload": "Pobierz nowy plik",
+    "newUploadOf": "{version}, wgrana ponownie",
+    "updateButton": "Zaktualizuj",
+    "updateCount": {
+      "one": "Zaktualizuj {count} mod",
+      "few": "Zaktualizuj {count} mody",
+      "many": "Zaktualizuj {count} modów",
+      "other": "Zaktualizuj {count} moda"
+    },
+    "updateAll": "Zaktualizuj wszystko ({count})",
+    "whatsNew": "Co nowego",
+    "checking": "Sprawdzanie…",
+    "updating": "Aktualizowanie…",
+    "waiting": "Gotowe. Wejdzie, gdy zamkniesz grę.",
+    "openPage": "Otwórz stronę",
+    "checkAgain": "Sprawdź ponownie",
+    "tryAgain": "Spróbuj ponownie",
+    "updateKiln": "Zaktualizuj Kiln",
+    "updateKilnThenMod": "Zaktualizuj Kiln, potem mod",
+    "noKilnYet": "Nie wyszedł jeszcze Kiln, na którym działa.",
+    "updatesWith": "Aktualizuje się z {pack}",
+    "manageMyself": "Zarządzaj samodzielnie",
+    "letPack": "Niech zarządza nim {pack}",
+    "goBack": "Wróć do {version}",
+    "staysOn": "Zostaje na {version}",
+    "news": {
+      "one": "Zaktualizowano {count} mod.",
+      "few": "Zaktualizowano {count} mody.",
+      "many": "Zaktualizowano {count} modów.",
+      "other": "Zaktualizowano {count} moda."
+    },
+    "failedTitle": "Aktualizacja nie weszła",
+    "why": {
+      "notChecked": "Nie udało się sprawdzić {name}. Sprawdź ponownie.",
+      "sourceMoved": "{name} wskazuje teraz inne źródło aktualizacji. Potwierdź je w menu moda i sprawdź ponownie.",
+      "notNewer": "{name} nie ma nowszej wersji.",
+      "noChecksum": "Kiln nie może sprawdzić pobranego pliku {name}. Pobierz go ze strony moda.",
+      "needsNewerKiln": "{name} {version} wymaga nowszego Kiln.",
+      "notPremium": "Aby pobrać {name} tutaj, Nexus Mods wymaga Premium. Pobierz go ze strony moda.",
+      "pinned": "{name} pochodzi z modpacka i aktualizuje się razem z nim.",
+      "stays": "Wybrano pozostanie na tej wersji {name}.",
+      "undone": "Cofnięto {name} {version}. Ta wersja nadal jest na liście wersji moda.",
+      "unavailable": "{name} nie da się tu zaktualizować."
+    },
+    "short": {
+      "notChecked": "Nie udało się sprawdzić",
+      "notNewer": "Brak nowszej wersji",
+      "noChecksum": "Kiln nie może sprawdzić pobranego pliku",
+      "needsNewerKiln": "Wymaga nowszego Kiln",
+      "notPremium": "Nexus Mods wymaga do tego Premium",
+      "pinned": "Pochodzi z modpacka",
+      "stays": "Zostajesz na tej wersji",
+      "undone": "Cofnięto tę wersję",
+      "unavailable": "Nie da się tu zaktualizować"
+    },
+    "ask": {
+      "unknownFit": "Kiln nie potrafi stwierdzić, czy {name} {version} pasuje do twojej gry.",
+      "shared": "Serwer i gracze potrzebują tej samej wersji {name}.",
+      "dataTooBig": "{name} ma ponad 64 MB danych, więc Kiln nie robi ich kopii. Można wrócić do starej wersji, ale nie do starych danych.",
+      "together": "Te aktualizują się razem.",
+      "running": "Gra jest uruchomiona. Pobieranie zaczyna się teraz, a aktualizacja wejdzie, gdy zamkniesz grę.",
+      "serverProfile": "Ten profil należy do serwera. Serwer może potrzebować wersji, które masz.",
+      "keepsNone": "Ustawienia nie trzymają wcześniejszych wersji, więc nie będzie można wrócić.",
+      "brings": "{name} potrzebuje też {others}. Dodać?",
+      "authors": "{name} podaje teraz innych autorów: {candidate}. Twoja kopia jest od: {installed}.",
+      "authorsUnknown": "Kiln nie potrafi stwierdzić, kto zrobił tę wersję {name}.",
+      "notInstalled": "Ta wersja {name} pochodzi z paczki Crucible, której nie masz.",
+      "canGoBack": "Jeśli nie zadziała, możesz wrócić do {from}."
+    },
+    "window": {
+      "title": "Zaktualizuj",
+      "titleOne": "Zaktualizuj {name}",
+      "titleAll": "Zaktualizuj wszystko",
+      "titleResult": "Aktualizacje",
+      "planning": "Sprawdzanie, co by się zmieniło…",
+      "working": "Pobieranie i sprawdzanie…",
+      "nothing": "Nie ma nic do zaktualizowania.",
+      "notUpdating": "Bez aktualizacji",
+      "include": "Zaktualizuj {name}",
+      "fits": "Pasuje do twojego Kiln",
+      "size": "Do pobrania: {size}",
+      "published": "Wydana: {date}",
+      "fromPack": "Z paczki Crucible {pack}",
+      "changes": "Przeczytaj, co się zmieniło",
+      "unknown": {
+        "one": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry.",
+        "few": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasują do twojej gry.",
+        "many": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry.",
+        "other": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry."
+      },
+      "unknownBack": "Jeśli któryś nie zadziała, możesz wrócić do obecnej wersji.",
+      "leaveOut": "Pomiń je",
+      "notes": "Co nowego w {version}",
+      "background": "Kontynuuj w tle",
+      "canceling": "Anulowanie…",
+      "canceled": "Anulowano. Nic się nie zmieniło.",
+      "notCheckedMany": {
+        "one": "Nie udało się sprawdzić {count} moda. Sprawdź ponownie.",
+        "few": "Nie udało się sprawdzić {count} modów. Sprawdź ponownie.",
+        "many": "Nie udało się sprawdzić {count} modów. Sprawdź ponownie.",
+        "other": "Nie udało się sprawdzić {count} moda. Sprawdź ponownie."
+      },
+      "pinnedMany": {
+        "one": "{count} mod pochodzi z modpacka i aktualizuje się razem z nim.",
+        "few": "{count} mody pochodzą z modpacka i aktualizują się razem z nim.",
+        "many": "{count} modów pochodzi z modpacka i aktualizuje się razem z nim.",
+        "other": "{count} moda pochodzi z modpacka i aktualizuje się razem z nim."
+      }
+    },
+    "result": {
+      "done": {
+        "one": "Zaktualizowano {count} mod",
+        "few": "Zaktualizowano {count} mody",
+        "many": "Zaktualizowano {count} modów",
+        "other": "Zaktualizowano {count} moda"
+      },
+      "failed": {
+        "one": "{count} bez aktualizacji",
+        "few": "{count} bez aktualizacji",
+        "many": "{count} bez aktualizacji",
+        "other": "{count} bez aktualizacji"
+      },
+      "addAndUpdate": "Dodaj i zaktualizuj",
+      "notNow": "Nie teraz",
+      "updateAnyway": "Zaktualizuj mimo to"
+    },
+    "fail": {
+      "network": "Pobieranie się urwało.",
+      "hashMismatch": "Pobrany plik nie jest tym, który podaje strona, więc nic się nie zmieniło.",
+      "refused": "Kiln tego nie zainstalował, więc nic się nie zmieniło.",
+      "needsKiln": "Wymaga nowszego Kiln.",
+      "unsupported": "Kiln nie może użyć tego pliku.",
+      "changed": "W międzyczasie mody się zmieniły.",
+      "gone": "Profilu albo nowej wersji już nie ma.",
+      "disk": "Kiln nie mógł zapisać swoich plików. Sprawdź, czy dysk nie jest pełny.",
+      "canceled": "Anulowano.",
+      "unknown": "Nie weszło.",
+      "stops": "Mod {other} przestałby działać, więc nic się nie zmieniło."
+    },
+    "wait": {
+      "prefix": "Nie zaktualizowano samo: {why}",
+      "serverBound": "Ten profil należy do serwera.",
+      "serverElsewhere": "Serwer działa na innym komputerze.",
+      "packBrings": "Ten mod pochodzi z modpacka.",
+      "packCopy": "To kopia z paczki Crucible.",
+      "fromNexus": "Aktualizacje z Nexus Mods czekają, aż naciśniesz Zaktualizuj.",
+      "gameOpen": "Czeka na zamknięcie gry.",
+      "busy": "Kiln jest zajęty czymś innym.",
+      "notChecked": "Ostatnie sprawdzanie aktualizacji się nie zakończyło.",
+      "sameVersion": "Tę samą wersję wgrano ponownie.",
+      "notCompatible": "Kiln nie potrafi stwierdzić, czy pasuje.",
+      "otherSource": "Kiln nie potrafi stwierdzić, czy pochodzi z tego samego miejsca co twoja kopia.",
+      "otherOwner": "Strona pobierania należy teraz do innego konta.",
+      "otherAuthor": "Kiln nie potrafi stwierdzić, czy to ci sami autorzy.",
+      "bringsAnother": "Zmieniłby się też inny mod.",
+      "sharedWithServer": "Serwer i gracze potrzebują tej samej wersji.",
+      "dataTooBig": "Jego dane są za duże, by je skopiować.",
+      "noWayBack": "Ustawienia nie trzymają wersji, do której można wrócić.",
+      "noDate": "Źródło nie podaje daty wydania.",
+      "futureDate": "Data wydania jest w przyszłości.",
+      "wrongClock": "Zegar komputera chyba źle chodzi.",
+      "tooNew": "Zainstaluje się sam dzień po wydaniu.",
+      "groupWaits": "Aktualizuje się razem z {other}, który czeka."
+    },
+    "choice": {
+      "label": "Aktualizacje tego moda",
+      "automatic": "Automatyczne",
+      "ask": "Pytaj mnie",
+      "stay": "Zostań na {version}",
+      "mainOff": "Automatyczne aktualizacje są wyłączone.",
+      "turnOn": "Włącz je"
+    },
+    "toast": {
+      "updatedOne": "{name} jest teraz w wersji {version}",
+      "updatedMany": {
+        "one": "Zaktualizowano {count} mod",
+        "few": "Zaktualizowano {count} mody",
+        "many": "Zaktualizowano {count} modów",
+        "other": "Zaktualizowano {count} moda"
+      },
+      "wentBack": "{name} znów ma wersję {version}",
+      "wentBackMany": "Przywrócono poprzedni stan",
+      "removed": "{name} znów usunięto",
+      "canceled": "Anulowano. Po zamknięciu gry nic się nie zmieni.",
+      "notWaiting": "Już nie czekała.",
+      "afterClose": "Zaktualizowano po zamknięciu gry: {names}",
+      "notApplied": "Nie zaktualizowano: {names}",
+      "notAppliedAll": "Czekające aktualizacje nie weszły",
+      "atStart": "O ostatniej aktualizacji",
+      "needsAnswer": "Aktualizacja czeka na twoją odpowiedź",
+      "show": "Pokaż",
+      "found": "Lista pokazuje, co możesz zaktualizować. Nic jeszcze nie pobrano."
+    },
+    "undo": {
+      "title": "Wróć",
+      "action": "Wróć",
+      "failed": "Nie udało się wrócić",
+      "no": "Tej aktualizacji nie można już cofnąć.",
+      "backTo": "{name} wraca do {version}.",
+      "asBefore": "{name} wraca do poprzedniego stanu.",
+      "settingsGone": "Kopię ustawień usunięto przy porządkach, więc ustawienia zostają, jakie są.",
+      "dataOf": "Dane: {name}",
+      "keepData": "Zachowaj dzisiejsze dane",
+      "oldData": "Użyj danych sprzed aktualizacji",
+      "alsoFor": "Zmienia je to też dla: {profiles}.",
+      "noCopy": "Nie ma kopii danych sprzed aktualizacji, więc zostają dzisiejsze.",
+      "leaves": "Usunięte z powrotem, bo dodała to aktualizacja: {names}"
+    },
+    "history": {
+      "open": "Co się zmieniło",
+      "title": "Co się zmieniło",
+      "empty": "Nie było jeszcze aktualizacji.",
+      "added": "Dodano {name}",
+      "undone": "Cofnięta"
+    },
+    "settings": {
+      "automatic": "Aktualizuj mody samoczynnie",
+      "automaticHint": "Kiln sprawdza raz dziennie i aktualizuje mody, które ustawisz na Automatyczne w ich szczegółach. Nowa wersja najpierw czeka jeden dzień.",
+      "shared": "Także mody, które serwer i gracze muszą mieć w tej samej wersji",
+      "sharedHint": "Zostaw wyłączone, chyba że wiesz, że twój serwer przyjmie inną wersję.",
+      "newer": "Te wybory zapisał nowszy Kiln Launcher, więc automatyczne aktualizacje są wyłączone.",
+      "unreadable": "Kiln nie może odczytać zapisanych wyborów, więc automatyczne aktualizacje są wyłączone. Zmiana któregoś zapisze je od nowa.",
+      "notSaved": "Wybór nie został zapisany"
     }
   }
 }

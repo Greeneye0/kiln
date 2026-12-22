@@ -292,6 +292,7 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
     const uint32_t bx = wd[0] / kBlock, by = wd[1] / kBlock, bz = wd[2] / kBlock;
     std::vector<uint8_t> dirty(static_cast<size_t>(bx) * by * bz, 0);
     std::vector<uint8_t> addressed(wn, 0);  // the cells this write sets (the transient journal's input)
+    uint32_t from[3] = {w->dims[0], w->dims[1], w->dims[2]}, to[3] = {0, 0, 0};  // the box round the cells that change
     for (uint32_t z = 0; z < w->dims[2]; ++z)
         for (uint32_t y = 0; y < w->dims[1]; ++y) {
             const size_t src = (static_cast<size_t>(z) * w->dims[1] + y) * w->dims[0];
@@ -303,6 +304,8 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
                 if (cur[dst + x] == nv) continue;
                 cur[dst + x] = nv;
                 ++changed;
+                from[0] = std::min(from[0], x), from[1] = std::min(from[1], y), from[2] = std::min(from[2], z);
+                to[0] = std::max(to[0], x + 1), to[1] = std::max(to[1], y + 1), to[2] = std::max(to[2], z + 1);
                 const uint32_t gx = (x + ox) / kBlock, gy = (y + oy) / kBlock, gz = (z + oz) / kBlock;
                 dirty[(static_cast<size_t>(gz) * by + gy) * bx + gx] = 1;
             }
@@ -320,13 +323,19 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
         }
         return done(KILN_OK);
     }
-    // policy, on the box actually changed (metres)
+    // policy (metres): bases on the write's box, zones on the box round the cells that change, as write_blocks does (a
+    // shape's box has a margin of cells round the shape that it leaves alone)
     const KilnVec3 lo{cell_lo(*v, 0, w->origin[0]), cell_lo(*v, 1, w->origin[1]), cell_lo(*v, 2, w->origin[2])};
     const KilnVec3 hi{cell_lo(*v, 0, w->origin[0] + static_cast<int32_t>(w->dims[0])),
                       cell_lo(*v, 1, w->origin[1] + static_cast<int32_t>(w->dims[1])),
                       cell_lo(*v, 2, w->origin[2] + static_cast<int32_t>(w->dims[2]))};
     if (w->flags & KILN_BUILD_F_RESPECT_ZONES) {
-        if (const uint32_t zone = zone_denies_box(w->actor, lo, hi, zone_action)) {
+        const auto corner = [&](const uint32_t at[3]) {
+            return KilnVec3{cell_lo(*v, 0, w->origin[0] + static_cast<int32_t>(at[0])),
+                            cell_lo(*v, 1, w->origin[1] + static_cast<int32_t>(at[1])),
+                            cell_lo(*v, 2, w->origin[2] + static_cast<int32_t>(at[2]))};
+        };
+        if (const uint32_t zone = zone_denies_box(w->actor, corner(from), corner(to), zone_action)) {
             r.flags |= KILN_BUILD_R_ZONE;
             r.zone = zone;
             return done(KILN_ERR_REVOKED);

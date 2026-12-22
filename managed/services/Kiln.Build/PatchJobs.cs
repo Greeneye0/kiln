@@ -2,13 +2,16 @@
 // Patch jobs (since 0.2.0-dev.32.18): a BuildJob that walks only the blocks of a BuildPatchSet, through Build.ApplyPatchStep
 // (Patches.cs), on the jobs' shared budget or its own pace. Everything else (pausing, cancel, rollback, holds, the one
 // history entry) is the job's.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public sealed partial class BuildJob
 {
     private readonly BuildPatchSet? _patches;
 
-    internal BuildJob(BuildPatchSet set, BuildOptions options) : this(set.Bounds, static (_, v) => v, options)
+    internal BuildJob(BuildPatchSet set, BuildOptions options, ModContext? lifetime) : this(set.Bounds, static (_, v) => v, options, lifetime)
     {
         _patches = set;
         // The journal keeps each changed block whole, so the job records at most the set's blocks.
@@ -90,9 +93,14 @@ public static partial class Build
     /// <exception cref="InvalidOperationException">The set is already being applied, or the server is stopping or runs no
     /// world.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="PatchesAvailable"/> is false.</exception>
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) starts
+    /// nothing and leaves the set unclaimed: the returned job is already completed and canceled. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability(PatchesCapability), RequiresCapability("build.read"), RequiresCapability("build.write")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static BuildJob StartPatchJob(BuildPatchSet set, BuildOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.StartPatchJob", Assembly.GetCallingAssembly(), out var mod))
+            return new BuildJob(set?.Bounds ?? default, options, set);
         ArgumentNullException.ThrowIfNull(set);
         Ensure("Build.StartPatchJob");
         if (!PatchesAvailable) throw ServiceCaps.Unavailable(PatchesCapability, "block patches cannot be applied on this game build");
@@ -107,9 +115,14 @@ public static partial class Build
         CheckPatchFlags(o);
         CheckEdge(set);
         CheckJobPace(o);  // StartJob's: an own pace below 1 cell or with a time not above 0 would never run
+        if (ModContext.LateCall("Build.StartPatchJob", mod))  // the retired instance: the set stays unclaimed
+        {
+            set.CheckJobClaim();
+            return new BuildJob(set.Bounds, o, set);
+        }
         set.ClaimJob();
         EnsurePump();
-        var job = new BuildJob(set, o);
+        var job = new BuildJob(set, o, mod);
         Jobs.Add(job);
         return job;
     }

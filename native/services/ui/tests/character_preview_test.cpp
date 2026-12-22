@@ -26,6 +26,8 @@ void kui::gpu_frames::note_application(uintptr_t) {}
 // kiln.ui.native_image's glue (native_images.cpp; its own tests: native_images_test.cpp, native_images_sigdb_test.py)
 bool kui::native_images::busy() { return false; }
 void kui::native_images::frame(uintptr_t) {}
+bool kui::overlay_store::busy() { return false; }
+void kui::overlay_store::frame(uintptr_t) {}
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

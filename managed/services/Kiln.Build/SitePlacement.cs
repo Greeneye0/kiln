@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Site placement runs synchronously on the server tick. The preview carries observations, never a grant.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public static partial class Build
 {
     // Like OfflineOverlap, used only by the managed harness, which has no kiln.gameplay zone table.
-    internal static Func<EntityId, WorldPosition, double, GameplayActions, bool>? OfflineSiteDenial;
+    internal static Func<EntityId, WorldPosition, WorldPosition, GameplayActions, uint>? OfflineSiteDenial;
 
     /// <summary>Preview an anchored site against the current server world. No loading wait, writes or journal
     /// entry. Check conflicts and present the plan's Id before confirming this same plan with ApplySite.</summary>
@@ -132,9 +135,16 @@ public static partial class Build
                     max.Z >= b.Center.Z - b.Half.Z && min.Z <= b.Center.Z + b.Half.Z)
                     return new("Protected", $"The site touches base {b.Altar}.", CellOf(b.Center));
         }
-        var sphereBudget = 2048;
-        if (DeniedAt(area, plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor, ref sphereBudget) is { } denied)
+        var actor = plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor;
+        var (low, high) = Inward(CornerOf(area.Min), CornerOf(area.End));
+        var zone = AskSite(actor, low, high);
+        if (zone == uint.MaxValue)
+            return new("Protected", "The protection zones around this site are too intricate to check.", area.Min);
+        if (zone != 0)
+        {
+            var denied = DeniedCell(area, actor);
             return new("Protected", $"Protected site at {denied}.", denied);
+        }
 
         if (!TryRead(area, out var current)) return new("Unloaded", "The full site is not loaded.", area.Min);
         Voxel At(CellPos p) => current[area.Index(p.X - area.X, p.Y - area.Y, p.Z - area.Z)];
@@ -187,26 +197,83 @@ public static partial class Build
         return null;
     }
 
-    // Sphere coverage includes small zones missed by the native box's sampling. Split on a possible
-    // hit so that a distant protected cellar outside the box doesn't block the entire site, with a hard
-    // per-tick node budget that fails closed if a large face sits right beside a denied zone.
-    private static CellPos? DeniedAt(CellBox box, EntityId actor, ref int budget)
+    // RespectZones for a box Kiln.Build checks itself (water, sites): kiln.gameplay answers for the whole box, as for
+    // kiln.build's edits (native/services/build/policy.cpp). Touching a zone is not inside it, so the box asked about is
+    // 1 cm smaller on every face. 0 = allowed; uint.MaxValue = cannot be decided.
+    internal static uint ZoneInBox(EntityId actor, WorldPosition low, WorldPosition high)
     {
-        if (budget <= 0) return box.Min;
-        budget--;
-        var min = CornerOf(box.Min); var max = CornerOf(box.End);
-        var center = new WorldAabb(min, max).Center;
-        var radius = center.DistanceTo(max);
-        bool Denied(GameplayActions action) => OfflineSiteDenial?.Invoke(actor, center, radius, action)
-            ?? Gameplay.IsDeniedInSphere(actor, center, radius, action, out _);
-        if (!Denied(GameplayActions.Build) && !Denied(GameplayActions.Terraform)) return null;
-        if (box.Count == 1) return box.Min;
-        int x = box.SizeX / 2, y = box.SizeY / 2, z = box.SizeZ / 2;
-        if (x >= y && x >= z)
-            return DeniedAt(box with { SizeX = x }, actor, ref budget) ?? DeniedAt(box with { X = box.X + x, SizeX = box.SizeX - x }, actor, ref budget);
-        if (y >= z)
-            return DeniedAt(box with { SizeY = y }, actor, ref budget) ?? DeniedAt(box with { Y = box.Y + y, SizeY = box.SizeY - y }, actor, ref budget);
-        return DeniedAt(box with { SizeZ = z }, actor, ref budget) ?? DeniedAt(box with { Z = box.Z + z, SizeZ = box.SizeZ - z }, actor, ref budget);
+        var (a, b) = Inward(low, high);
+        return Gameplay.ZoneInBox(actor, a, b, GameplayActions.Build | GameplayActions.Terraform);
+    }
+
+    private static (WorldPosition Low, WorldPosition High) Inward(WorldPosition low, WorldPosition high)
+    {
+        static (double, double) Axis(double a, double b)
+        {
+            var t = Math.Min(0.01, (b - a) / 2);
+            return (a + t, b - t);
+        }
+        var (x0, x1) = Axis(low.X, high.X);
+        var (y0, y1) = Axis(low.Y, high.Y);
+        var (z0, z1) = Axis(low.Z, high.Z);
+        return (new(x0, y0, z0), new(x1, y1, z1));
+    }
+
+    private static uint AskSite(EntityId actor, WorldPosition low, WorldPosition high) =>
+        AskZones(actor, low, high, GameplayActions.Build | GameplayActions.Terraform);
+
+    private static uint AskZones(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions) =>
+        OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+
+    // RespectZones for the props one edit places one at a time, asked before its first write: the zone that refuses one of
+    // them (uint.MaxValue: it cannot be decided, also on a server with no zone check), else 0. Each box is kiln.build's own
+    // for a prop (props.cpp: half a metre round its position).
+    internal static uint ZoneOfProps(EntityId actor, IEnumerable<WorldPosition> positions)
+    {
+        try
+        {
+            foreach (var p in positions)
+            {
+                var (low, high) = Inward(new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5));
+                if (AskZones(actor, low, high, GameplayActions.Build) is var zone and not 0) return zone;
+            }
+        }
+        catch (KilnUnavailableException) { return uint.MaxValue; }  // the native refuses such a prop then too
+        return 0;
+    }
+
+    // The cell a refusal names: the refused footprint halved along cell faces. The halves share their face, so together
+    // they are the box that was refused.
+    private static CellPos DeniedCell(CellBox box, EntityId actor)
+    {
+        var (low, high) = Inward(CornerOf(box.Min), CornerOf(box.End));
+        while (box.Count > 1)
+        {
+            int x = box.SizeX / 2, y = box.SizeY / 2, z = box.SizeZ / 2;
+            CellBox first, rest;
+            WorldPosition end = high, start = low;  // where the first half ends and the rest starts
+            if (x >= y && x >= z)
+            {
+                (first, rest) = (box with { SizeX = x }, box with { X = box.X + x, SizeX = box.SizeX - x });
+                end = high with { X = CornerOf(rest.Min).X };
+                start = low with { X = end.X };
+            }
+            else if (y >= z)
+            {
+                (first, rest) = (box with { SizeY = y }, box with { Y = box.Y + y, SizeY = box.SizeY - y });
+                end = high with { Y = CornerOf(rest.Min).Y };
+                start = low with { Y = end.Y };
+            }
+            else
+            {
+                (first, rest) = (box with { SizeZ = z }, box with { Z = box.Z + z, SizeZ = box.SizeZ - z });
+                end = high with { Z = CornerOf(rest.Min).Z };
+                start = low with { Z = end.Z };
+            }
+            if (AskSite(actor, low, end) != 0) (box, high) = (first, end);
+            else (box, low) = (rest, start);
+        }
+        return box.Min;
     }
 
     private static CellPos? Obstruction(SchematicSitePlan plan, WorldAabb bounds)
@@ -221,9 +288,13 @@ public static partial class Build
 
     /// <summary>Apply the confirmed server preview as one reversible edit. Revalidates after editing
     /// handlers. On interruption inspect Applied, Props, Unverified and JournalId before retrying.</summary>
-    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build")]
+    /// <remarks>A late call (the calling mod has unloaded) writes nothing: the result's conflict has code "Unloaded". Since
+    /// 1.0.</remarks>
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static SchematicSiteResult ApplySite(SchematicSitePlan plan)
     {
+        static SchematicSiteResult Unloaded() => new([], [], 0, new("Unloaded", "the calling mod has unloaded"), []);
+        if (!ModContext.TryCallerOrRetired("Build.ApplySite", Assembly.GetCallingAssembly(), out var caller)) return Unloaded();
         Ensure("Build.ApplySite");
         ArgumentNullException.ThrowIfNull(plan);
         static SchematicSiteResult Stop(SiteConflict why) => new([], [], 0, why, []);
@@ -231,6 +302,7 @@ public static partial class Build
         if (plan.Binding is not { } binding || binding.Caller != Caller || binding.Mod != ModContext.CurrentMod ||
             binding.Session != Lifecycle.ServerSession || !Lifecycle.IsServerRunning)
             return Stop(new("Session", "Confirm a server plan from this caller and world."));
+        if (ModContext.LateCall("Build.ApplySite", caller)) return Unloaded();  // the retired instance
         if (plan.Applying) return Stop(new("Busy", "This site is already being applied."));
         plan.Applying = true;
         try

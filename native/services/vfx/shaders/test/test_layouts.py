@@ -23,13 +23,13 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools/kfc"))
 
 import harness  # noqa: E402
-from harness import LIGHTS, P, Entry, World, emitter_block, light_block, sprite_block  # noqa: E402
+from harness import LIGHTS, P, Entry, World, decal_block, emitter_block, light_block, sprite_block  # noqa: E402
 from spvsim import Sim  # noqa: E402
 
 DATA_FILE = ROOT / "native/services/vfx/cook/bindings.json"
 DATA = json.loads(DATA_FILE.read_text())
 BUILD = HERE.parent / "build"
-COMMITTED = {n: (BUILD / f"{n}.spv").read_bytes() for n in ("kiln_emitter", "kiln_sprite", "kiln_light")}
+COMMITTED = {n: (BUILD / f"{n}.spv").read_bytes() for n in ("kiln_emitter", "kiln_sprite", "kiln_light", "kiln_decal")}
 TOOL = os.environ.get("KILN_VFXCOOK")
 
 # The harness's (set, binding) constants by the game's name of the binding: (module attribute, key in a dict attribute or None)
@@ -42,6 +42,8 @@ HARNESS = {
     "g_transparentInstanceSortData": ("SORT", None),
     "g_pointLightList": ("LIGHTS", None),
     "g_pointLightSortData": ("LIGHT_SORT", None),
+    "g_decalUnsortedList": ("DECALS", None),
+    "g_decalSortData": ("DECAL_SORT", None),
     "g_emitterStates": ("EMITTERS", None),
     "g_vfxMeshes": ("MESHES", None),
     "g_chunkUpdate": ("CHUNKS", None),
@@ -101,6 +103,9 @@ def burst(mods, transparent_list=3):
     lw = World([Entry(li, depth=0, state_size=P["KL_STATE_SIZE"], params=light_block(radius=5.0, brightness=3.0))], position=(1.0, 2.0, 3.0))
     lw.tick()
     out.append(bytes(lw.buf[harness.LIGHTS].data[:52]))
+    dw = World([Entry(Sim(mods["kiln_decal"]), depth=0, state_size=P["KD_STATE_SIZE"], params=decal_block())], position=(1.0, 2.0, 3.0))
+    dw.tick()
+    out.append(bytes(dw.buf[harness.DECALS].data[:112]) + bytes(dw.buf[harness.DECAL_SORT].data[:8]))
     return out
 
 

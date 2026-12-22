@@ -408,7 +408,11 @@ runtime zip, the marker `KILN-LAUNCHER-RUNTIME:carried`, no pin and no runtime a
 `KILN-LAUNCHER-RUNTIME:fetch`, exactly this release's pin, and no runtime. Uninspectable archives, excessive nesting and external symlinks fail
 the check. `release.py updater --present` requires the direct marker and all feeds and the public key in each
 launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
-optimized direct build. The deb's control fields and files (both builds); the rpm's files;
+optimized direct build. The front end is packed compressed into the binary, where that scan cannot read it, so it is
+checked as each build is made: `release.py frontend <dist> --absent` after a Nexus build and `--present` after a direct
+one (the English sentences of installing mod updates, `modInstall` in `en.json`; `launcher/vite.config.ts` leaves them
+and their screens out of the Nexus build, which `build-linux.sh` and `build-windows.sh --nexus` ask for with
+`KILN_NEXUS_BUILD=1`). The deb's control fields and files (both builds); the rpm's files;
 `kilnctl bundle verify`; the runtime's download (`runtime-pack check`, and `runtimepack.py check` without Kiln's code: the pin
 names the folder's two files and where they are published, and the `.tar.zst` gives the zip back byte for byte); the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
@@ -829,6 +833,21 @@ Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, m
    deploy that failed after its push is retried by the same command (it deploys undeployed roadmap-only commits).
 4. **Test builds** never touch the roadmap. The page has no "in beta" field: the next minor patch's `note` says it in
    words when wanted, edited by hand.
+
+**Which site.** With nothing set, all of this works on frostdev.io. `KILN_SITE_DIR` alone names another checkout of it. To
+publish to another site, set all four, in the environment or in `~/.config/kiln-release/site.env`
+(`tools/release/lib/site-env.sh` has the rules):
+
+    KILN_SITE_DIR=~/Work/example-site              # its checkout (or the site's folder in a larger repository)
+    KILN_SITE_ORIGIN=https://site.example          # its Kiln pages: ORIGIN/roadmap, ORIGIN/announcements/<release>
+    KILN_SITE_LIVE_HOST=web1                       # its server, as ssh knows it
+    KILN_SITE_LIVE_LINK=/srv/site/current          # its live link there
+
+`release.sh` and `publish.sh` stop before they do anything when the set is incomplete, a value is empty or malformed, or the
+checkout is not that site's; `publish.sh` also when the site's live revision can't be read or is a preview build. Downloads,
+update feeds, the API reference and the hosted MCP server stay where they are. By hand: `python3 -I
+tools/release/roadmap.py where CHECKOUT --live` checks the same and changes nothing; roadmap.py reads the environment only,
+not site.env.
 
 Tests: `python3 -I tools/release/test_roadmap.py` (offline; git, ssh, npm and curl stubbed).
 

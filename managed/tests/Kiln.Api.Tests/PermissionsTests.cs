@@ -373,4 +373,43 @@ public sealed class PermissionsTests : KilnTest
         Assert.Null(Permissions.Find("owner.fly"));
         Assert.Throws<ArgumentException>(() => Permissions.Register("bad node!"));
     }
+
+    [Fact]
+    public void An_edit_keeps_an_admins_comments()
+    {
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus, "Gus", PlayerPermissions.None), "t.none"));  // writes the default file
+        var kiln = File.ReadAllText(Permissions.FilePath);
+        PermissionStore.Edit(m => m.Players[Steve] = new PermissionPlayer(Steve) { Name = "Steve" }, "test");
+        var text = File.ReadAllText(Permissions.FilePath);
+        Assert.Equal(PermissionStore.Format(PermissionStore.Model), text);  // no comments: as before
+        Assert.NotEqual(kiln, text);
+
+        var mine = "// TOP: ask Gus first\n" + text
+            .Replace("  \"defaultGroup\"", "  // DEFAULT: ours\n  \"defaultGroup\"", StringComparison.Ordinal)
+            .Replace($"    \"{Steve}\": {{ \"name\": \"Steve\", \"groups\": [], \"nodes\": [] }}\n",
+                $"    // STEVE: until May\n    \"{Steve}\": {{ \"name\": \"Steve\", \"groups\": [], // NOGROUP\n      \"nodes\": [] }} // LINE\n    // OTHERS: none\n",
+                StringComparison.Ordinal) + "// END\n";
+        Assert.Contains("// STEVE", mine);
+        File.WriteAllText(Permissions.FilePath, mine);  // saved, not looked at yet
+        PermissionStore.Edit(m => m.Players[Gus] = new PermissionPlayer(Gus) { Name = "Gus" }, "test");
+        text = File.ReadAllText(Permissions.FilePath);
+        var gus = $"    \"{Gus}\": {{ \"name\": \"Gus\", \"groups\": [], \"nodes\": [] }}\n";
+        Assert.Equal(mine.Replace("[] } // LINE\n", "[] }, // LINE\n" + gus, StringComparison.Ordinal), text);
+
+        // his entry changes: the comment within it moves above it, once
+        for (var i = 0; i < 3; i++) PermissionStore.Edit(m => m.Players[Steve].Name = "Steve" + i, "test");
+        text = File.ReadAllText(Permissions.FilePath);
+        Assert.Contains($"    // STEVE: until May\n    // NOGROUP\n    \"{Steve}\": {{ \"name\": \"Steve2\", \"groups\": [], \"nodes\": [] }}, // LINE\n{gus}    // OTHERS: none\n  }}\n}}\n// END\n",
+            text, StringComparison.Ordinal);
+        Assert.True(PermissionStore.Parse(text, out var read, out _));
+        Assert.Equal(PermissionStore.Format(PermissionStore.Model), PermissionStore.Format(read));
+
+        // half a save in an editor: the comments of the last good text
+        File.WriteAllText(Permissions.FilePath, text[..^40]);
+        PermissionStore.Edit(m => m.Players.Remove(Gus), "test");
+        text = File.ReadAllText(Permissions.FilePath);
+        Assert.Contains("// STEVE: until May\n", text, StringComparison.Ordinal);
+        Assert.Contains("// END\n", text, StringComparison.Ordinal);
+        Assert.False(Backend.Logged("could not be kept"));
+    }
 }

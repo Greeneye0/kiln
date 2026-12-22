@@ -136,7 +136,7 @@ internal static unsafe class BootPhase
         }
         var request = new JsonObject
         {
-            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory,
+            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory, ["builtFor"] = ModApiBuiltFor.Of(m)?.ToString(),
             ["staged"] = new JsonArray(staged.Select(s => (JsonNode)new JsonObject { ["kind"] = s.Kind, ["key"] = s.Key, ["json"] = s.Json }).ToArray()),
         };
         JsonObject answer;
@@ -685,6 +685,7 @@ internal sealed partial class ModManager
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
+            if (GameplayBuildDemand.UsesOverlays(assembly)) GameplayBuildDemand.DemandOverlays(_host);
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);

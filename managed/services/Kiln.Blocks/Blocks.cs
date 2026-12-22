@@ -442,6 +442,9 @@ internal sealed class ModBlocks(string id, ulong owner)
     /// <summary>The mod's folder while its OnBoot definitions lower (BootLowering.LowerOwner): no loaded mod lists the mod yet, so the
     /// files its blocks name are read against the folder the boot phase gives. Null on every other ledger.</summary>
     public string? BootDirectory;
+    /// <summary>The mod API the mod was made for while its OnBoot definitions lower (BootLowering.LowerOwner), for what a block does by default
+    /// in a mod made for 1.0 or later: no loaded mod lists the mod yet, so the boot phase says it. Null on every other ledger, or not known.</summary>
+    public Version? BootBuiltFor;
     /// <summary>The folder a block's file of mod <paramref name="mod"/> is read against: the boot phase's for this ledger's own mod while its
     /// OnBoot definitions lower, else the loaded mod's (empty when no loaded mod is <paramref name="mod"/>).</summary>
     public string DirectoryOf(string mod) => BootDirectory is { Length: > 0 } dir && mod == Id ? dir : BlocksBridge.ModDirectory(mod);

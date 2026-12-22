@@ -31,8 +31,8 @@ public enum DisplayNameSource
     Game = 1,
     /// <summary>The English names Kiln ships with itself (its item and creature catalogs).</summary>
     Catalog = 2,
-    /// <summary>A mod's name for its own entry or an active per-entry registry translation (item, perk or buff). Kiln uses
-    /// the player's language when the mod supplies it.</summary>
+    /// <summary>A mod's name for its own entry, for a game skill node it renamed, or an active per-entry registry translation (item,
+    /// perk or buff). Kiln uses the player's language when the mod supplies it.</summary>
     Mod = 3,
 }
 
@@ -514,10 +514,53 @@ public static class DisplayNames
             : Pick(GameText(GameNameTags.Buffs.Tag(id), language), GameBuffNames.English(id), null, $"buff_{id:x8}");
 
     /// <summary>A skill node's name (SkillNodeId <paramref name="id"/>): the game's text of its name tag
-    /// (<c>SkillTreeResource.nodes[].name</c>), else <paramref name="debugName"/> derived, else "Skill 81d8b64f" (the
-    /// catalog's <c>skill_&lt;id&gt;</c>).</summary>
-    internal static (string Name, DisplayNameSource Source) SkillNode(uint id, string? debugName = null, string? language = null) =>
-        Pick(GameText(GameNameTags.Skills.Tag(id), language), null, null, debugName, $"skill_{id:x8}");
+    /// (<c>SkillTreeResource.nodes[].name</c>), else Kiln's own text of that tag (<see cref="DisplayNameSource.Mod"/>: a
+    /// mod's node, or a game node a <c>GameTree.Edit</c> renamed: the served tree names a tag the game's tables do not
+    /// hold, kiln#395), else <paramref name="debugName"/> derived, else "Skill 81d8b64f" (the catalog's
+    /// <c>skill_&lt;id&gt;</c>).</summary>
+    internal static (string Name, DisplayNameSource Source) SkillNode(uint id, string? debugName = null, string? language = null)
+    {
+        var tag = GameNameTags.Skills.Tag(id);
+        var game = GameText(tag, language);
+        return Pick(game, null, game is null ? OwnText(tag, language) : null, debugName, $"skill_{id:x8}");
+    }
+
+    // Kiln.Content's Texts.Own, found by reflection as English is: the text Kiln itself gives a tag it made, in the language
+    // the name is asked in. Any thread, either side; null for the game's tags and without Kiln.Content.
+    private static string? OwnText(uint tag, string? language)
+    {
+        if (tag == 0 || OwnTexts.Own is not { } own) return null;
+        try
+        {
+            return own(tag, GameTextStore.Resolve(language));
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    // Looked up once, found or not: a server without Kiln.Content has no game text for any node, so every name asks here. In a
+    // static constructor, so a second thread waits for the answer instead of missing a mod's name (as ItemReaders).
+    private static class OwnTexts
+    {
+        internal static readonly Func<uint, string?, string?>? Own;
+
+        static OwnTexts()
+        {
+            try
+            {
+                Own = Type.GetType("Kiln.Texts, Kiln.Content")?.GetMethod("Own",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, [typeof(uint), typeof(string)])
+                    ?.CreateDelegate<Func<uint, string?, string?>>();
+            }
+            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                           or MemberAccessException or BadImageFormatException)
+            {
+                Backend.Current.Log(0, LogLevel.Debug, $"display names: the texts mods give are not available: {e.Message}");
+            }
+        }
+    }
 
     // ---- a resource's own name (perks) -----------------------------------------------------------------------------
 
@@ -865,15 +908,17 @@ internal static class GameBuffNames
 /// node's id) -> the loca tag of its name. The layout comes from the game's reflection (kiln.types); a name field of 16
 /// bytes is a LocaTag reference (its tag is FNV-1a-32 of the bytes), one of 4 bytes is the tag id itself. Read once, on a
 /// worker, the first time a tag is asked for (answered 0 until then); a read that finds nothing is tried again after 30 s,
-/// doubling to 10 minutes.
+/// doubling to 10 minutes. With <paramref name="followServed"/> it is read again when Kiln serves another copy of the resource
+/// (looked at once a second at most; the old answers stand until the new ones are read).
 /// </summary>
-internal sealed class GameNameTags(string resourceType, string arrayField, string idField, string nameField)
+internal sealed class GameNameTags(string resourceType, string arrayField, string idField, string nameField, bool followServed = false)
 {
     /// <summary>The game's buffs: <c>keen::BuffTypeCollectionResource.buffs[] {buffTypeId, name}</c>.</summary>
     public static readonly GameNameTags Buffs = new("keen::BuffTypeCollectionResource", "buffs", "buffTypeId", "name");
 
-    /// <summary>The game's skill tree: <c>keen::SkillTreeResource.nodes[] {id, name}</c>.</summary>
-    public static readonly GameNameTags Skills = new("keen::SkillTreeResource", "nodes", "id", "name");
+    /// <summary>The game's skill tree: <c>keen::SkillTreeResource.nodes[] {id, name}</c>. Kiln serves its own copy, with the nodes
+    /// mods add and rename, when a world loads the tree: a name may have been asked for before that (kiln#395).</summary>
+    public static readonly GameNameTags Skills = new("keen::SkillTreeResource", "nodes", "id", "name", followServed: true);
 
     /// <summary>The kinds of map markers (since 0.2.0-dev.32.2): <c>keen::MapMarkerRegistryResource.mapMarkers.values[] {markerId,
     /// typeName}</c> (a client's resource; most kinds have no name tag).</summary>
@@ -884,6 +929,15 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
     private Task? _loading;
     private long _failedAt;
     private int _failures;
+    private ResourceId _source;  // the resource _tags was read from
+    private nint _sourceAt;      // where its bytes lay (kiln.assets never frees a served copy: another copy, another address); 0: not known
+    private long _lookedAt;
+
+    /// <summary>Tests: what a read of the resource gives, and where its bytes lie.</summary>
+    internal Func<(Dictionary<uint, uint>? Tags, nint At)>? SourceForTests;
+
+    /// <summary>Tests: how long the served copy is not looked at again.</summary>
+    internal long LookEveryMs = 1000;
 
     /// <summary>Tests: the table to answer from.</summary>
     internal void UseForTests(Dictionary<uint, uint>? tags)
@@ -894,6 +948,10 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
             _loading = null;
             _failedAt = 0;
             _failures = 0;
+            _sourceAt = 0;
+            _lookedAt = 0;
+            SourceForTests = null;
+            LookEveryMs = 1000;
         }
     }
 
@@ -914,27 +972,47 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
         if (id == 0) return 0;
         lock (_gate)
         {
-            if (_tags is { } t) return t.TryGetValue(id, out var tag) ? tag : 0;
-            if (_loading is null && (_failedAt == 0 || Environment.TickCount64 - _failedAt >= RetryDelay.Of(_failures, 30_000, 600_000)))
+            if (_loading is null && (_tags is null || Replaced()) &&
+                (_failedAt == 0 || Environment.TickCount64 - _failedAt >= RetryDelay.Of(_failures, 30_000, 600_000)))
                 _loading = Task.Run(Load);
-            return 0;
+            return _tags is { } t && t.TryGetValue(id, out var tag) ? tag : 0;
         }
+    }
+
+    // Under _gate: whether Kiln serves another copy of the resource than the one _tags was read from.
+    private bool Replaced()
+    {
+        if (!followServed || _sourceAt == 0) return false;
+        var now = Environment.TickCount64;
+        if (now - _lookedAt < LookEveryMs) return false;
+        _lookedAt = now;
+        if (SourceForTests is { } test) return test().At != _sourceAt;
+        return ResourceStore.TryLocate(_source, out var at) && at != _sourceAt;
     }
 
     private void Load()
     {
         Dictionary<uint, uint>? tags = null;
+        ResourceId source = default;
+        nint sourceAt = 0;
         try
         {
-            if (ResourceStore.Available && GameTypes.Find(resourceType) is { } type && Layout(type) is { } layout)
+            if (SourceForTests is { } test)
+                (tags, sourceAt) = test();
+            else if (ResourceStore.Available && GameTypes.Find(resourceType) is { } type && Layout(type) is { } layout)
                 foreach (var id in ResourceStore.List(type.Hash))
-                    if (id.Part == 0 && ResourceStore.Read(id) is { } bytes)
+                {
+                    if (id.Part != 0) continue;
+                    // located before it is read: a copy served in between is seen as another one at the next look
+                    if (followServed && ResourceStore.TryLocate(id, out var at)) (source, sourceAt) = (id, at);
+                    if (ResourceStore.Read(id) is { } bytes)
                     {
                         tags = Read(bytes, layout);
                         if (tags != null && ReferenceEquals(this, Buffs) && DisplayNames.StockOriginalTag is { } original)
                             foreach (var key in tags.Keys.ToArray()) tags[key] = original(tags[key]);
                         break;
                     }
+                }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -947,10 +1025,12 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
             if (tags is { Count: > 0 })
             {
                 _tags = tags;
+                _source = source;
+                _sourceAt = sourceAt;
                 _failures = 0;
                 _failedAt = 0;
             }
-            else
+            else  // what was read before stands
             {
                 _failedAt = Environment.TickCount64;
                 _failures++;
