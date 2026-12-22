@@ -451,6 +451,14 @@ const asked = (page: Page, command: string) =>
   page.evaluate((c) => (window as unknown as Win).__kilnInstallMock.calls().filter((x) => x.command === c).map((x) => x.args), command);
 const trouble = (page: Page, kind: string | null) => page.evaluate((k) => (window as unknown as Win).__kilnInstallMock.server.problem(k), kind);
 
+/** Rows of the server's table whose content leaves them, or that lie over the next (an update takes a second line). */
+const spilling = (page: Page) => page.getByTestId("server-pane").evaluate((pane) => {
+  const rows = [...pane.querySelectorAll(".k-table-row")].map((row) => ({ row, at: row.getBoundingClientRect() })).sort((a, b) => a.at.top - b.at.top);
+  return rows.filter(({ row, at }, i) => (i > 0 && at.top < rows[i - 1].at.bottom - 0.5)
+    || [...row.querySelectorAll(".k-table-cell")].some((c) => { const b = c.getBoundingClientRect(); return b.top < at.top - 0.5 || b.bottom > at.bottom + 0.5; }))
+    .map(({ row }) => row.textContent);
+});
+
 /** The server starts again: what waited is in, except `notLoaded`. The page reads it again when it opens. */
 async function restart(page: Page, server: string, notLoaded: string[] = []) {
   await page.evaluate(([s, n]) => (window as unknown as Win).__kilnInstallMock.server.restart(s as string, n as string[]), [server, notLoaded] as const);
@@ -478,6 +486,7 @@ test("one update on a running server: ready for the next restart, taken back, an
   const strip = page.getByTestId("server-updates");
   // the newer copy in the Library, the newer one online, and nothing for what is up to date or put there by hand
   await expect(serverRow(page, "ember-lamps").getByTestId("row-update")).toHaveText("Update 1.3.0");
+  await expect.poll(() => spilling(page)).toEqual([]);
   await expect(serverRow(page, "tide-clock").getByTestId("row-update")).toHaveCount(0);
   await expect(serverRow(page, "old-sail").getByTestId("row-update")).toHaveCount(0);
   await expect(strip.getByTestId("update-all")).toHaveText("Update all (2)");
@@ -537,6 +546,7 @@ test("Update all on a server, with one mod switched off", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
   await expect(serverRow(page, "ember-lamps").getByTestId("row-update")).toHaveText("Update 1.3.0");
+  await expect.poll(() => spilling(page)).toEqual([]);
 });
 
 test("a mod its players need too: the button says who has to update together, and the automatic run leaves it", async ({ page }) => {
@@ -719,6 +729,7 @@ for (const look of ["classic", "new"] as const) {
       // (the table's name is translated: its rows by the mod's id)
       const row = page.getByRole("row").filter({ hasText: "isle-guard" }).first();
       await expect(row.getByTestId("row-update")).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => spilling(page)).toEqual([]);
       await picture("01-list");
       await page.getByTestId("update-all").click();
       await expect(page.getByTestId("update-group").first()).toBeVisible();
@@ -730,9 +741,11 @@ for (const look of ["classic", "new"] as const) {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("server-pending").first()).toBeVisible();
       await quiet(page);
+      await expect.poll(() => spilling(page)).toEqual([]);
       await picture("04-waiting");
       await restart(page, "lab", ["ember-lamps"]);
       await expect(page.getByTestId("server-report")).toBeVisible();
+      await expect.poll(() => spilling(page)).toEqual([]);
       await picture("05-half");
       await page.getByTestId("what-changed").click();
       await expect(page.getByTestId("history-entry").first()).toBeVisible();

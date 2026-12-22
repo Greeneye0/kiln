@@ -98,3 +98,4 @@
 .k-srv-mod-name:has(> .k-mi-server-row) { flex-wrap: wrap; row-gap: 4px; }
 .k-srv-mod-name > .k-mi-server-row { flex-basis: 100%; order: 1; white-space: normal; }
 .k-srv-mod-name:has(> .k-drag-grip) > .k-mi-server-row { padding-left: 22px; }
+.k-table-row:has(.k-srv-mod-name > .k-mi-server-row) { padding-block: 6px; }

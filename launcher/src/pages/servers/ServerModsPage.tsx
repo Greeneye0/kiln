@@ -361,7 +361,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
             </div>
           )}
           <div className="k-srv-pane-body">
-            <Table aria-label={t("servers.mods.serverMods")} fill columns={cols} rows={shown} rowKey={(r) => r.key} selectedKey={cur?.key ?? null} onRowClick={(r) => setSel(r.key)}
+            <Table aria-label={t("servers.mods.serverMods")} fill grow={!!mi} columns={cols} rows={shown} rowKey={(r) => r.key} selectedKey={cur?.key ?? null} onRowClick={(r) => setSel(r.key)}
               rowClass={(r) => (picked.has(r.key) ? "picked" : undefined)}
               empty={disk.isLoading ? t("servers.mods.reading") : t("servers.mods.empty")} />
             <PaneDrop at={drag.at} pane="server" text={t("servers.mods.dropAdd", { server: name })} />
