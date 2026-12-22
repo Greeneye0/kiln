@@ -20,11 +20,12 @@ internal static class NpcFlightBody
         GameHasFlightData(template) ?? Stock.Contains(NpcCompiler.GameTemplate(template)?.Name ?? template);
 
     /// <summary>Writes into a template's fields what its flight roles and ai.flight ask for.</summary>
-    /// <returns>The components its base lacks, or null. A flying creature as base keeps its own data wherever the block says nothing.</returns>
-    internal static IReadOnlyList<string>? Lower(BlockContext ctx, JsonObject fields, AIBlock ai, NpcFlightRoles? roles, string template)
+    /// <returns>The components its base lacks, or null, and whether the template says a new body starts on the ground. A flying
+    /// creature as base keeps its own data wherever the block says nothing.</returns>
+    internal static (IReadOnlyList<string>? Add, bool StartsOnGround) Lower(BlockContext ctx, JsonObject fields, AIBlock ai, NpcFlightRoles? roles, string template)
     {
         var flight = ai.Flight;
-        if (roles == null && flight == null) return null;
+        if (roles == null && flight == null) return default;
         var flies = HasFlightData(template);
         if (roles == null && !flies)
             throw new BlockError(ctx.Block, "ai.flight", $"{template} can't fly: give the animation flightRoles, or start from a flying creature");
@@ -37,15 +38,19 @@ internal static class NpcFlightBody
         }
         if (flight?.Acceleration is { } acceleration) Set("maxAcceleration", acceleration);
         else if (!flies) Set("maxAcceleration", DefaultAcceleration);
-        // Whether it is in the air when it appears: ai.flight.startsFlying is put into effect here and nowhere else. Not set on a
-        // body that gets the component from Kiln, the zeroed field means on the ground.
+        // in the air when it appears
         if (flight?.StartsFlying is { } starts) Set("flyAfterSpawn", starts);
         if (flight?.FallsWhenHit is { } falls)
         {
             Set("fallOnHit", falls);
             Set("fallOnParryStun", falls);
         }
-        return flies ? null : [Component];
+        if (flies) return default;
+        // A new body with Flying chooses once whether it is a flyer, from the ground under it: a little above the ground already
+        // counts as the air, and it stays a flyer when it stands later. So a body that gets Flying here and isn't meant to start
+        // in the air says so in its template; the running game's part reads that.
+        var inTheAir = fields[$"{Component}.flyAfterSpawn"] is JsonValue value && value.TryGetValue<bool>(out var air) && air;
+        return ([Component], !inTheAir);
     }
 
     private static bool? ReadHasFlightData(string template)

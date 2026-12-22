@@ -470,6 +470,8 @@ public sealed class NpcBodyLoweringTests : IDisposable
 
     private const string StockFlyer = "Enemy_Vulture_Hover_Roaming_Coldheights";
 
+    private static JsonObject Template(Lowered low) => low.Json["templates"]![0]!.AsObject();
+
     private static JsonObject Fields(Lowered low) => low.Json["templates"]![0]!["fields"]!.AsObject();
 
     private static string[] Added(Lowered low) =>
@@ -499,6 +501,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.Equal(40d, (double)fields["Flying.maxAcceleration"]!);
         Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
         Assert.NotNull(fields["Flying.startFlyingSequence"]);
+        Assert.True((bool?)Template(low)["startsOnGround"]);
         // left as the added component has them, at zero: no spawn in the air, and no hit takes it out of the air
         foreach (var field in new[] { "flyAfterSpawn", "fallOnHit", "fallOnParryStun", "hitInAirSequence" })
             Assert.False(fields.ContainsKey($"Flying.{field}"), field);
@@ -514,6 +517,44 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.False(fields.ContainsKey("Flying.maxAcceleration"));
         Assert.False(fields.ContainsKey("Flying.flyAfterSpawn"));
         Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.False(Template(low).ContainsKey("startsOnGround"));
+    }
+
+    // A new body with Flying chooses once, from the ground under it, whether it is a flyer, and stays one. The template says
+    // that a new body starts on the ground; the running game's part makes that so.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void A_ground_base_that_does_not_start_flying_says_it_starts_on_the_ground(bool? startsFlying)
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false, Flight = new FlightBlock { StartsFlying = startsFlying } });
+        Assert.Equal(["Flying"], Added(low));
+        Assert.True((bool?)Template(low)["startsOnGround"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_ground_base_that_starts_flying_does_not_say_so(bool tuned)
+    {
+        using var fixture = new CookedBody();
+        var ai = AIs.Vukah with { Moves = false };
+        ai = tuned ? ai with { Tune = new Dictionary<string, string> { ["Flying.flyAfterSpawn"] = "true" } } : ai with { Flight = new FlightBlock { StartsFlying = true } };
+        var low = LowerWithRoles(fixture, ai);
+        Assert.True((bool)Fields(low)["Flying.flyAfterSpawn"]!);
+        Assert.False(Template(low).ContainsKey("startsOnGround"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_flying_base_never_says_where_a_new_body_starts(bool? startsFlying)
+    {
+        using var fixture = new CookedBody();
+        var ai = new AIBlock { Template = StockFlyer, Moves = false, Flight = new FlightBlock { StartsFlying = startsFlying } };
+        Assert.False(Template(LowerWithRoles(fixture, ai)).ContainsKey("startsOnGround"));
     }
 
     [Theory]

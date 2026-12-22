@@ -138,15 +138,18 @@ stood the creature still for 0.66 s, while the same clip as a locomotion state k
 that should keep moving. A flight Kiln drives goes on during a one-shot, but the engine waits with the touchdown until it
 is over, so stop it before you land.
 
-A new body can take off once it has stood on the ground for a moment. Spawn it on the ground: one placed well above it can
-start in flight.
+A creature on a ground base starts on the ground, however high it appears: one placed in the air drops like the same
+creature without flight, and takes ground orders. It can take off from its first steps on, at a run also while it is still
+falling. Set `startsFlying` for one that appears in the air; a change of it while the server runs counts from the next start
+of the world. A creature on a flying base starts as the game has it: in the air unless the ground is just below. On a game
+version where Kiln can't set the starting state, kiln.log says so once, and a creature that can fly may start in the air.
 
 `ai.flight` tunes the flight of a body of your own (since 1.0; in C# `AIBlock.Flight`, a `FlightBlock`):
 
 | Field | Default | What |
 |---|---|---|
 | `acceleration` | the base's own, else 40 m/s² | how fast Kiln's hover and momentum flight change speed. Velocity orders don't use it. More than 0 |
-| `startsFlying` | false | in the air from its spawn |
+| `startsFlying` | false on a ground base, else the base's own | `true`: in the air from its spawn |
 | `fallsWhenHit` | the base's own; false for a base that didn't fly | whether a hit or a stun can take it out of the air. `false` turns a flying base's ways of falling off |
 
 A field of `ai.tune` wins over the same field here. A game creature used as it is takes no flight tuning, a villager
