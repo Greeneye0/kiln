@@ -96,7 +96,8 @@ the files with their old modification times looks untouched and gets `steam-veri
 With the [Embervale Toolkit](../engines.md#the-embervale-toolkit) in the game folder, `game-data-not-steam` adds that
 its Tweaks and Creations change these files (they patch `enshrouded.kfc` and `enshrouded.kfc_resources`), whatever else
 the finding says. It calls them the likely cause only when the live files differ in size or content and Kiln knows of no
-other writer there (no standalone data loader, no ShroudForge ownership, no finished EML pass), and even then says that
+other writer there (no switched-on EML or ShroudForge mod in the profile, no standalone data loader, no ShroudForge
+ownership, no finished EML pass), and even then says that
 Kiln cannot tell who wrote them. The steps: switch them off in the toolkit, or let Steam check the files and install
 them again in the toolkit. The finding's values `toolkit` (`certain` or `probably`), `toolkitFile`, `toolkitSign` and
 `toolkitWriter` (`likely` or `also`) let the launcher word it. It is not added after Steam's check restored clean files.

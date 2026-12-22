@@ -140,17 +140,14 @@ fn changed_game_data_names_it_as_the_likely_writer_only_while_no_other_is_known(
     assert!(f.text.contains("likely cause, though Kiln cannot tell who wrote them"), "{}", f.text);
     assert_eq!((f.level, f.fix.as_ref().unwrap().action.clone()), (plain.level, plain.fix.as_ref().unwrap().action.clone()));
     // the check before Play says the same
-    let quick = quick::check(&fx.input(), std::time::Duration::from_secs(5));
-    let q = quick.findings.iter().find(|f| f.id == MIXED_ID).unwrap();
-    assert_eq!(q.args["toolkitWriter"], "likely");
+    assert_eq!(writer_before_play(&fx), "likely");
 
     // EML there too: the finding stays right whoever wrote them
     fx.write("dbghelp.dll", &eml_loader());
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!(f.args["toolkitWriter"], "also");
     assert!(f.text.contains("change these files too") && !f.text.contains("likely cause"), "{}", f.text);
-    let quick = quick::check(&fx.input(), std::time::Duration::from_secs(5));
-    assert_eq!(quick.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args["toolkitWriter"], "also");
+    assert_eq!(writer_before_play(&fx), "also");
     // EML alone
     std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
     let f = fx.finding(MIXED_ID).unwrap();
@@ -164,6 +161,24 @@ fn changed_game_data_beside_shroudforges_own_files_is_not_laid_on_it() {
     fx.write("enshrouded.kfc.prepared.json", b"{}");
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!(f.args["toolkitWriter"], "also", "{}", f.text);
+    assert_eq!(writer_before_play(&fx), "also");
+}
+
+#[test]
+fn changed_game_data_beside_the_profiles_own_data_mods_is_not_laid_on_it() {
+    let fx = changed("embervale-data-mods");
+    fx.write("winmm.dll", &toolkit_dll());
+    assert_eq!(writer_before_play(&fx), "likely");
+    // Kiln's own loaders write the files for these
+    fx.profile_with_eml();
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.args["toolkitWriter"], "also", "{}", f.text);
+    assert_eq!(writer_before_play(&fx), "also");
+}
+
+fn writer_before_play(fx: &Fx) -> String {
+    let quick = quick::check(&fx.input(), std::time::Duration::from_secs(5));
+    quick.findings.iter().find(|f| f.id == MIXED_ID).expect("before Play").args["toolkitWriter"].clone()
 }
 
 #[test]

@@ -252,9 +252,13 @@ pub(super) fn standalone_eml_writer(
 }
 
 pub(super) fn has_shroudforge_data_ownership(game: &Path) -> bool {
+    has_shroudforge_data_marks(game) || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
+}
+
+/// The files ShroudForge leaves beside data files it prepares. Reads no DLL.
+pub(super) fn has_shroudforge_data_marks(game: &Path) -> bool {
     game_file(game, "enshrouded.kfc.prepared.json").ok().flatten().is_some()
         || game_file(game, ".enshrouded.shroudforge-stage/pending.json").ok().flatten().is_some()
-        || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
 }
 
 pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash: bool) -> bool {

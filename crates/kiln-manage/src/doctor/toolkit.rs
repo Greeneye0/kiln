@@ -58,7 +58,7 @@ pub(super) fn note_game_data(game: &Path, hash: bool, f: &mut DoctorFinding, dea
     // a file that is missing, or a finding that already names another loader, is not laid on the toolkit
     let may_be_it = matches!(mismatch, Some("size" | "different"));
     let Some(t) = present(game, deadline) else { return };
-    let likely = may_be_it && match another_writer(game, hash, deadline) {
+    let likely = may_be_it && match another_writer(game, hash, f, deadline) {
         Some(other) => !other,
         None => return,
     };
@@ -87,20 +87,32 @@ fn present(game: &Path, deadline: Option<Instant>) -> Option<EmbervaleToolkit> {
     embervale_toolkit_by(game, |path| loader_read::loader_class(path, Some(deadline))).ok().flatten()
 }
 
-/// Whether Kiln knows of another writer of the data files: ShroudForge's own marks, kiln-eml's last pass, or a loader
-/// that writes them itself. None: the check before Play ran out of time first.
-fn another_writer(game: &Path, hash: bool, deadline: Option<Instant>) -> Option<bool> {
-    if mixed::has_shroudforge_data_ownership(game) {
+/// Whether Kiln knows of another writer of the data files: the profile's own data mods, ShroudForge's marks, kiln-eml's
+/// last pass, or a loader that writes them itself. None: the check before Play ran out of time first.
+fn another_writer(game: &Path, hash: bool, f: &DoctorFinding, deadline: Option<Instant>) -> Option<bool> {
+    // (`mods`: the profile's switched-on EML and ShroudForge mods, which Kiln's own loaders write these files for)
+    if f.args.contains_key("mods") || mixed::has_shroudforge_data_marks(game) {
         return Some(true);
     }
-    if deadline.is_some_and(|d| Instant::now() >= d) {
+    let Some(deadline) = deadline else {
+        return Some(
+            mixed::kiln_eml_pass_end(game, hash).is_some() || data_loader_beside(game) || mixed::has_shroudforge_data_ownership(game),
+        );
+    };
+    if Instant::now() >= deadline {
         return None;
     }
-    if mixed::kiln_eml_pass_end(game, hash).is_some() {
+    // not `has_shroudforge_data_ownership` here: it reads every loader DLL, however long that takes
+    if mixed::kiln_eml_pass_end(game, hash).is_some() || shroudforge_dropins(game) {
         return Some(true);
     }
-    match deadline {
-        Some(deadline) => data_loader_beside_by(game, deadline),
-        None => Some(data_loader_beside(game)),
-    }
+    data_loader_beside_by(game, deadline)
+}
+
+/// Kiln hosts ShroudForge for the drop-in mods in the game folder, as far as the profile and those mods' files say.
+fn shroudforge_dropins(game: &Path) -> bool {
+    quick::small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE)
+        .filter(|p| p.format == 1)
+        .is_some_and(|p| crate::own_loaders::ProfileView::of_file(&p).dropins_shroudforge)
+        && crate::sf_paths::adapter_hosts_dropins(game)
 }
