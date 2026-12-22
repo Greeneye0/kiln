@@ -453,3 +453,9 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
 - **Limits.** 131,072 faces a batch; 64 batches and 262,144 faces a mod, 512 and 524,288 in all; 131,072 faces drawn a
   frame, by `Priority` (`b.Shown == WorldFaceShown.Budget` when cut). Ends with `Dispose`, the mod's unload or a change of
   client world. Where faces are off, draw with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead.
+- **Rings on the scene (dev.33.27+).** `var r = Render.CreateRings([new WorldRing(Vector3.Zero, radius, colour, width: 3, fill: 0.1f)],
+  new WorldRingOptions { Origin = at })` draws the line where a ball around `at` meets what the game drew, so a brush or
+  reach circle lies on ground, slopes and walls. Characters, furniture and grass inside the ball are painted too. `width` is in
+  screen pixels. Move it with `SetOptions`, change it with `SetRings`; `Options` and `Rings` read back. It needs the scene
+  depth (an upscaler on): `Render.RingsAvailable`, and while `!r.CanDraw` (`r.Detail` says why) draw a stand-in, such as
+  `WorldDraw.Circle`. Costs graphics time for every pixel the ball covers: keep big rings few.

@@ -431,6 +431,14 @@ with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead (untested against 
 scene's depth follow GreeneyeDS' Town Portals (MIT). C: `kiln.render` v7 `faces_*`. The whole guide:
 [services/world-faces.md](services/world-faces.md).
 
+### Rings on the scene (since 0.2.0-dev.33.27)
+`Render.CreateRings(rings, options)` draws circles that lie on what the game shows: a `WorldRing` (centre, radius, colour,
+line width in pixels, fill) marks where a ball around its centre meets the ground, slopes, walls and everything else inside
+it, characters and furniture too. It needs the scene depth, so one of the game's upscalers: check
+`Render.RingsAvailable`, and `WorldRingBatch.CanDraw` for a stand-in while it cannot draw. A ring costs graphics time for
+every pixel its ball covers, so keep big ones few. C: `faces_*` with the flag `KILN_RENDER_FACES_RINGS`. The guide:
+[rings on the scene](services/world-faces.md#rings-on-the-scene-since-020-dev3327).
+
 ## GPU frame clock (since 0.2.0-dev.32.17)
 The game's graphics device counts its frames: the one its renderer builds now, the last one it handed to the GPU and
 the last one the GPU finished. Before it reuses a frame slot it waits for that slot's last frame, so these numbers say

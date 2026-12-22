@@ -9,18 +9,21 @@ so tens of thousands of faces cost far less than the same shapes drawn through `
 World captures (the world's picture before the HUD) and textured surfaces tested against the scene's depth are in
 [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
 
+Circles that lie on the ground, slopes and walls instead of floating over them: [rings on the scene](#rings-on-the-scene-since-020-dev3327)
+(since 0.2.0-dev.33.27).
+
 Faces tested against the scene's depth follow GreeneyeDS' [Town Portals](https://github.com/Greeneye0/town-portals-enshrouded)
 (MIT, repository `town-portals-enshrouded`), whose portal planes first did it for an Enshrouded mod. Kiln's code is its own:
 the depth is read at the game's upscaler pass through Kiln's sigdb names, per game build. See [CREDITS.md](../../../CREDITS.md).
 
 | Layer | Where |
 |---|---|
-| C# | `managed/services/Kiln.Ui/WorldFaces.cs` (`Render.CreateFaces`, `WorldFaceBatch`, `WorldFace`, `WorldFaceOptions`, `WorldFaceDepth`, `WorldCellSide`, `WorldFaceBatchState`, `WorldFaceBatchReason`, `WorldFaceShown`, `WorldFaceStats`) |
+| C# | `managed/services/Kiln.Ui/WorldFaces.cs` (`Render.CreateFaces`, `WorldFaceBatch`, `WorldFace`, `WorldFaceOptions`, `WorldFaceDepth`, `WorldCellSide`, `WorldFaceBatchState`, `WorldFaceBatchReason`, `WorldFaceShown`, `WorldFaceStats`), `WorldRings.cs` (`Render.CreateRings`, `WorldRingBatch`, `WorldRing`, `WorldRingOptions`) |
 | C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v7: `faces_*`, appended at 248, 304 bytes), registered by `kiln-ui.dll` |
-| Native | `native/services/ui/faces.cpp` (the batches' GPU buffers, the overlay's draw, the depth copies), `faces_depth.cpp` (the depth tap on the game's upscaler pass), `faces_core.h` (records, limits, budget, culling and depth math; no Vulkan calls), `shaders/faces.vert`, `faces.frag`, `faces_depth.comp` (`gen_faces.sh` makes `faces_spv.h`) |
+| Native | `native/services/ui/faces.cpp` (the batches' GPU buffers, the overlay's draw, the depth copies), `faces_depth.cpp` (the depth tap on the game's upscaler pass), `faces_core.h` (records, limits, budget, culling and depth math; no Vulkan calls), `shaders/faces.vert`, `faces.frag`, `faces_depth.comp` (`gen_faces.sh` makes `faces_spv.h`), `rings.vert`, `rings.frag` (`gen_rings.sh` makes `rings_spv.h`) |
 | sigdb | `sigdb/symbols/client.d/world-faces.json`: feature `ui.world_faces.depth` (with the upscaler swap's names in `client.d/upscale.json`) |
 | Capabilities | `ui.world_faces` (native and managed), `ui.world_faces.depth` (sigdb feature, lowered by the service): `sigdb/capabilities/ui.json` |
-| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
+| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows, rings), `vk_oom_test.sh` (the pipelines over a fake Vulkan, a ring pipeline that fails), `rings_gpu_test.sh` (by hand: rings drawn on a real graphics chip over a made-up depth, compared pixel by pixel); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
 
 ## C#
 ```csharp
@@ -93,6 +96,46 @@ the first frame or two after one appears again can be without depth. A face is t
 recording before Kiln's overlay frame began (the same frame, or the one before when the game records a frame ahead): on
 a fast turn the depth's edge can lag a frame behind.
 
+### Rings on the scene (since 0.2.0-dev.33.27)
+`Render.CreateRings(rings, options)` marks where a ball around a point meets what the game drew: the edge of a brush, a
+tool's reach, an area. The overlay finds each pixel's place in the world from the scene depth and colours the line on the
+ball's surface, so a ring lies on the ground, runs up a slope, bends from the floor onto a wall and follows every bump.
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+WorldRingBatch? brush;
+
+void ShowBrush(WorldPosition at, float radius)
+{
+    // a 3 pixel line, and the surface inside it at 12 % of the line's alpha
+    var ring = new WorldRing(Vector3.Zero, radius, new Color(255, 200, 90, 230), width: 3, fill: 0.12f);
+    brush ??= Render.CreateRings([ring], displayName: "Brush");
+    brush.SetRings([ring]);
+    brush.SetOptions(new WorldRingOptions { Origin = at });   // moving it costs no copy of the rings
+}
+
+// true: draw a circle of your own this frame (WorldDraw.Circle, for example)
+bool NeedsStandIn() => brush is not { CanDraw: true };
+```
+
+- **It needs the scene depth** (above): DLSS or DLAA, FSR or another of the game's upscalers, and the sigdb feature.
+  `Render.RingsAvailable` says whether this client can have it at all. `WorldRingBatch.CanDraw` says whether the last
+  frame could draw the batch, and `Detail` why not. It is false until the first frame or two after a batch appears.
+- **Everything inside the ball that the game drew is painted**, characters, furniture and grass too: the depth does not say
+  what a pixel belongs to. In tall grass the line breaks up from blade to blade; a little `Fill` keeps the ring readable.
+- `Width` is in screen pixels and stays the same near and far. `Fill` (0..1) gives the surface inside the ball that share of
+  the colour's alpha. The sky is never painted.
+- **Cost:** a ring counts as one face in the limits and the budget, but the graphics card looks at every pixel its ball
+  covers on the screen, up to the whole picture from inside it. A few big rings or many small ones are fine; hundreds of big
+  ones over each other are not. For many rings around one place prefer few balls.
+- A ring batch is a face batch with other records: `Priority`, the limits, the refusals, the ends and the lifetime are those
+  of faces, and so are the enums (`WorldFaceBatchState`, `WorldFaceBatchReason`, `WorldFaceShown`). `Options` and `Rings` read
+  back what was taken.
+- Rings have shaders and a graphics pipeline of their own. On a device that cannot make them only rings are missing
+  (`Shown` = `Gpu`); faces and the overlay go on.
+
 ### When world faces cannot draw: the fallback
 Where `Render.FacesAvailable` is false (a dedicated server, Kiln's overlay off, an older Kiln) a batch is `Unavailable` and
 its `Detail` says why. A mod that needs its shapes anyway draws them with `RenderDraw.FillPolygon` in a
@@ -141,14 +184,18 @@ Appended to `kiln.render` in v7 (after v6's render textures); check
 |---|---|
 | `faces_create(owner, batch, faces, count, out)` | a new batch of `count` faces (0..131,072; `faces` may be NULL when 0) with `KilnRenderFaceBatch` options. `KILN_OK` with a handle also when refused or unavailable (`faces_info` says why); `KILN_ERR_INVALID_ARGUMENT` (out or batch NULL, a short record, an unknown flag or depth mode, `reserved` not 0, a value out of range, a bad face, count too high), `KILN_ERR_REVOKED` (the owner is retiring) |
 | `faces_set(handle, faces, count)` | replaces all faces. `KILN_ERR_UNAVAILABLE`: over a face limit (`refusal` FACE_LIMIT, the old faces stay) or not live |
-| `faces_options(handle, batch)` | replaces flags, origin, depth mode, bias and priority. `KILN_ERR_UNAVAILABLE`: not live |
+| `faces_options(handle, batch)` | replaces flags, origin, depth mode, bias and priority. `KILN_ERR_UNAVAILABLE`: not live; `KILN_ERR_INVALID_ARGUMENT` also for a change of the RINGS flag |
 | `faces_info(handle, out)` | `KilnRenderFaceInfo`: `state`, `reason`, `refusal`, `faces`, `drawn`, `why_not` (`KILN_RENDER_FACES_SHOWN_*`), `tested`, `version`, `frame`, `detail` |
 | `faces_release(handle)`, `faces_clear(owner)` | end one; end all of an owner's and forget them (call it at unload) |
 | `faces_status(out)` | `KilnRenderFacesStatus`: available, depth, depth_live, counts, drawn, budget, the depth copy's size and count, frames, `detail`, `depth_detail` |
 
 `KilnRenderFace` = `{float corner[3], edge_u[3], edge_v[3]; uint32_t rgba}` (40 bytes, `0xRRGGBBAA`).
-`KilnRenderFaceBatch` = `{size, flags (HIDDEN 1, CULL_BACK 2), double origin[3], depth_mode (TESTED 0, TESTED_OR_PLAIN 1,
+`KilnRenderFaceBatch` = `{size, flags (HIDDEN 1, CULL_BACK 2, RINGS 4), double origin[3], depth_mode (TESTED 0, TESTED_OR_PLAIN 1,
 PLAIN 2), occluded_alpha (0..1), depth_bias (0..1000 m), depth_bias_rel (0..1), int32 priority, reserved[3]}` (64 bytes).
+`KilnRenderRing` = `{float center[3], radius, width, fill; uint32_t reserved[3], rgba}` (40 bytes), since 0.2.0-dev.33.27: with
+the flag `KILN_RENDER_FACES_RINGS` the records of `faces_create` and `faces_set` are rings (pass the array as
+`KilnRenderFace*`). Such a batch takes TESTED only, and no CULL_BACK, `occluded_alpha` or bias. An older Kiln answers
+`KILN_ERR_INVALID_ARGUMENT` to the flag.
 
 ```c
 const KilnRenderApi* r = api->service(S(KILN_RENDER_SERVICE), 1);
@@ -188,4 +235,5 @@ depth mode says without depth. The capture names are checked on every supported 
 ## Not yet verified
 Host tests and static reads only. No running game client has drawn a face: the overlay draw, the depth tap's links and
 command, the compute copy's barriers, whether the copy lines up with the picture (render size, jitter, a frame's lag) and
-the cost per frame are unverified until the owner plays with it.
+the cost per frame are unverified until the owner plays with it. Rings were drawn on a real graphics chip over a made-up
+scene (`rings_gpu_test.sh`), not yet in the game.
