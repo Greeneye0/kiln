@@ -39,6 +39,16 @@ from datetime import datetime, timezone
 # ---------------------------------------------------------------- manifest
 
 
+def mod_api():
+    """kiln.api: the mod API version (Kiln.Mods.ApiVersion) of the commit being released ($KILN_GIT, else HEAD), for a
+    launcher that has not updated itself yet. None, and the manifest does not say: it cannot be read."""
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    source = f"{os.environ.get('KILN_GIT') or 'HEAD'}:managed/Kiln.Api/Mods.cs"
+    shown = subprocess.run(["git", "-C", repo, "show", source], capture_output=True, encoding="utf-8", errors="replace")
+    found = re.search(r'public const string ApiVersion = "([^"]+)"', shown.stdout)
+    return found.group(1) if found else None
+
+
 def cmd_manifest(a):
     """--entry KEYS=URL|SIG|FILE: KEYS a comma list of updater targets (linux-x86_64-appimage,linux-x86_64)."""
     notes = open(a.notes, encoding="utf-8").read().strip() if a.notes else ""
@@ -70,6 +80,8 @@ def cmd_manifest(a):
         m["kiln"]["baseRelease"] = beta_floor(a.base_release, a.version)
     if a.runtime:
         m["kiln"]["runtime"] = a.runtime
+    if api := mod_api():
+        m["kiln"]["api"] = api
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(m, f, indent=2)
