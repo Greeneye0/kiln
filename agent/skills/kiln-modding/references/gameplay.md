@@ -42,6 +42,14 @@ center, radius, action, out zone)`). Page `docs/kiln/services/terrain.md` "Terra
 ## Creature control (Kiln.CreatureControl, dev.28+)
 `CreatureControl.Acquire(body, role, CreatureControl.NewRequestId())` takes a lease: the game's AI is off while it
 drives and comes back on `Release`. Roles decide who wins; refusals are results. Sample `CreatureControlSample`.
+dev.33.21+: players ride creatures on seats (`RideSeats`, page `docs/kiln/services/ride-seats.md`).
+1.0+: they fly on them. `RideSeats.TakeOff` (from a stand, a gallop or a jump), `Land`, `ReadFlight`, `Move`, `SetDrive`
+and `End(ride, RideExit)`; on any lease `CreatureControl.TakeOff`, `DriveFlight(authority, FlightVelocity)` (metres per
+second, no Kiln limits), `ReadFlight`, `CheckLanding`/`Land`/`CancelLanding`, `FlightPhaseChangedEvent`. Check
+`creature_control.flight.ridden`. When a landing isn't possible, offer `RideExit.SafeFall`, or the player is stuck in the
+saddle. A seat goes above the body's movement collider. A ground creature flies when its animation has `flightRoles`
+(`"looks": "mod"`: the mod picks the looks with `ActorAnimations` overrides; `ai.flight` tunes it).
+`ActorAnimations.Play` holds a body still on the ground for the whole clip. Sample `Paperwing`.
 
 ## Events a mod can refuse (dev.29+)
 ```csharp

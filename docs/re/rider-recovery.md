@@ -162,7 +162,8 @@ Kiln reads `kiln/kiln.json` once when `kiln.world` starts. Set `"riding": {"play
 to turn off player carry. A boolean in the `server` section overrides that value for a dedicated
 server. The `client` section applies to hosted or solo worlds. Missing settings keep the default.
 Invalid JSON or an invalid value produces a warning. A marked lab can still admit its own bots.
-An unmarked lab exercises the normal player path.
+An unmarked lab exercises the normal player path. Since 1.0 `"riding": {"playerFlight": false}` turns off flying seats
+and take-offs (`creature_control.flight.ridden`) by the same rules; riding on the ground goes on.
 
 `attachments.player` (session row): pending until a server world's first Pre decides it, again when the world stops,
 and while the stock teleport guard installs; unavailable with `policy` (no source open: player carry off and no
@@ -172,6 +173,20 @@ off, then the row turns available again by itself); available otherwise. `RideSe
 refuses with `ProtectionUnavailable` unless it is available. Admission uses the production identity path: the
 request's keys come from `kiln.attachments.open` under the qualified lifetime ledger, and every realm proof takes its
 identity from the same service.
+
+## The fall hold after getting off (1.0)
+
+The hold has two modes. While carried, it resets the rider's fall record and sets their velocity to zero in every step;
+without the second they are flung off. After the detach it only resets the fall record: the velocity belongs to the game,
+zeroed once at the moment of getting off, so the rider can walk in the next step. It ends when they stand, after 15 steps
+of ground contact, in water, or after 60 seconds, which frees the slot (there are 16). The creature just left doesn't
+count in "is standing here", with its generation, so another creature that reuses its ID still counts.
+
+A normal end on the ground takes the second mode when the detach is confirmed. A forced end on the ground is placed as
+before, with the second mode as its last resort. A forced end while the creature is in the air takes it at once, at any
+height: a protected short fall is harmless, while a placement would hold the rider still and finds nothing on a steep
+slope. The one exception is a rider who is inside something (a wall, a treetop), who is placed first. `kiln.attachments`
+`end_as` chooses: a safe fall goes to the second mode, and letting go drops the hold with the detach.
 
 ## Lab drill
 
