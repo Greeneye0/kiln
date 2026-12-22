@@ -237,8 +237,26 @@ public sealed class PointRegistry
         try { Log?.Invoke(line); } catch { /* diagnostics cannot stop a point or unload cleanup */ }
     }
 
+    internal void Emit(string? line)
+    {
+        if (line != null) Note(line);
+    }
+
+    internal void Emit(List<string>? lines)
+    {
+        if (lines == null) return;
+        foreach (var line in lines) Note(line);
+    }
+
     /// <summary>Defines the point <c>&lt;owner&gt;:&lt;name&gt;</c>. A second definition of one name throws.</summary>
     public Point<TIn, TOut> Define<TIn, TOut>(string owner, string name, PointMode mode, bool allowRefuse = false)
+    {
+        var p = DefineInternal<TIn, TOut>(owner, name, mode, allowRefuse, out var note);
+        Emit(note);
+        return p;
+    }
+
+    internal Point<TIn, TOut> DefineInternal<TIn, TOut>(string owner, string name, PointMode mode, bool allowRefuse, out string? note)
     {
         Check(owner, nameof(owner));
         if (owner.Contains(':')) throw new ArgumentException("owner ids cannot contain ':'", nameof(owner));
@@ -250,7 +268,7 @@ public sealed class PointRegistry
             if (_points.ContainsKey(full)) throw new InvalidOperationException($"point {full} is already defined");
             var p = new Point<TIn, TOut>(this, full, owner, mode, allowRefuse);
             _points[full] = (owner, mode, allowRefuse, typeof(TIn), typeof(TOut), p.Chain);
-            Rebuild(full);
+            note = Rebuild(full);
             return p;
         }
     }
@@ -268,18 +286,27 @@ public sealed class PointRegistry
     /// choice; Enshwick keeps it in mods.toml).</summary>
     public void SetEnabled(string point, string owner, bool enabled)
     {
+        string? note;
         lock (_lock)
         {
             if (enabled) _switchedOff.Remove((point, owner));
             else _switchedOff.Add((point, owner));
-            Rebuild(point);
+            note = Rebuild(point);
         }
+        Emit(note);
     }
 
     /// <summary>Removes every point and link of <paramref name="owner"/> (a mod that unloads), and foreign links to
     /// its points so their delegates and types cannot retain an unloaded assembly.</summary>
     public void RemoveOwner(string owner)
     {
+        var notes = RemoveOwnerCore(owner);
+        Emit(notes);
+    }
+
+    internal List<string>? RemoveOwnerCore(string owner)
+    {
+        List<string>? notes = null;
         lock (_lock)
         {
             var touched = new HashSet<string>(StringComparer.Ordinal);
@@ -297,8 +324,10 @@ public sealed class PointRegistry
                 _points.Remove(name);
                 touched.Add(name);
             }
-            foreach (var t in touched) Rebuild(t);
+            foreach (var t in touched)
+                if (Rebuild(t) is { } line) (notes ??= []).Add(line);
         }
+        return notes;
     }
 
     /// <summary>Every defined point's name, owner and mode.</summary>
@@ -321,24 +350,28 @@ public sealed class PointRegistry
 
     internal void Detach(PointLink link)
     {
+        string? note = null;
         lock (_lock)
         {
             if (_links.Remove(link))
             {
                 link.OffReason = "detached";
-                Rebuild(link.Point);
+                note = Rebuild(link.Point);
             }
         }
+        Emit(note);
     }
 
     internal void TurnOff(PointLink link, string reason)
     {
+        string? note;
         lock (_lock)
         {
             if (link.OffReason != null) return;
             link.OffReason = reason;
-            Rebuild(link.Point);
+            note = Rebuild(link.Point);
         }
+        Emit(note);
         Note($"points: the link of {link.Owner} on {link.Point} is off: {reason}");
     }
 
@@ -369,36 +402,57 @@ public sealed class PointRegistry
         return new Func<TIn, TOut, (PointVerdict, TOut)>(Invoke);
     }
 
-    private PointLink Attach<TIn, TOut>(string owner, string point, bool observer, Delegate run, PointOrder? order)
+    internal static void ValidateAttachArgs(string point, Delegate run)
     {
-        Check(owner, nameof(owner));
-        if (owner.Contains(':')) throw new ArgumentException("owner ids cannot contain ':'", nameof(owner));
         Check(point, nameof(point));
         ArgumentNullException.ThrowIfNull(run);
         var split = point.IndexOf(':');
         if (split <= 0 || split == point.Length - 1 || point.LastIndexOf(':') != split ||
             string.IsNullOrWhiteSpace(point[..split]) || string.IsNullOrWhiteSpace(point[(split + 1)..]))
             throw new ArgumentException("name the point in full, \"<owner id>:<name>\"", nameof(point));
+    }
+
+    internal static PointOrder SnapshotOrder(PointOrder? order)
+    {
+        order ??= PointOrder.Default;
+        return order with { Before = Array.AsReadOnly(order.Before.ToArray()), After = Array.AsReadOnly(order.After.ToArray()) };
+    }
+
+    private PointLink Attach<TIn, TOut>(string owner, string point, bool observer, Delegate run, PointOrder? order)
+    {
+        Check(owner, nameof(owner));
+        if (owner.Contains(':')) throw new ArgumentException("owner ids cannot contain ':'", nameof(owner));
+        ValidateAttachArgs(point, run);
+        var copied = SnapshotOrder(order);
+        var link = AttachInternal<TIn, TOut>(owner, point, observer, run, copied, out var note);
+        Emit(note);
+        return link;
+    }
+
+    internal PointLink AttachInternal<TIn, TOut>(string owner, string point, bool observer, Delegate run, PointOrder copiedOrder, out string? note)
+    {
+        Check(owner, nameof(owner));
+        if (owner.Contains(':')) throw new ArgumentException("owner ids cannot contain ':'", nameof(owner));
+        ValidateAttachArgs(point, run);
         lock (_lock)
         {
-            order ??= PointOrder.Default;
-            order = order with { Before = Array.AsReadOnly(order.Before.ToArray()), After = Array.AsReadOnly(order.After.ToArray()) };
             var context = ModContext.CurrentMod ?? ModContext.OwnerOf(run);
             if (context?.Info.Id != owner) context = null;
             if (context is not null && context.Libraries != ModLibraries.None)
                 run = LibraryListener<TIn, TOut>(context, observer, run);
-            var link = new PointLink(this, point, owner, observer, order, run, typeof(TIn), typeof(TOut), ++_serial)
+            var link = new PointLink(this, point, owner, observer, copiedOrder, run, typeof(TIn), typeof(TOut), ++_serial)
                 { Context = context };
             _links.Add(link);
-            Rebuild(point);
+            note = Rebuild(point);
             return link;
         }
     }
 
     // Recomputes the running chain of one point (under _lock): matching, switched-on links in a stable order.
-    private void Rebuild(string point)
+    // Returns any diagnostic line to emit after locks are released.
+    private string? Rebuild(string point)
     {
-        if (!_points.TryGetValue(point, out var def)) return;
+        if (!_points.TryGetValue(point, out var def)) return null;
         var links = _links.Where(l => l.Point == point).ToList();
         var live = new List<PointLink>();
         foreach (var l in links)
@@ -418,7 +472,7 @@ public sealed class PointRegistry
         // Publish before diagnostics. A user log may synchronously remove the
         // definition or register a replacement, including a different shape.
         def.Chain.Links = OrderLinks(live, l => l.Order, l => l.Owner, l => l.Serial, out var cycle);
-        if (cycle) Note($"points: the links on {point} name each other in before/after; they run by priority");
+        return cycle ? $"points: the links on {point} name each other in before/after; they run by priority" : null;
     }
 
     internal static T[] OrderLinks<T>(List<T> links, Func<T, PointOrder> order, Func<T, string> owner,
@@ -463,51 +517,78 @@ public static class Points
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
+    private delegate T RegisterFn<T>(string owner, out string? note);
+
     /// <summary>Defines the point "&lt;this mod's id&gt;:<paramref name="name"/>".</summary>
     public static Point<TIn, TOut> Define<TIn, TOut>(string name, PointMode mode, bool allowRefuse = false)
-        => Register(null, owner => Shared.Define<TIn, TOut>(owner, name, mode, allowRefuse));
+        => Register(ModContext.CurrentMod, (string owner, out string? note) => Shared.DefineInternal<TIn, TOut>(owner, name, mode, allowRefuse, out note));
 
     /// <summary>Attaches this mod's link to another mod's point, "&lt;owner id&gt;:&lt;name&gt;".</summary>
     public static PointLink Extend<TIn, TOut>(string point, Func<TIn, TOut, (PointVerdict, TOut)> link, PointOrder? order = null)
-        => Register(link, owner => Shared.Extend(owner, point, link, order));
+        => AttachShared<TIn, TOut>(point, false, link, order);
 
     /// <summary>Attaches this mod's observer to a point.</summary>
     public static PointLink Observe<TIn, TOut>(string point, Action<TIn, TOut> observer, PointOrder? order = null)
-        => Register(observer, owner => Shared.Observe(owner, point, observer, order));
+        => AttachShared<TIn, TOut>(point, true, observer, order);
 
-    private static T Register<T>(Delegate? work, Func<string, T> register)
+    private static PointLink AttachShared<TIn, TOut>(string point, bool observer, Delegate work, PointOrder? order)
     {
         var mod = ModContext.CurrentMod ?? (work == null ? null : ModContext.OwnerOf(work));
-        if (mod == null) return register("kiln");
-        lock (Watched)
+        if (mod is { Alive: false }) throw new InvalidOperationException("the mod has unloaded");
+        PointRegistry.ValidateAttachArgs(point, work);
+        var copied = PointRegistry.SnapshotOrder(order);
+        return Register(mod, (string owner, out string? note) => Shared.AttachInternal<TIn, TOut>(owner, point, observer, work, copied, out note));
+    }
+
+    private static T Register<T>(ModContext? mod, RegisterFn<T> register)
+    {
+        if (mod == null)
         {
-            if (!mod.Alive) throw new InvalidOperationException("the mod has unloaded");
-            Action? cleanup = null;
-            if (Watched.Add(mod))
+            var r = register("kiln", out var kilnNote);
+            Shared.Emit(kilnNote);
+            return r;
+        }
+        string? note = null;
+        List<string>? cleanupNotes = null;
+        try
+        {
+            lock (Watched)
             {
-                var id = mod.Info.Id;
-                cleanup = () =>
+                if (!mod.Alive) throw new InvalidOperationException("the mod has unloaded");
+                Action? cleanup = null;
+                if (Watched.Add(mod))
                 {
-                    lock (Watched)
+                    var id = mod.Info.Id;
+                    cleanup = () =>
                     {
-                        Shared.RemoveOwner(id);
-                        Watched.Remove(mod);
-                    }
-                };
-                mod.Retiring += cleanup;
-            }
-            try { return register(mod.Info.Id); }
-            finally
-            {
-                // Retire can snapshot the event before our first subscription. Recheck AFTER publishing the
-                // registration too, so that missed notification cannot leave delegates in the shared registry.
-                if (!mod.Alive)
+                        List<string>? retireNotes;
+                        lock (Watched)
+                        {
+                            retireNotes = Shared.RemoveOwnerCore(id);
+                            Watched.Remove(mod);
+                        }
+                        Shared.Emit(retireNotes);
+                    };
+                    mod.Retiring += cleanup;
+                }
+                try { return register(mod.Info.Id, out note); }
+                finally
                 {
-                    Shared.RemoveOwner(mod.Info.Id);
-                    Watched.Remove(mod);
-                    if (cleanup != null) mod.Retiring -= cleanup;
+                    // Retire can snapshot the event before our first subscription. Recheck AFTER publishing the
+                    // registration too, so that missed notification cannot leave delegates in the shared registry.
+                    if (!mod.Alive)
+                    {
+                        cleanupNotes = Shared.RemoveOwnerCore(mod.Info.Id);
+                        Watched.Remove(mod);
+                        if (cleanup != null) mod.Retiring -= cleanup;
+                    }
                 }
             }
+        }
+        finally
+        {
+            Shared.Emit(note);
+            Shared.Emit(cleanupNotes);
         }
     }
 }
