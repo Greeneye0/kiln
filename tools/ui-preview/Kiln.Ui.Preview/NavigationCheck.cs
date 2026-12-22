@@ -137,5 +137,125 @@ internal static unsafe class NavigationCheck
             Require(Focused(level), $"lost focus when the log became {(filtered ? "fully filtered" : "empty")}");
             Press(PadButtons.Up, tabs);
         }
+        ServerWindows(r, Focused, b => Press(b), Require, input);
+    }
+
+    // The Server page's offered windows (kiln#409): a list longer than its room, walked from the switches to the Open button and
+    // back in the real Dear ImGui, then the wheel and a click.
+    private static void ServerWindows(PlateRun r, Func<string, bool> focused, Action<PadButtons> move, Action<bool, string> require, string input)
+    {
+        const string all = "##kiln.server.all", here = "##kiln.server.here", open = "###kiln.server.open", row = "##kiln.server.w.w";
+        const int count = 12;
+        var offered = PlatesSystemPages.Offered(count);
+        string? picked = null;
+        List<string> opened = [];
+        PageServer.FactsForTests = () => new ServerFacts { NetworkOn = true, ClientRole = true, Link = NetPeerState.Ready, ServerName = "Embervale" };
+        ServerSection.State = () => new ServerWindowsState(true, true, true, null, offered, picked);
+        ServerSection.Pick = (_, key) => { picked = key; if (key is not null) opened.Add(key); };
+        ServerSection.DrawPicked = ui => { if (picked is not null) ui.Text("The window's rows"); return picked is not null; };
+        ServerSection.DrawPickedFoot = null;
+        PlatesShell.Open(r, ShellSection.Server, "window:w0");
+        var page = (PageServer)KilnShell.Provided(ShellSection.Server)!;
+        void Frames(int n) { for (var i = 0; i < n; i++) r.Frame(); }
+        string Where() => new[] { all, here, open }.Concat(Enumerable.Range(0, count).Select(i => row + i)).FirstOrDefault(focused) ?? "something else";
+        void press(PadButtons button, string? expect)
+        {
+            var from = Where();
+            move(button);
+            if (expect is not null) require(focused(expect), $"{button} from {from} went to {Where()}, not to {expect}");
+        }
+        var region = (delegate* unmanaged[Cdecl]<byte*, float*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_region");
+        float[] List()
+        {
+            var v = new float[8];
+            fixed (byte* p = "##kiln.server.offered\0"u8)
+            fixed (float* o = v) require(region(p, o) != 0, "the offered windows have no region");
+            return v;
+        }
+        void At(int i, string how)
+        {
+            require(focused(row + i), $"{how}: row {i} is not focused");
+            var v = List();
+            require(v[7] - v[6] > 20 && v[6] >= v[1] - 1 && v[7] <= v[3] + 1, $"{how}: row {i} ({v[6]}..{v[7]}) is not whole in view ({v[1]}..{v[3]})");
+        }
+
+        press(PadButtons.Down, null);  // the first press can just reveal the navigation cursor
+        for (var i = 0; i < count && !focused(row + "0"); i++) press(PadButtons.Up, null);
+        At(0, "the start");
+        press(PadButtons.Up, here);
+        press(PadButtons.Up, all);
+        press(PadButtons.Down, here);
+        for (var i = 0; i < count; i++)
+        {
+            press(PadButtons.Down, row + i);
+            At(i, "down");
+        }
+        press(PadButtons.Down, open);
+        require(page.ChoiceForTests == "w0", "the way down to the Open button changed the window it opens");
+        for (var i = count - 1; i >= 0; i--)
+        {
+            press(PadButtons.Up, row + i);
+            At(i, "up");
+        }
+        press(PadButtons.Up, here);
+        require(opened.Count == 0, "moving opened a window");
+
+        // the focused row's window goes: the chosen row takes the focus
+        for (var i = 0; i < 6; i++) press(PadButtons.Down, row + i);
+        offered = [.. offered.Where(w => w.Key != "w5")];
+        Frames(4);
+        At(0, "after the focused row went");
+        offered = PlatesSystemPages.Offered(count);
+        Frames(4);
+
+        // a window asked for from elsewhere: its row in view with the focus
+        KilnShell.Request(ShellSection.Server, "window:w9");
+        Frames(6);
+        At(9, "asked for");
+        require(page.ChoiceForTests == "w9", "the window asked for is not chosen");
+
+        // ... also with the focus on the Open button, which is drawn after the list
+        for (var i = 10; i < count; i++) press(PadButtons.Down, row + i);
+        press(PadButtons.Down, open);
+        KilnShell.Request(ShellSection.Server, "window:w4");
+        Frames(6);
+        At(4, "asked for from the Open button");
+
+        // ... and while a window is open: once its dialog closes
+        page.ShowDialog("w9");
+        Frames(6);
+        KilnShell.Request(ShellSection.Server, "window:w2");
+        Frames(6);
+        require(!focused(row + "2") && picked == "w9", "the dialog lost the focus or its window");
+        picked = null;
+        Frames(6);
+        At(2, "asked for under a dialog");
+        opened.Clear();
+
+        // the wheel over the list reaches its end and leaves the choice alone, one click opens the last row
+        var wheel = (delegate* unmanaged[Cdecl]<float, void>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_wheel");
+        var list = List();
+        float mx = (list[0] + list[2]) / 2, my = list[3] - 26;  // the last row, once the list is at its end
+        require(list[5] > 100, "the list does not scroll");
+        Plates.Mouse(mx, my, 0);
+        Frames(4);
+        for (var i = 0; i < 40 && List()[4] < list[5]; i++)
+        {
+            wheel(-1);
+            Frames(2);
+        }
+        Frames(20);
+        require(List()[4] >= list[5] - 1, $"the wheel left the list at {List()[4]} of {list[5]}");
+        require(page.ChoiceForTests == "w2", "the wheel changed the choice");
+        Plates.Mouse(mx, my, 0);
+        Frames(2);
+        Plates.Mouse(mx, my, 1);
+        Frames(3);
+        Plates.Mouse(mx, my, 0);
+        Frames(3);
+        require(opened is ["w11"] && page.ChoiceForTests == "w11", $"a click on the last row opened [{string.Join(", ", opened)}]");
+        picked = null;
+        Frames(3);
+        Console.WriteLine($"server windows ({input}): switches, {count} rows, Open, wheel and click passed");
     }
 }
