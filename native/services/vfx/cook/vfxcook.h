@@ -64,9 +64,9 @@ constexpr ContentHash kGameSpriteModule{25472, 3784673541u, 3277134358u, 3282807
 // Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
 // mod that would overflow gets nothing registered.
 struct GameCounts {
-    // vfx and meshes: client 27410447 (svn 1326332), used when this game's own can't be read.
+    // vfx, meshes and mesh_bytes: client 27410447 (svn 1326332). The counts are the fallback for a game whose directory can't be read.
     uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
-    uint64_t mesh_bytes = 17567564;  // svn 1287369: the sum of every VfxMeshResource blob, all loaded at init
+    uint64_t mesh_bytes = 17789548;  // the sum of every VfxMeshResource blob, all loaded at init. Not in the directory's tables: measured per build
     // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
     uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
     uint32_t streamed_textures = 14169;   // distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
@@ -897,7 +897,7 @@ bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* ou
 bool read_game_materials(const std::string& path, std::set<Guid>* out);
 // Whether the directory lists a content blob.
 bool kfc_has_content(const std::string& path, const ContentHash& hash);
-// GameCounts for this game: counts from the bundles, the rest from the values measured on the fingerprint's build.
+// GameCounts for this game: counts from the bundles, the rest from the values measured on the build GameCounts names.
 GameCounts game_counts_from(const std::map<uint32_t, KfcBundle>& bundles);
 
 }  // namespace kvb

@@ -69,16 +69,16 @@ suite("vfx", () => {
     assert.deepEqual([...need.meshes].sort(), ["quad", "quad-xz"]);
     assert.deepEqual([...need.sounds], ["s"]);
     const lines = budgetLines(need).join("\n");
-    assert.match(lines, /VFX: 3 of the 473 left/);
-    assert.match(lines, /Meshes: 2 of 386/);
-    assert.match(lines, /Mesh memory: 280 of 241,844 bytes/);
+    assert.match(lines, /VFX: 3 of the 437 left/);
+    assert.match(lines, /Meshes: 2 of 369/);
+    assert.match(lines, /Mesh memory: 280 of 19,860 bytes/);
     assert.match(lines, /Sounds in VFX: 1 of 10/);
     assert.match(budgetLines(need, 1600).join("\n"), /of the 448 left/, "the catalog's count");
   });
   test("over the budget, at each limit", () => {
     const blocks = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {} }`).join(", ")} } }`;
-    assert.equal(overBudget(readVfxNeed([blocks(473)])), false);
-    assert.equal(overBudget(readVfxNeed([blocks(474)])), true);
+    assert.equal(overBudget(readVfxNeed([blocks(437)])), false);
+    assert.equal(overBudget(readVfxNeed([blocks(438)])), true);
     const sounds = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {}, "sound": "s${i}" }`).join(", ")} } }`;
     assert.equal(overBudget(readVfxNeed([sounds(10)])), false);
     assert.equal(overBudget(readVfxNeed([sounds(11)])), true);

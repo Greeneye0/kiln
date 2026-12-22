@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v7 in C# (0.2.0-dev.32.16): WorldFaceBatch over a fake kiln.render table, the ABI's layouts, the options'
-// ranges, WorldFace.CellSide's orientation, the owner's unload, an older kiln.render and each tail degrading on its own.
+// ranges, WorldFace.CellSide's orientation, rings (0.2.0-dev.33.27), the owner's unload, an older kiln.render and each tail degrading on its own.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -17,7 +17,7 @@ public sealed unsafe class WorldFacesTests : IDisposable
     private static RenderNative.TableV7* _table;
     private static int _created, _released, _sets, _lastCount;
     private static ulong _owner;
-    private static int _setResult;
+    private static int _setResult, _createResult;
     private static RenderNative.FaceBatch _lastBatch;
     private static RenderNative.FaceInfo _info;
     private static WorldFace _firstFace;
@@ -38,7 +38,7 @@ public sealed unsafe class WorldFacesTests : IDisposable
         _table->FacesClear = &Clear;
         _table->GetFacesStatus = &FacesStatus;
         FakeUi.FakeUiTable.Other[RenderNative.Service] = (nint)_table;
-        (_created, _released, _sets, _lastCount, _owner, _setResult) = (0, 0, 0, 0, 0, 0);
+        (_created, _released, _sets, _lastCount, _owner, _setResult, _createResult) = (0, 0, 0, 0, 0, 0, 0);
         _lastBatch = default;
         _firstFace = default;
         _info = new() { Size = (uint)sizeof(RenderNative.FaceInfo), State = (uint)WorldFaceBatchState.Live, WhyNot = (uint)WorldFaceShown.Waiting };
@@ -66,6 +66,7 @@ public sealed unsafe class WorldFacesTests : IDisposable
         _lastCount = (int)count;
         if (count > 0) _firstFace = faces[0];
         _info.Faces = count;
+        if (_createResult != 0) return _createResult;
         *handle = 51;
         return 0;
     }
@@ -254,6 +255,172 @@ public sealed unsafe class WorldFacesTests : IDisposable
         RenderNative.ResetForTests();
         Assert.False(RenderNative.HasFaces);
         Assert.Null(RenderNative.T7);
+    }
+
+    // ---- rings on the scene (0.2.0-dev.33.27): WorldRingBatch over the same table ----
+
+    [Fact]
+    public void ARingTakesAFacesPlace()
+    {
+        Assert.Equal(40, sizeof(WorldRing));
+        var r = new WorldRing(new Vector3(1, 2, 3), 4, new Color(0x11, 0x22, 0x33, 0x44), 5, 0.5f);
+        var f = (float*)&r;
+        Assert.Equal((1f, 2f, 3f, 4f, 5f, 0.5f), (f[0], f[1], f[2], f[3], f[4], f[5]));
+        Assert.Equal((0u, 0u, 0u, 0x11223344u), (((uint*)&r)[6], ((uint*)&r)[7], ((uint*)&r)[8], ((uint*)&r)[9]));
+        Assert.Equal((new Vector3(1, 2, 3), 4f, 5f, 0.5f, new Color(0x11, 0x22, 0x33, 0x44)), (r.Center, r.Radius, r.Width, r.Fill, r.Color));
+        Assert.Equal((2f, 0f), (new WorldRing(default, 1, Color.White).Width, new WorldRing(default, 1, Color.White).Fill));
+        Assert.True(r == new WorldRing(new Vector3(1, 2, 3), 4, new Color(0x11, 0x22, 0x33, 0x44), 5, 0.5f));
+        Assert.True(r != new WorldRing(new Vector3(1, 2, 3), 4, new Color(0x11, 0x22, 0x33, 0x44), 5, 0.6f));
+    }
+
+    [Fact]
+    public void RingsCreateReadBackAndDispose()
+    {
+        var rings = new[] { new WorldRing(new Vector3(1, 0, 0), 3, Color.White), new WorldRing(default, 2, Color.White, 1, 0.2f) };
+        var options = new WorldRingOptions { Origin = new WorldPosition(10, 20, 30), Priority = 7 };
+        var b = Render.CreateRings(rings, options);
+        Assert.Equal("World rings", b.DisplayName);
+        Assert.Equal((1, 2), (_created, _lastCount));
+        Assert.Equal(rings[0], Unsafe.As<WorldFace, WorldRing>(ref _firstFace));
+        Assert.Equal(RenderNative.FacesRings, _lastBatch.Flags);
+        Assert.Equal(((uint)WorldFaceDepth.Tested, 0f, 0f, 0f, 7), (_lastBatch.DepthMode, _lastBatch.OccludedAlpha, _lastBatch.DepthBias,
+            _lastBatch.DepthBiasRel, _lastBatch.Priority));  // the native side refuses anything else for rings
+        Assert.Equal((10.0, 20.0, 30.0), (_lastBatch.X, _lastBatch.Y, _lastBatch.Z));
+        Assert.Same(options, b.Options);
+        Assert.Equal(rings, b.Rings);
+        rings[0] = default;
+        Assert.Equal(3, b.Rings[0].Radius);  // a copy
+
+        var one = new[] { new WorldRing(default, 9, Color.White) };
+        Assert.Equal(WorldFaceBatchReason.None, b.SetRings(one));
+        Assert.Equal(one, b.Rings);
+        _setResult = 3;
+        Assert.Equal(WorldFaceBatchReason.FaceLimit, b.SetRings(new[] { new WorldRing(default, 1, Color.White) }));
+        Assert.Equal(WorldFaceBatchReason.FaceLimit, b.LastRefusal);
+        Assert.Equal(one, b.Rings);  // the refused set is not what the batch holds
+
+        var hidden = options with { Hidden = true };
+        Assert.Equal(WorldFaceBatchReason.None, b.SetOptions(hidden));
+        Assert.Equal(RenderNative.FacesHidden | RenderNative.FacesRings, _lastBatch.Flags);
+        Assert.Same(hidden, b.Options);
+        Assert.Throws<ArgumentNullException>(() => b.SetOptions(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => b.SetOptions(new WorldRingOptions { Origin = new WorldPosition(2e9, 0, 0) }));
+        Assert.Same(hidden, b.Options);
+
+        b.Dispose();
+        b.Dispose();
+        Assert.Equal((1, WorldFaceBatchState.Ended, WorldFaceBatchReason.Released), (_released, b.State, b.Reason));
+        Assert.Equal(one, b.Rings);
+        Assert.Throws<ObjectDisposedException>(() => b.SetRings(one));
+        Assert.Throws<ObjectDisposedException>(() => b.SetOptions(options));
+    }
+
+    [Fact]
+    public void ARingBatchSaysWhetherItCanDraw()
+    {
+        using var b = Render.CreateRings([new WorldRing(default, 1, Color.White)], displayName: "brush");
+        Assert.Equal("brush", b.DisplayName);
+        Assert.False(b.CanDraw);  // no frame yet
+        foreach (var (shown, can) in new[] { (WorldFaceShown.All, true), (WorldFaceShown.Budget, true), (WorldFaceShown.Hidden, true),
+                     (WorldFaceShown.Empty, true), (WorldFaceShown.OutOfView, true), (WorldFaceShown.NoDepth, false),
+                     (WorldFaceShown.NoCamera, false), (WorldFaceShown.Gpu, false), (WorldFaceShown.Waiting, false) })
+        {
+            _info.WhyNot = (uint)shown;
+            Assert.Equal((shown, can), (b.Shown, b.CanDraw));
+        }
+        fixed (byte* d = _info.Detail) "no scene depth"u8.CopyTo(new Span<byte>(d, 128));
+        Assert.Equal("no scene depth", b.Detail);  // a live batch's reason comes through
+        _info.WhyNot = (uint)WorldFaceShown.All;
+        _info.State = (uint)WorldFaceBatchState.Ended;
+        Assert.False(b.CanDraw);
+    }
+
+    [Fact]
+    public void RingsOutOfRangeAreRefusedBeforeTheNativeCall()
+    {
+        WorldRing[] bad =
+        [
+            default,  // radius 0
+            new(new Vector3(float.NaN, 0, 0), 1, Color.White), new(new Vector3(0, 70000, 0), 1, Color.White), new(default, -1, Color.White),
+            new(default, float.PositiveInfinity, Color.White), new(default, 1, Color.White, -1), new(default, 1, Color.White, 257),
+            new(default, 1, Color.White, float.NaN), new(default, 1, Color.White, 2, 1.1f), new(default, 1, Color.White, 2, float.NaN),
+        ];
+        using var b = Render.CreateRings([]);
+        foreach (var r in bad)
+        {
+            Assert.Throws<ArgumentException>(() => Render.CreateRings([r]));
+            Assert.Throws<ArgumentException>(() => b.SetRings([r]));
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => b.SetRings(new WorldRing[Render.MaxFacesPerBatch + 1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Render.CreateRings([], new WorldRingOptions { Origin = new WorldPosition(double.NaN, 0, 0) }));
+        Assert.Equal((1, 0), (_created, _sets));
+    }
+
+    [Fact]
+    public void AKilnRenderWithoutRingsGivesAnUnavailableBatch()
+    {
+        _createResult = 1;  // an older kiln.render refuses the flag
+        using var b = Render.CreateRings([new WorldRing(default, 1, Color.White)]);
+        Assert.Equal((WorldFaceBatchState.Unavailable, WorldFaceBatchReason.NoBackend, false), (b.State, b.Reason, b.CanDraw));
+        Assert.Contains("no rings", b.Detail);
+        Assert.Single(b.Rings);
+        Assert.Throws<ArgumentException>(() => Render.CreateFaces([]));  // for faces the same answer is a bad face
+    }
+
+    [Fact]
+    public void ModUnloadEndsItsRings()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("rings-test", "World rings test", "1.0.0", Path.GetTempPath()), 655, Path.GetTempPath());
+        var old = HostAccess.Current;
+        HostAccess.Current = mod;
+        try
+        {
+            var b = Render.CreateRings([new WorldRing(default, 1, Color.White)]);
+            Assert.Equal(655ul, _owner);
+            mod.Retire();
+            Assert.Equal((1, WorldFaceBatchState.Ended), (_released, b.State));
+        }
+        finally { HostAccess.Current = old; mod.Retire(); }
+    }
+
+    // 1.0: a call with no mod on the thread (a mod's own thread, a timer, the rest of an await) is the mod's whose code
+    // started it. Its rings end with it, and the same thread's call after the unload makes nothing.
+    [Fact]
+    public void RingsFromAModsOwnThreadAreItsAndEndWithIt()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("rings-thread", "World rings thread", "1.0.0", Path.GetTempPath()), 656, Path.GetTempPath());
+        ((FakeUi.FakeUiTable.Backend)Backend.Current).TickThreadId = Environment.CurrentManagedThreadId;  // a worker is not the tick
+        WorldRingBatch FromItsThread()
+        {
+            WorldRingBatch? made = null;
+            Exception? error = null;
+            var flow = ModAttribution.Enter(mod);
+            try
+            {
+                var worker = new Thread(() =>
+                {
+                    try { made = Render.CreateRings([new WorldRing(default, 1, Color.White)]); }
+                    catch (Exception e) { error = e; }
+                }) { IsBackground = true };
+                worker.Start();
+                Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            }
+            finally { ModAttribution.Restore(flow); }
+            Assert.Null(error);
+            return made!;
+        }
+        try
+        {
+            var live = FromItsThread();
+            Assert.Equal((1, 656ul, WorldFaceBatchState.Live), (_created, _owner, live.State));
+            mod.Retire();
+            Assert.Equal((1, WorldFaceBatchState.Ended), (_released, live.State));
+
+            var late = FromItsThread();
+            Assert.Equal((WorldFaceBatchState.Ended, WorldFaceBatchReason.OwnerUnloaded, false), (late.State, late.Reason, late.CanDraw));
+            Assert.Equal((1, 1), (_created, _released));  // nothing reached kiln.render
+        }
+        finally { mod.Retire(); ModAttribution.ForgetLogged(); }
     }
 
     [Fact]

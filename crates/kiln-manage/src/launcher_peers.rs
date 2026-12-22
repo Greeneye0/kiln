@@ -8,8 +8,9 @@
 //!   folder is outside the data folder (the runtime folder: `$XDG_RUNTIME_DIR`, else the temp folder), one per data
 //!   folder (named by a hash of its path), so nothing is written into the data folder before its gates open.
 //! - **Requests** ([`send`], [`take`], [`answer`], [`answered`]): `<pid>.request` says "show" or "quit"; the launcher it
-//!   names reads it (about twice a second), writes `<pid>.answer`, and then acts on it. A launcher older than
-//!   0.2.0-dev.32.7 has no presence and never answers.
+//!   names reads it (about twice a second), acts on it and writes `<pid>.answer`. A launcher older than 0.2.0-dev.32.7
+//!   has no presence and never answers. "Show" may come with `<pid>.activation` ([`send_token`]): the token the desktop
+//!   gave the start that asks, without which a desktop may keep the other launcher's window behind.
 //! - **In the tray** ([`mark_tray`], 0.2.0-dev.32.9): `<pid>.tray` while the launcher runs with its window hidden in the
 //!   tray (closed with "Keep running in the tray when closed" on). A new start then brings it forward by itself instead
 //!   of asking ([`Holder::tray`]): to the player it is the launcher coming back, not a second one.
@@ -231,7 +232,7 @@ fn same_file(f: &std::fs::File, p: &Path) -> bool {
 }
 
 fn remove_presence(dir: &Path, pid: u32) {
-    for ext in ["json", "request", "answer", "tray", "alive"] {
+    for ext in ["json", "request", "answer", "activation", "tray", "alive"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
 }
@@ -283,7 +284,7 @@ pub fn announce(dir: &Path, pid: u32, version: &str) -> Result<Announced> {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     // what one that had this pid left (a crash): its requests, and its tray mark (a new launcher's window is shown)
-    for ext in ["request", "answer", "tray"] {
+    for ext in ["request", "answer", "activation", "tray"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
     let presence = Presence { format: FORMAT, pid, version: version.into(), started: crate::util::now_rfc3339() };
@@ -311,6 +312,19 @@ pub fn alive(dir: &Path, pid: u32) -> bool {
             }
             false
         }
+    }
+}
+
+/// Of the starts that found another launcher, the one whose window says so: Some while `dir` has no other such window
+/// (keep the file for as long as the window says it), None while another start holds it.
+pub fn only_window(dir: &Path) -> Result<Option<std::fs::File>> {
+    ensure_dir(dir)?;
+    let p = dir.join("window.lock");
+    let f = open_plain(&p, true, true).map_err(io_at(&p, "opening"))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(io_at(&p, "locking")(e)),
     }
 }
 
@@ -350,6 +364,27 @@ pub fn send(dir: &Path, pid: u32, req: Request) -> Result<()> {
     crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.request")), &bytes)
 }
 
+/// The desktop's activation token for the next [`Request::Show`], written before that request. Best effort: the window
+/// comes forward without one too, where the desktop lets it.
+pub fn send_token(dir: &Path, pid: u32, token: &str) {
+    if plain_token(token) && ensure_dir(dir).is_ok() {
+        let _ = crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.activation")), token.as_bytes());
+    }
+}
+
+/// The token that came with a request, taken: it works once.
+pub fn take_token(dir: &Path, pid: u32) -> Option<String> {
+    let p = dir.join(format!("{pid}.activation"));
+    let read = read_small(&p);
+    let _ = std::fs::remove_file(&p);
+    String::from_utf8(read?.0).ok().filter(|t| plain_token(t))
+}
+
+/// A token as desktops write them (X11's holds the program's name): one short line.
+fn plain_token(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 1024 && !t.chars().any(char::is_control)
+}
+
 /// The sender stopped waiting for an answer: its request goes, so the launcher it named does not act on it later (a
 /// launcher that was stuck and wakes up, after this one quit).
 pub fn withdraw(dir: &Path, pid: u32) {
@@ -372,7 +407,7 @@ pub fn take(dir: &Path, pid: u32) -> Option<Request> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// This launcher (`pid`) took `req` and acts on it now.
+/// This launcher (`pid`) took `req` and acted on it.
 pub fn answer(dir: &Path, pid: u32, req: Request) -> Result<()> {
     let bytes = serde_json::to_vec(&req).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
     crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.answer")), &bytes)
@@ -725,6 +760,40 @@ garbage
         assert!(!dir.join("5.request").exists(), "and gone");
         send(&dir, 5, Request::Show).unwrap();
         assert_eq!(take(&dir, 5), Some(Request::Show), "a fresh one is taken");
+    }
+
+    #[test]
+    fn one_start_at_a_time_has_the_window_that_says_so() {
+        let t = tmp("only-window");
+        let dir = peers(&t);
+        let first = only_window(&dir).unwrap();
+        assert!(first.is_some() && only_window(&dir).unwrap().is_none());
+        assert!(present(&dir).is_empty(), "its lock is no launcher");
+        drop(first);
+        assert!(only_window(&dir).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_show_request_brings_the_desktops_token_once() {
+        let t = tmp("token");
+        let dir = peers(&t);
+        assert!(take_token(&dir, 5).is_none());
+        send_token(&dir, 5, "kitty-1234-host-kiln launcher-2_TIME5678");
+        send(&dir, 5, Request::Show).unwrap();
+        assert_eq!(take(&dir, 5), Some(Request::Show));
+        assert_eq!(take_token(&dir, 5).as_deref(), Some("kitty-1234-host-kiln launcher-2_TIME5678"));
+        assert!(take_token(&dir, 5).is_none(), "once");
+        for bad in ["", "a\nb", "a\0b", &"x".repeat(1025)] {
+            send_token(&dir, 5, bad);
+            assert!(!dir.join("5.activation").exists());
+            std::fs::write(dir.join("5.activation"), bad).unwrap();
+            assert!(take_token(&dir, 5).is_none(), "{bad:?}");
+        }
+        // one left by a launcher that had this pid is not the next one's
+        send_token(&dir, 5, "old");
+        let a = announce(&dir, 5, "0.2.0-dev.32.7").unwrap();
+        assert!(take_token(&dir, 5).is_none());
+        drop(a);
     }
 
     #[cfg(unix)]

@@ -38,6 +38,9 @@ private string Scan(CommandContext c, Player player)
 - `KilnTaskOptions(LongRunning: true)` for work of seconds or a loop until cancelled; `Priority` orders the mod's own
   queue. Limits: 2 running tasks per mod on the shared workers, 1024 not yet ended (`KilnTaskQueueFullException`),
   2 long-running per mod (8 in all).
+- A loop that computes for long checks `ctx.Cancellation` every few thousand rounds and has an end of its own (a limit on
+  rounds or time). On Kiln up to 0.2.0-dev.33.26 under Wine or Proton such a loop can freeze the whole game at a garbage
+  collection, and the token check alone does not help: also call `Thread.Yield()` every few milliseconds of work.
 - `task.Cancel()` reaches the work through `ctx.Cancellation`. Kiln cancels a mod's tasks when it unloads. A task's fault
   is logged once and does not count toward the mod's fault limit.
 

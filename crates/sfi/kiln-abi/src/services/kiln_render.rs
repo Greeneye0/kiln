@@ -21,6 +21,7 @@ pub const KILN_RENDER_FACES_OVERLAY_OFF: i32 = 2;
 pub const KILN_RENDER_FACES_OWNER: i32 = 4;
 pub const KILN_RENDER_FACES_OWNER_LIMIT: i32 = 6;
 pub const KILN_RENDER_FACES_RELEASED: i32 = 3;
+pub const KILN_RENDER_FACES_RINGS: i32 = 4;
 pub const KILN_RENDER_FACES_SHOWN_ALL: i32 = 0;
 pub const KILN_RENDER_FACES_SHOWN_BUDGET: i32 = 5;
 pub const KILN_RENDER_FACES_SHOWN_EMPTY: i32 = 3;
@@ -285,6 +286,17 @@ pub struct KilnRenderFace {
     pub corner: [f32; 3],
     pub edge_u: [f32; 3],
     pub edge_v: [f32; 3],
+    pub rgba: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderRing {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub width: f32,
+    pub fill: f32,
+    pub reserved: [u32; 3],
     pub rgba: u32,
 }
 

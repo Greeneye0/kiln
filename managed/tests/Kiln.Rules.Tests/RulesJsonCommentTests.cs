@@ -3,7 +3,8 @@
 // hook", wrong since 33.22's client path (DECISIONS, 12-21 2:48 PM; batch 6b). Kiln owns the comment lines of rules.json and
 // writes them again when their text changes; everything else in an existing file stays. The fixture is a rules.json that
 // Kiln 0.2.0-dev.33.24's own writer wrote (from one with an admin's values and keys Kiln does not know): the first 1.0
-// start changes that one comment line and nothing else, byte for byte, keeps every value, and a start after it writes
+// start changes that comment line and allowCharacterFlight's two (its text and its default, since 0.2.0-dev.33.27: see
+// FlightDefaultUpdateTests for the value) and nothing else, byte for byte, keeps every value, and a start after it writes
 // nothing new.
 using System.Globalization;
 using System.Reflection;
@@ -44,8 +45,19 @@ public sealed class RulesJsonCommentTests
     // What 33.24 wrote above allowFreeCrafting.
     private const string OldLine = "  // Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.";
 
+    // And above allowCharacterFlight, which the fixture's admin had turned on.
+    private const string OldFlightLine =
+        "  // The character itself may fly for a player (CharacterFlight). Off until the server turns it on: new, and tested on fewer setups than the rest.";
+
+    private static string CommentOf(string property)
+    {
+        var comment = typeof(RulesPolicy).GetProperty(property)!.GetCustomAttribute<CommentAttribute>()!.Text;
+        Assert.DoesNotContain("\n", comment, StringComparison.Ordinal);  // one comment line for one
+        return "  // " + comment;
+    }
+
     [Fact]
-    public void A_rules_json_written_by_33_24_changes_only_the_free_crafting_comment_line()
+    public void A_rules_json_written_by_33_24_changes_only_the_comment_lines_kiln_reworded()
     {
         var fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "rules-33.24.json"));
         var text = Encoding.UTF8.GetString(fixture);
@@ -53,11 +65,15 @@ public sealed class RulesJsonCommentTests
         Assert.False(fixture.AsSpan().StartsWith(Encoding.UTF8.Preamble), "Kiln writes no BOM");
         var lines = text.Split('\n');
         Assert.Single(lines, l => l == OldLine);
-        var comment = typeof(RulesPolicy).GetProperty(nameof(RulesPolicy.AllowFreeCrafting))!.GetCustomAttribute<CommentAttribute>()!.Text;
-        Assert.DoesNotContain("\n", comment, StringComparison.Ordinal);  // one comment line for one
-        Assert.NotEqual(OldLine, "  // " + comment);  // RED before: 33.24's text, which the 33.22 client path made wrong
+        var comment = CommentOf(nameof(RulesPolicy.AllowFreeCrafting));
+        Assert.NotEqual(OldLine, comment);  // RED before: 33.24's text, which the 33.22 client path made wrong
         var expected = (string[])lines.Clone();
-        expected[Array.IndexOf(lines, OldLine)] = "  // " + comment;
+        expected[Array.IndexOf(lines, OldLine)] = comment;
+        Assert.Single(lines, l => l == OldFlightLine);
+        var flight = Array.IndexOf(lines, OldFlightLine);
+        Assert.Equal(["  // Default: false", "  \"allowCharacterFlight\": true,"], lines[(flight + 1)..(flight + 3)]);
+        expected[flight] = CommentOf(nameof(RulesPolicy.AllowCharacterFlight));
+        expected[flight + 1] = "  // Default: true";
 
         var (once, values) = Start(fixture);
         Assert.Equal(string.Join('\n', expected), Encoding.UTF8.GetString(once));  // readable first

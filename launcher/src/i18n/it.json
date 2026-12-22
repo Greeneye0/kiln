@@ -214,6 +214,8 @@
     "route": "Passata da",
     "replaces": "La tua libreria ha già {name} ({versions}) con l'id di questa mod, {id}. Installare questo file la sostituisce ovunque la usi, qualunque sia il nome della nuova.",
     "hiddenCharacters": "Il nome o i dettagli di questa mod contengono caratteri nascosti, o che cambiano la direzione del testo. Kiln qui li omette. Fai attenzione se sembra una mod che conosci.",
+    "unknownTitle": "Kiln non può aprire questo link",
+    "unknownText": "Questo launcher non conosce questo tipo di link. Forse serve un Kiln Launcher più recente, oppure il link è rotto. Non è stato installato nulla.",
     "skipOthers": {
       "one": "Salta l'altro link",
       "other": "Salta gli altri {count} link"

@@ -90,3 +90,49 @@ static Kiln.UiTableSort.operator !=(Kiln.UiTableSort left, Kiln.UiTableSort righ
 static Kiln.UiTableSort.operator ==(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
 ~override Kiln.UiTableSort.Equals(object obj) -> bool
 ~override Kiln.UiTableSort.ToString() -> string
+Kiln.WorldRing
+Kiln.WorldRing.Center.get -> System.Numerics.Vector3
+Kiln.WorldRing.Color.get -> Kiln.Color
+Kiln.WorldRing.Equals(Kiln.WorldRing other) -> bool
+Kiln.WorldRing.Fill.get -> float
+Kiln.WorldRing.Radius.get -> float
+Kiln.WorldRing.Width.get -> float
+Kiln.WorldRing.WorldRing() -> void
+Kiln.WorldRing.WorldRing(System.Numerics.Vector3 center, float radius, Kiln.Color color, float width = 2, float fill = 0) -> void
+Kiln.WorldRingBatch
+Kiln.WorldRingBatch.CanDraw.get -> bool
+Kiln.WorldRingBatch.Detail.get -> string!
+Kiln.WorldRingBatch.DisplayName.get -> string!
+Kiln.WorldRingBatch.Dispose() -> void
+Kiln.WorldRingBatch.Drawn.get -> int
+Kiln.WorldRingBatch.Frame.get -> ulong
+Kiln.WorldRingBatch.LastRefusal.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Options.get -> Kiln.WorldRingOptions!
+Kiln.WorldRingBatch.Reason.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Rings.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldRing>!
+Kiln.WorldRingBatch.SetOptions(Kiln.WorldRingOptions! options) -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.SetRings(System.ReadOnlySpan<Kiln.WorldRing> rings) -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Shown.get -> Kiln.WorldFaceShown
+Kiln.WorldRingBatch.State.get -> Kiln.WorldFaceBatchState
+Kiln.WorldRingOptions
+Kiln.WorldRingOptions.<Clone>$() -> Kiln.WorldRingOptions!
+Kiln.WorldRingOptions.Equals(Kiln.WorldRingOptions? other) -> bool
+Kiln.WorldRingOptions.Hidden.get -> bool
+Kiln.WorldRingOptions.Hidden.init -> void
+Kiln.WorldRingOptions.Origin.get -> Kiln.WorldPosition
+Kiln.WorldRingOptions.Origin.init -> void
+Kiln.WorldRingOptions.Priority.get -> int
+Kiln.WorldRingOptions.Priority.init -> void
+Kiln.WorldRingOptions.WorldRingOptions() -> void
+override Kiln.WorldRing.Equals(object? obj) -> bool
+override Kiln.WorldRing.GetHashCode() -> int
+override Kiln.WorldRing.ToString() -> string!
+override Kiln.WorldRingOptions.Equals(object? obj) -> bool
+override Kiln.WorldRingOptions.GetHashCode() -> int
+override Kiln.WorldRingOptions.ToString() -> string!
+static Kiln.Render.CreateRings(System.ReadOnlySpan<Kiln.WorldRing> rings, Kiln.WorldRingOptions? options = null, string? displayName = null) -> Kiln.WorldRingBatch!
+static Kiln.Render.RingsAvailable.get -> bool
+static Kiln.WorldRing.operator !=(Kiln.WorldRing a, Kiln.WorldRing b) -> bool
+static Kiln.WorldRing.operator ==(Kiln.WorldRing a, Kiln.WorldRing b) -> bool
+static Kiln.WorldRingOptions.operator !=(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool
+static Kiln.WorldRingOptions.operator ==(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool

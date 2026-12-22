@@ -2123,7 +2123,7 @@ mod tests {
     }
 
     /// Every entry something of Kiln's makes at the top of the data folder is known, or a lock, so a move takes it along
-    /// and removes the old copy (an unknown one stays behind: before 1.0 the sign-in, the modpack studio and the Doctor's
+    /// and removes the old copy (an unknown one stays behind: before 0.2.0-dev.33.27 the sign-in, the modpack studio and the Doctor's
     /// records did). By the maker's own path where this crate has it; the launcher's and the `kiln` CLI's by name.
     #[test]
     fn every_entry_kiln_makes_at_the_top_is_known() {

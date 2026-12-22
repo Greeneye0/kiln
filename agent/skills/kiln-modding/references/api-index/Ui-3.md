@@ -1,24 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
-- `Active { get; } -> bool` — It began and has not ended.
-- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
-- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
-- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
-- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
-- `Ok { get; } -> bool` — The session began.
-- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
-
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
-
-## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
-enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
-
 ## TooltipLine `0.2.12` — One line in the game's item detail view: its text, colour, and whether it uses the game's smaller detail text size.
 - `TooltipLine()`
 - `TooltipLine(UiText Text, TooltipColor Color = TooltipColor.Default, bool Small = false)`
@@ -458,3 +439,38 @@ enum: Stretch, Fixed
 - `WindowMovedByUser { get; } -> bool` `0.2.23` — The player holds the current window to drag it this frame (also while the pointer stays still), as Dear ImGui has...
 - `WindowRect { get; } -> (float X, float Y, float Width, float Height)` — Position and size of the current window in pixels.
 - `WindowResizedByUser { get; } -> bool` `0.2.23` — The player holds one of the current window's resize grips or borders this frame.
+
+## UiDraw.FontChoice — The scope `UiDraw.Font` returns; dispose it to go back to the earlier font.
+- `FontChoice()`
+- `FontChoice(bool pushed)`
+- `Dispose() -> void` — Ends the font scope, if it was pushed.
+- `Pushed { get; } -> bool` — True when the font was pushed; false when it is not loaded or kiln.ui is older than v4.
+
+## UiDraw.FontScope — The scope `UiDraw.FontSize` returns; dispose it to go back to the earlier size.
+- `FontScope()`
+- `FontScope(bool pushed)`
+- `Dispose() -> void` — Ends the font size scope.
+
+## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
+- `Dispose() -> void` — Ends the id scope.
+
+## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
+- `Dispose() -> void` — Ends the look, if it is still the one on top.
+
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1) or `UiDraw.PushVar` (kind 2).
+- `PopScope()`
+- `PopScope(int kind)`
+- `Dispose() -> void` — Takes the colour or spacing off again.
+
+## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
+enum: Default, Game, GameBold
+
+## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
+- `Bytes { get; } -> int` — The size of its file in bytes.
+- `Dispose() -> void` — Frees the font.
+
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.

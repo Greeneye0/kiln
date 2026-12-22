@@ -184,13 +184,15 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 
 | | Limit | The game uses | Left for all mods |
 |---|---|---|---|
-| VFX | 2,048 | 1,575 | 473 |
-| Meshes | 1,024 | 638 | 386 |
-| Mesh memory | 17,825,792 B | 17,567,564 B | about 240 KB |
+| VFX | 2,048 | 1,611 | 437 |
+| Meshes | 1,024 | 655 | 369 |
+| Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 | Entries in one VFX | 55 | | 2 per particle block, 1 for a light, 1 for a decal |
 | Decals on screen | 1,024 | the game's own count | the renderer draws no more |
 | Particles alive in one block | 4,096 | | |
+
+The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh counts from your game at each start; the mesh memory is a number measured on that client, so on another one the log says "about" before the free bytes. The budget counts what Kiln builds from blocks: a mesh a mod adds as a raw resource is not counted.
 
 `kiln lint --profile <profile>` counts a whole mod list. The VS Code hover on a block's name shows what your mod uses.
 
@@ -213,7 +215,7 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 
 In `kiln.log`, at the game's start:
 ```text
-vfx: built N Kiln VFX in T ms: VFX 1575+N of 2048, meshes 638+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048, meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
 ```
 A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
 

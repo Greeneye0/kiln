@@ -781,7 +781,8 @@ class BudgetLimits(Base):
         b = json.loads(run("budget").stdout)
         self.assertEqual((b["vfx"]["room"], b["meshes"]["room"], b["sounds"]["room"], b["curves"]["room"]), (437, 369, 10, 8))
         self.assertEqual(b["meshBytes"]["capacity"], 0x1100000)
-        self.assertEqual(b["meshBytes"]["room"], 0x1100000 - 17567564 - 16384)
+        self.assertEqual(b["meshBytes"]["room"], 19860, "0x1100000 less the game's 17,789,548 and the 16 KiB margin")
+        self.assertEqual((b["vfx"]["game"], b["meshes"]["game"], b["meshBytes"]["game"]), (1611, 655, 17789548), "client 27410447")
 
     def test_437_new_vfx_fit_and_438_do_not(self):
         c = cook(self.many("full", 437), tmp=self.tmp / "a")

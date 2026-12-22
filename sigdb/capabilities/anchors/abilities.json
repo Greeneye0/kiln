@@ -3,7 +3,7 @@
   "area": "abilities",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/abilities.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/abilities.md:1173-1184": "**applyBuff [dis].**",
+    "docs/re/abilities.md:1176-1187": "**applyBuff [dis].**",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:27-30": "/// <summary>Managed, session:",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36-39": "/// <summary>Managed, static (since 0.2.0-dev.29): synchronous",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:41-44": "/// <summary>Managed, static (since 0.2.0-dev.29): handlers",
@@ -30,7 +30,7 @@
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:226-246": "internal static (CapabilityState",
     "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:133": "public const string Capability",
     "native/core/abi/services/kiln_abilities.h:28": "#define KILN_ABILITIES_SERVICE",
-    "native/core/src/tick.cpp:274-276": "if (!sigdb::feature(\"impact",
+    "native/core/src/tick.cpp:285-287": "if (!sigdb::feature(\"impact",
     "native/services/abilities/abilities.cpp:905-922": "void on_register_after",
     "native/services/abilities/abilities.cpp:935-954": "void on_create_after",
     "native/services/abilities/abilities.cpp:1020-1046": "void on_run_before(gf",

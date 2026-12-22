@@ -13,10 +13,13 @@
 #include "../vk_external.h"
 #include "../vk_swap_resources.h"
 #include "../overlay_color.h"
+#include "../shaders/rings_spv.h"
 #include "services/kiln_render.h"
 #include "../../../third_party/imgui/backends/imgui_impl_vulkan.cpp"
 
 // The extracted render-texture sample entry point receives this fake registry's descriptor ID.
+static int warnings = 0;
+namespace kui { void logf(int level, const char*, ...) { warnings += level == KILN_LOG_WARN; } }
 namespace kui::vk {
 bool external_sample(ExternalTexture id, uint64_t* tex_id) {
     if (tex_id) *tex_id = id;
@@ -375,12 +378,19 @@ struct Gpu {
     VkDevice device = VK_NULL_HANDLE;
     struct { PFN_vkCreateGraphicsPipelines vkCreateGraphicsPipelines = &pipelines; } fn;
     VkShaderModule vert = VK_NULL_HANDLE, frag = reinterpret_cast<VkShaderModule>(uintptr_t{20}), frag_hdr = VK_NULL_HANDLE;
+    VkShaderModule ring_vert = VK_NULL_HANDLE, ring_frag = VK_NULL_HANDLE, ring_frag_hdr = VK_NULL_HANDLE;
+    uint32_t ring_fails = 0;
+    uint64_t ring_next = 0;
     VkPipelineLayout draw_pl = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;
     std::vector<Retired> retired;
 };
 VkShaderModule make_module(Gpu*, const uint32_t* code, size_t bytes) {
-    check(code == kui::color::kFacesHdrFragSpv && bytes == sizeof kui::color::kFacesHdrFragSpv, "world faces use their HDR shader blob");
+    check((code == kui::color::kFacesHdrFragSpv && bytes == sizeof kui::color::kFacesHdrFragSpv) ||
+              (code == kui::faces::kRingsVertSpv && bytes == sizeof kui::faces::kRingsVertSpv) ||
+              (code == kui::faces::kRingsFragSpv && bytes == sizeof kui::faces::kRingsFragSpv) ||
+              (code == kui::faces::kRingsHdrFragSpv && bytes == sizeof kui::faces::kRingsHdrFragSpv),
+          "world faces and rings use their own shader blobs");
     VkShaderModule m = VK_NULL_HANDLE;
     return create<VkShaderModule, VkShaderModuleCreateInfo>(VK_NULL_HANDLE, nullptr, nullptr, &m) == VK_SUCCESS ? m : VK_NULL_HANDLE;
 }
@@ -388,7 +398,7 @@ VkShaderModule make_module(Gpu*, const uint32_t* code, size_t bytes) {
 void cleanup(Gpu& g) {
     for (const auto& p : g.pipes) destroy(g.device, p.second, nullptr);
     for (const auto& p : g.retired) destroy(g.device, p.pipeline, nullptr);
-    destroy(g.device, g.frag_hdr, nullptr);
+    for (VkShaderModule m : {g.frag_hdr, g.ring_vert, g.ring_frag, g.ring_frag_hdr}) destroy(g.device, m, nullptr);
     check(live.empty(), "world-face HDR test owns no leaked shader or pipeline");
 }
 void test() {
@@ -396,21 +406,68 @@ void test() {
     const auto pass = reinterpret_cast<VkRenderPass>(uintptr_t{10});
     std::vector<VkPipeline> variants;
     for (uint32_t mode : {0u, 1u, 2u}) {
-        variants.push_back(pipeline_locked(&g, pass, 1, mode));
+        variants.push_back(pipeline_locked(&g, pass, 1, mode, false));
         check(last_output_mode == mode && last_fragment == (mode ? g.frag_hdr : g.frag), "world faces select SDR/PQ/scRGB shader and constants");
     }
     check(variants[0] != variants[1] && variants[1] != variants[2], "same render pass caches distinct output variants");
     const int before = allocations;
-    check(pipeline_locked(&g, pass, 2, 1) == variants[1] && allocations == before, "world-face HDR pipeline is reused");
-    pipeline_locked(&g, reinterpret_cast<VkRenderPass>(uintptr_t{11}), 3, 1);
-    pipeline_locked(&g, reinterpret_cast<VkRenderPass>(uintptr_t{12}), 4, 2);
+    check(pipeline_locked(&g, pass, 2, 1, false) == variants[1] && allocations == before, "world-face HDR pipeline is reused");
+    pipeline_locked(&g, reinterpret_cast<VkRenderPass>(uintptr_t{11}), 3, 1, false);
+    pipeline_locked(&g, reinterpret_cast<VkRenderPass>(uintptr_t{12}), 4, 2, false);
     check(g.pipes.size() == 4 && g.retired.size() == 1 && g.retired[0].pipeline == variants[0], "old output variant retires with its original pipeline");
     cleanup(g);
     for (int at : {1, 2}) {
         Gpu bad; reset(at);
-        check(!pipeline_locked(&bad, pass, 1, 1) && after_failure == 0 && bad.pipes.empty(), "world-face HDR module/pipeline failure does not draw or cache a failed handle");
+        check(!pipeline_locked(&bad, pass, 1, 1, false) && after_failure == 0 && bad.pipes.empty(), "world-face HDR module/pipeline failure does not draw or cache a failed handle");
         reset(0); cleanup(bad);
     }
+}
+// Rings (0.2.0-dev.33.27): their own shaders and pipelines beside the faces'; one that cannot be made costs only rings.
+void rings() {
+    const auto pass = reinterpret_cast<VkRenderPass>(uintptr_t{10});
+    Gpu g; reset(0);
+    const VkPipeline face = pipeline_locked(&g, pass, 1, 0, false);
+    check(face && !g.ring_vert && !g.ring_frag, "without a ring nothing of rings is made");
+    for (uint32_t mode : {0u, 1u, 2u}) {
+        const VkPipeline ring = ring_pipeline_locked(&g, pass, 1, mode);
+        check(ring && ring != face && last_output_mode == mode && last_fragment == (mode ? g.ring_frag_hdr : g.ring_frag),
+              "rings select their SDR/PQ/scRGB shader and constants");
+        const int before = allocations;
+        check(ring_pipeline_locked(&g, pass, 1, mode) == ring && allocations == before, "a ring pipeline is reused");
+    }
+    check(pipeline_locked(&g, pass, 1, 0, false) == face, "rings and faces keep their own pipelines on one pass");
+    cleanup(g);
+    for (int at : {1, 2, 3}) {  // the vertex module, the fragment module, the pipeline
+        Gpu bad; reset(at);
+        check(!ring_pipeline_locked(&bad, pass, 1, 0) && after_failure == 0 && bad.pipes.empty(), "a ring module/pipeline failure caches nothing");
+        reset(0);
+        const VkPipeline still = pipeline_locked(&bad, pass, 1, 0, false);
+        check(still != VK_NULL_HANDLE, "faces draw on after a ring failure");
+        check(ring_pipeline_locked(&bad, pass, 2, 0) != VK_NULL_HANDLE, "a failure that passes is tried again");
+        cleanup(bad);
+    }
+    Gpu never; warnings = 0;
+    for (uint32_t i = 0; i < kRingTries; ++i) {
+        reset(1);
+        check(!ring_pipeline_locked(&never, pass, 1, 0), "no ring pipeline");
+    }
+    reset(0);
+    check(!ring_pipeline_locked(&never, pass, 2, 0) && allocations == 0 && warnings == 1, "a device that keeps failing is not asked at each frame, and the log says so once");
+    check(pipeline_locked(&never, pass, 2, 0, false) != VK_NULL_HANDLE, "its faces draw");
+    reset(1);
+    check(!ring_pipeline_locked(&never, pass, 1 + kRingWait, 0) && allocations == 1 && warnings == 1, "it is asked again later, without another line in the log");
+    reset(0);
+    check(!ring_pipeline_locked(&never, pass, 2 + kRingWait, 0) && allocations == 0, "and then waits again");
+    check(ring_pipeline_locked(&never, pass, 1 + 2 * kRingWait, 0) != VK_NULL_HANDLE && !never.ring_fails, "a shortage that passed ends the failure");
+    cleanup(never);
+    Gpu mixed; reset(0);  // SDR rings work, the HDR ones cannot be made: back in SDR they draw at once
+    const VkPipeline sdr = ring_pipeline_locked(&mixed, pass, 1, 0);
+    for (uint32_t i = 0; i < kRingTries; ++i) {
+        reset(1);
+        check(!ring_pipeline_locked(&mixed, pass, 2, 1), "no HDR ring pipeline");
+    }
+    check(sdr && ring_pipeline_locked(&mixed, pass, 3, 0) == sdr, "a ring pipeline made before is used whatever failed since");
+    reset(0); cleanup(mixed);
 }
 } // namespace faces_output
 void texture_failure(int at) {
@@ -713,7 +770,7 @@ void external_failure() {
 }
 } // namespace
 int main() {
-    output_pipelines(); captured_output(); faces_output::test();
+    output_pipelines(); captured_output(); faces_output::test(); faces_output::rings();
     for (uint32_t mode : {1u, 2u}) for (int at = 1; at <= 61; ++at) {
         ImGui::CreateContext(); functions(); reset(at); auto i = info(); output_mode(i.PipelineInfoMain, mode);
         bool caught = false;

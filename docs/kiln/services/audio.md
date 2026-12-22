@@ -58,12 +58,21 @@ Voiceover.Stop();
   `NotFound`, `Refused`). `IsPlaying` = `Pending` or `Playing`; one-shots go true → false by themselves, loops stay
   true until `Stop`. After `Stop`, `IsPlaying` is false and `Info` reads `Stopped`/`Stopped` at once. Finished handles
   are kept 60 s, then `None`.
-- **Cooked lengths.** The game keeps the instance of a streamed take (over 1 s) alive after its audio has ended, for
-  seconds or until the world ends; the lore queue waits for it too, so music stays ducked and the next lore line waits.
-  A one-shot of a mod's cooked audio (a cue without `loop`, a voice-over line, a narration) that still plays its cooked
-  length plus a margin (a quarter of it, at least 0.5 s) after it started is stopped with a 30 ms fade and reads
-  `Stopped`/`Finished` (kiln.log `#N still playing ... past its cooked length (... ms): ended`). The game's own cues have
-  no cooked length and keep the instance rule.
+- **Cooked lengths.** kiln.audio reads a sound as playing while the game's instance exists. In a client, mods' streamed
+  takes (over 1 s) kept theirs for seconds or until the world ended (a 2 s tone read `Playing` 11 s, 15 s and 74 s; a
+  2.4 s narration held the lore queue 14.7 s, with music ducked and the next line waiting). Up to 0.2.0-dev.33.26 the
+  game refused such a take, and a voice without its take never ends (`docs/re/audio.md` 3.4). One that plays should end by
+  itself, which no client has shown yet. As a safeguard, a one-shot of a mod's cooked audio (a cue without `loop`, a
+  voice-over line, a narration) that still plays its cooked length plus a margin (a quarter of it, at least 0.5 s) after
+  it started is stopped with a 30 ms fade and reads `Stopped`/`Finished` (kiln.log `#N still playing ... past its cooked
+  length (... ms): ended (the game did not end it)`). A cue whose pitch can go below 1 has that length divided by its
+  lowest pitch first (kiln.log `... past its cooked length at its lowest pitch (... ms)`), read from the cue Kiln serves,
+  so packages cooked earlier count too; a dedicated server reads it from `audio.json` (below). The game's own cues have no cooked length and keep the instance rule.
+- **Never heard.** When the game has read the blob of none of that cue's takes (kiln.assets knows for streamed takes it
+  serves), the sound cannot have been heard: it reads `Failed`/`StartFailed` with a warning (`... ended, never heard (the
+  game never read its sound)`). Where Kiln cannot see the reads (the game reads Kiln's content file itself), a take of
+  1 s or less, a game take among the cue's, or a take that a reload gave other bytes after the game had read the earlier
+  ones (it may still play those): `Finished`, as before.
 - **Unknown cues.** `SoundStart` hands out an instance for any GUID, one that never plays and never ends. A cue that is in
   neither the game's cue catalog nor a mod's (kiln.assets) fails at once: `Failed`/`NotFound`.
 - **Handles** are Kiln ids (never reused); the game's instance id behind one is generation-checked by the game, so a
@@ -192,7 +201,7 @@ What holds for the mapping:
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):
-names → final GUIDs, cue properties (`playScene`, loop, distances), voice-over languages (`null` = empty slot),
+names → final GUIDs, cue properties (`playScene`, loop, distances, since 1.0 `pitch` and `pitchRandomness`), voice-over languages (`null` = empty slot),
 subtitles, durations. `Sound.Describe(cue)` / `Voiceover.Describe(line)` return what the cook wrote. Without the file
 names map to UUIDv5(`guidNamespace` of `assets/cook.json`, `"cue:<name>"` / `"voiceover:<name>"`), the cook's rule
 (checked against Python's `uuid.uuid5`).
@@ -407,11 +416,16 @@ near the player: the client's log line `entity N is X m from the expected positi
 sound (ids match) answers the remote entity-id question (C9).
 
 ## Limits
-- Not heard in game yet: only the boot capture, the threads and the voice-over manager hook ran in a client (passive);
-  playback, voice-over and narration calls need the manual test.
+- Heard in a client: mods' takes of 1 s or less, and longer (streamed) ones since 0.2.0-dev.33.27. Up to 33.26 those were
+  silent.
 - A streamed take's end: Kiln knows it from the cooked length only, so a mod's streamed one-shot ends at most a margin
   after its length, and a take that starts late (its first read) can lose that much of its tail. The game's own streamed
   cues are judged by their instance.
+- A pitched one-shot's end: the game plays a take at `pitch ± pitchRandomness` times its speed (`docs/re/audio.md` 3.4),
+  so Kiln waits for the longest it can run: the cooked length divided by the lowest pitch, and never less than the cooked
+  length. `durationMs` in `audio.json` is the length at pitch 1. A dedicated server gets no cues, so it takes the pitch
+  from `audio.json`. A package cooked before 1.0 has none there: that server then counts a low-pitched relayed one-shot
+  for its cooked length only, and does not stop its last part on the clients when the mod unloads. Cook the sounds again.
 - Sounds played from a thread-pool thread have no owner mod (the calling mod is known on its own threads only): they don't
   stop when the mod unloads, and `StopAll` doesn't reach them.
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).

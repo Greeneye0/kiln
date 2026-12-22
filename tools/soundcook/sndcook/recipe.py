@@ -747,7 +747,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         index["cues"][name] = {"guid": cu["guid"], "mode": cu["mode"], "scene": d["scene"], "playScene": cu["playScene"],
                                "loop": d["loop"],
                                "positional": {"min": d["minDistance"], "max": d["maxDistance"]} if d["hasPosition"] else None,
-                               "volume": round(d["volume"], 6), "durationMs": cu["durationMs"],
+                               "volume": round(d["volume"], 6), "pitch": round(d["pitch"], 6),
+                               "pitchRandomness": round(d["pitchRandomness"], 6), "durationMs": cu["durationMs"],
                                "takes": [e["value"]["sound"] for e in d["entries"]]}
     for name, vo in vos.items():
         langs = {}

@@ -404,13 +404,13 @@ This is opt-in: Settings > Nexus Mods > "Mod Manager Download links". It never t
   - A later user-selected manager is left in control. Old format-1 registrations lack a complete original snapshot;
     information already discarded by those versions cannot be reconstructed.
 - **Another program:** if one takes the links back later, Settings says so ("turn this off and on again").
-- **One launcher:** the browser starts a second launcher process for each link. That process writes the link to
-  `<data>/nexus/inbox/` (owner-only directory; Unix 0700, files 0600; protected Windows DACL) and exits when another launcher holds `<data>/nexus/instance.lock` (an OS file lock,
-  freed when the process ends, also on a crash). Otherwise it starts with the link held in memory and gives it to its
-  window once the data folder's gates open (0.2.0-dev.31.4; up to 31.3 such a link was lost: the process asked for the
-  data folder before the beta copy's gate opened). Before that gate it writes nothing else into the data folder: it
-  looks at the lock read-only, and writes the inbox only while it holds the data-folder lock shared and the folder is not
-  held (another launcher's move or beta copy, a half-done restore, an unfinished move's removal; `folder::handoff_dirs`).
+- **One launcher:** the browser starts a second launcher process for each link. When a launcher runs with the data
+  folder ([app.md](app.md), "One launcher per data folder"), that process writes the link to `<data>/nexus/inbox/`
+  (owner-only directory; Unix 0700, files 0600; protected Windows DACL), brings that launcher forward and exits. Otherwise
+  it starts with the link held in memory and gives it to its window once the data folder's gates open (0.2.0-dev.31.4; up
+  to 31.3 such a link was lost: the process asked for the data folder before the beta copy's gate opened). It writes the
+  inbox only while it holds the data-folder lock shared and the folder is not held (another launcher's move or beta copy,
+  a half-done restore, an unfinished move's removal; `folder::handoff_dirs`).
 - **The running launcher:**
   - Only the instance-lock owner reads the inbox every 500 ms and keeps Enshrouded links in memory (`nexus_links`).
     A second window takes the lock over once the launcher that had it ended (and then reads what was left for that

@@ -125,7 +125,7 @@ namespace DocSnippets.docs_modding_pets_6
     {
         public async Task Run()
         {
-#line 254 "docs/kiln/modding/pets.md"
+#line 260 "docs/kiln/modding/pets.md"
 // the owner's game: a key or a button of your HUD
 if (!Capabilities.Is(Pets.CommandsCapability)) return;   // no Kiln server, or a game without Kiln.Network
 PetCommandAnswer answer = await PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet));
@@ -141,7 +141,7 @@ namespace DocSnippets.docs_modding_pets_7
     {
         public async Task Run()
         {
-#line 264 "docs/kiln/modding/pets.md"
+#line 270 "docs/kiln/modding/pets.md"
 Events.On<PetCommandRequestedEvent>(e =>
 {
     if (e.Command.Kind != PetCommandKind.Release) return;

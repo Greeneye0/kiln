@@ -17,7 +17,9 @@
 #include "assets.h"
 #include "container_disk.h"
 #include "blob_hash.h"
+#include "kiln_assets_internal.h"
 #include "services/kiln_hooks.h"
+#include "../../vfx/cook/contenthash.h"
 #include "texture_types_fixture.h"
 
 #ifdef KILN_ASSETS_OMISSION_REPORT_TEST
@@ -97,6 +99,8 @@ const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
 }
 bool resources_on() { return true; }
 bool content_hooks_on() { return g_fake_content; }
+bool g_fake_reads_visible = true;  // the game reads Kiln's container through Kiln's ReadFile (hooks.cpp)
+bool content_reads_visible() { return g_fake_reads_visible; }
 GameIndex game_index_keys(std::vector<HashK>* out, size_t max_keys, uint64_t* total, std::string* why) {
     if (g_fake_index_bad_alloc) throw std::bad_alloc();
     if (g_index_copy) g_index_copy();
@@ -1581,6 +1585,203 @@ void replaced_from_threads() {
     check(!new_handle(k), "threads: and nothing is left once they are gone");
 }
 
+// ---- 2026-12-22: a mod's sound over 1 s never played -------------------------------------------------------------------------------
+// What the game's sound loader does with a streamed take (client 27410447 0x109ecb0, docs/re/audio.md 3.4): it reads
+// SoundResource.streamedData.hash of the resource Kiln serves, reads that many bytes of the blob the content map names, and
+// keeps them only when the game's own ContentHash of them equals that hash (all four words); else the sound is failed, without a
+// line in the game's log, and every play of it is silent. kvb::content_hash is the game's function (tools/kfc: the hash of
+// every game blob tried). A SoundResource is 64 bytes with the hash at +24 (its reflection).
+#ifndef KILN_ASSETS_VFX_BASELINE  // run_vfx.sh's historical store has none of this
+namespace {
+using namespace ka;
+constexpr size_t kSoundHashAt = 24;
+std::string game_loads(const Key& sound) {
+    const KilnAssetKey a = ak(sound);
+    const void* res = nullptr;
+    size_t len = 0;
+    if (op_resource_data(&a, &res, &len) != KILN_OK || len != 64) return "no resource";
+    HashK h;
+    std::memcpy(&h, static_cast<const uint8_t*>(res) + kSoundHashAt, 16);
+    std::vector<uint8_t> got;
+    {
+        ReadGuard g;
+        const ContentSnap* cs = g_content.load();
+        if (!cs) return "not found";
+        const auto at = cs->entries.find(h);
+        if (at == cs->entries.end()) return "not found";
+        for (const Extent& e : cs->extents)
+            if (e.offset == at->second && e.size >= h.size) {
+                got.assign(e.data, e.data + h.size);
+                if (e.note) sound_note_read(*e.note, h.size);
+                break;
+            }
+    }
+    const kvb::ContentHash real = kvb::content_hash(got.data(), got.size());
+    return real.size == h.size && real.h0 == h.h0 && real.h1 == h.h1 && real.h2 == h.h2 ? "played" : "refused";
+}
+std::string take_bytes(size_t n, uint8_t seed) {  // a made-up QOA blob
+    std::string s(n, '\0');
+    for (size_t i = 0; i < n; ++i) s[i] = static_cast<char>(seed + i * 31 + (i >> 8));
+    return s;
+}
+std::string sound_resource(const HashK& h) {  // a SoundResource naming that blob, every other byte made up
+    std::string r(64, '\x5a');
+    std::memcpy(&r[kSoundHashAt], &h, 16);
+    return r;
+}
+
+HashK served_hash(const Key& sound) {  // streamedData.hash of the resource as Kiln serves it
+    const std::string r = read(sound);
+    HashK h{};
+    if (r.size() == 64) std::memcpy(&h, r.data() + kSoundHashAt, 16);
+    return h;
+}
+HashK game_hash(const std::string& b) {
+    const kvb::ContentHash g = kvb::content_hash(b.data(), b.size());
+    return {g.size, g.h0, g.h1, g.h2};
+}
+size_t lines_with(size_t from, const std::string& a, const std::string& b) {
+    std::lock_guard lock(g_log_mu);
+    size_t n = 0;
+    for (size_t i = from; i < g_log.size(); ++i) n += g_log[i].find(a) != std::string::npos && g_log[i].find(b) != std::string::npos;
+    return n;
+}
+
+void streamed_sounds(KilnOwner manifest) {
+    bool ok;
+    const uint32_t sound_type = type_hash("keen::SoundResource", &ok);
+    check(sound_type == kSoundType, "sound: kSoundType is fnv1a of keen::SoundResource");
+    // assets.json's way (assets.cpp, the "patch" of a resource entry): the blob added, its key written into the resource
+    const Key a = key("a0000000-0000-4000-8000-000000000001", sound_type);
+    const std::string bytes = take_bytes(200'000, 7);
+    KilnContentHash added{};
+    check(op_blob_add(manifest, bytes.data(), bytes.size(), &added) == KILN_OK, "sound: the take's blob is added");
+    check(put(manifest, a, sound_resource(hk(added)), KILN_ASSET_PUT_NEW) == KILN_OK, "sound: the SoundResource naming it is put");
+    check(store_sound_take(a.g) == KILN_ASSETS_SOUND_UNREAD, "sound: not read yet: no play of it can have been heard");
+    const size_t mark = g_log.size();
+    const std::string how = game_loads(a);
+    check(how == "played", "sound: the game keeps a manifest's long take (" + how + ")");
+    check(store_sound_take(a.g) == KILN_ASSETS_SOUND_READ, "sound: read");
+    check(game_loads(a) == "played" && lines_with(mark, "a0000000-0000-4000-8000-000000000001", "answered 200000 of 200000") == 1,
+          "sound: one line at the blob's first read, none at the next");
+    check(served_hash(a) == game_hash(bytes), "sound: the served resource names the game's hash of the bytes");
+    check(blob(hk(added)) != "<result " + std::to_string(KILN_ERR_NOT_FOUND) + ">", "sound: the key blob_add gave still reads");
+
+    // Kiln.Assets' way (AddBlob, then the resource): the same
+    const Key b = key("a0000000-0000-4000-8000-000000000002", sound_type);
+    const std::string other = take_bytes(100'003, 99);
+    const KilnOwner code = 711;
+    KilnContentHash by_code{};
+    check(op_blob_add_ex(code, other.data(), other.size(), &by_code, KILN_BLOB_ORIGIN_MANAGED) == KILN_OK &&
+              put(code, b, sound_resource(hk(by_code)), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(b) == "played",
+          "sound: the game keeps a take a mod registered in code");
+    // the same bytes under a second sound: one blob, one note
+    const Key c = key("a0000000-0000-4000-8000-000000000003", sound_type);
+    check(put(code, c, sound_resource(hk(by_code)), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(c) == "played" &&
+              store_sound_take(c.g) == KILN_ASSETS_SOUND_READ && served_hash(c) == served_hash(b),
+          "sound: a second sound of the same bytes plays and shares the read state");
+    // removing the blob by the key blob_add gave takes the copy under the game's hash along
+    check(op_blob_remove(code, &by_code) == KILN_OK && game_loads(b) == "not found", "sound: a removed blob is not served under either key");
+    op_revert_owner(code);
+
+    // a resource that already names the game's hash, and one that names a game blob, are served as put
+    const Key d = key("a0000000-0000-4000-8000-000000000004", sound_type);
+    const std::string exact = take_bytes(70'001, 3);
+    const HashK own = game_hash(exact);
+    const KilnContentHash own_c = kch(own);
+    check(op_blob_override(manifest, &own_c, exact.data(), exact.size()) == KILN_OK &&
+              put(manifest, d, sound_resource(own), KILN_ASSET_PUT_NEW) == KILN_OK && read(d) == sound_resource(own) &&
+              store_sound_take(d.g) == KILN_ASSETS_SOUND_UNREAD && game_loads(d) == "played",
+          "sound: a blob already under the game's hash is served as it is");
+    const Key e = key("a0000000-0000-4000-8000-000000000005", sound_type);
+    const HashK games_own{4321, 1, 2, 3};
+    check(put(manifest, e, sound_resource(games_own), KILN_ASSET_PUT_NEW) == KILN_OK && read(e) == sound_resource(games_own) &&
+              store_sound_take(e.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound: a sound of a game blob is left alone");
+    g_fake_reads_visible = false;
+    check(store_sound_take(d.g) == KILN_ASSETS_SOUND_UNREAD || store_sound_take(d.g) == KILN_ASSETS_SOUND_READ, "sound: a read is remembered");
+    const Key f = key("a0000000-0000-4000-8000-000000000006", sound_type);
+    const std::string unseen = take_bytes(60'007, 11);
+    KilnContentHash u{};
+    check(op_blob_add(manifest, unseen.data(), unseen.size(), &u) == KILN_OK &&
+              put(manifest, f, sound_resource(hk(u)), KILN_ASSET_PUT_NEW) == KILN_OK &&
+              store_sound_take(f.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound: where Kiln does not see the game's reads it does not say unread");
+    g_fake_reads_visible = true;
+
+    // a take of 1 s or less: its samples follow the resource's struct and are never looked at, whatever bytes they hold
+    const Key g = key("a0000000-0000-4000-8000-000000000007", sound_type);
+    std::string inline_take(4'000, '\x11');
+    std::memset(&inline_take[kSoundHashAt], 0, 16);
+    std::memcpy(&inline_take[1'024], &added, 16);
+    check(put(manifest, g, inline_take, KILN_ASSET_PUT_NEW) == KILN_OK && read(g) == inline_take &&
+              store_sound_take(g.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound: a take of 1 s or less is served as put");
+
+    // A hand-written assets.json may list the SoundResource before its blob.
+    const KilnOwner late = 712;
+    const Key l = key("a0000000-0000-4000-8000-000000000008", sound_type);
+    const std::string late_bytes = take_bytes(123'457, 41);
+    const HashK late_key = content_hash_of(late_bytes.data(), late_bytes.size());
+    check(put(late, l, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(l) == "not found" &&
+              store_sound_take(l.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound.late: a resource whose blob is not here yet");
+    KilnContentHash late_h{};
+    check(op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK && hk(late_h) == late_key &&
+              served_hash(l) == game_hash(late_bytes) && store_sound_take(l.g) == KILN_ASSETS_SOUND_UNREAD && game_loads(l) == "played",
+          "sound.late: its blob comes: the resource is served naming the game's hash");
+    // the blob goes and comes back, the resource stays
+    check(op_blob_remove(late, &late_h) == KILN_OK && game_loads(l) == "not found" &&
+              op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK && game_loads(l) == "played",
+          "sound.late: a blob removed and added again plays");
+
+    // A mod's hot reload: everything off, the same again. The game keeps a take it has read, and reads it no second time.
+    op_revert_owner(late);
+    check(read(l) != sound_resource(late_key) && store_sound_take(l.g) == KILN_ASSETS_SOUND_UNKNOWN, "sound.reload: the mod's sound goes with it");
+    const size_t reload_mark = g_log.size();
+    check(op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK &&
+              put(late, l, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && store_sound_take(l.g) == KILN_ASSETS_SOUND_READ &&
+              game_loads(l) == "played" && lines_with(reload_mark, "assets: sound ", "") == 0,
+          "sound.reload: a take read before the reload is not told as never read after it, nor said again");
+
+    // Two mods with the same bytes under two sounds: one goes, the other's still plays.
+    const KilnOwner twin = 713;
+    const Key m = key("a0000000-0000-4000-8000-000000000009", sound_type);
+    check(op_blob_add(twin, late_bytes.data(), late_bytes.size(), nullptr) == KILN_OK &&
+              put(twin, m, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(m) == "played",
+          "sound.twins: another mod's sound of the same bytes");
+    op_revert_owner(late);
+    check(game_loads(m) == "played", "sound.twins: it still plays when the first mod goes");
+    // The later put of a key is what the game gets: its take's state is told, not that of the put under it.
+    const std::string over_bytes = take_bytes(64'000, 77);
+    KilnContentHash over_h{};
+    const KilnOwner over = 714;
+    check(op_blob_add(over, over_bytes.data(), over_bytes.size(), &over_h) == KILN_OK &&
+              put(over, m, sound_resource(hk(over_h)), KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              store_sound_take(m.g) == (served_hash(m) == game_hash(over_bytes) ? KILN_ASSETS_SOUND_UNREAD : KILN_ASSETS_SOUND_READ),
+          "sound.twins: the state told is of the take the game gets");
+    op_revert_owner(over);
+    check(game_loads(m) == "played" && store_sound_take(m.g) == KILN_ASSETS_SOUND_READ, "sound.twins: and again without the override");
+    op_revert_owner(twin);
+
+    // A reload with other bytes under the same sound: the game may still hold the take it read, and play that.
+    const KilnOwner edited = 715;
+    const Key n = key("a0000000-0000-4000-8000-000000000013", sound_type);
+    const auto put_take = [&](const std::string& b) {
+        KilnContentHash h{};
+        return op_blob_add(edited, b.data(), b.size(), &h) == KILN_OK && put(edited, n, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK;
+    };
+    check(put_take(take_bytes(88'001, 51)) && store_sound_take(n.g) == KILN_ASSETS_SOUND_UNREAD && game_loads(n) == "played",
+          "sound.edited: the first bytes are read");
+    op_revert_owner(edited);
+    check(put_take(take_bytes(66'001, 52)) && store_sound_take(n.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound.edited: new bytes the game has not read are not told as never heard");
+    check(game_loads(n) == "played" && store_sound_take(n.g) == KILN_ASSETS_SOUND_READ, "sound.edited: read, once the game asks for them");
+    op_revert_owner(edited);
+}
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -2212,8 +2413,53 @@ int main(int argc, char** argv) {
         op_revert_owner(o);
         check(offset_of(g) == -1 && mem->bytes(pending, G.size()) == G && mem->bytes(old, 4) == "NEW2",
               "disk.retire: removal of the owner preserves bytes at both old and pending offsets");
+#ifndef KILN_ASSETS_VFX_BASELINE
+        // a long sound with the content file on disk: the game reads the file itself; one the disk refuses is said
+        {
+            bool ok;
+            const uint32_t sound_type = type_hash("keen::SoundResource", &ok);
+            // a fresh content file (the icon cases above withdrew theirs): a sound registered before it is admitted is said then
+            disk::active().store(nullptr);
+            mem = new MemFile;
+            box = new disk::Container(std::unique_ptr<disk::File>(mem), "sound.dat");
+            const Key early = key("a0000000-0000-4000-8000-000000000010", sound_type);
+            KilnContentHash early_h{};
+            const std::string early_bytes = take_bytes(75'009, 20);
+            check(op_blob_add(o, early_bytes.data(), early_bytes.size(), &early_h) == KILN_OK &&
+                      put(o, early, sound_resource(hk(early_h)), KILN_ASSET_PUT_NEW) == KILN_OK,
+                  "sound.disk: a sound put before the content file is admitted");
+            const size_t admit_mark = g_log.size();
+            std::string refused_why;
+            check(store_disk_admit(box, &refused_why) &&
+                      lines_with(admit_mark, "a0000000-0000-4000-8000-000000000010", "Kiln cannot see the read") == 1,
+                  "sound.disk: at admission, one line that Kiln cannot see the game's read of it (" + refused_why + ")");
+            const auto sound_on_disk = [&](const Key& k, const std::string& bytes, bool full) {
+                KilnContentHash h{};
+                if (op_blob_add(o, bytes.data(), bytes.size(), &h) != KILN_OK) return false;
+                if (full) mem->fail_write_at = mem->writes;
+                return put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK;
+            };
+            const Key told = key("a0000000-0000-4000-8000-000000000011", sound_type);
+            size_t mark = g_log.size();
+            check(sound_on_disk(told, take_bytes(80'011, 21), false) && served_hash(told) == game_hash(take_bytes(80'011, 21)) &&
+                      store_sound_take(told.g) == KILN_ASSETS_SOUND_UNKNOWN &&
+                      lines_with(mark, "a0000000-0000-4000-8000-000000000011", "Kiln cannot see the read") == 1,
+                  "sound.disk: served under the game's hash, one line that Kiln cannot see the read");
+            const Key full = key("a0000000-0000-4000-8000-000000000012", sound_type);
+            mark = g_log.size();
+            check(sound_on_disk(full, take_bytes(90'013, 22), true) && store_sound_take(full.g) == KILN_ASSETS_SOUND_REFUSED &&
+                      lines_with(mark, "a0000000-0000-4000-8000-000000000012", "will not play") == 1,
+                  "sound.disk: a full disk refuses the copy: the sound is said and reads refused");
+        }
+#endif
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
+
+    // 17. A mod's sound over 1 s (2026-12-22): the game reads its blob and checks it against the resource's hash.
+    std::puts("-- 17: long sounds: the blob passes the game's own check");
+#ifndef KILN_ASSETS_VFX_BASELINE
+    streamed_sounds(manifest);
+#endif
 
     run_fast_path_and_ebr_tests();
 

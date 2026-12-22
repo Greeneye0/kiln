@@ -111,9 +111,10 @@ worker thread issues `ReadFile` with an `OVERLAPPED` offset and drains completio
    overridden hashes re-pointed into Kiln's container, plus the mod hashes. Kiln verifies the game map reads the way it
    assumes (bucket layout) before trusting it. **[rt]** "content map rebuilt: N game blobs + M Kiln entries".
    Content hash rule (so blobs can be precomputed offline): `size = len`, `hash0..2 = SHA-256(bytes)[0:12]` little-
-   endian. The game does not re-hash ordinary content at run time (its "[kfc] Wrong content hash" check is a verify mode only),
-   so any unique hash is accepted; Kiln refuses a hash that collides with a different game blob. Shader code is the exception: the pipeline
-   streamer recomputes the real `ContentHash` (`docs/re/vfx.md` §6).
+   endian. The content service does not re-hash what it reads (its "[kfc] Wrong content hash" check is a verify mode
+   only), so textures and models work under any unique hash; Kiln refuses a hash that collides with a different game
+   blob. Two consumers recompute the real `ContentHash` themselves and need it: the pipeline streamer for shader code
+   (`docs/re/vfx.md` §6) and the sound loader for streamed takes (`docs/re/audio.md` 3.4).
 
 ## 4. The UI texture cache and icons (client only) **[dis] [cap]**
 The UI texture cache (object at a fixed field of the UI app) renders every `UiTextureResource`. Its key is

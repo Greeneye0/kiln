@@ -49,8 +49,12 @@ public sealed class RegionView : IDisposable
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
   is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
 - **Ready and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise `minimap.Reason` says
-  why in plain words (no world yet, another screen, hidden, the map not ready, canvases off here). The canvas waits and
-  draws again on its own.
+  why in plain words (no world yet, another screen, hidden, the map not ready, the frame's draw limit, canvases off
+  here). The canvas waits and draws again on its own.
+- **How many.** The game can clip only so much in one frame, so all mods' canvases share one limit: on a plain HUD about
+  160 rectangle canvases, or about 6 round ones 200 units across (a round canvas costs up to 25 times a rectangle).
+  A canvas that does not fit whole draws nothing and says so in `Reason`. Every mod's first canvas goes before any mod's
+  second, so keep your most important one first.
 - **Where it cannot draw** (a dedicated server, an older Kiln, a game version Kiln has not measured) the canvas is still
   made and never draws: check `Map.CanvasesAvailable` / `Map.CanvasesUnavailableReason`.
 

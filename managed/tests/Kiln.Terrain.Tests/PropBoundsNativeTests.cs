@@ -127,6 +127,63 @@ public sealed unsafe class PropBoundsNativeTests
         Assert.Contains("save flags are unknown", partialCollider.Reason);
     }
 
+    private static int _matches, _firstEntity;
+    private static readonly List<(int Capacity, bool Blank)> Passes = [];
+
+    // props_overlapping with _matches props. It notes what each pass was handed, then writes over every row it was given.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Found(PropGeometryNative.OverlapQuery* query, PropGeometryNative.Geometry* rows,
+        nuint capacity, PropGeometryNative.OverlapResult* result)
+    {
+        var want = new PropGeometryNative.Geometry { Size = 288 };
+        var blank = true;
+        for (var i = 0; i < (int)capacity; i++)
+        {
+            blank &= new ReadOnlySpan<byte>(rows + i, 288).SequenceEqual(new ReadOnlySpan<byte>(&want, 288));
+            new Span<byte>(rows + i, 288).Fill(0xAB);
+        }
+        Passes.Add(((int)capacity, blank));
+        for (var i = 0; i < Math.Min(_matches, (int)capacity); i++)
+        {
+            var row = Measured(PropGeometryNative.FCollider | PropGeometryNative.FMatchCollider);
+            row.Prop.Entity = (uint)(_firstEntity + i);
+            row.ModelMax[0] = row.ModelMax[1] = row.ModelMax[2] = 1;
+            rows[i] = row;
+        }
+        *result = new() { Size = 24, Complete = 1, Scanned = (uint)_matches, Count = (uint)_matches };
+        return _matches > (int)capacity ? BuildNative.BufferTooSmall : BuildNative.Ok;
+    }
+
+    private static PropOverlap Query(int matches, int firstEntity)
+    {
+        (_matches, _firstEntity) = (matches, firstEntity);
+        Passes.Clear();
+        PropGeometryNative.Table table = default;
+        table.PropsOverlapping = &Found;
+        PropGeometryNative.OverlapQuery q = default;
+        return PropGeometryNative.Query(&table, &q, new WorldAabb(default, new(1, 1, 1)), PropFilter.All, PropExtent.Collider);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(65)]
+    [InlineData(1024)]
+    [InlineData(1025)]
+    public void PropsOverlapping_WalksTheWorldOnceUpTo1024Matches(int matches)
+    {
+        var first = Query(matches, 5000);
+        Assert.Equal(matches > 1024 ? [(1024, true), (matches, true)] : [(1024, true)], Passes);
+        Assert.True(first.Complete, first.Reason);
+        Assert.Equal(matches, first.Matches.Count);
+
+        // The rows are pooled: a later query finds them cleared, and nothing an earlier answer holds is in them.
+        var second = Query(matches, 9000);
+        Assert.All(Passes, pass => Assert.True(pass.Blank));
+        Assert.Equal(Enumerable.Range(5000, matches), first.Matches.Select(m => (int)m.Prop.Entity.Value));
+        Assert.Equal(Enumerable.Range(9000, matches), second.Matches.Select(m => (int)m.Prop.Entity.Value));
+        Assert.All(first.Matches, m => Assert.Equal(new WorldAabb(default, new(1, 1, 1)), m.Collider));
+    }
+
     [Fact]
     public void PropBounds_UnqualifiedOrCorruptRowsCannotCertifyVisibilityOrCompleteness()
     {

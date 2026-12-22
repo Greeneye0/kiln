@@ -13,8 +13,8 @@ namespace Kiln;
 
 internal static partial class Compiler
 {
-    /// <summary>The room for new VFX when the game's own count isn't known: its 2,048 less the 1,575 it has. The builder reads the real one.</summary>
-    internal const int VfxRoom = 2048 - 1575;
+    /// <summary>The room for new VFX when the game's own count isn't known: its 2,048 less the 1,611 it has (client 27410447). The builder reads the real one.</summary>
+    internal const int VfxRoom = 2048 - 1611;
 
     private static readonly JsonSerializerOptions VfxWrite = new()
     {

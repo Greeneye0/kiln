@@ -3307,13 +3307,13 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
     out
 }
 
-/// The game's numbers and what its VFX system holds (`GameCounts` and `Capacity` in native/services/vfx/cook/vfxcook.h, measured per build). Every limit is a
-/// fatal abort in the game; Kiln refuses a mod that would reach one, and this says so before it is deployed.
+/// The game's numbers and what its VFX system holds (`GameCounts` and `Capacity` in native/services/vfx/cook/vfxcook.h, the game's own as on client 27410447).
+/// Every limit is a fatal abort in the game; Kiln refuses a mod that would reach one, and this says so before it is deployed.
 mod vfx_limits {
-    pub const GAME_VFX: u64 = 1575;
-    pub const GAME_MESHES: u64 = 638;
+    pub const GAME_VFX: u64 = 1611;
+    pub const GAME_MESHES: u64 = 655;
     pub const GAME_SOUNDS: u64 = 6;
-    pub const GAME_MESH_BYTES: u64 = 17_567_564;
+    pub const GAME_MESH_BYTES: u64 = 17_789_548;
     pub const VFX: u64 = 2048;
     pub const MESHES: u64 = 1024;
     pub const SOUNDS: u64 = 16;
@@ -4556,15 +4556,15 @@ mod tests {
         use vfx_limits::*;
         let need = |vfx, meshes, mesh_bytes, sounds| VfxNeed { vfx, meshes, mesh_bytes, sounds };
         let room = MESH_BYTES - GAME_MESH_BYTES - MESH_MARGIN;
-        assert!(vfx_over_budget(&need(473, 386, room, 10), GAME_VFX).is_empty(), "exactly full fits");
-        assert!(vfx_over_budget(&need(474, 0, 0, 0), GAME_VFX)[0].contains("474 new VFX"));
-        assert!(vfx_over_budget(&need(0, 387, 0, 0), GAME_VFX)[0].contains("387 new meshes"));
+        assert!(vfx_over_budget(&need(437, 369, room, 10), GAME_VFX).is_empty(), "exactly full fits");
+        assert!(vfx_over_budget(&need(438, 0, 0, 0), GAME_VFX)[0].contains("438 new VFX"));
+        assert!(vfx_over_budget(&need(0, 370, 0, 0), GAME_VFX)[0].contains("370 new meshes"));
         assert!(vfx_over_budget(&need(0, 0, room + 1, 0), GAME_VFX)[0].contains("VFX mesh memory"));
         assert!(vfx_over_budget(&need(0, 0, 0, 11), GAME_VFX)[0].contains("11 sounds"));
-        assert_eq!(vfx_over_budget(&need(474, 387, room + 1, 11), GAME_VFX).len(), 4);
+        assert_eq!(vfx_over_budget(&need(438, 370, room + 1, 11), GAME_VFX).len(), 4);
         // the catalog's count decides when there is one: a game with more VFX leaves less room
-        assert!(vfx_over_budget(&need(473, 0, 0, 0), GAME_VFX + 1)[0].contains("room for 472"));
-        assert!(room > 240_000 && room < 245_000, "about 240 KB for all mods: {room}");
+        assert!(vfx_over_budget(&need(437, 0, 0, 0), GAME_VFX + 1)[0].contains("room for 436"));
+        assert_eq!(room, 19_860, "about 20 KB for all mods");
     }
 
     /// The same numbers as the builder, which refuses at boot what this says first.

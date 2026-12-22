@@ -388,11 +388,20 @@ typedef struct KilnRenderTextureStatus {
  * Lifetime: owner-scoped like render textures. faces_release ends one, faces_clear ends an owner's and forgets them, the
  * owner's retirement ends all of its; a batch also ends when the client world it was made in stops or another starts
  * (one made with no world takes the next). Ended handles answer faces_info (ENDED) until the owner's faces_clear.
- * Threads: every face function on any thread. */
+ * Threads: every face function on any thread.
+ * Rings (since 0.2.0-dev.33.27, mod API 0.2.73): with KILN_RENDER_FACES_RINGS the batch's records are KilnRenderRing, of the
+ * same size, and faces_create and faces_set take them in place of faces. A ring marks where a ball around a point meets what
+ * the game drew: Kiln's overlay reads the scene depth under each pixel and colours the line on the ball's surface, so it lies
+ * on ground, slopes, walls and every bump (and over characters and props inside the ball); the sky takes none. Rings need the
+ * depth: depth_mode is TESTED, and a frame without depth draws none (why_not NO_DEPTH). Their shaders and pipeline are their
+ * own: on a device that cannot make them only rings are missing (why_not GPU), and faces go on. While a live ring batch lacks
+ * either, faces_info's detail says so. Everything above holds for rings too, one counting as a face. A batch keeps its kind:
+ * faces_options with the other one is refused. An older Kiln refuses the flag (KILN_ERR_INVALID_ARGUMENT). */
 /* KilnRenderFaceBatch.flags */
 enum {
     KILN_RENDER_FACES_HIDDEN = 1u,    /* kept but not drawn */
     KILN_RENDER_FACES_CULL_BACK = 2u, /* a face is drawn only from its front: the side cross(edge_u, edge_v) points to */
+    KILN_RENDER_FACES_RINGS = 4u,     /* since 0.2.0-dev.33.27: the records are KilnRenderRing (not with CULL_BACK) */
 };
 /* KilnRenderFaceBatch.depth_mode */
 enum {
@@ -430,7 +439,7 @@ enum {
     KILN_RENDER_FACES_SHOWN_NO_DEPTH = 6,    /* TESTED and the frame had no scene depth */
     KILN_RENDER_FACES_SHOWN_NO_CAMERA = 7,   /* no camera this frame (feature render.camera, a menu) */
     KILN_RENDER_FACES_SHOWN_ENDED = 8,       /* not live */
-    KILN_RENDER_FACES_SHOWN_GPU = 9,         /* its GPU buffer could not be made (memory); tried again next frame */
+    KILN_RENDER_FACES_SHOWN_GPU = 9,         /* its GPU buffer could not be made (memory); tried again. Rings: or their pipeline */
 };
 
 typedef struct KilnRenderFace {
@@ -440,14 +449,24 @@ typedef struct KilnRenderFace {
     uint32_t rgba;   /* 0xRRGGBBAA */
 } KilnRenderFace;    /* 40 bytes; every value finite, each coordinate within 65,536 m of the origin */
 
+/* A record of a batch with KILN_RENDER_FACES_RINGS (since 0.2.0-dev.33.27): pass the array as KilnRenderFace records. */
+typedef struct KilnRenderRing {
+    float center[3];      /* the ball's centre: metres, relative to the batch's origin (within 65,536 m) */
+    float radius;         /* the ball's radius in metres: above 0, up to 65,536 */
+    float width;          /* the line's width in pixels of the overlay, 0..256 (0: no line) */
+    float fill;           /* 0..1: the share of the alpha given to the surface inside the ball (0: only the line) */
+    uint32_t reserved[3]; /* 0 */
+    uint32_t rgba;        /* 0xRRGGBBAA */
+} KilnRenderRing;         /* 40 bytes; every value finite */
+
 typedef struct KilnRenderFaceBatch {
     uint32_t size;           /* sizeof(KilnRenderFaceBatch) */
-    uint32_t flags;          /* KILN_RENDER_FACES_HIDDEN / _CULL_BACK */
+    uint32_t flags;          /* KILN_RENDER_FACES_HIDDEN / _CULL_BACK / _RINGS */
     double origin[3];        /* world metres; the faces are relative to it (finite, within 1e9 m) */
-    uint32_t depth_mode;     /* KILN_RENDER_DEPTH_* */
-    float occluded_alpha;    /* 0..1: the share of a face's alpha kept where the scene covers it (0: hidden) */
-    float depth_bias;        /* 0..1000 m a face may lie behind the scene and still count as in front */
-    float depth_bias_rel;    /* 0..1: plus this share of the face's distance (0.002: 2 mm per metre) */
+    uint32_t depth_mode;     /* KILN_RENDER_DEPTH_* (rings: TESTED) */
+    float occluded_alpha;    /* 0..1: the share of a face's alpha kept where the scene covers it (0: hidden; rings: 0) */
+    float depth_bias;        /* 0..1000 m a face may lie behind the scene and still count as in front (rings: 0) */
+    float depth_bias_rel;    /* 0..1: plus this share of the face's distance (0.002: 2 mm per metre; rings: 0) */
     int32_t priority;        /* the frame budget's order: higher first; also drawn later (on top) */
     uint32_t reserved[3];    /* 0 */
 } KilnRenderFaceBatch;       /* 64 bytes */
@@ -780,10 +799,12 @@ typedef struct KilnRenderApi {
      *   (owner 0: Kiln's own, which never retires). KILN_ERR_INVALID_ARGUMENT: out or batch NULL, a short batch record,
      *   an unknown flag or depth mode, reserved not 0, a value out of its range, a face with a non-finite value or one
      *   beyond 65,536 m of the origin, count over 131,072. KILN_ERR_REVOKED: the owner is retiring.
+     *   With KILN_RENDER_FACES_RINGS the records are KilnRenderRing: also refused with CULL_BACK, another depth mode, an
+     *   occluded alpha or a bias, and for a ring out of its ranges.
      * faces_set: replaces all of a live batch's faces (count 0 empties it). KILN_ERR_UNAVAILABLE: over the owner's or the
      *   total face limit (the old faces stay; faces_info's refusal is FACE_LIMIT) or the batch is not live.
      * faces_options: replaces a live batch's flags, origin, depth mode, bias and priority (moving or hiding it costs
-     *   no face copy). KILN_ERR_UNAVAILABLE: not live.
+     *   no face copy). KILN_ERR_UNAVAILABLE: not live. KILN_ERR_INVALID_ARGUMENT: also for a change of KILN_RENDER_FACES_RINGS.
      * faces_info: KILN_ERR_INVALID_ARGUMENT for a short record.
      * faces_release: ends one (idempotent). faces_clear: ends every batch of the owner and forgets them all.
      * faces_set, faces_options, faces_info, faces_release: KILN_ERR_NOT_FOUND for an unknown handle (or one faces_clear forgot).
@@ -894,6 +915,8 @@ static_assert(offsetof(KilnRenderGpuFrames, next) == 8 && offsetof(KilnRenderGpu
               offsetof(KilnRenderGpuFrames, detail) == 40 && sizeof(KilnRenderGpuFrames) == 168,
               "KilnRenderGpuFrames is 168 bytes");
 static_assert(sizeof(KilnRenderFace) == 40, "KilnRenderFace is 40 bytes");
+static_assert(sizeof(KilnRenderRing) == sizeof(KilnRenderFace) && offsetof(KilnRenderRing, radius) == 12 &&
+              offsetof(KilnRenderRing, rgba) == offsetof(KilnRenderFace, rgba), "KilnRenderRing takes a face's place");
 static_assert(offsetof(KilnRenderFaceBatch, origin) == 8 && offsetof(KilnRenderFaceBatch, depth_mode) == 32 &&
               offsetof(KilnRenderFaceBatch, priority) == 48 && sizeof(KilnRenderFaceBatch) == 64, "KilnRenderFaceBatch is 64 bytes");
 static_assert(offsetof(KilnRenderFaceInfo, frame) == 40 && offsetof(KilnRenderFaceInfo, detail) == 48 &&

@@ -177,4 +177,32 @@ internal static unsafe class AudioNative
         g.TryWriteBytes(b);  // .NET order = the game's resource-id order
         for (var i = 0; i < 16; i++) dst[i] = b[i];
     }
+
+    /// <summary>KilnAssetsInternalApi up to sound_take (native/services/assets/kiln_assets_internal.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AssetsInternal
+    {
+        public ServiceHeader Header;
+        public nint RegistryGeneration, CarryNow, CarryScalars;
+        public delegate* unmanaged[Cdecl]<byte*, uint> SoundTake;
+    }
+
+    private const uint SoundUnread = 1, SoundRefused = 3;  // KILN_ASSETS_SOUND_*
+
+    /// <summary>True when the game cannot have played any of these takes: kiln.assets serves every one of them a streamed
+    /// blob the game has not read, or will refuse. False for anything it does not know (a game sound, a take of 1 s or less).
+    /// </summary>
+    public static bool NeverRead(IReadOnlyList<Guid> takes)
+    {
+        if (takes.Count == 0) return false;
+        var t = (AssetsInternal*)Backend.Current.Service("kiln.internal.assets", 1);
+        if (t == null || t->Header.Size < sizeof(AssetsInternal) || t->SoundTake == null) return false;
+        var guid = stackalloc byte[16];
+        foreach (var take in takes)
+        {
+            WriteGuid(take, guid);
+            if (t->SoundTake(guid) is not (SoundUnread or SoundRefused)) return false;
+        }
+        return true;
+    }
 }

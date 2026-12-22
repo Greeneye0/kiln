@@ -67,6 +67,13 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         Names[name] = handle;
     }
 
+    /// <summary>A struct with a base class (its fields first), as the game's reflection names one.</summary>
+    protected static void DerivedType(string name, int size, string baseType, params (string Name, string Type, int Offset)[] fields)
+    {
+        StructType(name, size, fields);
+        Types[Names[name]] = Types[Names[name]] with { Inner = Names[baseType] };
+    }
+
     private static NativeStr Text(string s)
     {
         var bytes = Encoding.UTF8.GetBytes(s);

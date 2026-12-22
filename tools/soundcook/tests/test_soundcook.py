@@ -242,7 +242,7 @@ BASIC_STEPS = [
     {"op": "sound", "name": "t1", "src": "../audio/t1.wav"},
     {"op": "sound", "name": "t2", "src": "../audio/t2.wav"},
     {"op": "cue", "name": "blips", "sounds": ["t1", {"sound": "t2", "chance": 0.5}], "positional": {"min": 2, "max": 40},
-     "sleep": 0.25, "stealingMode": "Oldest"},
+     "sleep": 0.25, "stealingMode": "Oldest", "pitch": 0.8, "pitchRandomness": 0.1},
     {"op": "cue", "name": "music", "sounds": ["long"], "scene": "Music", "loop": True},
     {"op": "voiceover", "name": "hello", "volume": 0.7, "languages": {"en": ["../audio/en.wav"], "De_De": ["../audio/de.wav"]},
      "subtitles": {"en": "Hello.", "de": "Hallo."}},
@@ -313,6 +313,8 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(idx["sounds"]["chime"]["guid"], g("sound", "chime"))
         self.assertEqual(idx["cues"]["chime"]["playScene"], "Ui")
         self.assertEqual(idx["cues"]["music"]["playScene"], "Music")
+        # a dedicated server gets no cue, so it knows a take's longest length from these two
+        self.assertEqual([(idx["cues"][n]["pitch"], idx["cues"][n]["pitchRandomness"]) for n in ("blips", "chime")], [(0.8, 0.1), (1.0, 0.0)])
         self.assertFalse(idx["sounds"]["chime"]["streamed"])
         self.assertTrue(idx["sounds"]["long"]["streamed"])
         # the voiced line: en + de cooked, fr/es/zh filled from the mod-wide fallback en

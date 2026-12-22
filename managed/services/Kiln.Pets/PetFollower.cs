@@ -153,8 +153,7 @@ internal sealed class PetFollower
         var clearance = PetClearance.For(def, out var unverified);
         if (clearance is null)
         {
-            // 19d §4.3a: no measured clearance for this creature at this scale on this game build and body: no route is
-            // walked (catch-up only)
+            // 19d §4.3a: no measured clearance for this creature at this scale and body: no route is walked (catch-up only)
             Limited = unverified;
             Halt(body, m);
             return;

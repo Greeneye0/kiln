@@ -40,10 +40,11 @@ public sealed class BuffGainedEvent : KilnEvent
     /// <see cref="BuffSlots.Debuff"/>, <see cref="BuffSlots.Rested"/>, <see cref="BuffSlots.TerrainDebuff"/>.</summary>
     public BuffSlots Slot { get; }
 
-    /// <summary>Its time left when Kiln saw it, when the game gives one.</summary>
+    /// <summary>Its time left when Kiln saw it. Often null: the game fills it in one to three steps after the buff is in its
+    /// slot (read it then with <see cref="Abilities.BuffsOf"/>).</summary>
     public TimeSpan? Remaining { get; }
 
-    /// <summary>Its level, when the game gives one (0 otherwise).</summary>
+    /// <summary>Its level; 0 when the game has not filled it in yet, as with <see cref="Remaining"/>.</summary>
     public int Level { get; }
 
     /// <summary>The game's buff entity (its program runs there); none when the slot named none.</summary>

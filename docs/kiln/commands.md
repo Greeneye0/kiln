@@ -272,8 +272,9 @@ hosting a co-op world, or a world played offline. `Creative.Set(player, on)` doe
 - `/creative time <time>`: jumps the world's clock forward to a time of day (`7`, `07:30`, `7pm`, `dusk`).
 - `/creative flight off|unlimited|buildingarea [player]`: character flight for a player in creative mode (jump to take off,
   or Kiln's flight key with the Flight key take-off picked in Settings > Kiln > Character flight; hold jump or up to
-  climb, sneak or down to sink, sprint for speed). The pick is kept like the effects. Off on every server until its `rules.json` sets
-  `"allowCharacterFlight": true`; refused with the reason otherwise (docs/kiln/services/rules.md "Character flight").
+  climb, sneak or down to sink, sprint for speed). The pick is kept like the effects. Allowed on every server since
+  0.2.0-dev.33.27 unless its `rules.json` sets `"allowCharacterFlight": false`; then refused with the reason
+  (docs/kiln/services/rules.md "Character flight").
 - While Creative Mode (Nexus 146) runs in the same game through kiln-flame (since 0.2.0-dev.32.37; before, everything
   here was refused): every command works, and the player picks which mod does what with `/creative effect <name> off`
   (kept). Kiln's `character-flight` and `no-clip` start off unless the player turned them on themselves, so Creative

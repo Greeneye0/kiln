@@ -104,6 +104,38 @@ _running[player] = search;
 _ = DeliverAsync(player, search, info.Id, info.Name, count);
 ```
 
+### A long loop
+
+A loop that computes for seconds, or until it finds something, looks at `ctx.Cancellation` in every round, or every few
+thousand rounds when a round is tiny. Otherwise nothing can end it: `task.Cancel()` and the mod's unload only ask.
+
+```csharp
+Context.Tasks.Run("count", ctx =>
+{
+    for (long i = 0; i < combinations; i++)
+    {
+        if (i % 10_000 == 0) ctx.Cancellation.ThrowIfCancellationRequested();
+        Score(i);
+    }
+}, new KilnTaskOptions(LongRunning: true));
+```
+
+Give it an end as well (a limit on rounds or time, and an answer for "not finished"). An endless loop keeps one processor
+core busy and holds one of the mod's task slots until the server stops, and the watchdog names it in `kiln.log`.
+
+**Under Wine and Proton, on Kiln before 0.2.0-dev.33.27.** There a loop that only computes can stop the whole game, on
+Linux servers and for Linux players: .NET's garbage collection waits for every managed thread, and Wine 11 (GE-Proton 11)
+does not interrupt one that never calls into the system. Looking at the token is not such a call. A mod that must run on
+those versions also lets go from time to time, at least every few milliseconds of work:
+
+```csharp
+if (i % 10_000 == 0) { ctx.Cancellation.ThrowIfCancellationRequested(); Thread.Yield(); }
+```
+
+Since 0.2.0-dev.33.27 Kiln makes .NET stop such a thread in the way that works in Wine 10 and later, so the
+`Thread.Yield()` is not needed there. On Wine 9 it still is; `kiln.log` says so at the start (`clr: Wine: this Wine is too
+old ...`). Windows was never affected.
+
 ## What a task may touch
 
 A task's work runs on a worker, not on the tick. What it may call:

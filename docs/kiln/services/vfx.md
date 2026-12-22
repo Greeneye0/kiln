@@ -285,8 +285,8 @@ guard turns off and the game runs as vanilla, and kiln.vfx plays nothing, since 
 | The game's particle binding list is not one Kiln knows | `vfx: this game build changed the particle bindings (…): mod particles are off until Kiln is updated; game VFX still work`. Kiln's VFX are treated as unknown; game VFX and the guard are unaffected ([vfx-cook.md](vfx-cook.md#binding-layouts)). Clients 26430625, 27054636, 27063612 and 27093864 are known (since 0.2.0-dev.32.11; 32.10 refused 27054636 and 27063612) |
 
 ## The resource budget (since 0.2.0-dev.29)
-The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 26430625, of which the
-game's own 1,575 leave 473 for all mods together. One more than the limit aborts the game, so Kiln's builder refuses a mod that
+The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 27410447, of which the
+game's own 1,611 leave 437 for all mods together. Effect meshes share a fixed memory too: about 20 KB for all mods together there. One more than the limit aborts the game, so Kiln's builder refuses a mod that
 would not fit, at the start ([vfx-cook.md](vfx-cook.md)). A mod can read what is left and define a VFX with an answer:
 
 ```csharp

@@ -430,7 +430,7 @@ stays valid on vanilla servers. Kiln keeps it per player and hooks the game's ow
 | TreeConnected `0x96f8b0` / `0xec7a10` (optional, kiln#323) | 2 (unlearn, LoginCheck) + kiln.progression | combined native + shadow connectivity for a real player with shadow nodes: keeps shadow-bridged native nodes valid across unlearn and join, and prevents unlearning a bridge or anchor that would strand either side. Inside `LoginCheck`, only native nodes are required to be reached so an orphaned shadow entry never wipes the native tree. On a game tree with nodes past position 255 the game's check answers first (kiln#395, "A game tree another mod made bigger than 256 nodes" below). Fails soft independently of the shadow table |
 | PointsSpent `0x9222f0` / `0xe7b170` | 3 (unlock cost check, login budget check, respec cost) / 4 (+ the screen's points) | adds the table's costs, except inside the game's join check, which judges the native tree alone |
 | Reset `0xb9a00` / `0x2ce370` (respec, and the free reset when the join check fails) | 2 (both in player_skilltree) | clears the table when the game's list was reset. kiln.log: `(respec)` for a paid one, `(the game's join check reset the tree)` for the free one |
-| LoginCheck `0xe00b0` / `0x2f4110` (already the login guard) | 1 | waits up to 5 s for carried `gameShadow` only when a shadow bridge in this tree could keep an unreached saved native node (kiln#323); moves shadow ids found in the save into the table; repairs disconnected native nodes against the combined native + shadow graph; PointsSpent counts native nodes only while it runs; when it rejects the tree, kiln.log says why |
+| LoginCheck `0xe00b0` / `0x2f4110` (already the login guard) | 1 | waits up to 5 s for carried `gameShadow` only when a shadow bridge in this tree could keep an unreached saved native node (kiln#323); moves shadow ids found in the save into the table; repairs disconnected native nodes against the combined native + shadow graph; PointsSpent counts native nodes only while it runs; when it rejects the tree as not linked to a root, the guard takes out the unlinked nodes and has the game ask again (kiln#395, [below](#saved-unlocks-of-nodes-that-are-gone-login-guard)); on any rejection that stands, kiln.log says why |
 | skilltree_ui `0x318540` (client) | the program | after the game's update: the shadow nodes' records (level `+0x41`, unlocked `+0x43`) in G38UiPlayData's node map |
 
 **Count: 8 hooks on the client, 7 on the server (including optional `TreeConnected` when shadow nodes are present), plus the tree loader. No byte patches.** The rest needs no hook:
@@ -635,6 +635,15 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   (`GameNodesRefundedEvent`: a cut level is its node with the levels taken back); kiln.log "player entity N joined with a
   tree the game's join check would reset whole ...: ... are taken out so it passes". A list the game's check accepts is never
   touched, so on a tree no mod edits only a save made under edits (or an admin's forced unlock, below) is.
+- **A "not linked" from the check itself** (kiln#395, since 0.2.0-dev.33.27): the repair above keeps a node that may hang on a
+  game node past position 255, which Kiln can't see, and another mod's own check knows none of Kiln's bridges. So the
+  check can still say no, and the game would reset the whole tree. Then the guard takes out what the list alone shows cut off
+  (or, if that is nothing, what the game's walk without shadow nodes and unlisted unseen ones does; "the list alone" can't see a node past 255
+  that only the other mod knows, so a branch such a node does hold goes too), answers the game's own "not ready yet",
+  and the game asks the check again next step. Each round takes out at least one node, so it ends; if neither finds one, the
+  "no" stands. It also stands after 4 rounds, for a mod that puts the nodes back before every check. Only this cause: not an unknown id, a level or points. Nothing changes when another loader has patched the
+  reset call. Recorded as the repair is, and kiln.log says "the game's join check says N learned node(s) of a joining
+  character are not linked to a root, so they are taken out and the check is asked again".
 - On a vanilla server the game's own reset happens. Shadow nodes never reach the character file, so that only
   concerns native Kiln nodes.
 - A tree the game accepted stays. An admin's `/skill <player> unlock <node> force` can make one it won't accept: kiln.progression
@@ -906,7 +915,8 @@ node (the other mod's limit is not Kiln's to fill).
   when a learned shadow node reaches game nodes the check doesn't, and nothing Kiln sees is cut off for certain. An unlearn's
   answer changes only when Kiln's own nodes decide it, whatever the unseen nodes are.
 - **The login repair and the refund after an over-budget reset** take out only what is cut off either way. Doubtful nodes
-  stay as they are, and kiln.log says so once.
+  stay as they are, and kiln.log says so once. If the join check then says they are not linked, only the unlinked nodes are
+  taken out and it is asked again (the guard's section above).
 - **Not covered:** what the other mod's own check answers, and whether it runs at all, is that mod's code. A character
   that keeps nodes only a removed Kiln mod's shadow node held can still fail that check.
 - A tree of 256 nodes or fewer has none of this: the same checks, the same answers as before.

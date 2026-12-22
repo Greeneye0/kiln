@@ -133,7 +133,7 @@ public sealed partial class BlocksTestMod
             bulk.ManifestClients = "mod";
             var last = "";
             for (var i = had; i <= Compiler.VfxRoom; i++) last = Refused(() => Compiler.Define(bulk, $"bulk{i}", Small));
-            Says("one VFX over the game's limit", last, "bulk", "room for 473");
+            Says("one VFX over the game's limit", last, "bulk", "room for 437");
             bulk.Handles.Clear();
         }
     }
@@ -280,7 +280,7 @@ public sealed partial class BlocksTestMod
 
         var report = Blocks.Report();
         if (report.TryGetValue("blocks-vfx-many", out var many))
-            Check(many.Errors.Count > 0 && many.Errors[0].Contains("over the game's limits", StringComparison.Ordinal) && many.Errors[0].Contains("473 left", StringComparison.Ordinal) && many.Blocks.Count == 0, $"a mod over the game's VFX limit is refused at boot, and its author reads why: \"{many.Errors.FirstOrDefault()}\"");
+            Check(many.Errors.Count > 0 && many.Errors[0].Contains("over the game's limits", StringComparison.Ordinal) && many.Errors[0].Contains("437 left", StringComparison.Ordinal) && many.Blocks.Count == 0, $"a mod over the game's VFX limit is refused at boot, and its author reads why: \"{many.Errors.FirstOrDefault()}\"");
         if (!HasBuilder)
             Check((Blocks.Find("frost_burst", Sample) as VfxBlockHandle)?.Status == VfxBlockStatus.NotHere, "on a server with no kiln.vfx nothing is built, and the block still has its id");
         else

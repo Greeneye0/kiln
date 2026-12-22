@@ -899,12 +899,41 @@ the launcher as before. At the first start after a move the notice says where th
 old folder on purpose and what it could not remove (each with its size), and whether the removal runs or goes on next
 time, until OK (`data_folder_notice_ack`).
 
+**One launcher per data folder (`src-tauri/src/instance.rs`):** a start that opens a window takes
+`<data>/crucible/instance.lock` before anything else and holds it while it runs. When another launcher has it, the start
+hands over: its link or file goes into that launcher's inbox (`crucible/inbox/`, `nexus/inbox/`, `mod-file-inbox/`), that
+launcher is asked to come forward (a `show` request, below) and the process ends once it did, without a window. The
+request is answered on the window's own thread, so a stuck window does not answer. The rules:
+
+- *No answer* in 4 seconds (30 for a launcher that is still starting, 6 for one that holds the lock and says nothing of
+  itself: it is closing, or older than 32.7): the start opens its window with "Kiln Launcher is already running", which
+  says that the other one did not come forward (`snapshot_status.noAnswer`).
+- *One such window*, however many starts wait: it holds `window.lock` in the peers folder (below) until it closes or is
+  the launcher. The other starts bring that window forward and end.
+- *The other launcher ends meanwhile* (a restart, a click while it closes): the start takes the lock and is the launcher,
+  with its link, also when the other one had taken that from its inbox and never came forward.
+- *Another version*, or a start with drawing options (`--software-render` and the like): the player wants that one, so its
+  window asks (the same screen, Show it focused), once the launcher that runs is through its first writes, for which it
+  needs the folder alone. A start for a link or a file always hands over.
+- *The folder held alone* for more than 3 seconds (a move): the launcher that moves it comes forward and shows the move. A
+  link clicked meanwhile is dropped, since the folder it would wait in moves.
+- *Coming forward*: Linux passes the desktop's activation token on (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`); on
+  Wayland a window that got no focus is taken down and shown again, once, since a program there cannot raise its own
+  window without a token (not while a question of the launcher's is open). Windows: the new process gives its right to
+  the foreground on (`AllowSetForegroundWindow`).
+- Another data folder (`KILN_DATA_DIR`) is another launcher. `--mcp`, `--selftest` and the helpers never look at the lock.
+
+Tests: `instance::tests` (real processes without a window, every system) and `tests/one_launcher.rs` (the real program
+and its window, run by hand). Up to 0.2.0-dev.33.26 a second start of the same build opened a second full window, and so
+did every kiln:// link the launcher did not know.
+
 **Kiln Launcher is already running (0.2.0-dev.32.7, `src/shell/AlreadyRunning.tsx`, `src-tauri/src/peers.rs`,
-`kiln_manage::launcher_peers`):** a start that needs the data folder alone (another build than the one that ran last, a
-beta, an unfinished restore; an identical second start still shares it) while another launcher holds `data-folder.lock`
-waits in the gate's `elsewhere` phase (`snapshot_status.holders`), whatever the update channel. Up to 0.2.0-dev.32.6 that
-start showed the beta copy's dialog ("The copy from before the beta could not be completed") with Quit only. The screen
-names the other launcher's version when it says it and offers Show it (`launcher_peer_show`: its window comes forward,
+`kiln_manage::launcher_peers`):** a start whose window waits for another launcher (the rules above), or that needs the
+data folder alone (another build than the one that ran last, a beta, an unfinished restore) while anything else holds
+`data-folder.lock`, waits in the gate's `elsewhere` phase (`snapshot_status.holders`), whatever the update channel. Up to
+0.2.0-dev.32.6 that start showed the beta copy's dialog ("The copy from before the beta could not be completed") with
+Quit only. The screen names the other launcher's version when it says it and offers Show it (`launcher_peer_show`: its
+window comes forward,
 this launcher quits), Close it and continue (`launcher_peer_close`: it is asked to close as its own close button does,
 then the start goes on, `launcher_peer_retry`) and Quit. Each launcher from 32.7 on announces itself (pid and version)
 in a peers folder outside the data folder (`$XDG_RUNTIME_DIR/kiln-launcher/<hash of the data folder>/`, else the temp
@@ -1584,8 +1613,8 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   (SHChangeNotify). The hooks override Tauri's association macros: existing default programs are kept, updates do not
   overwrite legacy backups, and uninstall restores a backup only while Kiln still owns the extension and open command.
   Only unchanged metadata added by Kiln is removed; UserChoice is never written. Opening one runs the drop flow
-  (commands/mod_files.rs): a second process waits until an inbox reader atomically claims the file, or reclaims it for
-  its own window if the running launcher exits first. Inbox errors do not discard a file held for this start.
+  (commands/mod_files.rs) in the launcher that runs ("One launcher per data folder" above). Inbox errors do not discard a
+  file held for this start.
   Registry-model tests: `python -I launcher/src-tauri/nsis/test_associations.py` (no Windows
   executable is run); a compile-only makensis harness also checks the expanded installer/uninstaller macros. Icon
   lookup: `python -I launcher/src-tauri/linux/test_icon_lookup.py` lays out the deb's and the AppImage's files under a
@@ -1623,10 +1652,10 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   the page asks. Another start while the window is hidden: the peers folder carries `<pid>.tray`
   (kiln_manage::launcher_peers::mark_tray; set and cleared under one lock with the hidden flag, by every way the window
   comes forward, links and a support reply's Show included; a crashed launcher's mark is cleared by the next `announce`
-  with its pid), so the new launcher's "already running" screen sends Show it by itself and quits: to the player, the
-  launcher comes back. Only for a launcher of the same version: another version's start (a newer download, an update's
-  restart) gets the screen as before, Show it focused. "Close it and continue" from another start still closes it (that
-  close never hides). A ready update's restart countdown waits while the window is hidden, and starts once it is shown
+  with its pid). A start of the same version brings it back as it does any launcher ("One launcher per data folder"
+  above); another version's start (a newer download, an update's restart) gets the screen, Show it focused. "Close it
+  and continue" from another start still closes it (that close never hides). A ready update's restart countdown waits
+  while the window is hidden, and starts once it is shown
   (any show: the tray, a notification, another start, a link); the page hears `kiln://tray` `hidden`/`shown` for this,
   since WebView2 is not told its window is hidden. Linux: a window hidden in the tray whose tray went away (the bar
   ended, the AppIndicator extension switched off) comes back by itself after two looks 5 s apart.

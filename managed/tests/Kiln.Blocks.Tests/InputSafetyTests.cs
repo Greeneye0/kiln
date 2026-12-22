@@ -58,13 +58,13 @@ public sealed class InputSafetyTests : IDisposable
         var root = Path.Combine(_dir, "mod");
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(_dir, "outside.png"), "outside");
-        File.CreateSymbolicLink(Path.Combine(root, "file.png"), Path.Combine(_dir, "outside.png"));
-        Directory.CreateSymbolicLink(Path.Combine(root, "icons"), _dir);
-        File.CreateSymbolicLink(Path.Combine(root, "indirect.png"), Path.Combine(root, "icons", "outside.png"));
+        TestLinks.File(Path.Combine(root, "file.png"), Path.Combine(_dir, "outside.png"));
+        TestLinks.Directory(Path.Combine(root, "icons"), _dir);
+        TestLinks.File(Path.Combine(root, "indirect.png"), Path.Combine(root, "icons", "outside.png"));
         foreach (var path in new[] { "file.png", "icons/outside.png", "indirect.png" })
             Assert.Equal("outside", File.ReadAllText(BlockFiles.InMod(Ctx(), path, "icon", root)));
         File.WriteAllText(Path.Combine(root, "inside.png"), "inside");
-        File.CreateSymbolicLink(Path.Combine(root, "safe.png"), Path.Combine(root, "inside.png"));
+        TestLinks.File(Path.Combine(root, "safe.png"), Path.Combine(root, "inside.png"));
         Assert.Equal("inside", File.ReadAllText(BlockFiles.InMod(Ctx(), "safe.png", "icon", root)));
     }
 

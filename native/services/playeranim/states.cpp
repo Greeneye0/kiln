@@ -686,8 +686,7 @@ std::string to_text(const std::vector<uint32_t>& cps, size_t lo, size_t hi) {
 
 }  // namespace
 
-namespace {
-std::vector<uint32_t> strip_comments_cp(std::string_view text) {
+std::string strip_line_comments(std::string_view text) {
     // re.sub(r"^\s*//.*$", "", text, flags=re.M): a line whose first non-space characters are // goes, with the
     // white space before it (which may span lines)
     const std::vector<uint32_t> in = code_points(text);
@@ -706,33 +705,54 @@ std::vector<uint32_t> strip_comments_cp(std::string_view text) {
         }
         a.push_back(in[i++]);
     }
-    return a;
-}
-}  // namespace
-
-std::string strip_line_comments(std::string_view text) {
-    const std::vector<uint32_t> a = strip_comments_cp(text);
     return to_text(a, 0, a.size());
 }
 
-ManifestFields read_manifest_text(std::string_view text, const std::string& where) {
-    const std::vector<uint32_t> a = strip_comments_cp(text);
-    // re.sub(r",(\s*[}\]])", r"\1", ...): a comma before a closing bracket goes
-    std::vector<uint32_t> b;
-    b.reserve(a.size());
-    for (size_t i = 0; i < a.size();) {
-        if (a[i] == ',') {
-            size_t q = i + 1;
-            while (q < a.size() && py_space(a[q])) ++q;
-            if (q < a.size() && (a[q] == '}' || a[q] == ']')) {
-                b.insert(b.end(), a.begin() + static_cast<ptrdiff_t>(i + 1), a.begin() + static_cast<ptrdiff_t>(q + 1));
-                i = q + 1;
+namespace {
+// kfc/modjson.py _plain: the text without its // and /* */ comments and without a comma before } or ]. Quoted text stays.
+std::string plain_json(std::string_view text) {
+    const std::vector<uint32_t> in = code_points(text);
+    std::vector<uint32_t> out;
+    out.reserve(in.size());
+    constexpr size_t kNone = static_cast<size_t>(-1);
+    size_t comma = kNone;  // where the last comma stands in out, while only white space and comments followed it
+    const auto two = [&](size_t i, uint32_t a, uint32_t b) { return i + 1 < in.size() && in[i] == a && in[i + 1] == b; };
+    for (size_t i = 0; i < in.size();) {
+        if (in[i] == '"') {
+            comma = kNone;
+            size_t j = i + 1;
+            while (j < in.size() && in[j] != '"') j += in[j] == '\\' ? 2 : 1;
+            j = std::min(j + 1, in.size());
+            out.insert(out.end(), in.begin() + static_cast<ptrdiff_t>(i), in.begin() + static_cast<ptrdiff_t>(j));
+            i = j;
+            continue;
+        }
+        if (two(i, '/', '/')) {
+            while (i < in.size() && in[i] != '\r' && in[i] != '\n') ++i;
+            continue;
+        }
+        if (two(i, '/', '*')) {
+            size_t e = i + 2;
+            while (e < in.size() && !two(e, '*', '/')) ++e;
+            if (e < in.size()) {
+                out.push_back(' ');
+                i = e + 2;
                 continue;
             }
+            // a comment that never ends stays, and is refused as JSON
         }
-        b.push_back(a[i++]);
+        if ((in[i] == '}' || in[i] == ']') && comma != kNone) out[comma] = ' ';
+        if (!py_space(in[i])) comma = in[i] == ',' ? out.size() : kNone;
+        out.push_back(in[i++]);
     }
-    const Json doc = parse_json(to_text(b, 0, b.size()), where, false, "");
+    return to_text(out, 0, out.size());
+}
+}  // namespace
+
+ManifestFields read_manifest_text(std::string_view text, const std::string& where) {
+    // modjson.loads' decode("utf-8-sig", "replace"): one byte order mark goes, a sequence cut short is one U+FFFD
+    if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    const Json doc = parse_json(plain_json(utf8_replace(reinterpret_cast<const uint8_t*>(text.data()), text.size())), where, false, "");
     if (doc.t != Json::Obj) throw DefinitionError(where + ": not an object");
     ManifestFields out;
     auto str = [&](const char* k) -> std::optional<std::string> {

@@ -201,6 +201,8 @@
     "route": "Came through",
     "replaces": "Your Library already has {name} ({versions}) with this mod's id, {id}. Installing this file replaces it wherever you use it, whatever this one is called.",
     "hiddenCharacters": "This mod's name or details hold hidden characters, or ones that change the direction of text. Kiln leaves them out here. Be careful if it looks like a mod you know.",
+    "unknownTitle": "Kiln can't open this link",
+    "unknownText": "This launcher does not know this kind of link. It may need a newer Kiln Launcher, or the link may be broken. Nothing was installed.",
     "skipOthers": {
       "one": "Skip the other link",
       "other": "Skip the {count} other links"

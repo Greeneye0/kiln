@@ -5,9 +5,9 @@ import { parse } from "jsonc-parser";
 import { Catalog, CatalogEntry } from "./catalog";
 
 export const VFX_LIMITS = {
-  vfx: { capacity: 2048, game: 1575 },
-  meshes: { capacity: 1024, game: 638 },
-  meshBytes: { capacity: 17_825_792, game: 17_567_564, margin: 16_384 },
+  vfx: { capacity: 2048, game: 1611 },
+  meshes: { capacity: 1024, game: 655 },
+  meshBytes: { capacity: 17_825_792, game: 17_789_548, margin: 16_384 },
   sounds: { capacity: 16, game: 6 },
   quadBytes: 140,
   entries: 55,

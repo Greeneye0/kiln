@@ -342,7 +342,20 @@ internal sealed class BuffWatch
 
     private void Keep(Watched w, int n)
     {
-        _cur.AsSpan(0, n).CopyTo(w.Prev);
+        var cur = _cur.AsSpan(0, n);
+        // A buff's own data (its end) is gone a step before its slot is empty: it keeps the end it had, or every buff that
+        // ran out would count as taken off. Only the same buff does: a renewal is another buff entity with its own end.
+        foreach (ref var b in cur)
+        {
+            if (b.EndNs != 0) continue;
+            foreach (ref readonly var p in w.Prev.AsSpan(0, w.Count))
+            {
+                if (p.Id != b.Id || p.Slot != b.Slot || (b.Entity != 0 && b.Entity != p.Entity)) continue;
+                b.EndNs = p.EndNs;
+                break;
+            }
+        }
+        cur.CopyTo(w.Prev);
         w.Count = n;
     }
 

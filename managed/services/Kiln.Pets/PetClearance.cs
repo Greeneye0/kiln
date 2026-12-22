@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Measured path clearance (19d §4.3a, gate C6): the HorizontalSpace/VerticalSpace a pet's route asks kiln.queries for.
 // Kiln never derives it from the body's radius: a profile is a calibration's result, at one scale, on one game build,
-// measured on one body (the template's walker, movement collider and own scale). A game update (another build number) or
-// a changed body invalidates it, and the pet only catches up (ClearanceMappingUnverified).
+// measured on one body (the template's walker, movement collider and own scale). A changed body invalidates it, and the
+// pet only catches up (ClearanceMappingUnverified). A game update does not: a profile of another build counts while the
+// body is still the same, when none of the running build fits.
 //
 // Two kinds of profile:
 //   - a creature profile names one creature (its Kiln id): that creature was calibrated;
@@ -11,12 +12,15 @@
 //     routes kiln.queries finds do not depend on the creature, and the walk is the movement collider's:
 //     tools/pets-clearance, docs/kiln/services/pets.md).
 //     It applies to every walking creature with that body.
-// The sources, in order; any profile of an earlier source beats any profile of a later one, and within one source a
-// creature profile beats a body profile (owner 11-27: operator creature, operator body, mod creature, mod body, Kiln
+// The sources, in order; of the running build's profiles, any of an earlier source beats any of a later one, and within one
+// source a creature profile beats a body profile (owner 11-27: operator creature, operator body, mod creature, mod body, Kiln
 // creature, Kiln body; kiln.log notes once per creature when the operator's overrides a mod's):
 //   1. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
 //   2. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
 //   3. Kiln's shipped profiles (clearance.json, embedded in Kiln.Pets.dll; tools/pets-clearance makes them).
+// Only when none of the running build's fits (or Kiln does not know the running build): the same walk over the other
+// builds' profiles, within a source the newest build first, then creature before body. kiln.log says so once per creature
+// and scale.
 // Format 1 (docs/kiln/services/pets.md):
 //   {"format": 1, "profiles": [{"creature": "game:enemy_wildbeast_wolf", "scale": 1, "game": 1287369,
 //     "horizontalSpace": 1, "verticalSpace": 2,
@@ -118,9 +122,10 @@ internal static class PetClearance
         return Accepted(def, scale, out why)?.Profile;
     }
 
-    /// <summary>The calibrated profile <see cref="For"/> accepts for a definition's pets (its source, game build and kind), or
-    /// null with why not. A <see cref="SetForTests"/> profile (a test's, the calibration lab's sweep) is no calibration and never
-    /// answers here. Tick thread (the body check reads the game data).</summary>
+    /// <summary>The calibrated profile <see cref="For"/> accepts for a definition's pets (its source, the game build it was
+    /// measured on, which need not be the running one, and its kind), or null with why not. A <see cref="SetForTests"/> profile
+    /// (a test's, the calibration lab's sweep) is no calibration and never answers here. Tick thread (the body check reads the
+    /// game data).</summary>
     internal static PetClearanceEntry? Accepted(PetDefinition def, out string? why) => Accepted(def, Math.Round(def.Level.Scale, 3), out why);
 
     /// <summary>kiln:clearance's name of a profile's source: <c>server</c>, <c>mod</c> or <c>kiln</c>; null for any other label
@@ -137,19 +142,10 @@ internal static class PetClearance
             why = $"{Unverified}: no measured path clearance for {where}; the pet catches up instead of walking";
             return null;
         }
-        var build = GameBuild();
-        if (build is null)
+        var build = GameBuild();   // null: a build Kiln does not know, whose profiles are all another build's
+        if (build is null && Identifying())
         {
-            why = Identifying()
-                ? $"{Unverified}: the game build is still being identified; the pet catches up instead of walking until it is"
-                : $"{Unverified}: Kiln does not know this game build (no build record of the running exe: a game update?), so no measured path clearance for {where} applies; the pet catches up instead of walking";
-            return null;
-        }
-        var mine = candidates.Where(c => c.Game == build.Value).ToList();
-        if (mine.Count == 0)
-        {
-            var builds = string.Join(", ", candidates.Select(c => c.Game).Distinct().OrderBy(b => b));
-            why = $"{Unverified}: the path clearance for {where} was measured on game build {builds}, this is {build.Value} (a game update needs a new calibration); the pet catches up instead of walking";
+            why = $"{Unverified}: the game build is still being identified; the pet catches up instead of walking until it is";
             return null;
         }
         var body = BodyOf(def);
@@ -158,27 +154,45 @@ internal static class PetClearance
             why = $"{Unverified}: the body of {def.Creature} cannot be read here to check its measured profile; the pet catches up instead of walking";
             return null;
         }
-        // source by source (the operator's, the defining mod's, Kiln's: the candidates' order), within one its creature
-        // profile, then its body profile (walking bodies only)
         bool Fits(PetClearanceEntry c) => c.Body.Same(body) && (!c.ByBody || body.Walker);
-        var sources = new List<string>();
-        foreach (var c in mine)
-            if (!sources.Contains(c.Source)) sources.Add(c.Source);
-        foreach (var source in sources)
+        var mine = candidates.Where(c => c.Game == build).ToList();
+        // the running build's profiles first; only when none of them fits, the other builds'
+        var hit = Pick(mine, Fits) ?? Pick(candidates.Where(c => c.Game != build).ToList(), Fits);
+        if (hit is not null)
         {
-            var hit = mine.FirstOrDefault(c => c.Source == source && !c.ByBody && Fits(c)) ?? mine.FirstOrDefault(c => c.Source == source && c.ByBody && Fits(c));
-            if (hit is null) continue;
-            Overrode(def, where, hit, mine.Where(Fits));
+            Overrode(def, where, hit, candidates.Where(c => Fits(c) && (hit.Game != build || c.Game == build)));
+            if (hit.Game != build) Older(where, hit, build);
             why = null;
             return hit;
         }
-        var own = mine.FirstOrDefault(c => !c.ByBody);
+        var own = mine.FirstOrDefault(c => !c.ByBody) ?? candidates.FirstOrDefault(c => !c.ByBody);
         why = own is not null
             ? $"{Unverified}: the body of {def.Creature} changed since its path clearance was measured (measured: {own.Body}; now: {body}); the pet catches up instead of walking"
             : body.Walker
-                ? $"{Unverified}: no measured path clearance for {where}: no profile names it, and no body profile of game build {build.Value} is its body ({body}); the pet catches up instead of walking"
+                ? $"{Unverified}: no measured path clearance for {where}: no profile names it, and no body profile is its body ({body}); the pet catches up instead of walking"
                 : $"{Unverified}: no measured path clearance for {where}: no profile names it, and a body profile is for walking bodies only (its template finds no paths or flies); the pet catches up instead of walking";
         return null;
+    }
+
+    // source by source (the operator's, the defining mod's, Kiln's: the list's order), within one the newest build first
+    // and of a build its creature profile, then its body profile
+    private static PetClearanceEntry? Pick(List<PetClearanceEntry> list, Func<PetClearanceEntry, bool> fits)
+    {
+        foreach (var source in list.Select(c => c.Source).Distinct())
+            if (list.Where(c => c.Source == source && fits(c)).OrderByDescending(c => c.Game).ThenBy(c => c.ByBody).FirstOrDefault() is { } hit)
+                return hit;
+        return null;
+    }
+
+    // a profile of another build answered: said once per creature and scale, for the server's owner
+    private static void Older(string where, PetClearanceEntry chosen, long? running)
+    {
+        lock (Gate)
+            if (!Noted.Add($"older|{where.ToLowerInvariant()}"))
+                return;
+        var now = running is { } build ? $"this server runs build {build}" : "Kiln does not know which build this server runs";
+        Note($"Kiln.Pets: the path clearance for {where} was measured on game build {chosen.Game} ({chosen.Source}); {now}. " +
+             "The creature's body is still the same as measured, so pets walk with that measurement; a new calibration would confirm it.");
     }
 
     private const string ServerSource = "the server's kiln/data/kiln.pets";
@@ -190,7 +204,7 @@ internal static class PetClearance
     private static void Overrode(PetDefinition def, string where, PetClearanceEntry chosen, IEnumerable<PetClearanceEntry> fitting)
     {
         if (chosen.Source != ServerSource ||
-            fitting.Where(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)).OrderBy(x => x.ByBody).FirstOrDefault() is not { } mods) return;
+            fitting.Where(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)).OrderByDescending(x => x.Game).ThenBy(x => x.ByBody).FirstOrDefault() is not { } mods) return;
         lock (Gate)
             if (!Noted.Add($"{def.Creature.ToLowerInvariant()}|{where}|{mods.Source}"))
                 return;

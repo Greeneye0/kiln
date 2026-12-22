@@ -642,14 +642,14 @@ Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, 
 
 | What | Limit | The game uses | Left for all mods |
 |---|---|---|---|
-| VFX | 2,048 | 1,575 (from the catalog when there is one) | 473 |
-| Meshes | 1,024 | 638 | 386 |
-| Mesh memory | 17,825,792 B | 17,567,564 B, and 16 KB is kept free | about 240 KB |
+| VFX | 2,048 | 1,611 (from the catalog when there is one) | 437 |
+| Meshes | 1,024 | 655 | 369 |
+| Mesh memory | 17,825,792 B | 17,789,548 B, and 16 KB is kept free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 
-A block can only name the built-in `quad` and `quad-xz` meshes today, 140 B each and shared by all mods, so the mesh limits don't come into play yet.
+The game's numbers are client 27410447's; `lint` doesn't read your game's mesh memory. A block can only name the built-in `quad` and `quad-xz` meshes today, 140 B each and shared by all mods, so the mesh limits don't come into play yet.
 ```text
-blocks/many.json:4:5: error KL320: This mod asks for 474 new VFX, and the game has room for 473 (2048 less its 1575): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load
+blocks/many.json:4:5: error KL320: This mod asks for 438 new VFX, and the game has room for 437 (2048 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load
 ```
 Fix: share effects between blocks, or split the mod so that a player chooses.
 

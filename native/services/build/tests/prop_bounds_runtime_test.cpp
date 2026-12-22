@@ -2,6 +2,7 @@
 // Production scanner, resolver and coverage calls with synthetic service leaves.
 #define KILN_BUILD_PROP_BOUNDS_TEST
 #include "../props.cpp"
+#include "services/kiln_assets.h"
 #include "services/kiln_gamedata.h"
 #include <cassert>
 #include <cstdio>
@@ -14,7 +15,18 @@ KilnQueriesApi queries{};
 KilnModelRefApi model{};
 KilnGamedataApi gd{};
 KilnCapsApi caps_api{};
+KilnAssetsApi assets{};
 bool gd_on = true;
+// A template's resource: kiln.gamedata reads it at `gd_at`, kiln.assets serves `served`. 0 / null: none.
+std::vector<uint8_t> resource(64, 1), moved(64, 1);
+const uint8_t* gd_at = nullptr;
+const uint8_t* served = nullptr;
+bool gd_missing = false, edit_in_find = false, edit_in_read = false;
+// The template with id `shelf_id` answers `shelf_modes` as its collider modes; every other one the lone Root `shape`.
+uint32_t shelf_id = 0;
+std::string shelf_modes;
+double root_x = 500, leaf_x = 1000;  // where the two entities stand, once the test moves them
+float leaf_scale = 1;
 std::map<std::string, std::pair<uint32_t, uint32_t>> reported_caps;
 uint32_t template_reads = 0;
 std::string shape = R"({"$type":"BoxColliderData","enabled":true,"offset":{"x":-490,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":1,"y":1,"z":1}}})";
@@ -36,6 +48,7 @@ bool helper = false, linked = false, missing = false, faulty = false, cycle = fa
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return gd_on ? &gd : nullptr;
     if (kb::sv(key) == KILN_CAPS_SERVICE) return &caps_api;
+    if (kb::sv(key) == KILN_ASSETS_SERVICE) return served ? &assets : nullptr;
     if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
@@ -306,14 +319,25 @@ int main() {
         if (kb::sv(key) != k) e->guid[0] = 3;
         e->id = kmr::fnv_guid(e->guid);
         if (mismatched) e->guid[1] = 1;
-        return KILN_OK;
+        e->address = reinterpret_cast<uint64_t>(gd_at);
+        if (edit_in_find) {  // a data edit still waiting for the entry lands before find answers
+            edit_in_find = false;
+            ++resource[10];
+            shape.replace(shape.find("-490"), 4, "-491");
+        }
+        return gd_missing ? KILN_ERR_NOT_FOUND : KILN_OK;
     };
-    gd.get_json = [](uint32_t section, uint32_t, KilnStr path, char* buf, size_t cap, size_t* len) -> KilnResult {
+    gd.get_json = [](uint32_t section, uint32_t id, KilnStr path, char* buf, size_t cap, size_t* len) -> KilnResult {
         ++template_reads;
         if (replaced) ++stamp[replaced - 5000];
+        if (edit_in_read) {
+            ++resource[11];
+            shape.replace(shape.find("-490"), 4, "-492");
+        }
         assert(section == KILN_GD_TEMPLATES && kb::sv(path) == "ColliderResourceComponent");
         std::string data = absent ? R"({"error":"no component ColliderResourceComponent"})" :
             R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[)" + shape + "]}]}}";
+        if (id == shelf_id) data = R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":)" + shelf_modes + "}}";
         *len = data.size();
         if (cap <= data.size()) return KILN_ERR_BUFFER_TOO_SMALL;
         std::memcpy(buf, data.c_str(), data.size() + 1);
@@ -394,6 +418,190 @@ int main() {
     missing_pose = true;
     assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
     missing_pose = child = false;
+    // Shapes stay between calls, checked against the template's resource bytes. Both props share one template.
+    assets.header = {sizeof assets, KILN_ASSETS_VERSION};
+    assets.resource_data = [](const KilnAssetKey* key, const void** ptr, size_t* len) -> KilnResult {
+        assert(key->type == 0x39768775u && (key->guid[0] == 2 || key->guid[0] == 3) && !key->part);  // keen::ecs::TemplateResource
+        *ptr = served, *len = resource.size();
+        return KILN_OK;
+    };
+    gd_at = served = resource.data();
+    shape = original;
+    auto reads_of = [&](double low) {  // one query: its hit starts at `low`; the collider JSON reads it made
+        template_reads = 0;
+        assert(query() == KILN_OK && r.complete && r.count == 1 && hit.model_min[0] == low);
+        return template_reads;
+    };
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);  // the second call parses nothing
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.model_min[0] == 9);
+    assert(!template_reads);  // one prop's bounds use the same kept shapes
+    // A data edit (and its revert) changes the resource: the next call reads the new shape.
+    shape.replace(shape.find("-490"), 4, "-495");
+    assert(reads_of(9) == 0);  // (kept: nothing in the resource changed)
+    ++resource[10];
+    assert(reads_of(4) == 1);
+    assert(reads_of(4) == 0);
+    shape = original;
+    --resource[10];
+    assert(reads_of(9) == 1);
+    // An edit that waits lands inside find, before the bytes are compared.
+    edit_in_find = true;
+    assert(reads_of(8) == 1);
+    assert(reads_of(8) == 0);
+    // Data that changes while it is read is not kept: a later revert must not bring back the answer read mid-change.
+    shape = original;
+    ++resource[10];
+    edit_in_read = true;
+    assert(reads_of(7) == 1);
+    edit_in_read = false;
+    --resource[11];
+    shape = original;
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    // A new world drops every entry; an entry that moved is read again.
+    ++session;
+    assert(reads_of(9) == 1);
+    gd_at = served = moved.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    gd_at = served = resource.data();
+    assert(reads_of(9) == 1);
+    // GameData no longer finds the template: unknown, never the kept shape.
+    gd_missing = true;
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 2);
+    gd_missing = false;
+    // Without a resource at the address GameData reads (an override put later, or no kiln.assets) nothing is kept.
+    ++resource[10];
+    served = moved.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 1);
+    served = nullptr;
+    assert(reads_of(9) == 1);
+    served = resource.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    // An unknown answer is never kept: it may become readable.
+    shape += R"(,{"$type":"UnknownShape"})";
+    ++resource[10];
+    for (int call = 0; call < 2; ++call) {
+        template_reads = 0;
+        assert(query() == KILN_OK && !r.complete && r.undecided == 2 && template_reads == 1);
+    }
+    shape = original;
+    assert(reads_of(9) == 1);
+    gd_at = served = nullptr;
+    // A body that reads but can't be placed (a secret bookshelf door hangs on slot Chest) is unknown only near itself.
+    const auto transform_was = world.transform;
+    world.transform = [](KilnEntity e, KilnTransform* t) -> KilnResult {
+        if (e == 5001 && missing_pose) return KILN_ERR_NOT_FOUND;
+        t->position = {e == 5000 ? root_x : leaf_x, 5, 5};
+        t->rotation[3] = t->scale[0] = t->scale[1] = t->scale[2] = 1;
+        if (e == 5001) t->scale[1] = leaf_scale;
+        return KILN_OK;
+    };
+    uint8_t guid2[16]{2}, guid3[16]{3};
+    // It reaches |offset| + |halfSize| = 2.02 m from its slot, and the slot may be 10 m from the part: 12.02 m in all.
+    const std::string shelf_box = R"({"$type":"BoxColliderData","enabled":true,"offset":{"x":0,"y":1,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":0.6,"y":0.8,"z":0.2}}})";
+    const std::string chest = R"([{"attachmentSlot":"Chest","dataArray":[)" + shelf_box + "]}]";
+    const auto modes_of = [](const std::string& modes) {
+        return kpb::decode_collider(R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":)" + modes + "}}");
+    };
+    const auto two = modes_of(R"([{"attachmentSlot":"Root","dataArray":[)" + shelf_box +
+        R"(]},{"attachmentSlot":"Root","dataArray":[{"$type":"CapsuleColliderData","enabled":true,"offset":{"x":3,"y":0,"z":4},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"radius":0.5,"length":-2}}]}])");
+    assert(!two.known && two.bounded && two.shapes.empty() && two.reach == 7.5);  // the furthest shape of all modes
+    assert(!modes_of("[]").bounded && !modes_of(R"([{"attachmentSlot":"Chest","dataArray":[{}]}])").bounded);
+    second = ModelCase::Missing;  // 5001 is another template
+    shelf_id = kmr::fnv_guid(guid3);
+    shelf_modes = chest;
+    auto decided = [&](uint32_t hits) {
+        assert(query() == KILN_OK && r.complete && !r.incomplete && !r.undecided && r.count == hits);
+    };
+    auto undecided = [&](uint32_t hits) {
+        assert(query() == KILN_OK && !r.complete && r.incomplete == KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN &&
+               r.undecided == 1 && r.count == hits);
+    };
+    decided(1);  // the shelf at x = 1000: no match, and nothing undecided
+    assert(r.scanned == 2 && hit.prop.entity == 5000);
+    q.filter = KILN_BUILD_PROPS_ALL;  // Build.PlanSite's own query over a site
+    q.max = {32, 16, 32};
+    decided(1);
+    q.filter = KILN_BUILD_PROPS_PLACED;
+    q.max = {10, 10, 10};
+    assert(kb::prop_geometry(5001, &hit, true) == KILN_OK && !hit.flags &&  // its own bounds stay unknown
+           hit.model_reason == KILN_BUILD_GEO_REASON_COLLIDER);
+    leaf_x = 22.1;
+    decided(1);
+    leaf_x = 22;
+    undecided(1);
+    leaf_x = 100;
+    decided(1);
+    for (float s : {10.f, -10.f, NAN}) {  // scaled until it reaches; a pose that is no pose
+        leaf_scale = s;
+        undecided(1);
+    }
+    leaf_scale = 1;
+    missing_pose = true;
+    undecided(1);
+    missing_pose = false;
+    shelf_modes = R"([{"attachmentSlot":"Root","dataArray":[]},{"attachmentSlot":"Root","dataArray":[)" + shelf_box + "]}]";
+    decided(1);  // several modes bound the same way
+    shelf_modes = R"([{"attachmentSlot":"Chest","dataArray":[{"$type":"UnknownShape"}]}])";
+    leaf_x = 1000;
+    undecided(1);  // a body that doesn't read stays unknown everywhere
+    // A part is bounded from its own place, not its prop's.
+    shelf_modes = chest;
+    child = true;
+    shape.replace(shape.find("-490"), 4, "0");  // the root's box stands at the root
+    root_x = 15;  // near the query, its box outside it; the part far away
+    decided(0);
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && !hit.flags && hit.parts == 2 &&
+           hit.model_reason == KILN_BUILD_GEO_REASON_COLLIDER);
+    root_x = 1000;
+    leaf_x = 1000;
+    decided(0);
+    missing_pose = true;  // the part has no place to reach from: nothing about the far root rules it out
+    undecided(0);
+    missing_pose = false;
+    leaf_x = 20;
+    undecided(0);
+    root_x = 5;  // the known root overlaps: still no match while a part may be anywhere in reach
+    leaf_x = 1000;
+    undecided(0);
+    root_x = 15;
+    leaf_x = 20;
+    undecided(0);
+    // The parts after a bounded one still count: here the bounded one is the root.
+    shelf_id = kmr::fnv_guid(guid2);
+    root_x = 1000;
+    leaf_x = 1000;
+    decided(0);
+    leaf_x = 5;
+    undecided(0);
+    leaf_x = 1000;
+    const auto readable = shape;
+    shape = R"({"$type":"UnknownShape"})";
+    undecided(0);  // a bounded root and a part with no bound
+    shape = readable;
+    // A bounded answer is kept like a known one, under the same byte check.
+    gd_at = served = resource.data();
+    ++session;
+    template_reads = 0;
+    decided(0);
+    assert(template_reads == 2);
+    template_reads = 0;
+    decided(0);
+    assert(!template_reads);
+    ++resource[12];
+    decided(0);
+    assert(template_reads == 2);
+    gd_at = served = nullptr;
+    world.transform = transform_was;
+    shelf_id = 0;
+    shape = original;
+    second = ModelCase::Shared;
+    child = false;
+    assert(query() == KILN_OK && r.complete && r.count == 1);
     // Capability reporting for collider & model rows across dedicated server, residency loss, missing gamedata, pending and host.
     caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
     caps_api.report = [](KilnOwner, KilnStr name, uint32_t avail, uint32_t reason, KilnStr) -> KilnResult {

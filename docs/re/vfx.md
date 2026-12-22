@@ -203,8 +203,8 @@ Vertices at 0, then u16 indices. 28 B per vertex, as `Transparent_Forward`'s `vs
 
 These are not `RenderModel`'s encodings. Blob size is a multiple of 28 (638 of 638): vertices, indices, then zeros up to the
 next multiple. The game relies on it: `0x1ae46b` computes `vertexOffset` as allocation offset / 28 and `indexOffset` as (allocation offset + 28·V) / 2 **[dis]**, so one
-blob off the grid shifts every mesh allocated after it. Mesh memory is 0x1100000 B and vanilla's meshes take 17,567,564 of it, about 240 KB of room for all mods, and running
-out is fatal **[dis]**. Billboards use a quad in the XY plane, normal −Z: `e55ea493-…`, at
+blob off the grid shifts every mesh allocated after it. Mesh memory is 0x1100000 B and vanilla's meshes take 17,567,564 of it, about 240 KB of room for all mods (client
+27410447: 17,789,548, about 20 KB: §4.3), and running out is fatal **[dis]**. Billboards use a quad in the XY plane, normal −Z: `e55ea493-…`, at
 (∓0.5, ±0.5, 0), UV (0,0) top-left, indices 0 1 2 2 3 0, normal word `0x00200400`, tangent word `0x200803ff`, colour
 `0xffffffff`, sphere (0, 0, 0, 0.7071068), 140 B. `25b068a4-…` is the same quad in XZ.
 
@@ -641,13 +641,19 @@ Emitting from a whole body uses `VfxJointCollectionResource` (`g_vfxJoints`).
 ### 4.3 Lifetime and limits **[dis]** (`VfxSystemCreate 0x198590`)
 | Thing | Capacity | Vanilla use | On overflow |
 |---|---|---|---|
-| VFX resources | 0x800 = 2,048 | 1,575 (room 473) | **fatal** "too many vfx resources" |
-| Meshes | 0x400 = 1,024 | 638 | **fatal** "too many vfx meshes" |
-| Mesh memory | 0x1100000 = 17,825,792 B | 17,567,564 B, all loaded at init | **fatal** "out of vfx mesh memory". The allocator (`0x1ae2f0`) takes `meshData.hash.size` at alignment 1 |
+| VFX resources | 0x800 = 2,048 | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
+| Meshes | 0x400 = 1,024 | 638; client 27410447: 655 (room 369) | **fatal** "too many vfx meshes" |
+| Mesh memory | 0x1100000 = 17,825,792 B | 17,567,564 B, all loaded at init; client 27410447: 17,789,548 B (36,244 free, 19,860 after Kiln's 16 KB margin) | **fatal** "out of vfx mesh memory". The allocator (`0x1ae2f0`) takes `meshData.hash.size` at alignment 1 |
 | Curves | 0x10 = 16, 0x2000 data | 8 | **fatal** |
 | Sounds | 0x10 = 16 | 6 unique | **fatal** "too many vfx sounds" |
 | Pipelines loaded at once | 0x800 = 2,048 | 2,921 unique modules | LRU: frees an idle VFX and retries (`0x1ac360`) |
 | Instances | from config | | handle 0 (soft) |
+
+**Mesh memory on client 27410447** (`enshrouded.exe` sha256 `189a2b13…`; found by the string "out of vfx mesh memory") **[dis] [data]**: `0x19a8a0`
+still creates the mesh allocator with 0x1100000 B. `0x1b0330` passes `meshData.hash.size` (resource `+8`) with
+alignment 1 to `0xfe9f30` → `0x8c3560`, an offset allocator: it rounds a request up only to choose a free bin, takes exactly the size
+asked and puts the rest back, so the use is the plain sum. It allocates once per mesh resource: 655 resources name 653 distinct blobs,
+and the two that repeat are counted twice (17,789,548; 17,738,700 distinct). Kiln holds this sum as `GameCounts::mesh_bytes`.
 
 All VFX, meshes, curves and sounds are registered at init whether used or not. Refcounts free a VFX's GPU data when idle.
 `killTimeInSeconds` is the upper limit between a stop and the instance going (§3.5, §4.5).

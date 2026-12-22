@@ -595,11 +595,12 @@ replace the pace for one call, with the meaning and the checks they have in `Bui
   owner during a paced undo clears its redo stack as any edit does, so that undo leaves no redo record.
 - **Tiles.** Each step reloads the tiles it needs; a tile that streams out between steps is waited for up to the call's
   timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".
-- **Unload and stop.** A mod's undo/redo that is under way or queued still finishes after the mod unloads (it runs no
-  mod code); one waiting on water through that mod's scheduler, or for the items of a container it put back (it is in
-  `RedoHistory` by then, and the gives go on), gives its turn to the next call. One asked from `OnUnload` finishes, its
-  water too (since 1.0; before, it stopped at the first tick its water needed). A server stop fails
-  every queued or unfinished one ("the server world ended"), so none runs in a later session.
+- **Unload and stop.** A mod's undo/redo that is under way still finishes after the mod unloads (it runs no mod code).
+  Since 1.0 one that has not started by then answers null and changes nothing; only one the mod asked for in its
+  `OnUnload` still runs, on the entries there were at that moment, and finishes, its water too (before, it stopped at the
+  first tick its water needed). One under way that is waiting on water through that mod's scheduler, or for the items of a
+  container it put back (it is in `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server
+  stop fails every queued or unfinished one ("the server world ended"), so none runs in a later session.
 
 #### Asking zones and bases before an undo (since 1.0)
 `Undo`, `UndoEntry` and `Redo` write wherever their entry did, inside bases and protected zones too. `UndoWith`,

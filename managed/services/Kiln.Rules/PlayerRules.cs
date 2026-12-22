@@ -243,8 +243,9 @@ public sealed record PlayerRules
 
     /// <summary>The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks,
     /// sprint is faster; touching the ground while sinking lands it. <see cref="CharacterFlightMode.BuildingArea"/>
-    /// only inside a base's building zone (leaving it in the air ends the flight). Off on every server until its
-    /// <c>rules.json</c> sets <c>allowCharacterFlight</c>; denied where the build has no flight hooks.</summary>
+    /// only inside a base's building zone (leaving it in the air ends the flight). Denied where the server's
+    /// <c>rules.json</c> sets <c>allowCharacterFlight</c> to false (true by default since 0.2.0-dev.33.27) or the build has
+    /// no flight hooks.</summary>
     public CharacterFlightMode? CharacterFlight { get; init; }
 
     /// <summary>How <see cref="CharacterFlight"/> takes off: <see cref="Kiln.CharacterFlightTakeoff.Jump"/> (any airborne
@@ -1205,7 +1206,7 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     bool AllowInvulnerable = true, double MinBuildCost = 0, double MaxDigDamage = 1000, double MaxStaminaFloor = 1,
     double MaxHealthFloor = 1, double MaxManaFloor = 1, bool AllowWater = true, bool AllowFreezeShroudTimer = true,
     double MaxShroudFloor = 1, bool AllowUnlimitedGliding = true, bool AllowGlideBoost = true, double MaxGlideSpeed = 60,
-    bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = false,
+    bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = true,
     bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
     double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
     bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true, bool AllowActiveAltarPlacement = true,
