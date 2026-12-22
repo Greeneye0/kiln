@@ -296,7 +296,7 @@ fn part_of_kiln(server: &Path, rel: &str) -> Result<bool> {
 
 /// (0.2.0-dev.32.25 review) Why the copy at `path` of mod `id` is Kiln's own (Kiln.Admin, or a place Kiln's receipt
 /// lists): it comes and goes with Kiln, so the Mods page never removes it nor replaces it with a Library copy.
-pub(super) fn kiln_owned(server: &Path, kind: ModKind, id: &str, path: &Path) -> Result<Option<String>> {
+pub(crate) fn kiln_owned(server: &Path, kind: ModKind, id: &str, path: &Path) -> Result<Option<String>> {
     if control::refuse_admin_mod(kind, id, path, false).is_err() {
         return Ok(Some("Kiln.Admin is part of Kiln: it is installed and updated with Kiln, not from the Library.".into()));
     }

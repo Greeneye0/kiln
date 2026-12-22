@@ -418,7 +418,8 @@ the check. `release.py updater --present` requires the direct marker and all fee
 launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
 optimized direct build. The front end is packed compressed into the binary, where that scan cannot read it, so it is
 checked as each build is made: `release.py frontend <dist> --absent` after a Nexus build and `--present` after a direct
-one (the English sentences of installing mod updates, `modInstall` in `en.json`; `launcher/vite.config.ts` leaves them
+one (the English sentences of installing mod updates, `modInstall` in `en.json`, and the names its screens ask for
+them by, which show a screen that came in without its words; `launcher/vite.config.ts` leaves them
 and their screens out of the Nexus build, which `build-linux.sh` and `build-windows.sh --nexus` ask for with
 `KILN_NEXUS_BUILD=1`). The deb's control fields and files (both builds); the rpm's files;
 `kilnctl bundle verify`; the runtime's download (`runtime-pack check`, and `runtimepack.py check` without Kiln's code: the pin

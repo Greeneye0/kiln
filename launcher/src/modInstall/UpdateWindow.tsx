@@ -8,11 +8,12 @@ import { useT } from "../i18n";
 import { Badge, Button, Spinner, StepTrack, Toggle, errorText, fmtBytes, fmtDay, toast, useTasks } from "../ui";
 import * as api from "./api";
 import { keyOf, type Ask, type Blocked, type Failed, type Group, type Outcome, type Plan } from "./api";
+import { joinText, joinTitle } from "../pages/servers/serverModsModel";
 import { BlockedActions } from "./BlockedActions";
 import { Frame } from "./Frame";
 import { cancelWaiting, cancelWork, closeWindow, goBack, notUpdated, openWindow, refresh, runPlan, sayResult, updateMany, updateNow, useModInstallStore,
   type Ended, type Win, type Work } from "./flows";
-import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout } from "./words";
+import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout, serverError } from "./words";
 
 type UpdateWin = Extract<Win, { kind: "update" }>;
 
@@ -55,9 +56,9 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
       if (!(await at.flush())) { closeWindow(); return; }
       setPlan(await api.plan(at.gameId, at.profile, mods, []));
     } catch (e) {
-      setError(errorText(e));
+      setError(errorText(serverError(t, e)));
     }
-  }, [at, mods]);
+  }, [at, mods, t]);
   useEffect(() => { if (!win.plan) void load(); }, [win, load]);
 
   const chosen = plan?.groups.filter((g) => !off.has(g.id)) ?? [];
@@ -108,6 +109,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
         {plan && (
           <>
             {plan.running && plan.groups.length > 0 && <p className="k-mi-note">{t("modInstall.ask.running")}</p>}
+            {plan.live === "staged" && plan.groups.length > 0 && <p className="k-mi-note">{t("modInstall.server.planStaged")}</p>}
             {plan.serverBound && plan.groups.length > 0 && <p className="k-mi-note warn">{t("modInstall.ask.serverProfile")}</p>}
             {plan.keepsNone && plan.groups.length > 0 && <p className="k-mi-note warn">{t("modInstall.ask.keepsNone")}</p>}
             {!mods && unknownMods > 1 && (
@@ -249,7 +251,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     try {
       await run();
     } catch (e) {
-      toast.error(e, t("modInstall.failedTitle"));
+      toast.error(serverError(t, e), t("modInstall.failedTitle"));
     } finally {
       setBusy(null);
     }
@@ -283,7 +285,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     void alone(ask.group, async () => {
       const outcome = await api.switchReady(at.gameId, ask);
       await refresh(qc, at.profile).catch(() => {});
-      if (!patch(seq, (was) => ({ ...rest(was), outcomes: [...was.outcomes, outcome] }))) sayResult(qc, at, { outcomes: [outcome], asks: [] }, !!plan?.keepsNone, plan);
+      if (!patch(seq, (was) => ({ ...rest(was), outcomes: [...was.outcomes, outcome] }))) sayResult(qc, at, { outcomes: [outcome], asks: [], live: result.live }, !!plan?.keepsNone, plan);
     });
   };
 
@@ -293,6 +295,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
   });
   const pageOf = (f: Failed) => plan?.groups.flatMap((g) => g.mods).find((m) => f.mods.includes(keyOf(m)) && m.pageUrl)?.pageUrl ?? null;
   const done = updated.reduce((n, o) => n + o.mods.length, 0);
+  // (a running server: it is in place and goes live at the next restart)
+  const staged = result.live === "staged";
   const waits = (what: string) => busy !== null && busy !== what;
 
   return (
@@ -301,7 +305,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
       <div className="k-mi" data-testid="update-result">
         {done > 0 && (
           <section data-testid="result-updated">
-            <h3 className="k-mi-head ok">{t("modInstall.result.done", { count: done })}</h3>
+            <h3 className="k-mi-head ok">{staged ? t("modInstall.server.live") : t("modInstall.result.done", { count: done })}</h3>
             <ul className="k-mi-list">
               {updated.map((o) => (
                 <li key={o.group} className="k-mi-item row">
@@ -312,7 +316,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                   {o.history > 0 && !plan?.keepsNone && (
                     <Button size="s" loading={busy === `undo ${o.history}`} disabled={busy !== null} onClick={() => void alone(`undo ${o.history}`, async () => {
                       if (await goBack(qc, at, o.history)) patch(seq, (was) => without(was, o));
-                    })}>{t("common.undo")}</Button>
+                    })}>{staged ? t("modInstall.server.takeBack") : t("common.undo")}</Button>
                   )}
                 </li>
               ))}
@@ -333,9 +337,15 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
         ))}
         {result.asks.map((r) => (
           <section key={r.group} className="k-mi-item" data-testid="result-ask">
-            <p>{t("modInstall.ask.brings", nameOfMods(r))}</p>
+            {r.brings.length > 0 && <p>{t("modInstall.ask.brings", nameOfMods(r))}</p>}
+            {r.joins?.map((j) => (
+              <div key={j.id}>
+                <p className="k-mi-head">{joinTitle(t, j.name, j.world)}</p>
+                <p>{joinText(j.what, j.whatIn)}</p>
+              </div>
+            ))}
             <div className="k-mi-actions">
-              <Button size="s" variant="secondary" data-deck-autofocus="" loading={busy === r.group} disabled={waits(r.group)} onClick={() => answer(r, true)}>{t("modInstall.result.addAndUpdate")}</Button>
+              <Button size="s" variant="secondary" data-deck-autofocus="" loading={busy === r.group} disabled={waits(r.group)} onClick={() => answer(r, true)}>{t(r.brings.length ? "modInstall.result.addAndUpdate" : "modInstall.result.updateAnyway")}</Button>
               <Button size="s" variant="ghost" disabled={busy !== null} onClick={() => answer(r, false)}>{t("modInstall.result.notNow")}</Button>
             </div>
           </section>

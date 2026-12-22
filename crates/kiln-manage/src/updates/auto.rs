@@ -239,7 +239,7 @@ pub fn waits_for(f: &Facts) -> Vec<Rule> {
 
 /// Where an installed copy came from, as far as Kiln knows: what it saw when the bytes arrived, else what that
 /// version's own manifest says.
-fn came_from(dirs: &DataDirs, receipts: &ReceiptFile, r: &LibraryRef) -> Option<SourceIdentity> {
+pub(in crate::updates) fn came_from(dirs: &DataDirs, receipts: &ReceiptFile, r: &LibraryRef) -> Option<SourceIdentity> {
     let seen = receipts.receipt(r).and_then(|x| match x.provider {
         ReceiptProvider::Github => Some(SourceIdentity { provider: Provider::Github, destination: x.destination.to_ascii_lowercase() }),
         ReceiptProvider::Nexus => Some(SourceIdentity {
@@ -255,14 +255,14 @@ fn came_from(dirs: &DataDirs, receipts: &ReceiptFile, r: &LibraryRef) -> Option<
 }
 
 /// The source the check asked.
-fn checked_source(s: &ModUpdateStatus) -> Option<SourceIdentity> {
+pub(in crate::updates) fn checked_source(s: &ModUpdateStatus) -> Option<SourceIdentity> {
     s.source.as_ref().map(|i| SourceIdentity {
         provider: i.provider,
         destination: if i.provider == Provider::Github { i.destination.to_ascii_lowercase() } else { i.destination.clone() },
     })
 }
 
-fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> Match {
+pub(in crate::updates) fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> Match {
     match (a, b) {
         (Some(a), Some(b)) if a == b => Match::Same,
         (Some(_), Some(_)) => Match::Different,
@@ -271,7 +271,7 @@ fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> Match {
 }
 
 /// The account that holds a source: a GitHub repository's owner, a Nexus Mods page.
-fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
+pub(in crate::updates) fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
     let mut parts = s.destination.split('/');
     let owner = if s.provider == Provider::Nexus { parts.nth(1) } else { parts.next() };
     (s.provider, owner.unwrap_or_default())
@@ -309,11 +309,11 @@ struct State {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Known {
-    first_seen: i64,
-    published: Option<i64>,
+pub(in crate::updates) struct Known {
+    pub(in crate::updates) first_seen: i64,
+    pub(in crate::updates) published: Option<i64>,
     /// The Library entry a pass downloaded as this version.
-    hash: Option<String>,
+    pub(in crate::updates) hash: Option<String>,
 }
 
 fn state_path(dirs: &DataDirs) -> PathBuf {
@@ -364,12 +364,12 @@ pub fn told(dirs: &DataDirs, ids: &[u64]) -> Result<()> {
     update_state(dirs, |s| s.untold.retain(|id| !ids.contains(id)))
 }
 
-fn version_key(kind: ModKind, id: &str, version: &str) -> String {
+pub(in crate::updates) fn version_key(kind: ModKind, id: &str, version: &str) -> String {
     format!("{}@{version}", choice::key(kind, id))
 }
 
 /// Notes each planned version the first time it is seen, with its date. -> what is known of all of them.
-fn remember(dirs: &DataDirs, plan: &Plan, now: i64) -> Result<BTreeMap<String, Known>> {
+pub(in crate::updates) fn remember(dirs: &DataDirs, plan: &Plan, now: i64) -> Result<BTreeMap<String, Known>> {
     update_state(dirs, |s| {
         for m in plan.groups.iter().flat_map(|g| &g.mods) {
             let k = s.known.entry(version_key(m.kind, &m.id, &m.version)).or_insert_with(|| Known { first_seen: now, ..Default::default() });
@@ -409,9 +409,9 @@ fn parse_http_date(text: &str) -> Option<i64> {
 }
 
 /// The connection GitHub is asked over, noting the time its answers carry.
-struct ServerClock<'a> {
-    inner: &'a dyn Transport,
-    seen: Mutex<Option<i64>>,
+pub(in crate::updates) struct ServerClock<'a> {
+    pub(in crate::updates) inner: &'a dyn Transport,
+    pub(in crate::updates) seen: Mutex<Option<i64>>,
 }
 
 impl ServerClock<'_> {
@@ -421,7 +421,7 @@ impl ServerClock<'_> {
         }
     }
 
-    fn time(&self) -> Option<i64> {
+    pub(in crate::updates) fn time(&self) -> Option<i64> {
         *self.seen.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -705,7 +705,7 @@ fn keep_waiting(dirs: &DataDirs, profile: &str, waiting: &[Waiting]) -> Result<(
 
 /// Notes what was downloaded with the source's date, under the version as the Library spells it: a later pass finds it
 /// there, where it has no date.
-fn keep_downloads(dirs: &DataDirs, plan: &Plan, fetched: &Fetched) -> Result<BTreeMap<String, Known>> {
+pub(in crate::updates) fn keep_downloads(dirs: &DataDirs, plan: &Plan, fetched: &Fetched) -> Result<BTreeMap<String, Known>> {
     update_state(dirs, |s| {
         for ready in &fetched.ready {
             for r in &ready.mods {

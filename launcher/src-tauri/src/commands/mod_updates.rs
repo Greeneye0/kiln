@@ -18,10 +18,13 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
+mod servers;
+
 mod imp {
     use super::*;
     use crate::commands::app::{launcher_log, spawn_task, to_value};
     use crate::state::{blocking, dirs, game};
+    use kiln_manage::updates::apply::server::{server_of, SettingsChoice};
     use kiln_manage::crucible::Crucible;
     use kiln_manage::game::GameInstall;
     use kiln_manage::manifest::ModKind;
@@ -88,7 +91,7 @@ mod imp {
     }
 
     /// `kiln` beside every entry of `list` that needs a newer mod API: where that Kiln can be had (null: nowhere yet).
-    fn say_kiln(list: &mut Value) {
+    pub(super) fn say_kiln(list: &mut Value) {
         let newer = crate::selfupdate::status().available.and_then(|a| a.api);
         for item in list.as_array_mut().into_iter().flatten() {
             let Some(api) = item.get("api").and_then(Value::as_str) else { continue };
@@ -191,14 +194,17 @@ mod imp {
         blocking(move || {
             let dirs = dirs()?;
             let statuses = statuses()?;
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| rows(&dirs, ctx, &profile, &statuses))
+            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| match server_of(&profile) {
+                Some(server) => servers::rows(&dirs, ctx, server, &statuses),
+                None => rows(&dirs, ctx, &profile, &statuses),
+            })
         })
         .await
     }
 
     /// The statuses a plan takes: every mod of the check (a current one too: the Library may be newer than the
     /// profile), or `mods` and what belongs with them.
-    fn wanted(ctx: &Ctx, statuses: Vec<ModUpdateStatus>, mods: Option<&[String]>, confirmed: &[String]) -> Vec<Wanted> {
+    pub(super) fn wanted(ctx: &Ctx, statuses: Vec<ModUpdateStatus>, mods: Option<&[String]>, confirmed: &[String]) -> Vec<Wanted> {
         let statuses: Vec<ModUpdateStatus> = statuses.into_iter().filter(|s| s.source.is_some()).collect();
         let statuses = match mods {
             Some(keys) => apply::together(ctx, &statuses, keys),
@@ -215,6 +221,9 @@ mod imp {
             let dirs = dirs()?;
             let statuses = statuses()?;
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+                if let Some(server) = server_of(&profile) {
+                    return servers::plan(&dirs, ctx, server, statuses, mods.as_deref(), &confirmed);
+                }
                 let mut plan = to_value(apply::plan(ctx, &profile, &wanted(ctx, statuses, mods.as_deref(), &confirmed), &mut NoProgress)?)?;
                 say_kiln(&mut plan["blocked"]);
                 Ok(plan)
@@ -265,11 +274,18 @@ mod imp {
         };
         Ok(spawn_task(&app, "mod_updates_update", title, move |p| {
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
+                // (a server's answer carries `asks` and what else its page needs)
+                let (outcomes, mut answer) = match server_of(&plan.profile) {
+                    Some(_) => servers::run(ctx, &plan, groups.as_deref(), |ready| brought(&plan, groups.as_deref(), ready), p)?,
+                    None => {
+                        let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
+                        (outcomes, serde_json::json!({ "asks": asks }))
+                    }
+                };
                 log_outcomes(&outcomes);
-                let mut outcomes = to_value(outcomes)?;
-                say_kiln(&mut outcomes);
-                Ok(serde_json::json!({ "outcomes": outcomes, "asks": asks }))
+                answer["outcomes"] = to_value(outcomes)?;
+                say_kiln(&mut answer["outcomes"]);
+                Ok(answer)
             })
         }))
     }
@@ -279,7 +295,10 @@ mod imp {
         let ready: Ready = serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a waiting update: {e}")))?;
         blocking(move || {
             with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| {
-                let outcomes = [apply::switch(ctx, &ready)?];
+                let outcomes = [match server_of(&ready.profile) {
+                    Some(_) => servers::switch(ctx, &ready)?,
+                    None => apply::switch(ctx, &ready)?,
+                }];
                 log_outcomes(&outcomes);
                 to_value(&outcomes[0])
             })
@@ -350,6 +369,9 @@ mod imp {
     pub(super) async fn history_of(profile: String) -> Result<Value, Error> {
         blocking(move || {
             let dirs = dirs()?;
+            if let Some(server) = server_of(&profile) {
+                return servers::changes(&dirs, server);
+            }
             let p = kiln_manage::profile::get(&dirs, &profile)?;
             let entries: Vec<history::Entry> = history::list(&dirs)?.into_iter().filter(|e| e.profile == p.id && e.created == p.created)
                 .take(history::KEEP).collect();
@@ -380,6 +402,8 @@ mod imp {
         Automatic { on: bool },
         SharedToo { on: bool },
         Mod { kind: ModKind, id: String, choice: Choice },
+        /// A server on this PC updates by itself.
+        Server { id: String, on: bool },
     }
 
     pub(super) async fn settings() -> Result<Value, Error> {
@@ -394,6 +418,7 @@ mod imp {
                 Change::Automatic { on } => choice::set_automatic(&dirs, on)?,
                 Change::SharedToo { on } => choice::set_shared_too(&dirs, on)?,
                 Change::Mod { kind, id, choice } => choice::set_mod(&dirs, kind, &id, choice)?,
+                Change::Server { id, on } => choice::set_server(&dirs, &id, on)?,
             })
         })
         .await
@@ -417,14 +442,42 @@ mod imp {
                     || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
             };
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let report = auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p);
+                // (no profile is on screen: only the servers)
+                let report = match profile.is_empty() {
+                    false => auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p),
+                    true => auto::Report::default(),
+                };
                 for s in &report.updated {
                     let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
                     launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
                 }
-                to_value(report)
+                let mut report = to_value(report)?;
+                report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
+                Ok(report)
             })
         }))
+    }
+
+    pub(super) async fn server_told(server: String, ids: Vec<u64>) -> Result<(), Error> {
+        blocking(move || servers::told(&dirs()?, &server, &ids)).await
+    }
+
+    pub(super) async fn server_preview(game_id: Option<String>, server: String, history: u64) -> Result<Value, Error> {
+        blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| servers::preview(ctx, &server, history))).await
+    }
+
+    pub(super) async fn server_back(game_id: Option<String>, server: String, history: u64, settings: Option<SettingsChoice>) -> Result<Value, Error> {
+        super::stop_automatic();
+        blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| servers::back(ctx, &server, history, settings))).await
+    }
+
+    pub(super) async fn server_written(server: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
+        let ready: Vec<Ready> = serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a downloaded update: {e}")))?;
+        blocking(move || servers::written(&dirs()?, &server, &ready, backup)).await
+    }
+
+    pub(super) async fn server_went_back(server: String, history: u64) -> Result<(), Error> {
+        blocking(move || servers::went_back(&dirs()?, &server, history)).await
     }
 
     #[cfg(test)]
@@ -596,4 +649,36 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
 #[tauri::command]
 pub async fn mod_updates_news() -> Result<Value, Error> {
     crate::commands::app::to_value(imp::news())
+}
+
+/// The player read how these updates of the server went.
+#[tauri::command]
+pub async fn mod_updates_server_told(server_id: String, ids: Vec<u64>) -> Result<(), Error> {
+    imp::server_told(server_id, ids).await
+}
+
+/// What going back from a server's update would do (`apply::server::Preview`).
+#[tauri::command]
+pub async fn mod_updates_server_preview(game_id: Option<String>, server_id: String, history: u64) -> Result<Value, Error> {
+    imp::server_preview(game_id, server_id, history).await
+}
+
+/// Takes a server's waiting update back (no `settings`), or goes back from one that started, with today's settings
+/// (`"keep"`) or the ones from before (`"before"`).
+#[tauri::command]
+pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String, history: u64,
+                                     settings: Option<kiln_manage::updates::apply::server::SettingsChoice>) -> Result<Value, Error> {
+    imp::server_back(game_id, server_id, history, settings).await
+}
+
+/// A rented server's own plan wrote what `mod_updates_update` handed over (`apply::Ready[]`), with its backup.
+#[tauri::command]
+pub async fn mod_updates_server_written(server_id: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
+    imp::server_written(server_id, ready, backup).await
+}
+
+/// A rented server went back through its own backup.
+#[tauri::command]
+pub async fn mod_updates_server_went_back(server_id: String, history: u64) -> Result<(), Error> {
+    imp::server_went_back(server_id, history).await
 }

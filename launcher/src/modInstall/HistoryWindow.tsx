@@ -7,6 +7,8 @@ import { Button, Spinner, errorText, fmtTime } from "../ui";
 import * as api from "./api";
 import { closeWindow, goBack, ROWS_KEY, type Win } from "./flows";
 import { Frame } from "./Frame";
+import { takeBack } from "./onServer";
+import { NotLoaded } from "./Server";
 
 export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> }) {
   const t = useT();
@@ -25,8 +27,16 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
   useEffect(() => {
     if (told || !q.data?.length) return;
     setTold(true);
-    void api.told(q.data.map((e) => e.id)).then(() => qc.invalidateQueries({ queryKey: [ROWS_KEY] })).catch(() => {});
-  }, [q.data, told, qc]);
+    const server = api.serverOf(at.profile);
+    // (a server's half-loaded update stays above its list until it is answered there, with its offer to take it all back;
+    // of one that waits for a restart there is nothing to tell yet)
+    const ids = q.data.filter((e) => e.server?.state !== "half" && e.server?.state !== "waiting").map((e) => e.id);
+    void (server ? api.serverTold(server, ids) : api.told(ids)).then(() => qc.invalidateQueries({ queryKey: [ROWS_KEY] })).catch(() => {});
+  }, [q.data, told, qc, at.profile]);
+
+  const nameOf = (r: { kind: string; id: string }) => library.data?.find((l) => l.kind === r.kind && l.id === r.id)?.name ?? r.id;
+  /** The mods of an entry, for its button's name. */
+  const about = (e: api.HistoryEntry) => [...e.names, ...e.added.map(nameOf), ...(e.server?.removed ?? [])].join(", ");
 
   return (
     <Frame onClose={closeWindow} title={t("modInstall.history.title")} width={600}
@@ -43,12 +53,18 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
                 {e.changes.map((c, i) => (
                   <p key={`${c.kind}/${c.id}`}>{e.names[i] ?? c.id} <code className="k-mono">{c.from.version === c.to.version ? c.to.version : `${c.from.version} → ${c.to.version}`}</code></p>
                 ))}
-                {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: library.data?.find((l) => l.kind === a.kind && l.id === a.id)?.name ?? a.id })} <code className="k-mono">{a.version}</code></p>)}
+                {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: nameOf(a) })} <code className="k-mono">{a.version}</code></p>)}
                 {!e.undone && e.notes.map((n) => <p key={n} className="k-mi-note" data-testid="history-note">{n}</p>)}
+                {!!e.server?.removed.length && <p>{t("modInstall.undo.leaves", { names: e.server.removed.join(", ") })}</p>}
+                {e.server?.state === "waiting" && <p className={e.server.part ? "k-mi-note warn" : "k-mi-note"}>{t(e.server.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>}
+                {e.server?.state === "half" && <NotLoaded problems={e.server.problems} of={e.changes.length + e.added.length + e.server.removed.length} />}
                 <p className="k-hint">{fmtTime(e.at)}</p>
               </div>
               {e.undone ? <span className="k-muted">{t("modInstall.history.undone")}</span>
-                : <Button size="s" loading={busy === e.id} disabled={busy !== null} aria-label={`${t("common.undo")}: ${e.names.join(", ")}`} onClick={() => undo(e.id)}>{t("common.undo")}</Button>}
+                : e.server?.state === "waiting" ? (
+                  <Button size="s" loading={busy === e.id} disabled={busy !== null} aria-label={`${t("modInstall.server.takeBack")}: ${about(e)}`}
+                    onClick={() => { setBusy(e.id); void takeBack(qc, at, e.id).finally(() => setBusy(null)); }}>{t("modInstall.server.takeBack")}</Button>
+                ) : <Button size="s" loading={busy === e.id} disabled={busy !== null} aria-label={`${t("common.undo")}: ${about(e)}`} onClick={() => undo(e.id)}>{t("common.undo")}</Button>}
             </li>
           ))}
         </ul>
