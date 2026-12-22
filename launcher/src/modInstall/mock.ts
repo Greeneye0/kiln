@@ -8,6 +8,7 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import { serverMock } from "./mockServer";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Emit = (name: string, payload: unknown) => void;
@@ -47,6 +48,8 @@ export interface InstallMockMod {
 export interface InstallMockSeed {
   mods?: Record<string, InstallMockMod>;
   automatic?: boolean;
+  /** Servers whose own switch is on. */
+  servers?: string[];
   choices?: Choices["mods"];
   running?: boolean;
   serverBound?: boolean;
@@ -59,6 +62,8 @@ export interface InstallMockSeed {
 export interface InstallMockDeps {
   startTask: (kind: string, title: string, steps: readonly string[], finish: () => unknown, stepMs?: number) => string;
   addDownload: (kind: ModKind, id: string, version: string) => string;
+  /** A rented server's mods, as its host has them. */
+  rentedMods: (server: string) => Record<string, unknown>[] | null;
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -66,7 +71,7 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 export function installMockHandlers(handlers: Record<string, Handler>, emit: Emit, deps: InstallMockDeps): Record<string, Handler> {
   const seed: InstallMockSeed = (typeof window !== "undefined" && (window as unknown as { __kilnInstallSeed?: InstallMockSeed }).__kilnInstallSeed) || {};
   const mods = new Map<string, InstallMockMod>(Object.entries(seed.mods ?? {}));
-  const choices: Choices = { automatic: !!seed.automatic, sharedToo: false, servers: [], mods: { ...(seed.choices ?? {}) } };
+  const choices: Choices = { automatic: !!seed.automatic, sharedToo: false, servers: [...(seed.servers ?? [])], mods: { ...(seed.choices ?? {}) } };
   const entries: (HistoryEntry & { created: string; auto: boolean; told: boolean })[] = [];
   let queued: Ready[] = [];
   let running = !!seed.running;
@@ -131,9 +136,9 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     return out;
   };
 
-  const plan = (profile: string, keys: string[] | null, confirmed: string[]): Plan => {
-    const p = profileOf(profile);
-    const all = inProfile(p);
+  const plan = (profile: string, keys: string[] | null, confirmed: string[]): Plan => planOf(profile, inProfile(profileOf(profile)), keys, confirmed);
+  /** The same over any mods: a profile's, or a server's (./mockServer.ts). */
+  const planOf = (profile: string, all: InProfile[], keys: string[] | null, confirmed: string[]): Plan => {
     const wanted = keys ? new Set(keys.flatMap((k) => [k, ...(mods.get(k)?.together ?? [])])) : null;
     const out: Plan = { profile, groups: [], blocked: [], running: running ? "mock" : null, serverBound: !!seed.serverBound, keepsNone: !!seed.keepsNone, downloadBytes: 0 };
     const grouped = new Set<string>();
@@ -220,6 +225,8 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     emit("kiln://mod-updates-news", null);
   };
 
+  const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods });
+
   if (typeof window !== "undefined") {
     (window as unknown as { __kilnInstallMock?: unknown }).__kilnInstallMock = {
       set: (key: string, patch: InstallMockMod) => mods.set(key, { ...mods.get(key), ...patch }),
@@ -227,6 +234,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       note: (s: string) => notes.push(s),
       slow: (ms: number) => { stepMs = ms; },
       calls: () => clone(calls),
+      server: server.controls,
     };
   }
 
@@ -291,16 +299,16 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_auto: (a) => deps.startTask("mod_updates_auto", "Updating mods by themselves", ["Looking", "Downloading", "Switching"], () => {
       const updated: Outcome[] = [];
       const profile = a.profile as string;
-      if (choices.automatic && !running)
+      if (profile && choices.automatic && !running)
         for (const g of plan(profile, null, []).groups.filter((x) => x.mods.every((m) => choices.mods[`${m.kind}/${m.id}`] === "automatic" && !mods.get(`${m.kind}/${m.id}`)?.waits))) {
           updated.push(put({ profile, created: profileOf(profile).created, group: g.id, notes: [],
             mods: g.mods.map((m) => ({ kind: m.kind, id: m.id, name: m.name, from: m.from, to: { ...m.from, version: m.version }, switchOn: false })) }, true));
         }
-      return { updated, waiting: rows(profile).waiting };
+      return { updated, waiting: profile ? rows(profile).waiting : [], servers: server.automatic() };
     }, 120),
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
   };
-  return Object.fromEntries(Object.entries(answers).map(([command, f]) => [command, (args: Record<string, unknown>) => {
+  return Object.fromEntries(Object.entries({ ...answers, ...server.answers(answers) }).map(([command, f]) => [command, (args: Record<string, unknown>) => {
     calls.push({ command, args: clone(args) });
     return f(args);
   }]));

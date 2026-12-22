@@ -4436,7 +4436,7 @@ Object.assign(handlers, deckMockHandlers(handlers));
 Object.assign(handlers, communityMockHandlers({ emit: mockEmit, gameRunning: () => Object.keys(running).some((g) => !!live(g)) }));
 Object.assign(handlers, nexusMockHandlers(handlers, mockEmit, startTask, quickAdd));
 Object.assign(handlers, updatesMockHandlers(handlers, mockEmit, { startTask, importPaths }));
-Object.assign(handlers, installMockHandlers(handlers, mockEmit, { startTask, addDownload }));
+Object.assign(handlers, installMockHandlers(handlers, mockEmit, { startTask, addDownload, rentedMods: (sid) => rentedMock.get(sid)?.mods.map((m) => ({ ...m })) ?? null }));
 Object.assign(handlers, vendorMockHandlers(startTask, (id) => gameOf(id).kind));
 // the tray icon and desktop notifications (./mockTray.ts, `?tray=` and `?notify=` flags)
 Object.assign(handlers, trayMockHandlers(() => settings));
