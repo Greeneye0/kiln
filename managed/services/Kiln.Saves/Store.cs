@@ -1092,43 +1092,6 @@ internal sealed unsafe partial class WorldStore
         Carried.Committed(rev, carriedSequence);
     }
 
-    /// <summary>Reads the bundles of <paramref name="scopes"/> that <paramref name="revision"/>'s own manifests hold (as a
-    /// load selects them, never an older revision), without touching any store: no open, no load, no lock, nothing written
-    /// or removed. A manifest is written whole and renamed into place and blobs are named by their hash, so a reader needs
-    /// no lock. The first manifest whose asked-for blobs are whole wins; null when there is none.</summary>
-    internal static Dictionary<string, JsonObject>? Peek(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes)
-    {
-        try
-        {
-            Io("list");
-            foreach (var (file, _) in Candidates(ListManifests(Path.Combine(root, "manifests")), revision, unix))
-            {
-                try
-                {
-                    Io("read");
-                    var manifest = ReadManifest(File.ReadAllBytes(file.Path), file, world);
-                    var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-                    foreach (var (scope, entry) in manifest["bundles"]!.AsObject())
-                    {
-                        if (!scopes.Contains(scope)) continue;
-                        Io("read");
-                        found[scope] = ReadBlob(scope, entry, File.ReadAllBytes(BlobPath(root, BlobHash(scope, entry))));
-                    }
-                    return found;
-                }
-                catch (Exception e) when (Unreadable(e))
-                {
-                    // Not whole: a staging of the same revision may be.
-                }
-            }
-        }
-        catch (Exception e) when (Unreadable(e))
-        {
-            // No folder yet, or not readable now: no stand-ins for this load.
-        }
-        return null;
-    }
-
     // ---- files ----
     internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending, bool Displaced = false);
 
