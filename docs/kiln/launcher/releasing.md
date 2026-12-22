@@ -412,8 +412,8 @@ build: its AppImage (unpacked), its deb, the exe inside its setup (7z) and the e
 hold none of the update feeds, the updater key (base64 and decoded), the marks of installing mod updates, or updater
 plugin signatures (in every native binary, including renamed files), and nexus/ holds no `.sig`. The marks
 (`release.py` `MOD_UPDATES`) are a file, a key or a command for each part of the feature, none of them a text a player
-reads. The scan reads the runtime the package carries too, so a mark has to be a name nothing else in Kiln has. Every launcher executable must contain the compiled
-distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
+reads. The scan reads the runtime the package carries too, so a mark has to be a name nothing else in Kiln has. Every
+launcher executable must contain the compiled distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
 when no feed string survived optimization. The same scan looks for the runtime: the Nexus build must hold this release's
 runtime zip, the marker `KILN-LAUNCHER-RUNTIME:carried`, no pin and no runtime address; each direct launcher must hold
 `KILN-LAUNCHER-RUNTIME:fetch`, exactly this release's pin, and no runtime. Uninspectable archives, excessive nesting and external symlinks fail
