@@ -443,7 +443,8 @@ internal sealed partial class JournalReversal
     private long _restored, _kept;
     // Since 1.0: for some ticks after the cells under it are cut the game's add takes nothing, or lets the water run off
     // (measured on 33.26: 4 to 6 ticks). A reversal that has cut cells waits before its first water step, and asks again,
-    // a tick later each time, when an add into an open cell still takes nothing. One that cut nothing never waits.
+    // a tick later each time, when an add into an open cell (or one whose voxel tile is gone) still takes nothing. One that
+    // cut nothing never waits.
     private const int SettleTicks = 8, AsksPerCell = 8, AsksInAll = 32;
     private int _settle, _asked, _askedInAll;
     private bool _cut;
@@ -785,6 +786,7 @@ internal sealed partial class JournalReversal
             if (refusal.Length > 0) { _waterMissing += amount; if (desired > 0) Incomplete(refusal); }
             else
             {
+                if (desired > 0 && credit < 0 && BuiltSince(box)) desired = 0;  // left to the walk
                 // The record and the consumed volume are in place before the write (since 1.0): an exception out of it (out
                 // of memory included) leaves a redo what was written. A reversal that stops later (a timeout, an unload, a
                 // job's partial rollback kept as history) must never reverse this volume a second time.
@@ -811,7 +813,7 @@ internal sealed partial class JournalReversal
                     WaitingForWater = true; return 0;
                 }
                 if (_cut && inverse is not null && credit < 0 && result is (WaterStatus.Ok, 0) && _asked < AsksPerCell
-                    && _askedInAll < AsksInAll && Kiln.Water.World.IsLoaded(box) && Open(Kiln.Water.World.Read(box)[0]))
+                    && _askedInAll < AsksInAll && (!Kiln.Water.World.IsLoaded(box) || Open(Kiln.Water.World.Read(box)[0])))
                 {
                     Reversed(patch, inverse, cell, credit, now, 0);
                     _run.Box = reached;
@@ -829,6 +831,11 @@ internal sealed partial class JournalReversal
         NextWaterCell();
         return 1;
     }
+
+    // Whether somebody has filled the cell with something solid since: the game would pour onto that, above the old surface.
+    // (What this reversal itself puts there is not that, and one filled in part may have shared its room with the water.)
+    private bool BuiltSince(CellBox cell) =>
+        Kiln.Water.World.IsLoaded(cell) && Kiln.Water.World.Read(cell)[0].IsSolid && !entry.PutsSolid(cell);
 
     // `units` of the cell's credit reversed: the entry's patch keeps the rest, the inverse what the write does.
     private static void Reversed(WaterPatch patch, WaterPatch inverse, int cell, int credit, ushort now, int units)

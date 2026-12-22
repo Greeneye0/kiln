@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Since 1.0 undo, redo and job rollback all move water and blocks in the same order:
 // draw recorded water out, then cells, then props, then pour recorded water back.
-// Actors 96350-96370.
+// Actors 96350-96372.
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -762,5 +762,62 @@ public sealed partial class WaterTests
         AssertBox(kiln, boxA, Voxel.Of(3));
         Assert.Equal(512, f.Wet.GetValueOrDefault(new(96, Floor, 64)) + f.Wet.GetValueOrDefault(new(97, Floor, 64)));
         Assert.Equal(0, f.Wet.GetValueOrDefault(new(64, Floor, 64)) + f.Wet.GetValueOrDefault(new(65, Floor, 64)));
+    }
+
+    // A pool of one row, two cells deep, drained and built full in one step of history, then an undo that has taken the
+    // blocks out and waits before it pours.
+    private static async Task<(Task<UndoResult?> Undo, JournalEntry Entry)> UndoWaitingToPour(KilnHarness kiln, Fake f, uint actor)
+    {
+        var box = new CellBox(64, Floor, 64, 5, 2, 1);
+        f.Solids = true;
+        Full(f, PoolRow);
+        var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = new(actor), Label = "clear and build" }));
+        Assert.True((await kiln.Run(() => Water.Clear(box, new() { Actor = new(actor), Transaction = tx }))).Ok);
+        WriteBox(kiln, box, Voxel.Of(3), tx.Options);
+        kiln.Run(() => tx.Commit());
+        var entry = Newest($"player:{actor}");
+        f.Calls.Clear();
+        var undo = kiln.Run(() => Build.Undo($"player:{actor}"));
+        Assert.False(undo.IsCompleted);
+        AssertBox(kiln, box, Voxel.Air);
+        Assert.DoesNotContain("water add", f.Calls);
+        return (undo, entry);
+    }
+
+    private static readonly (int X, int Z)[] PoolRow = Enumerable.Range(64, 5).Select(x => (x, 64)).ToArray();
+
+    // What others do in the ticks between the cut and the pour is theirs: the pool is filled up to its old surface and no
+    // further, and what no longer fits is in the result.
+    [Theory]
+    [InlineData("pour", 300, 2560)]
+    [InlineData("floor", 256, 2304)]
+    [InlineData("full", 512, 2048)]
+    public async Task What_others_do_between_the_cut_and_the_pour_is_kept_and_the_result_says_what_is_missing(string what, int missing, int total)
+    {
+        using var kiln = Start(out var f);
+        var (undo, _) = await UndoWaitingToPour(kiln, f, what switch { "pour" => 96367u, "floor" => 96368u, _ => 96369u });
+        kiln.Step(3);
+        if (what == "pour") { f.Wet[new(64, Floor, 64)] = 256; f.Wet[new(64, Floor + 1, 64)] = 44; }
+        else WriteBox(kiln, new(68, Floor, 64, 1, what == "full" ? 2 : 1, 1), Voxel.Of(4), new() { Journal = false });
+        kiln.StepUntil(() => undo.IsCompleted, 60);
+        var result = undo.Result!;
+        Assert.Equal((false, missing / 256.0, (2560 - missing) / 256.0), (result.Complete, result.WaterMissing, result.WaterRestored));
+        Assert.Contains("water", result.Reason);
+        Assert.Equal(total, Total(f));
+        Assert.DoesNotContain(f.Wet, w => w.Key.Y > Floor + 1 && w.Value > 0);
+    }
+
+    [Fact]
+    public async Task Tiles_that_unload_between_the_cut_and_the_pour_lose_no_water()
+    {
+        using var kiln = Start(out var f);
+        var (undo, _) = await UndoWaitingToPour(kiln, f, 96370);
+        f.Loaded = false;  // the voxel tiles; the water there is still simulated
+        var tick = 0;
+        f.TakesNothing = () => tick < 12;  // longer than the wait after the cut
+        while (!undo.IsCompleted && tick < 60) { tick++; kiln.Step(); }
+        var result = (await undo)!;
+        Assert.True(result.Complete, result.Reason);
+        Assert.Equal(2560, Total(f));
     }
 }

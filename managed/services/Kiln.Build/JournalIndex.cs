@@ -53,6 +53,20 @@ internal sealed partial class JournalEntry
         return found;
     }
 
+    // Whether the reversal of this entry puts something solid into the cell (a box of one).
+    internal bool PutsSolid(CellBox cell)
+    {
+        var candidates = Candidates(cell);
+        for (int k = 0, n = candidates?.Count ?? Cells.Count; k < n; k++)
+        {
+            var (box, before, after) = Cells[candidates?[k] ?? k];
+            if (cell.X < box.X || cell.X >= box.End.X || cell.Y < box.Y || cell.Y >= box.End.Y || cell.Z < box.Z || cell.Z >= box.End.Z) continue;
+            var i = box.Index(cell.X - box.X, cell.Y - box.Y, cell.Z - box.Z);
+            if (before[i].IsSolid && before[i] != after[i]) return true;
+        }
+        return false;
+    }
+
     private static ((int X, int Y, int Z) Lo, (int X, int Y, int Z) Hi) Buckets(CellBox b) =>
         ((Floor(b.X), Floor(b.Y), Floor(b.Z)),
          (Floor((int)Math.Min(int.MaxValue, (long)b.X + b.SizeX - 1)), Floor((int)Math.Min(int.MaxValue, (long)b.Y + b.SizeY - 1)),

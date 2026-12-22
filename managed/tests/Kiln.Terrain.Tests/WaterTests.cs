@@ -40,7 +40,8 @@ public sealed partial class WaterTests
         public bool Available => true;
         public VoxelGrid Grid => new(.5, default, 20480, 20480, 256, 0);
         public bool IsLoaded(CellBox box) => Loaded;
-        public Voxel[] Read(CellBox box) => Enumerable.Range(0, box.SizeY).Select(i => FakeBuildTable.Get(new(box.X, box.Y + i, box.Z))).ToArray();
+        public Voxel[] Read(CellBox box) => !Loaded ? throw new BuildException("the voxel tiles are not loaded", BuildNative.Unavailable)
+            : Enumerable.Range(0, box.SizeY).Select(i => FakeBuildTable.Get(new(box.X, box.Y + i, box.Z))).ToArray();
         public (ushort[]? Units, string Reason) Sample(CellBox box) => SampleRefusal?.Invoke(box) is { } refused ? (null, refused)
             : ReadBackFails && Calls.Count > 0
             ? (null, "water could not be sampled after the write") : (Enumerable.Range(0, box.SizeY)
@@ -253,7 +254,7 @@ public sealed partial class WaterTests
     }
 
     [Fact]
-    public async Task Undo_water_precedes_voxels_and_redo_water_follows_voxels()
+    public async Task Water_is_drawn_before_the_voxels_come_out_and_poured_after_they_are_back()
     {
         using var kiln = Start(out var f);
         var box = Box with { SizeY = 1 };
