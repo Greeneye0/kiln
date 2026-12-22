@@ -1,26 +1,26 @@
 //! What an update would do: each new version found at its source and judged against the games of the profile, and
 //! the mods that need each other put together. Nothing is written.
 
-use super::env::{self, Runtime};
+use super::env::{self, newer, version_of, Runtime};
 use super::{Blocked, Ctx, Group, Plan, PlanMod, Source, Wanted, Why};
 use crate::library::LibraryRef;
-use crate::manifest::{Clients, KilnManifest, ModKind, Side, UpdatesSpec};
+use crate::manifest::{ModKind, Side, UpdatesSpec};
 use crate::net::{Client, Request};
 use crate::profile::Profile;
-use crate::semver::SemVersion;
 use crate::task::Progress;
+use crate::updates::choice::{self, Choice, Choices};
 use crate::updates::github_select::{self, Declared, Release};
 use crate::updates::status::{Compatibility, ModUpdateStatus, UnknownReason, UpdateState};
 use crate::updates::{before, cache, github, history, receipt, Provider, STALE_AFTER_SECS};
 use crate::{Error, ErrorCode, Result};
 
-const GITHUB_API_VERSION: &str = "2022-11-28";
 const MAX_RELEASE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// What is read once for the whole plan.
 struct Read {
     history: Vec<history::Entry>,
     receipts: receipt::ReceiptFile,
+    choices: Choices,
     cache: cache::CacheFile,
     now: i64,
     /// Whether the Nexus Mods account may download (asked once).
@@ -32,11 +32,6 @@ pub(super) fn canceled(progress: &mut dyn Progress) -> Result<()> {
         return Err(Error::new(ErrorCode::Canceled, "The update was canceled."));
     }
     Ok(())
-}
-
-/// A version as this module compares it: a tag's leading `v` does not count.
-pub(super) fn version_of(v: &str) -> Option<SemVersion> {
-    SemVersion::try_parse(v.strip_prefix('v').unwrap_or(v))
 }
 
 /// Whether two spellings name the same version.
@@ -53,6 +48,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
     let mut read = Read {
         history: history::list(ctx.dirs)?,
         receipts: receipt::load(ctx.dirs)?,
+        choices: choice::load(ctx.dirs).choices,
         cache: cache::load(ctx.dirs),
         now: crate::util::now_unix(),
         premium: None,
@@ -76,7 +72,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
     }
     let groups = grouped(found);
     let download_bytes = groups.iter().flat_map(|g| &g.mods)
-        .filter(|m| !in_library(&read.receipts, m.kind, &m.id, &m.source))
+        .filter(|m| super::download::held(&read.receipts, m.kind, &m.id, &m.source).is_none())
         .filter_map(|m| m.size).sum();
     Ok(Plan {
         running: env::running(ctx, &profile.id)?.map(|g| g.id),
@@ -108,11 +104,6 @@ fn grouped(found: Vec<(PlanMod, Vec<String>)>) -> Vec<Group> {
         }
     }
     groups.into_iter().map(|(_, g)| g).collect()
-}
-
-/// The Library already holds exactly what the source would send.
-fn in_library(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, source: &Source) -> bool {
-    super::download::held(receipts, kind, id, source).is_some()
 }
 
 struct Refusal {
@@ -154,7 +145,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     };
     // the check speaks of the Library's newest version: this profile may still have an older one
     let in_library = s.state == UpdateState::Current
-        && version_of(&r.version).zip(version_of(&have.version)).is_some_and(|(n, o)| n.compare(&o) == std::cmp::Ordering::Greater)
+        && newer(&r.version, &have.version)
         && s.candidate_version.as_deref().is_none_or(|c| same_version(c, &r.version) || same_version(c, &s.installed_version));
     match s.state {
         UpdateState::Available | UpdateState::NewUpload => {}
@@ -172,15 +163,15 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     }
     let version = if in_library { Some(r.version.clone()) } else { s.candidate_version.clone() };
     let Some(version) = version else { return no(Why::NotChecked, again) };
-    if let (Some(new), Some(old)) = (version_of(&version), version_of(&have.version)) {
-        let order = new.compare(&old);
-        // a new upload of a file may keep its version number; nothing is ever downgraded
-        if order == std::cmp::Ordering::Less || (order == std::cmp::Ordering::Equal && s.state == UpdateState::Available) {
-            return no(Why::NotNewer, format!("{name} {version} is not newer than the {} you have.", have.version));
-        }
+    // a new upload of a file may keep its version number; nothing is ever downgraded
+    if newer(&have.version, &version) || (s.state == UpdateState::Available && same_version(&version, &have.version)) {
+        return no(Why::NotNewer, format!("{name} {version} is not newer than the {} you have.", have.version));
     }
-    if undone(read, &profile.id, s, &version) {
-        return no(Why::Undone, format!("You went back from {name} {version}, so it isn't offered again."));
+    if read.choices.of(r.kind, &r.id) == Choice::Stay {
+        return no(Why::Stays, format!("{name} stays on {}, as you chose. Change that in the mod's menu to update it.", have.version));
+    }
+    if went_back(read, profile, s, &version) {
+        return no(Why::Undone, format!("You went back from {name} {version}, so it isn't offered again. You can still pick it in the mod's menu."));
     }
     match crate::modpack::pack::pinned_by(ctx.dirs, &profile.id, r.kind, &r.id) {
         Ok(None) => {}
@@ -201,8 +192,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         Err(e) => return no(e.why, e.message),
     };
 
-    let installed = env::manifest_in(&crate::library::path_of(ctx.dirs, r)?);
-    let side = installed.as_ref().map(|m| m.side);
+    let side = env::manifest(ctx.dirs, r).map(|m| m.side);
     let judge = |installed_side: Option<Side>| env::fit(games, |_, api| match &got.declared {
         Some(d) => github_select::compatibility_for_kind(Some(d), api, installed_side, r.kind),
         None => Compatibility::Unknown,
@@ -216,9 +206,6 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         }
         return no(Why::Unavailable, format!("{name} {version} no longer loads where the one you have does."));
     }
-    let needs = installed.as_ref()
-        .map(|m| m.dependencies.iter().filter(|d| !d.optional).map(|d| d.id.clone()).collect())
-        .unwrap_or_default();
     Ok(Ok((
         PlanMod {
             kind: r.kind,
@@ -229,53 +216,46 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
             source: got.source,
             fit,
             side,
-            shared_with_server: installed.as_ref().is_some_and(shared),
+            shared_with_server: env::shared_with_server(ctx.dirs, r),
             published: got.published,
             size: got.size,
             data_too_big: before::data_too_big(ctx.dirs, profile, &games.iter().map(|g| g.game.path.clone()).collect::<Vec<_>>(), &have.id),
             confirmed: false,
             page_url: s.page_url.clone(),
         },
-        needs,
+        env::needs(ctx.dirs, r).into_iter().map(|(id, _)| id).collect(),
     )))
 }
 
-/// A server and its players need the same version of this mod.
-fn shared(m: &KilnManifest) -> bool {
-    m.side != Side::Client && m.players_clients() != Clients::None
-}
-
-/// The player went back from this version in this profile.
-fn undone(read: &Read, profile: &str, s: &ModUpdateStatus, version: &str) -> bool {
+/// The player went back from this version in this profile. The same file counts under any spelling of its version.
+fn went_back(read: &Read, profile: &Profile, s: &ModUpdateStatus, version: &str) -> bool {
     let r = &s.library_ref;
-    let identity = s.candidate_identity.as_ref();
-    let sha = identity.and_then(|c| c.artifact_sha256.as_deref());
-    read.history.iter().filter(|e| e.undone && e.profile == profile).flat_map(|e| &e.changes)
-        .filter(|c| c.kind == r.kind && c.id == r.id)
-        .any(|c| {
-            same_version(&c.to.version, version)
-                || sha.is_some_and(|sha| read.receipts.receipt(&c.to).and_then(|x| x.artifact_sha256.as_deref()) == Some(sha))
-        })
+    let sha = s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref());
+    history::left_behind(&read.history, profile).filter(|c| c.kind == r.kind && c.id == r.id).any(|c| {
+        same_version(&c.to.version, version)
+            || sha.is_some_and(|sha| read.receipts.receipt(&c.to).and_then(|x| x.artifact_sha256.as_deref()) == Some(sha))
+    })
 }
 
 // ------------------------------------------------------------------------------------------------ sources
 
 /// The Library's entry: what it declares is read from its own manifest.
 fn from_library(ctx: &Ctx, r: &LibraryRef) -> std::result::Result<FromSource, Refusal> {
-    let folder = crate::library::path_of(ctx.dirs, r)
-        .map_err(|_| refusal(Why::Unavailable, "The newer version is no longer in the Library. Check for updates again."))?;
-    let declared = (r.kind == ModKind::Kiln).then(|| env::manifest_in(&folder)).flatten()
+    if !env::in_library(ctx.dirs, r) {
+        return Err(refusal(Why::Unavailable, "The newer version is no longer in the Library. Check for updates again."));
+    }
+    let declared = (r.kind == ModKind::Kiln).then(|| env::manifest(ctx.dirs, r)).flatten()
         .map(|m| Declared { side: m.side, api_version: m.api_version });
     Ok(FromSource { source: Source::Library { hash: r.hash.clone() }, published: None, size: None, declared })
 }
 
-/// One release by its id, with the date it was published.
-fn release(ctx: &Ctx, repository: &str, id: &str) -> std::result::Result<(Release, Option<String>), Refusal> {
+/// One release by its id, and GitHub's own answer.
+fn release(ctx: &Ctx, repository: &str, id: &str) -> std::result::Result<(Release, serde_json::Value), Refusal> {
     let gone = || refusal(Why::Unavailable, "The release is not on GitHub as the check saw it. Check for updates again.");
     let client = Client::new(github::policy(), ctx.github, &github::user_agent());
     let request = Request::get(format!("https://{}/repos/{repository}/releases/{id}", github::API_HOST))
         .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
+        .header("X-GitHub-Api-Version", github::API_VERSION)
         .max_response(MAX_RELEASE_BYTES);
     let answer = client.send(request)
         .map_err(|_| refusal(Why::NotChecked, "Couldn't reach GitHub. Check your connection and try again."))?;
@@ -286,12 +266,19 @@ fn release(ctx: &Ctx, repository: &str, id: &str) -> std::result::Result<(Releas
         n => return Err(refusal(Why::NotChecked, format!("GitHub answered with an error ({n}). Try again later."))),
     }
     let value: serde_json::Value = serde_json::from_slice(&answer.body).map_err(|_| gone())?;
-    let published = value.get("published_at").and_then(|p| p.as_str()).map(str::to_string);
     let mut list = b"[".to_vec();
     list.extend_from_slice(&answer.body);
     list.push(b']');
     let release = github_select::parse_page(&list).and_then(|mut l| l.pop()).ok_or_else(gone)?;
-    Ok((release, published))
+    Ok((release, value))
+}
+
+/// Since when this file has been what the release offers: the later of the release's date and the file's own, so a file
+/// swapped into an old release counts from the swap. None: one of the two is not said.
+fn out_since(release: &serde_json::Value, asset_id: &str) -> Option<String> {
+    let date = |v: &serde_json::Value| Some((crate::util::parse_rfc3339(v.as_str()?)?, v.as_str()?.to_string()));
+    let file = release["assets"].as_array()?.iter().find(|a| a["id"].to_string() == asset_id)?;
+    Some(date(&release["published_at"])?.max(date(&file["updated_at"])?).1)
 }
 
 fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> std::result::Result<FromSource, Refusal> {
@@ -312,7 +299,7 @@ fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> st
     {
         return Err(changed());
     }
-    let (release, published) = release(ctx, &repository, release_id)?;
+    let (release, answer) = release(ctx, &repository, release_id)?;
     let asset = release.assets.iter().find(|a| &a.id == asset_id && &a.name == asset_name).ok_or_else(changed)?;
     if release.draft || &release.tag != tag {
         return Err(changed());
@@ -337,7 +324,7 @@ fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> st
         });
     Ok(FromSource {
         size: Some(asset.size),
-        published,
+        published: out_since(&answer, asset_id),
         declared,
         source: Source::Github {
             repository,
@@ -404,5 +391,3 @@ fn from_crucible(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<FromSour
         },
     })
 }
-
-// ------------------------------------------------------------------------------------------------ data

@@ -96,16 +96,14 @@ pub fn take(dirs: &DataDirs, profile: &str, games: &[PathBuf], changes: &[Change
 }
 
 /// The switch `taken` was made for did not happen (the profile could not be saved, or a crash before it): what
-/// [`take`] copied is dropped, and anything it changed is put back. Safe to call twice and for an empty [`Taken`].
-/// -> sentences for the player.
-pub fn put_back(dirs: &DataDirs, taken: &Taken) -> Result<Vec<String>> {
+/// [`take`] copied is dropped. Safe to call twice and for an empty [`Taken`].
+pub fn put_back(dirs: &DataDirs, taken: &Taken) -> Result<()> {
     if taken.id.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let _lock = store::lock(dirs)?;
     restore::forget_batch(dirs, &taken.id)?;
-    store::remove(dirs, &taken.id)?;
-    Ok(Vec::new())
+    store::remove(dirs, &taken.id)
 }
 
 /// Is the data of mod `id` over [`DATA_COPY_LIMIT`] for this profile, so that an update can make no copy of it? What

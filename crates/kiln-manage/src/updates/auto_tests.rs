@@ -21,6 +21,7 @@ fn good() -> Facts {
         choice: Choice::Automatic,
         pack_brings: false,
         pack_copy: false,
+        from_nexus: false,
         game_open: false,
         busy: false,
         checked_at: Some(NOW - 60),
@@ -52,6 +53,7 @@ const BREAKS: &[(Rule, Break)] = &[
     (Rule::ServerElsewhere, |f| f.scope = Scope::Server { local: false }),
     (Rule::PackBrings, |f| f.pack_brings = true),
     (Rule::PackCopy, |f| f.pack_copy = true),
+    (Rule::FromNexus, |f| f.from_nexus = true),
     (Rule::GameOpen, |f| f.game_open = true),
     (Rule::Busy, |f| f.busy = true),
     (Rule::NotChecked, |f| f.checked_at = None),
@@ -203,12 +205,17 @@ struct Fake {
     /// The game started between the pass's question and the switch.
     queued: bool,
     server_time: Option<i64>,
+    /// The number the switch gives its history entry; 0: the profile had it already.
+    history: u64,
+    /// What the player does while a group is switched.
+    at_switch: Box<dyn Fn()>,
     calls: RefCell<Vec<String>>,
 }
 
 impl Fake {
     fn new(plan: Plan, ready: Vec<Ready>) -> Fake {
-        Fake { plan: Ok(plan), fetched: Fetched { ready, failed: Vec::new() }, queued: false, server_time: Some(NOW), calls: RefCell::default() }
+        Fake { plan: Ok(plan), fetched: Fetched { ready, failed: Vec::new() }, queued: false, server_time: Some(NOW), history: 7,
+            at_switch: Box::new(|| ()), calls: RefCell::default() }
     }
     fn calls(&self) -> Vec<String> {
         self.calls.take()
@@ -227,15 +234,12 @@ impl Updates for Fake {
     }
     fn switch(&self, ready: &Ready) -> Result<Outcome> {
         self.calls.borrow_mut().push(format!("switch {}", ready.group));
+        (self.at_switch)();
         if self.queued {
             return Ok(Outcome::Waiting(ready.clone()));
         }
         Ok(Outcome::Updated(serde_json::from_value(json!({"profile": ready.profile, "group": ready.group, "mods": ready.mods,
-            "notes": [], "activated": [], "notActivated": [], "history": 7})).unwrap()))
-    }
-    fn cancel(&self, profile: &str, group: &str) -> Result<()> {
-        self.calls.borrow_mut().push(format!("cancel {profile} {group}"));
-        Ok(())
+            "notes": [], "activated": [], "notActivated": [], "history": self.history})).unwrap()))
     }
     fn server_time(&self) -> Option<i64> {
         self.server_time
@@ -385,6 +389,79 @@ fn what_only_the_download_shows_stops_the_switch() {
     assert_eq!(pass(&asked, &dirs, &statuses), Report::default());
 }
 
+/// Two planned groups may be one after the download (`group` is then one of the two), and an archive may hold a version
+/// of a mod nobody asked about: every mod of what is switched has passed the rules, or nothing is.
+#[test]
+fn every_mod_that_would_change_is_judged_whatever_group_it_was_planned_in() {
+    let (t, dirs, old, new) = glow("merged");
+    let lib = import(&t, &dirs, "lantern", "1.4.0", by_ember("ember/glow"));
+    let lib_new = import(&t, &dirs, "lantern", "1.5.0", by_ember("ember/glow"));
+    let statuses = [status(&old, "Glow", "ember/glow"), status(&lib, "Lantern", "ember/glow")];
+    let mut plan = plan_of(vec![planned(&old, "Glow")]);
+    plan.groups.extend(plan_of(vec![planned(&lib, "Lantern")]).groups);
+    let both = ready(&[(Some(&old), &new), (Some(&lib), &lib_new)]);
+    let r = pass(&Fake::new(plan.clone(), vec![both.clone()]), &dirs, &statuses);
+    // Lantern was not chosen
+    assert_eq!((r.updated.len(), rules_of(&r)), (0, vec![("glow", vec![Rule::GroupWaits])]), "{r:?}");
+    choice::set_mod(&dirs, ModKind::Kiln, "lantern", Choice::Automatic).unwrap();
+    assert_eq!(pass(&Fake::new(plan, vec![both.clone()]), &dirs, &statuses).updated.len(), 1);
+    // not planned at all, though it has a version in the profile
+    let fake = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![both]);
+    assert_eq!(rules_of(&pass(&fake, &dirs, &statuses)), [("glow", vec![Rule::BringsAnother])]);
+    assert_eq!(fake.calls(), ["plan main 2", "fetch kiln/glow"]);
+}
+
+#[test]
+fn what_the_player_changes_during_the_download_counts() {
+    let (t, dirs, old, new) = glow("changed-mind");
+    let lib = import(&t, &dirs, "lantern", "1.4.0", by_ember("ember/glow"));
+    let lib_new = import(&t, &dirs, "lantern", "1.5.0", by_ember("ember/glow"));
+    choice::set_mod(&dirs, ModKind::Kiln, "lantern", Choice::Automatic).unwrap();
+    let statuses = [status(&old, "Glow", "ember/glow"), status(&lib, "Lantern", "ember/glow")];
+    let mut plan = plan_of(vec![planned(&old, "Glow")]);
+    plan.groups.extend(plan_of(vec![planned(&lib, "Lantern")]).groups);
+    let mut fake = Fake::new(plan, vec![ready(&[(Some(&old), &new)]), ready(&[(Some(&lib), &lib_new)])]);
+    // while the first is switched, the player sets the second to Stay
+    let at = dirs.clone();
+    fake.at_switch = Box::new(move || {
+        choice::set_mod(&at, ModKind::Kiln, "lantern", Choice::Stay).unwrap();
+    });
+    let r = pass(&fake, &dirs, &statuses);
+    assert_eq!((r.updated.len(), rules_of(&r)), (1, vec![]), "a mod that is not Automatic has nothing to wait for");
+    assert_eq!(fake.calls(), ["plan main 2", "fetch kiln/glow,kiln/lantern", "switch kiln/glow"]);
+}
+
+#[test]
+fn updates_from_nexus_mods_wait_for_the_player() {
+    let (_t, dirs, old, new) = glow("nexus");
+    let mut plan = planned(&old, "Glow");
+    plan["source"] = json!({"provider": "nexus", "modId": "316", "fileId": "8002", "chainId": "90316"});
+    let fake = Fake::new(plan_of(vec![plan]), vec![]);
+    let r = pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]);
+    assert_eq!(rules_of(&r), [("glow", vec![Rule::FromNexus])]);
+    assert_eq!(fake.calls(), ["plan main 1"]);
+
+    // and one the Library already has from there
+    receipt::update(&dirs, |f| {
+        f.bind_archive(std::slice::from_ref(&new), &"a".repeat(64));
+        let r = f.receipts.iter_mut().find(|r| r.library_ref == new).unwrap();
+        (r.provider, r.mod_id) = (ReceiptProvider::Nexus, "316".into());
+        (true, ())
+    }).unwrap();
+    let fake = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![ready(&[(Some(&old), &new)])]);
+    let r = pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]);
+    assert_eq!((r.updated.len(), rules_of(&r)), (0, vec![("glow", vec![Rule::FromNexus])]));
+}
+
+#[test]
+fn what_the_profile_had_already_is_not_news() {
+    let (_t, dirs, old, new) = glow("had");
+    let mut fake = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![ready(&[(Some(&old), &new)])]);
+    fake.history = 0;
+    assert_eq!(pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]), Report::default());
+    assert!(read_state(&dirs).unwrap().untold.is_empty());
+}
+
 #[test]
 fn a_game_that_starts_in_between_leaves_nothing_in_the_queue() {
     let (_t, dirs, old, new) = glow("queued");
@@ -392,7 +469,7 @@ fn a_game_that_starts_in_between_leaves_nothing_in_the_queue() {
     fake.queued = true;
     let r = pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]);
     assert_eq!((r.updated.len(), rules_of(&r)), (0, vec![("glow", vec![Rule::GameOpen])]));
-    assert_eq!(fake.calls(), ["plan main 1", "fetch kiln/glow", "switch kiln/glow", "cancel main kiln/glow"]);
+    assert_eq!(fake.calls(), ["plan main 1", "fetch kiln/glow", "switch kiln/glow"]);
     assert!(read_state(&dirs).unwrap().untold.is_empty());
 }
 

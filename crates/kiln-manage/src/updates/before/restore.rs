@@ -198,10 +198,9 @@ fn queue(dirs: &DataDirs, after: &Profile, changes: &[(ModKind, ProfileMod, Prof
     let _lock = store::lock(dirs)?;
     let was = load(dirs)?;
     let mut waiting = was.clone();
-    let games = scope::games(dirs, &after.id, &[]);
-    let mut coming = Vec::new();
+    let mut coming: Vec<Coming> = Vec::new();
     let mut requests = Vec::new();
-    let mut cancelled = false;
+    let mut stale = false;
     let version = |kind: ModKind, m: &ProfileMod| Version { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
     let mut moves: Vec<(Version, Version)> = changes.iter().map(|(kind, from, to)| (version(*kind, from), version(*kind, to))).collect();
     // a mod that is on its old version already, whose data is asked for: only that goes back
@@ -214,11 +213,12 @@ fn queue(dirs: &DataDirs, after: &Profile, changes: &[(ModKind, ProfileMod, Prof
     }
     for (from, to) in moves {
         let data_only = from == to;
-        if data_only && !store::latest(dirs, &after.id, &to).is_some_and(|(_, s)| s.data_state == store::DataState::Copied) {
+        if data_only && !store::latest(dirs, after, &to).is_some_and(|(_, s)| s.data_state == store::DataState::Copied) {
             continue;
         }
-        let old = waiting.iter().position(|p| p.profile == after.id && p.version == from).map(|i| waiting.remove(i));
-        cancelled |= old.is_some();
+        // it stays written down until the profile is saved: the change may still be cut off
+        let old = waiting.iter().find(|p| p.profile == after.id && p.version == from).cloned();
+        stale |= old.is_some();
         let carry = old.as_ref().filter(|p| p.config_done).map(|p| (p.batch.clone(), p.n));
         let settings_stay = data_only && old.as_ref().is_none_or(|p| p.config_done);
         let beside_done = old.as_ref().filter(|_| data_only).map(|p| p.beside_done.clone());
@@ -232,7 +232,7 @@ fn queue(dirs: &DataDirs, after: &Profile, changes: &[(ModKind, ProfileMod, Prof
                 holds = p.holds.unwrap_or(holds);
             }
         }
-        let Some((batch, set)) = store::latest(dirs, &after.id, &to) else { continue };
+        let Some((batch, set)) = store::latest(dirs, after, &to) else { continue };
         if !data_only && holds == to && !loose {
             continue; // the folders hold them already
         }
@@ -249,12 +249,12 @@ fn queue(dirs: &DataDirs, after: &Profile, changes: &[(ModKind, ProfileMod, Prof
         coming.push(Coming { set, batch, swap, holds, settings_stay, beside_done });
     }
     if coming.is_empty() {
-        if cancelled {
-            save(dirs, waiting)?;
-            out.was = Some(was);
-        }
+        // [`Follow::commit`] drops what waited for the version that goes
+        out.was = stale.then_some(was);
         return Ok(());
     }
+    let named: Vec<PathBuf> = coming.iter().flat_map(|c| c.set.games()).collect();
+    let games = scope::games(dirs, &after.id, &named);
     let made = store::capture(dirs, after, &games, &requests)?;
     out.captured = Some(made.batch.clone());
     out.notes.extend(made.notes);
@@ -273,7 +273,7 @@ fn queue(dirs: &DataDirs, after: &Profile, changes: &[(ModKind, ProfileMod, Prof
             store::update(dirs, &c.batch, c.set.n, |s| s.data_unused = true)?;
         }
         let seen = seen_of(dirs, &after.id, &games, &made.batch, mine, &v);
-        waiting.retain(|p| !(p.profile == after.id && p.version.kind == v.kind && p.version.id == v.id));
+        waiting.retain(|p| !(p.profile == after.id && p.version == v));
         waiting.push(Pending { profile: after.id.clone(), version: v, batch: c.batch, n: c.set.n, data: c.swap, config_done: c.settings_stay,
             data_done: false, beside_done: c.beside_done, seen, holds: Some(c.holds), started: false });
     }
@@ -475,11 +475,13 @@ fn put_config(dirs: &DataDirs, p: &Pending, set: &Set, games: &[PathBuf], out: &
     }
 }
 
-fn put_data(dirs: &DataDirs, p: &Pending, set: &Set, out: &mut Outcome) {
+/// -> false: a game folder is not there (a drive that is not connected), so its part still waits.
+fn put_data(dirs: &DataDirs, p: &Pending, set: &Set, out: &mut Outcome) -> bool {
+    let mut all = true;
     for (i, d) in set.data.iter().enumerate() {
         let (root, folder) = d.place.path(dirs, &p.profile, &d.folder);
-        // a game that is gone is not made again
         if d.place.game().is_some_and(|g| !g.is_dir()) {
+            all = false;
             continue;
         }
         let at = store::set_dir(dirs, &p.batch, p.n).join("data").join(i.to_string());
@@ -495,6 +497,7 @@ fn put_data(dirs: &DataDirs, p: &Pending, set: &Set, out: &mut Outcome) {
             put(&root, &folder.join(&f.path), &at.join(&f.path), &f.sha256, p.seen.get(&data_key(&d.place, &f.path)), None, out);
         }
     }
+    all
 }
 
 /// The files beside the mod in `game`, into the copy of its version there. -> false: that copy is not there (yet).
@@ -554,7 +557,9 @@ fn apply_locked(dirs: &DataDirs, profile_id: &str, placed: Option<&Path>, runnin
         }
         Err(e) => return Err(e),
     };
-    let given: Vec<PathBuf> = placed.iter().map(|p| p.to_path_buf()).collect();
+    let sets: Vec<Option<Set>> = all.iter()
+        .map(|p| if p.profile == profile_id && lists(&profile, &p.version) { store::set(dirs, &profile, &p.batch, p.n) } else { None }).collect();
+    let given: Vec<PathBuf> = placed.iter().map(|p| p.to_path_buf()).chain(sets.iter().flatten().flat_map(Set::games)).collect();
     let games = scope::games(dirs, profile_id, &given);
     // a launcher's config folder is live for a running game too: nothing of it is written then
     let busy = games.iter().any(|g| running(g));
@@ -567,7 +572,7 @@ fn apply_locked(dirs: &DataDirs, profile_id: &str, placed: Option<&Path>, runnin
     }
     let mut notes = Vec::new();
     let mut left = Vec::new();
-    for mut p in all {
+    for (mut p, set) in all.into_iter().zip(sets) {
         if p.profile != profile_id {
             left.push(p);
             continue;
@@ -575,7 +580,7 @@ fn apply_locked(dirs: &DataDirs, profile_id: &str, placed: Option<&Path>, runnin
         if !lists(&profile, &p.version) {
             continue; // the profile moved on
         }
-        let Some(set) = store::set(dirs, &p.batch, p.n) else {
+        let Some(set) = set else {
             notes.push(format!("{}: the copy of its settings from before is gone, so it keeps the settings it has.", p.version.id));
             continue;
         };
@@ -587,8 +592,7 @@ fn apply_locked(dirs: &DataDirs, profile_id: &str, placed: Option<&Path>, runnin
         let settings = out.written + out.removed;
         if !busy && p.data && !p.data_done {
             let failed = out.failed.len();
-            put_data(dirs, &p, &set, &mut out);
-            p.data_done = out.failed.len() == failed;
+            p.data_done = put_data(dirs, &p, &set, &mut out) && out.failed.len() == failed;
         }
         if let Some(game) = placed
             && !p.beside_done.iter().any(|g| scope::same(Path::new(g), game))
@@ -600,7 +604,7 @@ fn apply_locked(dirs: &DataDirs, profile_id: &str, placed: Option<&Path>, runnin
         }
         let (id, version) = (&p.version.id, &p.version.version);
         if out.written + out.removed > 0 {
-            notes.push(match (settings > 0, p.data) {
+            notes.push(match (settings > 0, p.data_done) {
                 (true, true) => format!("{id} {version} has its own settings and data again."),
                 (false, true) => format!("{id} {version} has its data from before again."),
                 _ => format!("{id} {version} has its own settings again."),

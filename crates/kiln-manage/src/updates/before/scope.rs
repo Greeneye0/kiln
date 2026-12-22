@@ -18,15 +18,14 @@ use std::path::{Path, PathBuf};
 /// package, so never copied, counted or removed.
 pub(super) const CONTENT_CACHE: &str = ".kiln-content";
 
-/// Folders of `kiln/data` that are Kiln's own, whatever a mod is called. Worlds and characters are among them.
-const DATA_RESERVED: [&str; 15] = ["kiln", "worlds", "worldtables", "characters", "saves", "savegame", "content", "boot-gamedata",
-    "kiln-admin", "kiln-network", "kiln-players", "kiln-bases", "assets", "registry", "abilities"];
-/// Folders of `kiln/data` where Kiln's core writes reports and caches.
-const DATA_RESERVED_MORE: [&str; 2] = ["blocks", "vfx"];
+/// Folders of `kiln/data` that are Kiln's own, whatever a mod is called: worlds, characters, and what its services keep.
+const DATA_RESERVED: [&str; 26] = ["kiln", "worlds", "worldtables", "characters", "saves", "savegame", "content", "boot-gamedata",
+    "kiln-admin", "kiln-network", "kiln-players", "kiln-bases", "kiln-quests", "kiln-rules", "kiln-ui", "assets", "registry", "abilities",
+    "skills", "spawn", "surfaces", "playeranim", "gamedata", "shroudlink", "blocks", "vfx"];
 
 pub(super) fn data_reserved(id: &str) -> bool {
     let low = id.to_ascii_lowercase();
-    DATA_RESERVED.contains(&low.as_str()) || DATA_RESERVED_MORE.contains(&low.as_str()) || low.starts_with("kiln.")
+    DATA_RESERVED.contains(&low.as_str()) || low.starts_with("kiln.")
 }
 
 /// The kinds whose mods write Kiln's config files (`<configDir>/<id>.json` and beside it).
@@ -427,7 +426,7 @@ mod tests {
 
     #[test]
     fn kilns_own_data_folders_are_no_mods() {
-        for id in ["worlds", "Characters", "worldtables", "content", "boot-gamedata", "kiln-admin", "kiln.build", "kiln.terrain"] {
+        for id in ["worlds", "Characters", "worldtables", "content", "boot-gamedata", "kiln-admin", "kiln-quests", "skills", "kiln.build", "kiln.terrain"] {
             assert!(data_reserved(id), "{id}");
         }
         for id in ["kiln-auto-loot", "kilnwarden", "chat-plus"] {

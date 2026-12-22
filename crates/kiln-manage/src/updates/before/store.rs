@@ -160,6 +160,9 @@ pub(super) struct Set {
 pub(super) struct Batch {
     pub format: u32,
     pub profile: String,
+    /// When that profile was made: another one may get its id once it is deleted.
+    #[serde(default)]
+    pub created: String,
     pub at: String,
     pub sets: Vec<Set>,
 }
@@ -190,6 +193,20 @@ pub(super) struct Request {
     pub data_from: Option<(String, u32)>,
     /// Add this set's files beside the mod that are not there: they wait for the mod's copy in a game.
     pub carry_beside: Option<(String, u32)>,
+}
+
+impl Batch {
+    pub(super) fn is_of(&self, profile: &Profile) -> bool {
+        self.profile == profile.id && self.created == profile.created
+    }
+}
+
+impl Set {
+    /// The game folders the set has files of. The profile need not be loaded there any more.
+    pub(super) fn games(&self) -> Vec<PathBuf> {
+        games_of_set(self).into_iter().map(PathBuf::from).chain(self.data.iter().filter_map(|d| d.place.game().map(Path::to_path_buf)))
+            .filter(|g| g.is_dir()).collect()
+    }
 }
 
 pub(super) struct Made {
@@ -262,13 +279,13 @@ pub(super) fn load(dirs: &DataDirs, batch: &str) -> Option<Batch> {
     crate::util::read_json::<Batch>(&dir(dirs).join(batch).join(BATCH_FILE)).ok().flatten().filter(|b| b.format == FORMAT)
 }
 
-pub(super) fn set(dirs: &DataDirs, batch: &str, n: u32) -> Option<Set> {
-    load(dirs, batch)?.sets.into_iter().find(|s| s.n == n)
+pub(super) fn set(dirs: &DataDirs, profile: &Profile, batch: &str, n: u32) -> Option<Set> {
+    load(dirs, batch).filter(|b| b.is_of(profile))?.sets.into_iter().find(|s| s.n == n)
 }
 
 /// The newest set of a version in a profile that can be put back.
-pub(super) fn latest(dirs: &DataDirs, profile: &str, v: &Version) -> Option<(String, Set)> {
-    batches(dirs).into_iter().rev().filter(|(_, b)| b.profile == profile)
+pub(super) fn latest(dirs: &DataDirs, profile: &Profile, v: &Version) -> Option<(String, Set)> {
+    batches(dirs).into_iter().rev().filter(|(_, b)| b.is_of(profile))
         .find_map(|(name, b)| b.sets.into_iter().find(|s| !s.loose && s.version == *v).map(|s| (name, s)))
 }
 
@@ -308,7 +325,7 @@ pub(super) fn prune_locked(dirs: &DataDirs, referenced: &HashSet<(String, u32)>)
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
-    type Of = (String, ModKind, String);
+    type Of = (String, String, ModKind, String);
     let keep = crate::kept::keep_count(dirs).max(1) as usize;
     let mut profiles: BTreeMap<String, Option<Profile>> = BTreeMap::new();
     let mut earlier: BTreeMap<Of, BTreeSet<(String, String)>> = BTreeMap::new();
@@ -317,15 +334,16 @@ pub(super) fn prune_locked(dirs: &DataDirs, referenced: &HashSet<(String, u32)>)
     let mut unused: BTreeSet<Of> = BTreeSet::new();
     let mut loose: BTreeSet<Of> = BTreeSet::new();
     for (name, mut batch) in batches(dirs).into_iter().rev() {
-        let profile = profiles.entry(batch.profile.clone()).or_insert_with(|| crate::profile::get(dirs, &batch.profile).ok());
+        let profile = profiles.entry(batch.profile.clone()).or_insert_with(|| crate::profile::get(dirs, &batch.profile).ok())
+            .as_ref().filter(|p| batch.is_of(p));
         let mut gone = Vec::new();
         for s in &batch.sets {
-            let k = (batch.profile.clone(), s.version.kind, s.version.id.clone());
+            let k = (batch.profile.clone(), batch.created.clone(), s.version.kind, s.version.id.clone());
             let stays = if s.loose {
                 // beside the count: it must not push out a set that can be put back
                 loose.insert(k)
             } else {
-                let used = profile.as_ref().is_some_and(|p| p.mods.list(s.version.kind).iter()
+                let used = profile.is_some_and(|p| p.mods.list(s.version.kind).iter()
                     .any(|m| m.id == s.version.id && m.version == s.version.version && m.hash == s.version.hash));
                 let within = if used {
                     in_use.insert(k.clone())
@@ -543,7 +561,7 @@ pub(super) fn capture(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], req
     for r in requests {
         let v = &r.version;
         let name = format!("{} {}", v.id, v.version);
-        let stored = |of: &Option<(String, u32)>| of.as_ref().and_then(|(b, n)| set(dirs, b, *n).map(|s| from_set(dirs, b, &s)));
+        let stored = |of: &Option<(String, u32)>| of.as_ref().and_then(|(b, n)| set(dirs, profile, b, *n).map(|s| from_set(dirs, b, &s)));
         let carried = stored(&r.carry_beside).map(|s| s.beside);
         let data = stored(&r.data_from);
         let mut s = match stored(&r.settings_from) {
@@ -615,7 +633,7 @@ pub(super) fn capture(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], req
     let stage = root.join(format!("{STAGE}{tag}"));
     std::fs::create_dir(&stage).map_err(|e| io_error(&stage, e))?;
     let written = write_sets(&stage, &planned).and_then(|sets| {
-        let batch = Batch { format: FORMAT, profile: profile.id.clone(), at: crate::util::now_rfc3339(), sets };
+        let batch = Batch { format: FORMAT, profile: profile.id.clone(), created: profile.created.clone(), at: crate::util::now_rfc3339(), sets };
         write_batch(&stage, &batch)?;
         crate::durable::flush_contents(&stage)?;
         // names sort by the time they were made

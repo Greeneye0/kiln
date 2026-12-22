@@ -13,8 +13,9 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
-use crate::profile::{Profile, ProfileMod};
+use crate::profile::{DataDirMode, Profile, ProfileMod};
 use crate::task::NoProgress;
+use crate::updates::apply::{in_library, is, name_of, needs};
 use crate::updates::history;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,9 @@ pub struct PreviewMod {
     /// There is a copy of the settings it had.
     pub settings: bool,
     pub data: DataState,
+    /// The names of the other profiles that use the same data: taking the data from before changes it for them too.
+    /// Empty for a profile with its own data folder.
+    pub data_also: Vec<String>,
 }
 
 /// What Undo of an update would do, for the window.
@@ -92,37 +96,21 @@ struct Journal {
 
 fn entry(dirs: &DataDirs, id: u64) -> Result<history::Entry> {
     history::list(dirs)?.into_iter().find(|e| e.id == id)
-        .ok_or_else(|| Error::not_found("This update is not in the list any more (Kiln remembers the last 50)."))
+        .ok_or_else(|| Error::not_found("This update is not in the list any more."))
 }
 
-fn record(dirs: &DataDirs, r: &LibraryRef) -> Option<crate::library::ImportRecord> {
-    crate::library::record(dirs, r).ok()
-}
-
-fn name(dirs: &DataDirs, r: &LibraryRef) -> String {
-    record(dirs, r).and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone())
-}
-
-fn in_library(dirs: &DataDirs, r: &LibraryRef) -> bool {
-    record(dirs, r).is_some() && crate::library::path_of(dirs, r).is_ok_and(|p| p.exists())
+/// The profile the update was made in.
+fn profile_of(dirs: &DataDirs, e: &history::Entry) -> Result<Profile> {
+    let p = crate::profile::get(dirs, &e.profile)?;
+    if e.is_of(&p) { Ok(p) } else { Err(Error::not_found("The profile this update was made in is gone.")) }
 }
 
 fn current<'a>(p: &'a Profile, kind: ModKind, id: &str) -> Option<&'a ProfileMod> {
     p.mods.list(kind).iter().find(|m| m.id == id)
 }
 
-fn is(m: &ProfileMod, r: &LibraryRef) -> bool {
-    m.version == r.version && m.hash == r.hash
-}
-
-/// The mod ids the mod in a Library entry needs.
-fn needs(dirs: &DataDirs, kind: ModKind, m: &ProfileMod) -> Vec<String> {
-    let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-    let Ok(folder) = crate::library::path_of(dirs, &r) else { return Vec::new() };
-    if let Ok(k) = crate::manifest::read_kiln(&folder) {
-        return k.dependencies.iter().filter(|d| !d.optional).map(|d| d.id.clone()).collect();
-    }
-    crate::manifest::read_native(&folder).map(|n| n.requires).unwrap_or_default()
+fn entry_of(kind: ModKind, m: &ProfileMod) -> LibraryRef {
+    LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }
 }
 
 /// The profile as it is after going back, or why it cannot.
@@ -136,18 +124,18 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
     let mut notes = Vec::new();
     for c in &e.changes {
         let Some(now) = current(profile, c.kind, &c.id) else {
-            return Err(Error::new(ErrorCode::Conflict, format!("{} is not in this profile any more, so there is nothing to go back from.", name(dirs, &c.to))));
+            return Err(Error::new(ErrorCode::Conflict, format!("{} is not in this profile any more, so there is nothing to go back from.", name_of(dirs, &c.to))));
         };
         if is(now, &c.from) {
             continue;
         }
         if !is(now, &c.to) {
             return Err(Error::new(ErrorCode::Conflict, format!("{} was changed after this update (it is {} now). Undo the newer update first, or pick its version in the mod's menu.",
-                name(dirs, &c.to), now.version)));
+                name_of(dirs, &c.to), now.version)));
         }
         if !in_library(dirs, &c.from) {
             return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
-                name(dirs, &c.to), c.from.version)));
+                name_of(dirs, &c.to), c.from.version)));
         }
         if let Some(m) = after.mods.list_mut(c.kind).iter_mut().find(|m| m.id == c.id) {
             m.version = c.from.version.clone();
@@ -160,9 +148,9 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
         }
         let wanted = ModKind::ALL.iter().find_map(|k| after.mods.list(*k).iter()
             .filter(|m| !(*k == added.kind && m.id == added.id) && m.enabled)
-            .find(|m| needs(dirs, *k, m).contains(&added.id)).map(|m| m.id.clone()));
+            .map(|m| entry_of(*k, m)).find(|r| needs(dirs, r).iter().any(|(id, _)| *id == added.id)).map(|r| name_of(dirs, &r)));
         match wanted {
-            Some(by) => notes.push(format!("{} stays: {by} needs it.", name(dirs, added))),
+            Some(by) => notes.push(format!("{} stays: {by} needs it.", name_of(dirs, added))),
             None => after.mods.list_mut(added.kind).retain(|m| m.id != added.id),
         }
     }
@@ -177,19 +165,51 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
 }
 
 /// The newest set of the version a change goes back to.
-fn set_of(dirs: &DataDirs, profile: &str, c: &super::Change) -> Option<(String, store::Set)> {
+fn set_of(dirs: &DataDirs, profile: &Profile, c: &super::Change) -> Option<(String, store::Set)> {
     store::latest(dirs, profile, &Version::of(c.kind, &c.from))
+}
+
+/// The game folders going back is about: those the profile is loaded on and those the copies are from. The mod's data
+/// may be in a game that has another profile loaded now.
+fn games_of(dirs: &DataDirs, profile: &Profile, e: &history::Entry) -> Vec<PathBuf> {
+    let named: Vec<PathBuf> = e.changes.iter().filter_map(|c| set_of(dirs, profile, c)).flat_map(|(_, s)| s.games()).collect();
+    scope::games(dirs, &profile.id, &named)
+}
+
+/// Does the game in one of these folders run?
+fn one_runs(dirs: &DataDirs, folders: &[PathBuf], selected: Option<&GameInstall>, running: &dyn Fn(&GameInstall) -> Result<bool>) -> Result<bool> {
+    for g in crate::game::known(dirs)?.iter().chain(selected).filter(|g| folders.iter().any(|f| scope::same(f, &g.path))) {
+        if running(g)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The names of the other profiles whose mod `id` uses the data `profile`'s does in these games.
+fn sharers(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], id: &str) -> Vec<String> {
+    if profile.data_dir == DataDirMode::Profile {
+        return Vec::new();
+    }
+    let here = |p: &Profile| {
+        let loaded = scope::games(dirs, &p.id, &[]);
+        loaded.is_empty() || loaded.iter().any(|g| games.iter().any(|x| scope::same(x, g)))
+    };
+    crate::profile::list(dirs).unwrap_or_default().into_iter().filter(|p| p.id != profile.id)
+        .filter_map(|p| crate::profile::get(dirs, &p.id).ok())
+        .filter(|p| p.data_dir == DataDirMode::Shared && ModKind::ALL.iter().any(|k| current(p, *k, id).is_some()) && here(p))
+        .map(|p| p.name).collect()
 }
 
 /// What Undo of the update `history` would do. Changes nothing.
 pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
     let e = entry(dirs, history)?;
-    let profile = crate::profile::get(dirs, &e.profile)?;
+    let profile = profile_of(dirs, &e)?;
     let why_not = if e.undone { Some("You already went back from this update.".to_string()) } else { back(dirs, &e, &profile).err().map(|x| x.message) };
-    let games = scope::games(dirs, &profile.id, &[]);
+    let games = games_of(dirs, &profile, &e);
     // a mod the update only switched on has no other version to go back to
     let mods = e.changes.iter().filter(|c| c.from != c.to).map(|c| {
-        let set = set_of(dirs, &e.profile, c);
+        let set = set_of(dirs, &profile, c);
         let data = match &set {
             _ if e.taken.too_big.contains(&super::key(c.kind, &c.id)) => DataState::NoCopy,
             None if scope::data_folders(dirs, &profile, &games, &c.id).is_empty() => DataState::None,
@@ -201,8 +221,8 @@ pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
                 store::DataState::TooBig => DataState::NoCopy,
             },
         };
-        PreviewMod { kind: c.kind, id: c.id.clone(), name: name(dirs, &c.to), from: c.from.version.clone(), to: c.to.version.clone(),
-            settings: set.is_some(), data }
+        PreviewMod { kind: c.kind, id: c.id.clone(), name: name_of(dirs, &c.to), from: c.from.version.clone(), to: c.to.version.clone(),
+            settings: set.is_some(), data, data_also: sharers(dirs, &profile, &games, &c.id) }
     }).collect();
     Ok(UndoPreview { possible: why_not.is_none(), why_not, mods })
 }
@@ -213,7 +233,7 @@ pub fn latest_for(dirs: &DataDirs, profile: &str, kind: ModKind, id: &str) -> Re
     let p = crate::profile::get(dirs, profile)?;
     let Some(now) = current(&p, kind, id) else { return Ok(None) };
     Ok(history::list(dirs)?.into_iter()
-        .find(|e| !e.undone && e.profile == profile && e.changes.iter().any(|c| c.kind == kind && c.id == id && c.from != c.to && is(now, &c.to)))
+        .find(|e| !e.undone && e.is_of(&p) && e.changes.iter().any(|c| c.kind == kind && c.id == id && c.from != c.to && is(now, &c.to)))
         .map(|e| e.id))
 }
 
@@ -244,7 +264,7 @@ fn preflight(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], e: &history:
         owners = owners.with(c.kind, &c.id);
     }
     for c in &e.changes {
-        let Some((_, set)) = set_of(dirs, &profile.id, c) else { continue };
+        let Some((_, set)) = set_of(dirs, profile, c) else { continue };
         for root in scope::config_roots(dirs, &profile.id, games) {
             for (rel, path) in scope::config_files(&root, &mut Vec::new()) {
                 if owners.owns(c.kind, &c.id, &rel) {
@@ -284,7 +304,7 @@ fn drop_journal(dirs: &DataDirs) -> Result<()> {
 fn mods_of(dirs: &DataDirs, e: &history::Entry, after: &Profile) -> Vec<UndoneMod> {
     let changed = e.changes.iter().map(|c| (c.kind, &c.id, &c.to));
     let added = e.added.iter().map(|a| (a.kind, &a.id, a));
-    changed.chain(added).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name(dirs, r),
+    changed.chain(added).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name_of(dirs, r),
         version: current(after, kind, id).map(|m| m.version.clone()) }).collect()
 }
 
@@ -301,22 +321,23 @@ pub fn undo(dirs: &DataDirs, game: Option<&GameInstall>, running: &dyn Fn(&GameI
         if e.undone {
             return Err(Error::new(ErrorCode::Refused, "You already went back from this update."));
         }
-        let profile = crate::profile::get(dirs, &e.profile)?;
+        let profile = profile_of(dirs, &e)?;
         let Back { after, mut notes } = back(dirs, &e, &profile)?;
-        let mut all = crate::modpack::pack::games_of(dirs, &profile.id)?;
-        all.extend(game.filter(|g| !all.iter().any(|x| scope::same(&x.path, &g.path))).cloned());
-        for g in &all {
-            if running(g)? {
-                return Err(Error::new(ErrorCode::GameRunning, "Close Enshrouded first, then undo the update."));
-            }
+        let mut games = games_of(dirs, &profile, &e);
+        games.extend(game.map(|g| g.path.clone()).filter(|g| !games.iter().any(|x| scope::same(x, g))));
+        if one_runs(dirs, &games, game, running)? {
+            return Err(Error::new(ErrorCode::GameRunning, "Close Enshrouded first, then undo the update."));
         }
-        let games = scope::games(dirs, &profile.id, &all.iter().map(|g| g.path.clone()).collect::<Vec<_>>());
         for key in data_from_before {
-            let copied = e.changes.iter().find(|c| super::key(c.kind, &c.id) == *key && c.from != c.to)
-                .and_then(|c| set_of(dirs, &profile.id, c))
-                .is_some_and(|(_, s)| s.data_state == store::DataState::Copied);
-            if !copied {
-                return Err(Error::invalid(format!("There is no copy of the data from before for {key}. Nothing was changed.")));
+            let change = e.changes.iter().find(|c| super::key(c.kind, &c.id) == *key && c.from != c.to);
+            let set = change.and_then(|c| set_of(dirs, &profile, c)).filter(|(_, s)| s.data_state == store::DataState::Copied);
+            let Some((_, set)) = set else {
+                let name = change.map_or_else(|| key.clone(), |c| name_of(dirs, &c.to));
+                return Err(Error::invalid(format!("There is no copy of the data {name} had before. Nothing was changed.")));
+            };
+            if let Some(gone) = set.data.iter().filter_map(|d| d.place.game()).find(|g| !g.is_dir()) {
+                return Err(Error::not_found(format!("The data is in {}, which isn't there now. Connect that drive, or keep today's data. Nothing was changed.",
+                    gone.display())));
             }
         }
         preflight(dirs, &profile, &games, &e, data_from_before)?;
@@ -344,47 +365,55 @@ pub fn undo(dirs: &DataDirs, game: Option<&GameInstall>, running: &dyn Fn(&GameI
         notes.extend(prepared.commit());
         (e, saved, notes)
     };
-    let (activated, not_activated, more) = finish(dirs, &e)?;
-    notes.extend(more);
+    // the mods are back whatever happens now: what cannot be written down waits for [`recover`]
+    if let Err(x) = written_down(dirs, &e) {
+        notes.push(format!("The update is undone, but Kiln couldn't write it down yet: {}", x.message));
+    }
+    let (activated, not_activated) = activated(dirs, &e, &mut notes);
     earlier.append(&mut notes);
-    let notes = earlier;
-    Ok(Undone { profile: after.id.clone(), history, mods: mods_of(dirs, &e, &after), notes, activated, not_activated })
+    Ok(Undone { profile: after.id.clone(), history, mods: mods_of(dirs, &e, &after), notes: earlier, activated, not_activated })
 }
 
-/// The history says it, the journal goes, the games get the profile.
-type Finished = (Vec<crate::profile::Activation>, Vec<String>, Vec<String>);
-
-fn finish(dirs: &DataDirs, e: &history::Entry) -> Result<Finished> {
+/// The history says it, and the journal goes.
+fn written_down(dirs: &DataDirs, e: &history::Entry) -> Result<()> {
     crash_point(Step::PutBack);
     history::mark_undone(dirs, e.id)?;
-    drop_journal(dirs)?;
-    let (activated, not_activated) = crate::modpack::pack::activate_loaded(dirs, &e.profile, &mut NoProgress);
-    let notes = activated.iter().flat_map(|a| a.kept_files.iter().cloned()).collect();
-    Ok((activated, not_activated, notes))
+    drop_journal(dirs)
+}
+
+/// The games get the profile; what stayed of the files there goes to `notes`.
+fn activated(dirs: &DataDirs, e: &history::Entry, notes: &mut Vec<String>) -> (Vec<crate::profile::Activation>, Vec<String>) {
+    let (activated, not) = crate::modpack::pack::activate_loaded(dirs, &e.profile, &mut NoProgress);
+    notes.extend(activated.iter().flat_map(|a| a.kept_files.iter().cloned()));
+    (activated, not)
 }
 
 /// Finishes an Undo that was cut off, or takes it back when the profile was never saved. Call it at the launcher's
 /// start, after [`crate::updates::apply::recover`]. -> sentences for the player.
 pub fn recover(dirs: &DataDirs, running: &dyn Fn(&GameInstall) -> Result<bool>) -> Result<Vec<String>> {
-    let Some(j) = crate::util::read_json::<Journal>(&journal(dirs))? else { return Ok(Vec::new()) };
-    let (e, mut notes) = {
-        let _quick = crate::quick::hold(dirs)?;
-        let Ok(e) = entry(dirs, j.history) else {
+    let j = match crate::util::read_json::<Journal>(&journal(dirs)) {
+        Ok(Some(j)) => j,
+        Ok(None) => return Ok(Vec::new()),
+        // nothing in it can be followed; what waits to be put back is written down elsewhere
+        Err(e) if e.code == ErrorCode::Parse => {
             drop_journal(dirs)?;
             return Ok(Vec::new());
-        };
-        let list = e.names.join(", ");
-        let profile = match crate::profile::get(dirs, &e.profile) {
-            Ok(p) => p,
+        }
+        Err(e) => return Err(e),
+    };
+    let (e, mut notes) = {
+        let _quick = crate::quick::hold(dirs)?;
+        let (e, profile) = match entry(dirs, j.history).and_then(|e| profile_of(dirs, &e).map(|p| (e, p))) {
+            Ok(x) => x,
             Err(x) if x.code == ErrorCode::NotFound => {
                 drop_journal(dirs)?;
                 return Ok(Vec::new());
             }
             Err(x) => return Err(x),
         };
+        let list = e.names.join(", ");
         let saved = e.changes.iter().all(|c| current(&profile, c.kind, &c.id).is_some_and(|m| is(m, &c.from)));
-        let games = crate::modpack::pack::games_of(dirs, &e.profile)?;
-        let busy = |p: &Path| games.iter().any(|g| scope::same(&g.path, p) && running(g).unwrap_or(true));
+        let busy = |p: &Path| one_runs(dirs, &[p.to_path_buf()], None, running).unwrap_or(true);
         // what waits for a version the profile does not list is dropped here too
         let mut notes = super::restore::apply(dirs, &e.profile, None, &busy);
         if !saved {
@@ -395,16 +424,14 @@ pub fn recover(dirs: &DataDirs, running: &dyn Fn(&GameInstall) -> Result<bool>) 
             }
             return Ok(notes);
         }
-        for g in &games {
-            if running(g)? {
-                return Ok(notes); // again at the next start
-            }
+        if one_runs(dirs, &games_of(dirs, &profile, &e), None, running)? {
+            return Ok(notes); // again at the next start
         }
         notes.push(format!("Kiln finished going back from the update of {list}."));
         (e, notes)
     };
-    let (_, not, more) = finish(dirs, &e)?;
-    notes.extend(more);
+    written_down(dirs, &e)?;
+    let (_, not) = activated(dirs, &e, &mut notes);
     notes.extend(not);
     Ok(notes)
 }

@@ -1,19 +1,20 @@
 //! Downloading the new versions, checking them and putting them into the Library. No profile and no game changes.
 
-use super::env::{self, Runtime};
-use super::planning::{canceled, version_of};
+use super::env::{self, authors, in_library, manifest, name_of, needs, newer, version_of, Runtime};
+use super::planning::canceled;
 use super::{Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
 use crate::fetch::{Meter, PinnedFile, Stop};
 use crate::library::LibraryRef;
-use crate::manifest::{KilnManifest, ModKind, KILN_ID};
+use crate::manifest::ModKind;
 use crate::net::Client;
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
-use crate::semver::{ApiRequirement, VersionRange};
+use crate::semver::{ApiRequirement, SemVersion, VersionRange};
 use crate::task::Progress;
-use crate::updates::{github, receipt};
+use crate::updates::choice::{self, Choice};
+use crate::updates::{github, history, receipt};
+use crate::util::LockedFile;
 use crate::{Error, ErrorCode, Result};
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 /// A download that was never imported is dropped after this long (a part is what "Try again" continues).
@@ -38,6 +39,7 @@ fn failed(group: &str, names: Vec<String>, error: Error, api: Option<String>) ->
 
 pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Fetched> {
     let profile = crate::profile::get(ctx.dirs, &plan.profile)?;
+    let _alone = alone(ctx.dirs, progress)?;
     drop_old(ctx.dirs);
     let chosen: Vec<&Group> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
     let mut out = Fetched::default();
@@ -62,6 +64,25 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         }
     }
     Ok(out)
+}
+
+/// Two downloads of one file would write into the same part: a pass that updates by itself, the player's Update and a
+/// second launcher go one after the other, and the later one finds what the first brought.
+fn alone(dirs: &DataDirs, progress: &mut dyn Progress) -> Result<LockedFile> {
+    let path = crate::updates::root_of(dirs).join("download.lock");
+    std::fs::create_dir_all(crate::updates::root_of(dirs))?;
+    let file = std::fs::File::create(&path).map_err(crate::util::io_at(&path, "opening"))?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(LockedFile(file)),
+            Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(&path, "locking")(e)),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                canceled(progress)?;
+                progress.report(None, "waiting for another download");
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+    }
 }
 
 /// Downloads older than [`KEEP_DOWNLOADS`].
@@ -101,32 +122,19 @@ fn expected(dirs: &DataDirs, m: &PlanMod, refs: &[LibraryRef]) -> Result<Library
     if new.version == m.from.version && new.hash == m.from.hash {
         return Err(Error::new(ErrorCode::Refused, format!("The download for {} is what you already have.", m.name)));
     }
-    if version_of(&new.version).zip(version_of(&m.from.version)).is_some_and(|(n, o)| n.compare(&o) == Ordering::Less) {
+    if newer(&m.from.version, &new.version) {
         return Err(Error::new(ErrorCode::Refused, format!("The download holds {} {}, which is older than the {} you have. Kiln didn't install it.",
             m.name, new.version, m.from.version)));
     }
     // Crucible asks its own question about authors before it imports
     if !m.confirmed && !matches!(m.source, Source::Crucible { .. }) {
         let (installed, candidate) = (authors(dirs, &m.from), authors(dirs, &new));
-        if !installed.is_empty() && !candidate.is_empty() && installed != candidate {
+        if installed.is_some() && candidate.is_some() && installed != candidate {
             return Err(Error::new(ErrorCode::Conflict, format!("{} {} names other authors than the version you have. Install it only if you trust them.", m.name, new.version))
                 .with_detail(serde_json::json!({ "installed": installed, "candidate": candidate, "reason": "authors" })));
         }
     }
     Ok(new)
-}
-
-/// The authors a Library entry's manifest names, for comparing: lower case, sorted.
-fn authors(dirs: &DataDirs, r: &LibraryRef) -> Vec<String> {
-    let mut a: Vec<String> = manifest(dirs, r).map(|m| m.authors).unwrap_or_default()
-        .iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
-    a.sort();
-    a.dedup();
-    a
-}
-
-fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> {
-    env::manifest_in(&crate::library::path_of(dirs, r).ok()?)
 }
 
 /// The Library entry that already holds exactly the bytes this source would send.
@@ -143,18 +151,17 @@ pub(super) fn held(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, sou
 /// What the Library holds after this mod's source was asked: the entries of its archive.
 fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let receipts = receipt::load(ctx.dirs)?;
-    let there = |r: &LibraryRef| crate::library::record(ctx.dirs, r).is_ok() && crate::library::path_of(ctx.dirs, r).is_ok_and(|p| p.exists());
     if let Some(r) = held(&receipts, m.kind, &m.id, &m.source)
-        && there(&r)
+        && in_library(ctx.dirs, &r)
     {
         // with whatever else came out of the same file
         let sha = receipts.receipt(&r).and_then(|x| x.artifact_sha256.clone());
-        return Ok(receipts.receipts.iter().filter(|x| x.artifact_sha256 == sha && there(&x.library_ref)).map(|x| x.library_ref.clone()).collect());
+        return Ok(receipts.receipts.iter().filter(|x| x.artifact_sha256 == sha && in_library(ctx.dirs, &x.library_ref)).map(|x| x.library_ref.clone()).collect());
     }
     match &m.source {
         Source::Library { hash } => {
             let r = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: hash.clone() };
-            if !there(&r) {
+            if !in_library(ctx.dirs, &r) {
                 return Err(Error::new(ErrorCode::NotFound, format!("The newer {} is no longer in the Library. Check for updates again.", m.name)));
             }
             Ok(vec![r])
@@ -257,7 +264,7 @@ fn nexus_file(ctx: &Ctx, m: &PlanMod, mod_id: &str, file_id: &str, chain_id: &st
     let receipts = receipt::load(ctx.dirs)?;
     if let Some(r) = receipts.receipts.iter().find(|r| {
         r.library_ref.kind == m.kind && r.library_ref.id == m.id && r.file_version_id.as_deref() == Some(version.id.as_str())
-    }) && crate::library::record(ctx.dirs, &r.library_ref).is_ok()
+    }) && in_library(ctx.dirs, &r.library_ref)
     {
         return Ok(vec![r.library_ref.clone()]);
     }
@@ -278,12 +285,6 @@ fn nexus_file(ctx: &Ctx, m: &PlanMod, mod_id: &str, file_id: &str, chain_id: &st
 }
 
 // ------------------------------------------------------------------------------------------------ groups together
-
-fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
-    manifest(dirs, r)
-        .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
-        .unwrap_or_default()
-}
 
 /// Groups that need each other in their new versions become one: they go together or not at all.
 fn merged(dirs: &DataDirs, mut got: Vec<Got>) -> Result<Vec<Got>> {
@@ -339,12 +340,17 @@ fn newest<'a>(from: impl Iterator<Item = &'a LibraryRef>, kind: ModKind, id: &st
         .cloned()
 }
 
-fn name_of(dirs: &DataDirs, r: &LibraryRef) -> String {
-    manifest(dirs, r).map(|m| m.name).unwrap_or_else(|| r.id.clone())
+/// Why this mod of the profile keeps its version whatever comes with another mod's update.
+fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<Option<String>> {
+    if choice::load(dirs).choices.of(kind, id) == Choice::Stay {
+        return Ok(Some("you chose to stay on it".into()));
+    }
+    Ok(crate::modpack::pack::pinned_by(dirs, &profile.id, kind, id)?.map(|pack| format!("it comes from {pack}")))
 }
 
 /// Adds what the new versions need and the profile does not have on: from the archives, the profile's switched-off mods
-/// or the Library. What cannot be found is left for the check that follows to report.
+/// or the Library. What cannot be found is left for the check that follows to report. A mod the player wants to stay,
+/// or a pack brings, keeps its version.
 fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
     let library: Vec<LibraryRef> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version, hash: v.hash }))
@@ -364,31 +370,40 @@ fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
             }
             let current = have.map(|m| LibraryRef { kind, id: id.clone(), version: m.version.clone(), hash: m.hash.clone() });
             // never an older one than the profile has
-            let not_older = |r: &LibraryRef| {
-                current.as_ref().is_none_or(|c| version_of(&r.version).zip(version_of(&c.version))
-                    .is_none_or(|(n, o)| n.compare(&o) != Ordering::Less))
-            };
+            let not_older = |r: &LibraryRef| current.as_ref().is_none_or(|c| !newer(&c.version, &r.version));
             let pick = newest(group.extras.iter().filter(|r| not_older(r)), kind, &id, &range)
                 .or_else(|| current.clone().filter(|c| satisfies(&c.version, &range)))
                 .or_else(|| newest(library.iter().filter(|r| not_older(r)), kind, &id, &range));
             let Some(to) = pick else { continue };
             let off = !have.is_some_and(|m| m.enabled);
             let name = name_of(dirs, &to);
-            if off {
-                group.notes.push(format!("{name} is switched on: {} needs it.", of.name));
+            if let Some(now) = current.as_ref().filter(|c| **c != to) {
+                if let Some(why) = fixed(dirs, profile, kind, &id)? {
+                    return Err(Error::new(ErrorCode::Refused, format!("{} {} needs a newer {name}, which stays on {}: {why}. Change that in its menu first.",
+                        of.name, of.to.version, now.version)));
+                }
+                group.notes.push(format!("{name} is updated to {} too: {} needs it.", to.version, of.name));
+            } else {
+                let how = if current.is_some() { "switched on" } else { "added" };
+                group.notes.push(format!("{name} is {how}: {} needs it.", of.name));
             }
             let switch_on = off && current.is_some();
             group.mods.push(ReadyMod { kind, id, name, from: current, to, switch_on });
         }
     }
     // a newer version in an archive of another mod of this profile goes in too
+    let entries = history::list(dirs)?;
     for r in group.extras.clone() {
         let Some(have) = profile.mods.list(r.kind).iter().find(|m| m.id == r.id && m.enabled) else { continue };
-        let higher = version_of(&r.version).zip(version_of(&have.version)).is_some_and(|(n, o)| n.compare(&o) == Ordering::Greater);
-        if higher && !group.mods.iter().any(|m| m.kind == r.kind && m.id == r.id) {
-            let from = LibraryRef { kind: r.kind, id: r.id.clone(), version: have.version.clone(), hash: have.hash.clone() };
-            group.mods.push(ReadyMod { kind: r.kind, id: r.id.clone(), name: name_of(dirs, &r), from: Some(from), to: r, switch_on: false });
+        if !newer(&r.version, &have.version) || group.mods.iter().any(|m| m.kind == r.kind && m.id == r.id)
+            || history::left_behind(&entries, profile).any(|c| c.to == r) || fixed(dirs, profile, r.kind, &r.id)?.is_some()
+        {
+            continue;
         }
+        let from = LibraryRef { kind: r.kind, id: r.id.clone(), version: have.version.clone(), hash: have.hash.clone() };
+        let name = name_of(dirs, &r);
+        group.notes.push(format!("{name} is updated to {} too: it was in the same download.", r.version));
+        group.mods.push(ReadyMod { kind: r.kind, id: r.id.clone(), name, from: Some(from), to: r, switch_on: false });
     }
     Ok(())
 }
@@ -405,7 +420,7 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
         let Ok(needs) = ApiRequirement::try_parse(&api) else { continue };
         let too_new = broken.iter().any(|b| b.kind == m.kind && b.id == m.id)
             && games.iter().filter_map(|g| g.kiln.as_ref())
-                .any(|(_, has)| crate::semver::SemVersion::try_parse(has).is_some_and(|has| !needs.admits_here(&has)));
+                .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| !needs.admits_here(&has)));
         if too_new {
             let message = format!("{} {} needs a newer Kiln (mod API {api}). Update Kiln first.", m.name, m.to.version);
             return Ok(Some((Error::new(ErrorCode::Unsupported, message), Some(api))));
@@ -435,5 +450,5 @@ fn finish(ctx: &Ctx, profile: &str, games: &[Runtime], mut group: Got) -> std::r
     if let Some(why) = obstacle(ctx, games, &profile, &group.mods).map_err(fail)? {
         return Err(why);
     }
-    Ok(Ready { profile: profile.id, group: group.group, mods: group.mods, notes: group.notes })
+    Ok(Ready { profile: profile.id, created: profile.created, group: group.group, mods: group.mods, notes: group.notes })
 }

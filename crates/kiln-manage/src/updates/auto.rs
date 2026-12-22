@@ -13,7 +13,7 @@
 //!
 //! A pass keeps its memory in `<data>/updates/auto.json`. Losing it only makes updates wait longer.
 
-use super::apply::{self, Fetched, Outcome, Plan, PlanMod, Ready, ReadyMod, Switched, Wanted, Why};
+use super::apply::{self, authors, Fetched, Outcome, Plan, PlanMod, Ready, Switched, Wanted, Why};
 use super::choice::{self, Choice, Choices};
 use super::history;
 use super::receipt::{self, ReceiptFile, ReceiptProvider, SourceIdentity, NEXUS_DESTINATION};
@@ -38,8 +38,6 @@ pub const STATE_FILE: &str = "auto.json";
 const FORMAT: u32 = 1;
 /// The most versions remembered; the ones seen longest ago go first.
 const KNOWN_MAX: usize = 200;
-/// The largest manifest read for its author names.
-const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 // ------------------------------------------------------------------------------------------------ the rules
 
@@ -59,6 +57,8 @@ pub enum Rule {
     PackBrings,
     /// The new version is not a copy from someone's Crucible pack.
     PackCopy,
+    /// It is not from Nexus Mods: nothing says there whether a file fits before it is downloaded.
+    FromNexus,
     /// A game of the profile does not run.
     GameOpen,
     /// The launcher does nothing else, and no game is starting.
@@ -75,7 +75,7 @@ pub enum Rule {
     OtherOwner,
     /// It names the same authors.
     OtherAuthor,
-    /// It brings no other mod along.
+    /// It changes no mod beside the ones checked: none is added, switched on or updated along with it.
     BringsAnother,
     /// Server and players do not need it in the same version, or the second switch is on (never for a server's mods).
     SharedWithServer,
@@ -117,7 +117,7 @@ pub enum Scope {
 /// What only the download shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Download {
-    /// A mod the profile does not have, or has switched off, would come with it.
+    /// A mod that was not checked would be added, switched on or updated along with it.
     pub brings_another: bool,
     pub author: Match,
 }
@@ -131,6 +131,7 @@ pub struct Facts {
     pub choice: Choice,
     pub pack_brings: bool,
     pub pack_copy: bool,
+    pub from_nexus: bool,
     pub game_open: bool,
     pub busy: bool,
     /// When the last successful check answered. None: never, or a later try failed.
@@ -168,13 +169,14 @@ impl Facts {
 impl Rule {
     /// Every rule, in the order a player is told them: what they decided, what is in the way now, then what is the
     /// matter with the new version.
-    pub const ALL: [Rule; 24] = [
+    pub const ALL: [Rule; 25] = [
         Rule::SwitchedOff,
         Rule::NotChosen,
         Rule::ServerBound,
         Rule::ServerElsewhere,
         Rule::PackBrings,
         Rule::PackCopy,
+        Rule::FromNexus,
         Rule::GameOpen,
         Rule::Busy,
         Rule::NotChecked,
@@ -204,6 +206,7 @@ impl Rule {
             Rule::ServerElsewhere => f.scope != Scope::Server { local: false },
             Rule::PackBrings => !f.pack_brings,
             Rule::PackCopy => !f.pack_copy,
+            Rule::FromNexus => !f.from_nexus,
             Rule::GameOpen => !f.game_open,
             Rule::Busy => !f.busy,
             Rule::NotChecked => f.checked_at.is_some_and(|at| at <= f.now + CLOCK_SKEW_SECS && f.now - at <= super::STALE_AFTER_SECS),
@@ -232,7 +235,7 @@ pub fn waits_for(f: &Facts) -> Vec<Rule> {
     Rule::ALL.into_iter().filter(|r| !r.holds(f)).collect()
 }
 
-// ------------------------------------------------------------------------------------------------ source and authors
+// ------------------------------------------------------------------------------------------------ where a mod is from
 
 /// Where an installed copy came from, as far as Kiln knows: what it saw when the bytes arrived, else what that
 /// version's own manifest says.
@@ -272,36 +275,6 @@ fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
     let mut parts = s.destination.split('/');
     let owner = if s.provider == Provider::Nexus { parts.nth(1) } else { parts.next() };
     (s.provider, owner.unwrap_or_default())
-}
-
-/// The authors a Library entry's own manifest names (its kind's manifest file, or the manifest inside a packaged Kiln
-/// mod), for comparing: lower case, sorted. None: it names nobody, or there is no manifest of the author's to read.
-fn authors(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<String>> {
-    let folder = crate::library::path_of(dirs, r).ok()?;
-    let record = crate::library::record(dirs, r).ok()?;
-    let names: Vec<String> = match crate::mod_package::payload(&record) {
-        Some(package) => crate::mod_package::manifest(&folder.join(package)).ok()?.authors,
-        None => {
-            let file = match r.kind {
-                ModKind::Kiln => crate::manifest::KILN_MANIFEST,
-                ModKind::Native => crate::manifest::NATIVE_MANIFEST,
-                _ => "mod.json",
-            };
-            let root = super::coordinator::authored_manifest(&folder, file, MAX_MANIFEST_BYTES)?.1.to_value();
-            ["authors", "author"].iter()
-                .filter_map(|key| root.get(*key))
-                .flat_map(|v| match v.as_array() {
-                    Some(list) => list.iter().filter_map(serde_json::Value::as_str).collect(),
-                    None => v.as_str().into_iter().collect::<Vec<_>>(),
-                })
-                .map(str::to_string)
-                .collect()
-        }
-    };
-    let mut out: Vec<String> = names.iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
-    out.sort();
-    out.dedup();
-    (!out.is_empty()).then_some(out)
 }
 
 // ------------------------------------------------------------------------------------------------ what a pass keeps
@@ -420,8 +393,8 @@ fn remember(dirs: &DataDirs, plan: &Plan, now: i64) -> Result<BTreeMap<String, K
 pub trait Updates {
     fn plan(&self, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan>;
     fn fetch(&self, plan: &Plan, groups: &[String], progress: &mut dyn Progress) -> Result<Fetched>;
+    /// [`Outcome::Waiting`]: a game runs. Nothing that installs itself waits in the queue.
     fn switch(&self, ready: &Ready) -> Result<Outcome>;
-    fn cancel(&self, profile: &str, group: &str) -> Result<()>;
     /// The time a source's answer carried during this pass, when one did.
     fn server_time(&self) -> Option<i64>;
 }
@@ -486,10 +459,7 @@ impl Updates for Live<'_> {
         apply::fetch(&self.ctx(), plan, Some(groups), progress)
     }
     fn switch(&self, ready: &Ready) -> Result<Outcome> {
-        apply::switch(&self.ctx(), ready)
-    }
-    fn cancel(&self, profile: &str, group: &str) -> Result<()> {
-        apply::cancel(self.ctx.dirs, profile, group).map(|_| ())
+        apply::switch_or_leave(&self.ctx(), ready)
     }
     fn server_time(&self) -> Option<i64> {
         self.clock.time()
@@ -534,6 +504,7 @@ struct Judge<'a> {
     dirs: &'a DataDirs,
     statuses: &'a [ModUpdateStatus],
     pass: &'a Pass<'a>,
+    plan: &'a Plan,
     choices: Choices,
     receipts: ReceiptFile,
     known: BTreeMap<String, Known>,
@@ -545,18 +516,25 @@ impl Judge<'_> {
         self.choices.of(kind, id) == Choice::Automatic
     }
 
-    fn facts(&self, plan: &Plan, m: &PlanMod) -> Facts {
+    /// What the player chose, as it is now: a download takes a while.
+    fn look_again(&mut self) {
+        self.choices = choice::load(self.dirs).choices;
+    }
+
+    fn facts(&self, m: &PlanMod) -> Facts {
         let status = self.statuses.iter().find(|s| s.library_ref.kind == m.kind && s.library_ref.id == m.id);
         let new = status.and_then(checked_source);
         let old = came_from(self.dirs, &self.receipts, &m.from);
         let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
         Facts {
-            scope: Scope::Profile { server_bound: plan.server_bound },
+            scope: Scope::Profile { server_bound: self.plan.server_bound
+                || crate::profile::get(self.dirs, self.pass.profile).is_ok_and(|p| p.server.is_some()) },
             switched_on: self.choices.automatic,
             choice: self.choices.of(m.kind, &m.id),
             pack_brings: false, // the plan puts such a mod in `blocked`
             pack_copy: matches!(m.source, apply::Source::Crucible { .. }) || new.as_ref().is_some_and(|s| s.provider == Provider::Crucible),
-            game_open: plan.running.is_some(),
+            from_nexus: matches!(m.source, apply::Source::Nexus { .. }) || new.as_ref().is_some_and(|s| s.provider == Provider::Nexus),
+            game_open: self.plan.running.is_some(),
             busy: (self.pass.busy)(),
             checked_at: status.filter(|s| !s.stale).and_then(|s| s.checked_at.as_deref()).and_then(parse_rfc3339),
             new_upload: status.is_some_and(|s| s.state == UpdateState::NewUpload),
@@ -566,7 +544,7 @@ impl Judge<'_> {
             shared_with_server: m.shared_with_server,
             shared_too: self.choices.shared_too,
             data_too_big: m.data_too_big,
-            keeps_none: plan.keeps_none,
+            keeps_none: self.plan.keeps_none,
             published: m.published.as_deref().and_then(parse_rfc3339).or_else(|| known.and_then(|k| k.published)),
             now: self.pass.now,
             server_time: self.server_time,
@@ -578,18 +556,24 @@ impl Judge<'_> {
 
     /// The facts once the download is there. A date remembered from an earlier pass counts only for the very copy
     /// that pass downloaded.
-    fn downloaded(&self, plan: &Plan, m: &PlanMod, ready: &Ready) -> Facts {
-        let mut f = self.facts(plan, m);
-        let to = ready.mods.iter().find(|r| r.kind == m.kind && r.id == m.id).map(|r| &r.to);
+    fn downloaded(&self, m: &PlanMod, to: &LibraryRef, brings_another: bool) -> Facts {
+        let mut f = self.facts(m);
         if m.published.is_none() {
             let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
-            f.published = known.filter(|k| to.is_some_and(|to| k.hash.as_deref() == Some(to.hash.as_str()))).and_then(|k| k.published);
+            f.published = known.filter(|k| k.hash.as_deref() == Some(to.hash.as_str())).and_then(|k| k.published);
         }
-        f.download = Some(Download {
-            brings_another: ready.mods.iter().any(comes_along),
-            author: same(authors(self.dirs, &m.from), to.and_then(|to| authors(self.dirs, to))),
-        });
+        f.from_nexus |= came_from(self.dirs, &self.receipts, to).is_some_and(|s| s.provider == Provider::Nexus);
+        f.shared_with_server |= apply::shared_with_server(self.dirs, to);
+        f.download = Some(Download { brings_another, author: same(authors(self.dirs, &m.from), authors(self.dirs, to)) });
         f
+    }
+
+    /// Every rule for a downloaded group, whose mods may be of several planned ones by now.
+    fn judge(&self, ready: &Ready) -> Vec<(&PlanMod, Vec<Rule>)> {
+        let planned: Vec<_> = ready.mods.iter()
+            .filter_map(|r| self.plan.groups.iter().flat_map(|g| &g.mods).find(|m| m.kind == r.kind && m.id == r.id).map(|m| (m, r))).collect();
+        let brings_another = planned.len() < ready.mods.len() || planned.iter().any(|(_, r)| r.switch_on);
+        planned.into_iter().map(|(m, r)| (m, waits_for(&self.downloaded(m, &r.to, brings_another)))).collect()
     }
 
     fn wait(&self, m: &PlanMod, rules: Vec<Rule>, with: Option<String>) -> Waiting {
@@ -619,11 +603,6 @@ impl Judge<'_> {
     }
 }
 
-/// A mod the switch would add or switch on, beside the ones the player has.
-fn comes_along(m: &ReadyMod) -> bool {
-    m.from.is_none() || m.switch_on
-}
-
 fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress,
             report: &mut Report) -> Result<()> {
     let choices = choice::load(dirs).choices;
@@ -641,10 +620,11 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
         return Ok(());
     }
     let plan = updates.plan(pass.profile, &wanted, progress)?;
-    let judge = Judge {
+    let mut judge = Judge {
         dirs,
         statuses,
         pass,
+        plan: &plan,
         receipts: receipt::load(dirs)?,
         known: remember(dirs, &plan, pass.now)?,
         server_time: updates.server_time(),
@@ -665,7 +645,7 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
     }
     let mut eligible = Vec::new();
     for g in &plan.groups {
-        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(&plan, m)))).collect();
+        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
         // a group no rule is against is one the player chose as a whole (Rule::NotChosen)
         if !judge.hold(&judged, report) {
             eligible.push(g.id.clone());
@@ -684,26 +664,26 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }
     }
-    let judge = Judge { known: keep_downloads(dirs, &plan, &fetched)?, ..judge };
+    judge.known = keep_downloads(dirs, &plan, &fetched)?;
+    judge.receipts = receipt::load(dirs)?;
     for ready in &fetched.ready {
-        let Some(g) = plan.groups.iter().find(|g| g.id == ready.group) else { continue };
-        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.downloaded(&plan, m, ready)))).collect();
-        if judge.hold(&judged, report) {
+        judge.look_again();
+        let judged = judge.judge(ready);
+        if judged.is_empty() || judge.hold(&judged, report) {
             continue;
         }
         if progress.canceled() {
             break;
         }
         match updates.switch(ready)? {
+            // 0: the profile had it already
+            Outcome::Updated(s) if s.history == 0 => {}
             Outcome::Updated(s) => {
                 update_state(dirs, |state| state.untold.push(s.history))?;
                 report.updated.push(s);
             }
-            // the game started in between: nothing that installs itself waits in the queue
-            Outcome::Waiting(r) => {
-                updates.cancel(&r.profile, &r.group)?;
-                report.waiting.extend(g.mods.iter().map(|m| judge.wait(m, vec![Rule::GameOpen], None)));
-            }
+            // the game started in between
+            Outcome::Waiting(_) => report.waiting.extend(judged.iter().map(|(m, _)| judge.wait(m, vec![Rule::GameOpen], None))),
             Outcome::Failed(f) => {
                 crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", f.names.join(", "), f.error.message));
             }
@@ -728,16 +708,12 @@ fn keep_waiting(dirs: &DataDirs, profile: &str, waiting: &[Waiting]) -> Result<(
 fn keep_downloads(dirs: &DataDirs, plan: &Plan, fetched: &Fetched) -> Result<BTreeMap<String, Known>> {
     update_state(dirs, |s| {
         for ready in &fetched.ready {
-            for m in plan.groups.iter().filter(|g| g.id == ready.group).flat_map(|g| &g.mods) {
+            for r in &ready.mods {
                 // without a date from the source, what an earlier pass noted stays
-                if m.published.is_none() {
-                    continue;
-                }
-                let planned = s.known.get(&version_key(m.kind, &m.id, &m.version)).cloned();
-                let to = ready.mods.iter().find(|r| r.kind == m.kind && r.id == m.id);
-                if let (Some(mut k), Some(to)) = (planned, to) {
-                    k.hash = Some(to.to.hash.clone());
-                    s.known.insert(version_key(m.kind, &m.id, &to.to.version), k);
+                let Some(m) = plan.groups.iter().flat_map(|g| &g.mods).find(|m| m.kind == r.kind && m.id == r.id && m.published.is_some()) else { continue };
+                if let Some(mut k) = s.known.get(&version_key(m.kind, &m.id, &m.version)).cloned() {
+                    k.hash = Some(r.to.hash.clone());
+                    s.known.insert(version_key(m.kind, &m.id, &r.to.version), k);
                 }
             }
         }

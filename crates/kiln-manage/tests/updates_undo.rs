@@ -119,7 +119,8 @@ impl World {
     fn ready(&self, to: Vec<LibraryRef>) -> Ready {
         let mods: Vec<ReadyMod> = to.into_iter().map(|to| ReadyMod { kind: to.kind, id: to.id.clone(), name: to.id.clone(),
             from: Some(self.now(to.kind, &to.id)), to, switch_on: false }).collect();
-        Ready { profile: self.pid(), group: format!("{}/{}", mods[0].kind.as_str(), mods[0].id), mods, notes: Vec::new() }
+        let created = profile::get(&self.dirs, &self.pid()).unwrap().created;
+        Ready { profile: self.pid(), created, group: format!("{}/{}", mods[0].kind.as_str(), mods[0].id), mods, notes: Vec::new() }
     }
     /// A new version of each mod, downloaded (imported) but not switched to.
     fn downloaded(&self, mods: &[(&str, &str)]) -> Ready {
@@ -664,4 +665,110 @@ fn a_copy_made_while_settings_wait_has_todays_data() {
     assert_eq!(data_of(&w).0.as_deref(), Some("data since"));
     // 1.0.0's own settings, which were still waiting
     old_settings(&w);
+}
+
+/// A second profile with the same mod.
+fn second_profile(w: &World, name: &str, data_dir: profile::DataDirMode) -> String {
+    let mods = profile::get(&w.dirs, &w.pid()).unwrap().mods;
+    let mut p = profile::create(&w.dirs, name, None).unwrap();
+    (p.mods, p.data_dir) = (mods, data_dir);
+    profile::save(&w.dirs, &p).unwrap().id
+}
+
+/// The shared data is in the game's folder, which may have another profile loaded by the time the player goes back.
+#[test]
+fn data_in_a_game_that_has_another_profile_now_comes_back_too() {
+    let w = world("other-loaded");
+    let id = rewritten(&w);
+    let mine = w.pid();
+    let other = profile::create(&w.dirs, "Empty", None).unwrap().id;
+    profile::activate(&w.dirs, &other, &w.g).unwrap();
+    assert_eq!(w.pid(), other);
+    assert_eq!(before::preview(&w.dirs, id).unwrap().mods[0].data, DataState::Changed);
+    let key = ["kiln/stacks".to_string()];
+    let e = before::undo(&w.dirs, None, &|_| Ok(true), id, &key).unwrap_err();
+    assert_eq!(e.code, ErrorCode::GameRunning, "that game may be writing the data: {e:?}");
+    assert_eq!(data_of(&w).0.as_deref(), Some("data two"));
+
+    before::undo(&w.dirs, None, &not_running, id, &key).unwrap();
+    assert_eq!(profile::get(&w.dirs, &mine).unwrap().mods.kiln[0].version, "1.0.0");
+    assert_eq!(data_of(&w), (Some("data one".into()), None));
+    assert_eq!(text(&w.dirs.profile(&mine), "config/stacks.json").as_deref(), Some("one"));
+}
+
+#[test]
+fn data_on_a_drive_that_is_not_there_is_said_and_the_rest_can_still_go_back() {
+    let w = world("no-drive");
+    let id = rewritten(&w);
+    let (mine, away) = (w.pid(), w.root.join("unplugged"));
+    std::fs::rename(&w.g.path, &away).unwrap();
+    let undo = |data: &[String]| before::undo(&w.dirs, None, &not_running, id, data);
+    let e = undo(&["kiln/stacks".into()]).unwrap_err();
+    assert!(e.code == ErrorCode::NotFound && e.message.contains("Connect that drive"), "{e:?}");
+    assert_eq!(profile::get(&w.dirs, &mine).unwrap().mods.kiln[0].version, "2.0.0");
+    undo(&[]).unwrap();
+    assert_eq!(profile::get(&w.dirs, &mine).unwrap().mods.kiln[0].version, "1.0.0");
+    assert_eq!(text(&w.dirs.profile(&mine), "config/stacks.json").as_deref(), Some("one"));
+    std::fs::rename(&away, &w.g.path).unwrap();
+    assert_eq!(data_of(&w).0.as_deref(), Some("data two"), "today's data stays");
+}
+
+#[test]
+fn the_preview_names_the_profiles_that_share_the_data() {
+    let w = world("sharers");
+    let id = rewritten(&w);
+    second_profile(&w, "Duo", profile::DataDirMode::Shared);
+    second_profile(&w, "On its own", profile::DataDirMode::Profile);
+    profile::create(&w.dirs, "Without the mod", None).unwrap();
+    assert_eq!(before::preview(&w.dirs, id).unwrap().mods[0].data_also, ["Duo"]);
+
+    let mut p = profile::get(&w.dirs, &w.pid()).unwrap();
+    p.data_dir = profile::DataDirMode::Profile;
+    profile::save(&w.dirs, &p).unwrap();
+    assert!(before::preview(&w.dirs, id).unwrap().mods[0].data_also.is_empty());
+}
+
+/// Settings wait to be put back, and the next switch is cut off before its save: they still wait.
+#[test]
+fn settings_that_wait_survive_a_switch_that_never_happened() {
+    for step in [apply::Step::Journaled, apply::Step::KeptPrepared] {
+        let w = world(&format!("waits-{step:?}"));
+        let first = rewritten(&w);
+        before::stop_undo_for_tests(Some(UndoStep::Saved));
+        assert!(catch_unwind(AssertUnwindSafe(|| w.undo(first, &[]))).is_err());
+        new_settings(&w); // nothing is back yet
+        let ready = w.downloaded(&[("stacks", "3.0.0")]);
+        apply::stop_for_tests(Some(step));
+        assert!(catch_unwind(AssertUnwindSafe(|| w.switch(&ready))).is_err(), "{step:?} was not reached");
+        w.recover_update();
+        assert_eq!(w.version("stacks"), "1.0.0", "{step:?}");
+        before::recover(&w.dirs, &not_running).unwrap();
+        old_settings(&w);
+        w.go_to_kept("stacks");
+        new_settings(&w);
+    }
+}
+
+/// The copies of a deleted profile are not a new one's, even when it has the same id.
+#[test]
+fn a_new_profile_with_the_same_id_has_nothing_to_go_back_to() {
+    let w = world("same-id");
+    let id = rewritten(&w);
+    let mine = profile::get(&w.dirs, &w.pid()).unwrap();
+    let other = profile::create(&w.dirs, "Empty", None).unwrap().id;
+    profile::activate(&w.dirs, &other, &w.g).unwrap();
+    profile::delete(&w.dirs, &mine.id).unwrap();
+    let mut again = profile::create(&w.dirs, &mine.name, None).unwrap();
+    assert_eq!(again.id, mine.id, "the id is used again");
+    again.mods = mine.mods.clone();
+    let again = profile::save(&w.dirs, &again).unwrap();
+    put(&w.dirs.profile(&again.id), "config/stacks.json", b"the new one's");
+    assert_eq!(before::preview(&w.dirs, id).unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(before::undo(&w.dirs, None, &not_running, id, &[]).unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(before::latest_for(&w.dirs, &again.id, ModKind::Kiln, "stacks").unwrap(), None);
+    // and an ordinary change of version puts none of them back
+    let old = w.import(&mod_src(&w.root, "stacks", "1.0.0"), ModKind::Kiln);
+    kept::rollback(&w.dirs, None, &again.id, ModKind::Kiln, "stacks", Some(&kept::VersionRef { version: old.version, hash: old.hash })).unwrap();
+    assert_eq!(profile::get(&w.dirs, &again.id).unwrap().mods.kiln[0].version, "1.0.0");
+    assert_eq!(text(&w.dirs.profile(&again.id), "config/stacks.json").as_deref(), Some("the new one's"));
 }

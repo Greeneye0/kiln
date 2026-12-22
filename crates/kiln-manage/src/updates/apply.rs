@@ -15,6 +15,7 @@ mod env;
 mod planning;
 mod switching;
 
+pub(super) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
 pub use switching::{stop_for_tests, Step};
 
@@ -42,7 +43,8 @@ pub struct Ctx<'a> {
     pub nexus: Option<&'a Catalog>,
     /// None: Crucible is off in this build.
     pub crucible: Option<&'a Crucible<'a>>,
-    /// Does this game run now? The launcher asks the process list.
+    /// Does this game run now? The launcher asks the process list. A game that is being started counts: its mods are read
+    /// before its process can be seen.
     pub running: &'a dyn Fn(&GameInstall) -> Result<bool>,
 }
 
@@ -88,7 +90,7 @@ pub struct PlanMod {
     pub side: Option<Side>,
     /// A server and its players need this mod in the same version.
     pub shared_with_server: bool,
-    /// When the new version was published (RFC 3339), when the source says.
+    /// Since when the source has offered this file (RFC 3339), when it says.
     pub published: Option<String>,
     /// Bytes to download, when known before asking for them.
     pub size: Option<u64>,
@@ -125,10 +127,10 @@ pub enum Why {
     NotPremium,
     /// A modpack brings the mod and the player has not taken it over.
     Pinned,
+    /// The player chose to stay on the version the profile has ([`super::choice::Choice::Stay`]).
+    Stays,
     /// The player went back from this version.
     Undone,
-    /// Another mod of the profile would stop loading ([`Blocked::message`] names it).
-    WouldBreak,
     /// The source cannot be asked in this build, or the release is not as the check saw it.
     Unavailable,
 }
@@ -196,6 +198,9 @@ pub struct ReadyMod {
 #[serde(rename_all = "camelCase")]
 pub struct Ready {
     pub profile: String,
+    /// When that profile was made: another one may get its id once it is deleted.
+    #[serde(default)]
+    pub created: String,
     pub group: String,
     pub mods: Vec<ReadyMod>,
     /// One sentence each, for the player.
@@ -243,7 +248,7 @@ pub struct Switched {
     pub activated: Vec<crate::profile::Activation>,
     /// Games it could not be written into now, with why: the next Play writes it.
     pub not_activated: Vec<String>,
-    /// Its entry in [`super::history`].
+    /// Its entry in [`super::history`]; 0: the profile already had it.
     pub history: u64,
 }
 
@@ -260,7 +265,12 @@ pub enum Outcome {
 /// writes the game's profile. With a game of the profile running the group is queued instead. `Err` only for a failure
 /// that says nothing about the group (the data folder).
 pub fn switch(ctx: &Ctx, ready: &Ready) -> Result<Outcome> {
-    switching::switch(ctx, ready)
+    switching::switch(ctx, ready, true)
+}
+
+/// [`switch`] for an update nobody pressed a button for: [`Outcome::Waiting`] says that a game runs, and nothing waits.
+pub(super) fn switch_or_leave(ctx: &Ctx, ready: &Ready) -> Result<Outcome> {
+    switching::switch(ctx, ready, false)
 }
 
 /// "Update" and "Update all": [`fetch`], then [`switch`] group by group.
@@ -286,8 +296,14 @@ pub fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outcome>> {
     switching::apply_queued(ctx, profile)
 }
 
+/// The Library entries that waiting updates bring, with their profile: Clean up leaves them.
+pub(crate) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
+    switching::needed(dirs)
+}
+
 /// What a crash left of a switch: finished when the profile was saved, taken back when it was not. Call it at the
-/// launcher's start; [`switch`] and [`apply_queued`] call it too. -> sentences for the player.
+/// launcher's start; [`switch`] and [`apply_queued`] call it too. An `Err` stops further updates, never Play.
+/// -> sentences for the player.
 pub fn recover(ctx: &Ctx) -> Result<Vec<String>> {
     switching::recover(ctx)
 }

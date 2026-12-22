@@ -1,13 +1,18 @@
-//! The games a profile runs in, and the Kiln in each of them.
+//! The games a profile runs in, the Kiln in each of them, and what a Library entry says about itself.
 
 use super::Ctx;
 use crate::game::{GameInstall, GameKind};
-use crate::manifest::{ModKind, RunSide, KILN_MANIFEST};
+use crate::library::LibraryRef;
+use crate::manifest::{Clients, KilnManifest, ModKind, RunSide, Side, KILN_ID, KILN_MANIFEST, NATIVE_MANIFEST};
 use crate::paths::DataDirs;
-use crate::profile::Profile;
+use crate::profile::{Profile, ProfileMod};
 use crate::resolver::ModState;
+use crate::semver::SemVersion;
 use crate::updates::status::Compatibility;
 use crate::Result;
+
+/// The largest manifest read for its author names.
+const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One game of a profile.
 pub(super) struct Runtime {
@@ -53,7 +58,7 @@ fn installed_kiln(dirs: &DataDirs, game: &GameInstall) -> Option<(String, String
     }
     let bundle = crate::bundle::find(dirs, &receipt.runtime.version).ok()?;
     let api = crate::bundle::read(&bundle.file).ok()?.api?;
-    crate::semver::SemVersion::parse(&receipt.runtime.version).ok()?;
+    SemVersion::parse(&receipt.runtime.version).ok()?;
     Some((receipt.runtime.version, api))
 }
 
@@ -75,13 +80,65 @@ pub(super) fn fit(games: &[Runtime], mut judge: impl FnMut(RunSide, &str) -> Com
     if all { Compatibility::Compatible } else { Compatibility::Unknown }
 }
 
-/// The mod's manifest in a Library entry's folder, for the kinds that have one with dependencies.
-pub(super) fn manifest_in(folder: &std::path::Path) -> Option<crate::manifest::KilnManifest> {
-    if folder.join(KILN_MANIFEST).is_file() {
-        return crate::manifest::read_kiln(folder).ok();
-    }
-    crate::manifest::read_native(folder).ok().map(|n| crate::profile::native_as_manifest(&n))
+// ------------------------------------------------------------------------------------------------ versions and entries
+
+/// A version as updates compare it: a tag's leading `v` does not count.
+pub(super) fn version_of(v: &str) -> Option<SemVersion> {
+    SemVersion::try_parse(v.strip_prefix('v').unwrap_or(v))
 }
+
+/// `a` is a higher version than `b` (false when either is no version).
+pub(in crate::updates) fn newer(a: &str, b: &str) -> bool {
+    version_of(a).zip(version_of(b)).is_some_and(|(a, b)| a.compare(&b) == std::cmp::Ordering::Greater)
+}
+
+pub(in crate::updates) fn is(m: &ProfileMod, r: &LibraryRef) -> bool {
+    m.version == r.version && m.hash == r.hash
+}
+
+pub(in crate::updates) fn in_library(dirs: &DataDirs, r: &LibraryRef) -> bool {
+    crate::library::record(dirs, r).is_ok() && crate::library::path_of(dirs, r).is_ok_and(|p| p.exists())
+}
+
+pub(in crate::updates) fn name_of(dirs: &DataDirs, r: &LibraryRef) -> String {
+    crate::library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone())
+}
+
+/// A Library entry's manifest, for the kinds that have one with dependencies (a package's lies beside it).
+pub(super) fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> {
+    let folder = crate::library::path_of(dirs, r).ok()?;
+    if folder.join(KILN_MANIFEST).is_file() {
+        return crate::manifest::read_kiln(&folder).ok();
+    }
+    crate::manifest::read_native(&folder).ok().map(|n| crate::profile::native_as_manifest(&n))
+}
+
+/// The mods a Library entry needs: (id, versions).
+pub(in crate::updates) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
+    manifest(dirs, r)
+        .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
+        .unwrap_or_default()
+}
+
+/// A server and its players need the same version of this mod.
+pub(in crate::updates) fn shared_with_server(dirs: &DataDirs, r: &LibraryRef) -> bool {
+    manifest(dirs, r).is_some_and(|m| m.side != Side::Client && m.players_clients() != Clients::None)
+}
+
+/// The authors an entry's own manifest names, for comparing. None: it names nobody, or there is no manifest of the
+/// author's to read.
+pub(in crate::updates) fn authors(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<String>> {
+    let file = match r.kind {
+        ModKind::Kiln => KILN_MANIFEST,
+        ModKind::Native => NATIVE_MANIFEST,
+        _ => "mod.json",
+    };
+    let folder = crate::library::path_of(dirs, r).ok()?;
+    let (_, root) = crate::updates::coordinator::authored_manifest(&folder, file, MAX_MANIFEST_BYTES)?;
+    crate::crucible::mod_updates::authors_of(&root.to_value())
+}
+
+// ------------------------------------------------------------------------------------------------ what a change breaks
 
 /// A mod that loads with the profile as it is and would not after the change, or a new version that would not load.
 pub(super) struct Break {

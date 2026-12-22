@@ -41,7 +41,7 @@ use std::sync::{Arc, Condvar, Mutex};
 pub const API_HOST: &str = "api.github.com";
 /// The two hosts GitHub redirects an asset read to.
 pub const ASSET_HOSTS: [&str; 2] = ["release-assets.githubusercontent.com", "objects.githubusercontent.com"];
-const API_VERSION: &str = "2022-11-28";
+pub(super) const API_VERSION: &str = "2022-11-28";
 pub const PER_PAGE: usize = 100;
 pub const MAX_PAGES: usize = 5;
 /// The bound of one page of the release list.

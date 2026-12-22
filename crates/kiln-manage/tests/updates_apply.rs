@@ -56,16 +56,23 @@ impl Hub {
     fn publish(&self, id: &str, version: &str, zip: &Path, digest: bool) {
         let bytes = std::fs::read(zip).unwrap();
         let rid = release_id(id, version);
-        let mut asset = json!({"id": rid * 10, "name": format!("{id}-{version}.zip"), "size": bytes.len()});
+        let mut asset = json!({"id": rid * 10, "name": format!("{id}-{version}.zip"), "size": bytes.len(), "updated_at": "2026-12-01T10:05:00Z"});
         if digest {
             asset["digest"] = json!(format!("sha256:{}", kiln_manage::hash::sha256_hex(&bytes)));
         }
         let release = json!({"id": rid, "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
             "published_at": "2026-12-01T10:00:00Z", "assets": [asset]});
         let mut json = self.json.lock().unwrap();
-        json.insert(listing_url(id), json!([release.clone()]));
+        json.entry(listing_url(id)).or_insert_with(|| json!([])).as_array_mut().unwrap().insert(0, release.clone());
         json.insert(release_url(id, rid), release);
         self.files.lock().unwrap().insert(download_url(id, version), bytes);
+    }
+
+    /// Changes the newest release of `example/<id>` in every answer about it.
+    fn edit(&self, id: &str, version: &str, f: impl Fn(&mut Value)) {
+        let mut json = self.json.lock().unwrap();
+        f(json.get_mut(&release_url(id, release_id(id, version))).unwrap());
+        f(&mut json.get_mut(&listing_url(id)).unwrap()[0]);
     }
 
     /// Serves these bytes where the release file was.
@@ -284,6 +291,36 @@ impl World {
     }
 }
 
+impl World {
+    /// The player picks a version by hand.
+    fn pick(&self, r: &LibraryRef) {
+        let mut p = profile::get(&self.dirs, &self.pid).unwrap();
+        let m = p.mods.list_mut(r.kind).iter_mut().find(|m| m.id == r.id).unwrap();
+        (m.version, m.hash) = (r.version.clone(), r.hash.clone());
+        profile::save(&self.dirs, &p).unwrap();
+    }
+
+    /// "lamp" 1.0.0 in the profile and 1.1.0 ready in the Library.
+    fn lamp_ready(&self, hub: &Hub) -> Ready {
+        self.add(zip_of("lamp", "1.0.0"));
+        self.release(hub, zip_of("lamp", "1.1.0"));
+        self.ready(hub, &self.plan(hub, &self.wanted(hub, &["lamp"])))
+    }
+
+    fn updates(&self, file: &str) -> PathBuf {
+        self.dirs.root.join("updates").join(file)
+    }
+
+    /// Cuts the switch of `ready` off at `step`.
+    fn cut(&self, hub: &Hub, ready: &Ready, step: Step) {
+        let ctx = ctx(self, hub, &CLOSED);
+        apply::stop_for_tests(Some(step));
+        let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| apply::switch(&ctx, ready)));
+        apply::stop_for_tests(None);
+        assert!(cut.is_err(), "{step:?} was not reached");
+    }
+}
+
 const CLOSED: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(false);
 const RUNNING: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(true);
 
@@ -319,7 +356,7 @@ fn an_update_goes_in_keeps_the_old_version_and_is_written_down() {
     assert!(plan.blocked.is_empty(), "{:?}", plan.blocked);
     let m = &plan.groups[0].mods[0];
     // no kiln-release.json: nothing says which mod API it needs
-    assert_eq!((m.version.as_str(), m.fit, m.published.as_deref()), ("1.1.0", Compatibility::Unknown, Some("2026-12-01T10:00:00Z")));
+    assert_eq!((m.version.as_str(), m.fit, m.published.as_deref()), ("1.1.0", Compatibility::Unknown, Some("2026-12-01T10:05:00Z")));
     assert_eq!(plan.download_bytes, m.size.unwrap());
     assert_eq!(w.mods(), ["lamp 1.0.0"], "a plan changes nothing");
 
@@ -683,6 +720,220 @@ fn a_pack_mod_is_left_to_its_pack_until_the_player_takes_it_over() {
     assert_eq!(w.plan(&hub, &wanted).blocked[0].why, Why::Pinned);
 }
 
+#[test]
+fn a_file_swapped_into_an_old_release_is_as_old_as_the_swap() {
+    let w = world("swapped");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    let published = || w.plan(&hub, &w.wanted(&hub, &["lamp"])).groups[0].mods[0].published.clone();
+    hub.edit("lamp", "1.1.0", |r| r["assets"][0]["updated_at"] = json!("2026-12-20T08:00:00Z"));
+    assert_eq!(published().as_deref(), Some("2026-12-20T08:00:00Z"));
+    // a release made public long after its file was put there
+    hub.edit("lamp", "1.1.0", |r| r["published_at"] = json!("2026-12-21T08:00:00Z"));
+    assert_eq!(published().as_deref(), Some("2026-12-21T08:00:00Z"));
+    // one of the two is not said: no date
+    hub.edit("lamp", "1.1.0", |r| r["assets"][0]["updated_at"] = Value::Null);
+    assert_eq!(published(), None);
+}
+
+#[test]
+fn a_mod_set_to_stay_stays_whatever_asks_for_another_version() {
+    let w = world("stays");
+    let hub = Hub::default();
+    let lib = w.add(zip_of("lib", "1.0.0"));
+    w.add(Zip { deps: &[("lib", ">=1.0.0")], ..zip_of("tool", "1.0.0") });
+    w.import(zip_of("lib", "1.1.0"));
+    w.release(&hub, zip_of("lib", "1.1.0"));
+    w.release(&hub, Zip { deps: &[("lib", ">=1.1.0")], ..zip_of("tool", "1.1.0") });
+    let ready = w.ready(&hub, &w.plan(&hub, &w.wanted(&hub, &["tool", "lib"])));
+    choice::set_mod(&w.dirs, ModKind::Kiln, "lib", Choice::Stay).unwrap();
+    let plan = w.plan(&hub, &w.wanted(&hub, &["tool", "lib"]));
+    assert_eq!((plan.blocked.len(), plan.blocked[0].id.as_str(), plan.blocked[0].why), (1, "lib", Why::Stays), "{plan:?}");
+
+    // another mod's update needs it newer, and the Library has that version
+    let (updated, failed) = told(&w.update(&hub, &plan));
+    assert!(updated.is_empty());
+    assert!(failed[0].code == ErrorCode::Refused && failed[0].message.contains("LIB"), "{failed:?}");
+    // and a group that was ready before the player said so
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let (_, failed) = told(&[apply::switch(&ctx, &ready).unwrap()]);
+    assert!(failed[0].code == ErrorCode::Conflict && failed[0].message.contains("stays"), "{failed:?}");
+    assert_eq!(w.mods(), ["lib 1.0.0", "tool 1.0.0"]);
+    assert!(library::list(&w.dirs, Some(ModKind::Kiln)).unwrap().iter().any(|m| m.versions.iter().any(|v| v.hash == lib.hash)));
+}
+
+#[test]
+fn a_version_left_by_picking_an_older_one_is_not_offered_until_a_newer_comes() {
+    let w = world("picked");
+    let hub = Hub::default();
+    let old = w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    w.update(&hub, &w.plan(&hub, &w.wanted(&hub, &["lamp"])));
+    w.pick(&old);
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    assert_eq!(plan.blocked[0].why, Why::Undone, "{plan:?}");
+    w.release(&hub, zip_of("lamp", "1.2.0"));
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    assert!(plan.blocked.is_empty(), "{plan:?}");
+    assert_eq!(plan.groups[0].mods[0].version, "1.2.0");
+}
+
+/// A deleted profile's id is free again: nothing that was the old one's happens to the new one.
+#[test]
+fn a_new_profile_with_a_deleted_ones_id_gets_nothing_of_it() {
+    let w = world("again");
+    let hub = Hub::default();
+    let old = w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    let make = || {
+        let mut p = profile::create(&w.dirs, "Other", None).unwrap();
+        p.mods.kiln.push(profile::ProfileMod { id: old.id.clone(), version: old.version.clone(), hash: old.hash.clone(), enabled: true });
+        profile::save(&w.dirs, &p).unwrap().id
+    };
+    let version = |id: &str| profile::get(&w.dirs, id).unwrap().mods.kiln[0].version.clone();
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let first = make();
+    let plan = apply::plan(&ctx, &first, &w.wanted(&hub, &["lamp"]), &mut NoProgress).unwrap();
+    let waiting = apply::fetch(&ctx, &plan, None, &mut NoProgress).unwrap().ready.remove(0);
+    // one that waits, and one whose switch is cut off
+    put(&w.dirs.root, "updates/queued.json", json!({"format": 1, "groups": [waiting]}).to_string().as_bytes());
+    w.cut(&hub, &waiting, Step::Journaled);
+    profile::delete(&w.dirs, &first).unwrap();
+    assert_eq!(make(), first, "the id is used again");
+    let out = apply::apply_queued(&ctx, None).unwrap();
+    assert_eq!(told(&out).1[0].code, ErrorCode::NotFound, "{out:?}");
+    assert!(apply::queued(&w.dirs).unwrap().is_empty());
+    assert_eq!((version(&first).as_str(), history::list(&w.dirs).unwrap().len()), ("1.0.0", 0));
+
+    // what the old one went back from is offered to the new one
+    let plan = apply::plan(&ctx, &first, &w.wanted(&hub, &["lamp"]), &mut NoProgress).unwrap();
+    apply::update(&ctx, &plan, None, &mut NoProgress).unwrap();
+    let id = history::list(&w.dirs).unwrap()[0].id;
+    history::mark_undone(&w.dirs, id).unwrap();
+    profile::delete(&w.dirs, &first).unwrap();
+    make();
+    let plan = apply::plan(&ctx, &first, &w.wanted(&hub, &["lamp"]), &mut NoProgress).unwrap();
+    assert_eq!(plan.groups.len(), 1, "{plan:?}");
+}
+
+#[test]
+fn clean_up_leaves_what_a_waiting_update_needs() {
+    let w = world("cleanup");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    let new = ready.mods[0].to.clone();
+    let running = ctx(&w, &hub, &RUNNING);
+    assert!(library::unused(&w.dirs).unwrap().contains(&new), "nothing lists it yet");
+    assert!(matches!(apply::switch(&running, &ready).unwrap(), Outcome::Waiting(_)));
+    assert!(!library::unused(&w.dirs).unwrap().contains(&new));
+    let report = library::remove_many_with(&w.dirs, std::slice::from_ref(&new), false, &mut |_, _| Ok(None)).unwrap();
+    assert!(report.removed.is_empty() && report.failed[0].error.message.contains("waiting update"), "{report:?}");
+    assert_eq!(told(&apply::apply_queued(&ctx(&w, &hub, &CLOSED), None).unwrap()).0, ["lamp"]);
+
+    // and one whose switch was cut off before the profile had it
+    let (w, hub) = (world("cleanup-cut"), Hub::default());
+    let ready = w.lamp_ready(&hub);
+    w.cut(&hub, &ready, Step::Journaled);
+    assert!(!library::unused(&w.dirs).unwrap().contains(&ready.mods[0].to));
+}
+
+/// While a switch that is in cannot be written down, no other one takes its journal's place.
+#[test]
+fn no_second_switch_before_the_first_is_written_down() {
+    let w = world("unwritten");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    w.add(zip_of("bell", "1.0.0"));
+    w.release(&hub, zip_of("bell", "1.1.0"));
+    let bell = w.ready(&hub, &w.plan(&hub, &w.wanted(&hub, &["bell"])));
+    w.cut(&hub, &ready, Step::Saved);
+    let history_file = w.updates("history.json");
+    std::fs::write(&history_file, r#"{"format": 9, "entries": []}"#).unwrap();
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let e = apply::recover(&ctx).unwrap_err();
+    assert!(e.message.contains("LAMP"), "{e:?}");
+    assert!(apply::switch(&ctx, &bell).is_err());
+    assert_eq!(w.mods(), ["bell 1.0.0", "lamp 1.1.0"]);
+    std::fs::remove_file(&history_file).unwrap();
+    assert_eq!(told(&[apply::switch(&ctx, &bell).unwrap()]).0, ["bell"]);
+    let names: Vec<String> = history::list(&w.dirs).unwrap().into_iter().flat_map(|e| e.names).collect();
+    assert_eq!(names, ["BELL", "LAMP"]);
+}
+
+#[test]
+fn after_a_cut_off_switch_a_version_picked_by_hand_and_the_copy_both_stay() {
+    let w = world("cut-then-picked");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    w.cut(&hub, &ready, Step::Journaled);
+    let copies = || std::fs::read_dir(w.updates("before")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
+    assert_eq!(copies(), 1);
+    w.pick(&w.import(zip_of("lamp", "1.0.5")));
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let notes = apply::recover(&ctx).unwrap();
+    assert!(notes[0].contains("changed since"), "{notes:?}");
+    assert_eq!((w.mods(), copies()), (vec!["lamp 1.0.5".to_string()], 1));
+    assert!(apply::recover(&ctx).unwrap().is_empty());
+    let (_, failed) = told(&[apply::switch(&ctx, &ready).unwrap()]);
+    assert!(failed[0].message.contains("changed since"), "{failed:?}");
+}
+
+#[test]
+fn a_game_that_starts_during_the_copy_is_not_updated_under() {
+    let w = world("starts");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    let asked = std::cell::Cell::new(0);
+    let starts = |_: &GameInstall| {
+        asked.set(asked.get() + 1);
+        Ok(asked.get() > 1)
+    };
+    assert!(matches!(apply::switch(&ctx(&w, &hub, &starts), &ready).unwrap(), Outcome::Waiting(_)));
+    assert_eq!((w.mods(), apply::queued(&w.dirs).unwrap().len()), (vec!["lamp 1.0.0".to_string()], 1));
+    assert!(!w.updates("switching.json").exists());
+    assert_eq!(std::fs::read_dir(w.updates("before")).unwrap().flatten().filter(|e| e.path().is_dir()).count(), 0, "the copy is gone again");
+    assert_eq!(told(&apply::apply_queued(&ctx(&w, &hub, &CLOSED), None).unwrap()).0, ["lamp"]);
+}
+
+#[test]
+fn a_newer_kilns_list_of_waiting_updates_is_left_alone() {
+    let w = world("newer-queue");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    let newer = r#"{"format": 2, "groups": [], "more": 1}"#;
+    put(&w.dirs.root, "updates/queued.json", newer.as_bytes());
+    assert_eq!(apply::switch(&ctx(&w, &hub, &RUNNING), &ready).unwrap_err().code, ErrorCode::Unsupported);
+    assert_eq!(told(&[apply::switch(&ctx(&w, &hub, &CLOSED), &ready).unwrap()]).0, ["lamp"]);
+    assert_eq!(std::fs::read_to_string(w.updates("queued.json")).unwrap(), newer);
+}
+
+/// Another launcher, or the pass that updates by itself, downloads right now: this one waits and can be canceled.
+#[test]
+fn two_downloads_go_one_after_the_other() {
+    struct Impatient(u32);
+    impl kiln_manage::task::Progress for Impatient {
+        fn report(&mut self, _: Option<f32>, _: &str) {
+            self.0 += 1;
+        }
+        fn canceled(&self) -> bool {
+            self.0 > 1
+        }
+    }
+    let w = world("two");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    let other = std::fs::File::create(w.updates("download.lock")).unwrap();
+    other.lock().unwrap();
+    let ctx = ctx(&w, &hub, &CLOSED);
+    assert_eq!(apply::fetch(&ctx, &plan, None, &mut Impatient(0)).unwrap_err().code, ErrorCode::Canceled);
+    assert!(hub.downloads.lock().unwrap().is_empty());
+    drop(other);
+    assert_eq!(apply::fetch(&ctx, &plan, None, &mut NoProgress).unwrap().ready.len(), 1);
+}
+
 // ------------------------------------------------------------------------------------------------ Nexus Mods
 
 struct Nexus {
@@ -853,4 +1104,41 @@ fn a_mod_set_to_automatic_updates_itself_when_every_rule_holds_and_is_told_once(
     assert_eq!((news.len(), news[0].id), (1, report.updated[0].history));
     auto::told(&w.dirs, &[news[0].id]).unwrap();
     assert!(auto::untold(&w.dirs).unwrap().is_empty());
+}
+
+/// The game starts between the pass's question and its switch, and the player has queued a version of that mod
+/// themselves: theirs stays.
+#[test]
+fn a_pass_never_touches_what_the_player_queued() {
+    let w = world("auto-queue");
+    let hub = Hub::default();
+    let from = w.add(zip_of("lamp", "1.0.0"));
+    let theirs = w.import(zip_of("lamp", "1.0.5"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    hub.declare("lamp", "1.1.0");
+    choice::set_automatic(&w.dirs, true).unwrap();
+    choice::set_shared_too(&w.dirs, true).unwrap();
+    choice::set_mod(&w.dirs, ModKind::Kiln, "lamp", Choice::Automatic).unwrap();
+    let statuses: Vec<ModUpdateStatus> = w.check(&hub);
+    let ready: Ready = serde_json::from_value(json!({"profile": w.pid, "created": profile::get(&w.dirs, &w.pid).unwrap().created, "group": "kiln/lamp",
+        "mods": [{"kind": "kiln", "id": "lamp", "name": "LAMP", "from": from, "to": theirs}]})).unwrap();
+    assert!(matches!(apply::switch(&ctx(&w, &hub, &RUNNING), &ready).unwrap(), Outcome::Waiting(_)));
+    let queued = apply::queued(&w.dirs).unwrap();
+
+    let (asked, started) = (std::cell::Cell::new(0), std::cell::Cell::new(false));
+    // asked before the plan, about the plan, and before the switch
+    let busy = || {
+        asked.set(asked.get() + 1);
+        started.set(asked.get() >= 3);
+        false
+    };
+    let running = |_: &GameInstall| Ok(started.get());
+    let source = Dated(&hub);
+    let ctx = Ctx { github: &source, ..ctx(&w, &hub, &running) };
+    let report = auto::run(&ctx, &statuses, &Pass { profile: &w.pid, busy: &busy, now: kiln_manage::util::now_unix() }, &mut NoProgress);
+    assert!(started.get(), "{report:?}");
+    assert!(report.updated.is_empty(), "{report:?}");
+    assert_eq!(report.waiting.len(), 1, "{report:?}");
+    assert_eq!(apply::queued(&w.dirs).unwrap(), queued);
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
