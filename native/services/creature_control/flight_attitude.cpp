@@ -16,8 +16,10 @@ namespace {
 
 constexpr KilnStr kProgram{"actor_rotation", 14};
 constexpr KilnStr kTransform{"CurrentTransform", 16};
-constexpr double kLevelStep = 6 * 3.14159265358979323846 / 180;  // per 1/60 s, as the engine does for the nose
-constexpr double kUpright = 1e-4;                                // radians
+// Per 1/60 s: 90 degrees a second, which a rider sees as levelling out. The engine takes a nose back four times as fast, so
+// the stage goes on from the angles Kiln wrote last, not from what it finds.
+constexpr double kLevelStep = 1.5 * 3.14159265358979323846 / 180;
+constexpr double kUpright = 1e-4;  // radians
 
 struct Body {
     uint32_t incarnation = 0;

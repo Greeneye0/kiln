@@ -3723,7 +3723,7 @@
           "size": 56
         }
       },
-      "sha256": "08d37cb12d1a8b8ef393e094adbde6e7f5b9acc9d22509f393a3ac7605250b5c"
+      "sha256": "49f7da61fa135cdf312430316484c12ee840c84a67fee3a431ff4740df256d4d"
     },
     "native/core/abi/services/kiln_creatures.h": {
       "function_macros": [
@@ -17111,7 +17111,7 @@
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
     "src/services/kiln_content.rs": "5714ffb3b8c31b10e2f90f1cdd57d4fc7cbf24366bab2ee14e59efa169fe9e64",
-    "src/services/kiln_creature_control.rs": "1341977c5f3c1c4f08d2e37a2ab04714ce583b8377c227f6b9e214da2e632d8c",
+    "src/services/kiln_creature_control.rs": "91ebea9113718870dc551865bd2d673d9f8d50747da7a99840b2ddfa2d74db4f",
     "src/services/kiln_creatures.rs": "09c2c25ebfeea22f1f87b5a5c66f22edfd97f47e16999f3e3f53ff3aac161701",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",

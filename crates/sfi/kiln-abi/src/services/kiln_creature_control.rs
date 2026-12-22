@@ -73,6 +73,7 @@ pub const KILN_FLIGHT_TAKING_OFF: i32 = 1;
 pub const KILN_FLIGHT_TIMED_OUT: i32 = 4;
 pub const KILN_FLIGHT_UNAVAILABLE: i32 = 1;
 pub const KILN_FLIGHT_UNSUPPORTED_BODY: i32 = 3;
+pub const KILN_FLIGHT_VELOCITY_ATTITUDE: i32 = 1;
 pub const KILN_GROUND_JUMP_UNAVAILABLE: i32 = 4;
 pub const KILN_GROUND_NO_AUTHORITY: i32 = 2;
 pub const KILN_GROUND_QUEUED: i32 = 0;
@@ -94,9 +95,11 @@ pub const KILN_LANDING_TOO_FAR: i32 = 5;
 pub const KILN_LANDING_UNAVAILABLE: i32 = 9;
 pub const KILN_LANDING_UNEVEN: i32 = 6;
 pub const KILN_LANDING_WATER: i32 = 8;
+pub const KILN_LAND_AT_SITE: i32 = 1;
 pub const KILN_LAND_RUNNING: i32 = 1;
 pub const KILN_LAND_SETTLE: i32 = 0;
 pub const KILN_TAKE_OFF_LIFT: i32 = 0;
+pub const KILN_TAKE_OFF_PROFILE: i32 = 1;
 pub const KILN_TAKE_OFF_RUNNING: i32 = 1;
 
 #[repr(C)]

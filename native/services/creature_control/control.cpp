@@ -363,34 +363,39 @@ KilnResult KILN_CALL t_land_flight(KilnOwner owner, const KilnFlightAuthority* a
     return flight_land(owner, a, site, s);
 }
 
+// The calls of 1.0 say no first: a refusal for the thread leaves no yes behind either.
 KilnResult KILN_CALL t_take_off(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t, KilnFlightState* s) {
+    no_answer(s);
     TICK_ONLY();
     return flight_take_off(owner, a, t, s);
 }
 
 KilnResult KILN_CALL t_drive_flight_velocity(KilnOwner owner, const KilnFlightVelocity* v, uint32_t* result) {
+    no_answer(result);
     TICK_ONLY();
     return flight_submit_velocity(owner, v, result);
 }
 
 KilnResult KILN_CALL t_read_flight(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* r) {
-    // ACCEPTED is 0: a refusal for the thread must not leave a yes behind.
-    if (r && r->size >= sizeof *r) r->result = r->take_off = KILN_FLIGHT_NOT_READY;
+    no_answer(r);
     TICK_ONLY();
     return flight_read(owner, a, r);
 }
 
 KilnResult KILN_CALL t_check_landing(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    no_answer(c);
     TICK_ONLY();
     return flight_check_landing(owner, a, l, c);
 }
 
 KilnResult KILN_CALL t_land(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    no_answer(c);
     TICK_ONLY();
     return flight_land_checked(owner, a, l, c);
 }
 
 KilnResult KILN_CALL t_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightState* s) {
+    no_answer(s);
     TICK_ONLY();
     return flight_cancel_landing(owner, a, s);
 }
