@@ -750,9 +750,41 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(48, Noted(Chest).Slots);
         StartAgain(hosted, 6);
         Applied.Clear();
+        Backend.Lines.Clear();
         LoadWorld(hosted, 6);
         Assert.Single(TemplateStandIns());
-        Assert.True(GameDataMissing.CopyOfLoadedWorld!.Wait(TimeSpan.FromSeconds(20)));  // not into the next test's copies
+        // the copy from before the first stand-in has these things as the mod made them. A start that loses nothing more asks for
+        // no other: kept copies would in time push out one that holds something lost later (save_backup.h: ten, and each mod's first)
+        Assert.Null(GameDataMissing.CopyOfLoadedWorld);
+        Assert.Empty(Copies);
+        Assert.Single(AllLines(), l => l.EndsWith("until the mod is back: chestmod (not loaded): chestmod.big_chest.prop", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_stand_in_is_copied_again_after_its_mod_was_back_and_after_a_copy_that_failed()
+    {
+        ChestModGone(hosted: false);
+        var made = _answer;
+        _answer = """{"outcome":"failed","reason":"the disk is full"}""";
+        LoadWorld(hosted: false, 5);
+        OneCopy();
+        Save();
+        // not copied: the next start asks again
+        _answer = made;
+        StartAgain(hosted: false, 6);
+        LoadWorld(hosted: false, 6);
+        OneCopy();
+        Save();
+        // the mod is back, and gone again: the world has been the mod's own since, so it is copied
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Family: "Container", Base: "item:Prop_Storage_24_T1_Box",
+            Components: ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:48"]));
+        StartServer(WorldA, 7);
+        Run(120);
+        Save();
+        Templates.Clear();
+        StartAgain(hosted: false, 8);
+        LoadWorld(hosted: false, 8);
+        Assert.Equal(8u, (uint)OneCopy()["revision"]!);
     }
 
     [Theory]

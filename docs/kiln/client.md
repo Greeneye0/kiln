@@ -119,7 +119,8 @@ A chest, station or decoration from a mod stays in your world only while the gam
 start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves out what it does not know
 as it loads the world, with everything inside it, and its next save makes that final. Since 1.0 Kiln keeps most placed
 things as plain ones of the game (below). It still copies the world first, whoever started the game: the Kiln Launcher,
-Steam's Play button, or a server's own start.
+Steam's Play button, or a server's own start. When everything stays as plain things, it copies the world at the first such
+start only: later starts lose nothing more.
 
 ### What stays as a plain thing (since 1.0)
 

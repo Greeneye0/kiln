@@ -1748,7 +1748,7 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   only stacks in bags survive. Not tested in a hosted game yet.
 - **Placed things** get a template stand-in where Kiln can hold them still (since 1.0, [gamedata.md](gamedata.md), "Stand-ins
   for placed things"): chests, decor, benches, beds, signs, doors, levers and teleporters. Factories, plants and water
-  sources get none. Kiln copies the world before its next save all the same
+  sources get none. Kiln copies the world before its next save all the same, at the first start that keeps them
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 - kiln.log: `missing content: 3 item(s) that nothing defines in this start have a stand-in, "[Missing: ...]": stacks of
   them in bags and chests stay: placeholder-items:Kiln_PH_Sword (0x3f56132f), ...`, and for the items that place something:

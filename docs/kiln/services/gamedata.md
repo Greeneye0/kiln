@@ -527,6 +527,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
     stand-in until the next start (the define answers ok, state `placeholder`, with a warning).
   - The stand-in's record stays in the save's record, so the next start makes it again. Clients get it through the content
     sync like any definition.
+  - The record notes that a save held it as a stand-in (`StoodIn`). A load that finds only such things, and nothing lost,
+    asks for no new world copy: one made every start would in time prune a copy that holds a later loss. A copy that failed
+    is asked for again.
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients
   register them in their own world before the values; item references kiln.gamedata changed (perk slots) travel in
   an `"itemdata"` section (kiln.gamedata's item paths: the slot's id goes with it). A clone of this game's own mod is
