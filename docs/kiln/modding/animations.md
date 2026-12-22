@@ -277,8 +277,8 @@ A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, ...), 
 sequence's `SetAnimationFloatInputEvent` (with a `duration`, on a body with Locomotion).
 
 `circular` (default `true`) says the input wraps around, as a direction does: write `false` for a number with ends.
-`smoothing` is the engine's smoothing of the input (default 0.2); `-1` turns it off, for a number that already changes
-smoothly.
+`smoothing` is the engine's smoothing of the input (default 0.2). `-1`, as the game's own graphs have it, stands for none:
+use it for a number that already changes smoothly. How long another value takes to follow the input is not measured.
 
 #### A blend inside a blend
 
@@ -297,7 +297,8 @@ blocks, `AnimationBlock` in C# writes the inner blends as `BlendSpace.Nested`.
 
 - A blend inside has its own `input` (required), `circular` and `smoothing`. A value without a blend beside it stays a
   clip's name. A state's `speed`, `loop` and `blendIn` stay the state's: they cover the whole blend.
-- Kiln sets no depth: the game's own graphs go three deep.
+- A blend inside mixes two clips or more. Kiln sets no depth: the game's own graphs go three deep, and a `blocks/*.json`
+  holds eighteen (JSON files are read 64 levels deep).
 - Clips that are mixed should be as long as each other, or feet slide. The cook warns at the level where they differ.
 
 The cook writes what the engine's own nested blends hold, an item that points at another blend node.
@@ -342,9 +343,10 @@ names as its `input`:
 
 - `GraphInputId("turn")`: the number's id: your own name, `other-mod:turn`, one of the game's (`leanYaw`, ...) or `0x...`;
 - `HoldGraphInput(creature, id, value, priority)`: holds it from the next step on, until you release the lease, your mod
-  unloads or the creature is gone. A refusal says why in `Reason`;
+  unloads or the creature is gone. A refusal says why in `Reason`, and so does the lease while it waits or when it ended;
 - `SetGraphInput(lease, value)`: a new value; cheap enough for every step;
 - `GraphInputOf(creature, id)` and `GraphStateOf(creature)`: what the graph was given in the last step, by the game or a mod.
+  Null: nothing gave it that number (the graph then reads 0), which is not the same as a 0 somebody gave.
 
 A number travels to the players in the game's own data, as the game's numbers do, and each player's game plays the graph
 it has by it: your mod's graph where the player has the mod; for a number the game's own graphs read (`leanYaw`), also a
@@ -399,9 +401,10 @@ public sealed class Leaning : Mod
 Which of `-1` and `1` is left is what your clips make it: if it leans outward, swap them.
 
 **Limits.**
+- `Capabilities.Get("creatures.animation")` says whether this game build takes held numbers.
 - A creature's graph holds **16 numbers** at once, the game's included. A creature that moves takes about 12, so 4 are left
-  for all mods together. With no place free, a hold is refused or waits (`Status` Waiting); Kiln never overwrites another
-  number to make room.
+  for all mods together. The game's numbers come first: with no place free, a hold is refused, or waits (`Status` Waiting,
+  and the lease's `Reason` says so) while the game needs the place. On a player one place more stays the game's.
 - Only bodies the game moves by itself (with Locomotion) take numbers: not props or puppets.
 - A hold is refused when the creature's graph lists no number with that id (and the game gives it none), so a mistyped
   name is found at once. Where Kiln cannot read the graph's list, the hold is taken and the graph simply never reads it.
