@@ -7,7 +7,7 @@ import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
 
 export { ModUpdateHost } from "./Host";
-export { ListStrip } from "./ListStrip";
+export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
 export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";

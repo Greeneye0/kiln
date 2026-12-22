@@ -41,7 +41,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { DetailsUpdate, ListStrip, RowUpdate, rowButton, rowSays, useModInstall } from "../../modInstall";
+import { DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -907,6 +907,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...inMenu.map((l): MenuItem => (l === "updates"
       ? { label: linkText(l), disabled: checking, title: t("mods.list.checkUpdatesHint"), onSelect: runUpdates }
       : { label: linkText(l), onSelect: () => navigate(to[l]) })),
+    ...historyItems(mi, t),
     ...bulkItems,
     ...sets.map((s, i) => restoreItem(s, i === 0)),
     ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
@@ -1268,6 +1269,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               )}
             </div>
             <div className="k-d6-load-tools">
+              <UpdateAll mi={mi} in="header" />
               {(!detailMod || searchExpanded || !!text) ? (
                 <div className="k-d6-search">
                   <Search size={15} aria-hidden />
@@ -1368,6 +1370,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               </div>
             )}
             <div ref={actsEl} className="k-mods-acts">
+              <UpdateAll mi={mi} in="bar" />
               {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
               <FolderNotesButton gameId={game.id} />
               <RecentAddsButton />
@@ -1413,7 +1416,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {selNote && <span className="k-hint">{selNote}</span>}
         </div>
       )}
-      <ListStrip mi={mi} />
+      <UpdateNews mi={mi} />
       {mods.error ? (
         <div className="k-mods-empty" role="alert">
           <p>{t("mods.list.notReadable")}</p>

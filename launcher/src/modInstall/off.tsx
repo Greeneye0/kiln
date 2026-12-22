@@ -3,7 +3,9 @@
 import type * as On from "./index";
 
 export const ModUpdateHost: typeof On.ModUpdateHost = () => null;
-export const ListStrip: typeof On.ListStrip = () => null;
+export const UpdateAll: typeof On.UpdateAll = () => null;
+export const UpdateNews: typeof On.UpdateNews = () => null;
+export const historyItems: typeof On.historyItems = () => [];
 export const DetailsUpdate: typeof On.DetailsUpdate = () => null;
 export const RowUpdate: typeof On.RowUpdate = () => <></>;
 export const rowSays: typeof On.rowSays = () => false;

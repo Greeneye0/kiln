@@ -19,8 +19,18 @@
 /* beside the open panel a row is narrow: it keeps the words, the panel has their link */
 .k-mods.has-detail .k-mod-note [data-testid="row-blocked"] .k-link { display: none; }
 
-.k-mi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); }
-.k-mi-news { color: var(--k-text-0); }
+.k-mi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); color: var(--k-text-0); }
+.k-mods-bar .k-link.k-mi-all-link { color: var(--k-gold-400); font-weight: 500; }
+/* Update all in Hearth Dusk's header: where the card is narrow or the details panel open, an icon and the number */
+:root[data-look="new"] .k-d6-tool-btn.k-mi-all { color: #ffca78; border-color: rgba(255, 197, 86, 0.28); background: rgba(252, 186, 58, 0.08); }
+:root[data-look="new"] .k-d6-tool-btn.k-mi-all:hover { color: #ffe08a; border-color: rgba(255, 202, 120, 0.55); background: rgba(252, 186, 58, 0.16); }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all { padding: 0 9px; }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all-words { display: none; }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all::after { content: attr(data-count); }
+@container loadout (max-width: 700px) {
+  :root[data-look="new"] .k-mi-all-words { display: none; }
+  :root[data-look="new"] .k-mi-all::after { content: attr(data-count); }
+}
 
 .k-mi-details { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .k-mi-details > p, .k-mi-choice > p { margin: 0; }

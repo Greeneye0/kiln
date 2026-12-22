@@ -47,6 +47,12 @@ interface Prof { mods: Record<string, { id: string; version: string }[]> }
 const versionOf = async (page: Page, id: string) =>
   (await api<Prof>(page, "profileGet", "ember-run")).mods.kiln.find((m) => m.id === id)?.version ?? null;
 
+/** "What changed" sits in the list's More menu: no line of its own, so no row moves once something was updated. */
+async function openWhatChanged(page: Page) {
+  await page.locator(".k-hero, .k-d6-load").locator("button.k-mods-more").click();
+  await page.getByRole("menuitem", { name: /What changed|Was sich geändert hat/ }).click();
+}
+
 async function openDetails(page: Page, name: string) {
   await row(page, name).getByRole("button", { name, exact: true }).click();
   await expect(details(page)).toBeVisible();
@@ -61,7 +67,10 @@ for (const look of ["new", "classic"] as const) test(`Update is one click when n
   await expect(win(page)).toHaveCount(0);
   await expect(updateButton(page, "New Items")).toHaveCount(0);
   await expect.poll(() => versionOf(page, "new-items")).toBe("1.1.0");
-  await expect(page.getByTestId("what-changed")).toBeVisible();
+  await openWhatChanged(page);
+  await expect(page.getByTestId("history-window").getByTestId("history-entry")).toContainText("New Items");
+  await win(page).getByRole("button", { name: "Done" }).click();
+  await expect(win(page)).toHaveCount(0);
 
   await toast(page, "New Items is now 1.1.0").getByRole("button", { name: "Undo" }).click();
   await expect(toast(page, "New Items is back on 1.0.0")).toBeVisible();
@@ -134,6 +143,15 @@ test("Update all: a switch per mod, then what went in and what did not, with Try
   await expect(page.getByTestId("result-updated")).toContainText("2 mods updated");
   await expect(failed).toHaveCount(0);
   await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.5.0");
+});
+
+for (const look of ["new", "classic"] as const) test(`Update all takes no line of its own: the list is as tall as without it (${look} look)`, async ({ page }) => {
+  await open(page, { look });
+  await expect(page.getByTestId("update-all")).toBeVisible({ timeout: 10_000 });
+  const listTop = () => page.evaluate(() => Math.round(document.querySelector("ul.k-mods-list")!.getBoundingClientRect().top));
+  const top = await listTop();
+  await page.getByTestId("update-all").evaluate((el) => { (el.closest<HTMLElement>(".k-mods-act") ?? (el as HTMLElement)).style.display = "none"; });
+  expect(await listTop()).toBe(top);
 });
 
 for (const look of ["new", "classic"] as const) test(`while the game runs the update waits, with Cancel, and goes in when the game closes (${look} look)`, async ({ page }) => {
@@ -275,7 +293,11 @@ test("a version that needs a newer Kiln leads to the Kiln update first", async (
 test("the Nexus Mods build installs nothing: the notice and its link only", async ({ page }) => {
   await open(page, { query: "&dist=nexus" });
   await expect(row(page, "New Items").getByRole("button", { name: /Update 1\.1\.0 for New Items: open its page/ })).toBeVisible({ timeout: 10_000 });
-  for (const id of ["row-update", "row-whatsnew", "row-blocked", "update-strip", "update-all", "what-changed"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+  for (const id of ["row-update", "row-whatsnew", "row-blocked", "update-news", "update-all"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+  await page.locator(".k-hero, .k-d6-load").locator("button.k-mods-more").click();
+  await expect(page.getByRole("menuitem").first()).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "What changed" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.evaluate(() => { location.hash = "#/settings/mods"; });
   await expect(page.getByRole("switch", { name: "Check for mod updates once a day" })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Update mods by themselves" })).toHaveCount(0);
@@ -374,7 +396,7 @@ for (const look of ["classic", "new"] as const) {
       await shot(page, name("06-undo"));
       await closeWindow(page);
 
-      await page.getByTestId("what-changed").click();
+      await openWhatChanged(page);
       await expect(page.getByTestId("history-entry").first()).toBeVisible();
       await shot(page, name("07-what-changed"));
       await closeWindow(page);
