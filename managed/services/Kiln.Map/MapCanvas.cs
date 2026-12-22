@@ -140,7 +140,8 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
 }
 
 /// <summary>Whether a map canvas is drawn, and if not, why (<see cref="MapCanvas.Status"/>): the value a mod acts on.
-/// <see cref="MapCanvas.Reason"/> says the same in words. A canvas that waits draws again on its own. Since 1.0.</summary>
+/// <see cref="MapCanvas.Reason"/> says the same in words. A canvas that waits draws again on its own. Values below 64 are
+/// kiln-core's answers; from 64 on they are Kiln.Map's own. A later Kiln can add values to both. Since 1.0.</summary>
 public enum MapCanvasStatus
 {
     /// <summary>The game submitted terrain for it in the last UI frame: <see cref="MapCanvas.Ready"/> is true.</summary>
@@ -170,14 +171,15 @@ public enum MapCanvasStatus
     /// <summary>The canvas was never made: canvases could not draw when <see cref="Map.DrawCanvas"/> was called (a dedicated
     /// server, an older kiln-core, a game version Kiln has not measured, a refusal). It never draws; make a new one once
     /// <see cref="Map.CanvasesAvailable"/> is true.</summary>
-    NotMade = 11,
+    NotMade = 64,
     /// <summary>The canvas was disposed.</summary>
-    Disposed = 12,
+    Disposed = 65,
     /// <summary>The calling mod has unloaded or is unloading: the canvas is gone, or was made after that and never
     /// existed.</summary>
-    ModUnloaded = 13,
-    /// <summary>An answer this Kiln.Map does not know, from a newer kiln-core.</summary>
-    Unknown = 14,
+    ModUnloaded = 66,
+    /// <summary>An answer this Kiln.Map does not know (a newer kiln-core's), or one that contradicts itself:
+    /// <see cref="MapCanvas.Reason"/> has the words.</summary>
+    Unknown = 67,
 }
 
 /// <summary>A mod's map canvas (<see cref="Map.DrawCanvas"/>): the game's world map drawn into a rectangle of the HUD.

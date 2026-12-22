@@ -411,6 +411,7 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     [InlineData(9u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotDrawPass)]
     [InlineData(10u, MapCanvasNative.StateWaiting, MapCanvasStatus.DrawLimit)]
     [InlineData(11u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // a newer kiln-core's
+    [InlineData(64u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // never read as Kiln.Map's own NotMade
     [InlineData(0u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]    // no reason named
     [InlineData(uint.MaxValue, MapCanvasNative.StateOff, MapCanvasStatus.Unknown)]
     public void StatusNamesKilnMapsAnswer(uint why, uint state, MapCanvasStatus expected)
@@ -420,6 +421,16 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(expected, c.Status);
         Assert.False(c.Ready);
         Assert.Equal("in words", c.Reason);
+    }
+
+    // kiln-core's numbers have room to grow: Kiln.Map's own values start at 64 (kiln_map.h leaves those free)
+    [Fact]
+    public void KilnMapsOwnStatusValuesStayOutOfTheCoresNumbers()
+    {
+        Assert.Equal([MapCanvasStatus.NotMade, MapCanvasStatus.Disposed, MapCanvasStatus.ModUnloaded, MapCanvasStatus.Unknown],
+            Enum.GetValues<MapCanvasStatus>().Where(s => (uint)s > MapCanvasNative.WhyDrawLimit));
+        Assert.Equal(64, (int)MapCanvasStatus.NotMade);
+        Assert.Equal(0, (int)MapCanvasStatus.Drawn);
     }
 
     [Fact]

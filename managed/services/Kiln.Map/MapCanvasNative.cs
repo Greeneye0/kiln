@@ -18,7 +18,8 @@ internal static unsafe class MapCanvasNative
     // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
     // kiln-game-value: not a game value: kiln.map v5's own canvas reason codes (KILN_MAP_CANVAS_WHY_* in kiln_map.h). This is
-    // the last one this side knows; MapCanvasStatus has the same numbers for them.
+    // the last one this side knows; MapCanvasStatus has the same numbers for them (its own values start at 64, which kiln.map's
+    // stay below).
     public const uint WhyDrawLimit = 10;
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;

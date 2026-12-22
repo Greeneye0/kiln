@@ -445,6 +445,8 @@ enum {
      * whole (or ran out part way). Every owner's first canvas is asked before any owner's second. Before 1.0 the answer
      * was MAP_NOT_READY with the limit in the reason text. */
     KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u
+    /* 64 and up are left free (Kiln.Map's managed MapCanvasStatus has its own values there, since 1.0); native reasons
+     * stay below */
 };
 
 typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with canvas_update */

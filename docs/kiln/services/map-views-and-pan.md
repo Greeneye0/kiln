@@ -57,10 +57,9 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 | `KILN_MAP_CANVAS_OFF` | will not draw: `reason` says why (feature off, a fault, a server) |
 
 `why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). In C#
-`MapCanvas.Status` (since 1.0) is the same value, with the cases only the managed side knows (never made, disposed, the
-mod unloaded, a number from a newer kiln-core). A layout
-pass preserves a draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the
-service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
+`MapCanvas.Status` (since 1.0) has the same numbers, and from 64 on the cases only the managed side knows (never made,
+disposed, the mod unloaded, a number from a newer kiln-core); native reasons stay below 64. A layout pass preserves a
+draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
 
 Return codes: `INVALID_ARGUMENT` for owner 0, a missing desc or handle, a short desc, an empty name, unknown flags,
 bounds or a rectangle that break the rules above. `UNAVAILABLE` on a server or when `map.canvas` is off for the process
