@@ -145,12 +145,12 @@
  * an update whose context record is not that one turns them off for the session (row reason "faulted").
  *
  * Travel (since 1.0; capabilities routines.anchors and routines.jobs, travel_flags says which serve). A window's task may
- * be {"kind":"goTo","anchor":"<local name>","radiusMm":N,"heightMm":N} or {"kind":"job","station":"<local name>",
+ * be {"kind":"goTo","place":"<local name>","radiusMm":N,"heightMm":N} or {"kind":"job","station":"<local name>",
  * "radiusMm":N,"heightMm":N,"workMinutes":N} (every member once, any order; radiusMm and heightMm 1..2147483647,
  * workMinutes 0..2147483647; never a fallback). In the canonical document such a task's members are in byte order too:
- * {"anchor":…,"heightMm":…,"kind":"goTo","radiusMm":…} and {"heightMm":…,"kind":"job","radiusMm":…,"station":…,
+ * {"heightMm":…,"kind":"goTo","place":…,"radiusMm":…} and {"heightMm":…,"kind":"job","radiusMm":…,"station":…,
  * "workMinutes":…}; the other kinds' documents and hashes are unchanged. The place a name stands for is the owner's to
- * set, per villager (set_place: a position, or none with why); Kiln.Blocks resolves its anchors and its stations'
+ * set, per villager (set_place: a position, or none with why); Kiln.Blocks resolves its places and its stations'
  * reserved slots into places. At a decision in such a window the villager walks to the place the way the game's GoTo
  * command walks (no command: a Reset or GoTo he takes meanwhile is still a manual one and suspends the routine), or
  * stands when Pre saw him there; a place that is not set refuses the task with its why ("PlaceMissing" when none was

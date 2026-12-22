@@ -109,17 +109,17 @@ public sealed class RoutinesTravelTestMod : Mod
     {
         _go = Blocks.Define("go", new RoutineBlock
         {
-            Windows = [new RoutineWindow(0, 0, new GoToTask("spot", Radius, Height), AllDay: true)],
+            Windows = [new RoutineWindow(0, 0, new GoToTask { Place = "spot", Radius = Radius, Height = Height }, AllDay: true)],
             Fallback = new IdleTask(),
         });
         _work = Blocks.Define("work", new RoutineBlock
         {
-            Windows = [new RoutineWindow(0, 0, new JobTask("bench", Radius, Height, 5), AllDay: true)],
+            Windows = [new RoutineWindow(0, 0, new JobTask { Station = "bench", Radius = Radius, Height = Height, Minutes = 5 }, AllDay: true)],
             Fallback = new IdleTask(),
         });
         _slow = Blocks.Define("slow", new RoutineBlock
         {
-            Windows = [new RoutineWindow(0, 0, new JobTask("kiln", Radius, Height, 1), AllDay: true)],
+            Windows = [new RoutineWindow(0, 0, new JobTask { Station = "kiln", Radius = Radius, Height = Height, Minutes = 1 }, AllDay: true)],
             Fallback = new IdleTask(),
         });
         _ = RunGuarded();
@@ -265,7 +265,7 @@ public sealed class RoutinesTravelTestMod : Mod
 
     private IEnumerable<RoutineTaskChangedEvent> Go(Villager v, int from) =>
         _tasks.Skip(from).Where(e => e.NpcId == v.NpcId && e.Key == Me + ":go" && e.Revision == _goRevision &&
-            e.Task is GoToTask { Anchor: "spot" } && e.Invocation != 0);
+            e.Task is GoToTask { Place: "spot" } && e.Invocation != 0);
 
     private static bool Within(WorldPosition a, WorldPosition b) =>
         (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z) <= Radius * Radius && Math.Abs(a.Y - b.Y) <= Height;

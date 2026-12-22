@@ -350,12 +350,14 @@ public sealed record UiDataPublishResult(bool Ok, string? Reason, ulong Version)
 
 /// <summary>A data source's last committed publication (<see cref="BlockUi.Bindings.Current"/>): what
 /// <see cref="BlockUi.Bindings.Publish"/> took, and the version it was committed at. Since 1.0.</summary>
-/// <param name="Snapshot">The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes
-/// (each node before its children, children in the order they were given).</param>
-/// <param name="Version">The source's version it was committed at: the <see cref="UiDataPublishResult.Version"/> its
-/// Publish answered, and <see cref="UiBindingValueChangedEvent.NewVersion"/>.</param>
-public sealed record UiDataPublication(UiDataSnapshot Snapshot, ulong Version)
+public sealed record UiDataPublication
 {
+    /// <summary>The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes (each node
+    /// before its children, children in the order they were given).</summary>
+    public required UiDataSnapshot Snapshot { get; init; }
+    /// <summary>The source's version it was committed at: the <see cref="UiDataPublishResult.Version"/> its Publish
+    /// answered, and <see cref="UiBindingValueChangedEvent.NewVersion"/>.</summary>
+    public required ulong Version { get; init; }
     /// <summary>"3 rows at version 4", "A value at version 1", "5 nodes at version 2". Never null or empty.</summary>
     public string DisplayName => Snapshot switch
     {

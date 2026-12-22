@@ -5799,18 +5799,18 @@
     "routineTask": {
       "type": "object",
       "required": ["kind"],
-      "description": "The villager's task for this window. A goTo needs an anchor, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.",
+      "description": "The villager's task for this window. A goTo needs a place, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.",
       "properties": {
         "kind": { "type": "string", "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect", "goTo", "job"], "description": "The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station." },
-        "anchor": { "$ref": "#/$defs/name", "description": "Local place name for goTo, set with Routines.SetPlace." },
+        "place": { "$ref": "#/$defs/name", "description": "The place's local name for goTo, set with Routines.SetPlace." },
         "station": { "$ref": "#/$defs/name", "description": "Local station or place name for job." },
         "radius": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Horizontal arrival tolerance in metres, rounded to whole millimetres." },
         "height": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Vertical arrival tolerance in metres, rounded to whole millimetres." },
         "minutes": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Game minutes of work before the station calls Work." }
       },
       "oneOf": [
-        { "properties": { "kind": { "const": "goTo" } }, "required": ["anchor", "radius", "height"], "not": { "anyOf": [{ "required": ["station"] }, { "required": ["minutes"] }] } },
-        { "properties": { "kind": { "const": "job" } }, "required": ["station", "radius", "height", "minutes"], "not": { "required": ["anchor"] } },
+        { "properties": { "kind": { "const": "goTo" } }, "required": ["place", "radius", "height"], "not": { "anyOf": [{ "required": ["station"] }, { "required": ["minutes"] }] } },
+        { "properties": { "kind": { "const": "job" } }, "required": ["station", "radius", "height", "minutes"], "not": { "required": ["place"] } },
         { "properties": { "kind": { "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect"] } }, "maxProperties": 1 }
       ],
       "additionalProperties": false

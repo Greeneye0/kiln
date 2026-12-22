@@ -16,12 +16,12 @@ public sealed class RoutineTravelTests : IDisposable
 
     // native/services/routines/tests/routines_test.cpp kTravelCanonical: the same plan, written there by hand
     private const string NativeCanonical =
-        """{"fallback":{"kind":"idle"},"format":1,"planVersion":1,"windows":[{"allDay":false,"endMinute":720,"priority":0,"startMinute":360,"task":{"anchor":"market","heightMm":1500,"kind":"goTo","radiusMm":3000}},{"allDay":false,"endMinute":1080,"priority":0,"startMinute":720,"task":{"heightMm":1000,"kind":"job","radiusMm":2000,"station":"mill","workMinutes":90}}]}""";
+        """{"fallback":{"kind":"idle"},"format":1,"planVersion":1,"windows":[{"allDay":false,"endMinute":720,"priority":0,"startMinute":360,"task":{"heightMm":1500,"kind":"goTo","place":"market","radiusMm":3000}},{"allDay":false,"endMinute":1080,"priority":0,"startMinute":720,"task":{"heightMm":1000,"kind":"job","radiusMm":2000,"station":"mill","workMinutes":90}}]}""";
 
     private static readonly RoutineBlock Travel = new()
     {
         Version = 1,
-        Windows = [new RoutineWindow(360, 720, new GoToTask("market", 3, 1.5)), new RoutineWindow(720, 1080, new JobTask("mill", 2, 1, 90))],
+        Windows = [new RoutineWindow(360, 720, new GoToTask { Place = "market", Radius = 3, Height = 1.5 }), new RoutineWindow(720, 1080, new JobTask { Station = "mill", Radius = 2, Height = 1, Minutes = 90 })],
         Fallback = new IdleTask(),
     };
 
@@ -125,7 +125,7 @@ public sealed class RoutineTravelTests : IDisposable
     private static RoutineTaskChangedEvent Task(uint npc, ulong invocation, RoutineTask task, RoutineTaskState from, RoutineTaskState to, string? reason = null) =>
         new(npc, $"{Mod}:day", 1, npc, invocation, task, from, to, reason, false);
 
-    private static readonly JobTask Mill = new("mill", 2, 1, 30);
+    private static readonly JobTask Mill = new() { Station = "mill", Radius = 2, Height = 1, Minutes = 30 };
 
     private static RoutineBlock Mills(int start = 0, int end = 0, bool allDay = true) => new()
     {
@@ -209,7 +209,7 @@ public sealed class RoutineTravelTests : IDisposable
     {
         Assert.Throws<System.Text.Json.JsonException>(() => BlockJson.Parse<RoutineBlock>("""
             { "version": 1, "fallback": { "kind": "idle" }, "windows": [
-              { "startMinute": 360, "endMinute": 720, "task": { "kind": "job", "kind": "goTo", "anchor": "market", "radius": 3, "height": 1.5 } } ] }
+              { "startMinute": 360, "endMinute": 720, "task": { "kind": "job", "kind": "goTo", "place": "market", "radius": 3, "height": 1.5 } } ] }
             """));
     }
 
@@ -218,11 +218,11 @@ public sealed class RoutineTravelTests : IDisposable
     {
         var block = BlockJson.Parse<RoutineBlock>("""
             { "version": 1, "fallback": { "kind": "idle" }, "windows": [
-              { "startMinute": 360, "endMinute": 720, "task": { "kind": "goTo", "anchor": "market", "radius": 3, "height": 1.5 } },
+              { "startMinute": 360, "endMinute": 720, "task": { "kind": "goTo", "place": "market", "radius": 3, "height": 1.5 } },
               { "startMinute": 720, "endMinute": 1080, "task": { "kind": "job", "station": "mill", "radius": 2, "height": 1, "minutes": 90 } } ] }
             """);
-        Assert.Equal(new GoToTask("market", 3, 1.5), block.Windows[0].Task);
-        Assert.Equal(new JobTask("mill", 2, 1, 90), block.Windows[1].Task);
+        Assert.Equal(new GoToTask { Place = "market", Radius = 3, Height = 1.5 }, block.Windows[0].Task);
+        Assert.Equal(new JobTask { Station = "mill", Radius = 2, Height = 1, Minutes = 90 }, block.Windows[1].Task);
         Assert.Equal("Go to market", ((GoToTask)block.Windows[0].Task).DisplayName);
         Assert.Equal("Work at mill", ((JobTask)block.Windows[1].Task).DisplayName);
         Assert.Equal(NativeCanonical, Encoding.UTF8.GetString(RoutineCompiler.Plan("routine travel", Mod, "travel", block).Canonical()));
@@ -737,7 +737,7 @@ public sealed class RoutineTravelTests : IDisposable
     public void A_replay_takes_its_spot_back_from_a_worker_still_approaching()
     {
         Assign(Mills(), 1);
-        var oven = new RoutineBlock { Windows = [new(0, 0, new JobTask("oven", 2, 1, 30), AllDay: true)] };
+        var oven = new RoutineBlock { Windows = [new(0, 0, new JobTask { Station = "oven", Radius = 2, Height = 1, Minutes = 30 }, AllDay: true)] };
         var plan = RoutineCompiler.Plan("routine bread", Mod, "bread", oven);
         RoutineRegistry.Add(new RoutineDefinition(Mod, "bread", RoutineIdentity.Guid(Mod, "bread"), plan, oven));
         _book.Record(2, Mod, plan, manualSuspended: false, revision: 2);
@@ -890,7 +890,7 @@ public sealed class RoutineTravelTests : IDisposable
     {
         Assign(new RoutineBlock
         {
-            Windows = [new(720, 900, Mill), new(900, 1080, new GoToTask("mill", 2, 1))],
+            Windows = [new(720, 900, Mill), new(900, 1080, new GoToTask { Place = "mill", Radius = 2, Height = 1 })],
         }, 1, 2);
         if (explicitPoint)
             foreach (var id in new uint[] { 1, 2 })
