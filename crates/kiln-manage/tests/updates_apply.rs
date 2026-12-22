@@ -1300,6 +1300,51 @@ fn a_pass_never_touches_what_the_player_queued() {
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
+/// A download is in the Library before it is in the profile: while the player is asked about it, and after they cancel an
+/// update that waits. The check's answer is about that very release, so the mod is still offered, with no new request,
+/// and a yes then works. The same for another profile that has the old version.
+#[test]
+fn what_was_downloaded_and_did_not_go_in_is_still_offered() {
+    let w = world("still-offered");
+    let hub = Hub::default();
+    for id in ["lamp", "bell"] {
+        w.add(zip_of(id, "1.0.0"));
+    }
+    w.release(&hub, Zip { author: "Mallory", ..zip_of("lamp", "1.1.0") });
+    w.release(&hub, zip_of("bell", "1.1.0"));
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp", "bell"]));
+    let outcomes = apply::update(&ctx(&w, &hub, &RUNNING), &plan, None, &mut NoProgress).unwrap();
+    assert!(outcomes.iter().any(|o| matches!(o, Outcome::Failed(f) if f.mods == ["kiln/lamp"])), "{outcomes:?}");
+    assert!(outcomes.iter().any(|o| matches!(o, Outcome::Waiting(r) if r.group == "kiln/bell")), "{outcomes:?}");
+    assert!(apply::cancel(&w.dirs, &w.pid, "kiln/bell").unwrap());
+
+    *hub.offline.lock().unwrap() = true;
+    let provider = GithubProvider::new(&w.dirs, &hub, &github::user_agent());
+    let opts = CheckOptions { offline: true, refresh: false, automatic: false, now: kiln_manage::util::now_unix(), api_version: "0.2.20".into() };
+    let statuses = || coordinator::check(&w.dirs, &[&provider], &opts, &mut NoProgress).unwrap().mods;
+    let offered = |pid: &str| {
+        let mut o: Vec<String> = apply::offers(&ctx(&w, &hub, &CLOSED), pid, &statuses()).unwrap().offered.iter().map(|o| format!("{} {} -> {}", o.id, o.from.version, o.version)).collect();
+        o.sort();
+        o
+    };
+    assert_eq!(offered(&w.pid), ["bell 1.0.0 -> 1.1.0", "lamp 1.0.0 -> 1.1.0"]);
+
+    let other = profile::create(&w.dirs, "Other", None).unwrap();
+    let mut p = profile::get(&w.dirs, &other.id).unwrap();
+    p.mods.kiln = profile::get(&w.dirs, &w.pid).unwrap().mods.kiln;
+    profile::save(&w.dirs, &p).unwrap();
+
+    // the question comes again, and the yes is enough
+    let mut wanted: Vec<Wanted> = statuses().into_iter().filter(|s| s.library_ref.id == "lamp").map(|status| Wanted { status, confirmed: false }).collect();
+    let (updated, failed) = told(&w.update(&hub, &w.plan(&hub, &wanted)));
+    assert_eq!((updated.len(), &failed[0].detail.as_ref().unwrap()["reason"]), (0, &json!("authors")));
+    wanted[0].confirmed = true;
+    assert_eq!(told(&w.update(&hub, &w.plan(&hub, &wanted))).0, ["lamp"]);
+    assert_eq!(w.mods(), ["bell 1.0.0", "lamp 1.1.0"]);
+    assert_eq!(offered(&w.pid), ["bell 1.0.0 -> 1.1.0"]);
+    assert_eq!(offered(&other.id), ["bell 1.0.0 -> 1.1.0", "lamp 1.0.0 -> 1.1.0"]);
+}
+
 /// A row's answer comes from the check alone: the hub refuses every request while it is offline.
 #[test]
 fn offers_say_what_each_row_may_do_without_asking_a_source() {

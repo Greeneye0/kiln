@@ -356,7 +356,15 @@ impl<'a> GithubProvider<'a> {
         });
         let before = entry.clone();
         let receipt_release = item.receipt.as_ref().and_then(|r| r.release_id.as_deref());
-        let receipt_changed = entry.selection.is_some() && entry.receipt.release_id.as_deref() != receipt_release;
+        // An install record that names another release than the one the answer was compared with is asked about again
+        // (does that release still exist?). Not when it names the very release the answer offers, as after Kiln's own
+        // download of it: a profile that still has the older version keeps its offer.
+        let offered_release = entry.selection.as_ref().and_then(|sel| match &sel.outcome {
+            Outcome::Candidate(c) => Some(c.release_id.as_str()),
+            Outcome::Unknown(_) => None,
+        });
+        let receipt_changed = entry.selection.is_some() && entry.receipt.release_id.as_deref() != receipt_release
+            && !(receipt_release.is_some() && receipt_release == offered_release);
         // Another copy is installed than the one the remembered answer was compared with (an update by drop, Add mod
         // or import, a roll back), and that answer has nothing above it: typically the very version just installed,
         // while a newer one may be out by now. A check that may ask does not reuse such an answer however recent it
