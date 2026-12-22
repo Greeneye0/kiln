@@ -100,12 +100,12 @@
             "chatui/EditSetText",
             "chatui/TextInputState"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1365"
+          "at": "native/services/ui/chat_input_probe.cpp:1375"
         }
       ],
       "evidence": [
         "native/services/ui/chat_input_probe.cpp:843",
-        "native/services/ui/chat_input_probe.cpp:1365-1366"
+        "native/services/ui/chat_input_probe.cpp:1375-1376"
       ],
       "confidence": "guess",
       "note": "command completion writes the chat field's text"
@@ -146,7 +146,7 @@
         {
           "symbol": "chatui/TextInputProcess",
           "mode": "steer",
-          "at": "native/services/ui/chat_input_probe.cpp:1390"
+          "at": "native/services/ui/chat_input_probe.cpp:1400"
         }
       ],
       "writes": [
@@ -156,13 +156,13 @@
             "chatui/TextInputProcess",
             "chatui/EditSetText"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1365"
+          "at": "native/services/ui/chat_input_probe.cpp:1375"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:1345",
-        "native/services/ui/chat_input_probe.cpp:1355-1365",
-        "native/services/ui/chat_input_probe.cpp:1390"
+        "native/services/ui/chat_input_probe.cpp:1355",
+        "native/services/ui/chat_input_probe.cpp:1365-1375",
+        "native/services/ui/chat_input_probe.cpp:1400"
       ],
       "confidence": "guess",
       "note": "the chat input's text processing hooked (commands, completion)"
@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1048",
-        "native/services/ui/ui.cpp:1154-1156",
+        "native/services/ui/ui.cpp:1051",
+        "native/services/ui/ui.cpp:1157-1159",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:440-443",
@@ -441,8 +441,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:786-793",
-        "native/services/ui/ui.cpp:1150",
+        "native/services/ui/ui.cpp:787-794",
+        "native/services/ui/ui.cpp:1153",
         "managed/Kiln.Host/GameplayBuildDemand.cs:49-55"
       ],
       "confidence": "checked",
@@ -805,7 +805,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1155-1157",
+        "native/services/ui/ui.cpp:1158-1160",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:960-966"

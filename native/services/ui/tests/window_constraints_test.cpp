@@ -63,7 +63,8 @@ static_assert(offsetof(KilnUiApi, mod_keys_blocked) == offsetof(KilnUiApi, is_wi
 // table_sort_specs (sortable tables) after it
 static_assert(offsetof(KilnUiApi, table_sort_specs) == offsetof(KilnUiApi, mod_keys_blocked) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, wheel_open_tree) == offsetof(KilnUiApi, table_sort_specs) + sizeof(void*));
-static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*));
+static_assert(offsetof(KilnUiApi, wheel_rings_shown) == offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*));
+static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*));
 int main() {
     // Drawing off: no frame/context, just as KILN_UI_OVERLAY=0. Must not enter ImGui.
     kui_draw::t_set_next_window_size_constraints(300, 0, 300, 918);

@@ -257,6 +257,9 @@ end)
 - `emf.wheel_rings()` is 3 where this works. Where it is 1 (EMF's own core, an older Kiln), an entry with
   sub-entries is an error; test first, or wrap the call in `pcall`. `"lua": ">=1.44"` in `depends` asks for a host
   that has `emf.wheel_rings`.
+- A player can switch the outer rings off (the launcher's Settings, "Wheel rings"). The same entries then show as one
+  ring ("Wolf (out): Dismiss", with the whole path under the wheel). A script changes nothing: `emf.wheel_rings()`
+  stays 3, and `choice` and `path` are the same.
 - A fourth ring is an error, and so are a table without a `label`, a `nil` among the sub-entries and more than 256
   entries in all. The message names the entry (`entry 2.1`: the first sub-entry of the second entry).
 - `emf.wheel_section` takes the same entries, one level deep (`{ label = "Wolf (out)", "Dismiss", "Attack" }`),
