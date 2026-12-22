@@ -138,6 +138,30 @@ target_include_directories(sfi-stamp-check PRIVATE core/abi "${KILN_GENERATED_DI
 set_target_properties(sfi-stamp-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(sfi-stamp-check kiln-build-stamp)
 
+# clr_apc.h under Wine: core/tests/test-clr-wine-apc.sh builds and runs it (never staged).
+# Its stress mode stops threads with the hook writer's own code, cut out of hooks_chain.cpp here.
+set(KILN_HOOKS_CHAIN "${CMAKE_SOURCE_DIR}/core/src/services/hooks_chain.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KILN_HOOKS_CHAIN}")
+file(READ "${KILN_HOOKS_CHAIN}" KILN_HOOKS_CHAIN_TEXT)
+set(KILN_THREAD_STOP "")
+foreach(part "struct IpMap {|bool build_ip_map(" "struct PatchBytes {|bool make_patch(" "struct Stopped {|// g_mutex held. Writes the detour over")
+    string(REPLACE "|" ";" part "${part}")
+    list(GET part 0 from)
+    list(GET part 1 to)
+    string(FIND "${KILN_HOOKS_CHAIN_TEXT}" "${from}" begin)
+    string(FIND "${KILN_HOOKS_CHAIN_TEXT}" "${to}" end)
+    if(begin EQUAL -1 OR end LESS begin)
+        message(FATAL_ERROR "hooks_chain.cpp: no '${from}' ... '${to}'")
+    endif()
+    math(EXPR length "${end} - ${begin}")
+    string(SUBSTRING "${KILN_HOOKS_CHAIN_TEXT}" ${begin} ${length} body)
+    string(APPEND KILN_THREAD_STOP "${body}")
+endforeach()
+file(WRITE "${KILN_CORE_BLOCKS_DIR}/hook_thread_stop.inc" "${KILN_THREAD_STOP}")
+add_executable(clr-wine-apc-host EXCLUDE_FROM_ALL core/tests/clr_wine_apc/host.cpp core/tests/clr_wine_apc/stress.cpp)
+target_include_directories(clr-wine-apc-host PRIVATE core/abi core/src "${KILN_GENERATED_DIR}" "${KILN_CORE_BLOCKS_DIR}")
+set_target_properties(clr-wine-apc-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+
 # Service modules: native/services/<name>/CMakeLists.txt, each calling kiln_service(<name> <sources...>) to build
 # bin/services/kiln-<name>.dll. One directory per service, so services build and fail independently.
 function(kiln_service name)

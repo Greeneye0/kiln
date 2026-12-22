@@ -340,6 +340,38 @@ KILN_TASKS_TEST(watchdog) {
     check(until([&] { return pool.counts().outstanding == 0; }), "drain");
 }
 
+// Pool::running: the bodies in progress of at least that age, by owner and name; not a queued, a finished or a resident one.
+KILN_TASKS_TEST(running_names_the_bodies) {
+    HostPlatform platform;
+    PoolConfig c = config(1);
+    c.limits.long_running_global = c.long_running_workers = 1;
+    Job body, queued, service;
+    body.platform = queued.platform = service.platform = &platform;
+    service.extra = [&service](const TaskRun* run) {
+        while (!run->cancelled(run)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        service.release.open();
+    };
+    Pool pool(c, &platform);
+    pool.open_owner(1, "mod:a");
+    SubmitArgs resident = named("service", Priority::Normal, true);
+    resident.resident = true;
+    const KilnHandle sh = submit(pool, 1, resident, service);
+    const KilnHandle bh = submit(pool, 1, named("body"), body);
+    check(until([&] { return body.body_runs.load() == 1 && service.body_runs.load() == 1; }), "a task and a resident one run");
+    submit(pool, 1, named("queued"), queued);
+    check(pool.running(1000).empty(), "none has run that long yet");
+    platform.advance(5000);
+    const std::vector<Watch> now = pool.running(1000);
+    check(now.size() == 1 && now[0].task == bh && now[0].owner_name == "mod:a" && now[0].name == "body" && now[0].age_ns >= 5000,
+          "only the running body, with its owner, name and age");
+    body.release.open();
+    queued.release.open();
+    State state{};
+    pool.cancel(1, sh, &state);
+    check(until([&] { return pool.counts().outstanding == 0; }), "drain");
+    check(pool.running(0).empty(), "nothing runs any more");
+}
+
 // A managed-style suspend: the body arms a resumption, suspends (freeing the worker), the continuation runs on resume.
 KILN_TASKS_TEST(suspend_frees_worker) {
     HostPlatform platform;

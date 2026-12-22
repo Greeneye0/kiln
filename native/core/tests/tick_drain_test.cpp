@@ -97,6 +97,33 @@ int main(int argc, char** argv) {
                   line.find("after 5 s") != std::string::npos && w.disarm() == 1,
               "watch: a new wait starts over");
     }
+    // The server step's watch: asks once the step has stood still for 5 s, again every 5 s while no line was written,
+    // and after a line only once a new step has begun. No world, or steps that go on: nothing.
+    {
+        using kiln::tick::StepWatch;
+        StepWatch w;
+        double still = 0;
+        check(!w.due(false, 0, 0, &still) && !w.due(false, 0, 60000, &still), "step watch: nothing without a server world");
+        check(!w.due(true, 0, 60250, &still) && !w.due(true, 0, 65249, &still) && w.due(true, 0, 65250, &still) && still == 5000,
+              "step watch: a new world's time starts when it is seen");
+        bool quiet = true;
+        for (uint64_t step = 1; step <= 100; ++step) quiet &= !w.due(true, step, 70000 + 250.0 * static_cast<double>(step), &still);
+        check(quiet, "step watch: quiet while steps go on");
+        check(!w.due(true, 100, 99999, &still) && w.due(true, 100, 100000, &still) && still == 5000, "step watch: due after 5 s on one step");
+        check(!w.due(true, 100, 104999, &still) && w.due(true, 100, 105000, &still) && still == 10000, "step watch: nothing was said, so it asks again 5 s later");
+        w.said();
+        check(!w.due(true, 100, 1e9, &still), "step watch: said once per standstill");
+        check(!w.due(true, 101, 1e9 + 250, &still) && w.due(true, 101, 1e9 + 5250, &still) && still == 5000, "step watch: the next standstill counts anew");
+        check(!w.due(false, 101, 1e9 + 6000, &still) && !w.due(true, 101, 1e9 + 12000, &still), "step watch: a world that ended ends the count");
+        check(StepWatch::line(101, 5250, "mod:a/b (task 0x1, for 6 s)") ==
+                  "tick: no server step for 5 s (the last one is step 101) while a mod's task runs: mod:a/b (task 0x1, for 6 s). If the "
+                  "game stands still too, it may be waiting for that task; said once, nothing is stopped",
+              "step watch: the line names the step, the time and the task, and claims no more than it knows");
+        const size_t poll = src.find("void wait_watchdog() {");
+        const std::string watchdog = poll == std::string::npos ? std::string() : src.substr(poll, src.find("\n}\n", poll) - poll);
+        check(watchdog.find("steps.due(") < watchdog.find("tasks_svc::running_text(") && watchdog.find("steps.said()") != std::string::npos,
+              "the watchdog thread asks for the running tasks only when the step stands still");
+    }
     // tick.cpp arms the watch around the wait and says how long it took when it returns
     const size_t arm = body.find("g_wait_watch.arm(");
     const size_t disarm = body.find("g_wait_watch.disarm()");
