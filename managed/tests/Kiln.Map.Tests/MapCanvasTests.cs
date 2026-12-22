@@ -141,11 +141,12 @@ internal static unsafe class FakeMapV5
         return MapNative.Ok;
     }
 
-    internal static void SetInfo(ulong h, uint state, string reason = "", float canvasW = 0, float canvasH = 0)
+    internal static void SetInfo(ulong h, uint state, string reason = "", float canvasW = 0, float canvasH = 0, uint why = 0)
     {
         MapCanvasNative.Info i = default;
         i.Size = 400;
         i.State = state;
+        i.Why = why;
         i.CanvasWidth = canvasW;
         i.CanvasHeight = canvasH;
         Text(i.Reason, reason);
@@ -395,6 +396,80 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         FakeMapV5.Canvases.Remove(1);  // its native owner retired first
         Assert.False(c.Ready);
         Assert.Contains("no longer has the canvas", c.Reason);
+    }
+
+    // since 1.0: each of kiln.map's answers is a value of its own (kiln_map.h KILN_MAP_CANVAS_WHY_*, by number here)
+    [Theory]
+    [InlineData(1u, MapCanvasNative.StateOff, MapCanvasStatus.Unavailable)]
+    [InlineData(2u, MapCanvasNative.StateWaiting, MapCanvasStatus.NoFrame)]
+    [InlineData(3u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotPlaying)]
+    [InlineData(4u, MapCanvasNative.StateWaiting, MapCanvasStatus.ScreenCovered)]
+    [InlineData(5u, MapCanvasNative.StateSkipped, MapCanvasStatus.Hidden)]
+    [InlineData(6u, MapCanvasNative.StateWaiting, MapCanvasStatus.MapNotReady)]
+    [InlineData(7u, MapCanvasNative.StateOff, MapCanvasStatus.Faulted)]
+    [InlineData(8u, MapCanvasNative.StateSkipped, MapCanvasStatus.OffScreen)]
+    [InlineData(9u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotDrawPass)]
+    [InlineData(10u, MapCanvasNative.StateWaiting, MapCanvasStatus.DrawLimit)]
+    [InlineData(11u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // a newer kiln-core's
+    [InlineData(0u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]    // no reason named
+    [InlineData(uint.MaxValue, MapCanvasNative.StateOff, MapCanvasStatus.Unknown)]
+    public void StatusNamesKilnMapsAnswer(uint why, uint state, MapCanvasStatus expected)
+    {
+        var c = Draw();
+        FakeMapV5.SetInfo(1, state, "in words", why: why);
+        Assert.Equal(expected, c.Status);
+        Assert.False(c.Ready);
+        Assert.Equal("in words", c.Reason);
+    }
+
+    [Fact]
+    public void StatusReadyAndReasonAgree()
+    {
+        var c = Draw();
+        Assert.Equal(MapCanvasStatus.NotPlaying, c.Status);  // the fake's answer for a new canvas
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn);
+        Assert.Equal((MapCanvasStatus.Drawn, true, ""), (c.Status, c.Ready, c.Reason));
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, why: 10);  // inconsistent: never drawn and limited at once
+        Assert.Equal((MapCanvasStatus.Unknown, false), (c.Status, c.Ready));
+        FakeMapV5.SetInfo(1, 9, "a state this side does not know");
+        Assert.Equal((MapCanvasStatus.Unknown, false), (c.Status, c.Ready));
+        Assert.NotEmpty(c.Reason);
+        FakeMapV5.InfoRc = MapNative.Internal;
+        Assert.Equal((MapCanvasStatus.Unavailable, false), (c.Status, c.Ready));
+        Assert.Contains("canvas_info answered", c.Reason);
+        FakeMapV5.InfoRc = MapNative.Ok;
+        FakeMapV5.Canvases.Remove(1);  // its native owner retired first
+        Assert.Equal((MapCanvasStatus.ModUnloaded, false), (c.Status, c.Ready));
+    }
+
+    [Fact]
+    public void StatusOfACanvasKilnMapDoesNotHold()
+    {
+        // never made: a server, and a create kiln.map would not do
+        MapRuntime.IsClientOverride = () => false;
+        var server = Draw("Server");
+        Assert.Equal(MapCanvasStatus.NotMade, server.Status);
+        Assert.NotEmpty(server.Reason);
+        server.Dispose();
+        Assert.Equal(MapCanvasStatus.Disposed, server.Status);
+        MapRuntime.IsClientOverride = () => true;
+        FakeMapV5.CreateRc = MapNative.Unavailable;
+        Assert.Equal(MapCanvasStatus.NotMade, Draw("Refused").Status);
+        FakeMapV5.CreateRc = MapNative.Revoked;
+        var revoked = Draw("Revoked");
+        Assert.Equal((MapCanvasStatus.ModUnloaded, true), (revoked.Status, revoked.IsDisposed));
+        FakeMapV5.CreateRc = MapNative.Ok;
+
+        // disposed by the mod, then the mod unloads
+        var disposed = Draw("Disposed");
+        disposed.Dispose();
+        Assert.Equal(MapCanvasStatus.Disposed, disposed.Status);
+        var kept = Draw("Kept");
+        _mod.Retire();
+        Assert.Equal((MapCanvasStatus.ModUnloaded, false), (kept.Status, kept.Ready));
+        Assert.Contains("disposed", kept.Reason);
+        var late = Draw("Late");
+        Assert.Equal((MapCanvasStatus.ModUnloaded, true), (late.Status, late.IsDisposed));
     }
 
     [Fact]

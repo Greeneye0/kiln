@@ -6,3 +6,20 @@ static Kiln.MapActions.Handlers.get -> System.Collections.Generic.IReadOnlyList<
 static Kiln.MapActions.OfferProviders.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.MapActions.Offers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.MapOffer!>!
 static Kiln.Map.PanLimitOf(System.IDisposable! limit) -> Kiln.MapWorldBounds?
+Kiln.MapCanvas.Status.get -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Drawn = 0 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Unavailable = 1 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.NoFrame = 2 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.NotPlaying = 3 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.ScreenCovered = 4 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Hidden = 5 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.MapNotReady = 6 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Faulted = 7 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.OffScreen = 8 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.NotDrawPass = 9 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.DrawLimit = 10 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.NotMade = 11 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Disposed = 12 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.ModUnloaded = 13 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasStatus.Unknown = 14 -> Kiln.MapCanvasStatus
