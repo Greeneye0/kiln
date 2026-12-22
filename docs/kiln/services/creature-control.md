@@ -255,8 +255,9 @@ metres per second in the world, for one server step. Kiln passes it on as it is:
 of speed, sink or height, so a mod can write its own flight model. It takes the place of the velocity the engine has worked
 out, after the engine's own acceleration, so the creature has the whole new speed at once. An order given in one server step
 acts in the next. For a soft start or stop, change your orders little by little.
-[`ai.flight.acceleration`](../modding/npc-blocks.md#flying-creatures) (40 m/s² by default) counts for Kiln's hover and momentum, not for these orders. They work in every flight mode, and need no known
-ground below. Zero `look` keeps the facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
+[`ai.flight.acceleration`](../modding/npc-blocks.md#flying-creatures) (40 m/s² by default) counts for Kiln's hover and
+momentum, not for these orders. They work in every flight mode, and need no known ground below. Zero `look` keeps the
+facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
 gives it back). A body that hits something keeps its order and slides along it or stays there: compare `Velocity` with
