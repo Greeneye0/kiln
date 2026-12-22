@@ -84,8 +84,8 @@ Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and bri
 ```
 A burst of one particle stays one at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
-live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. (Until 0.2.0-dev.33.27 a burst of one vanished below
-count 0.5, and particles without room came later as a second wave.)
+live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. (0.2.0-dev.33.27 and older: a burst of one
+vanishes below count 0.5, and particles without room come later as a second wave.)
 
 `speed` is the particles' start speed. What the emitter does keeps its own time: at `speed` 0.5 a loop still bursts as often as before. Give a
 particle `"time": "speed"` (since 1.0; C#: `Time = ParticleTime.Speed`) and its emitter's clock runs at the play's `speed`, so `delay`,
@@ -98,7 +98,8 @@ particle `"time": "speed"` (since 1.0; C#: `Time = ParticleTime.Speed`) and its 
 - At `speed` 0 the clock stands still: a burst without a `delay` comes, and nothing after it until the speed is above 0 again.
 - When the speed changes while the effect plays (`Vfx.Set(handle, "speed", …)`), the emitter goes on from where it is at the new pace. Nothing is repeated or left out.
 - An effect that ends by itself gets the time it needs at the speed it starts with, at most 16 times what it takes at 1. A later change does not move that end:
-  give the play a `lifetime`, or stop it yourself.
+  give the play a `lifetime`, or stop it yourself. A server that plays an effect without ground decals and without a `lifetime` counts it as 60 s
+  (it has no VFX to ask), so a slow one can outlast that: give it a `lifetime`.
 
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
 component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the six is an error that names

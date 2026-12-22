@@ -116,7 +116,7 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
   position at the play, as the effect follows the entity), the entity, slot, offset and lifetime. `Vfx.State` is `Playing` until
   `Stop`, its mod unloading (reason `Stopped`), its hosted world closing (reason `WorldEnded`: a mod for both sides stays loaded,
   its effects go with the world) or its lifetime (reason `Finished`; 60 s for a one-shot without one, as the server has no VFX to
-  ask its length), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. A `Stop` after the end keeps its reason. The game's side (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is
+  ask its length; a Kiln block with ground decals has its own length, at the `speed` it was played with), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. A `Stop` after the end keeps its reason. The game's side (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is
   each client's own: 0, false or null. A one-shot's `Lifetime` is null. The record is the one `TryGet` reads, with the same bound:
   past 32,768 records the ended ones go first, so one may read `None` before its 60 s are up. A late call from a mod that has
   unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.

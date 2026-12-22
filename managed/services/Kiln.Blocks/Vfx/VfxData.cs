@@ -538,13 +538,20 @@ public static class VfxParameterBlock
 internal static class VfxTiming
 {
     private const int MaxSpawnsPerTick = 64;
-    private const float BurstDuration = 0.001f, TicksPerSecond = 60, MaxFactor = 16;   // KX_MAX_FACTOR
+    private const float BurstDuration = 0.001f, TicksPerSecond = 60;
 
     /// <summary>Seconds until a one-shot, played at <paramref name="speed"/>, has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
     public static (double Seconds, bool Loops) Of(VfxBlock block, float speed = 1)
     {
+        var (length, loops) = Length(block);
+        return (length.At(speed), loops);
+    }
+
+    /// <summary>The same for a play at any speed.</summary>
+    public static (VfxLength Length, bool Loops) Length(VfxBlock block)
+    {
         var stop = 0f;
-        // of the emitters on the play's clock (ParticleTime.Speed): the longest delay and duration at speed 1, and the longest rest (PlayLength in cook/build.cpp)
+        // of the emitters on the play's clock (ParticleTime.Speed): the longest delay and duration at speed 1, and the longest rest
         float emission = 0, after = 0;
         var loops = false;
         var particles = block.Particles ?? [];
@@ -567,7 +574,6 @@ internal static class VfxTiming
             }
             else stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + life);
         }
-        if (after > 0) stop = Math.Max(stop, emission / Math.Clamp(speed, 1 / MaxFactor, MaxFactor) + after);
         if (block.Light is { } light)
         {
             if (light.Lifetime is > 0) stop = Math.Max(stop, light.Lifetime.Value);
@@ -579,6 +585,6 @@ internal static class VfxTiming
             if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
             else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
         }
-        return (stop, loops);
+        return (new(stop, emission, after), loops);
     }
 }
