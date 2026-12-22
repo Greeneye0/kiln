@@ -232,6 +232,19 @@ server world; null before the world's first step, or with a `kiln.queries` older
 first step, `Step` is 0 and nothing is counted yet. A step in which nobody asked gives its number and zeros. Only the
 last finished step is kept: to see more, read it each step.
 
+**On a server, `/rays [seconds]`** (Kiln.Admin, Admin level, node `kiln-admin.command.rays`) reads it each step for you:
+it adds up the next seconds (default 10, 1 to 60) and answers once with the totals and the limits, how many steps ran out,
+the busiest step, and each user's rays, refusals and ray time, most rays first (the first 10 by name). It works from chat,
+the console folder and `kilnctl cmd`:
+
+```
+rays in 10.0 s (245 steps): 1210 rays, 16 refused, 2.4 ms ray time (a step may use 64 rays and 500 µs)
+the budget ran out in 1 of 245 steps
+busiest step 81234: 64 rays, 16 refused, 11 µs
+  Tool mod (tool-mod): 1180 rays, 16 refused, 2.3 ms
+  Kiln: 30 rays, 0 refused, 90 µs
+```
+
 ## Body placement
 
 `Queries.CheckBodyPlacement(request)` checks one proposed destination. The request gives the centre of the body's

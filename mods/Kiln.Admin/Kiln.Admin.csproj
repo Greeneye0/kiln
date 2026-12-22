@@ -39,6 +39,8 @@
     <ProjectReference Include="../../managed/services/Kiln.Registry/Kiln.Registry.csproj" Private="false" ExcludeAssets="runtime" />
     <!-- the repl_* ops (the network inspector) -->
     <ProjectReference Include="../../managed/services/Kiln.Replication/Kiln.Replication.csproj" Private="false" ExcludeAssets="runtime" />
+    <!-- /rays (Ops.Rays.cs): Queries.RayUsage, the shared ray budget's use a step -->
+    <ProjectReference Include="../../managed/services/Kiln.Queries/Kiln.Queries.csproj" Private="false" ExcludeAssets="runtime" />
     <!-- the mod list adds each mod's status lines (StatusLines) -->
     <ProjectReference Include="../../managed/services/Kiln.Ui/Kiln.Ui.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../managed/Kiln.Testing/Kiln.Testing.csproj" Private="false" ExcludeAssets="runtime" />
