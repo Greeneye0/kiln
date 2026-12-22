@@ -37,5 +37,7 @@
     <!-- ItemEditsTests: the registry schema Kiln.Admin checks edits against -->
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- RaysTests: /rays reads Queries.RayUsage on the test kit's kiln.queries -->
+    <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
   </ItemGroup>
 </Project>
