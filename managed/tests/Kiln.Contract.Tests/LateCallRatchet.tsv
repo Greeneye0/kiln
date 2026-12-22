@@ -174,7 +174,6 @@ Kiln.Items/Equip.cs	1	0	1
 Kiln.Items/EquipLayouts.cs	2	0	1
 Kiln.Items/EquipSets.cs	5	0	2
 Kiln.Items/EquipmentSheet.cs	0	1	0
-Kiln.Items/Fuel.cs	2	0	2
 Kiln.Items/Gear.cs	1	0	1
 Kiln.Items/GearConfigs.cs	1	0	0
 Kiln.Items/GearPerks.cs	1	0	0
@@ -182,13 +181,13 @@ Kiln.Items/GemSocketRegistry.cs	0	0	1
 Kiln.Items/GiveEquip.cs	1	0	0
 Kiln.Items/ItemCosts.cs	1	0	1
 Kiln.Items/ItemSockets.cs	0	0	1
-Kiln.Items/Items.cs	1	0	1
-Kiln.Items/Moves.cs	2	0	2
+Kiln.Items/Items.cs	1	0	0
+Kiln.Items/Moves.cs	1	0	1
 Kiln.Items/PlayerStorage.cs	1	1	0
 Kiln.Items/PlayerStorageAmmo.cs	1	0	1
 Kiln.Items/PlayerStorageMirror.cs	2	1	0
 Kiln.Items/PlayerStorageRuntime.cs	2	0	2
-Kiln.Items/ToolWear.cs	2	0	1
+Kiln.Items/ToolWear.cs	1	0	1
 Kiln.Items/Upgrades.cs	2	0	1
 Kiln.Map/MapCanvas.cs	1	1	0
 Kiln.Map/MapCanvasNative.cs	0	0	1

@@ -157,10 +157,12 @@ public static unsafe partial class Items
     /// <exception cref="ArgumentException"><paramref name="tool"/> is none, or <paramref name="perDebit"/> is outside 0..32767.</exception>
     /// <exception cref="KilnUnavailableException"><c>items.tool_wear_debit</c> is off here.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("items.tool_wear_debit")]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static ToolWearResult SetToolWearPerDebit(ItemId tool, int perDebit)
     {
+        if (!ModContext.TryCallerOrRetired("Items.SetToolWearPerDebit", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return new ToolWearResult { Reason = Unloaded };
         Services.RequireTickThread("Items.SetToolWearPerDebit");
-        var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         return ToolWear.Set(tool, perDebit, mod, mod?.Owner ?? 0, mod?.Info.Id ?? "kiln");
     }
