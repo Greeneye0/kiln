@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// overlay_patch_game_test.py's helper: runs the glow patch and the overlay linker over shader modules from files.
+// overlay_patch_game_test.py's and overlay_gpu_test.py's helper: runs the glow patch and the overlay linker over shader modules from files.
 //   overlay_patch_cli <out dir> <list of .spv paths, one a line>
 // prints a line per module the glow patch accepts: path \t linked-or-why \t glow-copy-linked-or-why
 #include <cstdint>
@@ -44,6 +44,8 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> glow;
         if (kui::mesh_glow::patch(code.data(), code.size(), &glow, nullptr) != kui::mesh_glow::Verdict::patched) continue;
         const std::string name = std::string(argv[1]) + path.substr(path.find_last_of('/'));
+        std::ofstream(name + ".glow.spv", std::ios::binary)  // the shipped glow alone: overlay_gpu_test.py compares against it
+            .write(reinterpret_cast<const char*>(glow.data()), std::streamsize(glow.size() * 4));
         const std::string plain = link(code, name + ".linked.spv"), both = link(glow, name + ".glow_linked.spv");
         std::printf("%s\t%s\t%s\n", path.c_str(), plain.c_str(), both.c_str());
     }
