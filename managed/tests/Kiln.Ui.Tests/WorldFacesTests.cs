@@ -389,6 +389,7 @@ public sealed unsafe class WorldFacesTests : IDisposable
     public void RingsFromAModsOwnThreadAreItsAndEndWithIt()
     {
         var mod = HostAccess.CreateContext(new ModInfo("rings-thread", "World rings thread", "1.0.0", Path.GetTempPath()), 656, Path.GetTempPath());
+        ((FakeUi.FakeUiTable.Backend)Backend.Current).TickThreadId = Environment.CurrentManagedThreadId;  // a worker is not the tick
         WorldRingBatch FromItsThread()
         {
             WorldRingBatch? made = null;
