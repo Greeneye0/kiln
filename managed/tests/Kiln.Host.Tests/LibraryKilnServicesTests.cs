@@ -142,9 +142,9 @@ public sealed class LibraryKilnServicesTests : ModsFixture
     [InlineData("1.0.0+20270110.def5678", "mod orchard 1.0.0: library construction failed. Check the entry type and its compatible bindings.")]
     public void ALibraryWhoseOwnTypeNoLongerFitsNamesTheBetaItWasBuiltWith(string built, string said)
     {
-        // The entry type of this assembly has a constructor without a body: the runtime's words are those for a type of the
-        // mod's own that lacks a member Kiln added, and name nothing of Kiln's.
-        Archive("orchard", BuiltWith(OrchardProviderJson(), built), ("Orchard.dll", Entry(true).Bytes));
+        // The runtime's words name the mod's own type and nothing of Kiln's: "Method ... in type 'Entry' ... does not have an implementation".
+        var bytes = BuildManagedModAssembly("Orchard", "Entry", Manifest.Parse(OrchardProviderJson()), lacksMember: true, []);
+        Archive("orchard", BuiltWith(OrchardProviderJson(), built), ("Orchard.dll", bytes));
         var host = new FakeHost();
         using var manager = NewManager(host, Options(build: Release));
         manager.LoadAll();

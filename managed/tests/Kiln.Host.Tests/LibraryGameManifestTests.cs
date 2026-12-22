@@ -913,7 +913,13 @@ public sealed class LibraryGameManifestTests : ModsFixture
     }
 
     internal static byte[] BuildManagedModAssembly(string assemblyName, string typeName, Manifest manifest,
-        params (string Name, Version Version, AssemblyFlags Flags, string? Culture, byte[]? PublicKeyOrToken)[] extraRefs)
+        params (string Name, Version Version, AssemblyFlags Flags, string? Culture, byte[]? PublicKeyOrToken)[] extraRefs) =>
+        BuildManagedModAssembly(assemblyName, typeName, manifest, lacksMember: false, extraRefs);
+
+    /// <summary><paramref name="lacksMember"/>: the entry type says it implements an interface and lacks its member, as a mod's
+    /// type does when the interface gained one after the mod was built: the runtime refuses to load the type.</summary>
+    internal static byte[] BuildManagedModAssembly(string assemblyName, string typeName, Manifest manifest, bool lacksMember,
+        (string Name, Version Version, AssemblyFlags Flags, string? Culture, byte[]? PublicKeyOrToken)[] extraRefs)
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString(assemblyName + ".dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
@@ -961,22 +967,35 @@ public sealed class LibraryGameManifestTests : ModsFixture
         var modBase = metadata.AddTypeReference(kilnApi, metadata.GetOrAddString("Kiln"), metadata.GetOrAddString("Mod"));
         var ctorSig = new BlobBuilder();
         new BlobEncoder(ctorSig).MethodSignature(isInstanceMethod: true).Parameters(0, r => r.Void(), _ => { });
+        var code = new BlobBuilder();
+        var body = -1;
+        if (lacksMember)
+        {
+            var il = new InstructionEncoder(new BlobBuilder());
+            il.LoadArgument(0);
+            il.Call(metadata.AddMemberReference(modBase, metadata.GetOrAddString(".ctor"), metadata.GetOrAddBlob(ctorSig)));
+            il.OpCode(ILOpCode.Ret);
+            body = new MethodBodyStreamEncoder(code).AddMethodBody(il);
+        }
         var firstMethod = metadata.AddMethodDefinition(
             MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
             MethodImplAttributes.IL,
             metadata.GetOrAddString(".ctor"),
             metadata.GetOrAddBlob(ctorSig),
-            -1,
+            body,
             MetadataTokens.ParameterHandle(1));
 
         metadata.AddTypeDefinition(0, default, metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), firstMethod);
-        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class,
+        var entry = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class,
             default, metadata.GetOrAddString(typeName), modBase,
             MetadataTokens.FieldDefinitionHandle(1), firstMethod);
+        if (lacksMember)
+            metadata.AddInterfaceImplementation(entry, metadata.AddTypeReference(sysRuntime, metadata.GetOrAddString("System"),
+                metadata.GetOrAddString("IDisposable")));
 
         var image = new BlobBuilder();
-        new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), new BlobBuilder(),
+        new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), code,
             flags: CorFlags.ILOnly).Serialize(image);
         return image.ToArray();
     }
