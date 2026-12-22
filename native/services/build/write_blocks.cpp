@@ -154,16 +154,15 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     for (size_t i = 0; i < ready; ++i)
         if (dirty[i]) to_commit.push_back(i), boxes.push_back(changed[i]);
     if ((w->flags & KILN_BUILD_F_RESPECT_ZONES) && !to_commit.empty()) {
-        // one sphere round all of them first: an edit away from every zone asks once, not once a block
+        // the box round all of them first: an edit away from every zone asks once, not once a block
         KilnVec3 lo = boxes[0][0], hi = boxes[0][1];
         for (const auto& b : boxes) {
             lo = {std::min(lo.x, b[0].x), std::min(lo.y, b[0].y), std::min(lo.z, b[0].z)};
             hi = {std::max(hi.x, b[1].x), std::max(hi.y, b[1].y), std::max(hi.z, b[1].z)};
         }
-        long queries = kZoneQueries;  // the whole call's
-        if (!zone_box_clear(w->actor, lo, hi, zone_action, &queries))
+        if (zone_denies_box(w->actor, lo, hi, zone_action))
             for (size_t j = 0; j < to_commit.size(); ++j)
-                if (const uint32_t zone = zone_denies_box(w->actor, boxes[j][0], boxes[j][1], zone_action, &queries)) {
+                if (const uint32_t zone = zone_denies_box(w->actor, boxes[j][0], boxes[j][1], zone_action)) {
                     r.flags = KILN_BUILD_R_ZONE;
                     r.zone = zone;
                     r.at = static_cast<uint32_t>(to_commit[j]);

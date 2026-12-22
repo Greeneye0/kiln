@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.build's RespectZones check of an edit's box (policy.cpp's zone_denies_box) over kiln.gameplay's own zone table.
-// argv[1]: zone_box_cases.txt. No game, no Wine.
+// kiln.build's RespectZones check of an edit's box (policy.cpp's zone_denies_box) over kiln.gameplay's own zone table and
+// its exact box answer (zones.cpp's zone_box_check). argv[1]: zone_box_cases.txt. No game, no Wine.
 #include "../internal.h"
 #include "zone_box_table.h"
 
@@ -9,12 +9,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 
 namespace kb {
 const KilnApi* g_api = nullptr;
-const KilnGameplayApi* g_gameplay = nullptr;
+const KilnZoneBoxApi* g_zone_box = nullptr;
 Features F;
 Layout L;
 uintptr_t server_world() { return 123; }
@@ -34,8 +35,32 @@ void set_detail(const char* format, ...) {
 namespace {
 
 int checks = 0, failed = 0;
+#define CHECK(x, ...) \
+    do {              \
+        ++checks;     \
+        if (!(x)) { ++failed; std::printf("FAIL %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } \
+    } while (0)
 
 constexpr uint32_t kEdit = KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_TERRAFORM;
+constexpr uint32_t kMaxPieces = 16384;  // zones.cpp's bound
+
+// the reference: does zone_denies refuse one of the two actions at p? (and is `zone` one of the zones it names)
+bool denied_at(KilnEntity player, KilnVec3 p, uint32_t zone = 0) {
+    bool denied = false, named = false;
+    for (uint32_t bit : {KILN_GAMEPLAY_DENY_BUILD, KILN_GAMEPLAY_DENY_TERRAFORM}) {
+        const uint32_t z = zt::zone_at(player, p, bit);
+        denied = denied || z;
+        named = named || (z && z == zone);
+    }
+    return zone ? named : denied;
+}
+
+// the last refusal's witness lies in the box asked about, and zone_denies refuses there with the zone named
+bool witnessed(KilnEntity player, uint32_t zone) {
+    const KilnVec3 p = zt::at, a = zt::asked_lo, b = zt::asked_hi;
+    return zt::found && p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y && p.z >= a.z && p.z <= b.z &&
+           denied_at(player, p, zone);
+}
 
 KilnGameplayZone parse_zone(std::istringstream& in) {
     std::string shape, flags, deny;
@@ -60,12 +85,10 @@ KilnGameplayZone parse_zone(std::istringstream& in) {
     return z;
 }
 
-void run_cases(const char* path, bool sphere) {
-    kb::g_gameplay = zt::table(sphere);
+void run_cases(const char* path) {
     std::ifstream file(path);
     if (!file) {
-        ++failed;
-        std::printf("FAIL cannot read %s\n", path);
+        CHECK(false, "cannot read %s", path);
         return;
     }
     std::string line, name;
@@ -81,12 +104,8 @@ void run_cases(const char* path, bool sphere) {
             ids.clear();
             ++cases;
         } else if (word == "z") {
-            const KilnGameplayZone z = parse_zone(in);
-            ids.push_back(zt::add(z));
-            if (!ids.back()) {
-                ++failed;
-                std::printf("FAIL %s: zone refused: %s\n", name.c_str(), line.c_str());
-            }
+            ids.push_back(zt::add(parse_zone(in)));
+            CHECK(ids.back(), "%s: zone refused: %s", name.c_str(), line.c_str());
         } else if (word == "e") {
             std::string expect;
             KilnVec3 lo{}, hi{};
@@ -94,23 +113,16 @@ void run_cases(const char* path, bool sphere) {
             const size_t index = expect == "allow" ? 0 : std::stoul(expect.substr(5));
             const uint32_t want = index ? ids.at(index - 1) : 0;
             const uint32_t got = kb::zone_denies_box(zt::kVisitor, lo, hi, kEdit);
-            ++checks;
-            // without the sphere check (an older kiln.gameplay) only the 1 cm change holds: zones between the grid's
-            // points are still missed, so a refusal is not required there
-            const bool ok = sphere ? got == want : want != 0 || got == 0;
-            if (!ok) {
-                ++failed;
-                std::printf("FAIL %s%s: %s -> %u (want %u)\n", name.c_str(), sphere ? "" : " [no sphere check]",
-                            line.c_str(), got, want);
-            }
+            CHECK(got == want, "%s: %s -> %u (want %u)", name.c_str(), line.c_str(), got, want);
+            if (got && got == want)
+                CHECK(witnessed(zt::kVisitor, got), "%s: %s: no point of the box backs the refusal", name.c_str(), line.c_str());
         }
     }
     zt::clear();
-    std::printf("zone box cases%s: %d\n", sphere ? "" : " [no sphere check]", cases);
+    std::printf("zone box cases: %d\n", cases);
 }
 
-
-// ---- what one check costs (zone queries asked, never time) ----
+// ---- what one check takes (zones looked at and pieces of the box examined, never time) ----
 
 KilnGameplayZone box_zone(double x0, double y0, double z0, double x1, double y1, double z1, uint32_t flags = 0,
                           bool allowed = false) {
@@ -124,110 +136,120 @@ KilnGameplayZone box_zone(double x0, double y0, double z0, double x1, double y1,
     if (allowed) z.allowed_steam_ids = &zt::kVisitorSteam, z.allowed_count = 1;
     return z;
 }
+constexpr uint32_t kRanked = KILN_GAMEPLAY_ZONE_SMALLEST_WINS;
+KilnGameplayZone town(double reach = 2000) { return box_zone(-reach, -reach, -reach, reach, reach, reach, kRanked); }
+KilnGameplayZone plot(double x0, double y0, double z0, double x1, double y1, double z1) {
+    return box_zone(x0, y0, z0, x1, y1, z1, kRanked, true);
+}
+KilnGameplayZone ball_plot(double x, double y, double z, double r) {
+    KilnGameplayZone out = plot(0, 0, 0, 0, 0, 0);
+    out.shape = KILN_GAMEPLAY_ZONE_SPHERE;
+    out.center = {x, y, z};
+    out.radius = r;
+    return out;
+}
+KilnGameplayZone tower_floor(double r, double y0, double y1) {
+    KilnGameplayZone out = plot(0, y0, 0, 0, y1, 0);
+    out.shape = KILN_GAMEPLAY_ZONE_CYLINDER;
+    out.radius = r;
+    return out;
+}
 
-// queries asked for one box; `denied`: the answer expected; at most `bound` queries (0: exactly none)
-long cost(const char* name, KilnVec3 lo, KilnVec3 hi, bool denied, long bound) {
+// one question: the answer expected, the zones looked at and at most `pieces` pieces
+void work(const char* name, KilnVec3 lo, KilnVec3 hi, bool denied, uint32_t looked, uint32_t pieces) {
     zt::reset_calls();
     kb::last_detail.clear();
     const uint32_t zone = kb::zone_denies_box(zt::kVisitor, lo, hi, kEdit);
-    const long calls = zt::points + zt::spheres;
-    ++checks;
-    if ((zone != 0) != denied || calls > bound) {
-        ++failed;
-        std::printf("FAIL cost %s: zone %u, %ld queries (%s, at most %ld) %s\n", name, zone, calls,
-                    denied ? "denied" : "allowed", bound, kb::last_detail.c_str());
-    }
-    std::printf("zone queries, %-44s %7ld (%ld spheres, %ld points)%s\n", name, calls, zt::spheres, zt::points,
-                zone ? " refused" : "");
-    return calls;
+    CHECK((zone != 0) == denied && zt::calls == 1 && zt::looked == looked && zt::pieces <= pieces,
+          "work %s: zone %u, %ld questions, %u zones, %u pieces %s", name, zone, zt::calls, zt::looked, zt::pieces,
+          kb::last_detail.c_str());
+    std::printf("zone box work, %-52s %4u zones %6u pieces%s\n", name, zt::looked, zt::pieces, zone ? "  refused" : "");
 }
 
-void costs() {
-    kb::g_gameplay = zt::table();
+void works() {
     zt::clear();
-    cost("no zones", {0, 0, 0}, {64, 64, 64}, false, 2);
-    zt::add(box_zone(500, 0, 500, 520, 20, 520));
-    cost("64 m box, no zone near", {0, 0, 0}, {64, 64, 64}, false, 2);
-    zt::clear();
-    zt::add(box_zone(64, 0, 0, 96, 64, 64));
-    cost("64 m box flush on a big zone's face", {0, 0, 0}, {64, 64, 64}, false, 32);
-    cost("128 m x 128 m x 1 cell, flush below", {0, 0, 0}, {64, 0.5, 128}, false, 32);
-    zt::clear();
-    zt::add(box_zone(0, -40, 0, 64, 0, 64));
-    cost("64 m box standing on a zone's top", {0, 0, 0}, {64, 64, 64}, false, 32);
-    zt::clear();
-    zt::add(box_zone(-10, -10, -10, 100, 100, 100));
-    cost("64 m box wholly inside a zone", {0, 0, 0}, {64, 64, 64}, true, 4);
-    zt::clear();
+    work("no zones", {0, 0, 0}, {64, 64, 64}, false, 0, 0);
     for (int i = 0; i < 200; ++i) zt::add(box_zone(200 + i * 8.0, 0, 200, 204 + i * 8.0, 8, 204));
-    cost("200 zones, none near", {0, 0, 0}, {64, 64, 64}, false, 2);
+    work("200 zones, none near", {0, 0, 0}, {64, 64, 64}, false, 200, 0);
     zt::clear();
-    for (int i = 0; i < 200; ++i) {
-        const double x = (i % 20) * 6.0 - 28, z = (i / 20) * 12.0 - 28;
-        if (x + 4 > 0 && x < 32 && z + 4 > 0 && z < 32) continue;  // none in the box
-        zt::add(box_zone(x, 0, z, x + 4, 8, z + 4));
-    }
-    cost("200 zones round a 32 m box, none in it", {0, 0, 0}, {32, 8, 32}, false, 40000);
-    // two zones flush at once: the parts along both faces are split, then decided by their corners
-    zt::clear();
-    zt::add(box_zone(-10, 0, 0, 0, 8, 8));
-    zt::add(box_zone(8, 0, 0, 18, 8, 8));
-    cost("8 m box filling the gap between two zones", {0, 0, 0}, {8, 8, 8}, false, 60000);
-    zt::clear();
-    zt::add(box_zone(0, -8, 0, 32, 0, 32));
-    zt::add(box_zone(-8, 0, 0, 0, 16, 32));
-    cost("8 m box in a corner of two zones", {0, 0, 0}, {8, 8, 8}, false, 30000);
-    zt::clear();
-    zt::add(box_zone(-32, -32, -32, 64, 64, 64, KILN_GAMEPLAY_ZONE_SMALLEST_WINS));
-    zt::add(box_zone(0, 0, 0, 8, 8, 8, KILN_GAMEPLAY_ZONE_SMALLEST_WINS, true));
-    cost("8 m plot in a town, filled to its faces", {0, 0, 0}, {8, 8, 8}, false, 60000);
-    cost("the plot's middle", {2, 2, 2}, {6, 6, 6}, false, 4);
-    cost("one cell out of the plot", {0, 0, 0}, {8.5, 8, 8}, true, 2000);
-    zt::clear();
-    zt::add(box_zone(-64, -64, -64, 128, 128, 128, KILN_GAMEPLAY_ZONE_SMALLEST_WINS));
-    zt::add(box_zone(0, 0, 0, 16, 8, 16, KILN_GAMEPLAY_ZONE_SMALLEST_WINS, true));
-    cost("16 x 8 x 16 m plot filled to its faces", {0, 0, 0}, {16, 8, 16}, false, kb::kZoneQueries);
-    zt::clear();
-    zt::add(box_zone(-64, -64, -64, 128, 128, 128, KILN_GAMEPLAY_ZONE_SMALLEST_WINS));
-    zt::add(box_zone(0, 0, 0, 64, 16, 64, KILN_GAMEPLAY_ZONE_SMALLEST_WINS, true));
-    cost("64 x 16 x 64 m plot filled to its faces", {0, 0, 0}, {64, 16, 64}, true, kb::kZoneQueries);
-    cost("  the same, one cell clear of its faces", {0.5, 0.5, 0.5}, {63.5, 15.5, 63.5}, false, 40000);
-    zt::clear();
-    zt::add(box_zone(33.1, 3.1, 55.6, 33.3, 3.3, 55.8));
-    cost("a 20 cm zone in an 80 m box", {0, 0, 0}, {80, 8, 80}, true, 1000);
-    // the bound: a box this size filling the gap between two zones needs more queries than one edit may ask
-    zt::clear();
-    zt::add(box_zone(-10, 0, 0, 0, 256, 256));
-    zt::add(box_zone(0.5, 0, 0, 10, 256, 256));
-    cost("256 m x 256 m x 1 cell between two zones", {0, 0, 0}, {0.5, 256, 256}, true, kb::kZoneQueries);
-    ++checks;
-    if (kb::last_detail.find("too intricate") == std::string::npos) {
-        ++failed;
-        std::printf("FAIL the query bound's refusal says: %s\n", kb::last_detail.c_str());
-    }
-    // a shared budget: the second box of an edit gets what the first left
+    for (int i = 0; i < 200; ++i)
+        zt::add(box_zone(40 + (i % 20) * 6.0, 0, (i / 20) * 6.0, 44 + (i % 20) * 6.0, 8, 4 + (i / 20) * 6.0, i % 2 ? kRanked : 0));
+    work("200 zones beside a 32 m box, none in it", {0, 0, 0}, {32, 8, 32}, false, 200, 0);
     zt::clear();
     zt::add(box_zone(64, 0, 0, 96, 64, 64));
-    long left = 3;
-    ++checks;
-    if (kb::zone_denies_box(zt::kVisitor, {0, 0, 0}, {64, 64, 64}, kEdit, &left) != ~0u || left != 0) {
-        ++failed;
-        std::printf("FAIL an edit's query budget is shared (left %ld)\n", left);
-    }
-    // the box round a write_blocks call's blocks: one query per action when nothing is near
+    work("64 m box flush on a big zone's face", {0, 0, 0}, {64, 64, 64}, false, 1, 0);
     zt::clear();
-    zt::add(box_zone(500, 0, 500, 520, 20, 520));
-    left = kb::kZoneQueries;
-    ++checks;
-    if (!kb::zone_box_clear(zt::kVisitor, {0, 0, 0}, {64, 64, 64}, kEdit, &left) || left != kb::kZoneQueries - 2) {
-        ++failed;
-        std::printf("FAIL zone_box_clear away from zones\n");
+    zt::add(box_zone(71.1, 3.2, 40.3, 71.35, 3.45, 40.55));
+    work("a 25 cm zone beside a 60 m box", {0, 0, 0}, {60, 8, 60}, false, 1, 0);
+    work("a 25 cm zone anywhere in an 80 m box", {0, 0, 0}, {80, 80, 80}, true, 1, 0);
+    // a building plot of any size in a town, filled to its faces: one piece
+    for (const double size : {0.5, 8.0, 64.0, 240.0, 1024.0}) {
+        zt::clear();
+        zt::add(town());
+        zt::add(plot(0, 0, 0, size, size, size));
+        char name[64];
+        std::snprintf(name, sizeof name, "%g m plot, filled to its faces", size);
+        work(name, {0, 0, 0}, {size, size, size}, false, 2, 1);
+        if (size >= 8) work("  the same, one cell out of it", {0, 0, 0}, {size + 0.5, size, size}, true, 2, 3);
     }
-    ++checks;
-    if (kb::zone_box_clear(zt::kVisitor, {470, 0, 470}, {534, 64, 534}, kEdit, &left)) {
-        ++failed;
-        std::printf("FAIL zone_box_clear round a zone\n");
-    }
+    zt::clear();
+    zt::add(town());
+    zt::add(plot(0, 0, 0, 32, 16, 32));
+    zt::add(plot(32, 0, 0, 64, 16, 32));
+    work("two plots side by side, filled together", {0, 0, 0}, {64, 16, 32}, false, 3, 2);
+    zt::clear();
+    zt::add(town());
+    for (int x = 0; x < 10; ++x)
+        for (int z = 0; z < 10; ++z) zt::add(plot(x * 8, 0, z * 8, x * 8 + 8, 8, z * 8 + 8));
+    work("10 x 10 plots in a town, filled together", {0, 0, 0}, {80, 8, 80}, false, 101, 300);
+    zt::clear();
+    zt::add(town());
+    zt::add(ball_plot(0, 0, 0, 10));
+    work("a dome plot, filled inside", {-5.5, -5.5, -5.5}, {5.5, 5.5, 5.5}, false, 2, 1);
+    zt::clear();
+    zt::add(town());
+    zt::add(tower_floor(10, 0, 8));
+    zt::add(tower_floor(10, 8, 16));
+    work("two floors of a round tower, filled together", {-5, 1, -5}, {5, 15, 5}, false, 3, 3);
+    zt::clear();
+    zt::add(town());
+    zt::add(ball_plot(10, 10, 10, 6));
+    zt::add(ball_plot(16, 10, 10, 6));
+    work("two domes that overlap, a box in both together", {9, 9, 9}, {17, 11, 11}, false, 3, 64);
+    // the bound: two huge domes that share 2 cm along a 4 m x 4 m plane. Covered, but only by pieces 2 cm small
+    zt::clear();
+    zt::add(town(5000));
+    zt::add(ball_plot(10.01 - 1000, 2, 2, 1000));
+    zt::add(ball_plot(9.99 + 1000, 2, 2, 1000));
+    work("two domes sharing 2 cm over 4 m x 4 m (the bound)", {7.7, 0, 0}, {12, 4, 4}, true, 3, kMaxPieces);
+    CHECK(zt::pieces == kMaxPieces && kb::last_detail.find("too intricate") != std::string::npos,
+          "the bound's refusal: %u pieces, \"%s\"", zt::pieces, kb::last_detail.c_str());
+    // the leaf: they share 0.1 mm, so a piece gets to 1 cm undecided and is refused (naming the town)
+    zt::clear();
+    const uint32_t outer = zt::add(town(200000));
+    zt::add(ball_plot(10.00005 - 100000, 2, 2, 100000));
+    zt::add(ball_plot(9.99995 + 100000, 2, 2, 100000));
+    zt::reset_calls();
+    const uint32_t got = kb::zone_denies_box(zt::kVisitor, {9.3, 1.5, 1.5}, {10.4, 2.5, 2.5}, kEdit);
+    CHECK(got == outer && !zt::found && zt::pieces < kMaxPieces, "an undecided leaf: %u, %u pieces", got, zt::pieces);
+    zt::clear();
+}
+
+// ---- who is asking, and what cannot be asked ----
+
+void actors() {
+    zt::clear();
+    zt::add(town());
+    const uint32_t mine = zt::add(plot(0, 0, 0, 8, 8, 8));
+    const KilnVec3 lo{0, 0, 0}, hi{8, 8, 8};
+    CHECK(kb::zone_denies_box(zt::kVisitor, lo, hi, kEdit) == 0, "the plot's owner builds in it");
+    CHECK(kb::zone_denies_box(zt::kOwner, lo, hi, kEdit) == mine, "another player is refused by the plot");
+    CHECK(kb::zone_denies_box(KILN_GAMEPLAY_UNOWNED, lo, hi, kEdit) == mine, "nobody's edit is refused");
+    CHECK(kb::zone_denies_box(5000, lo, hi, kEdit) == 0, "an entity that is no player passes, as zone_denies");
+    CHECK(kb::zone_denies_box(zt::kOwner, lo, hi, 0) == 0, "no action, no question");
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(zt::table()->check(zt::kVisitor, {nan, 0, 0}, {8, 8, 8}, kEdit) == KILN_ZONE_BOX_UNDECIDED, "NaN is undecided");
+    CHECK(zt::table()->check(zt::kVisitor, {9, 0, 0}, {8, 8, 8}, kEdit) == KILN_ZONE_BOX_UNDECIDED, "inverted is undecided");
     zt::clear();
 }
 
@@ -238,96 +260,120 @@ struct Rng {
     uint64_t next() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
     double real(double lo, double hi) { return lo + (hi - lo) * double(next() >> 11) / double(1ull << 53); }
     int pick(int n) { return int(next() % uint64_t(n)); }
-    double cells(int lo, int hi) { return (lo + pick(hi - lo + 1)) * 0.5; }
+    double quarters(int lo, int hi) { return (lo + pick(hi - lo + 1)) * 0.25; }
 };
 
-// does the zone's solid meet the box [lo, hi] (touching counts)?
-bool meets(const KilnGameplayZone& z, const double lo[3], const double hi[3]) {
-    const auto near = [&](int a, double v) { return std::clamp(v, lo[a], hi[a]); };
-    if (z.shape == KILN_GAMEPLAY_ZONE_BOX)
-        return lo[0] <= z.max.x && hi[0] >= z.min.x && lo[1] <= z.max.y && hi[1] >= z.min.y && lo[2] <= z.max.z &&
-               hi[2] >= z.min.z;
-    const double dx = near(0, z.center.x) - z.center.x, dz = near(2, z.center.z) - z.center.z;
-    if (z.shape == KILN_GAMEPLAY_ZONE_SPHERE) {
-        const double dy = near(1, z.center.y) - z.center.y;
-        return dx * dx + dy * dy + dz * dz <= z.radius * z.radius;
-    }
-    return dx * dx + dz * dz <= z.radius * z.radius && lo[1] <= z.max.y && hi[1] >= z.min.y;
-}
-
-KilnGameplayZone random_zone(Rng& g, uint32_t flags, bool allowed, bool on_cells) {
-    KilnGameplayZone z = box_zone(0, 0, 0, 0, 0, 0, flags, allowed);
-    z.shape = g.pick(3) == 0 ? KILN_GAMEPLAY_ZONE_SPHERE : g.pick(2) ? KILN_GAMEPLAY_ZONE_CYLINDER : KILN_GAMEPLAY_ZONE_BOX;
-    const double size = g.pick(3) == 0 ? g.real(0.05, 0.6) : g.real(0.5, 8);
-    const double x = g.real(-4, 28), y = g.real(-4, 16), w = g.real(-4, 28);
-    if (z.shape == KILN_GAMEPLAY_ZONE_BOX) {
-        z.min = {x, y, w};
-        z.max = {x + size, y + g.real(0.05, 8), w + g.real(0.05, 8)};
-        if (on_cells) {
-            z.min = {std::floor(x * 2) / 2, std::floor(y * 2) / 2, std::floor(w * 2) / 2};
-            z.max = {z.min.x + g.cells(1, 16), z.min.y + g.cells(1, 16), z.min.z + g.cells(1, 16)};
-        }
-    } else {
-        z.center = {x, y, w};
-        z.radius = size;
-        z.min = {0, y - g.real(0.05, 4), 0};
-        z.max = {0, y + g.real(0.05, 4), 0};
-    }
-    return z;
-}
-
-void random_cases() {
-    kb::g_gameplay = zt::table();
-    Rng g{0x1dea5eedbadc0deull};
-    int compared = 0, denied = 0, most = 0;
-    for (int set = 0; set < 1500; ++set) {
-        zt::clear();
-        const bool ranked = set % 3 == 2, on_cells = set % 2 == 0;
-        std::vector<KilnGameplayZone> zones;
-        const int n = 1 + g.pick(6);
-        for (int i = 0; i < n; ++i) {
-            const bool flagged = ranked && g.pick(3) != 0;
-            zones.push_back(random_zone(g, flagged ? KILN_GAMEPLAY_ZONE_SMALLEST_WINS : 0, flagged && g.pick(2), on_cells));
-            zt::add(zones.back());
-        }
-        const KilnVec3 lo{g.cells(0, 40), g.cells(0, 16), g.cells(0, 40)};
-        const KilnVec3 hi{lo.x + g.cells(1, 24), lo.y + g.cells(1, 12), lo.z + g.cells(1, 24)};
-        const double outer_lo[3] = {lo.x, lo.y, lo.z}, outer_hi[3] = {hi.x, hi.y, hi.z};
-        const double inner_lo[3] = {lo.x + 0.01, lo.y + 0.01, lo.z + 0.01}, inner_hi[3] = {hi.x - 0.01, hi.y - 0.01, hi.z - 0.01};
-        bool must = false, may = false;
-        if (!ranked) {
-            for (const auto& z : zones) {
-                must = must || meets(z, inner_lo, inner_hi);
-                may = may || meets(z, outer_lo, outer_hi);
+// 1 to 7 zones, plain and SMALLEST_WINS, some allowing the visitor, some the same size as one before (a tie). With
+// `boxes`, boxes on quarter metres; else any shape anywhere, from 5 cm up.
+void random_zones(Rng& g, bool boxes) {
+    std::vector<KilnGameplayZone> zones;
+    const int n = 1 + g.pick(7);
+    const bool ranked = g.pick(4) != 0;
+    for (int i = 0; i < n; ++i) {
+        const uint32_t flags = ranked && g.pick(4) != 0 ? kRanked : 0;
+        const bool allowed = g.pick(2) == 0;
+        KilnGameplayZone z = box_zone(0, 0, 0, 0, 0, 0, flags, allowed);
+        if (i && g.pick(5) == 0) {
+            const KilnGameplayZone& twin = zones[g.pick(i)];
+            z.shape = twin.shape, z.center = twin.center, z.radius = twin.radius, z.min = twin.min, z.max = twin.max;
+            if (z.shape == KILN_GAMEPLAY_ZONE_CYLINDER && g.pick(2)) {  // the same round, a lower floor of it
+                z.max.y = g.real(twin.min.y, twin.max.y);
+                z.min.y = g.real(twin.min.y, z.max.y);
             }
-        } else {  // smallest wins: the points of a 0.1 m lattice (a denied one must refuse; else either answer)
-            may = true;
-            const auto along = [](double a, double b, int i, int steps) { return a + (b - a) * i / steps; };
-            const int nx = int((inner_hi[0] - inner_lo[0]) / 0.1) + 1, ny = int((inner_hi[1] - inner_lo[1]) / 0.1) + 1,
-                      nz = int((inner_hi[2] - inner_lo[2]) / 0.1) + 1;
-            if (double(nx) * ny * nz > 400000) continue;
-            for (int i = 0; i <= nx && !must; ++i)
-                for (int j = 0; j <= ny && !must; ++j)
-                    for (int k = 0; k <= nz && !must; ++k) {
-                        const KilnVec3 p{along(inner_lo[0], inner_hi[0], i, nx), along(inner_lo[1], inner_hi[1], j, ny),
-                                         along(inner_lo[2], inner_hi[2], k, nz)};
-                        uint32_t zone = 0;
-                        must = kb::g_gameplay->zone_denies(zt::kVisitor, p, KILN_GAMEPLAY_DENY_BUILD, &zone);
-                    }
+        } else if (boxes) {
+            const bool big = g.pick(4) == 0;
+            z.min = {g.quarters(-8, 24), g.quarters(-8, 16), g.quarters(-8, 24)};
+            if (big) z.min = {-4, -4, -4};
+            z.max = {z.min.x + (big ? 16 : g.quarters(1, 24)), z.min.y + (big ? 16 : g.quarters(1, 24)),
+                     z.min.z + (big ? 16 : g.quarters(1, 24))};
+        } else {
+            z.shape = g.pick(3) == 0 ? KILN_GAMEPLAY_ZONE_SPHERE : g.pick(2) ? KILN_GAMEPLAY_ZONE_CYLINDER : KILN_GAMEPLAY_ZONE_BOX;
+            const double size = g.pick(4) == 0 ? g.real(0.05, 0.6) : g.pick(3) == 0 ? g.real(6, 14) : g.real(0.5, 5);
+            const double x = g.real(-2, 8), y = g.real(-2, 6), w = g.real(-2, 8);
+            if (z.shape == KILN_GAMEPLAY_ZONE_BOX) {
+                z.min = {x - size / 2, y - size / 2, w - size / 2};
+                z.max = {x + g.real(0.05, size), y + g.real(0.05, size), w + g.real(0.05, size)};
+            } else {
+                z.center = {x, y, w};
+                z.radius = size;
+                z.min = {0, y - g.real(0.05, size + 1), 0};
+                z.max = {0, y + g.real(0.05, size + 1), 0};
+            }
         }
-        zt::reset_calls();
-        const uint32_t got = kb::zone_denies_box(zt::kVisitor, lo, hi, kEdit);
-        most = std::max(most, int(zt::points + zt::spheres));
-        ++compared, ++checks;
-        denied += got != 0;
-        if ((must && !got) || (!may && got)) {
-            ++failed;
-            std::printf("FAIL random set %d%s: box %g %g %g .. %g %g %g -> %u, exact says %s\n", set, ranked ? " ranked" : "",
-                        lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, got, must ? "denied" : "allowed");
-        }
+        zones.push_back(z);
+        CHECK(zt::add(z), "random zone refused");
     }
+}
+
+// boxes on quarter metres: membership is constant inside each 0.25 m cell, so the cells' centres give the exact answer
+void random_boxes() {
+    Rng g{0x1dea5eedbadc0deull};
+    int refused = 0;
+    uint32_t most = 0;
+    constexpr int sets = 2500;
+    for (int set = 0; set < sets; ++set) {
+        zt::clear();
+        random_zones(g, true);
+        const KilnVec3 lo{g.quarters(0, 16), g.quarters(0, 12), g.quarters(0, 16)};
+        const int nx = 1 + g.pick(20), ny = 1 + g.pick(12), nz = 1 + g.pick(20);
+        const KilnVec3 hi{lo.x + nx * 0.25, lo.y + ny * 0.25, lo.z + nz * 0.25};
+        const KilnEntity player = g.pick(4) == 0 ? zt::kOwner : zt::kVisitor;
+        bool exact = false;
+        for (int i = 0; i < nx && !exact; ++i)
+            for (int j = 0; j < ny && !exact; ++j)
+                for (int k = 0; k < nz && !exact; ++k)
+                    exact = denied_at(player, {lo.x + i * 0.25 + 0.125, lo.y + j * 0.25 + 0.125, lo.z + k * 0.25 + 0.125});
+        const uint32_t got = kb::zone_denies_box(player, lo, hi, kEdit);
+        most = std::max(most, zt::pieces);
+        refused += got != 0;
+        CHECK((got != 0) == exact, "random boxes %d: %g %g %g .. %g %g %g -> %u, exact says %s", set, lo.x, lo.y, lo.z, hi.x,
+              hi.y, hi.z, got, exact ? "denied" : "allowed");
+        if (got && exact) CHECK(witnessed(player, got), "random boxes %d: no point backs zone %u", set, got);
+    }
+    std::printf("zone box random, boxes: %d, %d refused, at most %u pieces\n", sets, refused, most);
+}
+
+// any shapes: a refusal must be backed by a point of the box; an allowed box must have none on a lattice or at random
+void random_shapes() {
+    Rng g{0x5eed0fdeadbeefull};
+    int refused = 0, unshown = 0;  // refused without a point: the check could not decide
+    uint32_t most = 0;
+    constexpr int sets = 2500;
+    for (int set = 0; set < sets; ++set) {
+        zt::clear();
+        random_zones(g, false);
+        const KilnVec3 lo{g.quarters(0, 16), g.quarters(0, 12), g.quarters(0, 16)};
+        const KilnVec3 hi{lo.x + g.quarters(1, 20), lo.y + g.quarters(1, 12), lo.z + g.quarters(1, 20)};
+        const KilnEntity player = g.pick(4) == 0 ? zt::kOwner : zt::kVisitor;
+        const uint32_t got = kb::zone_denies_box(player, lo, hi, kEdit);
+        most = std::max(most, zt::pieces);
+        if (got) {
+            ++refused;
+            if (got == KILN_ZONE_BOX_UNDECIDED || !zt::found) ++unshown;
+            else CHECK(witnessed(player, got), "random shapes %d: no point backs zone %u", set, got);
+            continue;
+        }
+        const double a[3] = {lo.x + 0.01, lo.y + 0.01, lo.z + 0.01}, b[3] = {hi.x - 0.01, hi.y - 0.01, hi.z - 0.01};
+        int n[3];
+        for (int i = 0; i < 3; ++i) n[i] = static_cast<int>((b[i] - a[i]) / 0.2) + 1;
+        bool missed = false;
+        KilnVec3 where{};
+        for (int i = 0; i <= n[0] && !missed; ++i)
+            for (int j = 0; j <= n[1] && !missed; ++j)
+                for (int k = 0; k <= n[2] && !missed; ++k) {
+                    where = {a[0] + (b[0] - a[0]) * i / n[0], a[1] + (b[1] - a[1]) * j / n[1], a[2] + (b[2] - a[2]) * k / n[2]};
+                    missed = denied_at(player, where);
+                }
+        for (int i = 0; i < 2000 && !missed; ++i) {
+            where = {g.real(a[0], b[0]), g.real(a[1], b[1]), g.real(a[2], b[2])};
+            missed = denied_at(player, where);
+        }
+        CHECK(!missed, "random shapes %d: allowed, but denied at %.4f %.4f %.4f", set, where.x, where.y, where.z);
+    }
+    CHECK(!unshown, "%d of %d refused without a point", unshown, sets);
+    std::printf("zone box random, shapes: %d, %d refused (%d without a point), at most %u pieces\n", sets, refused, unshown,
+                most);
     zt::clear();
-    std::printf("zone box random: %d boxes, %d refused, at most %d queries\n", compared, denied, most);
 }
 
 }  // namespace
@@ -337,10 +383,12 @@ int main(int argc, char** argv) {
         std::printf("usage: zone_box_test <zone_box_cases.txt>\n");
         return 2;
     }
-    run_cases(argv[1], true);
-    run_cases(argv[1], false);  // an older kiln.gameplay: the grid, with the 1 cm change
-    costs();
-    random_cases();
+    kb::g_zone_box = zt::table();
+    run_cases(argv[1]);
+    works();
+    actors();
+    random_boxes();
+    random_shapes();
     std::printf("zone box: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

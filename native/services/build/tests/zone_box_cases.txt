@@ -1,11 +1,10 @@
-# Shared cases of the RespectZones box check: zone_box_test.cpp (kiln.build's zone_denies_box over kiln.gameplay's own
-# zones.cpp) and Kiln.Terrain.Tests/ZoneBoxTests.cs (the water check) both run every one. Metres.
+# Cases of the RespectZones box check: zone_box_test.cpp runs kiln.build's zone_denies_box (the 1 cm off each face) over
+# kiln.gameplay's own zone table and its exact answer (zones.cpp, zone_box_check). Metres.
 #   case <name>
 #   z box   <flags> <deny> x0 y0 z0 x1 y1 z1       flags: - plain, r = SMALLEST_WINS, a = the acting player is allowed
 #   z ball  <flags> <deny> cx cy cz r               deny: B build, T terraform, I interact (never asked here), - none
 #   z pipe  <flags> <deny> cx cz r y0 y1            (a vertical cylinder)
 #   e <allow|deny:N> x0 y0 z0 x1 y1 z1              N: the case's zone (1 = its first z line) the refusal names
-# Edit boxes are on 0.5 m cell edges, so the voxel and the water check see the same box.
 
 # ---- a box zone: flush against each face, along an edge, on a corner ----
 case flush_box_faces
@@ -68,7 +67,7 @@ e deny:1 6 14 14 10.5 16 16
 e deny:1 14 6 14 16 10.5 16
 e deny:1 14 19.5 14 16 24 16
 
-# ---- zones smaller than the old grid ----
+# ---- zones smaller than the old grid of points (up to 4 m apart, more past 32 m a side) ----
 case smaller_than_a_cell
 z box - BT 1.6 1.6 1.6 1.8 1.8 1.8
 e deny:1 0 0 0 8 8 8
@@ -153,7 +152,7 @@ z box - BT 10 10 10 12 12 12
 e deny:2 8 8 8 14 14 14
 e allow 12 8 8 16 12 12
 
-# ---- two zones flush at once: nothing to push a sphere away from ----
+# ---- two zones flush with the edit at once ----
 case gap_between_zones
 z box - BT 0 0 0 10 4 4
 z box - BT 10.5 0 0 20 4 4
@@ -181,3 +180,150 @@ z box ra BT 4 10 10 10 20 20
 e allow 8 12 12 12 14 14
 e allow 9.5 12 12 10.5 12.5 12.5
 e deny:1 8 12 8 12 14 10.5
+
+# ---- a zone of 0.25 m anywhere in an 80 m box, and thin ones between two flush zones ----
+case quarter_metre_in_a_corner
+z box - BT 79.7 0.1 79.7 79.95 0.35 79.95
+e deny:1 0 0 0 80 8 80
+case quarter_metre_far_from_the_grid
+z box - BT 71.1 3.2 40.3 71.35 3.45 40.55
+e deny:1 0 0 0 80 80 80
+case thin_between_two_flush_zones
+z box - BT -10 0 0 0 8 8
+z box - BT 8 0 0 18 8 8
+z box - BT 3.1 0 0 3.102 8 8
+e deny:3 0 0 0 8 8 8
+e allow 3.5 0 0 8 8 8
+case sliver_of_town_between_two_plots
+z box r BT -32 -32 -32 64 64 64
+z box ra BT 0 0 0 8 8 8
+z box ra BT 8.002 0 0 16 8 8
+e deny:1 0 0 0 16 8 8
+e allow 0 0 0 8 8 8
+e allow 8.5 0 0 16 8 8
+
+# ---- building plots: filled to their faces, side by side, in a town's corner (33.25 allowed these) ----
+case plot_filled
+z box r BT -64 -64 -64 128 128 128
+z box ra BT 0 0 0 64 16 64
+e allow 0 0 0 64 16 64
+e deny:1 0 0 0 64.5 16 64
+e deny:1 -0.5 0 0 64 16 64
+e deny:1 0 0 0 64 16.5 64
+case two_plots_side_by_side
+z box r BT -32 -32 -32 64 64 64
+z box ra BT 0 0 0 8 8 8
+z box ra BT 8 0 0 16 8 8
+e allow 0 0 0 16 8 8
+e allow 4 0 0 12 8 8
+e deny:1 4 0 0 12 8.5 8
+case four_plots_meeting_at_a_corner
+z box r BT -32 -32 -32 64 64 64
+z box ra BT 0 0 0 8 8 8
+z box ra BT 8 0 0 16 8 8
+z box ra BT 0 0 8 8 8 16
+z box ra BT 8 0 8 16 8 16
+e allow 0 0 0 16 8 16
+e allow 4 2 4 12 6 12
+e deny:1 4 2 4 12 8.5 12
+case plot_in_the_towns_corner
+z box r BT 0 0 0 40 40 40
+z box ra BT 0 0 0 10 10 10
+e allow 0 0 0 10 10 10
+e deny:1 0 0 0 10.5 10 10
+e allow -4 0 0 10 10 10
+
+# ---- SMALLEST_WINS in turn, one inside the other: town (refuses), plot, vault (refuses), room, safe (refuses) ----
+case boxes_within_boxes
+z box r BT 0 0 0 40 40 40
+z box ra BT 5 5 5 35 35 35
+z box r BT 10 10 10 30 30 30
+z box ra BT 15 15 15 25 25 25
+z box r BT 18 18 18 22 22 22
+e allow 5 5 5 10 35 35
+e allow 30 5 5 35 35 35
+e deny:1 2 2 2 6 6 6
+e deny:1 4.5 10 10 8 12 12
+e deny:3 5 5 5 10.5 10.5 35
+e deny:3 11 11 11 14 14 14
+e deny:3 10 10 10 30 12 30
+e allow 15 15 15 18 25 25
+e allow 22 15 15 25 25 25
+e deny:5 17 17 17 19 19 19
+e deny:5 0 0 0 40 40 40
+
+# ---- equal size: the newer one decides ----
+case tie_newer_allows
+z box r BT 0 0 0 10 10 10
+z box ra BT 0 0 0 10 10 10
+e allow 0 0 0 10 10 10
+case tie_newer_refuses
+z box ra BT 0 0 0 10 10 10
+z box r BT 0 0 0 10 10 10
+e deny:2 0 0 0 10 10 10
+e allow 10 0 0 12 10 10
+
+# ---- round plots and towns ----
+case dome_plot_in_a_town
+z box r BT -40 -40 -40 40 40 40
+z ball ra BT 0 0 0 10
+e allow -5.5 -5.5 -5.5 5.5 5.5 5.5
+e deny:1 -6 -6 -6 6 6 6
+e deny:1 9 0 0 11 2 2
+case round_plot_in_a_town
+z box r BT -40 -40 -40 40 40 40
+z pipe ra BT 0 0 10 0 8
+e allow -7 0 -7 7 8 7
+e deny:1 -7 0 -7 7.5 8 7.5
+e deny:1 -7 0 -7 7 8.5 7
+# two floors of a round tower, one plot each: covered by both together
+case two_floors_of_a_round_tower
+z box r BT -40 -40 -40 40 40 40
+z pipe ra BT 0 0 10 0 8
+z pipe ra BT 0 0 10 8 16
+e allow -5 1 -5 5 15 5
+e deny:1 -5 1 -5 5 16.5 5
+# two domes that overlap: a box in neither alone but in both together, then one that leaves both
+case two_domes_together
+z box r BT -40 -40 -40 40 40 40
+z ball ra BT 10 10 10 6
+z ball ra BT 16 10 10 6
+e allow 9 9 9 17 11 11
+e deny:1 9 4 9 17 11 11
+case box_plot_in_a_round_town
+z ball r BT 0 0 0 30
+z box ra BT -5 -5 -5 5 5 5
+e allow -5 -5 -5 5 5 5
+e deny:1 -5 -5 -5 5.5 5 5
+e allow 28 28 28 30 30 30
+# the box leaves the plot only where it has left the town too: pieces are split until each is one or the other
+case round_plot_over_the_edge_of_a_round_town
+z pipe r BT 0 0 20 0 30
+z pipe ra BT 18 0 6 0 30
+e allow 16 0 -2 24 30 2
+e allow 16 0 -5 24 30 5
+e deny:1 5 0 -3 20 30 3
+e deny:1 16 0 -8 24 30 8
+
+# ---- plots drawn on the very surface of their zone ----
+case dome_plot_as_big_as_its_zone
+z ball r BT 0 0 0 10
+z ball ra BT 0 0 0 10
+e allow 5 -2 -2 12 2 2
+e allow -12 -12 -12 12 12 12
+case tower_floor_as_wide_as_its_tower
+z pipe r BT 0 0 10 0 40
+z pipe ra BT 0 0 10 0 8
+e allow 5 1 -2 12 7 2
+e deny:1 5 1 -2 12 9 2
+case two_floors_as_wide_as_their_tower
+z pipe r BT 0 0 10 0 40
+z pipe ra BT 0 0 10 0 8
+z pipe ra BT 0 0 10 8 16
+e allow 5 1 -2 12 15 2
+e deny:1 5 1 -2 12 17 2
+
+# ---- a refusing round zone whose floor is inside the box, away from its centre and corners ----
+case round_floor_under_the_top
+z pipe r BT 6 6 0.5 3.5 8
+e deny:1 0 0 0 8 4 8

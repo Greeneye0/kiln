@@ -30,6 +30,14 @@ internal static unsafe class GameplayNative
         public static Vec3 From(WorldPosition p) => new() { X = p.X, Y = p.Y, Z = p.Z };
     }
 
+    /// <summary>kiln.internal.zone_box v1, Kiln-internal (native/services/gameplay/include/kiln_zone_box.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ZoneBoxTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint, Vec3, Vec3, uint, uint> Check;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Item
     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.gameplay's zone table for zone_box_test.cpp: zones.cpp itself, with gameplay.cpp's two table entries.
+// kiln.gameplay's zone table for zone_box_test.cpp: zones.cpp itself, with gameplay.cpp's box table entry.
 #include "../../gameplay/zones.cpp"
 
 #include "zone_box_table.h"
@@ -14,8 +14,11 @@ std::string build_reason() { return ""; }
 
 namespace zt {
 
-long points = 0, spheres = 0;
-void reset_calls() { points = spheres = 0; }
+long calls = 0;
+uint32_t looked = 0, pieces = 0;
+bool found = false;
+KilnVec3 asked_lo{}, asked_hi{}, at{};
+void reset_calls() { calls = 0; }
 
 namespace {
 
@@ -29,32 +32,31 @@ KilnResult KILN_CALL list(uint32_t, KilnPlayer* out, uint32_t cap, uint32_t* n) 
     return KILN_OK;
 }
 
-// gameplay.cpp's t_zone_denies and t_zone_denies_sphere
-bool KILN_CALL t_zone_denies(KilnEntity player, KilnVec3 pos, uint32_t action, uint32_t* out_zone) {
-    ++points;
-    return kg::zone_denies(player, pos, action, out_zone);
-}
-bool KILN_CALL t_zone_denies_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action, uint32_t* out_zone) {
-    ++spheres;
-    const uint32_t z = kg::zone_check_sphere(player, center, radius, action);
-    if (out_zone) *out_zone = z == kg::kZoneUndecided ? 0 : z;
-    return z != 0;
+// gameplay.cpp's t_zone_box
+uint32_t KILN_CALL t_zone_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t actions) {
+    kg::ZoneBoxWork work;
+    const uint32_t zone = kg::zone_box_check(actor, lo, hi, actions, &work);
+    ++calls;
+    looked = work.zones, pieces = work.pieces, found = work.found, at = work.at;
+    asked_lo = lo, asked_hi = hi;
+    return zone;
 }
 
 std::vector<uint32_t> g_added;
 
 }  // namespace
 
-const KilnGameplayApi* table(bool sphere) {
-    static KilnGameplayApi api{};
+const KilnZoneBoxApi* table() {
     static KilnPlayersApi players{};
     players.list = &list;
     kg::zones_set_players_service(&players);
-    api = {};
-    api.header.size = sphere ? sizeof api : offsetof(KilnGameplayApi, zone_denies_sphere);
-    api.zone_denies = &t_zone_denies;
-    api.zone_denies_sphere = &t_zone_denies_sphere;  // past the header's size on an older table: must not be read
+    static const KilnZoneBoxApi api{{sizeof(KilnZoneBoxApi), KILN_ZONE_BOX_VERSION}, &t_zone_box};
     return &api;
+}
+
+uint32_t zone_at(KilnEntity player, KilnVec3 p, uint32_t action) {
+    uint32_t zone = 0;
+    return kg::zone_denies(player, p, action, &zone) ? zone : 0;
 }
 
 uint32_t add(const KilnGameplayZone& zone) {

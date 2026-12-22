@@ -306,6 +306,17 @@ public static unsafe partial class Gameplay
         return denied;
     }
 
+    // kiln.gameplay's exact box check (kiln.internal.zone_box) for Kiln.Build's water and site checks: the zone that
+    // denies `actor` one of `actions` somewhere in the box, edges included; 0 = none; uint.MaxValue = too intricate to
+    // decide, so refuse. Tick thread.
+    internal static uint ZoneInBox(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions)
+    {
+        var t = (GameplayNative.ZoneBoxTable*)Backend.Current.Service("kiln.internal.zone_box", 1);
+        if (t == null || t->Header.Version != 1 || t->Header.Size < sizeof(GameplayNative.ZoneBoxTable) || t->Check == null)
+            throw ServiceCaps.Unavailable(Caps.Service, "protection-zone checks unavailable");
+        return t->Check(actor.Value, GameplayNative.Vec3.From(low), GameplayNative.Vec3.From(high), (uint)actions);
+    }
+
     /// <summary>Kiln's zones let impact entity <paramref name="impact"/> terraform for <paramref name="steps"/> steps (0
     /// ends it): Terrain.Damage and Explosions with RespectKilnZones false. Null, else why not. Tick thread.</summary>
     internal static string? ExemptTerraform(EntityId impact, int steps)

@@ -52,14 +52,14 @@ internal sealed class BuildWaterWorld : IWaterWorld
         }
         if ((options.Flags & BuildFlags.RespectZones) != 0)
         {
-            if (!Gameplay.Available) return "protection-zone checks are unavailable; the water edit was refused";
-            switch (ZoneBox.Check(low, high, (p, action) => Gameplay.IsDenied(options.Actor, p, action, out _),
-                (center, radius, action) => Gameplay.IsDeniedInSphere(options.Actor, center, radius, action, out _)))
-            {
-                case ZoneBox.Answer.Denied: return "a protected zone";
-                case ZoneBox.Answer.Undecided:
-                    return "the protection zones around this water edit are too intricate to check; edit a smaller part of it";
-            }
+            const string unavailable = "protection-zone checks are unavailable; the water edit was refused";
+            if (!Gameplay.Available) return unavailable;
+            uint zone;
+            try { zone = Build.ZoneInBox(options.Actor, low, high); }
+            catch (KilnUnavailableException) { return unavailable; }
+            if (zone == uint.MaxValue)
+                return "the protection zones around this water edit are too intricate to check; edit a smaller part of it";
+            if (zone != 0) return "a protected zone";
         }
         return "";
     }
