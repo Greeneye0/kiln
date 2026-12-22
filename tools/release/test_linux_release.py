@@ -198,8 +198,14 @@ class LinuxReleaseTests(unittest.TestCase):
         (dist / "index.js").write_text(json.dumps(words[:1]))
         self.assertNotEqual(run("--absent").returncode, 0)
         self.assertNotEqual(run("--present").returncode, 0)
+        # all the words, and no screen that says them
         (dist / "index.js").write_text(json.dumps(words))
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words) + ';t("modInstall.server.live")')
         self.assertEqual(run("--present").returncode, 0)
+        # a screen that came in past its stand-in: the words are left out all the same, its code asks for them
+        (dist / "index.js").write_text('const words={};x(t("modInstall.server.live"))')
+        self.assertNotEqual(run("--absent").returncode, 0)
         (dist / "index.js").unlink()
         self.assertNotEqual(run("--absent").returncode, 0, "no pages at all is not a clean build")
 

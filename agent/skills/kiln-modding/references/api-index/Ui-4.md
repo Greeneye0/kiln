@@ -1,23 +1,5 @@
 # Ui (Kiln.Ui): part 4 of 4
 
-## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
-- `UiItem()`
-- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
-- `Activated { get; init; } -> bool` — It became active this frame.
-- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
-- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
-- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
-- `Edited { get; init; } -> bool` — Its value changed this frame.
-- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
-- `Height { get; } -> float` — The widget's height in pixels.
-- `Hovered { get; init; } -> bool` — The mouse is over it.
-- `MaxX { get; init; } -> float` — The widget's right edge.
-- `MaxY { get; init; } -> float` — The widget's bottom edge.
-- `MinX { get; init; } -> float` — The widget's left edge.
-- `MinY { get; init; } -> float` — The widget's top edge.
-- `Visible { get; init; } -> bool` — It is not clipped away.
-- `Width { get; } -> float` — The widget's width in pixels.
-
 ## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
 - `UiItemDetailLine(string Text, float? Value)`
 - `Text { get; init; } -> string` — The line's text, in the language at capture time.
@@ -404,7 +386,7 @@ enum: World, Capability, Registry
 - `const Cancelled = -1 -> int` — The result of a wheel that was cancelled or closed.
 - `Close() -> void` — Ends the wheel without a pick: `UiWheel.Result` completes with `UiWheel.Cancelled` and the result callback does not run.
 - `Dispose() -> void` — Closes the wheel (the same as `UiWheel.Close`).
-- `Entries { get; } -> IReadOnlyList<string>` — The entries, as given.
+- `Entries { get; } -> IReadOnlyList<string>` — The labels of the first ring, as given.
 - `const HoldAlt = 18 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
 - `const HoldCtrl = 17 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
 - `HoldKey { get; } -> uint` — The key held while the wheel is open; 0 for none (`UiWheelOptions.HoldKey`).
@@ -412,15 +394,30 @@ enum: World, Capability, Registry
 - `static IsAnyOpen { get; } -> bool` — Some wheel (any mod's) is open now.
 - `IsOpen { get; } -> bool` — The wheel is still showing.
 - `static IsValidHoldKey(uint vk) -> bool` — A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).
+- `Items { get; } -> IReadOnlyList<UiWheelEntry>` `upcoming` — The first ring's entries: the objects the wheel was opened with (since 1.0).
 - `const MaxEntries = 64 -> int` — The former entry-count limit, no longer enforced.
+- `const MaxRings = 3 -> int` `upcoming` — How many rings a wheel has at most: an entry, its children and their children (since 1.0).
 - `static PageCount(int entries) -> int` — How many pages `entries` entries make (8 per page).
 - `const PageEntries = 8 -> int` — How many entries a page of the wheel shows.
+- `Picked { get; } -> Task<UiWheelPick>` `upcoming` — Completes with the chosen entry and its path, or `UiWheelPick.None` when the player cancelled or the wheel was...
 - `Result { get; } -> Task<int>` — Completes with the index of the chosen entry, or `UiWheel.Cancelled` when the player cancelled or the wheel was...
 - `Title { get; } -> string?` — The title shown in the middle of the wheel; null for none (`UiWheelOptions.Title`).
+
+## UiWheelEntry `upcoming` — An entry of a `UiWheel` that can have entries of its own (since 1.0).
+- `Children { get; init; } -> IReadOnlyList<UiWheelEntry>` — The entries this one opens, in order; empty for an entry the player can pick.
+- `DisplayName { get; } -> string` — The label, or "Wheel entry" for an empty one; never null or empty.
+- `Label { get; init; } -> string` — What the wheel shows (cut at 256 bytes).
 
 ## UiWheelOptions — Options of a `UiWheel`.
 - `HoldKey { get; init; } -> uint` — 0, or a keyboard key's generic virtual-key code that the player holds while the wheel is open (`UiWheel.HoldShift`...
 - `Title { get; init; } -> string?` — Shown in the middle of the wheel (cut at 64 bytes); null = none.
+
+## UiWheelPick `upcoming` — How a `UiWheel` ended (`UiWheel.Picked`, `Ui.OpenWheelTree`; since 1.0).
+- `DisplayName { get; init; } -> string` — The names along `UiWheelPick.Path` ("Pets / Wolf / Call"), or "Cancelled"; never null or empty.
+- `Entry { get; init; } -> UiWheelEntry?` — The entry the player chose (the object the wheel was opened with), or null when the wheel was cancelled or closed.
+- `IsCancelled { get; } -> bool` — The wheel was cancelled or closed: there is no `UiWheelPick.Entry`.
+- `static None { get; } -> UiWheelPick` — The cancelled result: no entry, an empty path.
+- `Path { get; init; } -> IReadOnlyList<int>` — Where `UiWheelPick.Entry` is: its index in the first ring, then in that entry's children, and so on (`[0, 2, 1]`).
 
 ## UiWindow — A Kiln window (Forge: a Screen).
 - `ContentScale { get; set; } -> float` `0.2.60` — The window's `UiWindowOptions.ContentScale` now: the multiplier on `UiDraw.Scale` and what follows it inside the...
@@ -612,7 +609,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
 
-## WorldRing `upcoming` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
+## WorldRing `0.2.73` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
 - `WorldRing()` — A ring.
 - `WorldRing(Vector3 center, float radius, Color color, float width = 2, float fill = 0)` — A ring.
 - `Center { get; } -> Vector3` — The ball's centre, relative to the batch's origin.
@@ -624,7 +621,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `Radius { get; } -> float` — The ball's radius in metres.
 - `Width { get; } -> float` — The line's width in screen pixels.
 
-## WorldRingBatch `upcoming` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
+## WorldRingBatch `0.2.73` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
 - `CanDraw { get; } -> bool` — Nothing keeps it from drawing, as far as the last overlay frame shows: it is live, and that frame had a camera, the...
 - `Detail { get; } -> string` — Why it is not live, or why the last frame could not draw it (no scene depth, no pipeline for rings), in words; empty...
 - `DisplayName { get; } -> string` — The name given at creation, or "World rings".
@@ -640,7 +637,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it: NoDepth without the scene depth, Gpu where the game's graphics device could...
 - `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
 
-## WorldRingOptions `upcoming` — Where and how a `WorldRingBatch` draws.
+## WorldRingOptions `0.2.73` — Where and how a `WorldRingBatch` draws.
 - `Hidden { get; init; } -> bool` — Kept but not drawn.
 - `Origin { get; init; } -> WorldPosition` — The world position the rings are relative to (metres, within 1e9 of 0).
 - `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top), together with world faces.

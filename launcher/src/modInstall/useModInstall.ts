@@ -1,10 +1,10 @@
 // What the mod list knows about updates for the profile on screen: one question to the backend (no request to any
 // source), asked again when the check, the profile's versions or the choices change.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { GameInstall, ModKind } from "../api/commands";
 import { useDistribution } from "../api/hooks";
-import { useT } from "../i18n";
+import { useT, type TFunction } from "../i18n";
 import { useModUpdates } from "../shell/modUpdates";
 import type { useMods } from "../shell/useMods";
 import type { MenuItem } from "../ui";
@@ -76,63 +76,70 @@ export function useModInstall(game: GameInstall | null, mods: ReturnType<typeof 
   const data = q.data ?? (q.isPending ? NOTHING : undefined);
   const report = updates.data;
 
-  return useMemo(() => {
-    if (!on || !game || !profile || !data) return null;
-    const at: Target = { gameId: game.id, profile, flush };
-    const by = <T extends { kind: string; id: string }>(list: readonly T[]) => new Map(list.map((x) => [keyOf(x), x]));
-    const offers = by(data.offered);
-    /** The offer for what the row has now: an answer from before an update is about the version before it. */
-    const offerOf = (m: RowMod) => {
-      const offer = offers.get(rowKey(m));
-      return offer && offer.from.version === m.entry?.version && offer.from.hash === m.entry.hash ? offer : undefined;
-    };
-    const blocked = by(data.blocked);
-    const packs = by(data.packs);
-    const backs = by(data.goBack);
-    const waits = by(data.waiting);
-    const queued = new Map(data.queued.flatMap((r) => r.mods.map((m) => [keyOf(m), r] as const)));
-    const statuses = new Map((report?.mods ?? []).map((s) => [keyOf({ kind: s.libraryRef.kind, id: s.libraryRef.id }), s]));
-    const state = (m: RowMod): RowState => {
-      const key = rowKey(m);
-      const doing = busy[`${profile}/${key}`];
-      if (doing) return { is: "busy", what: doing };
-      const ready = queued.get(key);
-      if (ready) return { is: "queued", ready };
-      const offer = offerOf(m);
-      if (offer) return { is: "offer", offer };
-      const no = blocked.get(key);
-      return no ? { is: "blocked", blocked: no } : null;
-    };
-    const choice = (m: RowMod): ChoiceName => data.choices.mods[rowKey(m)] ?? "ask";
-    const hasSource = (m: RowMod) => !!statuses.get(rowKey(m))?.source;
-    const sourceMoved = (m: RowMod) => statuses.get(rowKey(m))?.reason === "source_conflict";
-    const menu = (m: RowMod): MenuItem[] => {
-      const key = rowKey(m);
-      if (!m.kind || !m.entry) return [];
-      const items: MenuItem[] = [];
-      const back = backs.get(key);
-      const pack = packs.get(key);
-      if (offerOf(m)) items.push({ label: t("modInstall.whatsNew"), onSelect: () => openWindow({ kind: "update", at, mods: [key] }) });
-      if (back) items.push({ label: t("modInstall.goBack", { version: back.version }), onSelect: () => void goBack(qc, at, back.history, true) });
-      if (pack) {
-        items.push(pack.managed
-          ? { label: t("modInstall.letPack", { pack: pack.pack }), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, false) }
-          : { label: t("modInstall.manageMyself"), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, true) });
-      }
-      return items;
-    };
-    const neverAutomatic = (m: RowMod): Rule | null => {
-      const pack = packs.get(rowKey(m));
-      const from = statuses.get(rowKey(m))?.source?.provider;
-      return pack && !pack.managed ? "pack-brings" : from === "crucible" ? "pack-copy" : from === "nexus" ? "from-nexus" : null;
-    };
-    return {
-      at, data, state, choice, hasSource, sourceMoved, menu, neverAutomatic,
-      offered: (m) => !!offerOf(m),
-      count: mods.rows.filter((r) => offerOf(r)).length,
-      pack: (m) => packs.get(rowKey(m)),
-      back: (m) => backs.get(rowKey(m)),
-      waiting: (m) => waits.get(rowKey(m)),
-    };
-  }, [on, profile, data, report, busy, mods.rows, game?.id, flush, qc, t]);
+  return useMemo(
+    () => (on && game && profile && data ? modInstallOf({ gameId: game.id, profile, flush }, data, report, busy, mods.rows, qc, t) : null),
+    [on, profile, data, report, busy, mods.rows, game?.id, flush, qc, t]);
+}
+
+/** The view over one answer of the backend, for a profile's mods or a server's. `same`: an offer (worked out for
+ *  `from`) is about the copy the row has now. */
+export function modInstallOf(at: Target, data: Rows, report: ReturnType<typeof useModUpdates>["data"], busy: Record<string, "checking" | "updating">,
+  rows: readonly RowMod[], qc: QueryClient, t: TFunction,
+  same: (offer: Offer, entry: NonNullable<RowMod["entry"]>) => boolean = (o, e) => o.from.version === e.version && o.from.hash === e.hash): ModInstall {
+  const { profile } = at;
+  const by = <T extends { kind: string; id: string }>(list: readonly T[]) => new Map(list.map((x) => [keyOf(x), x]));
+  const offers = by(data.offered);
+  /** The offer for what the row has now: an answer from before an update is about the version before it. */
+  const offerOf = (m: RowMod) => {
+    const offer = offers.get(rowKey(m));
+    return offer && m.entry && same(offer, m.entry) ? offer : undefined;
+  };
+  const blocked = by(data.blocked);
+  const packs = by(data.packs);
+  const backs = by(data.goBack);
+  const waits = by(data.waiting);
+  const queued = new Map(data.queued.flatMap((r) => r.mods.map((m) => [keyOf(m), r] as const)));
+  const statuses = new Map((report?.mods ?? []).map((s) => [keyOf({ kind: s.libraryRef.kind, id: s.libraryRef.id }), s]));
+  const state = (m: RowMod): RowState => {
+    const key = rowKey(m);
+    const doing = busy[`${profile}/${key}`];
+    if (doing) return { is: "busy", what: doing };
+    const ready = queued.get(key);
+    if (ready) return { is: "queued", ready };
+    const offer = offerOf(m);
+    if (offer) return { is: "offer", offer };
+    const no = blocked.get(key);
+    return no ? { is: "blocked", blocked: no } : null;
+  };
+  const choice = (m: RowMod): ChoiceName => data.choices.mods[rowKey(m)] ?? "ask";
+  const hasSource = (m: RowMod) => !!statuses.get(rowKey(m))?.source;
+  const sourceMoved = (m: RowMod) => statuses.get(rowKey(m))?.reason === "source_conflict";
+  const menu = (m: RowMod): MenuItem[] => {
+    const key = rowKey(m);
+    if (!m.kind || !m.entry) return [];
+    const items: MenuItem[] = [];
+    const back = backs.get(key);
+    const pack = packs.get(key);
+    if (offerOf(m)) items.push({ label: t("modInstall.whatsNew"), onSelect: () => openWindow({ kind: "update", at, mods: [key] }) });
+    if (back) items.push({ label: t("modInstall.goBack", { version: back.version }), onSelect: () => void goBack(qc, at, back.history, true) });
+    if (pack) {
+      items.push(pack.managed
+        ? { label: t("modInstall.letPack", { pack: pack.pack }), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, false) }
+        : { label: t("modInstall.manageMyself"), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, true) });
+    }
+    return items;
+  };
+  const neverAutomatic = (m: RowMod): Rule | null => {
+    const pack = packs.get(rowKey(m));
+    const from = statuses.get(rowKey(m))?.source?.provider;
+    return pack && !pack.managed ? "pack-brings" : from === "crucible" ? "pack-copy" : from === "nexus" ? "from-nexus" : null;
+  };
+  return {
+    at, data, state, choice, hasSource, sourceMoved, menu, neverAutomatic,
+    offered: (m) => !!offerOf(m),
+    count: rows.filter((r) => offerOf(r)).length,
+    pack: (m) => packs.get(rowKey(m)),
+    back: (m) => backs.get(rowKey(m)),
+    waiting: (m) => waits.get(rowKey(m)),
+  };
 }

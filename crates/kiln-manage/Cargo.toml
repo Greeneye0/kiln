@@ -112,6 +112,11 @@ required-features = ["runtime-pack"]
 name = "updates_apply"
 required-features = ["mod-updates"]
 
+# updating a server's mods over a fake GitHub and a stand-in Kiln.Admin
+[[test]]
+name = "server_updates"
+required-features = ["mod-updates"]
+
 # the copy of settings and data before an update, and Undo
 [[test]]
 name = "updates_undo"

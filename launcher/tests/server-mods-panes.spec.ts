@@ -353,6 +353,7 @@ test("a rented server asks the same before a mod that changes skill costs comes 
   }), id);
   // the page reads the server again when it opens
   await go(page, "/servers");
+  await expect(page.getByTestId("rented-open")).toBeVisible();
   await go(page, `/servers/${encodeURIComponent(id)}`);
   const row = page.locator("li[data-folder=free-airborne-architect]");
   await expect(row.locator('[data-effect="skill-costs"]')).toBeVisible({ timeout: 8000 });

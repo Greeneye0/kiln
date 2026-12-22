@@ -69,7 +69,12 @@ impl Read {
 pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
     let profile = crate::profile::get(ctx.dirs, profile)?;
     let games = env::games(ctx, &profile.id)?;
-    let mut read = Read::new(ctx, &profile)?;
+    plan_of(ctx, &profile, &games, wanted, progress)
+}
+
+/// [`plan`] for mods that are no saved profile: a server's ([`super::server`]), over the runtime given.
+pub(super) fn plan_of(ctx: &Ctx, profile: &Profile, games: &[Runtime], wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
+    let mut read = Read::new(ctx, profile)?;
     let mut found: Vec<(PlanMod, Vec<String>)> = Vec::new();
     let mut blocked: Vec<Blocked> = Vec::new();
     for (i, w) in wanted.iter().enumerate() {
@@ -80,7 +85,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
         if found.iter().any(|(m, _)| m.kind == r.kind && m.id == r.id) || blocked.iter().any(|b| b.kind == r.kind && b.id == r.id) {
             continue;
         }
-        match one(ctx, &profile, &games, &mut read, &status)? {
+        match one(ctx, profile, games, &mut read, &status)? {
             Ok((mut m, needs)) => {
                 m.confirmed = w.confirmed;
                 found.push((m, needs));
@@ -96,7 +101,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
         running: env::running(ctx, &profile.id)?.map(|g| g.id),
         server_bound: profile.server.is_some(),
         keeps_none: crate::kept::keep_count(ctx.dirs) == 0,
-        profile: profile.id,
+        profile: profile.id.clone(),
         groups,
         blocked,
         download_bytes,
@@ -295,7 +300,12 @@ fn speaks(s: &ModUpdateStatus) -> bool {
 pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> Result<Offers> {
     let profile = crate::profile::get(ctx.dirs, profile)?;
     let games = env::games(ctx, &profile.id)?;
-    let read = Read::new(ctx, &profile)?;
+    offers_of(ctx, &profile, &games, statuses)
+}
+
+/// [`offers`] for mods that are no saved profile.
+pub(super) fn offers_of(ctx: &Ctx, profile: &Profile, games: &[Runtime], statuses: &[ModUpdateStatus]) -> Result<Offers> {
+    let read = Read::new(ctx, profile)?;
     let mut out = Offers::default();
     for s in statuses {
         let r = &s.library_ref;
@@ -303,7 +313,7 @@ pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> 
             continue;
         }
         let s = &named(s);
-        let checked = known(&profile, &read, s).and_then(|k| {
+        let checked = known(profile, &read, s).and_then(|k| {
             let declared = match s.source.as_ref().map(|x| x.provider) {
                 _ if k.in_library => from_library(ctx, r).map(|x| x.declared),
                 Some(Provider::Github) => github_local(&read, s, &k.version).and_then(|x| match x.identity_sha256 {
@@ -314,7 +324,7 @@ pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> 
                 _ => from_crucible(ctx, s).map(|_| None),
             };
             let declared = declared.map_err(|e| blocked(s, e.why, e.message, None))?;
-            verdict(ctx, &games, s, &k.version, declared.as_ref())?;
+            verdict(ctx, games, s, &k.version, declared.as_ref())?;
             Ok(k)
         });
         match checked {

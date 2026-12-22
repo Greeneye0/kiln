@@ -1864,6 +1864,10 @@ pub struct Pins {
 #[cfg(feature = "mod-updates")]
 impl Pins {
     pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
+        // (a server stands in an update's plan as `@server.<id>`, no profile's id: it has no pack of its own)
+        if pid.starts_with('@') {
+            return Ok(Pins::default());
+        }
         let Some(inst) = instance(dirs, pid)? else { return Ok(Pins::default()) };
         let (base, _) = read_base(dirs, pid)?;
         let brought = base.mods.iter().filter(|m| !client_skips(m)).map(|m| managed_key(m.kind, &m.id))

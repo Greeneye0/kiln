@@ -87,3 +87,18 @@
 .k-mi-pick { display: flex; flex-direction: column; gap: 6px; }
 .k-mi-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; font: inherit; color: var(--k-text-1); background: transparent; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-s); cursor: pointer; }
 .k-mi-option.on { color: var(--k-text-0); border-color: var(--k-ember-400); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+
+/* A server's Mods page: the strip above the list, and a row's own words. */
+.k-mi.k-mi-server { flex: none; gap: 8px; }
+.k-mi-server-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.k-mi-server-line > p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.k-mi-said { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.k-mi-said > p { margin: 0; }
+.k-mi-path { overflow-wrap: anywhere; user-select: text; }
+.k-mi-server-auto { margin-left: auto; min-width: 0; }
+.k-mi-server-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+/* a server's table: the mod's name keeps its line, its update takes the next one */
+.k-srv-mod-name:has(> .k-mi-server-row) { flex-wrap: wrap; row-gap: 4px; }
+.k-srv-mod-name > .k-mi-server-row { flex-basis: 100%; order: 1; white-space: normal; }
+.k-srv-mod-name:has(> .k-drag-grip) > .k-mi-server-row { padding-left: 22px; }
+.k-table-row:has(.k-srv-mod-name > .k-mi-server-row) { padding-block: 6px; }
