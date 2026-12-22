@@ -72,7 +72,7 @@
         "docs/re/mounts.md:12-45",
         "native/services/world/attachments.cpp:381-387",
         "native/services/world/attachments.cpp:597-603",
-        "native/services/world/attachments.cpp:736-741"
+        "native/services/world/attachments.cpp:740-745"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -171,7 +171,7 @@
       },
       "api": [],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:126-130"
+        "native/core/abi/services/kiln_attachments.h:133-137"
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
@@ -230,7 +230,7 @@
       ],
       "evidence": [
         "native/services/world/attachments.cpp:226-254",
-        "native/services/world/attachments.cpp:701-714",
+        "native/services/world/attachments.cpp:704-717",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
