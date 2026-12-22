@@ -573,7 +573,11 @@ bool KILN_CALL placement_refused(const KilnAttachmentKey* r) {
     return true;
 }
 
-bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
+landing::Left left_of(const KilnAttachmentKey* left, bool in_air) {
+    return left ? landing::Left{*left, in_air} : landing::Left{};
+}
+
+bool KILN_CALL standing_here(const KilnAttachmentKey* r, const KilnAttachmentKey* left, bool left_in_air) {
     auto* a = r ? agent_for(*r, true) : nullptr;
     if (!a || !phase_ok() || a->move == Agent::Move::Moving || a->move == Agent::Move::Retry) return false;
     const auto now = step_now();
@@ -581,7 +585,7 @@ bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     a->here_step = now;
     const char* why = "";
     landing::Probe probe{};
-    const auto v = landing::verify(*r, nullptr, &why, &probe);
+    const auto v = landing::verify(*r, nullptr, &why, &probe, left_of(left, left_in_air));
     if (v == Verdict::Clear) {
         a->here_waiting = "";
         return (a->here_clears = still_vertical(a->here_clears, a->here_last, probe.here)) >= kClears;
@@ -603,11 +607,22 @@ void KILN_CALL forget(const KilnAttachmentKey* r) {
     *a = {};
 }
 
-bool KILN_CALL on_ground(const KilnAttachmentKey* r) { return r && phase_ok() && landing::grounded(*r); }
+bool KILN_CALL on_ground(const KilnAttachmentKey* r, const KilnAttachmentKey* left, bool left_in_air) {
+    return r && phase_ok() && landing::grounded(*r, left_of(left, left_in_air));
+}
+
+kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmentKey* left) {
+    if (!r || !phase_ok()) return recover::Body::Unknown;
+    const char* why = "";
+    const auto body = landing::clear_body(*r, left_of(left, true), &why);
+    if (body == recover::Body::Stuck)
+        KW_I("rider recovery: rider %u is inside something (%s): it is placed as on the ground", r->entity, why);
+    return body;
+}
 
 constexpr RiderRecoveryDestinationsApi api{
     {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
-    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground,
+    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground, &look,
 };
 
 }  // namespace

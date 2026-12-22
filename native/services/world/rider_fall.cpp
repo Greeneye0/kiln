@@ -133,14 +133,27 @@ Sample sample(const Key& key) {
     return {static_cast<Fall*>(const_cast<void*>(fall)), static_cast<Velocity*>(const_cast<void*>(velocity)), y};
 }
 
-bool reset(const Sample& state) {
+bool zero(const Sample& state) {
+#ifdef _WIN32
+    __try {
+#endif
+        *state.velocity = {}; return true;
+#ifdef _WIN32
+    } __except (1) { return false; }
+#endif
+}
+
+// still: the rider is carried (or just got off), so its velocity goes too. A falling rider keeps it.
+bool reset(const Sample& state, bool still) {
 #ifdef _WIN32
     __try {
 #endif
         state.fall->was_falling = 0;
         state.fall->reset_apex = 0;
         state.fall->altitude = state.altitude;
-        state.fall->distance = 0; *state.velocity = {}; return true;
+        state.fall->distance = 0;
+        if (still) *state.velocity = {};
+        return true;
 #ifdef _WIN32
     } __except (1) { return false; }
 #endif
@@ -218,8 +231,23 @@ bool KILN_CALL suppress(KilnEntity entity, uintptr_t world, const float* record,
            armed_world.load(std::memory_order_acquire) == world && g_world.load(std::memory_order_acquire) == world;
 }
 
+bool KILN_CALL set_falling(KilnHandle handle, bool falling) {
+    if (!handle || !on_tick()) return false;
+    std::lock_guard lock(book_mutex);
+    const auto* hold = book.find(handle);
+    if (!hold) return false;
+    if (hold->falling == falling) return true;
+    bool once = false;
+    if (falling) {
+        // The velocity it was carried with goes now, in the step the rider got off; later steps leave it alone.
+        const auto state = identity(hold->key) == Identity::same ? sample(hold->key) : Sample{};
+        once = !(state.velocity && zero(state));
+    }
+    return book.set_mode(handle, falling, once);
+}
+
 const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
-                           &begin, &valid, &release, &suppress, &armed};
+                           &begin, &valid, &release, &suppress, &armed, &set_falling};
 }
 
 // Tick thread: the bound rider is still exactly the one admitted, by its own source.
@@ -283,7 +311,9 @@ void pre(const KilnTickInfo* tick) {
         // machine can too. Only the exact admitted rider keeps its fall state reset.
         const bool same_admitted = !hold.rider.bound() || same_rider(hold.key, hold.rider);
         const auto state = step && why.empty() && same == Identity::same && same_admitted ? sample(hold.key) : Sample{};
-        const bool applied = state.fall && identity(hold.key) == Identity::same && reset(state);
+        const bool applied =
+            state.fall && identity(hold.key) == Identity::same && reset(state, !hold.falling || hold.zero_once);
+        if (applied && hold.zero_once) book.set_mode(hold.handle, hold.falling, false);
         book.arm(hold.handle, hold.key, applied ? &state.fall->percentage : nullptr, step);
     }
 }

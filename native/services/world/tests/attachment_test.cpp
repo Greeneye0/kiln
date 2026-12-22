@@ -23,6 +23,8 @@ struct FakeGame final : Game {
     uint64_t session = 10;
     bool on = true, owner = true;
     bool allow_exit = true, guard_valid = true, inside_system = false;
+    unsigned exits = 0;  // chosen exits the guard took (prepare_exit)
+    uint32_t last_exit = 0;
     Key qualified_rider{};
     uint32_t bot_id = 1;
     bool rider_ready(Key key, AdmittedRider& binding, bool worker) override {
@@ -42,7 +44,9 @@ struct FakeGame final : Game {
         return key.world == session && (slots[key.entity] & (uint64_t{1} << point));
     }
     bool owner_alive(KilnOwner mod) override { return owner || mod == 20; }
-    const KilnAttachmentSafetyApi* safety() override { return current == this ? &guard : nullptr; }
+    const KilnAttachmentSafetyApi* safety() override {
+        return current == this ? &guard : nullptr;
+    }
 
     Body inspect(Key key) override {
         const auto it = entities.find(key.entity);
@@ -84,6 +88,14 @@ struct FakeGame final : Game {
             check(current->preparing > 0, "recovery preparation precedes completion");
             ++current->completed;
             current->final_reason = reason;
+        },
+        [](KilnHandle, uint32_t exit) -> KilnResult {
+            if (!current->allow_exit) return KILN_ERR_UNAVAILABLE;
+            ++current->preparing;
+            ++current->exits;
+            current->last_exit = exit;
+            current->final_reason = KILN_ATTACH_VOLUNTARY;
+            return KILN_OK;
         },
     };
 };

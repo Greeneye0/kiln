@@ -70,16 +70,29 @@ struct Probe {
     uint8_t prevent_fall = 0, origin_checked = 0, origin_hit = 0, volume_checked = 0;
 };
 
+// The creature the rider got off: its body (that generation only) never counts against the rider, and while it is in
+// the air, ground contact on it is no ground. Zero entity: none (a drill).
+struct Left {
+    KilnAttachmentKey creature{};
+    bool in_air = false;
+};
+
 // Native verification of the body where it stands: the stock movement resolver's own results (ground contact,
 // walkable ground, no spheroid or emergency-ground collision, no penetration below the surface), Grounded and
 // alive, no other entity origin above the feet and no solid voxel cell above the surface cell. With `at`, also
 // within tolerance of that target (a lift onto a blocker fails). Blocked names a positive overlap or displacement;
 // Pending means not yet grounded or no budget this step. Spends one origin scan and one volume query.
-Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr);
+Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr,
+               const Left& left = {});
 
-// The game's own view: the rider's actor is Grounded and not Dead now. No Kiln check of that ground and no query
-// budget spent (one component read). A released rider's drop is over once this holds for a moment.
-bool grounded(const KilnAttachmentKey& rider);
+// The game's own view: the rider's actor is not Dead and is on the ground (Grounded, with ground contact where the
+// movement results say), in water, climbing or on a hook. No Kiln check of that ground and no query budget spent. A
+// released rider's drop is over once this holds for a moment.
+bool grounded(const KilnAttachmentKey& rider, const Left& left = {});
+
+// One look at the rider's own body box where it is now (one placement volume): is a voxel or a live collider other than
+// the rider's own and the left creature's inside it? Unknown when the query cannot tell (budget, unverified cells).
+recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const char** why);
 
 // Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
 // check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the
