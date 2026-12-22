@@ -40,7 +40,8 @@ const Srgb& srgb() {
 }
 
 // The rows of one level into the upload's mapping. A pitch of 0 (the game's answer with more than one level) means tight.
-bool copy_rows(const Mapped& to, size_t at, const uint8_t* from, uint32_t row, uint32_t rows) {
+bool copy_rows(const Mapped& to, size_t at, const void* rows_from, uint32_t row, uint32_t rows) {
+    const auto* from = static_cast<const uint8_t*>(rows_from);
     const uint64_t pitch = to.pitch ? to.pitch : row;
     if (pitch < row || at + pitch * (rows - 1) + row > to.bytes) return false;
     for (uint32_t y = 0; y < rows; ++y) std::memcpy(to.data + at + pitch * y, from + size_t{row} * y, row);
@@ -521,8 +522,7 @@ void Core::pump(const Frame& f) {
             fault = "uploading a table image";
             break;
         }
-        j.copied = to.data &&
-                   copy_rows(to, 0, reinterpret_cast<const uint8_t*>(j.texels.data()), kRowTexels * 16, kRows);
+        j.copied = to.data && copy_rows(to, 0, j.texels.data(), kRowTexels * 16, kRows);
     }
 
     std::lock_guard lk(mu_);
