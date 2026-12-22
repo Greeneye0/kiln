@@ -174,6 +174,8 @@
     "route": "Kam über",
     "replaces": "Deine Bibliothek hat schon {name} ({versions}) mit der ID dieser Mod, {id}. Wenn du diese Datei installierst, ersetzt sie diese Mod überall, wo du sie nutzt, egal wie die neue heißt.",
     "hiddenCharacters": "Name oder Angaben dieser Mod enthalten versteckte Zeichen oder solche, die die Textrichtung ändern. Kiln lässt sie hier weg. Sei vorsichtig, wenn sie wie eine Mod aussieht, die du kennst.",
+    "unknownTitle": "Kiln kann diesen Link nicht öffnen",
+    "unknownText": "Dieser Launcher kennt diese Art von Link nicht. Vielleicht braucht er einen neueren Kiln Launcher, oder der Link ist kaputt. Es wurde nichts installiert.",
     "skipOthers": {
       "one": "Den anderen Link überspringen",
       "other": "Die {count} anderen Links überspringen"

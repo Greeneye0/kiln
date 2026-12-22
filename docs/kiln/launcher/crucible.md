@@ -536,11 +536,14 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   not found either, the code's answer stands. Got a code? keeps such a link as it is when it fills in the clipboard
   (`codeOf`: a small letter in a kiln:// link's one name makes it a pack name). `--link <url>` (or a bare kiln:// argument,
   nothing else) queues it in `<data>/crucible/inbox/` when a launcher runs (it holds `<data>/crucible/instance.lock`;
-  the new process exits), else that process starts with the link held in memory and gives it to its window once the data
-  folder's gates open (0.2.0-dev.31.4; up to 31.3 the link was lost before the gate). Only the lock's holder reads the
+  the new process brings it forward and exits: [app.md](app.md), "One launcher per data folder"), else that process
+  starts with the link held in memory and gives it to its window once the data folder's gates open (0.2.0-dev.31.4; up
+  to 31.3 the link was lost before the gate). Only the lock's holder reads the
   inbox, every 0.5 s, and emits `kiln://crucible-link`; a second window takes the lock over once the launcher that had
   it ended. Registered at start while Crucible is on (Kiln is kiln://'s only
-  handler): Linux `kiln-launcher-links.desktop` + xdg-mime, Windows `HKCU\Software\Classes\kiln`.
+  handler): Linux `kiln-launcher-links.desktop` + xdg-mime, Windows `HKCU\Software\Classes\kiln`. Of several launchers on
+  one computer, the one started last has the links; a build nobody packaged, or a launcher started with `KILN_DATA_DIR`,
+  takes them only when the program that has them is gone (`links::takes_links`).
 - **A local service** (debug builds, or the `crucible-dev` feature): `KILN_CRUCIBLE_DEV="api=http://127.0.0.1:<port>/kiln/crucible/api/v1
   cdn=http://127.0.0.1:<port>/<bucket> key=<base64>"` maps the local origins to made-up https hosts (`api.crucible.test`,
   `cdn.crucible.test`) that `crucible::dev::LocalTransport` sends to 127.0.0.1 with the Host header the service signed

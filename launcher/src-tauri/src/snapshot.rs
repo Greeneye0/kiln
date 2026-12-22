@@ -204,6 +204,11 @@ fn read_last(root: &Path) -> Option<LastBuild> {
     kiln_manage::util::read_json::<LastBuild>(&root.join(LAST_BUILD)).ok().flatten()
 }
 
+/// The build that ran last with this data folder, its first writes done, has this version.
+pub fn ran_last(root: &Path, version: &str) -> bool {
+    read_last(root).is_some_and(|l| l.version == version)
+}
+
 fn write_last(root: &Path, last: &LastBuild) -> Result<(), Error> {
     check_components(root, LAST_BUILD)?;
     durable_json(&root.join(LAST_BUILD), last)

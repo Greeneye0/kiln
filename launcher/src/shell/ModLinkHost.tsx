@@ -9,6 +9,8 @@
 //   3. Install: mod_link_ready (the reviewed bytes are unchanged), then the ordinary add of a dropped .kiln
 //      (shell/drop.tsx useAddMods -> library_add): the same toasts, Undo, "add to the active profile" setting and
 //      Install-Kiln prompt. No second install path. The download goes once it is added or the player said no.
+// A kiln:// link this version cannot open (one from a newer Kiln, or a broken one) arrives here as UNKNOWN_LINK: one
+// short dialog says so.
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
@@ -17,6 +19,9 @@ import { Banner, Button, KeyValue, Modal, runTask } from "../ui";
 import { fmtBytes } from "../ui/format";
 import { useAddMods } from "./drop";
 import "../crucible/crucible.css";
+
+/** kiln_manage::crucible::links::UNKNOWN */
+const UNKNOWN_LINK = "kiln://unknown";
 
 export function ModLinkHost() {
   const [pending, setPending] = useState<string[]>([]);
@@ -36,9 +41,18 @@ export function ModLinkHost() {
     return () => { live = false; off?.(); };
   }, []);
   const link = pending[0];
+  if (link === UNKNOWN_LINK) return <UnknownLink close={() => setPending((all) => all.slice(1))} />;
   // a page that sends link after link: each waits its turn, and one click drops the rest
   return link ? <ModLinkReview key={link} link={link} waiting={pending.length - 1} close={() => setPending((all) => all.slice(1))}
     skipOthers={() => setPending((all) => all.slice(0, 1))} /> : null;
+}
+
+export function UnknownLink({ close }: { close: () => void }) {
+  const t = useT();
+  return <Modal open onClose={close} title={t("modLink.unknownTitle")}
+    footer={<Button variant="primary" onClick={close}>{t("common.ok")}</Button>}>
+    <p data-testid="mod-link-unknown">{t("modLink.unknownText")}</p>
+  </Modal>;
 }
 
 type Busy = "fetch" | "install" | null;

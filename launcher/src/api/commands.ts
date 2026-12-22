@@ -4016,8 +4016,9 @@ export interface LauncherHolder {
   tray?: boolean;
 }
 /** The start's gate. "elsewhere" (0.2.0-dev.32.7): another Kiln Launcher holds the data folder and this start waits for
- *  it ("Kiln Launcher is already running", src/shell/AlreadyRunning.tsx). */
-export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready" | "elsewhere"; reasons: string[]; canContinue?: boolean; holders?: LauncherHolder[] }
+ *  it ("Kiln Launcher is already running", src/shell/AlreadyRunning.tsx). `noAnswer`: it was asked to come forward
+ *  before this window opened, and did not. */
+export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready" | "elsewhere"; reasons: string[]; canContinue?: boolean; holders?: LauncherHolder[]; noAnswer?: boolean }
 export const snapshotStatus = () => call<SnapshotStartup>("snapshot_status");
 export const snapshotContinue = () => call<null>("snapshot_continue");
 /** Asks the other launcher to bring its window forward; true when it answered. */

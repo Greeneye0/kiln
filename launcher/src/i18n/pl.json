@@ -220,6 +220,8 @@
     "route": "Przeszedł przez",
     "replaces": "Twoja biblioteka ma już {name} ({versions}) z identyfikatorem tego moda, {id}. Instalacja tego pliku zastąpi go wszędzie, gdzie go używasz, niezależnie od tego, jak nazywa się nowy.",
     "hiddenCharacters": "Nazwa lub szczegóły tego moda zawierają ukryte znaki albo znaki zmieniające kierunek tekstu. Kiln je tutaj pomija. Uważaj, jeśli wygląda jak mod, który znasz.",
+    "unknownTitle": "Kiln nie może otworzyć tego linku",
+    "unknownText": "Ten launcher nie zna tego rodzaju linków. Może potrzebny jest nowszy Kiln Launcher albo link jest uszkodzony. Nic nie zostało zainstalowane.",
     "skipOthers": {
       "one": "Pomiń drugi link",
       "few": "Pomiń {count} pozostałe linki",

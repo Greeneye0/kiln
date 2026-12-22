@@ -174,6 +174,8 @@
     "route": "Pasó por",
     "replaces": "Tu biblioteca ya tiene {name} ({versions}) con el id de este mod, {id}. Instalar este archivo lo reemplaza dondequiera que lo uses, se llame como se llame el nuevo.",
     "hiddenCharacters": "El nombre o los detalles de este mod tienen caracteres ocultos o que cambian la dirección del texto. Kiln los omite aquí. Ten cuidado si se parece a un mod que conoces.",
+    "unknownTitle": "Kiln no puede abrir este enlace",
+    "unknownText": "Este launcher no conoce este tipo de enlace. Puede que necesite un Kiln Launcher más nuevo o que el enlace esté roto. No se instaló nada.",
     "skipOthers": {
       "one": "Omitir el otro enlace",
       "other": "Omitir los otros {count} enlaces"

@@ -2010,10 +2010,11 @@ it (held in memory, `kiln://nxm` once the data folder's gates open); another gam
 before Kiln and the process exits. URL invocations accept exactly `--nxm <link>` or one bare link, without additional
 launcher options; malformed invocations exit 1.
 
-`kiln-launcher --link <kiln://…>` (what Kiln registers for kiln://) or a bare `kiln://`
+`kiln-launcher --link <kiln://…>` (what Kiln registers for kiln://) or a bare `kiln:`
 argument: the link is queued in `<data>/crucible/inbox/` and handed to the launcher that runs (this process exits), or
 this process starts with it (held in memory until the gates open). It accepts the same strict argument shape
-as nxm.
+as nxm. A kiln:// link the version does not know takes the same way, and the window says that Kiln cannot open it
+(`mod_links` gives it as `kiln://unknown`).
 
 The data pack generator sends `kiln://datapack/v1/<payload>`. The unpadded base64url payload is a single gzip member
 containing UTF-8 JSON with `manifest` and `pack` strings holding the JSON files. The link is limited to 8 KiB and
@@ -2193,7 +2194,7 @@ the original session downgrades to shared access. Restart handoff keeps exclusiv
 lock. An identical startup with no beta work may share the folder. An upgrade refusal returns to the session only
 after shared access is reacquired. A lock error holds local writers behind the recovery gate until restart.
 
-Beta startup gate commands: `snapshot_status` returns `{ phase: "preparing" | "blocked" | "ready", reasons: string[], canContinue: boolean }`; `snapshot_continue` takes no arguments and records an explicit decision to continue without a complete pre-beta copy. Neither bypasses an unfinished restore journal. `UpdateStatus.restoreRequested` records the accepted restore choice, and `beforeBetaWarning` carries persisted opt-out reasons.
+Beta startup gate commands: `snapshot_status` returns `{ phase: "preparing" | "blocked" | "ready" | "elsewhere", reasons: string[], canContinue: boolean, holders: LauncherHolder[], noAnswer: boolean }` (`elsewhere`, `holders`, `noAnswer`: app.md, "One launcher per data folder"); `snapshot_continue` takes no arguments and records an explicit decision to continue without a complete pre-beta copy. Neither bypasses an unfinished restore journal. `UpdateStatus.restoreRequested` records the accepted restore choice, and `beforeBetaWarning` carries persisted opt-out reasons.
 
 ShroudForge hosting: the existing `kiln/state/shroudforge.json` carries `mode: "self-hosted"` and additive
 `loaderFile` (the module path observed by the adapter; bootstrap preferred, runtime fallback). Older records may lack
