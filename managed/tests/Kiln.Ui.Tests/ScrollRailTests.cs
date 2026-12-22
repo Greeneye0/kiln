@@ -218,6 +218,50 @@ public sealed unsafe class ScrollRailTests : IDisposable
     }
 
     [Fact]
+    public void ARailWithNothingToScrollLeavesAnotherRailsDragAlone()
+    {
+        // two scrolled regions on one page (the Server page's book and its list): the one that fits dropped the other's drag
+        void Other() => _kit.ScrollRail(RailX + 300, Y0, Y1, 0, 0);
+        Frame(590, Y0 + 44, false);
+        Other();
+        Frame(590, Y0 + 44, true);
+        Other();
+        Frame(590, Y0 + 144, true);
+        Other();
+        Assert.Equal(200 / Travel * Max, Frame(590, Y0 + 244, true), 1.5);
+    }
+
+    [Fact]
+    public void AListThatShrinksWhileItsThumbIsHeldKeepsTheDragAndStopsAtItsNewEnd()
+    {
+        Frame(590, Y0 + 44, false);
+        Frame(590, Y0 + 44, true);
+        Frame(590, Y0 + 244, true);
+        _scrollMax = 200;                                  // some rows went
+        _scroll = Math.Min(_scroll, _scrollMax);
+        Assert.Equal(200, Frame(590, 5000, true), 1);
+        Assert.Equal(0, Frame(590, 0, true), 1);
+        _scrollMax = 0;                                    // all that is left fits: the drag is over
+        _scroll = 0;
+        Frame(590, 5000, true);
+        _scrollMax = Max;                                  // and does not come back with the rows while the button is still down
+        Frame(590, 300, true);
+        Assert.Equal(0, Frame(590, 5000, true));
+    }
+
+    [Fact]
+    public void AThumbHeldWhenItsListWentIsNotHeldWhenTheListIsBack()
+    {
+        Frame(590, Y0 + 44, false);
+        Frame(590, Y0 + 44, true);
+        Frame(590, Y0 + 144, true);
+        var at = _scroll;
+        _frame += 50;                                      // the list went (nothing drew its rail), the button was let go
+        Assert.Equal(at, Frame(300, 300, true));           // and is down elsewhere when it is back
+        Assert.Equal(at, Frame(300, 500, true));
+    }
+
+    [Fact]
     public void LettingGoEndsTheDrag()
     {
         Frame(590, Y0 + 20, false);

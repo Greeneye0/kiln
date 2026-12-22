@@ -157,6 +157,22 @@ internal static unsafe class PlatesSystemPages
 
     public static void Server(PlateRun r) => Shell(r, ShellSection.Server, _ => _picked = null);
 
+    /// <summary>The shell scenes server-windows-* (no plate): a server that offers <paramref name="count"/> windows (kiln#409).</summary>
+    public static void ServerWindows(PlateRun r, int count) => Shell(r, ShellSection.Server, _ =>
+    {
+        _picked = null;
+        var windows = Offered(count);
+        ServerSection.State = () => new ServerWindowsState(_all, true, _here, null, windows, _picked);
+    });
+
+    /// <summary>The first titles are those of the report (kiln#409) and as long as mods name theirs.</summary>
+    internal static (string Key, string Title)[] Offered(int count)
+    {
+        string[] titles = ["Belt Lantern", "Better Waypoints", "Chest Range", "Comfort Overhaul", "Crafting From Chests", "Durability Tweaks",
+            "Food Buff Duration", "Glider & Updraft Tweaks", "Loot Overhaul", "Settlers and Villagers: Extended Work Orders", "Stack Sizes", "World setup"];
+        return [.. Enumerable.Range(0, count).Select(i => ($"w{i}", i < titles.Length ? titles[i] : $"Sample window {i + 1}"))];
+    }
+
     public static void ServerSetup(PlateRun r)
     {
         Shell(r, ShellSection.Server, _ => _picked = null);
