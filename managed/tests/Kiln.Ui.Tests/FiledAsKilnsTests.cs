@@ -313,6 +313,8 @@ public sealed unsafe class FiledAsKilnsTests : IDisposable
         var ran = 0;
         var entry = OnItsOwnThread(mod, () => Ui.Menus.Add(MenuLocation.PauseMenu, "Orders", () => ran++));
         Assert.Same(mod, entry!.Owner);
+        var handle = entry.Handle;  // the removal sets it to 0
+        Assert.Equal(mod.Info.Name, Ui.Menus.OwnerName(handle));
         var panel = OnItsOwnThread(mod, () => Ui.Crafting.AddPanel("Orders", (_, _) => ran++));
         var panels = typeof(Ui.Crafting).GetField("_panels", BindingFlags.NonPublic | BindingFlags.Static)!;
         var before = ((Array)panels.GetValue(null)!).Length;
@@ -321,7 +323,7 @@ public sealed unsafe class FiledAsKilnsTests : IDisposable
         mod.Retire();
         Assert.Equal(before - 1, ((Array)panels.GetValue(null)!).Length);  // 33.x: it stayed, and ran the unloaded mod's code
         Assert.True(Ui.Menus.KilnEntryVisible);
-        Assert.Null(Ui.Menus.OwnerName(entry.Handle));
+        Assert.Null(Ui.Menus.OwnerName(handle));
         panel.Dispose();
     }
 
