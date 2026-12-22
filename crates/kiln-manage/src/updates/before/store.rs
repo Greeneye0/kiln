@@ -240,7 +240,7 @@ pub(super) fn io_error(path: &Path, e: std::io::Error) -> Error {
     let full = if cfg!(windows) { matches!(code, Some(39 | 112)) } else { code == Some(28) };
     let held = cfg!(windows) && matches!(code, Some(32 | 33));
     let message = if held {
-        format!("{} is open in another program. Close Enshrouded, then try again.", path.display())
+        format!("{} is open in another program, such as the game or an editor. Close that program, then try again.", path.display())
     } else if full {
         format!("The disk that holds {} is full. Free some space, then try again.", path.display())
     } else if e.kind() == std::io::ErrorKind::PermissionDenied {

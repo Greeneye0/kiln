@@ -1,7 +1,7 @@
 //! The copy of a mod's settings and data before an update, and Undo (kiln_manage::updates::before): what comes back,
 //! what stays, which files are whose, and that a stop at any point loses nothing. The updates are made with the real
 //! switch (kiln_manage::updates::apply::switch) over mods already in the Library, so no network is used.
-#![cfg(all(unix, feature = "mod-updates"))]
+#![cfg(feature = "mod-updates")]
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
 use kiln_manage::library::{self, LibraryRef};
@@ -27,7 +27,8 @@ fn tmp(tag: &str) -> Tmp {
     let p = std::env::temp_dir().join(format!("km-undo-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
-    Tmp(p.canonicalize().unwrap())
+    // (macOS: /tmp is a link; Windows: the long form of a path is none that a game is known by)
+    Tmp(if cfg!(windows) { p } else { p.canonicalize().unwrap() })
 }
 fn put(root: &Path, rel: &str, data: &[u8]) {
     let p = root.join(rel);
@@ -57,8 +58,8 @@ struct World {
     g: GameInstall,
 }
 
-/// A game with Kiln in it, known to the launcher. `copy`: the prefix has no Z: drive, so the game has its own copy of
-/// the profile.
+/// A game with Kiln in it, known to the launcher: under Proton, on Windows the game itself. `copy`: the prefix has no Z:
+/// drive, so the game has its own copy of the profile.
 fn world_in(tag: &str, copy: bool) -> World {
     let t = tmp(tag);
     let root = t.0.clone();
@@ -66,15 +67,19 @@ fn world_in(tag: &str, copy: bool) -> World {
     let game = root.join("game");
     put(&game, "enshrouded.exe", b"MZ");
     std::fs::create_dir_all(game.join("kiln")).unwrap();
-    let pfx = root.join("pfx");
-    std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
-    if !copy {
-        std::os::unix::fs::symlink("/", pfx.join("dosdevices/z:")).unwrap();
+    let pfx = (!cfg!(windows)).then(|| root.join("pfx"));
+    #[cfg(unix)]
+    if let Some(pfx) = &pfx {
+        std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
+        if !copy {
+            std::os::unix::fs::symlink("/", pfx.join("dosdevices/z:")).unwrap();
+        }
     }
     let g = GameInstall {
         id: "g-undo".into(), kind: GameKind::Client, path: game, exe: "enshrouded.exe".into(),
-        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: Some(pfx), build_id: None,
-        exe_sha256: None, steam_flavor: None, path_mode: if copy { PathMode::Copy } else { PathMode::Z }, source: "manual".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: if cfg!(windows) { Platform::Windows } else { Platform::Proton }, prefix: pfx, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: if copy { PathMode::Copy } else if cfg!(windows) { PathMode::Native } else { PathMode::Z },
+        source: "manual".into(),
     };
     kiln_manage::game::write_record(&dirs, &g, None).unwrap();
     World { _t: t, root, dirs, g }
@@ -314,8 +319,11 @@ fn names_inside_each_other_odd_names_links_and_saves_stay_apart() {
     // links out of the config folder: never read, never written
     let outside = w.root.join("outside");
     put(&outside, "secret.json", b"OUTSIDE");
-    std::os::unix::fs::symlink(outside.join("secret.json"), w.config().join("kiln-auto-link.json")).unwrap();
-    std::os::unix::fs::symlink(&outside, w.config().join("kiln-auto/linked")).unwrap();
+    #[cfg(unix)] // (Windows lets only an administrator make one)
+    {
+        std::os::unix::fs::symlink(outside.join("secret.json"), w.config().join("kiln-auto-link.json")).unwrap();
+        std::os::unix::fs::symlink(&outside, w.config().join("kiln-auto/linked")).unwrap();
+    }
     // a world and a character beside the mods' data: not a mod's, whatever is installed
     put(&w.g.path, "kiln/data/worlds/w1.db", b"WORLD-SECRET");
     put(&w.g.path, "kiln/data/characters/c1.db", b"CHARACTER-SECRET");
@@ -332,6 +340,7 @@ fn names_inside_each_other_odd_names_links_and_saves_stay_apart() {
         assert_eq!(w.get(rel).as_deref(), Some("two"), "{rel} is another mod's");
     }
     assert_eq!(text(&outside, "secret.json").as_deref(), Some("OUTSIDE"));
+    #[cfg(unix)]
     assert!(std::fs::symlink_metadata(w.config().join("kiln-auto-link.json")).unwrap().is_symlink());
     for secret in ["OUTSIDE", "WORLD-SECRET", "CHARACTER-SECRET"] {
         assert!(holding(&w.dirs.root.join("updates"), secret).is_empty(), "{secret} was copied");
@@ -448,16 +457,102 @@ fn no_room_and_a_running_game_change_nothing() {
     assert_eq!(w.copies(), copies);
     assert!(!w.entry(id).undone);
 
-    // a folder Kiln cannot write in is found before anything changes
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(w.config(), std::fs::Permissions::from_mode(0o555)).unwrap();
-    let e = w.undo(id, &[]).unwrap_err();
-    std::fs::set_permissions(w.config(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(e.code, ErrorCode::Permission, "{e:?}");
-    assert_eq!(w.version("stacks"), "2.0.0");
+    // a folder Kiln cannot write in is found before anything changes (Windows: a file that is held open, below)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(w.config(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let e = w.undo(id, &[]).unwrap_err();
+        std::fs::set_permissions(w.config(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(e.code, ErrorCode::Permission, "{e:?}");
+        assert_eq!(w.version("stacks"), "2.0.0");
+    }
 
     w.undo(id, &[]).unwrap();
     assert_eq!(w.get("stacks.json").as_deref(), Some("one"));
+}
+
+/// A file as another program holds it: `share` is what it lets others do meanwhile (0 nothing, 1 read).
+#[cfg(windows)]
+fn held(path: &Path, share: u32) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap()
+}
+
+/// Windows: a program has one of the mod's files open. Undo finds that before it changes anything, says which file, and
+/// works once the file is closed.
+#[test]
+#[cfg(windows)]
+fn undo_while_another_program_holds_a_file_changes_nothing() {
+    for share in [0, 1] {
+        let w = world(&format!("held-{share}"));
+        let id = rewritten(&w);
+        for (path, data) in [(w.config().join("stacks.json"), &[][..]), (w.config().join("stacks-new.json"), &[][..]), (w.data("stacks").join("book.db"), &["kiln/stacks"][..])] {
+            let file = held(&path, share);
+            let e = w.undo(id, data).unwrap_err();
+            assert!(e.message.contains(path.file_name().unwrap().to_str().unwrap()), "{e:?}");
+            drop(file);
+            assert_eq!((w.version("stacks").as_str(), w.entry(id).undone), ("2.0.0", false), "{share} {path:?}");
+            new_settings(&w);
+            assert_eq!(text(&w.data("stacks"), "book.db").as_deref(), Some("data two"));
+        }
+        // data nobody asked to bring back: what is in use now is kept, so a file that cannot even be read stops it too
+        let file = held(&w.data("stacks").join("book.db"), share);
+        let went = w.undo(id, &[]);
+        drop(file);
+        if share == 0 {
+            assert!(went.unwrap_err().message.contains("nothing changed"));
+            assert_eq!(w.version("stacks"), "2.0.0");
+            new_settings(&w);
+            w.undo(id, &[]).unwrap();
+        } else {
+            went.unwrap();
+        }
+        assert_eq!(w.version("stacks"), "1.0.0");
+        old_settings(&w);
+        assert_eq!(text(&w.data("stacks"), "book.db").as_deref(), Some("data two"));
+    }
+}
+
+/// Windows: a program has a file of the mod open while its update goes in. The mod ends on one whole version with its
+/// settings, and the update works once the file is closed.
+#[test]
+#[cfg(windows)]
+fn an_update_while_another_program_holds_a_file_ends_whole() {
+    for share in [0, 1] {
+        for what in ["settings", "data", "dll"] {
+            let w = world(&format!("held-update-{what}-{share}"));
+            w.install(&mod_src(&w.root, "stacks", "1.0.0"));
+            w.set("stacks.json", "one");
+            put(&w.data("stacks"), "book.db", b"data one");
+            let ready = w.downloaded(&[("stacks", "2.0.0")]);
+            let path = match what {
+                "settings" => w.config().join("stacks.json"),
+                "data" => w.data("stacks").join("book.db"),
+                _ => holding(&w.dirs.library(), "stacks 1.0.0").into_iter().find(|p| p.ends_with("M.dll")).expect("the old version's file"),
+            };
+            let file = held(&path, share);
+            let ctx = Ctx { dirs: &w.dirs, game: Some(&w.g), github: &NoNet, nexus: None, crucible: None, running: &not_running };
+            let went = apply::switch(&ctx, &ready);
+            drop(file);
+            let now = w.version("stacks");
+            println!("{what} {share}: {now}, {went:?}");
+            assert_eq!(w.get("stacks.json").as_deref(), Some("one"), "{what} {share}");
+            assert_eq!(text(&w.data("stacks"), "book.db").as_deref(), Some("data one"), "{what} {share}");
+            let id = match went {
+                Ok(Outcome::Updated(s)) => s.history,
+                other => {
+                    assert_eq!(now, "1.0.0", "{what} {share}: {other:?}");
+                    updated(w.switch(&ready))
+                }
+            };
+            assert_eq!(w.version("stacks"), "2.0.0", "{what} {share}");
+            // and there is a way back with the old settings
+            w.set("stacks.json", "two");
+            w.undo(id, &[]).unwrap();
+            assert_eq!((w.version("stacks").as_str(), w.get("stacks.json").as_deref()), ("1.0.0", Some("one")), "{what} {share}");
+        }
+    }
 }
 
 /// A switch cut off at each of its steps, the copy's own included: the old version with its settings, or the new one
@@ -776,6 +871,7 @@ fn a_new_profile_with_the_same_id_has_nothing_to_go_back_to() {
 /// The mods are back, and only the list of updates cannot be written: that is no failed Undo, and the next start
 /// finishes it.
 #[test]
+#[cfg(unix)]
 fn an_undo_that_cannot_be_written_down_is_done_and_finished_later() {
     use std::os::unix::fs::PermissionsExt;
     let w = world("unwritten");
