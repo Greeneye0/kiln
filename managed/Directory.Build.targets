@@ -2,6 +2,8 @@
   <!-- Kiln.Api records the Kiln build it is from, as the runtime bundle names it (tools/package/package.sh):
          [assembly: AssemblyMetadata("Kiln.Build", "0.2.0-dev+20261106.0f0a3f6")]   VERSION + the commit's UTC day and id
          [assembly: AssemblyMetadata("Kiln.BuildCreated", "2026-11-06T08:41:12Z")]  the commit's time (the bundle's created)
+       A beta of a release (tools/release/release.sh exports KILN_BUILD_BETA=N) ends the version with ".beta.N"
+       ("1.0.0+20261222.0f0a3f6.beta.2"), as the runtime bundle does, so a mod built with a beta says so.
        SOURCE_DATE_EPOCH and KILN_GIT override git, as in native/build.sh. Kiln.Sdk copies the stamp into a mod's kiln.mod.json
        ("kilnBuild"); Kiln.Host and the launcher compare it with the runtime's, so a mod built against a newer Kiln is named
        before it fails. A tree without git gets no stamp, and then nothing is compared. -->
@@ -32,6 +34,7 @@
     <PropertyGroup Condition="'$(_KilnBuildOk)' == 'true'">
       <_KilnBuildVersion>$(KilnVersion)+$([System.DateTime]::UnixEpoch.AddSeconds($(_KilnEpoch)).ToString('yyyyMMdd')).$(_KilnGit)</_KilnBuildVersion>
       <_KilnBuildCreated>$([System.DateTime]::UnixEpoch.AddSeconds($(_KilnEpoch)).ToString('s'))Z</_KilnBuildCreated>
+      <_KilnBuildVersion Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(KILN_BUILD_BETA)', '^[1-9][0-9]{0,8}$'))">$(_KilnBuildVersion).beta.$(KILN_BUILD_BETA)</_KilnBuildVersion>
     </PropertyGroup>
     <ItemGroup Condition="'$(_KilnBuildOk)' == 'true'">
       <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
