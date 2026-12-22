@@ -234,11 +234,6 @@ public sealed class SavesLateCallTests : IDisposable
                 Assert.Equal([Hero], CharacterData.Characters);
                 Assert.True(EntityData.Has(entity, "kept"));
                 Assert.Equal(2, OwnedEntityRecords.For(Hero).Count);
-                // not among the saves that act again: the checks, then nothing
-                Assert.False(CharacterData.Carried.Remove(Hero, "stays"));
-                Assert.False(CharacterData.MigrateFromPlayerData(Hero, "moved", Steam));
-                Assert.False(EntityData.Clear(entity));
-                Assert.Throws<ArgumentException>(() => CharacterData.Carried.Remove(default, "stays"));
             });
 
             var store = InstanceHarness.Store;
@@ -273,10 +268,122 @@ public sealed class SavesLateCallTests : IDisposable
         }
     }
 
+    // CharacterData.Carried.Remove and EntityData.Clear are deletes of the mod's own data and act as Remove does (DECISIONS,
+    // the answers to R6a's open questions): before that they passed 33.23's checks and removed nothing.
+    [Fact]
+    public void The_retired_instances_Carried_Remove_and_entity_Clear_act_and_the_next_load_finds_nothing()
+    {
+        TestWorld.Reset();
+        var chest = InstanceHarness.ChestTemplate;
+        TestWorld.Templates[chest] = new(3, 9, "PropChest");
+        var (cleared, kept) = (new EntityId(0x10000), new EntityId(0x10001));
+        TestWorld.World[cleared.Value] = new SpawnLink.Ent(cleared, chest, null, new WorldPosition(10, 0, 10), 0);
+        TestWorld.World[kept.Value] = new SpawnLink.Ent(kept, chest, null, new WorldPosition(30, 0, 30), 0);
+        try
+        {
+            var other = TestMods.Create("retired-deletes-other");
+            TestMods.As(other, () =>
+            {
+                CharacterData.Carried.Set(Hero, "gone", new Note { Text = "theirs" });
+                EntityData.Set(cleared, "gone", new Note { Text = "theirs" });
+            });
+            var mod = TestMods.Create("retired-deletes");
+            TestMods.As(mod, () =>
+            {
+                CharacterData.Carried.Set(Hero, "gone", new Note { Text = "before" });
+                CharacterData.Carried.Set(Hero, "stays", new Note { Text = "before" });
+                EntityData.Set(cleared, "gone", new Note { Text = "before" });
+                EntityData.Set(cleared, "gone too", new Note { Text = "before" });
+                EntityData.Set(kept, "stays", new Note { Text = "before" });
+            });
+            _h.Save(1);  // the values are in a save already: the deletes reach the next one
+            TestMods.Retire(mod);
+
+            TestMods.As(mod, () =>
+            {
+                Assert.True(CharacterData.Carried.Remove(Hero, "gone"));
+                Assert.False(CharacterData.Carried.Remove(Hero, "gone"));  // gone already
+                Assert.False(CharacterData.Carried.Contains(Hero, "gone"));
+                Assert.True(EntityData.Clear(cleared));
+                Assert.False(EntityData.Clear(cleared));
+                Assert.False(EntityData.Has(cleared, "gone"));
+                // 33.23's checks stay
+                Assert.Throws<ArgumentException>(() => CharacterData.Carried.Remove(default, "stays"));
+                Assert.Throws<ArgumentException>(() => CharacterData.Carried.Remove(Hero, ""));
+            });
+
+            _h.Save(2);
+            _h.Restart(2, new FakeInstanceWorld());
+            var next = TestMods.Create("retired-deletes");
+            TestMods.As(next, () =>
+            {
+                Assert.Equal(["stays"], CharacterData.Carried.Keys(Hero));
+                Assert.False(EntityData.Has(cleared, "gone"));
+                Assert.False(EntityData.Has(cleared, "gone too"));
+                Assert.True(EntityData.Has(kept, "stays"));
+            });
+            TestMods.As(other, () =>  // another mod's data under the same names is not touched
+            {
+                Assert.Equal("theirs", CharacterData.Carried.Get<Note>(Hero, "gone").Text);
+                Assert.Equal("theirs", EntityData.Get<Note>(cleared, "gone").Text);
+            });
+            TestMods.Retire(next);
+            TestMods.Retire(other);
+        }
+        finally
+        {
+            TestWorld.Reset();
+            TestWorld.Available = false;
+        }
+    }
+
+    // MigrateFromPlayerData stays "the checks, then nothing" for the retired instance (DECISIONS). It moves a value from one
+    // place to another, so a refused one must leave the value where it was, in memory and in the next save, and the next load
+    // moves it as if nothing had been asked.
+    [Fact]
+    public void The_retired_instances_migration_moves_nothing_and_the_next_load_moves_the_value()
+    {
+        var mod = TestMods.Create("retired-migrate");
+        TestMods.As(mod, () =>
+        {
+            PlayerData.Set(Steam, "legacy", new Note { Text = "account" });
+            PlayerData.Set(Steam, "carried", new Note { Text = "account too" });
+        });
+        TestMods.Retire(mod);
+        TestMods.As(mod, () =>
+        {
+            Assert.False(CharacterData.MigrateFromPlayerData(Hero, "legacy", Steam));
+            Assert.False(CharacterData.Carried.MigrateFromPlayerData(Hero, "carried", Steam));
+            Assert.Throws<ArgumentException>(() => CharacterData.MigrateFromPlayerData(default, "legacy", Steam));
+            Assert.Throws<ArgumentException>(() => CharacterData.MigrateFromPlayerData(Hero, "", Steam));
+            Assert.True(PlayerData.Contains(Steam, "legacy"));
+            Assert.True(PlayerData.Contains(Steam, "carried"));
+            Assert.False(CharacterData.Contains(Hero, "legacy"));
+            Assert.False(CharacterData.Carried.Contains(Hero, "carried"));
+        });
+        _h.Save(1);
+        _h.Restart(1, new FakeInstanceWorld());
+        var next = TestMods.Create("retired-migrate");
+        TestMods.As(next, () =>
+        {
+            Assert.Equal("account", PlayerData.Get<Note>(Steam, "legacy").Text);
+            Assert.True(CharacterData.MigrateFromPlayerData(Hero, "legacy", Steam));
+            Assert.True(CharacterData.Carried.MigrateFromPlayerData(Hero, "carried", Steam));
+            Assert.Equal("account", CharacterData.Get<Note>(Hero, "legacy").Text);
+            Assert.Equal("account too", CharacterData.Carried.Get<Note>(Hero, "carried").Text);
+            Assert.Empty(PlayerData.Keys(Steam));
+        });
+        TestMods.Retire(next);
+    }
+
     // ... and while a reload of the mod already runs, the old instance's writes do nothing: the new instance's data wins.
     [Fact]
     public void The_retired_instances_saves_do_nothing_while_a_reload_of_the_mod_runs()
     {
+        TestWorld.Reset();
+        TestWorld.Templates[InstanceHarness.ChestTemplate] = new(3, 9, "PropChest");
+        var entity = new EntityId(0x10000);
+        TestWorld.World[entity.Value] = new SpawnLink.Ent(entity, InstanceHarness.ChestTemplate, null, new WorldPosition(10, 0, 10), 0);
         var old = TestMods.Create("reloaded-saves");
         var record = TestMods.As(old, () =>
         {
@@ -294,6 +401,7 @@ public sealed class SavesLateCallTests : IDisposable
                 PlayerData.Set(Steam, "kept", new Note { Text = "new" });
                 CharacterData.Set(Hero, "kept", new Note { Text = "new" });
                 CharacterData.Carried.Set(Hero, "kept", new Note { Text = "new" });
+                EntityData.Set(entity, "kept", new Note { Text = "new" });
             });
 
             TestMods.As(old, () =>
@@ -305,6 +413,8 @@ public sealed class SavesLateCallTests : IDisposable
                 CharacterData.Set(Hero, "kept", new Note { Text = "stale" });
                 Assert.False(CharacterData.Remove(Hero, "kept"));
                 CharacterData.Carried.Set(Hero, "kept", new Note { Text = "stale" });
+                Assert.False(CharacterData.Carried.Remove(Hero, "kept"));
+                Assert.False(EntityData.Clear(entity));
                 var made = OwnedEntityRecords.Create(Hero, "reloaded-saves:horse", "Late", 1, "{}", true);
                 Assert.True(made.Record.Id == Guid.Empty && made.Receipt.IsCompleted && made.Receipt.Result is null);
                 Assert.Null(OwnedEntityRecords.Update(record, "Stale", 1, "{}", true));
@@ -321,10 +431,16 @@ public sealed class SavesLateCallTests : IDisposable
                 Assert.Equal("new", PlayerData.Get<Note>(Steam, "kept").Text);
                 Assert.Equal("new", CharacterData.Get<Note>(Hero, "kept").Text);
                 Assert.Equal("new", CharacterData.Carried.Get<Note>(Hero, "kept").Text);
+                Assert.Equal("new", EntityData.Get<Note>(entity, "kept").Text);
                 Assert.Equal(["Ash"], OwnedEntityRecords.For(Hero).Select(r => r.DisplayName));
             });
         }
-        finally { TestMods.Retire(next); }
+        finally
+        {
+            TestMods.Retire(next);
+            TestWorld.Reset();
+            TestWorld.Available = false;
+        }
     }
 
     // A value of the retired instance that cannot be written as JSON leaves the stored one, as the freeze at an unload does.
