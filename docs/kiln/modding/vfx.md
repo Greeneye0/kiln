@@ -143,12 +143,14 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 
 | | Limit | The game uses | Left for all mods |
 |---|---|---|---|
-| VFX | 2,048 | 1,611 | 437 |
+| VFX | 4,096 | 1,611 | 2,485 |
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 | Entries in one VFX | 55 | | 2 per particle block, 1 for a light |
 | Particles alive in one block | 4,096 | | |
+
+**More than 437 VFX.** The game makes its VFX table for 2,048. When the mods of a start need more than that, Kiln (0.2.0-dev.33.28 or newer) makes it for 4,096 while the game loads; otherwise the table stays the game's own. So a mod or a mod list past 437 new VFX should say `"kiln": ">=0.2.0-dev.33.28"` in its `dependencies`. The room is 437, and a mod that doesn't fit is refused as a whole, where the larger table is off: on a game build Kiln has not checked it on, when the game's table did not come out as Kiln asked, or when the player sets `{"expandedRoom": false}` in `kiln/config/vfx.json`. `Capabilities.Why("vfx.expanded_room")` and kiln.log say which. Nobody has seen an effect past the game's own 2,048 in a running game yet, so check yours in a client before you rely on it.
 
 The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh counts from your game at each start; the mesh memory is a number measured on that client, so on another one the log says "about" before the free bytes. The budget counts what Kiln builds from blocks: a mesh a mod adds as a raw resource is not counted.
 
@@ -173,9 +175,10 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 
 In `kiln.log`, at the game's start:
 ```text
-vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048, meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
-A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
+The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
 
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 

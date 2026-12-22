@@ -69,16 +69,19 @@ suite("vfx", () => {
     assert.deepEqual([...need.meshes].sort(), ["quad", "quad-xz"]);
     assert.deepEqual([...need.sounds], ["s"]);
     const lines = budgetLines(need).join("\n");
-    assert.match(lines, /VFX: 3 of the 437 left/);
+    assert.match(lines, /VFX: 3 of the 2,485 left/);
+    assert.doesNotMatch(lines, /needs Kiln/);
     assert.match(lines, /Meshes: 2 of 369/);
     assert.match(lines, /Mesh memory: 280 of 19,860 bytes/);
     assert.match(lines, /Sounds in VFX: 1 of 10/);
-    assert.match(budgetLines(need, 1600).join("\n"), /of the 448 left/, "the catalog's count");
+    assert.match(budgetLines(need, 1600).join("\n"), /of the 2,496 left/, "the catalog's count");
   });
   test("over the budget, at each limit", () => {
     const blocks = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {} }`).join(", ")} } }`;
-    assert.equal(overBudget(readVfxNeed([blocks(437)])), false);
-    assert.equal(overBudget(readVfxNeed([blocks(438)])), true);
+    assert.doesNotMatch(budgetLines(readVfxNeed([blocks(437)])).join("\n"), /needs Kiln/);
+    assert.match(budgetLines(readVfxNeed([blocks(438)])).join("\n"), /More than 437 VFX needs Kiln 0\.2\.0-dev\.33\.28 or newer/);
+    assert.equal(overBudget(readVfxNeed([blocks(2485)])), false);
+    assert.equal(overBudget(readVfxNeed([blocks(2486)])), true);
     const sounds = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {}, "sound": "s${i}" }`).join(", ")} } }`;
     assert.equal(overBudget(readVfxNeed([sounds(10)])), false);
     assert.equal(overBudget(readVfxNeed([sounds(11)])), true);
@@ -93,5 +96,7 @@ suite("vfx", () => {
     assert.ok(t.includes(`uint32_t vfx = ${l.vfx.capacity}, meshes = ${l.meshes.capacity}, curves = 16, sounds = ${l.sounds.capacity};`));
     assert.ok(t.includes(`uint64_t mesh_bytes = 0x${l.meshBytes.capacity.toString(16)};`));
     assert.ok(t.includes(`uint64_t mesh_margin = ${l.meshBytes.margin};`));
+    const larger = fs.readFileSync(path.join(REPO, "native", "services", "vfx", "expand.h"), "utf8");
+    assert.ok(larger.includes(`kStockResources = ${l.vfx.capacity};`) && larger.includes(`kExpandedResources = ${l.vfx.larger};`));
   });
 });

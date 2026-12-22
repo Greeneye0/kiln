@@ -6,7 +6,7 @@
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:14": "public const string RelayRow",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:18": "public const string ScreenRelayRow",
     "managed/services/Kiln.Vfx/VfxSlots.cs:22": "internal static bool",
-    "native/core/abi/services/kiln_vfx.h:36": "#define KILN_VFX_SERVICE",
+    "native/core/abi/services/kiln_vfx.h:38": "#define KILN_VFX_SERVICE",
     "native/services/vfx/boot.cpp:910": "report_row(\"vfx.budget\", b);\nreport_row(\"blocks.vfx_registration\", r);\n}\n\nvoid rows_after_build(const std::string& off) {",
     "native/services/vfx/boot.cpp:911": "report_row(\"blocks.vfx_registration\", r);\n}\n\nvoid rows_after_build(const std::string& off) {",
     "native/services/vfx/boot.cpp:1780": "report_row(\"vfx.budget\", b);\nreport_row(\"blocks.vfx_registration\", r);\n}\n\nKilnResult build_resource_budget(KilnCapacityInfo* out) {",

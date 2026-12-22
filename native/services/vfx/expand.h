@@ -19,6 +19,7 @@ inline constexpr uint32_t kExpandedResources = 4096;  // the table Kiln can make
 
 namespace expansion {
 
+// kiln-game-value: sigdb caps/vfx.table_stride (apply() writes nothing unless the running build says the same)
 inline constexpr uint32_t kRecordBytes = 0xc0;  // one record (sigdb caps/vfx.table_stride)
 
 // One immediate of VfxSystemCreate: a u32 at `symbol` + `offset` that must read `original` (also the sigdb constant `stock`).

@@ -1,21 +1,21 @@
 {
-  "description": "KL320 counts the mods checked together: each fits alone, 480 together do not. Both are told.",
+  "description": "KL320 counts the mods checked together: each fits the game's own table alone, 480 together need the larger one. Both are told.",
   "diagnostics": [
     {
       "code": "KL320",
       "col": 5,
       "file": "a/blocks/many.json",
       "line": 4,
-      "message": "Together, the mods checked here ask for 480 new VFX, and the game has room for 437 (2048 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load",
-      "severity": "error"
+      "message": "Together, the mods checked here ask for 480 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.28 or newer, which makes the table for 4096 (\"kiln\": \">=0.2.0-dev.33.28\" in \"dependencies\")",
+      "severity": "info"
     },
     {
       "code": "KL320",
       "col": 5,
       "file": "b/blocks/many.json",
       "line": 4,
-      "message": "Together, the mods checked here ask for 480 new VFX, and the game has room for 437 (2048 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load",
-      "severity": "error"
+      "message": "Together, the mods checked here ask for 480 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.28 or newer, which makes the table for 4096 (\"kiln\": \">=0.2.0-dev.33.28\" in \"dependencies\")",
+      "severity": "info"
     }
   ]
 }

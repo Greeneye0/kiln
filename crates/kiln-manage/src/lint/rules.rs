@@ -3180,7 +3180,9 @@ mod vfx_limits {
     pub const GAME_MESHES: u64 = 655;
     pub const GAME_SOUNDS: u64 = 6;
     pub const GAME_MESH_BYTES: u64 = 17_789_548;
-    pub const VFX: u64 = 2048;
+    pub const VFX: u64 = 2048; // the table the game makes
+    pub const VFX_LARGER: u64 = 4096; // the one Kiln can make it make (native/services/vfx/expand.h)
+    pub const VFX_LARGER_SINCE: &str = "0.2.0-dev.33.28";
     pub const MESHES: u64 = 1024;
     pub const SOUNDS: u64 = 16;
     pub const MESH_BYTES: u64 = 0x110_0000;
@@ -3203,9 +3205,9 @@ fn vfx_over_budget(need: &VfxNeed, game_vfx: u64) -> Vec<String> {
     use vfx_limits::*;
     let mut over = vec![];
     let room = |cap: u64, used: u64| cap.saturating_sub(used);
-    let vfx_room = room(VFX, game_vfx);
+    let vfx_room = room(VFX_LARGER, game_vfx);
     if need.vfx > vfx_room {
-        over.push(format!("{} new VFX, and the game has room for {vfx_room} ({VFX} less its {game_vfx})", need.vfx));
+        over.push(format!("{} new VFX, and the game has room for {vfx_room} ({VFX_LARGER} less its {game_vfx})", need.vfx));
     }
     let mesh_room = room(MESHES, GAME_MESHES);
     if need.meshes > mesh_room {
@@ -3220,6 +3222,17 @@ fn vfx_over_budget(need: &VfxNeed, game_vfx: u64) -> Vec<String> {
         over.push(format!("{} sounds in VFX, and the game has room for {sound_room} ({SOUNDS} less its {GAME_SOUNDS})", need.sounds));
     }
     over
+}
+
+/// More VFX than the game's own table has room for, and no more than the larger one has: fine, on a Kiln that makes it.
+fn vfx_needs_larger_table(new_vfx: u64, game_vfx: u64) -> Option<String> {
+    use vfx_limits::*;
+    let own = VFX.saturating_sub(game_vfx);
+    (new_vfx > own && new_vfx <= VFX_LARGER.saturating_sub(game_vfx)).then(|| {
+        format!(
+            "{new_vfx} new VFX, more than the {own} the game's own table has room for: that needs Kiln {VFX_LARGER_SINCE} or newer, which makes the table for {VFX_LARGER} (\"kiln\": \">={VFX_LARGER_SINCE}\" in \"dependencies\")"
+        )
+    })
 }
 
 /// What one mod's blocks files ask for, by what is shared: a mesh or a sound counts once however many blocks name it.
@@ -3548,7 +3561,11 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
     if let Some((f, b)) = files.iter().find_map(|f| f.root.as_ref().and_then(|r| r.get("vfx")).and_then(Node::as_object).and_then(|o| o.first()).map(|b| (*f, b))) {
         let game = cat.map(|c| c.vfx_count as u64).filter(|n| *n > 0).unwrap_or(vfx_limits::GAME_VFX);
         let what = if out.mods.iter().filter(|x| !x.files.is_empty()).count() > 1 { "Together, the mods checked here ask for" } else { "This mod asks for" };
-        let over = vfx_over_budget(&vfx_need(out.mods), game);
+        let need = vfx_need(out.mods);
+        if let Some(n) = vfx_needs_larger_table(need.vfx, game) {
+            out.push(Diagnostic::new(&f.display, codes::VFX_BUDGET, b.key_span, &format!("{what} {n}")).severity(Severity::Info));
+        }
+        let over = vfx_over_budget(&need, game);
         if !over.is_empty() {
             out.push(Diagnostic::new(&f.display, codes::VFX_BUDGET, b.key_span, &format!("{what} {}: past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load", over.join("; "))));
         }
@@ -4422,14 +4439,18 @@ mod tests {
         use vfx_limits::*;
         let need = |vfx, meshes, mesh_bytes, sounds| VfxNeed { vfx, meshes, mesh_bytes, sounds };
         let room = MESH_BYTES - GAME_MESH_BYTES - MESH_MARGIN;
-        assert!(vfx_over_budget(&need(437, 369, room, 10), GAME_VFX).is_empty(), "exactly full fits");
-        assert!(vfx_over_budget(&need(438, 0, 0, 0), GAME_VFX)[0].contains("438 new VFX"));
+        assert!(vfx_over_budget(&need(2485, 369, room, 10), GAME_VFX).is_empty(), "exactly full fits");
+        assert!(vfx_over_budget(&need(2486, 0, 0, 0), GAME_VFX)[0].contains("2486 new VFX"));
+        assert!(vfx_needs_larger_table(437, GAME_VFX).is_none(), "the game's own table holds them");
+        assert!(vfx_needs_larger_table(438, GAME_VFX).unwrap().contains("needs Kiln 0.2.0-dev.33.28 or newer"));
+        assert!(vfx_needs_larger_table(2485, GAME_VFX).is_some());
+        assert!(vfx_needs_larger_table(2486, GAME_VFX).is_none(), "past every table it is the error that speaks");
         assert!(vfx_over_budget(&need(0, 370, 0, 0), GAME_VFX)[0].contains("370 new meshes"));
         assert!(vfx_over_budget(&need(0, 0, room + 1, 0), GAME_VFX)[0].contains("VFX mesh memory"));
         assert!(vfx_over_budget(&need(0, 0, 0, 11), GAME_VFX)[0].contains("11 sounds"));
-        assert_eq!(vfx_over_budget(&need(438, 370, room + 1, 11), GAME_VFX).len(), 4);
+        assert_eq!(vfx_over_budget(&need(2486, 370, room + 1, 11), GAME_VFX).len(), 4);
         // the catalog's count decides when there is one: a game with more VFX leaves less room
-        assert!(vfx_over_budget(&need(437, 0, 0, 0), GAME_VFX + 1)[0].contains("room for 436"));
+        assert!(vfx_over_budget(&need(2485, 0, 0, 0), GAME_VFX + 1)[0].contains("room for 2484"));
         assert_eq!(room, 19_860, "about 20 KB for all mods");
     }
 
@@ -4443,6 +4464,8 @@ mod tests {
         assert!(h.contains(&format!("uint32_t vfx = {VFX}, meshes = {MESHES}, curves = 16, sounds = {SOUNDS};")));
         assert!(h.contains(&format!("uint64_t mesh_bytes = 0x{MESH_BYTES:x};")));
         assert!(h.contains(&format!("uint64_t mesh_margin = {MESH_MARGIN};")));
+        let larger = include_str!("../../../../native/services/vfx/expand.h");
+        assert!(larger.contains(&format!("kStockResources = {VFX};")) && larger.contains(&format!("kExpandedResources = {VFX_LARGER};")));
     }
 
     #[test]
