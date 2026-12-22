@@ -5639,6 +5639,7 @@
       "emfTooNew": "{dep}이(가) 필요합니다. 현재 {found}은(는) 너무 새롭습니다.",
       "emfWithEmf": "EMF 릴리스에 포함되어 있습니다. 모드 추가로 EMF의 zip을 추가하세요.",
       "emfUpdateWithEmf": "더 새로운 버전이 EMF 릴리스에 포함되어 있습니다. 모드 추가로 EMF의 zip을 추가하세요.",
+      "emfLuaKiln": "이 버전은 Kiln에 포함되어 있습니다. Kiln을 업데이트하고, EMF의 lua 모드를 추가했다면 제거하세요.",
       "emfSwitchOn": "이 목록에서 켜세요.",
       "emfNotLoadingTip": "그 모드의 행에 이유가 있습니다.",
       "emfTooNewTip": "이 모드의 업데이트를 찾아보세요.",

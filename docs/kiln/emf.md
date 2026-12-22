@@ -55,7 +55,8 @@ imports already redirected by another adapter and other input APIs fall outside 
    `game/emf/mods/<id>/`. Add the zip, or its unpacked folder, and Kiln makes one entry of the two: the DLL's folder
    with that `mod.json` (the DLL folder's own `mod.json` wins when it has one), without the sources. `mods/<id>/` on its
    own has no DLL: the import says that the DLL is usually in EMF's `game\emf\mods\<id>\` folder in the same download.
-   Kiln bundles EMF's unmodified Lua 1.43.0 host from EMF 0.6.23, built for the game's 2026-12-02 update (EMF
+   Kiln bundles EMF's Lua host from EMF 0.6.23 (1.43.0; 1.44.0 since Kiln 1.0, which adds wheel entries with
+   sub-entries), built for the game's 2026-12-02 update (EMF
    0.6.22's host refuses `world:get`/`world:template` there: "has N bytes in the game"). `kiln-emf` uses it when an
    enabled Lua script needs a host and no `lua` mod was selected by the profile or allowed drop-ins.
    An explicit Lua install or disable wins, and `Play without mods` does not run the host. Kiln hosts the mods
