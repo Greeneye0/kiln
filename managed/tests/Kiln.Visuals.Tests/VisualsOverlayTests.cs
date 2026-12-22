@@ -756,10 +756,16 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Assert.Contains("is not drawn", Assert.Single(fileless.Logs));
         empty.Retire();
 
-        // a disconnect drops everything
+        // a disconnect drops everything, and says so once
+        var gone = new List<(EntityId, int)>();
+        Visuals.OverlaysChanged += e => gone.Add((e, Visuals.OverlaysOf(e).Count));
         VisualsOverlayRuntime.OnClientDisconnected();
         Assert.Empty(fileless.Native);
         Assert.Empty(Visuals.OverlaysOf(Player));
+        Assert.Equal([(Player, 0)], gone);
+        Pump();
+        VisualsOverlayRuntime.OnClientDisconnected();
+        Assert.Single(gone);
     }
 
     // What a client with these mods of the server's sees and is told, when its game started without overlays.

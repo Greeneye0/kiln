@@ -917,10 +917,12 @@ internal static class VisualsOverlayRuntime
 
     internal static void OnClientDisconnected()
     {
+        List<uint> left;
         lock (PushGate)
         {
             lock (Gate)
             {
+                left = [.. Synced.Keys.Order()];
                 Synced.Clear();
                 SyncedStyles.Clear();
                 _syncSession = 0;
@@ -934,6 +936,7 @@ internal static class VisualsOverlayRuntime
             _offSince = null;
             _offSaid = false;
         }
+        Raise(left);  // as ClientPump does when the world is left first: the layers are gone with the entities
     }
 
     internal static bool HasClientState()
