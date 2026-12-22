@@ -711,7 +711,8 @@ for (const look of ["classic", "new"] as const) {
       await oneGroup(page);
       await playersNeed(page, "ember-lamps", "Ember Lamps", "1.2.0");
       await go(page, "/servers/lab/mods");
-      const row = page.locator("tr").filter({ hasText: "isle-guard" }).first();
+      // (the table's name is translated: its rows by the mod's id)
+      const row = page.getByRole("row").filter({ hasText: "isle-guard" }).first();
       await expect(row.getByTestId("row-update")).toBeVisible({ timeout: 15_000 });
       await picture("01-list");
       await page.getByTestId("update-all").click();
