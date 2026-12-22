@@ -382,9 +382,11 @@ pub struct KilnQueryWaterLakeSetResult {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KilnQueryRayUse {
-    pub owner: KilnOwner,
+    pub size: u32,
     pub rays: u32,
     pub refused: u32,
+    pub reserved: u32,
+    pub owner: KilnOwner,
     pub nanoseconds: u64,
 }
 

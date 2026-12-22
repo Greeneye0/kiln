@@ -303,7 +303,7 @@ KilnResult KILN_CALL t_ray_usage(KilnQueryRayUsage* out, KilnQueryRayUse* uses, 
     out->owners = static_cast<uint32_t>(u.owners.size());
     out->written = std::min(out->owners, capacity);
     for (uint32_t i = 0; i < out->written; ++i)
-        uses[i] = KilnQueryRayUse{u.owners[i].owner, u.owners[i].rays, u.owners[i].refused, u.owners[i].ns};
+        uses[i] = KilnQueryRayUse{sizeof(KilnQueryRayUse), u.owners[i].rays, u.owners[i].refused, 0, u.owners[i].owner, u.owners[i].ns};
     return KILN_OK;
 }
 
@@ -606,7 +606,7 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
                                &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage};
-static_assert(sizeof(KilnQueriesApi) == 224 && offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 24 &&
+static_assert(sizeof(KilnQueriesApi) == 224 && offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 32 &&
                   sizeof(KilnQueryRayUsage) == 64,
               "ray_usage appends to the 216-byte kiln.queries prefix");
 static_assert(offsetof(KilnQueriesApi, coverage) == 192 &&

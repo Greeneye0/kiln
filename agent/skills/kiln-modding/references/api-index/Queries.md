@@ -241,14 +241,14 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `MaxRays { get; } -> int` — The rays a step may use: `maxRaysPerStep`.
 - `MaxTime { get; } -> TimeSpan` — The ray time a step may use: `maxRayMicrosecondsPerStep`.
 - `Rays { get; } -> int` — Rays the budget gave in it, of `RayBudgetUsage.MaxRays`.
-- `Refused { get; } -> int` — Rays it refused with `BudgetExceeded`.
+- `Refused { get; } -> int` — Rays it refused with `BudgetExceeded` (not `FrameBudget`, a mod's own frame-read limit).
 - `Step { get; } -> ulong` — The server step read: the one before the step that runs now.
 - `Time { get; } -> TimeSpan` — The game's ray time in it, of `RayBudgetUsage.MaxTime`.
 - `Users { get; } -> IReadOnlyList<RayBudgetUser>` — Who asked in the step, given or refused, in the order each first asked.
 
 ## RayBudgetUser `upcoming` — One user of the shared ray budget in a step (`Queries.RayUsage`).
-- `Name { get; } -> string` — Who: the mod's id, also of a mod unloaded since; `kiln` for Kiln's own rays (its native users, and its services when...
-- `Owner { get; } -> ulong` — The native owner the rays were asked for (0: Kiln's own).
+- `DisplayName { get; } -> string` — Who, never null: the mod's name (also of a mod unloaded since), `Kiln` for Kiln's own rays (its native users, and...
+- `ModId { get; } -> string?` — The mod's id (`kiln.mod.json`'s `id`); null for Kiln's own rays and any other owner.
 - `Rays { get; } -> int` — Rays the budget gave it: the game was asked.
 - `Refused { get; } -> int` — Rays refused with `BudgetExceeded`.
 - `Time { get; } -> TimeSpan` — The game's ray time of its rays, as the budget counts it.

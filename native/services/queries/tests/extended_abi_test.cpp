@@ -26,7 +26,7 @@ int main() {
         std::puts("FAIL: the 33.x slots (coverage, water_lakes, water_lake_set) were not appended after placement_volume_by"); ++failed;
     }
     if (offsetof(KilnQueriesApi, ray_usage) != 216 || sizeof(KilnQueriesApi) != 224 ||
-        sizeof(KilnQueryRayUse) != 24 || sizeof(KilnQueryRayUsage) != 64) {
+        sizeof(KilnQueryRayUse) != 32 || sizeof(KilnQueryRayUsage) != 64) {
         std::puts("FAIL: the 1.0 slot (ray_usage) was not appended after water_lake_set"); ++failed;
     }
     std::printf("extended_abi_test: 6 checks, %d failures\n", failed);

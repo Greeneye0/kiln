@@ -427,20 +427,22 @@ typedef struct KilnQueryWaterLakeSetResult { /* 120 bytes */
  * Every ray shares one bucket a published server step (its Pre, its Post and the tasks drained before the next step is
  * published), first come first served: maxRaysPerStep rays and maxRayMicrosecondsPerStep of the game's ray time
  * (kiln.json "queries"). ray_usage says what each owner got from the last finished step's bucket. */
-typedef struct KilnQueryRayUse {
-    KilnOwner owner;      /* the asking owner (ray_voxels_by's); 0: rays asked without one (ray_voxels: Kiln's own) */
+typedef struct KilnQueryRayUse { /* 32 bytes */
+    uint32_t size;        /* sizeof(KilnQueryRayUse), written by the service */
     uint32_t rays;        /* admitted: the game was asked */
-    uint32_t refused;     /* refused "BudgetExceeded" */
+    uint32_t refused;     /* refused "BudgetExceeded"; not "FrameBudget", which is the mod's own frame-read limit (kiln.gate) */
+    uint32_t reserved;    /* 0 */
+    KilnOwner owner;      /* the asking owner (ray_voxels_by's); 0: rays asked without one (ray_voxels: Kiln's own) */
     uint64_t nanoseconds; /* the game's ray time of its admitted rays, as the bucket counts it */
 } KilnQueryRayUse;
 
-typedef struct KilnQueryRayUsage {
+typedef struct KilnQueryRayUsage { /* 64 bytes */
     uint32_t size;             /* in: sizeof(KilnQueryRayUsage) */
     uint32_t ok;               /* 1: the fields below are the answer; 0: see reason */
     KilnStr reason;            /* "WorldNotReady" when ok = 0; empty when ok */
     uint64_t step;             /* the finished step read; 0: this server world has none yet (its first step) */
     uint32_t rays;             /* the bucket's admitted rays */
-    uint32_t refused;          /* the bucket's "BudgetExceeded" refusals */
+    uint32_t refused;          /* the bucket's "BudgetExceeded" refusals (no "FrameBudget": see KilnQueryRayUse) */
     uint64_t nanoseconds;      /* the bucket's ray time */
     uint32_t max_rays;         /* the limits in force now */
     uint32_t max_microseconds;

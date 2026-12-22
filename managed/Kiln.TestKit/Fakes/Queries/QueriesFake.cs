@@ -106,9 +106,8 @@ internal static unsafe class QueriesAbi
     [StructLayout(LayoutKind.Sequential)]
     public struct RayUse
     {
-        public ulong Owner;
-        public uint Rays, Refused;
-        public ulong Nanoseconds;
+        public uint Size, Rays, Refused, Reserved;
+        public ulong Owner, Nanoseconds;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -365,7 +364,7 @@ internal sealed unsafe class QueriesFake : IKitFake
                 out_->Owners = (uint)b.Owners.Count;
                 out_->Written = Math.Min(out_->Owners, capacity);
                 for (var i = 0; i < out_->Written; i++)
-                    uses[i] = new QueriesAbi.RayUse { Owner = b.Owners[i].Owner, Rays = (uint)b.Owners[i].Rays, Refused = (uint)b.Owners[i].Refused };
+                    uses[i] = new QueriesAbi.RayUse { Size = (uint)sizeof(QueriesAbi.RayUse), Owner = b.Owners[i].Owner, Rays = (uint)b.Owners[i].Rays, Refused = (uint)b.Owners[i].Refused };
                 return FakeTables.Ok;
             }
         }

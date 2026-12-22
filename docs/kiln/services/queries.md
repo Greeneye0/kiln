@@ -215,10 +215,12 @@ both defaults and one warning in `kiln.log`; the chosen limits are logged at sta
 ### Who used it (since 1.0)
 
 `Queries.RayUsage()` reads the budget of the last finished server step: how many rays it gave and refused, its ray
-time, the limits, and the same for each user in the order each first asked. A user is a mod (its id, also of a mod
-unloaded since), `kiln` (Kiln's own: its native users such as the rider landing, and its services when no mod asked),
-or the number of another native owner. A ray a mod asks for goes to that mod; so does a ray Kiln casts for it later,
-such as a `NativeTaming.PlaceBait` that waits for its ground.
+time, the limits, and the same for each user in the order each first asked. A user's `DisplayName` is never null: the
+mod's name (also of a mod unloaded since), `Kiln` (Kiln's own: its native users such as the rider landing, and its
+services when no mod asked), or a number for any other owner; `ModId` is the mod's id, null for the other two. A ray a
+mod asks for goes to that mod; so does a ray Kiln casts for it later, such as a `NativeTaming.PlaceBait` that waits for
+its ground. `Refused` counts `BudgetExceeded` only: a `FrameBudget` refusal is the mod's own frame-read limit, which
+the server's operator sets, not this budget, and it is counted in neither.
 
 ```csharp
 if (Queries.RayUsage() is { Refused: > 0 } u)
@@ -687,9 +689,10 @@ Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequ
 For kiln#142 G2 also `playable_bounds` (`KilnQueryPlayableBounds`) and `shroud_sample` (`KilnQueryShroudRequest`,
 `KilnQueryShroudResult`), appended after `door_release_owner`: use them only when `header.size` covers them (176 bytes)
 ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)).
-Since 1.0 also `ray_usage(out, uses, capacity)` at offset 216 (`KilnQueryRayUsage`, `KilnQueryRayUse`; table size 224):
-the last finished step's ray budget, its totals and limits, and one row per owner (`owner`, `rays`, `refused`,
-`nanoseconds`; owner 0 is a ray asked without one, `ray_voxels`). Tick thread; `ok = 0` with `WorldNotReady` before the
+Since 1.0 also `ray_usage(out, uses, capacity)` at offset 216 (`KilnQueryRayUsage`, 64 bytes; `KilnQueryRayUse`, 32
+bytes; table size 224): the last finished step's ray budget, its totals and limits, and one row per owner (`size`,
+written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a ray asked without one, `ray_voxels`;
+`refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
 world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
 ([Who used it](#who-used-it-since-10)).
 

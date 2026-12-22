@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Queries.RayUsage (since 1.0) on the test kit's kiln.queries: what the shared ray budget gave each user in the last finished
-// step, by the mod's id, kiln for Kiln's own, and the owner's number for an owner Kiln does not know as a mod.
+// step, by the mod's name and id, Kiln for Kiln's own, and a number for an owner Kiln does not know as a mod.
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -25,7 +25,7 @@ public sealed class RayUsageTests
     public void The_last_finished_step_gives_each_user_its_rays_and_refusals_in_the_order_they_first_asked()
     {
         using var kiln = Started(maxRays: 3);
-        var mod = kiln.Load<RayMod>(new ModManifest("ray-usage-test"));
+        var mod = kiln.Load<RayMod>(new ModManifest("ray-usage-test") { Name = "Ray usage test" });
         kiln.Step(2);
         Assert.True(kiln.As(mod, () => Queries.GroundBelow(A)).Ok);
         Assert.True(kiln.Run(() => Queries.GroundBelow(A)).Ok);  // no mod: Kiln's own
@@ -44,8 +44,8 @@ public sealed class RayUsageTests
         Assert.Equal((3, 3, 2), (u.Rays, u.MaxRays, u.Refused));
         Assert.True(u.MaxTime > TimeSpan.Zero);
         Assert.Collection(u.Users,
-            m => Assert.Equal(("ray-usage-test", 2, 1), (m.Name, m.Rays, m.Refused)),
-            k => Assert.Equal(("kiln", 1, 1), (k.Name, k.Rays, k.Refused)));
+            m => Assert.Equal(("Ray usage test", "ray-usage-test", 2, 1), (m.DisplayName, m.ModId, m.Rays, m.Refused)),
+            k => Assert.Equal(("Kiln", (string?)null, 1, 1), (k.DisplayName, k.ModId, k.Rays, k.Refused)));
         Assert.Equal(u.Time, u.Users[0].Time + u.Users[1].Time);
 
         kiln.Step();
@@ -64,14 +64,15 @@ public sealed class RayUsageTests
         Assert.True(kiln.As(mod, () => Queries.GroundBelow(A)).Ok);
         kiln.Unload(mod, checkCollected: false);
         kiln.Step();
-        Assert.Equal("ray-usage-gone", Assert.Single(kiln.Run(Queries.RayUsage)!.Users).Name);
+        var gone = Assert.Single(kiln.Run(Queries.RayUsage)!.Users);
+        Assert.Equal(("ray-usage-gone", "ray-usage-gone"), (gone.DisplayName, gone.ModId));  // no Name in the manifest: the id
     }
 
     [Fact]
     public void An_owner_that_is_no_mod_shows_its_number()
     {
-        Assert.Equal("kiln", RayBudgetUser.NameOf(0));
-        Assert.Equal("987654321", RayBudgetUser.NameOf(987654321));
+        Assert.Equal("Kiln", RayBudgetUser.DisplayNameOf(0));
+        Assert.Equal("987654321", RayBudgetUser.DisplayNameOf(987654321));
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_queries_3
     {
         public async Task Run()
         {
-#line 224 "docs/kiln/services/queries.md"
+#line 226 "docs/kiln/services/queries.md"
 if (Queries.RayUsage() is { Refused: > 0 } u)
     Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
 #line default

@@ -832,6 +832,7 @@ static void test_ray_usage() {
     CHECK(u.rays == max && u.refused == 3 && u.owners == 4 && u.written == 4);
     CHECK(u.max_rays == max && u.max_microseconds == g_budget.limits().max_microseconds && u.nanoseconds > 0);
     CHECK(uses[0].owner == 7 && uses[0].rays == 2 && uses[0].refused == 1 && uses[0].nanoseconds > 0);
+    for (const KilnQueryRayUse& use : uses) CHECK(use.size == sizeof(KilnQueryRayUse) && use.reserved == 0);
     CHECK(uses[1].owner == 0 && uses[1].rays == 1 && uses[1].refused == 1);
     CHECK(uses[2].owner == 9 && uses[2].rays == max - 3 && uses[2].refused == 0);
     CHECK(uses[3].owner == 5 && uses[3].rays == 0 && uses[3].refused == 1 && uses[3].nanoseconds == 0);
@@ -843,6 +844,13 @@ static void test_ray_usage() {
     // a later step with no ray: its number and nothing else
     ++service_step;
     CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && u.ok && u.step == asked + 1 && u.rays == 0 && u.owners == 0);
+    // FrameBudget is the mod's own frame-read limit (kiln.gate), not this budget: neither a ray nor a refusal here
+    fake_gate.frame_charge = [](KilnOwner o, uint32_t, uint32_t) -> KilnResult { return o == 11 ? KILN_ERR_UNAVAILABLE : KILN_OK; };
+    CHECK(t_ray_voxels_by(11, &r, &out) == KILN_OK && !out.ok && std::string(out.reason.ptr, out.reason.len) == "FrameBudget");
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && out.ok);
+    ++service_step;
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && u.ok && u.step == asked + 2 && u.rays == 1 && u.refused == 0);
+    CHECK(u.owners == 1 && uses[0].owner == 7 && uses[0].rays == 1 && uses[0].refused == 0);
     // the arguments and the thread
     CHECK(kTable.ray_usage(nullptr, uses, 4) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(kTable.ray_usage(&u, nullptr, 2) == KILN_ERR_INVALID_ARGUMENT);
@@ -1307,7 +1315,7 @@ static void test_path_params() {
           offsetof(KilnQueriesApi, ray_usage) == 216);
     CHECK(kTable.coverage == &t_coverage && kTable.water_lakes == &kq::t_water_lakes && kTable.water_lake_set == &kq::t_water_lake_set &&
           kTable.ray_usage == &t_ray_usage && kTable.header.size == sizeof(KilnQueriesApi));
-    CHECK(sizeof(KilnQueryRayUse) == 24 && sizeof(KilnQueryRayUsage) == 64);
+    CHECK(sizeof(KilnQueryRayUse) == 32 && sizeof(KilnQueryRayUsage) == 64);
     CHECK(sizeof(KilnQueryWaterLake) == 88 && sizeof(KilnQueryWaterLakesResult) == 40 &&
           sizeof(KilnQueryWaterLakeSetRequest) == 24 && sizeof(KilnQueryWaterLakeSetResult) == 120);
     // appended in 0.2.47: extended paths followed by directional doors
