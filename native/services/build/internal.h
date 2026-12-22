@@ -115,7 +115,13 @@ inline int32_t cell_of(const VoxelWorld& v, int axis, double m) {
 inline double cell_lo(const VoxelWorld& v, int axis, int32_t c) { return v.origin[axis] + c * v.cell; }
 
 // checks shared by voxel and prop edits (policy.cpp)
-uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);  // 0 = allowed
+// RespectZones (policy.cpp): the zone that denies `action` to `actor` somewhere in the box (touching it is not inside),
+// 0 = allowed, ~0u = it cannot be checked (detail set). `budget`: zone queries left, shared by the boxes of one edit;
+// null = one box of its own.
+constexpr long kZoneQueries = 65536;
+uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action, long* budget = nullptr);
+// One query: true when the sphere round the box proves all of it free (write_blocks: the box round all its blocks).
+bool zone_box_clear(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action, long* budget);
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar);
 // The first of `boxes` ({lo, hi} metres) that touches a player base, reading the base list once (write_blocks);
 // boxes.size() when none does. An unreadable base list refuses as touches_base does: 0 (detail set).

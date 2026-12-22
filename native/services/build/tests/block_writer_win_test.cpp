@@ -36,6 +36,15 @@ bool KILN_CALL zone_check(KilnEntity actor,KilnVec3 p,uint32_t,uint32_t* zone){
     if(!deny_later_zone || p.x<4) return false;
     *zone=17;return true;
 }
+// one box protection zone, answered as kiln.gameplay does: a point, and a sphere ("denied anywhere in it")
+KilnVec3 box_lo{},box_hi{};
+double box_distance2(KilnVec3 p){
+    const auto out=[](double v,double lo,double hi){return v<lo?lo-v:v>hi?v-hi:0.0;};
+    const double x=out(p.x,box_lo.x,box_hi.x),y=out(p.y,box_lo.y,box_hi.y),z=out(p.z,box_lo.z,box_hi.z);
+    return x*x+y*y+z*z;
+}
+bool KILN_CALL box_point(KilnEntity,KilnVec3 p,uint32_t,uint32_t* zone){if(box_distance2(p)>0)return false;*zone=23;return true;}
+bool KILN_CALL box_sphere(KilnEntity,KilnVec3 c,double r,uint32_t,uint32_t* zone){if(box_distance2(c)>r*r)return false;*zone=23;return true;}
 void native_write(uintptr_t,void* p,const uint32_t* d,const int32_t* o){
     ++commits;const auto* span=static_cast<kb::CellSpan*>(p);size_t j=0;
     for(uint32_t z=0;z<d[2];++z)for(uint32_t y=0;y<d[1];++y)for(uint32_t x=0;x<d[0];++x)
@@ -212,6 +221,81 @@ int main(){
               aft[0]==c && bef[B+2]==a,"a writer fault reports the blocks before it as done and gives the rest their records back");
         kb::F.write=true;fail_commit=0;
         readable_bases=false;  // as the checks above left it
+    }
+    // RespectZones through every voxel caller (since 0.2.0-dev.33.26): touching a zone is not inside it, and a zone
+    // between the old grid's points is found
+    {
+        KilnGameplayApi zones{};zones.header.size=sizeof zones;zones.zone_denies=&box_point;zones.zone_denies_sphere=&box_sphere;
+        kb::g_gameplay=&zones;
+        const auto zone=[](double x0,double y0,double z0,double x1,double y1,double z1){box_lo={x0,y0,z0};box_hi={x1,y1,z1};};
+        KilnBuildWrite one{};one.size=sizeof one;one.origin[0]=one.origin[1]=one.origin[2]=4;one.dims[0]=one.dims[1]=one.dims[2]=1;
+        KilnVoxel v=KILN_VOXEL_MAKE(20,255);one.cells=&v;one.actor=42;one.flags=KILN_BUILD_F_RESPECT_ZONES|KILN_BUILD_F_IN_BASES;
+        KilnBuildResult res{};res.size=sizeof res;  // the cell is 2..2.5 m on each axis
+        const auto write=[&]{return kb::vox_write(&one,&res,KILN_GAMEPLAY_DENY_BUILD|KILN_GAMEPLAY_DENY_TERRAFORM);};
+        zone(2.5,0,0,4,8,8);
+        check(write()==KILN_OK && cells[at(4,4,4)]==v,"a write flush against a zone's face is allowed");
+        zone(2.4,0,0,4,8,8);v=KILN_VOXEL_MAKE(21,255);
+        check(write()==KILN_ERR_REVOKED && (res.flags&KILN_BUILD_R_ZONE) && res.zone==23 && cells[at(4,4,4)]!=v,
+              "a write reaching into a zone is refused and names it");
+        zone(2.1,2.1,2.1,2.2,2.2,2.2);
+        check(write()==KILN_ERR_REVOKED && res.zone==23 && cells[at(4,4,4)]!=v,"a zone smaller than the written cell refuses it");
+        one.flags|=KILN_BUILD_F_DRY_RUN;const int c2=commits;
+        check(write()==KILN_ERR_REVOKED && (res.flags&KILN_BUILD_R_ZONE),"a dry run answers the small zone's refusal");
+        zone(2.5,0,0,4,8,8);
+        check(write()==KILN_OK && (res.flags&KILN_BUILD_R_DRY_RUN) && commits==c2,"a dry run beside a zone answers allowed");
+        KilnBuildShape dig{};dig.size=sizeof dig;dig.flags=KILN_BUILD_F_RESPECT_ZONES|KILN_BUILD_F_IN_BASES;dig.actor=42;
+        dig.op=KILN_BUILD_OP_DIG;dig.shape=KILN_BUILD_SHAPE_BOX;dig.center={2.25,2.25,2.25};dig.half={.25,.25,.25};
+        cells[at(4,4,4)]=KILN_VOXEL_MAKE(2,255);zone(2.5,0,0,4,8,8);
+        check(kb::shape_run(&dig,&res)==KILN_OK && cells[at(4,4,4)]==0,"a dig flush against a zone is allowed");
+        // the write's box may reach into a zone where it changes nothing: masked cells, or a shape's margin
+        {
+            KilnBuildWrite row=one;row.dims[0]=2;row.flags=KILN_BUILD_F_RESPECT_ZONES|KILN_BUILD_F_IN_BASES;
+            KilnVoxel two[2]={KILN_VOXEL_MAKE(25,255),KILN_VOXEL_MAKE(26,255)};uint8_t mask[2]={1,0};row.cells=two;row.mask=mask;
+            zone(2.5,0,0,4,8,8);
+            check(kb::vox_write(&row,&res,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && res.cells_changed==1,
+                  "a masked cell inside a zone does not refuse the cells beside it");
+            mask[1]=1;two[0]=KILN_VOXEL_MAKE(27,255);
+            check(kb::vox_write(&row,&res,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_REVOKED && res.zone==23,
+                  "a changed cell inside the zone refuses the whole write");
+        }
+        // ADD also gives its material to the air cells just beyond its surface: those in the zone would change
+        {
+            KilnBuildShape add=dig;add.op=KILN_BUILD_OP_ADD;add.material=3;
+            for(uint32_t z=3;z<6;++z)for(uint32_t y=3;y<6;++y)for(uint32_t x=3;x<6;++x)cells[at(x,y,z)]=0;
+            zone(2.5,0,0,4,8,8);
+            check(kb::shape_run(&add,&res)==KILN_ERR_REVOKED && cells[at(4,4,4)]==0,
+                  "an ADD flush against a zone's air is refused: its material would go into the zone's cells");
+            zone(3,0,0,4,8,8);
+            check(kb::shape_run(&add,&res)==KILN_OK && cells[at(4,4,4)]!=0,"an ADD a cell away from the zone is allowed");
+        }
+        cells[at(4,4,4)]=KILN_VOXEL_MAKE(2,255);zone(2.1,2.1,2.1,2.2,2.2,2.2);
+        check(kb::shape_run(&dig,&res)==KILN_ERR_REVOKED && cells[at(4,4,4)]!=0,"a dig over a small zone is refused");
+        dig.op=KILN_BUILD_OP_PAINT;dig.material=3;
+        check(kb::shape_run(&dig,&res)==KILN_ERR_REVOKED,"painting over a small zone is refused");
+        zone(2.5,0,0,4,8,8);
+        check(kb::shape_run(&dig,&res)==KILN_OK,"painting beside a zone is allowed");
+        // write_blocks: one cell of block (0,8,8) at x 0.5..1 m and one of block (8,8,8) at x 4.5..5 m
+        readable_bases=true;
+        constexpr size_t B=512;
+        std::vector<int32_t> org{0,8,8, 8,8,8};
+        std::vector<KilnVoxel> nv(2*B,0),bef(2*B,0),aft(2*B,0);
+        std::vector<uint8_t> md(2*B,KILN_BUILD_CELL_LEAVE);
+        md[1+8+64]=md[B+1+8+64]=KILN_BUILD_CELL_WRITE;  // cell (1,1,1) of each block: y and z 4.5..5 m
+        KilnBuildBlockWrite bw{};bw.size=sizeof bw;bw.flags=KILN_BUILD_F_IN_BASES|KILN_BUILD_F_RESPECT_ZONES;bw.actor=42;
+        bw.edge=8;bw.count=2;bw.origins=org.data();bw.cells=nv.data();bw.modes=md.data();bw.before=bef.data();bw.after=aft.data();
+        KilnBuildBlockResult br{};br.size=sizeof br;
+        const auto blocks=[&](uint16_t value){
+            nv[1+8+64]=nv[B+1+8+64]=KILN_VOXEL_MAKE(value,255);
+            return kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD|KILN_GAMEPLAY_DENY_TERRAFORM);
+        };
+        zone(2,0,0,3,16,16);  // between the two cells: inside the box round both, inside neither
+        check(blocks(22)==KILN_OK && br.blocks_written==2,"write_blocks passes a zone that is between its changed cells");
+        zone(1,0,0,4.5,16,16);
+        check(blocks(23)==KILN_OK && br.blocks_written==2,"write_blocks flush against a zone on both sides is allowed");
+        zone(4.6,4.6,4.6,4.7,4.7,4.7);const int c3=commits;
+        check(blocks(24)==KILN_ERR_REVOKED && (br.flags&KILN_BUILD_R_ZONE) && br.zone==23 && br.at==1 && commits==c3,
+              "write_blocks refuses a small zone in the second block's cell before any commit");
+        kb::g_gameplay=nullptr;readable_bases=false;
     }
     KilnBuildBlockInfo info{};info.size=sizeof info;
     check(kb::block_at({-.1,2,2},&info)==KILN_ERR_INVALID_ARGUMENT && info.refusal==KILN_BUILD_BLOCK_INVALID,"block query rejects below-grid coordinates instead of trusting native outside-air");

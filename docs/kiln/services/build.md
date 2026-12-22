@@ -107,6 +107,19 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   Since 0.2.0-dev.30.6, requested protection fails closed: without `InBases`, missing/unreadable base mappings refuse
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
+- **What `RespectZones` checks.** A voxel or prop edit, `write_blocks` and water are refused when some part of the edit
+  lies inside a zone that denies the actor, whatever the sizes; touching a face, edge or corner is not inside (1 cm, off
+  the edit's box, never off the zone). A voxel edit's part is the box round the cells it changes (bases still take the
+  whole box; a shape's margin of untouched cells doesn't count), a prop's the 1 m box round its position, water's the box
+  checked, fringe included. "Smallest wins" zones decide position by position, as `zone_denies` does. A shape `ADD`
+  whose surface lies on a zone's face is still refused when it would give the zone's air cells its material. The check
+  asks kiln.gameplay's point and sphere checks, splitting the box only where a sphere over it meets a zone: an edit away
+  from zones, or beside one, costs a few queries whatever its size. Where two zones are flush at once, or inside a
+  smallest-wins hole, parts of one cell (0.5 m) or less are decided by their corners, and a zone thinner than that in
+  such a layer can be missed. One edit asks at most 65,536 queries (a whole `write_blocks` call shares them); past that it
+  is refused ("too intricate to check"), for example a plot of 64 m filled to its faces. With a kiln.gameplay that has
+  no sphere check (before 0.2.0-dev.32.16) only a grid of points, at most 9 an axis, is checked. Kiln.Build's water
+  check does the same in C# (`ZoneBox`); both run `native/services/build/tests/zone_box_cases.txt`.
 
 ## Surface previews (since 0.2.0-dev.32.16)
 

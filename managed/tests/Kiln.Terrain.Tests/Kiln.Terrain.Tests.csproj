@@ -22,4 +22,8 @@
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" Aliases="global,kbuild" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- ZoneBoxTests: the cases kiln.build's native RespectZones check runs -->
+    <None Include="../../../native/services/build/tests/zone_box_cases.txt" Link="zone_box_cases.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

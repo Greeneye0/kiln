@@ -17,6 +17,10 @@ mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/block_policy_test.cpp" "$here/../policy.cpp" -o "$out/block-policy"
 "$out/block-policy"
+# RespectZones' box check over kiln.gameplay's own zones.cpp (the cases Kiln.Terrain.Tests' water check runs too)
+"${CXX:-g++}" -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/zone_box_test.cpp" "$here/zone_box_table.cpp" "$here/../policy.cpp" -o "$out/zone-box"
+"$out/zone-box" "$here/zone_box_cases.txt"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/prop_scale_test.cpp" -o "$out/prop-scale"
 "$out/prop-scale"
