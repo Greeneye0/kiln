@@ -280,8 +280,9 @@ impl There {
             return Seen::NotYet;
         }
         match self.result(entry, m).filter(|_| staged) {
-            // Kiln tried it and gave it up, or took it back after a start that failed over it
-            Some(r) if r["ok"] == false || r["op"] == "auto-rollback" => {
+            // Kiln tried it and gave it up, or took it back after a start that failed over it (for a way back that is
+            // just what it asked for)
+            Some(r) if r["ok"] == false || (r["op"] == "auto-rollback" && !(entry.back_of.is_some() && self.has(m))) => {
                 return Seen::Missing(text(&r["note"]).or_else(|| text(&r["error"])).unwrap_or_default().to_string());
             }
             Some(_) if self.has(m) => {}
@@ -524,7 +525,7 @@ fn to_undo<'a>(here: &Here, entry: &'a Entry) -> Result<Vec<&'a Moved>> {
 }
 
 /// A stopped server's folder, back to what it had before the entry.
-fn revert(ctx: &Ctx, host: &dyn Host, entry: &Entry, progress: &mut dyn Progress) -> Result<()> {
+pub(super) fn revert(ctx: &Ctx, host: &dyn Host, entry: &Entry, progress: &mut dyn Progress) -> Result<()> {
     let instance = host.instance();
     let server = instance.local_dir()?;
     let undo = to_undo(&installed::read(ctx.dirs, host)?, entry)?;

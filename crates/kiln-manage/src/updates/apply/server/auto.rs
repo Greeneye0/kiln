@@ -239,3 +239,36 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
     }
     keep_waiting(dirs, instance, &report.waiting)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::updates::status::{Compatibility, SourceInfo, SourceOrigin};
+
+    /// A download through a player's account at Nexus Mods and a pack's copy never go in by themselves, whichever says
+    /// so: the plan or the check.
+    #[test]
+    fn a_download_from_nexus_mods_or_a_pack_waits_for_a_click() {
+        let dirs = DataDirs::at(std::env::temp_dir().join("kiln-no-such-folder"));
+        let from = LibraryRef { kind: ModKind::Kiln, id: "lamp".into(), version: "1.0.0".into(), hash: String::new() };
+        let rules = |source: Source, checked: Provider| {
+            let status = ModUpdateStatus::new(from.clone(), "Lamp", Some(SourceInfo { provider: checked, destination: "example/lamp".into(),
+                origin: SourceOrigin::Author, authenticated: false, spec: None, crucible: None }));
+            let judge = Judge { dirs: &dirs, server: "t", statuses: &[status], pass: &Pass { profile: "@server.t", busy: &|| false, now: 0 },
+                choices: Choices::default(), receipts: ReceiptFile::default(), known: BTreeMap::new(), server_time: None };
+            waits_for(&judge.facts(&PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: from.clone(), version: "1.1.0".into(),
+                source, fit: Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
+                data_too_big: false, confirmed: false, page_url: None }))
+        };
+        let library = || Source::Library { hash: String::new() };
+        let nexus = Source::Nexus { mod_id: "1".into(), file_id: "2".into(), chain_id: "3".into() };
+        let pack = Source::Crucible { pack_id: "p".into(), pack_name: "P".into(), version_id: "v".into(), sha256: String::new(), size: 0 };
+        for (source, checked, rule) in [(nexus, Provider::Github, Rule::FromNexus), (library(), Provider::Nexus, Rule::FromNexus),
+            (pack, Provider::Github, Rule::PackCopy), (library(), Provider::Crucible, Rule::PackCopy)]
+        {
+            assert!(rules(source, checked).contains(&rule), "{rule:?}");
+        }
+        let plain = rules(library(), Provider::Github);
+        assert!(!plain.contains(&Rule::FromNexus) && !plain.contains(&Rule::PackCopy), "{plain:?}");
+    }
+}

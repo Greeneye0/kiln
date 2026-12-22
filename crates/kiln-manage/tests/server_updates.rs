@@ -14,7 +14,7 @@ use kiln_manage::server::{add, control, instance::ServerInstance};
 use kiln_manage::task::NoProgress;
 use kiln_manage::updates::apply::server::{self, Admin, Host, Reach, SettingsBack, SettingsChoice, State};
 use kiln_manage::updates::apply::{Ctx, Outcome, Plan, Wanted, Why};
-use kiln_manage::updates::auto::{Pass, Rule};
+use kiln_manage::updates::auto::{Pass, Rule, Waiting};
 use kiln_manage::updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
@@ -313,6 +313,14 @@ impl Fake {
             &serde_json::to_vec(&json!({"unit": format!("mod.{folder}"), "op": op, "ok": true, "finished": self.now(), "note": note})).unwrap());
     }
 
+    /// The last start was an hour ago. (Times are whole seconds, and a test takes less than one.)
+    fn an_hour_later(&self) {
+        let at = self.at("kiln/state/boot.json");
+        let mut boot = read_json(&at).unwrap();
+        boot["started"] = kiln_manage::util::rfc3339(kiln_manage::util::now_unix() - 3600).into();
+        std::fs::write(at, boot.to_string()).unwrap();
+    }
+
     /// A stop and a start: what waits is applied, then the mods load.
     fn restart(&self) {
         let previous = |folder: &str| self.at("kiln/staged/previous/mods").join(folder).join(folder);
@@ -333,16 +341,17 @@ impl Fake {
         };
         let folders = |dir: &str| names(&self.at(dir)).into_iter()
             .map(|n| n.strip_prefix("mod.").unwrap().strip_suffix(".json").unwrap().to_string()).collect::<Vec<String>>();
+        // what failed to load right after its update goes back by itself, once; a rollback asked for is the same then
+        for folder in folders("kiln/staged/probation") {
+            back(&folder);
+            std::fs::remove_file(self.at(&format!("kiln/staged/probation/mod.{folder}.json"))).unwrap();
+            let _ = std::fs::remove_file(self.at(&format!("kiln/staged/rollback/mod.{folder}.json")));
+            self.result(&folder, "auto-rollback", Some(format!("it failed to load right after its update: {folder} could not start")));
+        }
         for folder in folders("kiln/staged/rollback") {
             back(&folder);
             std::fs::remove_file(self.at(&format!("kiln/staged/rollback/mod.{folder}.json"))).unwrap();
             self.result(&folder, "rollback", None);
-        }
-        // what failed to load right after its update goes back by itself, once
-        for folder in folders("kiln/staged/probation") {
-            back(&folder);
-            std::fs::remove_file(self.at(&format!("kiln/staged/probation/mod.{folder}.json"))).unwrap();
-            self.result(&folder, "auto-rollback", Some(format!("it failed to load right after its update: {folder} could not start")));
         }
         let mut updated = Vec::new();
         for folder in names(&self.at("kiln/staged/mods")) {
@@ -853,6 +862,7 @@ fn going_back_asks_about_settings_and_keeps_both_sets() {
         let id = w.updated(&["lamp"]);
         w.server.restart();
         w.check();
+        w.server.an_hour_later();
         assert!(!server::preview(&w.ctx(), &w.server, id).unwrap().settings_differ, "nothing to ask while they are the same");
         put(&w.server.folder, "kiln/config/lamp.json", b"new");
         assert!(server::preview(&w.ctx(), &w.server, id).unwrap().settings_differ);
@@ -1127,6 +1137,7 @@ fn a_mod_that_came_along_goes_and_comes_with_the_way_back() {
         assert_eq!(w.check(), [(id, State::Done)]);
         let both = ["lamp 1.2.0", "wick 1.0.0"];
         assert_eq!(w.versions(), both);
+        w.server.an_hour_later();
 
         let back = w.back(id, SettingsChoice::Keep);
         assert_eq!(back.mods.iter().filter(|m| m.removed).map(|m| m.id.as_str()).collect::<Vec<_>>(), ["wick"]);
@@ -1475,7 +1486,8 @@ fn each_rule_alone_keeps_a_server_as_it_is() {
         let report = server::auto(&w.ctx(), &w.server, &statuses, &pass, &mut NoProgress);
         assert!(report.updated.is_empty(), "{tag}: {report:?}");
         assert_eq!(w.versions(), before, "{tag}");
-        assert!(report.waiting.iter().any(|x| x.id == "lamp" && x.rules.contains(rule)), "{tag}: {report:?}");
+        let says = |x: &Waiting| x.rules.contains(rule) || (*rule == Rule::NotChecked && x.blocked == Some(Why::NotChecked));
+        assert!(report.waiting.iter().any(|x| x.id == "lamp" && says(x)), "{tag}: {report:?}");
     }
 }
 

@@ -260,7 +260,7 @@ pub(super) fn refused(e: Error) -> Error {
         trouble::REFUSED
     };
     let message = match kind {
-        trouble::SILENT => "The connection to the server broke off. Nothing changed there; try again.".to_string(),
+        trouble::SILENT => "The connection to the server broke off. Try again when it answers.".to_string(),
         trouble::DISK_FULL => format!("The server has no room for the update. Free some space there, then try again. ({})", e.message),
         trouble::RIGHTS => format!("The server may not write its own folder. Check the folder's permissions, then try again. ({})", e.message),
         _ => format!("The server didn't take the update: {}", e.message),

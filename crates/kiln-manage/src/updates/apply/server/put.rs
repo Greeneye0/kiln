@@ -376,19 +376,18 @@ fn write(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], left: &mut 
     // (the player was asked above, with the same words the add would use)
     let yes = AddOptions { replace_by_hand: false, changes_characters: true };
     let added = add::add_with(ctx.dirs, instance, &refs, yes, progress)?;
-    let mut out: Vec<Moved> = Vec::new();
-    for m in mods {
+    let folder = |m: &ReadyMod| {
         let item = added.items.iter().find(|i| i.entry.kind == m.kind && i.entry.id == m.id);
-        let folder = item.and_then(|i| i.to.as_deref()).and_then(|to| to.rsplit('/').next()).map(str::to_string)
-            .or_else(|| here.find(m.kind, &m.id).map(|n| n.folder.clone())).unwrap_or_else(|| m.id.clone());
-        let on = if m.switch_on { manage::switch(instance, &folder, true, SwitchOptions { skill_costs: true, changes_characters: true }) } else { Ok(()) };
-        if let Err(e) = on {
-            let off = out.iter().filter(|m| m.switched_on)
-                .all(|m| manage::switch(instance, &m.folder, false, SwitchOptions { skill_costs: true, changes_characters: true }).is_ok());
-            *left = !(off && added.backup.as_deref().is_some_and(|b| manage::undo(ctx.dirs, instance, b, progress).is_ok()));
+        item.and_then(|i| i.to.as_deref()).and_then(|to| to.rsplit('/').next()).map(str::to_string)
+            .or_else(|| here.find(m.kind, &m.id).map(|n| n.folder.clone())).unwrap_or_else(|| m.id.clone())
+    };
+    let mut out: Vec<Moved> = mods.iter().map(|m| Moved { switched_on: false, ..moved(m, folder(m)) }).collect();
+    for (i, _) in mods.iter().enumerate().filter(|(_, m)| m.switch_on) {
+        if let Err(e) = manage::switch(instance, &out[i].folder, true, SwitchOptions { skill_costs: true, changes_characters: true }) {
+            *left = back::revert(ctx, host, &Entry { backup: added.backup, ..Entry::waiting(Reach::Direct, out) }, progress).is_err();
             return Err(e);
         }
-        out.push(moved(m, folder));
+        out[i].switched_on = true;
     }
     Ok((out, added.backup))
 }

@@ -124,6 +124,8 @@ pub(super) struct File {
     format: u32,
     /// Where that server is: a new one may get the id of a removed one.
     place: String,
+    /// The newest number given out: one taken out of the list is never used again.
+    last: u64,
     /// Oldest first.
     pub entries: Vec<Entry>,
     /// Why mods set to Automatic did not update this server, as of the last pass.
@@ -206,8 +208,9 @@ pub(super) fn hold_soon(dirs: &DataDirs, instance: &ServerInstance, progress: &d
 /// Adds `entry` under a new number; the settings copies of the ones it pushes out of the list go with them.
 pub(super) fn add(dirs: &DataDirs, instance: &ServerInstance, mut entry: Entry) -> Result<u64> {
     let (id, dropped) = change(dirs, instance, |file| {
-        entry.id = file.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+        entry.id = file.entries.iter().map(|e| e.id).fold(file.last, u64::max) + 1;
         let id = entry.id;
+        file.last = id;
         file.entries.push(entry);
         let extra = file.entries.len().saturating_sub(KEEP);
         let mut old: Vec<Entry> = file.entries.drain(..extra).collect();
