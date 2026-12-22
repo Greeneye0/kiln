@@ -972,6 +972,12 @@ void faults_and_owners() {
                   std::find(lay::offs.begin(), lay::offs.end(), "map.canvas") != lay::offs.end() &&
                   info(0).state == KILN_MAP_CANVAS_OFF,
               "the canvas is OFF (FAULTED), the row reported off, the service OFF");
+        // since 1.0 the number and the words agree on every canvas: one that never got its turn, and the service
+        const KilnMapCanvasInfo other = info(h2), service = info(0);
+        CHECK(other.state == KILN_MAP_CANVAS_OFF && other.why == KILN_MAP_CANVAS_WHY_FAULTED &&
+                  service.why == KILN_MAP_CANVAS_WHY_FAULTED && std::strstr(other.reason, "faulted") &&
+                  !std::strcmp(other.reason, i.reason) && !std::strcmp(service.reason, i.reason),
+              "the others say the same: %u \"%s\", service %u", other.why, other.reason, service.why);
         calls.clear();
         frame(g);
         KilnHandle h3 = 0;
@@ -1793,7 +1799,7 @@ struct Limit {
     }
     bool limited(size_t i) const {
         const KilnMapCanvasInfo c = info(h[i]);
-        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY &&
+        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT &&
                std::strstr(c.reason, "draw limit") != nullptr;
     }
     bool shown(size_t i) const {
@@ -1809,6 +1815,19 @@ struct Limit {
 };
 
 void draw_limit() {
+    {   // kiln#387 (comment 7950399592): eight round canvases of one owner and room for seven. The 8th answers
+        // DRAW_LIMIT, a different answer from a map that is not ready, and draws nothing
+        Limit t;
+        for (int i = 0; i < 8; ++i) t.add(9, true);
+        t.room(7 * kRoundCost);
+        CHECK(t.pieces() == "25 25 25 25 25 25 25 0" && g_ui.fatal.empty() && count("open ") == 7, "seven whole, the 8th not: %s",
+              t.pieces().c_str());
+        const KilnMapCanvasInfo c = info(t.h[7]);
+        CHECK(c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT && c.draws == 0 &&
+                  std::strstr(c.reason, "draw limit") != nullptr,
+              "the 8th: state %u why %u \"%s\"", c.state, c.why, c.reason);
+        for (int i = 0; i < 7; ++i) CHECK(t.shown(i), "canvas %d is drawn", i);
+    }
     {   // the player's case: round canvases past the limit. The last one that would only partly fit draws nothing.
         Limit t;
         for (int i = 0; i < 8; ++i) t.add(9, true);
@@ -1989,6 +2008,16 @@ void draw_limit() {
                   g_ui.list[11] == 1,
               "stopped where the list ran out, and said (%zu pieces) %s", drawn.size(), g_ui.fatal.c_str());
     }
+    {   // ... and the one after it, which finds the list full before its first piece, is not "map not ready" either
+        Limit t;
+        t.add(9, true);
+        t.add(9, false);
+        g_ui.parts = 10;
+        t.room(kRoundCost + kRectCost + 6);  // with the game's share: 24 pieces of 11 to the last rectangle
+        CHECK(t.limited(0) && t.limited(1) && t.pieces().ends_with(" 0") && g_ui.fatal.empty() && g_ui.depth() == 1 &&
+                  g_ui.list[11] == 1,
+              "the next canvas: %s, why %u", t.pieces().c_str(), info(t.h[1]).why);
+    }
     reset();
 }
 
@@ -2031,9 +2060,11 @@ void append_storage() {
         if (mode == 14) g_ui.rect_capacity = 1;
         frame(g);
         fake::unreadable.clear();
+        // too little room in the rectangle list (12, 14) is the frame's draw limit; a list Kiln cannot use is not
+        const uint32_t why = mode == 12 || mode == 14 ? KILN_MAP_CANVAS_WHY_DRAW_LIMIT : KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         CHECK(g_ui.fatal.empty() && !count("push") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING &&
-                  info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && g_ui.depth() == 1 && g_ui.list[11] == 1,
-              "no ClipPush into %s (%s)", what[mode], g_ui.fatal.c_str());
+                  info(h).why == why && g_ui.depth() == 1 && g_ui.list[11] == 1,
+              "no ClipPush into %s (%u, %s)", what[mode], info(h).why, g_ui.fatal.c_str());
     }
     // A full clip or index slice with a change function grows, and the canvas draws. So does a fixed one with room for
     // exactly Kiln's and the map draw's own appends, and a rectangle list with that room and the game's share.

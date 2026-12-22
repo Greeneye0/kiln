@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,12 +56,14 @@ static bool map_present = true;
 static KilnResult create_result = KILN_OK, update_result = KILN_OK, destroy_result = KILN_OK;
 static int creates = 0, updates = 0, destroys = 0, asked = 0;
 static bool drawn_at_once = false;  // a new canvas is on the screen at once
+static std::set<KilnOwner> revoked;  // owners that are gone: their canvases are refused and swept, as kiln.map does it
 
 static const void* KILN_CALL service(KilnStr name, uint32_t) {
     return sv(name) == KILN_MAP_SERVICE && map_present ? &map_api : nullptr;
 }
 static KilnResult KILN_CALL canvas_create(KilnOwner owner, const KilnMapCanvasDesc* d, KilnHandle* out) {
     ++asked;
+    if (revoked.count(owner)) return KILN_ERR_REVOKED;
     if (create_result != KILN_OK) return create_result;
     ++creates;
     FakeCanvas c;
@@ -75,6 +78,7 @@ static KilnResult KILN_CALL canvas_update(KilnHandle h, const KilnMapCanvasDesc*
     if (update_result != KILN_OK) return update_result;
     auto it = fake.find(h);
     if (it == fake.end()) return KILN_ERR_NOT_FOUND;
+    if (revoked.count(it->second.owner)) return KILN_ERR_REVOKED;
     ++updates;
     it->second.desc = *d;
     it->second.name = std::string(sv(d->display_name));
@@ -105,6 +109,12 @@ static KilnResult KILN_CALL canvas_info(KilnHandle h, KilnMapCanvasInfo* out) {
 }
 
 static Mod mod_a, mod_b;
+
+// What an owner's retirement does in kiln.map: it is gone, and its canvases with it.
+static void retire(KilnOwner owner) {
+    revoked.insert(owner);
+    std::erase_if(fake, [owner](const auto& e) { return e.second.owner == owner; });
+}
 
 // ---- helpers ----
 static EmfCanvas spec(float x, float y, float w, float h, uint8_t corner = EMF_CANVAS_TOP_LEFT, uint8_t shape = EMF_CANVAS_RECT, uint8_t hidden = 0) {
@@ -177,6 +187,8 @@ static void reset() {
     create_result = update_result = destroy_result = KILN_OK;
     map_present = true;
     drawn_at_once = false;
+    revoked.clear();
+    mod_a.owner = mod_b.owner = 0;
     map_api = whole_api;
     g_side = KILN_SIDE_CLIENT;
     logs.clear();
@@ -703,6 +715,127 @@ static void test_hidden_costs_nothing() {
     CHECK(s.heads[0].item_count == 1u && (s.heads[0].flags & KILN_EMF_CANVAS_REFRESH) && fog_reads == 1 && marker_reads == 1);
 }
 
+static const FakeCanvas* named(const std::string& name) {
+    for (const auto& [h, f] : fake)
+        if (f.name == name) return &f;
+    return nullptr;
+}
+
+// Each map canvas belongs to the EMF mod's own owner, so kiln.map's draw limit counts the mods one by one.
+static void test_map_owner_per_mod() {
+    reset();
+    mod_a.owner = 11, mod_b.owner = 12;
+    EmfCanvas c = spec(16, 16, 220, 220);
+    EmfCanvasCmd list[] = {map_cmd(0, 0, 2)};
+    CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+    CHECK(canvas_api_set(&mod_b, "b", &c) && canvas_api_draw(&mod_b, "b", list, 1));
+    canvas_client_step();
+    const FakeCanvas *a = named("EMF " + mod_a.id + ":a"), *b = named("EMF " + mod_b.id + ":b");
+    CHECK(a && b && a->owner == 11 && b->owner == 12);
+    // an id that changes hands: the new mod's owner, never the old one's
+    CHECK(canvas_api_set(&mod_a, "a", nullptr) && canvas_api_set(&mod_b, "a", &c) && canvas_api_draw(&mod_b, "a", list, 1));
+    canvas_client_step();
+    const FakeCanvas* taken = named("EMF " + mod_b.id + ":a");
+    CHECK(fake.size() == 2u && taken && taken->owner == 12);
+    canvas_shutdown();
+    CHECK(fake.empty());
+}
+
+// Two mods that set and draw one canvas id by turns, frame after frame: it stays the first one's. The owner follows the mod
+// that has the canvas, so nothing is ended and made again, and the calls leave no line a frame.
+static void test_map_owner_two_mods_one_id() {
+    reset();
+    mod_a.owner = 11, mod_b.owner = 12;
+    EmfCanvas c = spec(16, 16, 220, 220);
+    EmfCanvasCmd list[] = {map_cmd(0, 0, 2)};
+    CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+    canvas_client_step();
+    CHECK(creates == 1 && destroys == 0);
+    for (int i = 0; i < 600; ++i, clock_ms += 16) {
+        list[0] = map_cmd(static_cast<float>(i), 0, 2);
+        CHECK(!canvas_api_set(&mod_b, "a", &c) && !canvas_api_draw(&mod_b, "a", list, 1));
+        CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+        canvas_client_step();
+    }
+    CHECK(creates == 1 && destroys == 0 && fake.size() == 1u && fake.begin()->second.owner == 11 && logs.empty());
+}
+
+// A mod that unloads while its map shows: kiln.map sweeps the canvas and refuses the owner. The adapter takes that as the
+// end of that map: nothing said, nothing asked again and again, nothing left, the other mod's map goes on.
+static void test_map_owner_gone() {
+    reset();
+    mod_a.owner = 11, mod_b.owner = 12;
+    EmfCanvas c = spec(16, 16, 220, 220);
+    EmfCanvasCmd list[] = {map_cmd(0, 0, 2)};
+    CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+    CHECK(canvas_api_set(&mod_b, "b", &c) && canvas_api_draw(&mod_b, "b", list, 1));
+    canvas_client_step();
+    CHECK(fake.size() == 2u);
+    retire(11);
+    const int before = asked;
+    for (int i = 0; i < 1500; ++i, clock_ms += 16) {  // 24 s: several of the five-second retries, were there any
+        list[0] = map_cmd(static_cast<float>(i), 0, 2);
+        canvas_api_draw(&mod_a, "a", list, 0);  // an empty list and the map again: no new call gets through
+        canvas_api_draw(&mod_a, "a", list, 1);
+        canvas_client_step();
+    }
+    CHECK(asked - before <= 1 && logs.empty() && fake.size() == 1u && ready("a") == 0);
+    if (!logs.empty()) std::printf("  ... said: %s\n", logs.front().c_str());
+    CHECK(named("EMF " + mod_b.id + ":b"));
+    // hiding and removing it afterwards, and the world stopping, are quiet too
+    EmfCanvas hidden = c;
+    hidden.hidden = 1;
+    CHECK(canvas_api_set(&mod_a, "a", &hidden));
+    canvas_client_step();
+    canvas_world_stopping(KILN_WORLD_CLIENT);
+    canvas_client_step();
+    CHECK(canvas_api_set(&mod_a, "a", nullptr));
+    canvas_client_step();
+    CHECK(logs.empty() && fake.size() == 1u);
+    // a reloaded mod: the same id under a new owner gets its map again, with or without having removed the canvas
+    retire(12);
+    mod_b.owner = 13;
+    CHECK(canvas_api_set(&mod_b, "b", &c));  // the same place and list as before
+    canvas_client_step();
+    const FakeCanvas* again = named("EMF " + mod_b.id + ":b");
+    CHECK(fake.size() == 1u && again && again->owner == 13 && logs.empty());
+    // or only draws again, the list it had
+    retire(13);
+    mod_b.owner = 16;
+    EmfCanvasCmd still[] = {map_cmd(0, 0, 2)};
+    CHECK(canvas_api_draw(&mod_b, "b", still, 1));
+    canvas_client_step();
+    const FakeCanvas* redrawn = named("EMF " + mod_b.id + ":b");
+    CHECK(fake.size() == 1u && redrawn && redrawn->owner == 16 && logs.empty());
+
+    // kiln.map refuses an update because the owner is going, its canvas not swept yet: the canvas goes, nothing is said
+    revoked.insert(16);
+    list[0] = map_cmd(700, 0, 2);
+    CHECK(canvas_api_draw(&mod_b, "b", list, 1));
+    const int asked_then = asked;
+    for (int i = 0; i < 700; ++i, clock_ms += 16) canvas_client_step();
+    CHECK(fake.empty() && logs.empty() && asked == asked_then && ready("b") == 0);
+
+    // an old owner's canvas that kiln.map still has when the new one takes over is ended, not left on the screen
+    mod_b.owner = 14;
+    CHECK(canvas_api_set(&mod_b, "b", &c));
+    canvas_client_step();
+    mod_b.owner = 15;
+    CHECK(canvas_api_set(&mod_b, "b", &c));
+    canvas_client_step();
+    CHECK(fake.size() == 1u && fake.begin()->second.owner == 15);
+
+    // the plugin starts again: nothing of the gone owners is remembered
+    canvas_shutdown();
+    CHECK(fake.empty());
+    canvas_init(CanvasSources{});
+    mod_a.owner = 11;
+    revoked.clear();
+    CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+    canvas_client_step();
+    CHECK(fake.size() == 1u && fake.begin()->second.owner == 11);
+}
+
 // Everything that may run beside everything else (under TSan too): two mods' threads set, draw and remove, the client's world
 // steps and stops, Kiln.Ui takes its copies and asks for the maps, and the plugin goes in the middle of it. A copy is always
 // one whole list of one mod, and no map is left or made after the end.
@@ -786,6 +919,9 @@ int main() {
     test_map_after_a_resize();
     test_map_per_canvas();
     test_world_stop();
+    test_map_owner_per_mod();
+    test_map_owner_two_mods_one_id();
+    test_map_owner_gone();
     test_shutdown_is_final();
     test_hidden_costs_nothing();
     test_threads();

@@ -56,9 +56,13 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 | `KILN_MAP_CANVAS_SKIPPED` | hidden by its flags, or its rectangle lies outside the UI canvas |
 | `KILN_MAP_CANVAS_OFF` | will not draw: `reason` says why (feature off, a fault, a server) |
 
-`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). A layout
-pass preserves a draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the
-service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
+`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). In C#
+`MapCanvas.Status` (since 1.0) has the same numbers, and from 64 on the cases only the managed side knows (never made,
+disposed, the mod unloaded, a number from a newer kiln-core); native reasons stay below 64. Once a fault turned canvases
+off, `why` is `KILN_MAP_CANVAS_WHY_FAULTED` for all of them, also one that did not draw in that frame (before 1.0 those
+answered `UNAVAILABLE` with the fault's words). A layout pass preserves a draw from the same frame only. A frame without
+the play HUD clears readiness. Canvas 0 is the service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive
+(every owner) and `draws` in total.
 
 Return codes: `INVALID_ARGUMENT` for owner 0, a missing desc or handle, a short desc, an empty name, unknown flags,
 bounds or a rectangle that break the rules above. `UNAVAILABLE` on a server or when `map.canvas` is off for the process
@@ -130,16 +134,16 @@ Kiln's clip and four the game's map draw clips its own parts to: a rectangle can
 - **Who gets the room.** Every mod's first canvas is asked before any mod's second, then every second, and so on; within
   a round, the canvas made first goes first. So a mod with many canvases does not push out another mod's only one. A
   canvas that does not fit is passed over, and a smaller one after it may still fit. Those drawn are drawn in the order
-  they were made, as before. The EMF mods' canvases all belong to kiln-emf's one owner, so together they take one mod's
-  turns: kiln.map cannot tell them apart. An EMF mod's second canvas can go before another EMF mod's first, if that one
-  was made later. This matters only once the room is used up: an EMF canvas is a rectangle for this list (5), and EMF
-  allows 32 at most (160).
+  they were made, as before. Since 1.0 each EMF mod counts as a mod of its own: kiln-emf makes its canvas with that
+  mod's owner. All Lua scripts are one EMF mod and still count together.
 - **Stable.** The same canvases and the same use of the list give the same answer every frame. When the game's own use
   rises, it counts at once; when it falls, only after 300 frames below the peak, and then to the highest use of those
   frames, so a canvas at the edge does not come and go with a HUD line. Another HUD screen or world starts again; a canvas
   made, resized or destroyed counts in the next frame.
-- **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` (the ABI
-  has no value of its own for it yet), and `reason` says the frame's draw limit is reached. kiln.log says it once.
+- **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_DRAW_LIMIT` (C#:
+  `MapCanvasStatus.DrawLimit`), and `reason` says the frame's draw limit is reached. A canvas that finds the list
+  full when its turn comes, or part way, answers the same. Before 1.0 `why` was `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` and
+  only `reason` told the two apart. kiln.log says it once.
 
 On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
 rectangles, all mods together.
@@ -210,7 +214,7 @@ unknown canvas or another mod's, and both calls on a dedicated server. A refused
 | EMF | kiln.map v5 |
 |---|---|
 | backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present, else nothing of it is called. Without one, or while `canvas_create` / `canvas_update` refuses (`map.canvas` off: `canvas_info(0)` says why), the drawing is still taken (true), everything but the map is drawn, kiln.log has one line, and the map comes by itself when kiln.map can draw it: no new call of the mod is needed |
-| one canvas per canvas id that is not hidden and whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`, named `"EMF <mod>:<id>"`. The client step makes, changes and ends it, never the mod's call |
+| one canvas per canvas id that is not hidden and whose drawing has a usable MAP command | one Kiln canvas, named `"EMF <mod>:<id>"`, owned by the calling EMF mod's own `KilnOwner` (since 1.0; kiln-emf's for a mod that has none). The client step makes, changes and ends it, never the mod's call |
 | canvas ids | global, as in EMF: an id another mod has is refused. 32 canvases of all mods together |
 | `EmfCanvas` x, y, w, h (units of a 1080-high screen, from `corner`) | UI units: `k = UI canvas height / 1080`, the EMF screen is `UI canvas width / k` wide; `TOP_RIGHT`/`BOTTOM_RIGHT`: `x0 = width - x - w`; `BOTTOM_*`: `y0 = 1080 - y - h`; `clip = (x0, y0, w, h) * k` |
 | the UI canvas's size | `canvas_width` and `canvas_height` of a canvas that is `DRAWN` now, 1920 x 1080 until there is one; laid out again when it changes. A waiting, hidden or skipped canvas can still report the size of an earlier frame, so its numbers are not used. When kiln.map calls a rectangle `OFF_SCREEN` that the believed size has on the screen (a smaller window), the adapter tries smaller sizes until a canvas is drawn |
@@ -223,6 +227,7 @@ unknown canvas or another mod's, and both calls on a dedicated server. A refused
 | a command list | at most 2048 commands, the rest cut; a command with bad numbers is left out; the last usable MAP wins; the texts and image ids are copied |
 | an answer that the handle is unknown | made again; `canvas_destroy` of one is complete |
 | a refusal | asked again when the map changes and every five seconds; one mod's trouble never holds up another's map |
+| `KILN_ERR_REVOKED` (the mod's owner has retired; kiln.map has dropped its canvases) | the canvas is ended for good, with no log line and no retry. A later `canvas_set` or `canvas_draw` under a new owner makes a new one |
 | the client's world stops | every Kiln canvas is destroyed. The mods' canvases and drawings stay, as in EMF (a mod may set them once), and are drawn in the next world |
 | the plugin unloads | its Kiln canvases destroyed, later calls refused; the owner's retirement ends whatever is left |
 
@@ -316,12 +321,14 @@ no branch target and nothing position-dependent, and the map menu's return follo
 client builds both features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
 UI: draws, passes, readiness, faults at each call, owners, two canvases, worlds, the clamp; round canvases: the pieces'
 cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline; the frame's draw limit: the
-last canvas that does not fit, one rectangle past it, the game's share, mixed shapes, two mods, the hold) and the EMF
-fixture above;
+last canvas that does not fit, eight round canvases with room for seven, one rectangle past it, the game's share, mixed
+shapes, two mods, the hold) and the EMF fixture above;
 `managed/tests/Kiln.Map.Tests/MapCanvasTests.cs`, `MapPanTests.cs`.
 
 **Seen on a real client** (Maskinen, one machine, kiln#387): a round canvas draws round with its stepped rim, and the
-costs above. The frame's draw limit as kept here is not yet seen in a game.
+costs above. On 0.2.0-dev.33.26 (kiln#329) a mod's 420 px round minimap was measured in two 25 s passes over the same
+route: 12.79 ms a frame on average with Kiln's canvas, 12.74 ms with the mod's own map drawing, and no frame over 33.3 ms in
+either. The frame's draw limit as kept here is not yet seen in a game.
 
 **Not yet seen on a real client.** Still to observe: a canvas on the HUD (terrain, streamed tiles, fog, order over the HUD
 widgets, the clip), HUD-hidden and photo modes, the other two paths that close the same frame, small scales (fog and

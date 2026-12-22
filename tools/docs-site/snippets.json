@@ -373,6 +373,7 @@
     "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
-    } }
+    } },
+    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" } } }
   }
 }

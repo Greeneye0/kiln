@@ -37,6 +37,7 @@ public sealed class MapCanvasTestKitTests
         Assert.False(canvas.Ready);
         Assert.Equal(Map.CanvasesUnavailableReason, canvas.Reason);
         Assert.NotEmpty(canvas.Reason);
+        Assert.Equal(MapCanvasStatus.NotMade, canvas.Status);  // since 1.0: what a mod's own test sees of a canvas here
         Assert.NotEmpty(Map.PanLimitsUnavailableReason);
         if (side != HarnessSide.DedicatedServer)
             Assert.DoesNotContain("dedicated server", canvas.Reason);
@@ -45,5 +46,6 @@ public sealed class MapCanvasTestKitTests
         Assert.False(canvas.View.Visible);
         canvas.Dispose();
         Assert.True(canvas.IsDisposed);
+        Assert.Equal(MapCanvasStatus.Disposed, canvas.Status);
     }
 }

@@ -96,7 +96,7 @@ bool spec_same(const EmfCanvas& a, const EmfCanvas& b) {
            a.h == b.h;
 }
 
-CanvasStore::SetResult CanvasStore::set(const std::string& owner, const char* id, const EmfCanvas* c) {
+CanvasStore::SetResult CanvasStore::set(const std::string& owner, const char* id, const EmfCanvas* c, uint64_t by) {
     if (!id_ok(id)) return SetResult::BadId;
     if (c && !spec_ok(*c)) return SetResult::BadNumbers;
     std::lock_guard<std::mutex> lock(m_);
@@ -112,8 +112,10 @@ CanvasStore::SetResult CanvasStore::set(const std::string& owner, const char* id
     spec.size = sizeof(EmfCanvas);
     spec.pad = 0;
     if (it != canvases_.end()) {
-        if (!spec_same(it->spec, spec)) {  // the same spec again (a mod that sets it every frame) changes nothing
+        // the same spec again (a mod that sets it every frame) changes nothing
+        if (!spec_same(it->spec, spec) || it->by != by) {
             it->spec = spec;
+            it->by = by;
             publish();
         }
         return SetResult::Replaced;
@@ -125,12 +127,14 @@ CanvasStore::SetResult CanvasStore::set(const std::string& owner, const char* id
     n.serial = next_serial_++;
     if (!next_serial_) next_serial_ = 1;
     n.spec = spec;
+    n.by = by;
     canvases_.push_back(std::move(n));
     publish();
     return SetResult::Ok;
 }
 
-bool CanvasStore::draw(const std::string& owner, const char* id, const EmfCanvasCmd* cmds, uint32_t count, uint32_t* kept) {
+bool CanvasStore::draw(const std::string& owner, const char* id, const EmfCanvasCmd* cmds, uint32_t count, uint32_t* kept,
+                       uint64_t by) {
     if (kept) *kept = 0;
     if (!id) return false;
     std::vector<CanvasCmd> list;
@@ -165,8 +169,9 @@ bool CanvasStore::draw(const std::string& owner, const char* id, const EmfCanvas
     if (kept) *kept = static_cast<uint32_t>(list.size());
     const bool same = it->cmds.size() == list.size() &&
                       std::equal(list.begin(), list.end(), it->cmds.begin(), [](const CanvasCmd& a, const CanvasCmd& b) { return cmd_same(a, b); });
-    if (same) return true;  // the same list again changes nothing
-    it->cmds = CmdList(std::move(list));
+    if (same && it->by == by) return true;  // the same list again changes nothing
+    it->by = by;
+    if (!same) it->cmds = CmdList(std::move(list));
     publish();
     return true;
 }

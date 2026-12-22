@@ -5,8 +5,9 @@
 // existed a test double stood here, and the double answered false for a MAP that could not be drawn. EMF v35 does not: a
 // valid drawing on a canvas the mod has is taken (true) whether or not the game shows the map now, and only a bad request is
 // refused. So: true = kept, not "on the screen". What this fixture holds both sides to:
-//   - one kiln.map canvas per canvas that is not hidden and whose drawing has a usable MAP command (the last one), all owned
-//     by the EMF plugin's own KilnOwner; ids are global, as in EMF: another mod's is refused; 32 canvases in all
+//   - one kiln.map canvas per canvas that is not hidden and whose drawing has a usable MAP command (the last one), owned by
+//     the EMF mod's own KilnOwner (since 1.0; kiln-emf's for a mod that has none), so the draw limit counts EMF mods one
+//     by one; ids are global, as in EMF: another mod's is refused; 32 canvases in all
 //   - EmfCanvas x, y, w, h (units of a 1080-high screen, from `corner`) -> UI units: k = UI canvas height / 1080, the
 //     screen EMF_W = UI canvas width / k wide; TOP_RIGHT x0 = EMF_W - x - w, BOTTOM_* y0 = 1080 - y - h
 //   - MAP a[0..1] world x, z at the canvas centre, a[2] metres per canvas unit -> world bounds centre +- (w, h) * a[2] / 2:
@@ -78,7 +79,7 @@ void contract() {
     KilnMapCanvasInfo i = info("EMF mod1:mini");
     CHECK(before && live() == 1 && i.state == KILN_MAP_CANVAS_DRAWN && emfadapter::map_ready("mini"),
           "the Kiln canvas is made by the client step and draws");
-    CHECK(canvases().list[0].owner == emfadapter::kOwner, "it belongs to the EMF plugin's own owner");
+    CHECK(canvases().list[0].owner == emfadapter::kModOwner + 1, "it belongs to the EMF mod's own owner");
     CHECK(cnv::near(i.clip_x, 1920 - 20 - 260) && cnv::near(i.clip_y, 20) && cnv::near(i.clip_width, 260),
           "TOP_RIGHT: x measured from the right edge (UI canvas 1920 x 1080: k = 1)");
     CHECK(cnv::near(i.units_per_metre, 0.25) && cnv::near(i.visible.min_x, 3000 - 520) &&
@@ -237,7 +238,7 @@ void contract() {
 
     // Kiln forgot the canvas (a retire swept the owner): made again. The plugin unloads: nothing is left, nothing is made
     frame(g);
-    map_owner_retired(emfadapter::kOwner);
+    map_owner_retired(emfadapter::kModOwner + 1);
     CHECK(live() == 0, "the owner's canvases swept");
     for (int n = 0; n < 2; ++n) frame(g);
     i = info("EMF mod1:0");
@@ -246,6 +247,42 @@ void contract() {
     CHECK(live() == 0 && !emfadapter::set(1, "late", &mini), "the plugin unloads: its canvases go, a late call is refused");
     frame(g);
     CHECK(live() == 0, "and nothing comes back");
+}
+
+// EMF mods count one by one at the frame's draw limit, and a mod's canvases leave with its owner.
+void one_by_one() {
+    cnv::reset();
+    FakeGame g;
+    cnv::g_ui.rect_capacity = cnv::kListRects;
+    CHECK(live() == 0, "kiln.map asked once: its hooks go in at the tick");
+    fake::tick();
+    emfadapter::start(map_table());
+    const EmfCanvas mini = canvas(20, 20, 100, 100);
+    const EmfCanvasCmd m = map_cmd(3000, 4000, 4);
+    for (const char* id : {"a", "b", "c"}) CHECK(emfadapter::set(1, id, &mini) && emfadapter::draw(1, id, &m, 1), "mod 1: %s", id);
+    CHECK(emfadapter::set(2, "d", &mini) && emfadapter::draw(2, "d", &m, 1), "mod 2's only canvas, made last");
+    cnv::g_ui.game_rects = cnv::kListRects - cnv::kForGame - 2 * cnv::kRectCost;  // room for two of the four
+    for (int n = 0; n < 2; ++n) frame(g);
+    CHECK(info("EMF mod1:a").state == KILN_MAP_CANVAS_DRAWN && info("EMF mod2:d").state == KILN_MAP_CANVAS_DRAWN &&
+              info("EMF mod1:b").why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT && info("EMF mod1:c").why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT,
+          "every mod's first canvas goes before any mod's second: %u %u %u %u", info("EMF mod1:a").why,
+          info("EMF mod1:b").why, info("EMF mod1:c").why, info("EMF mod2:d").why);
+
+    // mod 1's owner goes while its canvases show (kiln.map's create and update answer REVOKED from then on): they leave
+    // with it, nothing is said, nothing is asked for again, mod 2's draws on
+    cnv::g_ui.game_rects = 0;
+    frame(g);
+    const auto alive = env().owner_alive;
+    env().owner_alive = [](KilnOwner o) { return o != emfadapter::kModOwner + 1; };
+    map_owner_retired(emfadapter::kModOwner + 1);
+    for (int n = 0; n < 40; ++n) frame(g, 500);
+    CHECK(live() == 1 && handle("EMF mod2:d") && emfadapter::log().empty() && !emfadapter::map_ready("a"),
+          "the unloaded mod's maps are gone and stay gone: %u canvases, %zu log lines", live(), emfadapter::log().size());
+    env().owner_alive = alive;
+    CHECK(emfadapter::set(1, "a", nullptr), "its EMF canvas can still be removed");
+    frame(g);
+    emfadapter::stop();
+    CHECK(live() == 0, "the plugin unloads: nothing is left");
 }
 
 // kiln.map without canvases, or with ones that do not work now. The mod never hears of it; the map comes by itself.
@@ -331,6 +368,7 @@ void no_backend() {
 void run() {
     contract();
     no_backend();
+    one_by_one();
     cnv::reset();
 }
 }  // namespace emfc

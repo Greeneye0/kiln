@@ -33,6 +33,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) { return kemf::sv(name) ==
 kemf::Mod* mod_of(int n) {
     static kemf::Mod mods[4];
     mods[n].id = "mod" + std::to_string(n);
+    mods[n].owner = emfadapter::kModOwner + static_cast<uint64_t>(n);
     return &mods[n];
 }
 uint32_t serial_of(const char* id) {

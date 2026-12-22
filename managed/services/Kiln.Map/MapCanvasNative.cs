@@ -17,6 +17,10 @@ internal static unsafe class MapCanvasNative
     public const uint Hidden = 1, AllScreens = 2, Round = 4;  // Round: since 0.2.0-dev.33.17 (kiln#329)
     // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
+    // kiln-game-value: not a game value: kiln.map v5's own canvas reason codes (KILN_MAP_CANVAS_WHY_* in kiln_map.h). This is
+    // the last one this side knows; MapCanvasStatus has the same numbers for them (its own values start at 64, which kiln.map's
+    // stay below).
+    public const uint WhyDrawLimit = 10;
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;
 
@@ -241,6 +245,7 @@ internal static unsafe class MapCanvasRuntime
         var canvas = new MapCanvas(mod, view);
         if (late || (mod is { Alive: false } && ModContext.LateCall("Map.DrawCanvas", mod)))
         {
+            canvas.Unloaded = true;
             canvas.MarkGone();
             return canvas;
         }
@@ -276,6 +281,7 @@ internal static unsafe class MapCanvasRuntime
                 else Mine.Watch(mod, canvas);
                 return canvas;
             case MapNative.Revoked:
+                canvas.Unloaded = true;
                 canvas.MarkGone();
                 return canvas;
             case MapNative.InvalidArgument:
@@ -365,14 +371,22 @@ internal static unsafe class MapCanvasRuntime
         return why.Length == 0;
     }
 
-    /// <summary>The canvas's native state now, or null with why there is none.</summary>
-    internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out string why)
+    // kiln_map.h's answer for a canvas as the public value; MapCanvasStatus has the numbers of KILN_MAP_CANVAS_WHY_*.
+    private static MapCanvasStatus StatusOf(in MapCanvasNative.Info i) =>
+        i.State == MapCanvasNative.StateDrawn ? MapCanvasStatus.Drawn
+        : i.Why is > 0 and <= MapCanvasNative.WhyDrawLimit ? (MapCanvasStatus)i.Why
+        : MapCanvasStatus.Unknown;
+
+    /// <summary>The canvas's native state now, or null with why there is none. <paramref name="status"/> and
+    /// <paramref name="why"/> are of the same read.</summary>
+    internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out MapCanvasStatus status, out string why)
     {
         ulong h;
         lock (canvas.Gate)
         {
             if (canvas.IsDisposed)
             {
+                status = canvas.Unloaded || canvas.Mod is { Alive: false } ? MapCanvasStatus.ModUnloaded : MapCanvasStatus.Disposed;
                 why = "the canvas was disposed (or its mod unloaded)";
                 return null;
             }
@@ -380,6 +394,7 @@ internal static unsafe class MapCanvasRuntime
         }
         if (h == 0)
         {
+            status = MapCanvasStatus.NotMade;
             why = canvas.Dormant is { Length: > 0 } d ? d
                 : Available(out var off) ? "the canvas was made before map canvases could draw here; make it again"
                 : off;
@@ -388,11 +403,18 @@ internal static unsafe class MapCanvasRuntime
         var i = InfoOf(MapCanvasNative.T5, h, out var rc);
         if (rc != MapNative.Ok)
         {
+            // kiln.map ends a canvas by itself only when the mod's owner retires
+            status = rc == MapNative.NotFound ? MapCanvasStatus.ModUnloaded : MapCanvasStatus.Unavailable;
             why = rc == MapNative.NotFound ? "kiln.map no longer has the canvas (its owner retired)" : $"kiln.map's canvas_info answered {rc}";
             return null;
         }
         var reason = MapNative.TextOf(i.Reason, MapNative.ReasonBytes);
-        if (!ValidInfo(in i, reason, out why)) return null;
+        if (!ValidInfo(in i, reason, out why))
+        {
+            status = MapCanvasStatus.Unknown;
+            return null;
+        }
+        status = StatusOf(in i);
         why = i.State == MapCanvasNative.StateDrawn ? ""
             : reason is { Length: > 0 } r ? r
             : i.State == MapCanvasNative.StateSkipped ? "the canvas is hidden or outside the screen"
@@ -403,7 +425,7 @@ internal static unsafe class MapCanvasRuntime
 
     // Finite and positive on both axes (kiln.map reports 0 for an unknown canvas).
     internal static Vector2? UiCanvasSizeOf(MapCanvas canvas) =>
-        StateOf(canvas, out _) is { } i && float.IsFinite(i.CanvasWidth) && float.IsFinite(i.CanvasHeight) &&
+        StateOf(canvas, out _, out _) is { } i && float.IsFinite(i.CanvasWidth) && float.IsFinite(i.CanvasHeight) &&
         i.CanvasWidth > 0 && i.CanvasHeight > 0
             ? new Vector2(i.CanvasWidth, i.CanvasHeight)
             : null;

@@ -120,4 +120,5 @@ KILN_TEST_ASSERT(sizeof(KilnMapPanInfo) == 224 && offsetof(KilnMapPanInfo, limit
                  offsetof(KilnMapPanInfo, bounds) == 16 && offsetof(KilnMapPanInfo, frames) == 48 &&
                  offsetof(KilnMapPanInfo, moves) == 56 && offsetof(KilnMapPanInfo, reason) == 64, "KilnMapPanInfo");
 KILN_TEST_ASSERT(KILN_MAP_CANVAS_HIDDEN == 1u && KILN_MAP_CANVAS_ALL_SCREENS == 2u && KILN_MAP_CANVAS_DRAWN == 2u &&
-                 KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS == 9u && KILN_MAP_PAN_ACTIVE == 2u, "kiln.map v5 values");
+                 KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS == 9u && KILN_MAP_CANVAS_WHY_DRAW_LIMIT == 10u &&
+                 KILN_MAP_PAN_ACTIVE == 2u, "kiln.map v5 values");

@@ -90,9 +90,13 @@ enum: Left, Right, Middle, Back, Forward
 - `IsDisposed { get; } -> bool` — The canvas is gone: disposed, or its mod unloaded.
 - `Ready { get; } -> bool` — The game submitted terrain for this canvas in the last UI frame.
 - `Reason { get; } -> string` — Why `MapCanvas.Ready` is false, in plain words; "" when it is true.
+- `Status { get; } -> MapCanvasStatus` `upcoming` — Whether the canvas is drawn, and if not, why: `MapCanvasStatus.Drawn` exactly while `MapCanvas.Ready` is true.
 - `UiCanvasSize { get; } -> Vector2?` — The size of the game's UI canvas in UI units at the canvas's last draw (the space `MapCanvasView.Clip` is in: 1920 x...
 - `Update(MapCanvasView view) -> void` — Shows another part of the world, moves the rectangle or renames the canvas, from the next UI frame on (for example...
 - `View { get; } -> MapCanvasView` — The view as set last (`Map.DrawCanvas`, `MapCanvas.Update`).
+
+## MapCanvasStatus `upcoming` — Whether a map canvas is drawn, and if not, why (`MapCanvas.Status`): the value a mod acts on.
+enum: Drawn, Unavailable, NoFrame, NotPlaying, ScreenCovered, Hidden, MapNotReady, Faulted, OffScreen, NotDrawPass, DrawLimit, NotMade, Disposed, ModUnloaded, Unknown
 
 ## MapCanvasView `0.2.61` — What a map canvas shows and where (`Map.DrawCanvas`, `MapCanvas.Update`).
 - `MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)`

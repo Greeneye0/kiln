@@ -927,6 +927,9 @@ pass settles it). `[Experimental("KILNX002")]`; today the achievement guard (`St
 canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`; kiln#329) and the map's terrain heights
 (`MapTerrain`; kiln#330).
 
+The round map canvas and the joined client's journal have since been seen in a player's game (0.2.0-dev.33.26); their
+marks are still on.
+
 **Fix.** Opt in the same way with `KILNX002` when you accept that; the mark goes once the client pass confirms it.
 
 <a id="kilnx003"></a>

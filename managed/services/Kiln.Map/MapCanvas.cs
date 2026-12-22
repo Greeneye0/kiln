@@ -44,7 +44,8 @@ public static partial class Map
 }
 
 /// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.17,
-/// experimental (<c>KILNX002</c>): checked against the game's UI code in Kiln's tests, not yet seen in a player's game.</summary>
+/// experimental (<c>KILNX002</c>): checked against the game's UI code in Kiln's tests, and in a player's game on
+/// 0.2.0-dev.33.26.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum MapCanvasShape
 {
@@ -138,6 +139,49 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     public Vector2 ToUi(WorldPosition position) => ToUi(position.X, position.Z);
 }
 
+/// <summary>Whether a map canvas is drawn, and if not, why (<see cref="MapCanvas.Status"/>): the value a mod acts on.
+/// <see cref="MapCanvas.Reason"/> says the same in words. A canvas that waits draws again on its own. Values below 64 are
+/// kiln-core's answers; from 64 on they are Kiln.Map's own. A later Kiln can add values to both. Since 1.0.</summary>
+public enum MapCanvasStatus
+{
+    /// <summary>The game submitted terrain for it in the last UI frame: <see cref="MapCanvas.Ready"/> is true.</summary>
+    Drawn = 0,
+    /// <summary>Map canvases, or the map view they stand on, do not work on this client now.</summary>
+    Unavailable = 1,
+    /// <summary>Waiting for a UI frame of the game: the canvas is new, or its last frame was in another world.</summary>
+    NoFrame = 2,
+    /// <summary>No world is being played (title screen, loading).</summary>
+    NotPlaying = 3,
+    /// <summary>The in-game HUD is hidden or another screen covers it (<see cref="MapCanvasView.AllScreens"/> keeps a canvas
+    /// over the inventory, the map and menus).</summary>
+    ScreenCovered = 4,
+    /// <summary><see cref="MapCanvasView.Visible"/> is false.</summary>
+    Hidden = 5,
+    /// <summary>The game's world map is not ready to draw.</summary>
+    MapNotReady = 6,
+    /// <summary>A game call faulted while a canvas was drawn: canvases are off until the game restarts.</summary>
+    Faulted = 7,
+    /// <summary>The rectangle is outside the game's UI canvas (<see cref="MapCanvas.UiCanvasSize"/>).</summary>
+    OffScreen = 8,
+    /// <summary>The last UI pass of the game recorded no draws.</summary>
+    NotDrawPass = 9,
+    /// <summary>The frame's draw limit: the game can clip only so much in one frame, all mods' canvases share that, and
+    /// this one does not fit whole. Ask for less (a rectangle costs far less than a round canvas) or show fewer.</summary>
+    DrawLimit = 10,
+    /// <summary>The canvas was never made: canvases could not draw when <see cref="Map.DrawCanvas"/> was called (a dedicated
+    /// server, an older kiln-core, a game version Kiln has not measured, a refusal). It never draws; make a new one once
+    /// <see cref="Map.CanvasesAvailable"/> is true.</summary>
+    NotMade = 64,
+    /// <summary>The canvas was disposed.</summary>
+    Disposed = 65,
+    /// <summary>The calling mod has unloaded or is unloading: the canvas is gone, or was made after that and never
+    /// existed.</summary>
+    ModUnloaded = 66,
+    /// <summary>An answer this Kiln.Map does not know (a newer kiln-core's), or one that contradicts itself:
+    /// <see cref="MapCanvas.Reason"/> has the words.</summary>
+    Unknown = 67,
+}
+
 /// <summary>A mod's map canvas (<see cref="Map.DrawCanvas"/>): the game's world map drawn into a rectangle of the HUD.
 /// Every member works on any thread. Since 0.2.0-dev.33.3.</summary>
 public sealed class MapCanvas : IDisposable
@@ -161,6 +205,7 @@ public sealed class MapCanvas : IDisposable
     internal ModContext? Mod { get; }
     internal ulong Handle { get; set; }   // kiln.map's handle, 0 when there is none (any more)
     internal string? Dormant { get; set; }  // why it was never made natively ("" or null: see MapCanvasRuntime.StateOf)
+    internal bool Unloaded { get; set; }    // gone from the start: a late call's, or kiln.map refused its owner as retired
 
     /// <summary>The view as set last (<see cref="Map.DrawCanvas"/>, <see cref="Update"/>).</summary>
     [AnyThread]
@@ -175,16 +220,29 @@ public sealed class MapCanvas : IDisposable
     /// screen covers the HUD (unless <see cref="MapCanvasView.AllScreens"/>), while it is hidden or outside the screen, the
     /// game's map is not ready yet, or canvases do not draw here: <see cref="Reason"/> says why.</summary>
     [AnyThread]
-    public bool Ready => MapCanvasRuntime.StateOf(this, out _) is { State: MapCanvasNative.StateDrawn };
+    public bool Ready => MapCanvasRuntime.StateOf(this, out _, out _) is { State: MapCanvasNative.StateDrawn };
 
-    /// <summary>Why <see cref="Ready"/> is false, in plain words; "" when it is true.</summary>
+    /// <summary>Why <see cref="Ready"/> is false, in plain words; "" when it is true. <see cref="Status"/> is the same
+    /// answer as a value.</summary>
     [AnyThread]
     public string Reason
     {
         get
         {
-            MapCanvasRuntime.StateOf(this, out var why);
+            MapCanvasRuntime.StateOf(this, out _, out var why);
             return why;
+        }
+    }
+
+    /// <summary>Whether the canvas is drawn, and if not, why: <see cref="MapCanvasStatus.Drawn"/> exactly while
+    /// <see cref="Ready"/> is true. Each read asks again, so it follows the last UI frame. Since 1.0.</summary>
+    [AnyThread]
+    public MapCanvasStatus Status
+    {
+        get
+        {
+            MapCanvasRuntime.StateOf(this, out var status, out _);
+            return status;
         }
     }
 
