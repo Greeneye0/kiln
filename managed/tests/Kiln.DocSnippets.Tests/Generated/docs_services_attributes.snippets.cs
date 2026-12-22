@@ -173,7 +173,7 @@ namespace DocSnippets.docs_services_attributes_8
     {
         public async Task Run()
         {
-#line 466 "docs/kiln/services/attributes.md"
+#line 467 "docs/kiln/services/attributes.md"
 // the game's own items
 registry.Alter(stage =>
 {
