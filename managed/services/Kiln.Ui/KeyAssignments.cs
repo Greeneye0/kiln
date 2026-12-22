@@ -211,14 +211,14 @@ public static partial class KeyBindings
     /// call (your mod has unloaded; since 1.0), which changes and saves nothing. "keyboard.extra" and "controller.extra" set
     /// the action's second key (since 1.0; see <see cref="KeyBinding.Assignments"/>).</summary>
     public static bool RebindSlot(string id, string slot, string key) =>
-        KeyChord.TryParse(key, out var chord) && ModContext.TryCaller("KeyBindings.RebindSlot", out _) &&
+        KeyChord.TryParse(key, out var chord) && MayChangeKeys("KeyBindings.RebindSlot") &&
         EditSlot(id, slot, chord, saveNow: true);
 
     /// <summary>Inherit this slot's current and future defaults again. Other choices stay intact. False for a late call (your
     /// mod has unloaded; since 1.0), which changes and saves nothing. On "keyboard.extra" or "controller.extra" it removes the
     /// action's second key (since 1.0).</summary>
     public static bool ResetSlot(string id, string slot) =>
-        ModContext.TryCaller("KeyBindings.ResetSlot", out _) && EditSlot(id, slot, null, saveNow: true);
+        MayChangeKeys("KeyBindings.ResetSlot") && EditSlot(id, slot, null, saveNow: true);
 
     internal static bool EditSlot(string id, string slot, KeyChord? key, bool saveNow, long token = 0)
     {

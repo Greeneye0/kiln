@@ -584,7 +584,9 @@ internal sealed record KeySlots(KeyChord Keyboard, KeyChord Pad)
 /// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).
 /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) to a Register
 /// member, <see cref="Rebind(string, KeyChord)"/> or <see cref="Reset"/> changes nothing: no binding is listed, none of the
-/// player's bindings changes and keybinds.json is not written (since 1.0).</summary>
+/// player's bindings changes and keybinds.json is not written (since 1.0). What Kiln still runs of your mod as it takes it
+/// down still changes the player's keys with Rebind, Reset, RebindSlot and ResetSlot, as before, until a reload of your mod
+/// runs.</summary>
 [ClientOnly]
 public static partial class KeyBindings
 {
@@ -676,14 +678,20 @@ public static partial class KeyBindings
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json, like <see cref="Rebind(string, string)"/> with a chord already parsed.</summary>
     public static bool Rebind(string id, KeyChord key) =>
-        ModContext.TryCaller("KeyBindings.Rebind", out _) && Set(id, key, null, saveNow: true);  // a late call: false, nothing saved
+        MayChangeKeys("KeyBindings.Rebind") && Set(id, key, null, saveNow: true);  // a late call: false, nothing saved
 
     /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json. A late call (your mod has
     /// unloaded; since 1.0) changes and saves nothing.</summary>
     public static void Reset(string id)
     {
-        if (ModContext.TryCaller("KeyBindings.Reset", out _)) ResetCore(id, saveNow: true);  // a late call resets and saves nothing
+        if (MayChangeKeys("KeyBindings.Reset")) ResetCore(id, saveNow: true);  // a late call resets and saves nothing
     }
+
+    // The members that change the player's keys: a late call changes nothing. A mod's own clean-up as it unloads (the retired
+    // instance on the thread) still does, as on 33.23, until a reload of it runs: the newest load's choices win.
+    internal static bool MayChangeKeys(string api) =>
+        ModContext.TryCallerOrRetired(api, out var mod) &&
+        (mod is not { Alive: false } || !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod));
 
     /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
     /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
