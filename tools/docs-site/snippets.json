@@ -152,6 +152,9 @@
       "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "3": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
     } },
+    "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
+      "3": { "wrap": "method" }
+    } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
       "2": { "wrap": "method", "stubs": ["bool MakeMyPet(PlayerRef who, EntityId creature) => false"] },

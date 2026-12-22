@@ -936,6 +936,7 @@ internal static partial class KilnApis
         "M:Kiln.Queries.FindPath(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.FindPath(QueryPathRequest, CancellationToken): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.GroundBelow(Kiln.WorldPosition,System.Double,System.Byte)", // Queries.GroundBelow(WorldPosition, double, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.LineOfSight,System.Byte)", // Queries.LineOfSightBetween(WorldPosition, WorldPosition, LineOfSight, byte): Services.RequireTickThread
+        "M:Kiln.Queries.RayUsage", // Queries.RayUsage(): Services.RequireTickThread
         "M:Kiln.Queries.RaycastVoxels(Kiln.WorldPosition,Kiln.WorldPosition,System.Byte)", // Queries.RaycastVoxels(WorldPosition, WorldPosition, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.RequestPath(Kiln.QueryPathRequest)", // Queries.RequestPath(QueryPathRequest): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate,Kiln.BodyPlacementRequest)", // Queries.RevalidateBodyPlacement(BodyPlacementCandidate, BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
