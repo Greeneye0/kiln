@@ -201,7 +201,7 @@ right away.
 | `emf.on_key(key, fn [, "server"/"client"])` | `fn(world)` once per press of `key`: one of your `keybind` settings (the player's choice counts, also when changed while the game runs) or a key name (`"F7"`, `"G"`). It runs after the next step of the server world when your game hosts one, else of your client world (or of the kind given). Keys only count while the game window is in front, the console is closed and the game's chat or rename box is not open (a key held when it closes counts once released) |
 | `emf.key_down(key)` | true while the key (or the key in a `keybind` setting) is held; false while the console, a wheel, a mod's window or the game's chat or rename box has the keys |
 | `emf.wheel(title, labels, key, fn)` | the radial wheel; `key` is held to choose (`"G"`, `""` for click); `fn(world, choice, path)`, choice 1..n or nil. (1.44) An entry can have sub-entries, and `path` says where the pick is: see "Wheel entries with sub-entries" |
-| `emf.wheel_rings()` | (1.44) how many rings a wheel shows here: 3 on Kiln 1.0, 1 where entries cannot have sub-entries |
+| `emf.wheel_rings()` | (1.44) how many rings a wheel can have here: 3 on Kiln 1.0 (also on a dedicated server, where no wheel opens), 1 where entries cannot have sub-entries |
 | `emf.wheel_section(group, title, labels, fn)` | (1.9) your part of a wheel shared by several mods: publishes (replaces) your section of `group`; an empty list or nil removes it. `fn(world, index, label, path)` gets the index into the labels as they were when the wheel opened, the label shown, and (1.44) the path within your entries: if you published another list since, find the item by `label`. A pick from a wheel opened before your mod reloaded is dropped. Publish again when your labels change. (1.44) An entry can have sub-entries, one level deep: see "Wheel entries with sub-entries" |
 | `emf.wheel_group(group, title, key)` | (1.9) opens one wheel with every mod's section of `group`; a pick runs only its owner's `fn`. True when it opened (false: no labels, or too many: 64, or 256 entries in all where the wheel has rings). When more than one mod has a section: (1.44, where `emf.wheel_rings()` is 3) the first ring shows the sections' titles and each section's entries are the ring outside its title; elsewhere each label reads "Section: label" in one ring |
 | `emf.on_hit(fn [, {kinds = ...}])` | (1.23) `fn(world, hit)` after the server applied each landing hit on an entity (the game's `HitEvent`), on the server world; with `kinds` also fall, shroud, cold and drowning damage; see "Hits" below. Joined players' games see none. true / false (false on an older core) |
@@ -257,7 +257,8 @@ end)
 - `emf.wheel_rings()` is 3 where this works. Where it is 1 (EMF's own core, an older Kiln), an entry with
   sub-entries is an error; test first, or wrap the call in `pcall`. `"lua": ">=1.44"` in `depends` asks for a host
   that has `emf.wheel_rings`.
-- A fourth ring is an error, and so is a table entry without a `label`.
+- A fourth ring is an error, and so are a table without a `label`, a `nil` among the sub-entries and more than 256
+  entries in all. The message names the entry (`entry 2.1`: the first sub-entry of the second entry).
 - `emf.wheel_section` takes the same entries, one level deep (`{ label = "Wolf (out)", "Dismiss", "Attack" }`),
   because `emf.wheel_group` puts the sections' titles in the first ring when two or more mods have a section. Its
   `fn(world, index, label, path)` gets the place in your first level, the label picked and the path within your own

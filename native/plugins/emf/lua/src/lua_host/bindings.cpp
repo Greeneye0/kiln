@@ -1994,35 +1994,54 @@ struct WheelEntries {
     }
 };
 
-// Reads the list at `index` into `out` under `parent`, at most `max_rings` deep. A Lua error names what is wrong.
+// "2.1": the place of a new entry `i` under `parent`, as a script counts it.
+std::string wheel_place(const WheelEntries& e, int32_t parent, lua_Integer i) {
+    std::string out;
+    for (const int p : e.path(parent)) out += std::to_string(p) + ".";
+    return out + std::to_string(i);
+}
+
+// Reads the list at `index` into `out` under `parent`, at most `max_rings` deep. A Lua error names what is wrong with
+// nested entries. A list without any reads as before 1.44, whatever is in it: every value is its text (nil is "nil", an
+// object with __tostring what that says), and the core refuses a list that is too long.
 void read_wheel_entries(lua_State* L, int index, int32_t parent, int ring, int max_rings, const char* fn, WheelEntries& out) {
     index = lua_absindex(L, index);
     const lua_Integer n = luaL_len(L, index);
+    const auto check_count = [&] {
+        if (out.nested && out.labels.size() > kWheelTreeMaxItems)
+            luaL_error(L, "%s: more than %d entries", fn, static_cast<int>(kWheelTreeMaxItems));
+    };
     for (lua_Integer i = 1; i <= n; ++i) {
         lua_rawgeti(L, index, i);
+        std::string label;
+        bool named = false;  // a table with a `label`: its list part is its sub-entries
         if (lua_istable(L, -1)) {
-            lua_getfield(L, -1, "label");
-            if (lua_type(L, -1) != LUA_TSTRING && lua_type(L, -1) != LUA_TNUMBER)
-                luaL_error(L, "%s: an entry written as a table needs a label: { label = \"Pets\", \"Wolf\", \"Bear\" }", fn);
-            const std::string label = to_text(L, -1);
+            const int type = lua_getfield(L, -1, "label");
+            named = type == LUA_TSTRING || type == LUA_TNUMBER;
+            if (named) label = to_text(L, -1);
             lua_pop(L, 1);
-            const int32_t self = static_cast<int32_t>(out.labels.size());
-            out.labels.push_back(label);
-            out.parents.push_back(parent);
-            out.pos.push_back(static_cast<int>(i));
-            if (luaL_len(L, -1) > 0) {
-                if (ring + 1 > max_rings)
-                    luaL_error(L, "%s: \"%s\" has sub-entries in ring %d: here a wheel has at most %d", fn, label.c_str(), ring + 1, max_rings);
-                out.nested = true;
-                read_wheel_entries(L, -1, self, ring + 1, max_rings, fn, out);
+            if (!named) {
+                if (luaL_getmetafield(L, -1, "__tostring") == LUA_TNIL)
+                    luaL_error(L, "%s: entry %s is a table without a label: write { label = \"Pets\", \"Wolf\", \"Bear\" }", fn,
+                               wheel_place(out, parent, i).c_str());
+                lua_pop(L, 1);
             }
-        } else {
-            out.labels.push_back(to_text(L, -1));
-            out.parents.push_back(parent);
-            out.pos.push_back(static_cast<int>(i));
+        } else if (ring > 1 && lua_isnil(L, -1)) {
+            luaL_error(L, "%s: entry %s is nil", fn, wheel_place(out, parent, i).c_str());
+        }
+        if (!named) label = to_text(L, -1);
+        const int32_t self = static_cast<int32_t>(out.labels.size());
+        out.labels.push_back(label);
+        out.parents.push_back(parent);
+        out.pos.push_back(static_cast<int>(i));
+        if (named && luaL_len(L, -1) > 0) {
+            if (ring + 1 > max_rings)
+                luaL_error(L, "%s: \"%s\" has sub-entries in ring %d: here a wheel has at most %d", fn, label.c_str(), ring + 1, max_rings);
+            out.nested = true;
+            read_wheel_entries(L, -1, self, ring + 1, max_rings, fn, out);
         }
         lua_pop(L, 1);
-        if (out.labels.size() > kWheelTreeMaxItems) luaL_error(L, "%s: more than %d entries", fn, static_cast<int>(kWheelTreeMaxItems));
+        check_count();
     }
 }
 

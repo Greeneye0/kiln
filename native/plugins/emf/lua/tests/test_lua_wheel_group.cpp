@@ -232,3 +232,88 @@ TEST_CASE("lua 1.44: a section's sub-entries go one level deep (the group may ad
     CHECK(in_log(r.fake, "unnamed false"));
     CHECK(in_log(r.fake, "needs a label"));
 }
+
+TEST_CASE("lua 1.44: a section published again, removed or reloaded while a wheel with rings is open: the pick is the right mod's or nobody's") {
+    Rig r(L"wgroup10");
+    WheelRings rings;
+    add_script(r.dir, "beasts", std::string(kBeasts2) +
+                                    "emf.command('again', '', function() emf.wheel_section('summons', 'Beasts', {'Fox', {label = 'Wolf', 'Call'}},\n"
+                                    "  function(w, i, l, p) emf.log('new beasts picked ' .. i .. ' ' .. l .. ' [' .. table.concat(p, ',') .. ']') end) end)\n"
+                                    "emf.command('clear', '', function() emf.wheel_section('summons', 'Beasts', nil) end)\n");
+    add_script(r.dir, "undead", kUndead2);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("beasts.open");
+    r.run_command("beasts.again");
+    REQUIRE(r.fake.wheels.size() == 1);
+    r.fake.wheels[0].cb(kClient, 3, r.fake.wheels[0].user);  // what was shown: Beasts / Wolf (out) / Attack
+    CHECK(in_log(r.fake, "new beasts picked 1 Attack [1,2]"));
+    r.run_command("beasts.open");
+    r.run_command("beasts.clear");
+    r.fake.log.clear();
+    r.fake.wheels[1].cb(kClient, 1, r.fake.wheels[1].user);  // Beasts / Fox: its section is gone
+    CHECK(!in_log(r.fake, "picked"));
+    r.run_command("beasts.again");
+    r.run_command("beasts.open");
+    Sleep(20);
+    write(r.dir + L"\\undead\\main.lua", kUndead2);
+    host.check_reload_now();
+    REQUIRE(host.status("undead") == "running");
+    r.fake.log.clear();
+    // the first wheel's order: Undead published first, then Beasts again
+    REQUIRE(r.fake.wheels.size() == 3);
+    CHECK(r.fake.wheels[2].items == std::vector<std::string>{"Undead", "Raise", "Spirits", "Beasts", "Fox", "Wolf", "Call"});
+    r.fake.wheels[2].cb(kClient, 1, r.fake.wheels[2].user);  // Undead / Raise, of the load before
+    CHECK(!in_log(r.fake, "picked"));
+}
+
+TEST_CASE("lua 1.44: two sections of one title stay two entries; one without a title shows its mod's id; bytes that are not UTF-8 pass as they are") {
+    Rig r(L"wgroup11");
+    WheelRings rings;
+    add_script(r.dir, "a", "emf.wheel_section('g', 'Same', {'one'}, function(w, i, l) emf.log('a picked ' .. l) end)\n"
+                           "emf.command('open', '', function() emf.wheel_group('g', 'G') end)\n");
+    add_script(r.dir, "b", "emf.wheel_section('g', 'Same', {'two'}, function(w, i, l) emf.log('b picked ' .. l) end)\n");
+    add_script(r.dir, "c", "emf.wheel_section('g', '', {'three'}, function(w, i, l) emf.log('c picked ' .. l) end)\n");
+    add_script(r.dir, "d", "emf.wheel_section('g', '\\xff', {'four'}, function(w, i, l) emf.log('d picked ' .. l) end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("a.open");
+    REQUIRE(r.fake.wheels.size() == 1);
+    CHECK(r.fake.wheels[0].items == std::vector<std::string>{"Same", "one", "Same", "two", "c", "three", "\xff", "four"});
+    r.fake.wheels[0].cb(kClient, 3, r.fake.wheels[0].user);
+    CHECK(in_log(r.fake, "b picked two"));
+    CHECK(!in_log(r.fake, "a picked"));
+}
+
+TEST_CASE("lua 1.44: a group's limits: 64 entries in one ring, 256 with rings (titles counted)") {
+    Rig r(L"wgroup12");
+    WheelRings rings;
+    const char* kMany =
+        "emf.command('n', '<n>', function(w, args)\n"
+        "  local n, t = tonumber(args[1]), {} for i = 1, n do t[i] = 'e' .. i end\n"
+        "  emf.wheel_section('g', emf.id or 'T', t, function() end)\n"
+        "end)\n"
+        "emf.command('open', '', function() emf.log('opened ' .. tostring(emf.wheel_group('g', 'G'))) end)\n";
+    add_script(r.dir, "a", kMany);
+    add_script(r.dir, "b", kMany);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    const auto opens = [&] {
+        r.fake.log.clear();
+        r.run_command("a.open");
+        return in_log(r.fake, "opened true");
+    };
+    CHECK(!opens());  // no section
+    r.run_command("a.n 64");
+    CHECK(opens());
+    r.run_command("a.n 65");
+    CHECK(!opens());
+    r.run_command("b.n 189");  // 2 titles + 65 + 189
+    CHECK(opens());
+    r.run_command("b.n 190");
+    CHECK(!opens());
+    r.run_command("b.n 0");  // a section without entries is no section
+    r.run_command("a.n 3");
+    CHECK(opens());
+    CHECK(r.fake.wheels.back().items == std::vector<std::string>{"e1", "e2", "e3"});
+}

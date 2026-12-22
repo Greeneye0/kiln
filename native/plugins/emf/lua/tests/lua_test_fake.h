@@ -495,6 +495,7 @@ void* f_emit(void*, const char* name, uint32_t size) {
     return g->emitted.back().second.data();
 }
 bool f_wheel(const EmfWheel* w) {
+    if (w->count < 1 || w->count > 64) return false;  // as every core
     Fake::Wheel x{w->title ? w->title : "", {}, w->hold_key, w->cb, w->user};
     for (uint32_t i = 0; i < w->count; ++i) x.items.push_back(w->items[i]);
     g->wheels.push_back(x);
@@ -503,6 +504,7 @@ bool f_wheel(const EmfWheel* w) {
 // kiln-emf's wheel with rings (lua_host/wheel_api.h): a test that wants it constructs a WheelRings for its length.
 uint32_t f_tree_rings() { return 3; }
 bool f_tree_open(const EmfWheel* w, const int32_t* parents) {
+    if (w->count < 1 || w->count > emf::lua::kWheelTreeMaxItems) return false;  // as kiln-emf
     Fake::Wheel x{w->title ? w->title : "", {}, w->hold_key, w->cb, w->user};
     for (uint32_t i = 0; i < w->count; ++i) x.items.push_back(w->items[i]);
     x.parents.assign(parents, parents + w->count);
