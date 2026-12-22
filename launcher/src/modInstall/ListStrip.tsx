@@ -7,23 +7,21 @@ import type { MenuItem } from "../ui";
 import { openWindow } from "./flows";
 import type { ModInstall } from "./useModInstall";
 
-/** `in`: the header's tool buttons (narrow, it is an icon and the number), or the bar's links. */
-export function UpdateAll({ mi, in: place }: { mi: ModInstall | null; in: "header" | "bar" }) {
+/** `in`: the header's tool buttons (Hearth Dusk), or a link in Classic's side-filter row or bar. Where there is little
+ *  room it is an icon and the number. */
+export function UpdateAll({ mi, in: place }: { mi: ModInstall | null; in: "header" | "sides" | "bar" }) {
   const t = useT();
   const count = mi?.data.offered.length ?? 0;
   if (!mi || !count) return null;
   const words = t("modInstall.updateAll", { count });
-  const open = () => openWindow({ kind: "update", at: mi.at, mods: null });
-  return place === "bar" ? (
-    <span className="k-mods-act">
-      <button type="button" className="k-link k-mi-all-link" data-testid="update-all" onClick={open}>{words}</button>
-    </span>
-  ) : (
-    <button type="button" className="k-d6-tool-btn k-mi-all" data-testid="update-all" data-count={count} aria-label={words} title={words} onClick={open}>
+  const button = (
+    <button type="button" className={(place === "header" ? "k-d6-tool-btn" : "k-link k-mi-all-link") + " k-mi-all"} data-testid="update-all"
+      data-count={count} aria-label={words} title={words} onClick={() => openWindow({ kind: "update", at: mi.at, mods: null })}>
       <ChevronsUp size={16} aria-hidden />
       <span className="k-mi-all-words">{words}</span>
     </button>
   );
+  return place === "bar" ? <span className="k-mods-act">{button}</span> : button;
 }
 
 export function UpdateNews({ mi }: { mi: ModInstall | null }) {

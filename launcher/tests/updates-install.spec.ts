@@ -145,13 +145,21 @@ test("Update all: a switch per mod, then what went in and what did not, with Try
   await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.5.0");
 });
 
-for (const look of ["new", "classic"] as const) test(`Update all takes no line of its own: the list is as tall as without it (${look} look)`, async ({ page }) => {
-  await open(page, { look });
-  await expect(page.getByTestId("update-all")).toBeVisible({ timeout: 10_000 });
-  const listTop = () => page.evaluate(() => Math.round(document.querySelector("ul.k-mods-list")!.getBoundingClientRect().top));
-  const top = await listTop();
-  await page.getByTestId("update-all").evaluate((el) => { (el.closest<HTMLElement>(".k-mods-act") ?? (el as HTMLElement)).style.display = "none"; });
-  expect(await listTop()).toBe(top);
+for (const look of ["new", "classic"] as const) test(`Update all takes no line of its own, at the smallest window too (${look} look)`, async ({ page }) => {
+  for (const [width, height] of [[1360, 860], [1024, 640]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, { look });
+    const all = page.getByTestId("update-all");
+    await expect(all).toBeVisible({ timeout: 10_000 });
+    const measure = () => page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".k-d6-load-head, .k-hero .k-side-chips")!;
+      return { listTop: Math.round(document.querySelector("ul.k-mods-list")!.getBoundingClientRect().top), over: row.scrollWidth - row.clientWidth };
+    });
+    const shown = await measure();
+    expect(shown.over, `${width}: nothing sticks out of its row`).toBeLessThanOrEqual(0);
+    await all.evaluate((el) => { el.style.display = "none"; });
+    expect((await measure()).listTop, `${width}: the list starts where it did`).toBe(shown.listTop);
+  }
 });
 
 for (const look of ["new", "classic"] as const) test(`while the game runs the update waits, with Cancel, and goes in when the game closes (${look} look)`, async ({ page }) => {

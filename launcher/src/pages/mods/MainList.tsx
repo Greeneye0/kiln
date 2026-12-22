@@ -1370,7 +1370,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               </div>
             )}
             <div ref={actsEl} className="k-mods-acts">
-              <UpdateAll mi={mi} in="bar" />
+              {/* without the side-filter row below, Update all stands here */}
+              {!(many && sides.length > 1) && <UpdateAll mi={mi} in="bar" />}
               {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
               <FolderNotesButton gameId={game.id} />
               <RecentAddsButton />
@@ -1383,7 +1384,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
             </div>
           </div>
-          {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} />}
+          {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")}
+            end={<UpdateAll mi={mi} in="sides" />} />}
         </>
       )}
       {undoHere && (

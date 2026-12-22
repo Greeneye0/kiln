@@ -20,7 +20,15 @@
 .k-mods.has-detail .k-mod-note [data-testid="row-blocked"] .k-link { display: none; }
 
 .k-mi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); color: var(--k-text-0); }
-.k-mods-bar .k-link.k-mi-all-link { color: var(--k-gold-400); font-weight: 500; }
+/* Classic: a link at the far end of the side-filter row (or in the bar), no taller than the row */
+.k-link.k-mi-all-link { display: inline-flex; align-items: center; gap: 4px; color: var(--k-gold-400); font-size: 15px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
+.k-side-chips > .k-mi-all-link { margin-left: auto; }
+.k-mi-all-link > svg { display: none; }
+@container k-play-mods (max-width: 599.98px) {
+  .k-mi-all-link > svg { display: block; }
+  .k-mi-all-link > .k-mi-all-words { display: none; }
+  .k-mi-all-link::after { content: attr(data-count); }
+}
 /* Update all in Hearth Dusk's header: where the card is narrow or the details panel open, an icon and the number */
 :root[data-look="new"] .k-d6-tool-btn.k-mi-all { color: #ffca78; border-color: rgba(255, 197, 86, 0.28); background: rgba(252, 186, 58, 0.08); }
 :root[data-look="new"] .k-d6-tool-btn.k-mi-all:hover { color: #ffe08a; border-color: rgba(255, 202, 120, 0.55); background: rgba(252, 186, 58, 0.16); }
