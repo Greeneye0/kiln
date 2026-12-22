@@ -250,7 +250,10 @@ State Lifecycle::query(KilnOwner owner, KilnHandle handle) {
     return it->second.owner == owner ? it->second : answer(KILN_ATTACH_NOT_OWNER);
 }
 
-State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
+State Lifecycle::end(KilnOwner owner, KilnHandle handle) { return end_as(owner, handle, KILN_ATTACH_EXIT_NORMAL); }
+
+State Lifecycle::end_as(KilnOwner owner, KilnHandle handle, uint32_t exit) {
+    if (exit > KILN_ATTACH_EXIT_LET_GO) return answer(KILN_ATTACH_INVALID);
     Row* row = row_for(handle);
     if (!row) return answer(KILN_ATTACH_STALE);
     const Link link = row->current;
@@ -265,6 +268,11 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     }
     if (link.state.state == KILN_ATTACH_ENDING) return link.state;
     if (row->pending.state.handle) return answer(KILN_ATTACH_BUSY);
+    // A rider's chosen exit goes to its safety provider as chosen; a provider that cannot take it ends nothing.
+    const bool chosen = link.guard && exit != KILN_ATTACH_EXIT_NORMAL;
+    if (chosen && !(link.safety->header.size >= offsetof(KilnAttachmentSafetyApi, prepare_exit) + sizeof(void*) &&
+                    link.safety->prepare_exit))
+        return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     const uint64_t revision = row->revision;
     State proposal = link.state;
     proposal.reason = KILN_ATTACH_VOLUNTARY;
@@ -291,7 +299,8 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
         return row->current.state;
     }
     if (!allowed) return answer(KILN_ATTACH_VETOED);
-    if (link.guard && link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY) != KILN_OK)
+    if (link.guard && (chosen ? link.safety->prepare_exit(link.guard, exit)
+                              : link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY)) != KILN_OK)
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     retire(*row, KILN_ATTACH_VOLUNTARY);
     return row->current.state;

@@ -663,8 +663,12 @@ KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
     return KILN_OK;
 }
 
-// Not built yet: nothing is ended.
-KilnResult KILN_CALL end_as(KilnOwner, KilnHandle, uint32_t, State*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL end_as(KilnOwner owner, KilnHandle handle, uint32_t exit, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out) || exit > KILN_ATTACH_EXIT_LET_GO) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.end_as(owner, handle, exit);
+    return KILN_OK;
+}
 
 KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservation* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;

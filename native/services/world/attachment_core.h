@@ -121,6 +121,8 @@ public:
     State update(KilnOwner owner, KilnHandle handle, const Offset& offset);
     State query(KilnOwner owner, KilnHandle handle);
     State end(KilnOwner owner, KilnHandle handle);
+    // end, with the exit a mod chose (KILN_ATTACH_EXIT_*): watches can veto it as they veto end.
+    State end_as(KilnOwner owner, KilnHandle handle, uint32_t exit);
     State force_end(KilnOwner owner, KilnHandle handle);
     bool observed_point(KilnEntity child, KilnAttachmentPointObservation& out);
 

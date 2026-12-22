@@ -25,6 +25,8 @@ struct FakeGame final : Game {
     bool allow_exit = true, guard_valid = true, inside_system = false;
     unsigned exits = 0;  // chosen exits the guard took (prepare_exit)
     uint32_t last_exit = 0;
+    bool use_trimmed = false;
+    KilnAttachmentSafetyApi trimmed{};  // an older provider's shorter table
     Key qualified_rider{};
     uint32_t bot_id = 1;
     bool rider_ready(Key key, AdmittedRider& binding, bool worker) override {
@@ -45,7 +47,7 @@ struct FakeGame final : Game {
     }
     bool owner_alive(KilnOwner mod) override { return owner || mod == 20; }
     const KilnAttachmentSafetyApi* safety() override {
-        return current == this ? &guard : nullptr;
+        return current != this ? nullptr : use_trimmed ? &trimmed : &guard;
     }
 
     Body inspect(Key key) override {
@@ -553,6 +555,83 @@ void forced_end_is_owner_bound_and_non_vetoable() {
     check(f.service.force_end(12, handle).state == KILN_ATTACH_ENDED, "repeated end returns the same terminal result");
     check(f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_FORCED, "recovery is completed once");
     FakeGame::current = nullptr;
+}
+
+void chosen_exits() {
+    // Each exit of a rider, with a veto and without one. NORMAL goes to the guard as end does; the others as chosen.
+    for (const uint32_t exit : {KILN_ATTACH_EXIT_NORMAL, KILN_ATTACH_EXIT_SAFE_FALL, KILN_ATTACH_EXIT_LET_GO}) {
+        Fixture f;
+        Watch watch(f);
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        const auto handle = f.attach(f.a, rider);
+        watch.veto = KILN_ATTACH_BEFORE_END;
+        check(f.service.end_as(12, handle, exit).reason == KILN_ATTACH_VETOED, "a watch can veto any exit");
+        check(!f.game.preparing && f.service.query(12, handle).state == KILN_ATTACH_ACTIVE, "a vetoed exit changes nothing");
+        watch.veto = 0;
+        check(f.service.end_as(20, handle, exit).reason == KILN_ATTACH_NOT_OWNER, "only the owner chooses an exit");
+        const auto ending = f.service.end_as(12, handle, exit);
+        check(ending.state == KILN_ATTACH_ENDING && ending.reason == KILN_ATTACH_VOLUNTARY, "every exit is a voluntary end");
+        check(f.game.preparing == 1 && f.game.exits == (exit != KILN_ATTACH_EXIT_NORMAL ? 1u : 0u) &&
+                  (!f.game.exits || f.game.last_exit == exit),
+              "the guard learns the chosen exit");
+        check(f.service.end_as(12, handle, exit).state == KILN_ATTACH_ENDING && f.game.preparing == 1, "a repeat is harmless");
+        f.apply(f.step());
+        f.step();
+        check(f.service.query(12, handle).state == KILN_ATTACH_ENDED && f.game.completed == 1 &&
+                  f.game.final_reason == KILN_ATTACH_VOLUNTARY,
+              "the exit completes once");
+        FakeGame::current = nullptr;
+    }
+    {
+        // During a pending update: busy, and nothing is prepared. A guard that refuses keeps the relation.
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        const auto handle = f.attach(f.a, rider);
+        check(f.service.update(12, handle, {{2, 3, 4}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "stage an update");
+        check(f.service.end_as(12, handle, KILN_ATTACH_EXIT_SAFE_FALL).reason == KILN_ATTACH_BUSY && !f.game.preparing,
+              "an exit waits for the update");
+        f.apply(f.step());
+        f.apply(f.step());
+        check(f.service.end_as(12, handle, 3).reason == KILN_ATTACH_INVALID && !f.game.preparing, "an unknown exit is refused");
+        f.game.allow_exit = false;
+        check(f.service.end_as(12, handle, KILN_ATTACH_EXIT_LET_GO).reason == KILN_ATTACH_GUARD_UNAVAILABLE &&
+                  f.service.query(12, handle).state == KILN_ATTACH_ACTIVE,
+              "a guard that refuses the exit keeps the rider seated");
+        f.game.allow_exit = true;
+        // A lost mount is not the rider's choice: the forced exit, whatever was asked for.
+        f.game.entities[f.a.entity].second.dead = true;
+        f.service.end_as(12, handle, KILN_ATTACH_EXIT_LET_GO);
+        check(f.service.query(12, handle).state == KILN_ATTACH_ENDING && !f.game.exits &&
+                  f.game.final_reason == KILN_ATTACH_PARENT_DIED,
+              "a dead mount forces the exit");
+        FakeGame::current = nullptr;
+    }
+    {
+        // A guard table without prepare_exit: the normal exit only; anything else ends nothing.
+        Fixture f;
+        FakeGame::current = &f.game;
+        f.game.trimmed = f.game.guard;
+        f.game.trimmed.header.size = offsetof(KilnAttachmentSafetyApi, prepare_exit);
+        f.game.use_trimmed = true;
+        const auto rider = f.game.spawn(16, true);
+        const auto handle = f.attach(f.a, rider);
+        for (const uint32_t exit : {KILN_ATTACH_EXIT_SAFE_FALL, KILN_ATTACH_EXIT_LET_GO})
+            check(f.service.end_as(12, handle, exit).reason == KILN_ATTACH_GUARD_UNAVAILABLE && !f.game.preparing &&
+                      f.service.query(12, handle).state == KILN_ATTACH_ACTIVE,
+                  "a short guard table ends nothing");
+        check(f.service.end_as(12, handle, KILN_ATTACH_EXIT_NORMAL).state == KILN_ATTACH_ENDING && f.game.preparing == 1,
+              "the normal exit needs no more than end");
+        FakeGame::current = nullptr;
+    }
+    {
+        // Without a rider there is no guard: each exit is a plain end.
+        Fixture f;
+        const auto handle = f.attach(f.a, f.b);
+        const auto ending = f.service.end_as(12, handle, KILN_ATTACH_EXIT_LET_GO);
+        check(ending.state == KILN_ATTACH_ENDING && ending.reason == KILN_ATTACH_VOLUNTARY, "a creature child just detaches");
+    }
 }
 
 void exact_receipt_can_expire_after_verified_teardown() {
@@ -1066,5 +1145,6 @@ int main() {
     exact_receipt_can_expire_after_verified_teardown();
     root_relation_replication_state();
     forced_end_after_a_visible_write_keeps_the_guard_exit();
+    chosen_exits();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }
