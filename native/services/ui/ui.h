@@ -599,6 +599,11 @@ bool fog_shader_on();     // the patch is on: vk.cpp hands the game its two hook
 // ---- mesh_glow_shader.cpp (kiln#325: held-weapon G-buffer shader patch; Vulkan hooks in mesh_glow_shader.h) ----
 void mesh_glow_shader_start();
 bool mesh_glow_shader_on();
+// The same swap with the character overlay linked into the shader (mesh_glow_shader.cpp; overlay_patch.h).
+bool mesh_glow_swap_on();                  // vk.cpp hands the game the swap's hooks: the glow, or overlays
+void overlay_shader_demand();              // a mod uses overlays (any thread); counts before the first G-buffer shader
+bool overlay_shader_on(std::string* why);  // false: overlays are not drawn, and why
+bool overlay_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);  // once a linked shader runs
 uint32_t mesh_glow_shaders_patched();
 bool mesh_glow_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);
 bool mesh_glow_shader_watch_missed();

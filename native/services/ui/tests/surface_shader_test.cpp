@@ -42,6 +42,7 @@ int chat_env_switch(const char* name) {
 bool chat_kiln_json_option(const char* key, bool fallback) {
     return std::string(key) == "surfacePatch" && g_json_surface >= 0 ? g_json_surface == 1 : fallback;
 }
+bool vk_install() { return true; }  // the swap asks for it when overlays are wanted with the glow off
 }  // namespace kui
 
 namespace {
@@ -250,7 +251,7 @@ VkShaderModuleCreateInfo info_of(const std::vector<uint32_t>& w) {
 VkResult create_module_via_hook(const std::vector<uint32_t>& code, VkShaderModule* out_mod, VkDevice dev = kDev) {
     const VkShaderModuleCreateInfo info = info_of(code);
     VkResult r = VK_SUCCESS;
-    if (mesh_glow_shader_on() && mesh_glow_create_shader_module(kGlow, dev, &info, nullptr, out_mod, &r)) return r;
+    if (mesh_glow_swap_on() && mesh_glow_create_shader_module(kGlow, dev, &info, nullptr, out_mod, &r)) return r;
     if (surface_shader_on() && surface_create_shader_module(kReal, dev, &info, nullptr, out_mod, &r)) return r;
     r = fake_create_module(dev, &info, nullptr, out_mod);
     if (r == VK_SUCCESS && out_mod && *out_mod != VK_NULL_HANDLE && surface_shader_on()) surface_destroy_shader_module(dev, *out_mod);
