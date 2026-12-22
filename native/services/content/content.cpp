@@ -533,8 +533,8 @@ int64_t pre_now_us() {
 void pre_note(const char* name, size_t len, float ms) {
     static const KilnTickStatsHostApi* const table = [] {
         const auto* t = static_cast<const KilnTickStatsHostApi*>(g_api->service(
-            KilnStr{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)}, KILN_TICKSTATS_HOST_VERSION));
-        return t && t->header.size >= sizeof(KilnTickStatsHostApi) && t->note_slow ? t : nullptr;
+            KilnStr{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)}, 1u));  // v1 has note_slow
+        return t && t->header.size >= offsetof(KilnTickStatsHostApi, note_slow) + sizeof(t->note_slow) && t->note_slow ? t : nullptr;
     }();
     if (table) table->note_slow(name, len, ms);
 }

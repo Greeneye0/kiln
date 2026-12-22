@@ -463,12 +463,13 @@ int main(int argc, char** argv) {
     // ---- kiln.internal.tickstats.host v2: native hold stack, last_slow across server steps, and TSan concurrency ----
     {
         using namespace kiln::tick::hold;
-        check(KILN_TICKSTATS_HOST_VERSION == 2u && sizeof(KilnTickStatsHostApi) == 48 &&
+        check(KILN_TICKSTATS_HOST_VERSION == 3u && sizeof(KilnTickStatsHostApi) == 64 &&
                   offsetof(KilnTickStatsHostApi, note_slow) == 8 && offsetof(KilnTickStatsHostApi, enter_hold) == 16 &&
                   offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 &&
-                  offsetof(KilnTickStatsHostApi, last_slow) == 40,
-              "tickstats.host v2 layout and append-only offsets match");
+                  offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
+                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
+              "tickstats.host v3 layout: v1/v2 offsets unchanged, the new ones appended");
 
         check_eq(format_sub_hold_label("service:kiln-content.dll"), "kiln service kiln-content.dll",
                  "hold label strips service: prefix");
@@ -740,6 +741,56 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- worst.gcMs, rollbacks and the recent gap (0.2.0-dev.33.28) ----
+    {
+        HostSlow h;
+        note_gc(h, 0.0f);
+        note_gc(h, -1.0f);
+        note_gc(h, std::numeric_limits<float>::infinity());
+        check(h.gc_ms == 0, "note_gc ignores what is not a positive time");
+        note_gc(h, 12.5f);
+        note_gc(h, 3.0f);
+        check(h.gc_ms == 12.5f && h.ms == 0, "a step's pause only grows, and names no handler");
+
+        Line l;
+        l.has_worst = true;
+        const std::string plain = format(l);
+        check(plain.find("gcMs") == std::string::npos && plain.find("rollbacks") == std::string::npos,
+              "no pause and no prediction world: the line keeps its older shape");
+        l.worst_host_slow = h;
+        check(format(l).find(",\"gcMs\":12.500}") != std::string::npos, "gcMs: inside worst, also without a slow handler");
+        note(l.worst_host_slow, "kiln pets", 9, 80.0f);
+        check(format(l).find("\"hostSlow\":{\"name\":\"kiln pets\",\"ms\":80.000},\"gcMs\":12.500}") != std::string::npos,
+              "gcMs follows hostSlow");
+        Line r;
+        r.has_rollbacks = true;
+        r.rollbacks = 48.25;
+        check(format(r).find(",\"rollbacks\":48.25}") != std::string::npos, "the prediction line says its rollbacks per second");
+        check(!section_key_ok("rollbacks"), "a section may not take the line's key");
+
+        check(prediction_step_ns(0.25) == 250000 && prediction_step_ns(40.0) == 1000000 && prediction_step_ns(0) == 0 &&
+                  prediction_step_ns(-1) == 0,
+              "a prediction step counts at most 1 ms: one stall does not hide what a usual step costs");
+
+        RecentGap g;
+        float ms = -1, age = -1;
+        g.get(1000.0, &ms, &age);
+        check(ms == 0 && age == 0, "no gap yet");
+        g.add(20.0f, 1000.0);
+        g.add(105.0f, 2000.0);
+        g.add(30.0f, 3000.0);
+        g.get(20000.0, &ms, &age);
+        check(ms == 105.0f && age == 18000.0f, "the longest gap and how long ago it ended");
+        g.add(50.0f, 40000.0);
+        g.get(65000.0, &ms, &age);
+        check(ms == 50.0f && age == 25000.0f, "a gap older than a minute is gone");
+        g.get(200000.0, &ms, &age);
+        check(ms == 0 && age == 0, "after a long stand-still there is none");
+        g.add(7.0f, 4 * RecentGap::kSlots * RecentGap::kSlotMs);  // the first gaps' slot again, four minutes on
+        g.get(241000.0, &ms, &age);
+        check(ms == 7.0f, "a slot used again starts from the new gap");
+    }
+
     // ---- tick.cpp uses it as described ----
     if (argc < 2) {
         std::printf("usage: tick_stats_test <tick.cpp>\n");
@@ -806,6 +857,14 @@ int main(int argc, char** argv) {
               note_slow_body.find("g_last_slow.note(name, len, ms);") != std::string::npos &&
               note_slow_body.find("worldinfo::server_world()") != std::string::npos,
           "tickstats_note_slow copies into t_host_slow during a step and updates g_last_slow directly between server steps");
+    check(src.find("t_host_slow.ms = t_host_slow.gc_ms = 0;") != std::string::npos, "each step starts without a GC pause");
+    check(other.find("kind == KILN_WORLD_PREDICTION && K.step > 1 && !fresh && info.clock <= K.prev_clock") != std::string::npos,
+          "a rollback: a prediction step whose clock did not go forward (not only back)");
+    check(other.find("stats::prediction_step_ns(t2 - t1)") != std::string::npos,
+          "prediction_ns: the game's own part of a prediction step, without Kiln's Pre and Post");
+    check(server.find("g_gaps.add(gap, t0);") != std::string::npos &&
+              body("KilnResult KILN_CALL tickstats_prediction_state(").find("!on_tick_thread()") != std::string::npos,
+          "the recent gap is the server world's and read on its thread");
     const std::string rem = body("KilnResult KILN_CALL tickstats_remove(");
     check(rem.find("std::lock_guard calls(g_section_calls);") != std::string::npos, "remove_section waits for a running line");
 

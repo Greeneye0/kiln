@@ -711,6 +711,9 @@ pub struct TickStat {
     /// hooks ran; None here when the field does not read.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub hooks: Option<WindowHooks>,
+    /// Since 0.2.0-dev.33.28, the prediction world's lines only: its rollbacks per second.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub rollbacks: Option<f64>,
 }
 
 /// One mod's share of a hook target's exclusive handler time (`slowHooks[*].mods` and `hooks.top[*].mods`).
@@ -948,6 +951,9 @@ pub struct WorstStep {
     pub slow_hooks: Option<Vec<HookTiming>>,
     #[serde(default, rename = "hostSlow", deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub host_slow: Option<HostSlow>,
+    /// Since 0.2.0-dev.33.28: the .NET garbage collection pauses during the step. None when there was none.
+    #[serde(default, rename = "gcMs", deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub gc_ms: Option<f64>,
 }
 
 /// A newer field that does not read is None; it never costs the line its other fields.

@@ -24,6 +24,10 @@ internal static class PreTiming
         public readonly string Phase = phase;
         public readonly string WarnName = warnName ?? name;
         internal int WarnedIn = -1;
+        // since the last TakeTotals: what the stats line says of it
+        internal long Ticks, MaxTicks, Bytes;
+        internal int Calls;
+        internal bool Listed;
         /// <summary>The name as UTF-8, prepared with the label, never on its first slow note.</summary>
         public byte[] Utf8 { get; } = Encoding.UTF8.GetBytes(name);
     }
@@ -63,6 +67,7 @@ internal static class PreTiming
 
     private static bool AccountCore(Label label, long ticks)
     {
+        Total(label, ticks);
         if (ticks < NoteTicks) return false;
         if (ticks > _worstTicks)
         {
@@ -82,9 +87,55 @@ internal static class PreTiming
         return true;
     }
 
+    // ---- totals per handler (the once-a-minute stats line) ----
+    // tick-stats has one number for the whole "host": the owner's world spent 6.5-9 s a minute there and nothing said on what.
+    private static readonly List<Label> Totals = new(512);  // room for every handler: a timed call allocates nothing
+    private static long _bytesAt;
+
+    /// <summary>One call more for the label's totals. The bytes are what this thread allocated since the last accounted call
+    /// or since Kiln's part of the step began (<see cref="BeginWork"/>), so they are the call's own while calls follow each
+    /// other (the service ticks and the mods' Pre and Post do).</summary>
+    private static void Total(Label label, long ticks)
+    {
+        var bytes = GC.GetAllocatedBytesForCurrentThread();
+        label.Bytes += Math.Max(0, bytes - _bytesAt);
+        _bytesAt = bytes;
+        label.Ticks += ticks;
+        label.Calls++;
+        if (ticks > label.MaxTicks) label.MaxTicks = ticks;
+        if (label.Listed) return;
+        label.Listed = true;
+        Totals.Add(label);
+    }
+
+    /// <summary>The <paramref name="top"/> labels with the most time and those with the most bytes since the last call, as
+    /// words for the stats lines; the totals start over. The thread that drives the mods.</summary>
+    internal static string[] TakeTotals(int top = 12)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        double ms = 0;
+        long bytes = 0;
+        foreach (var l in Totals) (ms, bytes) = (ms + MsOf(l.Ticks), bytes + l.Bytes);
+        string One(Label l) => string.Create(inv, $"{l.Name} ({l.Phase}) {MsOf(l.Ticks):F1} ms / {l.Calls} (max {MsOf(l.MaxTicks):F1}), {l.Bytes / 1024.0:F0} KB");
+        var lines = new[]
+        {
+            string.Create(inv, $"handlers by time, {ms:F1} ms in all: ") + string.Join("; ", Totals.OrderByDescending(l => l.Ticks).Take(top).Select(One)),
+            string.Create(inv, $"handlers by allocation, {bytes / 1048576.0:F1} MB in all: ") + string.Join("; ", Totals.OrderByDescending(l => l.Bytes).Take(top).Select(One)),
+        };
+        foreach (var l in Totals)
+        {
+            l.Ticks = l.MaxTicks = l.Bytes = 0;
+            l.Calls = 0;
+            l.Listed = false;
+        }
+        Totals.Clear();
+        return lines;
+    }
+
     /// <summary>A step of the mods begins: the last step's worst is forgotten.</summary>
     public static void BeginStep()
     {
+        _bytesAt = GC.GetAllocatedBytesForCurrentThread();
         _worst = null;
         _worstTicks = 0;
         _stepPause = Pause();
@@ -94,6 +145,10 @@ internal static class PreTiming
     internal static Func<TimeSpan> Pause = GC.GetTotalPauseDuration;
 
     private static TimeSpan _stepPause;
+
+    /// <summary>The process's GC pauses since this step's <see cref="BeginStep"/>, whichever thread asked for the
+    /// collection. One that ran while this thread was in the game's own code counts too, though it held up nothing here.</summary>
+    public static double StepPauseMs() => (Pause() - _stepPause).TotalMilliseconds;
 
     /// <summary>The warning's text. 0.2.0-dev.32.37 (the owner's hosted world under Wine): "kiln gc pacing took 1341 ms" was a
     /// gen0 collection that waited 1.3 s for the runtime to stop the other threads, and the next stats line said "pause
@@ -113,7 +168,11 @@ internal static class PreTiming
     private static long _currentSince, _workSince;
 
     /// <summary>Kiln's part of a step begins on the tick thread (Kiln.Host: its Pre, the mods' Post).</summary>
-    public static void BeginWork() => Volatile.Write(ref _workSince, Now());
+    public static void BeginWork()
+    {
+        _bytesAt = GC.GetAllocatedBytesForCurrentThread();  // what hooks allocated between Pre and Post is no handler's
+        Volatile.Write(ref _workSince, Now());
+    }
 
     /// <summary>Kiln's part of the step ended: nothing of Kiln holds the step.</summary>
     public static void EndWork()
@@ -181,6 +240,7 @@ internal static class PreTiming
         Clock = null;
         Warn = DefaultWarn;
         Pause = GC.GetTotalPauseDuration;
+        TakeTotals();
         _session++;
         BeginStep();
         EndWork();
