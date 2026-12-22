@@ -20,7 +20,7 @@
     "native/services/vfx/cook/build.cpp:497": "w.array(0x44, at, static_cast",
     "native/services/vfx/cook/define.cpp:487-515": "if ((it = find(v, \"spinAxis",
     "native/services/vfx/cook/pack.cpp:365-388": "// A model particle'",
-    "native/services/vfx/cook/pack.cpp:509": "d.built = build_decal",
+    "native/services/vfx/cook/pack.cpp:514": "d.built = build_decal",
     "native/services/vfx/cook/spvlink.cpp:2676": "GridGraftInfo graft_grid_surface",
     "native/services/vfx/core.cpp:469-475": "// Vfx.Move: the game",
     "native/services/vfx/core.cpp:941-961": "KilnResult core_move",
