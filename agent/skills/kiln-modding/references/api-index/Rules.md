@@ -193,7 +193,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Message { get; init; } -> string` — One line for the one who asked.
 - `Ok { get; init; } -> bool` — False when turning it on was refused.
 - `On { get; init; } -> bool` — Whether the player's rules carry NoClip now.
-- `Reason { get; init; } -> string?` — Null when `Ok`; else `policy` (the server's rules.json), `client` (the player's game) or `denied` (another rule set...
+- `Reason { get; init; } -> string?` — Null when `Ok`; else `policy` (the server's rules.json), `client` (the player's game), `denied` (another rule set...
 
 ## NoClipState `0.2.2` — NoClip for one player (`NoClip.Of`).
 - `NoClipState(EntityId Player, bool On, bool Active, ulong StepsSkipped, WorldPosition? LastFree, bool Restoring)`
