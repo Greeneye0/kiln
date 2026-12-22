@@ -20,6 +20,7 @@
 #include "../game.h"
 
 static int g_drop_warnings = 0, g_drop_lines = 0;  // start_params' "dropped at the start" lines: warnings, and all of them
+static int g_gone_warnings = 0;                    // plays that failed as their entity is not there, at a level a player sees
 
 namespace kvx {
 void vlog(int level, const char* fmt, ...) {
@@ -32,6 +33,7 @@ void vlog(int level, const char* fmt, ...) {
         ++g_drop_lines;
         if (level == KILN_LOG_WARN) ++g_drop_warnings;
     }
+    if (level != KILN_LOG_DEBUG && std::strstr(buf, "the entity is gone")) ++g_gone_warnings;
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
 }
 uint32_t thread_id() { return 7; }
@@ -1186,6 +1188,7 @@ int main(int argc, char** argv) {
     // A persistent status can only play on the actual holder. A later snapshot gets another chance.
     KilnVfxPlay aura = verify;
     aura.flags = KILN_VFX_ON | KILN_VFX_VERIFY;
+    const int gone_warnings = g_gone_warnings;
     const KilnVfx absent = core_play(1, &aura);
     aura.entity = kSimEntity;
     const KilnVfx elsewhere = core_play(1, &aura);
@@ -1195,6 +1198,7 @@ int main(int argc, char** argv) {
     check(info(absent).state == KILN_VFX_FAILED && !info(absent).fx_handle, "status: no entity, no stationary effect");
     check(info(elsewhere).state == KILN_VFX_FAILED && !info(elsewhere).fx_handle, "status: a mismatched entity cannot leave a stationary effect");
     check((info(present).flags & KILN_VFX_INFO_ATTACHED) && info(present).state == KILN_VFX_PLAYING, "status: attach when the holder arrives");
+    check(g_gone_warnings == gone_warnings, "an entity that is not here yet is tried again: no warning in the log for it");
     core_stop(absent, 1);
     core_stop(elsewhere, 1);
     core_stop(present, 1);

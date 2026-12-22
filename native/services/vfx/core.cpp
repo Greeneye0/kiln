@@ -162,7 +162,9 @@ void finish(Entry& e, uint32_t state, uint32_t reason) {
     if (g_live) --g_live;
     if (state == KILN_VFX_FAILED) ++g_failed;
     const bool fail = state == KILN_VFX_FAILED;
-    const bool info = fail ? g_logged_fails++ < kLogFirst : g_logged_ends++ < kLogFirst;
+    // a play that only starts on its entity (KILN_VFX_VERIFY without a position) is Kiln's own, tried again until the entity is here
+    const bool again = fail && reason == KILN_VFX_END_ENTITY_GONE && (e.flags & (KILN_VFX_VERIFY | KILN_VFX_AT)) == KILN_VFX_VERIFY;
+    const bool info = !again && (fail ? g_logged_fails++ < kLogFirst : g_logged_ends++ < kLogFirst);
     char g[40];
     guid_text(e.guid, g);
     if (reason == KILN_VFX_END_UNKNOWN_VFX) {

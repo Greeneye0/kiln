@@ -17,6 +17,10 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     private const float PoolLength = 20;
     private static int _plays;
     private static uint _state;
+    private static ClientState _session;
+    private static readonly List<VfxNative.Play> Played = [];
+    private static readonly Dictionary<uint, (VfxState State, bool Attached)> Live = [];  // kiln.vfx's own answer for one handle
+    private static readonly List<(uint Handle, int Immediate)> Stops = [];
 
     private readonly List<VfxRelay.Viewer> _viewers = [];
     private readonly List<(object Peer, VfxRelay.PlayMsg Msg)> _sent = [];
@@ -26,6 +30,9 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     {
         _plays = 0;
         _state = (uint)VfxState.Playing;
+        Played.Clear();
+        Live.Clear();
+        Stops.Clear();
         Swap(typeof(VfxRelay), nameof(VfxRelay.NowOverride), 1000.0);
         VfxRelay.ForgetRecords();
         var client = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -205,10 +212,47 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint FakePlay(ulong owner, VfxNative.Play* p) => (uint)++_plays;
+    private static uint FakePlay(ulong owner, VfxNative.Play* p)
+    {
+        Played.Add(*p);
+        return (uint)++_plays;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint FakeState(uint h) => _state;
+    private static uint FakeState(uint h) => Live.TryGetValue(h, out var l) ? (uint)l.State : _state;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeInfo(uint h, VfxNative.Info* i)
+    {
+        if (!Live.TryGetValue(h, out var l)) return VfxNative.NotFound;
+        i->State = (uint)l.State;
+        i->Flags = l.Attached ? 1u : 2u;
+        return VfxNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStop(uint h, int immediate)
+    {
+        Stops.Add((h, immediate));
+        Live[h] = (VfxState.Stopped, false);
+        return VfxNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeBind(uint h, byte* guid) => VfxNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeClientState(ClientStateMirror* s)
+    {
+        s->Side = 1;  // a game client
+        s->Session = (uint)_session;
+        s->LocalPlayer = Host.Value;
+        s->Flags = 1;  // the local player is known
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte FakeOnClientThread() => 0;  // the server world's code
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeSetParam(uint h, uint hash, uint type, void* data, nuint size) => VfxNative.Ok;
@@ -216,13 +260,7 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     [Fact]
     public void A_client_drops_a_token_it_already_plays()
     {
-        var t = Alloc<VfxNative.Table>();
-        t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
-        t->GetStatus = &FakeStatus;
-        t->Play = &FakePlay;
-        t->State = &FakeState;
-        t->SetParam = &FakeSetParam;
-        Swap(typeof(VfxNative), "_table", Box(t));
+        KilnVfx();
         var m = new VfxRelay.PlayMsg(VfxRelay.KindAt, Pool.Guid, Here, Quaternion.Identity, 1f, EntityId.None, 0, default, default, Quaternion.Identity,
             0, VfxCore.RemoteBit | 77, []);
         var first = VfxRelay.Deliver(m);
@@ -231,5 +269,190 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         _state = (uint)VfxState.Stopped;  // over here: the same token again is a new start
         VfxRelay.Deliver(m);
         Assert.Equal(2, _plays);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientStateMirror
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTableMirror
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ClientStateMirror*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post;
+        public delegate* unmanaged[Cdecl]<byte> OnClientThread;
+        public nint ClientWorld;
+    }
+
+    private static readonly EntityId Bearer = new(0x55), Host = new(0x77);
+
+    // kiln.vfx as a fake: what is played, stopped, and what it says of each handle
+    private void KilnVfx()
+    {
+        var t = Alloc<VfxNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
+        t->GetStatus = &FakeStatus;
+        t->Play = &FakePlay;
+        t->State = &FakeState;
+        t->SetParam = &FakeSetParam;
+        t->GetInfo = &FakeInfo;
+        t->Stop = &FakeStop;
+        t->BindGuid = &FakeBind;
+        Swap(typeof(VfxNative), "_table", Box(t));
+        SlotTypes.Reflect(Backend, [("Root", 0)]);
+    }
+
+    private static VfxHandle Ring(EntityId on, long lifetimeNs = -1) => VfxRelay.Play(VfxRelay.KindOn, Pool.Guid, Here, null, 1f, on, Slot.Root,
+        default, lifetimeNs, null, 0, EntityId.None);
+
+    private List<VfxRelay.PlayMsg> SentAt(double now)
+    {
+        _sent.Clear();
+        VfxRelay.NowOverride = now;
+        VfxRelay.Resend();
+        return [.. _sent.Select(s => s.Msg)];
+    }
+
+    [Fact]
+    public void An_effect_on_an_entity_is_sent_again_while_it_runs()
+    {
+        _entities[Bearer] = Here;
+        Join(12);
+        var on = Ring(Bearer);
+        Vfx.PlayAt(Pool, Here, lifetime: Vfx.UntilStopped);  // one on the ground stays where it is: once is enough
+        Assert.Equal(2, _sent.Count);
+        Assert.Empty(SentAt(1000.5));
+        // soon after the play: a client that got the entity after the effect plays it at the position, and it must follow
+        var m = Assert.Single(SentAt(1001));
+        Assert.Equal((on.Value, VfxRelay.KindOn, 1f), (m.Token, m.Kind, Age(m)));
+        Assert.Empty(SentAt(1004));
+        // then now and again: a client loses the entity, and the effect with it, when it goes out of sight
+        Assert.Equal([on.Value], SentAt(1006).Select(x => x.Token));
+        _entities[Bearer] = new WorldPosition(900, 20, 30);
+        Assert.Empty(SentAt(1050));
+        _entities[Bearer] = Here;
+        Assert.Equal([on.Value], SentAt(1050.5).Select(x => x.Token));
+        Vfx.Stop(on);
+        Assert.Empty(SentAt(1100));
+    }
+
+    [Fact]
+    public void What_a_player_lacks_goes_before_what_is_sent_again()
+    {
+        var peer = Join(90);
+        for (var i = 0; i < 40; i++)
+        {
+            var on = new EntityId(0x100u + (uint)i);
+            _entities[on] = new WorldPosition(100, 20, 30);
+            Ring(on);
+        }
+        var pools = Enumerable.Range(0, 5).Select(i => Vfx.PlayAt(Pool, new WorldPosition(220 + i, 20, 30), lifetime: Vfx.UntilStopped).Value).ToList();
+        Join(150, peer);  // the rings are 50 m away, the pools 70
+        var sent = SentAt(1010).Select(m => m.Token).ToList();
+        Assert.Equal(VfxRelay.ResendPerPeer, sent.Count);
+        Assert.Equal(pools, sent.Take(5));
+        Assert.Equal(13, SentAt(1010.5).Count);  // the other rings: each once in 5 s
+        Assert.Empty(SentAt(1011));
+    }
+
+    [Fact]
+    public void An_entity_that_is_gone_is_not_looked_for_for_ever()
+    {
+        var asked = 0;
+        Swap(typeof(VfxRelay), nameof(VfxRelay.EntityAt), (Func<EntityId, WorldPosition?>)(e =>
+        {
+            asked++;
+            return _entities.TryGetValue(e, out var p) ? p : null;
+        }));
+        _entities[Bearer] = Here;
+        Join(12);
+        var on = Ring(Bearer);
+        _entities.Clear();
+        SentAt(1001);
+        _entities[Bearer] = Here;  // it was away for a moment
+        Assert.Equal([on.Value], SentAt(1005).Select(m => m.Token));
+        _entities.Clear();
+        SentAt(1006);
+        SentAt(1070);
+        asked = 0;
+        Assert.Empty(SentAt(1071));
+        Assert.Equal(0, asked);
+        Assert.Equal(VfxState.Playing, Vfx.State(on));  // its mod still has to stop it
+    }
+
+    [Fact]
+    public void A_client_plays_an_effect_on_an_entity_again_until_it_follows()
+    {
+        const uint kinds = VfxNative.On | VfxNative.At | VfxNative.Verify;
+        KilnVfx();
+        VfxRelay.PlayMsg Msg(uint token, Guid vfx, float? age) => new(VfxRelay.KindOn, vfx, Here, Quaternion.Identity, 1f, Bearer, (byte)Slot.Root, default, default,
+            Quaternion.Identity, -1, VfxCore.RemoteBit | token, age is { } a ? [VfxParam.Of("age", a)] : []);
+
+        // the play itself: at the position while the entity is not here, as every PlayOn
+        var first = VfxRelay.Deliver(Msg(80, Pool.Guid, null));
+        Assert.Equal(kinds, Played[^1].Flags & kinds);
+        Live[first.Value] = (VfxState.Playing, false);
+        // sent again: that copy would stay behind, so it goes, and the next one only starts on the entity
+        var second = VfxRelay.Deliver(Msg(80, Pool.Guid, 1));
+        Assert.NotEqual(first, second);
+        Assert.Equal([(first.Value, 1)], Stops);
+        Assert.Equal(VfxNative.On | VfxNative.Verify, Played[^1].Flags & kinds);
+        Live[second.Value] = (VfxState.Pending, false);
+        Assert.Equal(second, VfxRelay.Deliver(Msg(80, Pool.Guid, 6)));  // still waits for the game
+        Live[second.Value] = (VfxState.Failed, false);  // the entity is still not here
+        var third = VfxRelay.Deliver(Msg(80, Pool.Guid, 11));
+        Assert.Equal(VfxNative.On | VfxNative.Verify, Played[^1].Flags & kinds);
+        Live[third.Value] = (VfxState.Playing, true);
+        Assert.Equal(third, VfxRelay.Deliver(Msg(80, Pool.Guid, 16)));  // it follows
+        Assert.Equal(3, Played.Count);
+        Live[third.Value] = (VfxState.Stopped, true);  // the entity went out of sight
+        VfxRelay.Deliver(Msg(80, Pool.Guid, 21));
+        Assert.Equal((4, VfxNative.On | VfxNative.Verify), (Played.Count, Played[^1].Flags & kinds));
+        Assert.Single(Stops);
+
+        // a player who comes later never sees it lie where the entity was
+        VfxRelay.Deliver(Msg(81, Pool.Guid, 30));
+        Assert.Equal(VfxNative.On | VfxNative.Verify, Played[^1].Flags & kinds);
+        // an effect without decals is sent once: a mod's own `age` changes nothing for it
+        VfxRelay.Deliver(Msg(82, Spark.Guid, 2));
+        Assert.Equal(kinds, Played[^1].Flags & kinds);
+    }
+
+    [Fact]
+    public void A_hosts_own_copy_follows_too()
+    {
+        KilnVfx();
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var c = Alloc<ClientTableMirror>();
+        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        c->State = &FakeClientState;
+        c->OnClientThread = &FakeOnClientThread;
+        Swap(typeof(Client), "_table", Pointer.Box(c, field.FieldType));
+        _session = ClientState.Hosting;
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        Swap(typeof(VfxRelay), nameof(VfxRelay.Viewers), typeof(VfxRelay).GetMethod("ServerViewers", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<List<VfxRelay.Viewer>>>());
+        _entities[Bearer] = Here;
+        _entities[Host] = Here;
+        var on = Ring(Bearer);
+        Vfx.PlayAt(Pool, Here, lifetime: Vfx.UntilStopped);
+        Assert.Equal(2, Played.Count);
+        Live[1] = (VfxState.Playing, false);  // the entity was not in the host's client world yet
+        Live[2] = (VfxState.Playing, false);
+        Assert.Empty(SentAt(1001));  // nothing goes over the network for it
+        Assert.Equal((3, VfxNative.On | VfxNative.Verify), (Played.Count, Played[^1].Flags & (VfxNative.On | VfxNative.At | VfxNative.Verify)));
+        Assert.Equal([(1u, 1)], Stops);
+        Live[3] = (VfxState.Playing, true);
+        SentAt(1006);
+        Assert.Equal(3, Played.Count);
+        Live[3] = (VfxState.Stopped, true);
+        SentAt(1011);
+        Assert.Equal(4, Played.Count);
+        Vfx.Stop(on);
+        Assert.Equal((4u, 0), Stops[^1]);  // the newest copy is the one a stop ends
     }
 }
