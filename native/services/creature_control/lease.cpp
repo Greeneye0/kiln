@@ -25,6 +25,8 @@ namespace kcc {
 
 namespace {
 bool terminal(uint32_t state) { return state == KILN_CONTROL_RELEASED || state == KILN_CONTROL_FAILED; }
+// the state's reason while an entry waits for somebody near the body (Kiln.Pets' PetControl looks for "the body is not ready for gameplay")
+constexpr const char* kAsleep = "Pending: the body is not ready for gameplay (no player near?); the lease waits for it";
 bool same_key(const KilnControlBodyKey& a, const KilnControlBodyKey& b) {
     return a.world_epoch == b.world_epoch && a.body_generation == b.body_generation && a.entity == b.entity &&
            a.reserved == b.reserved;
@@ -62,8 +64,8 @@ void Broker::refuse(KilnControlState* out, const KilnControlRequest& request, ui
 
 KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, KilnControlState* out) {
     if (!out || out->size < sizeof(KilnControlState)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!owner || !request || request->size < sizeof(KilnControlRequest) || !request->request_id || request->flags ||
-        request->reserved || request->body.reserved || request->role == KILN_CONTROL_ROLE_NONE ||
+    if (!owner || !request || request->size < sizeof(KilnControlRequest) || !request->request_id ||
+        (request->flags & ~kWaitForReady) || (request->flags && !base_role(request->role)) || request->reserved || request->body.reserved || request->role == KILN_CONTROL_ROLE_NONE ||
         request->role == KILN_CONTROL_ROLE_QUARANTINE || request->role > KILN_CONTROL_ROLE_ENGINE_GUARD) {
         KilnControlRequest r{};
         if (request && request->size >= sizeof r) r = *request;
@@ -318,6 +320,17 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
     if (body.phase == Phase::Quiesce) {
         const bool quiet = ai_off && r.readable && r.ready && !r.dead && !r.action_active && !r.trigger_queued;
         if (!quiet) {
+            Lease& l = leases_[want];
+            if ((l.flags & kWaitForReady) && ai_off && r.readable && !r.dead && !r.ready) {
+                // held as it is until somebody is near; the 5 s for its current action begin then
+                body.wait_start = now_;
+                if (l.reason != kAsleep) {
+                    l.reason = kAsleep;
+                    publish(want, true);
+                }
+                if (ours) ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
+                return;
+            }
             if (now_ - body.wait_start >= kQuiescenceNs) {
                 const char* why = !ai_off      ? "AiLayer: the AI-off layer was refused for 5 s (kiln.creatures ai_switch)"
                                   : !r.readable ? "BodyNotReady: the body's Actor could not be read"

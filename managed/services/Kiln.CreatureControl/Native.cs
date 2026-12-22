@@ -32,6 +32,9 @@ internal static unsafe class CreatureControlNative
         public uint Flags, Reserved;
     }
 
+    /// <summary>Request.Flags, for Kiln's own services: the entry of a base lease waits for a ready body (registry.h).</summary>
+    public const uint WaitForReady = 1;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct State
     {

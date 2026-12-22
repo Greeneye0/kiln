@@ -29,6 +29,10 @@ constexpr uint32_t kLeaseSlotBits = 11;
 constexpr uint32_t kLeaseSlots = 1u << kLeaseSlotBits;  // 1024 nonterminal leases at most; the rest hold terminal ones
 constexpr uint64_t kSecond = 1000000000ull;
 constexpr uint64_t kQuiescenceNs = 5 * kSecond;       // the body's current action must end within this
+// KilnControlRequest.flags, Kiln's own services only (Kiln.Pets), a base role: while nobody is near the body (it is not
+// ready for gameplay) the entry waits however long, instead of failing after kQuiescenceNs. The body is held meanwhile, and
+// no terminal lease is left behind every 5 s: 17 such bodies asked again and again would fill every slot for 10 minutes.
+constexpr uint32_t kWaitForReady = 1;
 constexpr uint64_t kTransitionNs = kSecond / 2;       // a component removal / restore must verify within this
 constexpr uint64_t kRetainNs = 600 * kSecond;         // terminal leases stay queryable this long (simulation time)
 constexpr int kZeroSteps = 3;                         // input zeroed for this many steps before a restore

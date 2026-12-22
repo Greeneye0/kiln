@@ -954,6 +954,7 @@ internal sealed partial class PetRoster
 
     /// <summary>The engine side of followers; null: bodies are not moved (no follower in this process).</summary>
     internal IPetMover? Mover { get; set; }
+    private Func<PetRecord, bool>? _mayAttack;
 
     private void DropSession(PetRecord p)
     {
@@ -980,7 +981,7 @@ internal sealed partial class PetRoster
                 var def = p.Snapshot ?? PetsRuntime.Definition(p.Definition);
                 if (def is null) continue;
                 var f = p.Session as PetFollower;
-                if (f is null) p.Session = f = new PetFollower();
+                if (f is null) p.Session = f = new PetFollower { MayAttack = _mayAttack ??= x => TargetCheck(x, x.Target) is null };
                 try { f.Step(p, def, owner, Mover, _world.Now); }
                 catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
                 {
@@ -990,9 +991,13 @@ internal sealed partial class PetRoster
                 catch (Exception e) { Threw(p.Body.Generation, $"moving body {p.Body}", e); }
                 if (f.TargetEnded && p.Order == PetOrder.Attack)
                 {
-                    // the target is gone or dead: back to following (the broker resumes the base lease under the combat one)
-                    try { _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _); }
+                    // the target is gone, dead or protected: back to following (the broker resumes the base lease under the
+                    // combat one). Refused for now: the next step asks again, or an attack that waits would start later
+                    // under a Follow order
+                    var back = false;
+                    try { back = _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _); }
                     catch (Exception e) { Threw(p.Body.Generation, $"ordering body {p.Body} back", e); }
+                    if (!back) continue;
                     Mutate(p, Guid.Empty, PetChangeCause.Control, s => { s.Order = PetOrder.Follow; s.Target = EntityRef.None; }, c => new PetCommandChangedEvent(c));
                 }
             }
