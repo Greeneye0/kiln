@@ -71,6 +71,8 @@ Kiln.LandingCheck.Site.get -> Kiln.WorldPosition?
 Kiln.LandingCheck.Site.init -> void
 Kiln.LandingCheck.Step.get -> ulong
 Kiln.LandingCheck.Step.init -> void
+Kiln.LandingCheck.WaterChecked.get -> bool
+Kiln.LandingCheck.WaterChecked.init -> void
 Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
 override Kiln.LandingCheck.GetHashCode() -> int
 static Kiln.LandingCheck.operator !=(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool

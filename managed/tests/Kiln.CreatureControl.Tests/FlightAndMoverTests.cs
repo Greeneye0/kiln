@@ -235,12 +235,13 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.LandFlight(null!, new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveGround(null!, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, GroundGait.Run)));
 
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(0.4f, 4, 20, 14)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(61f, 4, 20, 14)));
+                // Kiln sets no range of its own (1.0): only a value above zero is one, and the ceiling may be infinite.
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(0, 4, 20, 14)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(float.PositiveInfinity, 4, 20, 14)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, float.NaN, 20, 14)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, 4, 20, 1.5f)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(0.05f, 90)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(2, 721)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, 4, 20, -1.5f)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(0, 90)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(2, float.NaN)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(float.PositiveInfinity, 90)));
 
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlight(SampleAuthority, new Vector3(float.NaN, 0, 0), Vector3.Zero));

@@ -130,6 +130,11 @@ public readonly record struct LandingCheck : IKilnResult
     /// <summary>The surface found, or null.</summary>
     public WorldPosition? Site { get; init; }
 
+    /// <summary>True when Kiln looked for water at the place. False where the host can't read water (then the rest was
+    /// checked, and <see cref="Refusal"/> can still be <see cref="LandingRefusal.None"/>), and in every answer that never
+    /// got that far, so also in an empty one.</summary>
+    public bool WaterChecked { get; init; }
+
     /// <summary>The server step the answer is from, zero before the first look. An answer is at most half a second old.</summary>
     public ulong Step { get; init; }
 }

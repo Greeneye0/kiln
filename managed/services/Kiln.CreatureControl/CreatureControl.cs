@@ -392,6 +392,7 @@ public static unsafe partial class CreatureControl
         public ModContext? Mod = mod;
         public bool Mine = mine;  // acquired here: its binding reference is dropped when it ends
         public ControlLeaseSnapshot Last = last;
+        public FlightPhase Flight = FlightPhase.Grounded;  // the last phase read, for FlightPhaseChangedEvent
         public readonly List<Waiter> Waiters = [];
     }
 
@@ -521,6 +522,7 @@ public static unsafe partial class CreatureControl
                 try { ended(after); }
                 catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, $"kiln.creature_control: a lease-end handler threw: {e.Message}"); }
             }
+            WatchFlight(lease, after, tick.Step);
             Answer(lease, after, now);
         }
     }
