@@ -607,7 +607,7 @@ pub struct InstallResult {
 
 /// Authors as a manifest names them (`authors`, a list or one name, or `author`), compared without case. None: the
 /// manifest names nobody (or there is none).
-fn authors_of(v: &Value) -> Option<Vec<String>> {
+pub(crate) fn authors_of(v: &Value) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for k in ["authors", "author"] {
         match v.get(k) {

@@ -115,8 +115,8 @@ export function updateMockHandlers(emit: Emit, distribution: Distribution = "dir
 
   const api = {
     set: (p: Partial<UpdateStatus>) => put(p),
-    offer: (version: string, notes: string | null = null, runtime: string | null = null) => {
-      offer = { version, notes, date: now(), source: "frostdev.io", page: "https://frostdev.io/kiln", runtime };
+    offer: (version: string, notes: string | null = null, runtime: string | null = null, mods: string | null = null) => {
+      offer = { version, notes, date: now(), source: "frostdev.io", page: "https://frostdev.io/kiln", runtime, api: mods };
       return check();
     },
     justUpdated: (from: string, notes: string | null = null) => put({

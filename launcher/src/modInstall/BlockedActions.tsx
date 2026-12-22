@@ -1,0 +1,36 @@
+// The one button a mod without Update can have, in the windows.
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import * as commands from "../api/commands";
+import { useT } from "../i18n";
+import { safeExternalUrl } from "../pages/mods/details";
+import { checkNow } from "../shell/modUpdates";
+import { Button, toast } from "../ui";
+import { keyOf, type Blocked } from "./api";
+import { closeWindow, manage, type Target } from "./flows";
+
+/** `all`: every mod the button is for, when one line stands for many. */
+export function BlockedActions({ at, blocked: b, all = [b], onChecked }: { at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  /** Then the window looks again, unless it was closed meanwhile. */
+  const then = (work: Promise<void>) => {
+    setBusy(true);
+    void work.finally(() => { if (open.current) { setBusy(false); onChecked?.(); } });
+  };
+  const page = b.pageUrl ? safeExternalUrl(b.pageUrl) : null;
+  const go = (to: string) => { closeWindow(); navigate(to); };
+  const button =
+    b.why === "not-checked" ? <Button size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
+    : b.why === "needs-newer-kiln" && b.kiln ? <Button size="s" onClick={() => go(b.kiln === "game" ? "/runtime" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
+    : b.why === "pinned" ? <Button size="s" loading={busy} onClick={() => then(manage(qc, at.profile, b, true))}>{t("modInstall.manageMyself")}</Button>
+    : page && (b.why === "no-checksum" || b.why === "not-premium" || b.why === "unavailable")
+      ? <Button size="s" onClick={() => void commands.appOpenUrl(page).catch((e) => toast.error(e))}>{t("modInstall.openPage")}</Button>
+      : null;
+  return button && <div className="k-mi-actions">{button}</div>;
+}

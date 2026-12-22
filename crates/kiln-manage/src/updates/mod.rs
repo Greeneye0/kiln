@@ -1,7 +1,13 @@
-//! Update checks for installed mods: is a newer version published, and where. A check ends in a notice and a link.
-//! Nothing here downloads a mod, installs one, changes a profile or reloads anything, and nothing in the game makes
-//! a request: only the launcher and `kiln updates check` call this module. (The one install is the player's "Install"
-//! of a Crucible candidate, `crate::crucible::mod_updates::install`, outside the check.)
+//! Newer versions of installed mods: the check that finds them, and the launcher's own updates.
+//!
+//! A check asks whether a newer version is published, and where. It ends in a notice and a link: it downloads no mod,
+//! installs none, changes no profile and reloads nothing. Nothing in the game makes a request: only the launcher and
+//! `kiln updates check` call this module. (`crate::crucible::mod_updates::install` is the player's "Install" of a
+//! Crucible candidate, outside the check.)
+//!
+//! With the `mod-updates` feature, which only the launcher that updates itself has, a check's answer can also be
+//! installed: when the player presses Update, or by itself for mods they set to Automatic. A build without the feature
+//! has none of that code.
 //!
 //! | module | what |
 //! |---|---|
@@ -13,14 +19,29 @@
 //! | [`cache`] | what checks remember (`<data>/updates/cache.json`): the last answer per source, its validators, waits after failures and request limits |
 //! | [`nexus`] | the Nexus Mods provider: the existing signed-in check of the catalog, unchanged, as statuses |
 //! | [`crate::crucible::mod_updates`] | the Crucible provider: for mods with no source of their own, a newer version in a Crucible pack (the player's installed packs, then a bounded public search), shown with the pack and its creator; installed only when the player says so |
+//! | `apply` | an update from the check's answer to the profile: plan, download, switch, the queue for when a game runs, repair after a crash |
+//! | `before` | what a switch replaces, copied first: settings and the mods' own data, and Undo, which puts them back |
+//! | `history` | which mods changed version in a profile, when, and what was undone |
+//! | `choice` | what the player chose for each mod: Automatic, Ask or Stay, and the switches for all of them |
+//! | `auto` | updates that install themselves: every rule they have to pass, one pass over a profile, why a mod waits |
 //!
 //! The rule every part keeps: a check that did not succeed never reads as "up to date". It is `unknown` with a
 //! reason, or an earlier "update available" kept and marked stale.
 
+#[cfg(feature = "mod-updates")] // not in the Nexus Mods build (the launcher's `self-update`)
+pub mod apply;
+#[cfg(feature = "mod-updates")]
+pub mod auto;
+#[cfg(feature = "mod-updates")]
+pub mod before;
 pub mod cache;
+#[cfg(feature = "mod-updates")]
+pub mod choice;
 pub mod coordinator;
 pub mod github;
 pub mod github_select;
+#[cfg(feature = "mod-updates")]
+pub mod history;
 pub mod nexus;
 pub mod receipt;
 pub mod status;

@@ -74,7 +74,7 @@ test("editing a controlled filter preserves focus, selection, React updates and 
   await filter.press("Shift+F10");
   await menu.getByText("Paste", { exact: true }).click();
   await expect(filter).toHaveValue("kiln-tail");
-  await filter.press("Control+z");
+  await filter.press("ControlOrMeta+z"); // (Cmd+Z on a Mac)
   await expect(filter).toHaveValue("kiln");
   await filter.click({ button: "right" });
   await menu.getByText("Select all").click();

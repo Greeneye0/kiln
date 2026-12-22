@@ -78,6 +78,8 @@ class ReleasePy(unittest.TestCase):
             m = json.loads(out.read_text())
             self.assertEqual(m["version"], "0.2.0-dev.29+beta.3")
             self.assertEqual((m["kiln"]["channel"], m["kiln"]["beta"]), ("beta", 3))
+            mods = (HERE.parent.parent / "managed/Kiln.Api/Mods.cs").read_text(encoding="utf-8-sig")
+            self.assertIn(f'public const string ApiVersion = "{m["kiln"]["api"]}";', mods)
             # a beta number that does not fit the version, or the wrong channel, is refused
             for args in (["--version", "0.2.0-dev.29+beta.3", "--channel", "beta", "--beta", "4"],
                          ["--version", "0.2.0-dev.29+beta.3", "--channel", "dev"],

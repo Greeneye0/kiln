@@ -30,6 +30,7 @@ import { blockedLine } from "./RuntimeFailure";
 import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
 import { t } from "../i18n";
+import { beforePlay as applyModUpdates } from "../modInstall";
 // the warning before Play
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning } from "./gameActive";
@@ -484,7 +485,8 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
  *  (boot_snapshot_run: it cooks nothing); vanilla and without mods, nothing. Resolves whatever happened: neither step
  *  stops a start. */
 export async function beforeStart(gameId: string, req: api.LaunchRequest, qc?: QueryClient): Promise<void> {
-  if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }
+  // what waited for the game goes in before anything reads its mods: a modpack's update, then mod updates
+  if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await applyModUpdates(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }
   else if (req.mode === "once" && req.profileId) await bootSnapshotBeforeOnce(gameId, req.profileId);
 }
 

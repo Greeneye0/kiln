@@ -3,13 +3,16 @@
 // (no source: unsupported), Night Sky (a GitHub answer two days old: stale, never "up to date"). A notice is words and
 // a link: opening it calls the opener and nothing else, and no profile or Library entry changes. Also the source
 // dialog with its confirmation, the daily check's setting (off by default), and provider text shown as plain text.
-// This is the mod update check; update.spec.ts is the launcher's own self-update.
+// This is the mod update check; update.spec.ts is the launcher's own self-update. The notice with its link is what the
+// Nexus Mods build shows (`?dist=nexus`, NOTICES below); the direct build installs instead (updates-install.spec.ts).
 import { expect, test, type Page } from "@playwright/test";
 
 type Req = { offline?: boolean; refresh?: boolean; automatic?: boolean; providers?: string[]; source?: { action: string; id: string; confirm?: boolean } };
 
-async function desktop(page: Page, route = "/") {
-  await page.goto(`/#${route}`);
+const NOTICES = "?dist=nexus";
+
+async function desktop(page: Page, route = "/", query = "") {
+  await page.goto(`/${query}#${route}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
 const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
@@ -34,7 +37,7 @@ async function openUpdates(page: Page, name: string) {
 }
 
 test("three mods: an update, no source, a stale answer; the notice opens a page and changes nothing", async ({ page }) => {
-  await desktop(page);
+  await desktop(page, "/", NOTICES);
   // what is remembered shows without asking any provider: the first read is an offline check
   await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
   expect((await requests(page)).every((r) => r.offline === true)).toBe(true);
@@ -95,7 +98,7 @@ test("three mods: an update, no source, a stale answer; the notice opens a page 
 });
 
 test("offline: what was seen stays, marked stale, and nothing reads as up to date", async ({ page }) => {
-  await desktop(page);
+  await desktop(page, "/", NOTICES);
   await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
   await mock(page, "offline", true);
   await checkButton(page).click();
@@ -229,7 +232,7 @@ test("the daily check is off by default, and on it runs by itself as an automati
 });
 
 test("text from a provider is shown as text, and only a page Kiln built is ever opened", async ({ page }) => {
-  await desktop(page);
+  await desktop(page, "/", NOTICES);
   await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
   await mock(page, "set", "new-items", { candidateVersion: '<img src=x onerror="window.__pwned=1">', pageUrl: "javascript:window.__pwned=1" });
   await checkButton(page).click();
@@ -322,7 +325,7 @@ test("an update from the Catalog clears the Catalog's banner at once", async ({ 
 });
 
 test("fresh same_version_unbound stays quiet in rows and toast while showing in Updates dialog; stale and failures still surface", async ({ page }) => {
-  await desktop(page);
+  await desktop(page, "/", NOTICES);
   await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
   await mock(page, "set", "new-items", { state: "unknown", reason: "same_version_unbound", installedVersion: "1.0.0", candidateVersion: "1.0.0", stale: false });
   await mock(page, "set", "weather-plus", { state: "current", reason: null, candidateVersion: "1.0.0", stale: false });

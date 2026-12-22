@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { FolderOpen, MoreHorizontal, Settings, X } from "lucide-react";
 import * as api from "../../api/commands";
 import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
@@ -50,6 +50,8 @@ export interface ModDetailsProps {
     menu: () => MenuItem[];
   };
   companion?: ModDetailsCompanion;
+  /** A build that installs updates (../../modInstall): its parts stand where the notice and link are otherwise. */
+  modUpdate?: { panel: ReactNode; companion: ReactNode };
   /** Where the mod's folders are (pages/mods/openFolder.ts): Open folder, Open library copy, Open game folder. */
   folders?: FolderOffer;
   onClose: () => void;
@@ -73,6 +75,7 @@ export function ModDetails({
   actions,
   inspector,
   companion,
+  modUpdate,
   folders,
   onClose,
   onOpenUrl = api.appOpenUrl,
@@ -210,12 +213,13 @@ export function ModDetails({
               </span>
             )}
             {info.found && <Badge tone="idle">{t("mods.order.gameFolder")}</Badge>}
-            {(!newLook || !offered) && <UpdateBadge status={updateStatus} installed={row.entry?.version} canUse />}
+            {!modUpdate && (!newLook || !offered) && <UpdateBadge status={updateStatus} installed={row.entry?.version} canUse />}
           </div>
         </div>
       </div>
 
-      {newLook && offered && (
+      {modUpdate?.panel}
+      {!modUpdate && newLook && offered && (
         <div className="k-d6-upd-strip">
           <span>{updateStatus.candidateVersion ? t("newLook.updateAvailable", { version: updateStatus.candidateVersion }) : t("mods.list.updates")}</span>
           <UpdateBadge status={updateStatus} installed={row.entry?.version} canUse />
@@ -325,8 +329,9 @@ export function ModDetails({
             )}
             <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-id">{pairedInfo.id}</span>
             {pairedInfo.version && <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-version">{pairedInfo.version}</span>}
-            <UpdateBadge status={companion?.updateStatus} installed={paired.entry?.version} canUse />
+            {!modUpdate && <UpdateBadge status={companion?.updateStatus} installed={paired.entry?.version} canUse />}
           </div>
+          {modUpdate?.companion}
           {pairedInfo.description && <p className="k-mod-detail-desc">{pairedInfo.description}</p>}
           {companion && (
             <div className="k-mod-detail-actions" role="group" aria-label={t("companions.detailHeading")}>
