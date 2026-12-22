@@ -3,6 +3,7 @@
 
 The modder lists states. This module hides what the game's format wants: more than 34 states become nested machines, the way the
 game's player graph does it (an outer transition on a list of inner state ids). Rules and evidence: docs/re/npc-internals.md 2.4, 2.5."""
+import math
 import uuid
 
 from kfc.animgraph import MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
@@ -66,7 +67,9 @@ class Compiler:
         elif name in ENGINE_FLOATS:
             h = ENGINE_FLOATS[name]
         else:
-            h = fnv_guid(derive(self.mod, "input", name))
+            # "other-mod:turn" is that mod's number, as ActorAnimations.GraphInputId reads it
+            mod, _, own = str(name).rpartition(":")
+            h = fnv_guid(derive(mod or self.mod, "input", own))
         if h not in self.floats:
             self.floats.append(h)
         extra = len(set(self.floats) - ENGINE_FLOATS_IN_USE)
@@ -104,21 +107,53 @@ class Compiler:
                           has_sequences=bool(c.get("events")), speed=speed, additive=additive,
                           root_rotation=bool(c.get("rootRotation"))), c["duration"]
         if "blend" in st:
-            b = st["blend"]
-            if "input" not in b or not b.get("clips"):
-                raise self.err(f"{where}: a blend needs input and clips")
-            items = []
-            for v, ref in sorted(((float(k), r) for k, r in b["clips"].items()), key=lambda x: x[0]):
-                c = self.clip(ref, where)
-                items.append((v, c["guid"], c["duration"], bool(c.get("events"))))
-            durs = {round(i[2], 4) for i in items}
-            if len(durs) > 1:
-                self.warnings.append(f"{where}: blended clips differ in length ({', '.join(str(d) for d in sorted(durs))} s): feet may slide")
-            h = self.float_input(b["input"], where)
-            first = self.clip(next(iter(b["clips"].values())), where)
-            return n.blend(f"blend.{key}", h, items, loop=st.get("loop", first["loop"]), circular=bool(b.get("circular", True)),
-                           smoothing=float(b.get("smoothing", 0.2)), additive=additive, speed=speed), items[0][2]
+            node, dur, *_ = self.blend_source(f"blend.{key}", st, st["blend"], where, additive, speed)
+            return node, dur
         raise self.err(f"{where}: needs clip or blend")
+
+    def blend_source(self, key, st, b, where, additive=None, speed=None):
+        """A blend space whose items are clips or blend spaces again ({"blend": ...}), as deep as they are written. The engine takes the other node as
+        an item (the player's own graph does; the game's graphs go three deep). -> (node id, duration, loop, every clip length under it)."""
+        if not isinstance(b, dict) or "input" not in b or not isinstance(b.get("clips"), dict) or not b["clips"]:
+            raise self.err(f"{where}: a blend needs input and clips")
+        rows = []
+        for k, ref in b["clips"].items():
+            try:
+                v = float(k)
+            except ValueError:
+                v = math.nan
+            if not math.isfinite(v):
+                raise self.err(f"{where}: {k!r} is not a number: the clips of a blend are keyed by the input's value")
+            rows.append((v, k, ref))
+        rows.sort(key=lambda r: r[0])
+        # where an additive layer blends blends, a clip beside them is sampled by a node of its own: every pose is made additive once, where it is sampled
+        over_blends = any(isinstance(ref, dict) for _, _, ref in rows)
+        items, found = [], {}
+        for v, k, ref in rows:
+            here = f"{where}: blend {k}"
+            if isinstance(ref, str):
+                c = self.clip(ref, here)
+                dur, loop, lengths = c["duration"], c["loop"], {round(c["duration"], 4)}
+                if additive and over_blends:
+                    items.append((v, self.n.clip(f"{key}/{k}", c["guid"], dur, loop=st.get("loop", loop), root_motion=bool(c.get("rootMotion")),
+                                                 has_sequences=bool(c.get("events")), additive=additive, root_rotation=bool(c.get("rootRotation")))))
+                else:
+                    items.append((v, c["guid"], dur, bool(c.get("events"))))
+            elif isinstance(ref, dict) and set(ref) == {"blend"}:
+                node, dur, loop, lengths = self.blend_source(f"{key}/{k}", st, ref["blend"], here, additive)
+                items.append((v, node))
+            else:
+                raise self.err(f"{here}: a clip's name or {{\"blend\": ...}}, not {ref!r}")
+            found[k] = (dur, loop, lengths)
+        under = set().union(*(x[2] for x in found.values()))
+        if len({frozenset(x[2]) for x in found.values()}) > 1:
+            self.warnings.append(f"{where}: blended clips differ in length ({', '.join(str(d) for d in sorted(under))} s): feet may slide")
+        h = self.float_input(b["input"], where)
+        loop = found[next(iter(b["clips"]))][1]
+        # a state's speed plays the whole blend, so only the outermost space carries it
+        node = self.n.blend(key, h, items, loop=st.get("loop", loop), circular=bool(b.get("circular", True)),
+                            smoothing=float(b.get("smoothing", 0.2)), additive=None if over_blends else additive, speed=speed)
+        return node, found[rows[0][1]][0], loop, under
 
     def leaf(self, name, st):
         """Writes one state's source, pose and condition. The state node itself follows when its machine is known."""

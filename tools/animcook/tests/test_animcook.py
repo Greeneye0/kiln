@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """animcook without game files: the sample glTF cooked with the bundled reflection, parsed back by tools/kfc, compared with what it was authored
 to do. `python3 -m unittest discover -s tools/animcook/tests -v`. Nothing is written outside a temp folder."""
+import copy
 import json
 import math
 import os
@@ -379,6 +380,162 @@ class Graphs(Base):
         self.assertEqual(info["floatInputs"], ["0x28bb2ff6"])
         v, info, _ = self.compile({"s": {"blend": {"input": "mine", "clips": {"0": "a", "1": "b"}}}})
         self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("m", "input", "mine")))
+
+    @staticmethod
+    def by_speed(slow, fast, **kw):
+        return dict({"input": "0x251ea4f4", "clips": {"5.4": slow, "9": fast}, "circular": False, "smoothing": -1}, **kw)
+
+    def nested(self, clips, extra=None, **blend):
+        b = dict({"input": "turn", "clips": clips, "circular": False, "smoothing": -1}, **blend)
+        return self.compile({"run": dict({"engine": "Run", "blend": b}, **(extra or {}))})
+
+    def target(self, v, item):
+        return next(n["value"] for n in v["nodeDefinitions"] if n["value"]["id"]["value"] == item["inputId"]["value"])
+
+    def test_nested_blend(self):
+        v, info, _ = self.nested({"0": {"blend": self.by_speed("c", "d")}, "-1": {"blend": self.by_speed("a", "b")}, "1": "e"})
+        pose = self.node(v, "PoseResult")[0]
+        top = self.target(v, {"inputId": pose["input"]})
+        self.assertEqual(top["parameterHash"]["value"], animgraph.fnv_guid(G.derive("m", "input", "turn")))
+        self.assertEqual([(i["mode"], i["parameterValue"]) for i in top["items"]], [("Advanced", -1.0), ("Advanced", 0.0), ("Regular", 1.0)])
+        left = self.target(v, top["items"][0])
+        self.assertEqual(left["parameterHash"]["value"], 0x251EA4F4)
+        self.assertEqual([(i["mode"], i["animation"]) for i in left["items"]], [("Regular", G.derive("m", "clip", "a")), ("Regular", G.derive("m", "clip", "b"))])
+        # the engine's form of an item that is another blend
+        item = top["items"][0]
+        self.assertEqual((item["animation"], item["animationHash"]["value"], item["animationDuration"], item["hasSequences"], item["applySpeedMultiplier"]),
+                         (animgraph.ZERO, 0, 0.0, False, True))
+        # the numbers the graph lists: the speed's blends before the turn over them
+        self.assertEqual(info["floatInputs"], ["0x251ea4f4", f"0x{top['parameterHash']['value']:08x}"])
+        # a node is written before what uses it
+        order = [n["value"]["id"]["value"] for n in v["nodeDefinitions"]]
+        for i in top["items"][:2]:
+            self.assertLess(order.index(i["inputId"]["value"]), order.index(top["id"]["value"]))
+
+    def test_nested_blend_is_the_graph_a_script_would_write(self):
+        """The same graph as taking the plain cook and putting a turn over its blend by speed by hand, node by node."""
+        for sides in ({"-1": ("a", "b"), "1": ("e", "a")}, {"-1": "a", "1": "e"}):
+            with self.subTest(sides=sides):
+                nest = lambda s: s if isinstance(s, str) else {"blend": self.by_speed(*s)}
+                mine, _, _ = self.nested({"-1": nest(sides["-1"]), "0": {"blend": self.by_speed("c", "d")}, "1": nest(sides["1"])})
+                by_hand, _, _ = self.compile({"run": {"engine": "Run", "blend": self.by_speed("c", "d")}})
+                nodes = by_hand["nodeDefinitions"]
+                straight = next(n for n in nodes if n["value"]["type"] == "BlendSpace_1D")
+                turn = animgraph.fnv_guid(G.derive("m", "input", "turn"))
+                zero = animgraph.ZERO
+
+                def item(value, clip):
+                    g = G.derive("m", "clip", clip)
+                    return {"mode": "Regular", "parameterValue": value, "applySpeedMultiplier": True, "animationDuration": 1.0, "animation": g,
+                            "animationGenderAlternative": zero, "animationHash": {"value": animgraph.fnv_guid(g)}, "animationGenderAlternativeHash": {"value": 0},
+                            "hasSequences": False, "inputId": {"value": 0}}
+
+                def of(value, node):
+                    return {"mode": "Advanced", "parameterValue": value, "applySpeedMultiplier": True, "animationDuration": 0.0, "animation": zero,
+                            "animationGenderAlternative": zero, "animationHash": {"value": 0}, "animationGenderAlternativeHash": {"value": 0},
+                            "hasSequences": False, "inputId": {"value": node}}
+
+                def blend(number, items):
+                    n = copy.deepcopy(straight)
+                    n["value"]["id"], n["value"]["items"] = {"value": number}, items
+                    return n
+
+                new, over = [], [of(0.0, straight["value"]["id"]["value"])]
+                for number, at in ((1, "-1"), (2, "1")):
+                    if isinstance(sides[at], str):
+                        over.append(item(float(at), sides[at]))
+                        continue
+                    new.append(blend(number, [item(5.4, sides[at][0]), item(9.0, sides[at][1])]))
+                    over.append(of(float(at), number))
+                top = blend(3, sorted(over, key=lambda i: i["parameterValue"]))
+                top["value"]["parameterHash"] = {"value": turn}
+                at = nodes.index(straight) + 1
+                nodes[at:at] = new + [top]
+                pose = next(n["value"] for n in nodes if n["value"]["type"] == "PoseResult")
+                pose["input"] = {"value": 3}
+                by_hand["floatParameters"]["parameterIds"].append({"value": turn})
+                # the two name their new nodes differently: walk both from the pose and give mine the names of the other
+                names = {}
+
+                def walk(a, b):
+                    names[a] = b
+                    x, y = (self.target(g, {"inputId": {"value": i}}) for g, i in ((mine, a), (by_hand, b)))
+                    for i, j in zip(x["items"], y["items"], strict=True):
+                        if i["mode"] == "Advanced":
+                            walk(i["inputId"]["value"], j["inputId"]["value"])
+
+                walk(self.node(mine, "PoseResult")[0]["input"]["value"], 3)
+
+                def renamed(x):
+                    if isinstance(x, dict):
+                        return {"value": names.get(x["value"], x["value"])} if set(x) == {"value"} else {k: renamed(y) for k, y in x.items()}
+                    return [renamed(y) for y in x] if isinstance(x, list) else x
+
+                by_id = lambda g: sorted(g["nodeDefinitions"], key=lambda n: n["value"]["id"]["value"])
+                self.assertEqual(by_id(renamed(mine)), by_id(by_hand))
+                self.assertEqual({k: x for k, x in mine.items() if k != "nodeDefinitions"}, {k: x for k, x in by_hand.items() if k != "nodeDefinitions"})
+
+    def test_nested_blend_three_deep_and_top_speed(self):
+        inner = {"blend": {"input": "lean", "clips": {"0": "a", "1": "b"}}}
+        mid = {"blend": {"input": "climb", "clips": {"0": inner, "1": "c"}}}
+        v, info, _ = self.nested({"0": mid, "1": "d"}, {"speed": 2.0})
+        top = self.target(v, {"inputId": self.node(v, "PoseResult")[0]["input"]})
+        second = self.target(v, top["items"][0])
+        third = self.target(v, second["items"][0])
+        self.assertEqual([i["mode"] for i in third["items"]], ["Regular", "Regular"])
+        self.assertEqual(len(info["floatInputs"]), 3)
+        # a state's speed plays the whole: once, on the outermost blend
+        self.assertEqual([n["speedController"]["rawValueController"]["speedMultiplier"] for n in (top, second, third)], [2.0, 1.0, 1.0])
+        order = [n["value"]["id"]["value"] for n in v["nodeDefinitions"]]
+        self.assertLess(order.index(third["id"]["value"]), order.index(second["id"]["value"]))
+        self.assertLess(order.index(second["id"]["value"]), order.index(top["id"]["value"]))
+
+    def test_nested_blend_in_an_additive_layer(self):
+        blend = {"input": "turn", "clips": {"0": {"blend": self.by_speed("c", "d")}, "1": "b"}}
+        v, *_ = self.compile({"i": {"clip": "a"}}, {"layers": [{"name": "f", "overlay": "hit", "reference": "a", "blend": blend}]})
+        by = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        top = next(n for n in self.node(v, "BlendSpace_1D") if n["parameterHash"]["value"] != 0x251EA4F4)
+        # the clips are made additive where they are sampled, once: what blends those blends them as they come
+        self.assertEqual(top["additiveType"], "None")
+        self.assertEqual([i["mode"] for i in top["items"]], ["Advanced", "Advanced"])
+        self.assertEqual({by[i["inputId"]["value"]]["additiveType"] for i in top["items"]}, {"Additive_LocalSpace"})
+
+    def test_nested_blend_refusals(self):
+        ok = self.by_speed("a", "b")
+        for bad, words in [({"blend": {"clips": {"0": "a"}}}, ("state run: blend 1", "input and clips")),
+                           ({"blend": {"input": "x"}}, ("state run: blend 1", "input and clips")),
+                           ({"blend": dict(ok, clips={"5.4": "a", "9": "zz"})}, ("state run: blend 1: blend 9", "no clip 'zz'")),
+                           ({"blend": dict(ok, clips={"fast": "a"})}, ("state run: blend 1", "'fast' is not a number")),
+                           ({"clip": "a"}, ("state run: blend 1", "a clip's name or {\"blend\"")),
+                           ({"blend": ok, "speed": 2}, ("state run: blend 1", "a clip's name or {\"blend\"")),
+                           (7, ("state run: blend 1", "a clip's name or {\"blend\""))]:
+            with self.subTest(bad=bad):
+                with self.assertRaises(G.GraphError) as e:
+                    self.nested({"0": "c", "1": bad})
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+        # five numbers of its own, each on a blend inside the one before
+        deep = "b"
+        for n in ("n4", "n3", "n2", "n1"):
+            deep = {"blend": {"input": n, "clips": {"0": "a", "1": deep}}}
+        with self.assertRaises(G.GraphError) as e:
+            self.nested({"0": deep, "1": "c"})
+        self.assertIn("4 are left", str(e.exception))
+
+    def test_nested_blend_lengths_warn_where_they_differ(self):
+        clips = dict(self.clips(["a", "b"]), **self.clips(["c", "d"], dur=0.5))
+        turn = lambda *sides: {"s": {"blend": {"input": "turn", "clips": {str(i): {"blend": self.by_speed(*x)} for i, x in enumerate(sides)}}}}
+        _, info, _ = self.compile(turn(("a", "c"), ("b", "d")), clips=clips)
+        self.assertEqual(sorted(w.split(": blended")[0] for w in info["warnings"]), ["state s: blend 0", "state s: blend 1"])
+        _, info, _ = self.compile(turn(("a", "b"), ("c", "d")), clips=clips)
+        self.assertEqual([w.split(": blended")[0] for w in info["warnings"]], ["state s"])
+        self.assertIn("0.5, 1.0 s", info["warnings"][0])
+
+    def test_input_of_another_mod(self):
+        v, info, _ = self.compile({"s": {"blend": {"input": "other-mod:turn", "clips": {"0": "a", "1": "b"}}}})
+        self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("other-mod", "input", "turn")))
+        v, info, _ = self.compile({"s": {"blend": {"input": "m:turn", "clips": {"0": "a", "1": "b"}}}})
+        self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("m", "input", "turn")))
 
     def test_layer_with_overlay_and_mask(self):
         v, info, c = self.compile({"i": {"clip": "a"}}, {"layers": [{"name": "f", "overlay": "hit", "clip": "b", "reference": "c", "weight": 0.5, "bones": ["arm_r"]}]})
