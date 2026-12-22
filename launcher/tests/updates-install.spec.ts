@@ -159,6 +159,7 @@ for (const look of ["new", "classic"] as const) test(`Update all takes no line o
     expect(shown.over, `${width}: nothing sticks out of its row`).toBeLessThanOrEqual(0);
     await all.evaluate((el) => { el.style.display = "none"; });
     expect((await measure()).listTop, `${width}: the list starts where it did`).toBe(shown.listTop);
+    await all.evaluate((el) => { el.style.display = ""; });
   }
 });
 

@@ -29,6 +29,10 @@
   .k-mi-all-link > .k-mi-all-words { display: none; }
   .k-mi-all-link::after { content: attr(data-count); }
 }
+/* at the smallest windows the row's word goes (the chips keep it as their name), so the number fits on their line */
+@container k-play-mods (max-width: 519.98px) {
+  .k-side-chips:has(> .k-mi-all-link) .k-side-chips-label { display: none; }
+}
 /* Update all in Hearth Dusk's header: where the card is narrow or the details panel open, an icon and the number */
 :root[data-look="new"] .k-d6-tool-btn.k-mi-all { color: #ffca78; border-color: rgba(255, 197, 86, 0.28); background: rgba(252, 186, 58, 0.08); }
 :root[data-look="new"] .k-d6-tool-btn.k-mi-all:hover { color: #ffe08a; border-color: rgba(255, 202, 120, 0.55); background: rgba(252, 186, 58, 0.16); }
