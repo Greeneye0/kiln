@@ -15,11 +15,16 @@
 // front and without looking for the id (the game's writers append; its readers take the first match and stop at the first
 // empty place). So a held number overwrites the game's place of the same id, else takes the first empty one, never another
 // id's; a released number needs nothing written back.
+// The programs run in the order the game registers them: whatever fills the places before locomotion_animation (sequences'
+// numbers in actor_locomotion among it) is there when the stage looks, so a creature's own numbers always come first. One
+// program appends a number later: player_daytime_animation_input_2, on players (server_fishing_rod_animation does on rods,
+// which have no Locomotion). So a player's last place stays the game's (docs/re/npc-internals.md 2.5).
 //
 // Threads: the *_api functions (but anim_state_status_api), anim_state_pre, anim_state_release_owner and
 // anim_state_world_event run on the tick thread (no slice runs: the published snapshot can be swapped, and a held number's
 // cell stored). The After stage runs on the slice's thread, reading the snapshot through one atomic load and each number
-// through one. Retired snapshots are freed two publications later.
+// through one. A replaced snapshot is freed in the next Pre, where no slice runs: a mod's program may hold or release on
+// the tick thread while the step's other slices still read it.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -45,6 +50,7 @@ constexpr char kInputsType[] = "keen::AnimationGraphFloatInput";
 constexpr uint32_t kLocomotion = ecs_hash("Locomotion");  // the template component locomotion_animation runs for
 constexpr uint32_t kGraphTemplate = ecs_hash("AnimationGraphResourceComponent2");
 constexpr char kNoView[] = "no slot view";
+constexpr char kRow[] = "creatures.animation";  // held states and held numbers: whether the stage can write them here
 
 const KilnWorldApi* W = nullptr;
 const KilnCapsApi* g_caps = nullptr;
@@ -55,7 +61,14 @@ struct Layer {
     std::shared_ptr<std::atomic<uint8_t>> retrigger_pending;  // non-null & 1: bump retriggerCount once, then 0
 };
 
+// An entity id is used again after its creature is gone: what tells the two apart.
+struct Who {
+    uint32_t generation = 0;  // kiln.world's, 0 when it has none for the id or could not read it just now
+    uintptr_t template_info = 0;
+};
+
 struct Hold {
+    Who who;
     std::vector<Layer> stack;  // stack.back() wins
 };
 
@@ -63,6 +76,7 @@ struct Hold {
 struct Cell {
     std::atomic<uint32_t> bits{0};
     std::atomic<uint8_t> state{KILN_GRAPH_INPUT_WAITING};
+    std::atomic<bool> added{false};  // the last write took an empty place, not one the game had filled
 };
 
 struct NumberLayer {
@@ -73,15 +87,9 @@ struct NumberLayer {
     std::shared_ptr<Cell> cell;
 };
 
-// An entity id is used again after its creature is gone: what tells the two apart.
-struct Who {
-    uint32_t generation = 0;  // kiln.world's, 0 when it has none for the id
-    uintptr_t template_info = 0;
-    bool operator==(const Who&) const = default;
-};
-
 struct Numbers {
     Who who;
+    bool player = false;              // the game adds a number of its own after the stage
     std::vector<NumberLayer> layers;  // in the order they were held
 };
 
@@ -95,6 +103,7 @@ struct Entry {
     bool has_state = false;
     uint32_t state_id = 0;
     std::shared_ptr<std::atomic<uint8_t>> retrigger_pending;
+    uint32_t keep = 0;           // places at the end that stay the game's
     std::vector<Write> numbers;  // the winning hold of each input
 };
 
@@ -103,12 +112,20 @@ struct Snapshot {
 };
 
 std::atomic<const Snapshot*> g_live{nullptr};
-const Snapshot* g_retired[2] = {nullptr, nullptr};
+std::vector<std::unique_ptr<const Snapshot>> g_retired;  // tick: replaced since the last Pre
 
 std::unordered_map<KilnEntity, Hold> g_holds;       // tick
 std::unordered_map<KilnEntity, Numbers> g_numbers;  // tick
 std::unordered_map<uint64_t, KilnEntity> g_number_of;  // tick: hold id -> its creature
 uint64_t g_next_number = 1;                           // tick: never reused, also across worlds
+struct Left {
+    KilnEntity entity;
+    uint32_t input;
+};
+std::vector<Left> g_left;        // tick: numbers we added that were released since the places were last written
+uint64_t g_left_at = 0;          // s_slices then
+constexpr uint32_t kNoReport = UINT32_MAX;
+uint32_t g_row_state = kNoReport, g_row_reason = 0;  // tick: what kRow last said
 
 bool g_layout_tried = false;
 int64_t g_off_state = -1;        // ServerAnimationGraphInput.animationStateId (4 bytes)
@@ -207,7 +224,6 @@ bool resolve_numbers() {
 
 Who who_is(KilnEntity e) {
     Who w;
-    if (!entity_exists(e)) return w;
     seh_record_template(world(), e, &w.template_info);
     if (W && W->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(W->entity_open) && W->entity_open) {
         KilnObjectRef ref{};
@@ -215,6 +231,17 @@ Who who_is(KilnEntity e) {
         if (W->entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, e, &ref) == KILN_OK) w.generation = ref.generation;
     }
     return w;
+}
+
+// Whether the id still names the creature a hold was made for. Its generation says so; without one on either side (no
+// ledger on this build, a read refused this once) its template does.
+bool still(Who& then, KilnEntity e) {
+    if (!entity_exists(e)) return false;
+    const Who now = who_is(e);
+    if (then.generation && now.generation) return then.generation == now.generation;
+    if (then.template_info != now.template_info) return false;
+    if (!then.generation) then.generation = now.generation;
+    return true;
 }
 
 // Which layer each input of a creature gets: the highest priority, among equals the one held first.
@@ -237,7 +264,7 @@ void publish() {
     for (const auto& [e, h] : g_holds) {
         if (h.stack.empty()) continue;
         const Layer& top = h.stack.back();
-        next->entries.push_back(Entry{e, true, top.state_id, top.retrigger_pending, {}});
+        next->entries.push_back(Entry{e, true, top.state_id, top.retrigger_pending, 0, {}});
         ++held_states;
     }
     std::sort(next->entries.begin(), next->entries.end(), [](const Entry& a, const Entry& b) { return a.entity < b.entity; });
@@ -245,22 +272,22 @@ void publish() {
         std::vector<Write> writes;
         for (const NumberLayer& l : n.layers) {
             if (winner_of(n, l.input) != &l) {
-                l.cell->state.store(KILN_GRAPH_INPUT_WAITING, std::memory_order_relaxed);
+                l.cell->state.store(KILN_GRAPH_INPUT_OUTRANKED, std::memory_order_relaxed);
                 continue;
             }
+            if (l.cell->state.load(std::memory_order_relaxed) == KILN_GRAPH_INPUT_OUTRANKED)
+                l.cell->state.store(KILN_GRAPH_INPUT_WAITING, std::memory_order_relaxed);  // its turn, from the next step on
             writes.push_back(Write{l.input, l.cell});
         }
         if (writes.empty()) continue;
         auto it = std::lower_bound(next->entries.begin(), next->entries.end(), e,
                                    [](const Entry& a, KilnEntity b) { return a.entity < b; });
-        if (it == next->entries.end() || it->entity != e) it = next->entries.insert(it, Entry{e, false, 0, nullptr, {}});
+        if (it == next->entries.end() || it->entity != e) it = next->entries.insert(it, Entry{e, false, 0, nullptr, 0, {}});
+        it->keep = n.player ? 1 : 0;
         it->numbers = std::move(writes);
     }
     s_held.store(held_states, std::memory_order_relaxed);
-    const Snapshot* old = g_live.exchange(next.release(), std::memory_order_acq_rel);
-    delete g_retired[1];
-    g_retired[1] = g_retired[0];
-    g_retired[0] = old;
+    g_retired.emplace_back(g_live.exchange(next.release(), std::memory_order_acq_rel));
 }
 
 // ---- the stage (slice thread) ----
@@ -275,8 +302,8 @@ struct SliceCtx {
     uint32_t places, place_size, off_hash, off_value;
 };
 
-// The held numbers into the creature's places: true when a byte changed.
-bool write_numbers(const SliceCtx& c, uint8_t* d, const std::vector<Write>& numbers) {
+// The held numbers into the creature's places, the last `keep` empty ones left alone: true when a byte changed.
+bool write_numbers(const SliceCtx& c, uint8_t* d, const std::vector<Write>& numbers, uint32_t keep) {
     bool changed = false;
     for (const Write& w : numbers) {
         const uint32_t bits = w.cell->bits.load(std::memory_order_relaxed);
@@ -287,7 +314,7 @@ bool write_numbers(const SliceCtx& c, uint8_t* d, const std::vector<Write>& numb
             uint32_t hash = 0;
             std::memcpy(&hash, place + c.off_hash, 4);
             if (!hash) {
-                empty = place;
+                if (i + keep < c.places) empty = place;
                 break;
             }
             if (hash != w.input) continue;
@@ -297,11 +324,13 @@ bool write_numbers(const SliceCtx& c, uint8_t* d, const std::vector<Write>& numb
                 changed = true;
             }
         }
-        if (!found && empty) {
+        const bool add = !found && empty;
+        if (add) {
             std::memcpy(empty + c.off_value, &bits, 4);
             std::memcpy(empty + c.off_hash, &w.input, 4);
             found = changed = true;
         }
+        w.cell->added.store(add, std::memory_order_relaxed);
         w.cell->state.store(found ? KILN_GRAPH_INPUT_APPLIED : KILN_GRAPH_INPUT_NO_PLACE, std::memory_order_relaxed);
     }
     return changed;
@@ -326,7 +355,7 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
         return 1;
     }
     // server_to_network_animation_graph_input sees the change by comparing bytes (see the state writes below)
-    if (!ent->numbers.empty() && write_numbers(c, d, ent->numbers)) W->game_slice_mark(c.slice, iter, g_list, g_slot);
+    if (!ent->numbers.empty() && write_numbers(c, d, ent->numbers, ent->keep)) W->game_slice_mark(c.slice, iter, g_list, g_slot);
     if (!ent->has_state) return 0;
     uint32_t cur_state = 0;
     std::memcpy(&cur_state, d + c.off_state, 4);
@@ -459,6 +488,35 @@ void follow_stage() {
     }
 }
 
+void report_row(uint32_t state, uint32_t reason, const std::string& why) {
+    if (state == g_row_state && reason == g_row_reason) return;
+    g_row_state = state;
+    g_row_reason = reason;
+    if (g_caps && g_caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(void*) && g_caps->report)
+        g_caps->report(g_owner, kstr(kRow), state, reason, kstr(why));
+}
+
+// Pre only: a reader of the row may be called back at once. Settled by the first server world that has the program, held or
+// not, so a mod can ask before it holds; a stage that breaks later takes the row down.
+void settle_row() {
+    if (g_state == KILN_VILLAGER_BRAINS_FAILED) {
+        report_row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "held animation states and graph numbers are not written: " + g_detail);
+        return;
+    }
+    if (g_row_state == KILN_CAP_AVAILABLE || g_row_state == KILN_CAP_UNAVAILABLE) return;
+    std::string why;
+    if (!resolve_layout()) why = "held animation states and graph numbers: " + g_layout_err;
+    else if (!wraps_api()) why = "held animation states and graph numbers: kiln.world has no program wraps here";
+    else {
+        const int32_t index = W->game_program_find(KILN_WORLD_SERVER, kstr(kProgram));
+        if (index < 0) return;  // pending: this world's programs are not listed yet
+        if (!find_slot(index)) why = "held animation states and graph numbers: locomotion_animation does not write ServerAnimationGraphInput on this build";
+        else if (!resolve_numbers()) why = "held graph numbers (held animation states work): " + g_numbers_err;
+    }
+    if (why.empty()) report_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, why);
+    else report_row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, why);
+}
+
 void KILN_CALL on_world_ev(const KilnWorldEvent* ev, void*) { anim_state_world_event(ev); }
 
 }  // namespace
@@ -469,6 +527,16 @@ void anim_state_init(const KilnApi* api) {
     KilnHandle h = 0;
     if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
         api->subscribe_world(g_owner, &on_world_ev, nullptr, &h);
+    report_row(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waits for a server world");
+}
+
+// A number the stage had added stays in the creature's places until the next step empties them: note that it is no one's.
+static void leave(KilnEntity e, const NumberLayer& l) {
+    const uint64_t at = s_slices.load(std::memory_order_relaxed);
+    if (at != g_left_at) g_left.clear();
+    g_left_at = at;
+    if (l.cell->state.load(std::memory_order_relaxed) == KILN_GRAPH_INPUT_APPLIED && l.cell->added.load(std::memory_order_relaxed))
+        g_left.push_back(Left{e, l.input});
 }
 
 // Drops `owner`'s holds (0: every one) on one creature's numbers; true when one went.
@@ -476,6 +544,7 @@ bool drop_numbers(Numbers& n, KilnOwner owner) {
     const size_t before = n.layers.size();
     std::erase_if(n.layers, [&](const NumberLayer& l) {
         if (owner && l.owner != owner) return false;
+        leave(g_number_of.at(l.id), l);
         g_number_of.erase(l.id);
         return true;
     });
@@ -483,16 +552,21 @@ bool drop_numbers(Numbers& n, KilnOwner owner) {
 }
 
 void anim_state_pre() {
+    g_retired.clear();
     if (!world()) return;
     const bool held = !g_holds.empty() || !g_numbers.empty();
     if (g_armed < 0) g_armed = (held || has_combat_bodies()) ? 1 : 0;
     else if (g_armed == 0 && held) g_armed = 1;
-    if (g_armed != 1) return;
+    if (g_armed != 1) {
+        settle_row();
+        return;
+    }
     if (!g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) ask_for_stage();
     if (g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) follow_stage();
+    settle_row();
     bool dropped = false;
     for (auto it = g_holds.begin(); it != g_holds.end();) {
-        if (!entity_exists(it->first)) {
+        if (!still(it->second.who, it->first)) {
             it = g_holds.erase(it);
             dropped = true;
         } else {
@@ -500,7 +574,7 @@ void anim_state_pre() {
         }
     }
     for (auto it = g_numbers.begin(); it != g_numbers.end();) {
-        if (who_is(it->first) == it->second.who) {
+        if (still(it->second.who, it->first)) {
             ++it;
             continue;
         }
@@ -536,6 +610,7 @@ void anim_state_world_event(const KilnWorldEvent* ev) {
         g_holds.clear();
         g_numbers.clear();
         g_number_of.clear();
+        g_left.clear();
         g_armed = -1;
         publish();
         if (g_state != KILN_VILLAGER_BRAINS_OFF && g_state != KILN_VILLAGER_BRAINS_FAILED)
@@ -567,7 +642,9 @@ KilnResult KILN_CALL anim_state_set_api(KilnOwner owner, KilnEntity e, uint32_t 
     if (!g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) ask_for_stage();
     if (g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) follow_stage();
     if (g_state == KILN_VILLAGER_BRAINS_FAILED) return KILN_ERR_UNAVAILABLE;
+    if (const auto it = g_holds.find(e); it != g_holds.end() && !still(it->second.who, e)) g_holds.erase(it);
     auto& h = g_holds[e];
+    if (h.stack.empty()) h.who = who_is(e);
     std::erase_if(h.stack, [owner](const Layer& l) { return l.owner == owner; });
     auto pending = (flags & KILN_ANIM_STATE_RETRIGGER) ? std::make_shared<std::atomic<uint8_t>>(1) : nullptr;
     h.stack.push_back(Layer{owner, state_id, std::move(pending)});
@@ -633,6 +710,9 @@ bool place_free(KilnEntity e, const uint8_t* d, uint32_t input) {
         if (!hash) break;
         ids.insert(hash);
     }
+    if (g_left_at == s_slices.load(std::memory_order_relaxed))
+        for (const Left& l : g_left)
+            if (l.entity == e) ids.erase(l.input);
     if (const auto it = g_numbers.find(e); it != g_numbers.end())
         for (const NumberLayer& l : it->second.layers) ids.insert(l.input);
     ids.insert(input);
@@ -656,7 +736,6 @@ KilnResult KILN_CALL graph_input_hold_api(KilnOwner owner, KilnEntity e, uint32_
     if (!on_tick()) return no(KILN_ERR_WRONG_THREAD, "call on the server tick");
     if (!world()) return no(KILN_ERR_UNAVAILABLE, "there is no server world here");
     if (kiln::retire::gone(owner)) return no(KILN_ERR_REVOKED, "the mod has unloaded");
-    const Who who = who_is(e);
     if (!entity_exists(e)) return no(KILN_ERR_NOT_FOUND, "no such creature");
     if (!resolve_numbers()) return no(KILN_ERR_UNAVAILABLE, "graph numbers are not available on this game build (kiln.log)");
     const uint8_t* d = graph_input_of(e, numbers_end());
@@ -669,7 +748,7 @@ KilnResult KILN_CALL graph_input_hold_api(KilnOwner owner, KilnEntity e, uint32_
     if (g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) follow_stage();
     if (g_state == KILN_VILLAGER_BRAINS_FAILED)
         return no(KILN_ERR_UNAVAILABLE, "graph numbers are not available on this game build (kiln.log)");
-    if (const auto it = g_numbers.find(e); it != g_numbers.end() && !(it->second.who == who)) {
+    if (const auto it = g_numbers.find(e); it != g_numbers.end() && !still(it->second.who, e)) {
         drop_numbers(it->second, 0);  // an earlier creature's, under the same id
         g_numbers.erase(it);
         publish();
@@ -680,7 +759,10 @@ KilnResult KILN_CALL graph_input_hold_api(KilnOwner owner, KilnEntity e, uint32_
     auto cell = std::make_shared<Cell>();
     cell->bits.store(std::bit_cast<uint32_t>(value), std::memory_order_relaxed);
     Numbers& n = g_numbers[e];
-    n.who = who;
+    if (n.layers.empty()) {
+        n.who = who_is(e);
+        n.player = component(e, H::PlayerState, nullptr) != nullptr;
+    }
     const uint64_t id = g_next_number++;
     n.layers.push_back(NumberLayer{id, owner, input, priority, std::move(cell)});
     g_number_of.emplace(id, e);
@@ -703,7 +785,11 @@ KilnResult KILN_CALL graph_input_release_api(KilnOwner owner, uint64_t hold) {
     if (!number_hold(owner, hold)) return KILN_ERR_NOT_FOUND;
     const KilnEntity e = g_number_of.at(hold);
     Numbers& n = g_numbers.at(e);
-    std::erase_if(n.layers, [hold](const NumberLayer& l) { return l.id == hold; });
+    std::erase_if(n.layers, [&](const NumberLayer& l) {
+        if (l.id != hold) return false;
+        leave(e, l);
+        return true;
+    });
     g_number_of.erase(hold);
     if (n.layers.empty()) g_numbers.erase(e);
     publish();
@@ -716,6 +802,7 @@ KilnResult KILN_CALL graph_input_hold_state_api(KilnOwner owner, uint64_t hold, 
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     const NumberLayer* l = number_hold(owner, hold);
     if (!l) return KILN_ERR_NOT_FOUND;
+    if (g_state == KILN_VILLAGER_BRAINS_FAILED) return KILN_ERR_UNAVAILABLE;  // the stage broke: nothing is written any more
     *out = l->cell->state.load(std::memory_order_relaxed);
     return KILN_OK;
 }

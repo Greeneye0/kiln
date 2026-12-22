@@ -424,9 +424,10 @@ typedef struct KilnAnimStateStatus {
 
 /* graph_input_hold_state (since 1.0): what became of a held graph number in the last step */
 enum {
-    KILN_GRAPH_INPUT_WAITING = 0, /* not written yet, or another hold of the same number on this creature wins */
-    KILN_GRAPH_INPUT_APPLIED = 1, /* written the last time the game ran this creature's locomotion_animation */
-    KILN_GRAPH_INPUT_NO_PLACE = 2 /* every place of the creature's graph was taken that time: not written */
+    KILN_GRAPH_INPUT_WAITING = 0,  /* not written yet */
+    KILN_GRAPH_INPUT_APPLIED = 1,  /* written the last time the game ran this creature's locomotion_animation */
+    KILN_GRAPH_INPUT_NO_PLACE = 2, /* no place was left for it that time: not written */
+    KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
 };
 
 typedef struct KilnCreaturesApi {
@@ -704,6 +705,8 @@ typedef struct KilnCreaturesApi {
      * player. The same After stage on locomotion_animation as anim_state_set writes the held numbers, after the game's: a
      * held number the game writes too wins while held; a released one is gone with the next step, and the game's value (or
      * 0, what a graph reads for a number nobody gives) is back. Only bodies the game runs locomotion_animation for.
+     * The game's numbers come first: a hold never takes a place from one. On a player one place stays free for the number
+     * the game adds after this stage (the time of day).
      * Holds go with `owner`, with the creature (also when its id names another one) and at a server world stop.
      *
      * graph_input_hold: tick thread. Holds `value` as input `input` of `entity`'s graph from the next server step on.
@@ -717,7 +720,8 @@ typedef struct KilnCreaturesApi {
      *   KILN_ERR_NOT_FOUND (no such hold of this owner: released, or its creature is gone), KILN_ERR_INVALID_ARGUMENT (not
      *   finite), KILN_ERR_WRONG_THREAD.
      * graph_input_release: tick thread. KILN_OK, KILN_ERR_NOT_FOUND (no such hold of this owner), KILN_ERR_WRONG_THREAD.
-     * graph_input_hold_state: tick thread. *out = KILN_GRAPH_INPUT_*. KILN_ERR_NOT_FOUND as for set.
+     * graph_input_hold_state: tick thread. *out = KILN_GRAPH_INPUT_*. KILN_ERR_NOT_FOUND as for set. KILN_ERR_UNAVAILABLE:
+     *   the stage stopped working in this process: the hold is there, and nothing writes it any more.
      * graph_input_get: tick thread. What the graph of `entity` got as `input` in the last step, whoever wrote it.
      *   KILN_ERR_NOT_FOUND: nothing gave it that number (the graph reads 0), or there is no such creature or graph here.
      * graph_state_get: tick thread. The state id the creature's graph was asked for in the last step
