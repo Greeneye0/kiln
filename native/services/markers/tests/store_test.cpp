@@ -66,7 +66,7 @@ struct H {
     KilnHandle handle = 0;
     std::function<void(const KilnMarkerChange&)> also;  // a callback's extra work (reentrancy)
 
-    explicit H(bool world = true) {
+    explicit H(bool world = true, std::chrono::milliseconds patience = std::chrono::milliseconds(100)) : subs(nullptr, patience) {
         sw.local = true;
         sw.compass = true;
         sw.world = true;
@@ -956,8 +956,53 @@ void reads() {
     kmk_test::end("1.0 reads: get_local and list_client read the stored, normalized value per owner; local by namespace and key, then received");
 }
 
+// The limits of the tests with a callback held on another thread: it stays held for kHeld at most (a failed check never
+// hangs the run), and what must get past it has kThrough. On a slow machine that comes late; held up, it never comes.
+constexpr std::chrono::seconds kHeld{60}, kThrough{30};
+
+// Two worlds' steps that only meet: the second waits for the first and delivers its notes in the same step, so its pending
+// slots are free again (a publisher that changes markers every step never sees Full for it).
+void steps_that_meet_both_deliver() {
+    kmk_test::begin();
+    H h(true, kHeld);  // the first delivery is always young enough to wait for
+    CHECK_EQ(h.bind(1, "meet_mod"), KILN_OK);
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false, release = false;
+    h.also = [&](const KilnMarkerChange& c) {
+        if (std::strcmp(c.key, "first") != 0) return;
+        std::unique_lock<std::mutex> lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait_for(lk, kHeld, [&] { return release; });
+    };
+    Spec first("first"), second("second");
+    CHECK_EQ(h.set(1, first).status, KILN_MARKER_ACCEPTED);
+    std::thread first_step([&] { h.post(); });
+    {
+        std::unique_lock<std::mutex> lk(mu);
+        CHECK(cv.wait_for(lk, kThrough, [&] { return entered; }));
+    }
+    CHECK_EQ(h.set(1, second).status, KILN_MARKER_ACCEPTED);
+    std::atomic<bool> delivered{false};
+    std::thread second_step([&] { delivered = h.subs.try_dispatch([&] { return h.store.take(kRoleClient); }); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));  // it is most likely waiting by now; right either way
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        release = true;
+        cv.notify_all();
+    }
+    first_step.join();
+    second_step.join();
+    CHECK(delivered.load());
+    CHECK_EQ(h.store.pending(kRoleClient), 0u);
+    CHECK_EQ(h.seen.size(), 2u);
+    if (h.seen.size() == 2) CHECK(h.seen[0].key == "first" && h.seen[1].key == "second");
+    kmk_test::end("F9: two steps that meet both deliver, in order, in the same step");
+}
+
 // A blocked callback on one world's dispatch must not block another world's step on deliver_mu_: the second dispatch
-// returns without waiting and leaves its queued notes intact in exact order for the next step.
+// gives up after its patience and leaves its queued notes intact in exact order for the next step.
 void dispatch_does_not_block_other_world() {
     kmk_test::begin();
     H h;
@@ -971,14 +1016,14 @@ void dispatch_does_not_block_other_world() {
         std::unique_lock<std::mutex> lk(mu);
         entered = true;
         cv.notify_all();
-        cv.wait_for(lk, std::chrono::seconds(10), [&] { return release; });
+        cv.wait_for(lk, kHeld, [&] { return release; });
     };
     Spec first("first"), second("second");
     CHECK_EQ(h.set(1, first).status, KILN_MARKER_ACCEPTED);
     std::thread first_step([&] { h.post(); });
     {
         std::unique_lock<std::mutex> lk(mu);
-        CHECK(cv.wait_for(lk, std::chrono::seconds(5), [&] { return entered; }));
+        CHECK(cv.wait_for(lk, kThrough, [&] { return entered; }));
     }
     CHECK_EQ(h.set(1, second).status, KILN_MARKER_ACCEPTED);
     std::promise<void> done_p;
@@ -987,7 +1032,7 @@ void dispatch_does_not_block_other_world() {
         h.post();
         done_p.set_value();
     });
-    const bool non_blocking = done_f.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+    const bool non_blocking = done_f.wait_for(kThrough) == std::future_status::ready;
     CHECK(non_blocking);
     if (non_blocking) CHECK_EQ(h.store.pending(kRoleClient), 1u);  // deferred, not dropped
     {
@@ -1026,7 +1071,7 @@ void dispatch_does_not_block_other_world() {
         std::unique_lock<std::mutex> lk(s->mu);
         s->entered = true;
         s->cv.notify_all();
-        s->cv.wait_for(lk, std::chrono::seconds(10), [&] { return s->release; });
+        s->cv.wait_for(lk, kHeld, [&] { return s->release; });
     };
     auto on_vis = [](const KilnMarkerVisibility* v, void* u) {
         static_cast<VisState*>(u)->events.push_back(std::string("vis:") + v->key);
@@ -1038,7 +1083,7 @@ void dispatch_does_not_block_other_world() {
     std::thread holder([&] { bounded.dispatch([&] { return h.store.take(kRoleClient); }); });
     {
         std::unique_lock<std::mutex> lk(vs.mu);
-        CHECK(vs.cv.wait_for(lk, std::chrono::seconds(5), [&] { return vs.entered; }));
+        CHECK(vs.cv.wait_for(lk, kThrough, [&] { return vs.entered; }));
     }
     CHECK_EQ(h.set(1, next).status, KILN_MARKER_ACCEPTED);
     Note vis{};
@@ -1080,6 +1125,7 @@ int main() {
     capabilities_and_icons();
     native_tooltip_when_on();
     subscriptions();
+    steps_that_meet_both_deliver();
     dispatch_does_not_block_other_world();
     threads();
     player_deletes();

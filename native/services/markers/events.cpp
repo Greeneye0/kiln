@@ -132,14 +132,13 @@ bool Subscribers::call(const std::shared_ptr<Sub>& s, const Note& n) {
 bool Subscribers::try_dispatch(const std::function<std::vector<Note>()>& take) {
     if (t_delivering) return false;
     std::unique_lock<std::timed_mutex> serial(deliver_mu_, std::try_to_lock);
-    if (!serial.owns_lock()) return false;
-    const std::vector<Note> batch = take();
-    if (batch.empty()) return true;
-    t_delivering = true;
-    struct Guard {
-        ~Guard() { t_delivering = false; }
-    } guard;
-    deliver(batch);
+    if (!serial.owns_lock()) {
+        using clock = std::chrono::steady_clock;
+        clock::duration left = patience_;
+        if (const auto since = delivering_since_.load()) left -= clock::now().time_since_epoch() - clock::duration(since);
+        if (left <= clock::duration::zero() || !serial.try_lock_for(left)) return false;
+    }
+    take_and_deliver(take);
     return true;
 }
 
@@ -150,14 +149,23 @@ bool Subscribers::dispatch_for(const std::function<std::vector<Note>()>& take, s
         if (log_) log_(2, "markers: a previous notification delivery did not finish in time; leaving queued notes for later");
         return false;
     }
-    const std::vector<Note> batch = take();
-    if (batch.empty()) return true;
-    t_delivering = true;
-    struct Guard {
-        ~Guard() { t_delivering = false; }
-    } guard;
-    deliver(batch);
+    take_and_deliver(take);
     return true;
+}
+
+void Subscribers::take_and_deliver(const std::function<std::vector<Note>()>& take) {
+    const std::vector<Note> batch = take();
+    if (batch.empty()) return;
+    t_delivering = true;
+    delivering_since_.store(std::chrono::steady_clock::now().time_since_epoch().count());
+    struct Guard {
+        std::atomic<std::chrono::steady_clock::rep>& since;
+        ~Guard() {
+            since.store(0);
+            t_delivering = false;
+        }
+    } guard{delivering_since_};
+    deliver(batch);
 }
 
 void Subscribers::deliver(const std::vector<Note>& batch) {
