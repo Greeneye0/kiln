@@ -48,7 +48,7 @@ public sealed class RayBudgetUser
     internal RayBudgetUser(ulong owner, int rays, int refused, TimeSpan time)
     {
         var mod = owner == 0 ? null : ModContext.ModOfOwner(owner);
-        ModId = mod?.Id;
+        Mod = mod?.Id;
         DisplayName = DisplayNameOf(owner);
         Rays = rays;
         Refused = refused;
@@ -62,7 +62,7 @@ public sealed class RayBudgetUser
     /// users, and its services when no mod asked), or <c>Owner</c> and its number for any other owner, such as a native plugin.</summary>
     public string DisplayName { get; }
     /// <summary>The mod's id (<c>kiln.mod.json</c>'s <c>id</c>); null for Kiln's own rays and any other owner.</summary>
-    public string? ModId { get; }
+    public string? Mod { get; }
     /// <summary>Rays the budget gave it: the game was asked.</summary>
     public int Rays { get; }
     /// <summary>Rays refused with <c>BudgetExceeded</c>. Not <c>FrameBudget</c>: that is the mod's own frame-read limit, not

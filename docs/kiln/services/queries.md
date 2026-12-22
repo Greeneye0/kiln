@@ -217,7 +217,7 @@ both defaults and one warning in `kiln.log`; the chosen limits are logged at sta
 `Queries.RayUsage()` reads the budget of the last finished server step: how many rays it gave and refused, its ray time,
 the limits, and the same for each user in the order each first asked. A user's `DisplayName` is never null: the mod's
 name (also of a mod unloaded since), `Kiln` (Kiln's own: its native users such as the rider landing, and its services
-when no mod asked), or `Owner` and its number for any other owner, such as a native plugin; `ModId` is the mod's id,
+when no mod asked), or `Owner` and its number for any other owner, such as a native plugin; `Mod` is the mod's id,
 null for the other two. A ray a mod asks for goes to that mod; so does a ray Kiln casts for it later, such as a
 `NativeTaming.PlaceBait` that waits for its ground. `Refused` counts `BudgetExceeded` only: a `FrameBudget` refusal is
 the mod's own frame-read limit, which the server's operator sets, not this budget, and it is counted in neither.
