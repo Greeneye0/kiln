@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text.Json.Nodes;
 using Xunit;
 using static Kiln.Host.Tests.LibraryGameManifestTests;
 
@@ -145,7 +146,8 @@ public sealed class LibraryKilnServicesTests : ModsFixture
     [Fact]
     public void ReloadingTheLibraryBringsItsUserBackOnTheNewOne()
     {
-        Pack("EffectLibrary");
+        // A library players need too (clients mod) asks for a restart instead, whatever services it uses.
+        Pack("EffectLibrary", m => { m["side"] = "server"; m["clients"] = "none"; });
         Pack("EffectUser");
         var host = new FakeHost();
         using var manager = NewManager(host, Options());
@@ -165,9 +167,16 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         KilnVersion = "0.2.0-dev.33.27", Side = side, Libraries = LibraryInstallation.Installed,
     };
 
-    private void Pack(string sample)
+    private void Pack(string sample, Action<JsonObject>? change = null)
     {
         var folder = Install(sample, sample);
+        if (change is not null)
+        {
+            var file = Path.Combine(folder, Manifest.FileName);
+            var manifest = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            change(manifest);
+            File.WriteAllText(file, manifest.ToJsonString());
+        }
         ZipFile.CreateFromDirectory(folder, Path.Combine(ModsDir, sample + ".kiln"));
         Directory.Delete(folder, recursive: true);
     }
