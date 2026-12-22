@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Managed API over kiln.build (native/core/abi/services/kiln_build.h). Usage: docs/kiln/services/build.md.
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -701,6 +703,10 @@ public static partial class Build
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
         Check(rc, $"place prop {name ?? template.ToString()}");
         var e = new EntityId(id);
+        // A reversal's inverse records the id at once (since 1.0; the reversal reserved the room), so an exception from here
+        // on (out of memory included) never loses the prop or puts it back twice.
+        var recorded = into is { Literal: true } && !e.IsNone;
+        if (recorded) into!.Placed.Add(e);
         if (scale is { } kept && (o.Flags & BuildFlags.DryRun) == 0 && !e.IsNone)
         {
             TransformScaleKeeper.Touched(e);
@@ -714,6 +720,10 @@ public static partial class Build
         {
             entry?.AddPlaced(e);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
+        }
+        else if (recorded)
+        {
+            into!.NotePlaced(e);
         }
         else if (!e.IsNone)
         {
@@ -753,8 +763,9 @@ public static partial class Build
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
     /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
-    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items; <see cref="TryRemoveProp"/> says
-    /// which.</summary>
+    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items, or (since 1.0, before it ignored the
+    /// flag) <see cref="BuildFlags.RespectZones"/> is set and a zone denies the actor breaking there;
+    /// <see cref="TryRemoveProp"/> says which.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
@@ -770,10 +781,16 @@ public static partial class Build
         // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
         var states = into is null ? null : JournalStates.Removing(info.Entity);
         var items = into is null ? null : JournalItems.Snapshot(info);
+        // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
+        // (out of memory included) never loses it; taken back when the prop is still there.
+        var first = into is { Literal: true };
+        var mark = first ? into!.States.Count : 0;
+        if (first) into!.AddRemoved(info, states, items);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
+        if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        into?.AddRemoved(info, states, items);
+        if (!first) into?.AddRemoved(info, states, items);
         return true;
     }
 
@@ -894,5 +911,26 @@ public static partial class Build
         ulong n = 0;
         Check(t->Release(o, d, &n), "release");
         return (long)n;
+    }
+
+    /// <summary><see cref="Release(CellBox)"/> that can ask protected zones first: with
+    /// <see cref="BuildFlags.RespectZones"/> set, a zone that denies <see cref="BuildOptions.Actor"/> terraforming anywhere
+    /// in the box (or zones that cannot be checked) refuses the whole release, and the answer says which.
+    /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. The other options are not used. Since 1.0.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
+    /// <see cref="BuildRefusal.Canceled"/>.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static BuildReleaseResult Release(CellBox box, BuildOptions options)
+    {
+        var late = new BuildReleaseResult(box, 0, BuildRefusal.Canceled, 0) { Why = "the calling mod has unloaded" };
+        if (!ModContext.TryCallerOrRetired("Build.Release", Assembly.GetCallingAssembly(), out var mod)) return late;
+        Ensure("Build.Release");
+        CheckBox(box);
+        ArgumentNullException.ThrowIfNull(options);
+        if (ModContext.LateCall("Build.Release", mod)) return late;  // the retired instance
+        if ((options.Flags & BuildFlags.RespectZones) != 0
+            && ZoneRefusing(options.Actor, CornerOf(box.Min), CornerOf(box.End), GameplayActions.Terraform) is var zone and not 0)
+            return new(box, 0, BuildRefusal.Zone, zone);
+        return (options.Flags & BuildFlags.DryRun) != 0 ? new(box, 0, BuildRefusal.DryRun, 0) : new(box, Release(box), BuildRefusal.None, 0);
     }
 }

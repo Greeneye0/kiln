@@ -41,6 +41,15 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     /// as <see cref="UndoResult.Complete"/>; any larger one, or nothing restored of recorded water, does not.
     /// Since 0.2.0-dev.32.17.</summary>
     public double WaterMissing { get; init; }
+    /// <summary>Why the reversal was refused or stopped (<see cref="BuildHistoryOptions"/>): <see cref="BuildRefusal.Zone"/>,
+    /// <see cref="BuildRefusal.Base"/> or <see cref="BuildRefusal.Canceled"/>; <see cref="BuildRefusal.None"/> otherwise.
+    /// Since 1.0.</summary>
+    public BuildRefusal Refusal { get; init; }
+    /// <summary>The denying zone (<see cref="BuildRefusal.Zone"/>) or the base's altar (<see cref="BuildRefusal.Base"/>);
+    /// <see cref="uint.MaxValue"/> when the zones or bases could not be checked. Since 1.0.</summary>
+    public uint Zone { get; init; }
+    /// <summary>The box of the part that was refused; null when nothing was. Since 1.0.</summary>
+    public CellBox? RefusedAt { get; init; }
 }
 
 /// <summary>Per-owner bounds across undo and redo combined. Entries = 0 disables retention; the cell bound never evicts the
@@ -90,6 +99,9 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
 
     public void AddWater(WaterPatch patch)
     {
+        // A reversal's record is kept as written (since 1.0): its patches hold no shared credit, and adding one (room
+        // reserved before the write) must not fail half way.
+        if (Literal) { Water.Add(patch); return; }
         if (_waterColumns is null || _waterIndexed != Water.Count)
         {
             _waterColumns = new();
@@ -168,7 +180,22 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public void AddPlaced(EntityId id)
     {
         Placed.Add(id);
+        NotePlaced(id);
+    }
+
+    // The state of a placed prop whose id is in Placed already.
+    internal void NotePlaced(EntityId id)
+    {
         if (Build.Prop(id) is { } p) PlacedState[id] = p;
+    }
+
+    // Takes back the newest cell patch or removal a reversal recorded ahead of a write that did nothing.
+    internal void DropCells() => Cells.RemoveAt(Cells.Count - 1);
+    internal void DropRemoved(PlacedProp p, int states)
+    {
+        Removed.RemoveAt(Removed.Count - 1);
+        RemovedItems.Remove(p.Entity);
+        States.RemoveRange(states, States.Count - states);
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
@@ -289,17 +316,21 @@ internal static class Journal
         .Select(e => new JournalInfo(e.Id, e.Owner, e.Label, e.Kind, e.At, e.CellCount, e.Placed.Count, e.Removed.Count)).Reverse().ToList();
     public static JournalEntry? Last(string? owner, bool redo = false) => (redo ? Redos : Entries).LastOrDefault(e => owner is null || e.Owner == owner);
     public static JournalEntry? Find(long id) => Entries.FirstOrDefault(e => e.Id == id);
+    public static JournalEntry? FindRedo(long id) => Redos.FirstOrDefault(e => e.Id == id);
     // For an unloading mod's own cleanup (HistoryRun.Only): among the entries there were when it unloaded.
     public static HashSet<long> Ids() => Entries.Concat(Redos).Select(e => e.Id).ToHashSet();
     public static JournalEntry? LastOf(HashSet<long> ids, string? owner, bool redo) =>
         (redo ? Redos : Entries).LastOrDefault(e => ids.Contains(e.Id) && (owner is null || e.Owner == owner));
     public static void Reversed(JournalEntry e, JournalEntry inverse, bool redo, long revision)
     {
+        var keep = inverse.HasContent && (redo || Revision(e.Owner) == revision);
+        var to = redo ? Entries : Redos;
+        if (keep) to.EnsureCapacity(to.Count + 1);  // room first: nothing after the entry leaves can lose the inverse
         e.Reversal = null;
         (redo ? Redos : Entries).Remove(e);
-        if (inverse.HasContent && (redo || Revision(e.Owner) == revision))
+        if (keep)
         {
-            (redo ? Entries : Redos).Add(Named(e, inverse));
+            to.Add(Named(e, inverse));
             Trim(e.Owner);
         }
     }
@@ -325,7 +356,7 @@ internal static class Journal
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
 // occurs between reading and writing. Its inverse contains only actual changes, never cells skipped as conflicts.
-internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
+internal sealed partial class JournalReversal(JournalEntry entry, bool redo = false)
 {
     private int _waterPatch = entry.Water.Count - 1, _waterStep;
     private int[]? _waterOrder;
@@ -343,7 +374,10 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal bool StepWasWater { get; private set; }
     private bool _props;
     private long _restored, _kept;
-    private int _removed, _putBack;
+    // The removed props this reversal has put back, by the id each had (a run that goes on puts none back twice).
+    private readonly HashSet<EntityId> _done = new();
+    // The last step wrote nothing because the gate refused its part.
+    internal HistoryRefusal? Denied { get; private set; }
     private bool _complete = true;
     private readonly List<string> _why = new();
     // Since 0.2.0-dev.32.18 (JournalItems.cs): the containers this reversal put back whose items are being given back.
@@ -364,8 +398,14 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     /// <summary>What this reversal has done so far, as an entry of the other list; null when nothing.</summary>
     internal JournalEntry? Partial()
     {
-        if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
+        AddWaterRecord();
         return Inverse.HasContent ? Inverse : null;
+    }
+
+    private void AddWaterRecord()
+    {
+        if (_waterInverse is not null && Array.Exists(_waterInverse.Credits, c => c != 0)) Inverse.AddWater(_waterInverse);
+        _waterInverse = null;
     }
     internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
     internal UndoResult Result
@@ -381,10 +421,25 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             if (shortfall) why.Add("some water had flowed or drained away since, or could not be restored");
             why.AddRange(_why);
             if (!_complete && why.Count == 0) why.Add("a restored write did not read back as written");
-            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0 && !shortfall)
-                { Reason = string.Join("; ", why), WaterRestored = _waterRestored / (double)Kiln.Water.UnitsPerCell,
-                    WaterMissing = _waterMissing / (double)Kiln.Water.UnitsPerCell };
+            return Counts(_complete && _kept == 0 && !shortfall, why);
         }
+    }
+    private UndoResult Counts(bool complete, List<string> why) =>
+        new(entry.Id, entry.Label, _restored, _kept, Inverse.Removed.Count, Inverse.Placed.Count, complete)
+        {
+            Reason = string.Join("; ", why), WaterRestored = _waterRestored / (double)Kiln.Water.UnitsPerCell,
+            WaterMissing = _waterMissing / (double)Kiln.Water.UnitsPerCell,
+        };
+
+    // The answer of a run the gate or its token stopped: history does not record it, so the entry keeps what is left.
+    internal UndoResult Refused(HistoryRefusal no)
+    {
+        var started = Partial() is not null;
+        List<string> why = [HistoryRefusal.Words(no.Refusal, no.Zone)
+            + (started ? "; it stopped there, and the next undo or redo of this entry goes on" : "; nothing was written")];
+        if (_kept > 0) why.Add($"{_kept} cells changed since and were left alone");
+        why.AddRange(_why);
+        return Counts(false, why) with { Refusal = no.Refusal, Zone = no.Zone, RefusedAt = no.At };
     }
     private void Incomplete(string why) { _complete = false; if (!_why.Contains(why)) _why.Add(why); }
     // A reversal short of its recorded water by at least max(1 unit, min(one cell, 1% of what was recorded)) is not
@@ -393,11 +448,12 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         missing >= 1 && (missing >= Kiln.Water.UnitsPerCell || missing * 100 >= recorded);
 
     // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
-    internal int Step(int budget, bool split = true)
+    // gate: asked right before each write (null: a job's rollback, and calls without options).
+    internal int Step(int budget, bool split = true, HistoryGate? gate = null)
     {
-        WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false;
+        WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false; Denied = null;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(); }
+        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(gate); }
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -409,66 +465,78 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             var after = CellSlabs.Cut(c.Box, c.After, box);
             var count = (int)box.Count;
             var mask = new bool[count];
+            var left = 0L;  // counted once the slice is passed: a refused or failed one is gone through again
             for (var k = 0; k < count; k++)
             {
                 if (before[k] == after[k]) continue;
                 if (now[k] == after[k]) mask[k] = now[k] != before[k];
-                else if (now[k] != before[k]) _kept++;
+                else if (now[k] != before[k]) left++;
             }
             if (mask.Contains(true))
             {
-                var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, Inverse);
+                if (gate is not null
+                    && gate.RefusesNow(HistoryBox.Of(HistoryPart.Round(box, box, k => mask[k])!.Value), HistoryPart.Ground) is { } no)
+                { Denied = no; return 0; }
+                // The record first (since 1.0): an exception after the write (out of memory included) never loses it.
+                var written = (Voxel[])now.Clone();
+                for (var k = 0; k < count; k++)
+                    if (mask[k]) written[k] = before[k];
+                Inverse.AddCells(box, now, written);
+                var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, null);
+                if (!r.Changed) Inverse.DropCells();
+                else if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
             }
+            _kept += left;
             _cells.Advance(box);
             if (_cells.Finished) { _patch--; _cells = null; }
             return count;
         }
         if (!_props)
         {
-            var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
-            var remove = new List<PlacedProp>();
+            var whys = new List<string>();
             var kept = new HashSet<EntityId>();
-            foreach (var id in entry.Placed)
+            var remove = Removals((id, why) =>
             {
-                void Keep(string why)
-                {
-                    Incomplete(why); kept.Add(id);
-                    if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
-                }
-                // Or the prop an undo/redo put it back as, if still what was placed (since 0.2.0-dev.32.17; JournalStates.cs).
-                var p = JournalStates.PlacedNow(id, entry.PlacedState.GetValueOrDefault(id), out var moved);
-                if (moved is not null) { Keep(moved); continue; }
-                if (p is null) continue;
-                // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
-                // decides, as before 0.2.0-dev.32.16.
-                if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Keep("a placed prop changed since and was left alone"); continue; }
-                // A container whose items this history put back is removed again only while it holds exactly those (since
-                // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins. An original placement has
-                // no restored items: leave it alone if it now holds any (or they cannot be checked).
-                if (entry.PlacedItems.TryGetValue(id, out var items))
-                {
-                    if (JournalItems.Changed(p.Entity, items) is { } changed) { Keep(changed); continue; }
-                }
-                else if (Build.KeptFilled(p) is { } filled) { Keep(filled.Reason!); continue; }
-                remove.Add(p);
+                whys.Add(why); kept.Add(id);
+                if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
+            });
+            var back = PutBacks(whys.Add);
+            if (gate is not null)
+            {
+                List<HistoryPart> parts = [.. remove.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Break)),
+                    .. back.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Build))];
+                if (gate.RefusesNow(parts) is { } no) { Denied = no; return 0; }
             }
+            foreach (var why in whys) Incomplete(why);
+            var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
+            // room for the records first (since 1.0): none can then fail after its prop was removed or placed
+            Inverse.Removed.EnsureCapacity(Inverse.Removed.Count + remove.Count);
+            Inverse.Placed.EnsureCapacity(Inverse.Placed.Count + back.Count);
+            _done.EnsureCapacity(_done.Count + back.Count);
             // Decide which props stay before reversing any state: a refused removal must keep its loot, lock and timers.
             states.Before(kept);
             foreach (var p in remove)
-                if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
-            foreach (var p in entry.Removed)
+                if (!Build.RemovePropCore(p, Inverse)) Incomplete("a placed prop could not be removed");
+            foreach (var p in back)
             {
-                // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;
-                // 0.2.0-dev.32.17: only a scale Kiln set). A scale a placement cannot set is put back at the template's
-                // own, and the result says so rather than hiding the loss.
-                if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
+                // A prop comes back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln set). A
+                // scale a placement cannot set is put back at the template's own, and the result says so rather than
+                // hiding the loss.
                 var (scale, lost) = Build.PutBackScale(p);
-                var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
-                    new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
+                var recorded = Inverse.Placed.Count;
+                EntityId id;
+                try
+                {
+                    id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
+                        new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
+                }
+                finally
+                {
+                    if (Inverse.Placed.Count > recorded) _done.Add(p.Entity);
+                }
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
-                _putBack++;
                 states.PutBack(p.Entity, id);
                 // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it
                 // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
@@ -485,7 +553,47 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
         if (_waterPatch < 0) return StepItems();
         StepWasWater = true;
-        return StepWater();
+        return StepWater(gate);
+    }
+
+    // The placed props this reversal would remove now; keep hears of each it leaves, and why. Read only.
+    private List<PlacedProp> Removals(Action<EntityId, string>? keep)
+    {
+        var remove = new List<PlacedProp>();
+        foreach (var id in entry.Placed)
+        {
+            // Or the prop an undo/redo put it back as, if still what was placed (since 0.2.0-dev.32.17; JournalStates.cs).
+            var p = JournalStates.PlacedNow(id, entry.PlacedState.GetValueOrDefault(id), out var moved);
+            if (moved is not null) { keep?.Invoke(id, moved); continue; }
+            if (p is null) continue;
+            // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
+            // decides, as before 0.2.0-dev.32.16.
+            if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected)
+            { keep?.Invoke(id, "a placed prop changed since and was left alone"); continue; }
+            // A container whose items this history put back is removed again only while it holds exactly those (since
+            // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins. An original placement has
+            // no restored items: leave it alone if it now holds any (or they cannot be checked).
+            if (entry.PlacedItems.TryGetValue(id, out var items))
+            {
+                if (JournalItems.Changed(p.Entity, items) is { } changed) { keep?.Invoke(id, changed); continue; }
+            }
+            else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
+            remove.Add(p);
+        }
+        return remove;
+    }
+
+    // The removed props this reversal would put back now. A still-existing identity is never duplicated.
+    private List<PlacedProp> PutBacks(Action<string>? leave)
+    {
+        var back = new List<PlacedProp>();
+        foreach (var p in entry.Removed)
+        {
+            if (_done.Contains(p.Entity)) continue;
+            if (Build.Prop(p.Entity) is not null) { leave?.Invoke("a removed prop's identity exists again and was left alone"); continue; }
+            back.Add(p);
+        }
+        return back;
     }
 
     // The items of the containers put back: done once every restore has ended (each ends itself: given, refused, or its
@@ -521,7 +629,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         StepItems();
     }
 
-    private int StepWater()
+    private int StepWater(HistoryGate? gate)
     {
         // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
         while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
@@ -544,33 +652,54 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
             // Direct game calls skip the game's own protection checks, and a base or zone may have appeared since the
             // edit. Re-apply the edit's rules to this write's footprint before every call, as the edit itself did.
+            // The reversal's own question (BuildHistoryOptions) stops the run here; the edit's rules below only leave this
+            // water where it is.
+            if (desired > 0 && gate?.RefusesNow(HistoryBox.Of(HistoryPart.Footprint(box)), HistoryPart.Ground) is { } no)
+            { Denied = no; return 0; }
             var refusal = desired == 0 ? "" : Refusal(patch, box);
             if (refusal.Length > 0) { _waterMissing += amount; Incomplete(refusal); }
             else
             {
+                // The record and the consumed volume are in place before the write (since 1.0): an exception out of it (out
+                // of memory included) leaves a redo what was written. A reversal that stops later (a timeout, an unload, a
+                // job's partial rollback kept as history) must never reverse this volume a second time.
+                WaterPatch? inverse = null;
+                if (desired > 0)
+                {
+                    if (_waterInverse is null)
+                    {
+                        Inverse.Water.EnsureCapacity(Inverse.Water.Count + 1);  // the record's room, before the write too
+                        _waterInverse = new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length]) { Rules = patch.Rules };
+                    }
+                    inverse = _waterInverse;
+                    Reversed(patch, inverse, cell, credit, now, desired);
+                }
                 var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
                     ? Kiln.Water.Writes.Remove(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2)
                     : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
                 if (result.Item1 is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Item2 == 0)
-                { WaitingForWater = true; return 0; }
+                {
+                    if (inverse is not null) Reversed(patch, inverse, cell, credit, now, 0);
+                    WaitingForWater = true; return 0;
+                }
                 var changed = Math.Clamp(result.Item2, 0, desired);
+                if (inverse is not null) Reversed(patch, inverse, cell, credit, now, changed);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
-                if (changed > 0)
-                {
-                    // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
-                    // partial rollback kept as history) must never reverse this volume a second time.
-                    patch.Credits[cell] = credit > 0 ? credit - changed : credit + changed;
-                    var next = (ushort)(credit > 0 ? now - changed : now + changed);
-                    var inverse = _waterInverse ??= new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length])
-                        { Rules = patch.Rules };
-                    inverse.Before[cell] = now; inverse.After[cell] = next;
-                    inverse.Credits[cell] = next - now;
-                }
             }
         }
         NextWaterCell();
         return 1;
+    }
+
+    // `units` of the cell's credit reversed: the entry's patch keeps the rest, the inverse what the write does.
+    private static void Reversed(WaterPatch patch, WaterPatch inverse, int cell, int credit, ushort now, int units)
+    {
+        patch.Credits[cell] = credit > 0 ? credit - units : credit + units;
+        var next = (ushort)(credit > 0 ? now - units : now + units);
+        inverse.Before[cell] = units == 0 ? (ushort)0 : now;
+        inverse.After[cell] = units == 0 ? (ushort)0 : next;
+        inverse.Credits[cell] = units == 0 ? 0 : next - now;
     }
 
     // The cell the current step reverses. The game's Remove lowers a column's surface and its Add stacks on it, whatever
@@ -585,8 +714,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
     private void NextWaterCell()
     {
-        if (++_waterStep < entry.Water[_waterPatch].Before.Length) return;
-        if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
+        if (_waterStep + 1 < entry.Water[_waterPatch].Before.Length) { _waterStep++; return; }
+        AddWaterRecord();  // (first: should it fail, this patch is still the current one)
         _waterPatch--; _waterStep = 0; _waterOrder = null;
     }
 
@@ -672,27 +801,29 @@ public static partial class Build
     /// runs, on the entries there were at the unload. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null) =>
-        UndoFor(Assembly.GetCallingAssembly(), owner, timeout);
+        UndoFor(Assembly.GetCallingAssembly(), owner, timeout, null);
     // async as before 0.2.0-dev.32.16: a refusal faults the returned task (as in UndoEntry and Redo)
-    private static async Task<UndoResult?> UndoFor(Assembly calling, string? owner, TimeSpan? timeout)
+    private static async Task<UndoResult?> UndoFor(Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
     {
         if (!ModContext.TryCallerOrRetired("Build.Undo", calling, out var caller)) return null;
         Ensure("Build.Undo");
+        gate?.CheckArguments();
         if (ModContext.LateCall("Build.Undo", caller)) return null;  // the retired instance
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller);
+        return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller, gate);
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null) =>
-        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout);
-    private static async Task<UndoResult?> UndoEntryFor(Assembly calling, long id, TimeSpan? timeout)
+        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout, null);
+    private static async Task<UndoResult?> UndoEntryFor(Assembly calling, long id, TimeSpan? timeout, HistoryGate? gate)
     {
         if (!ModContext.TryCallerOrRetired("Build.UndoEntry", calling, out var caller)) return null;
         Ensure("Build.Undo");
+        gate?.CheckArguments();
         if (ModContext.LateCall("Build.UndoEntry", caller)) return null;
-        return await ReverseEntry(only => only is null || only.Contains(id) ? Journal.Find(id) : null, false, timeout, caller);
+        return await ReverseEntry(only => only is null || only.Contains(id) ? Journal.Find(id) : null, false, timeout, caller, gate);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
     /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16. Paced and queued like <see cref="Undo"/> (since
@@ -700,14 +831,58 @@ public static partial class Build
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null) =>
-        RedoFor(Assembly.GetCallingAssembly(), owner, timeout);
-    private static async Task<UndoResult?> RedoFor(Assembly calling, string? owner, TimeSpan? timeout)
+        RedoFor(Assembly.GetCallingAssembly(), owner, timeout, null);
+    private static async Task<UndoResult?> RedoFor(Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
     {
         if (!ModContext.TryCallerOrRetired("Build.Redo", calling, out var caller)) return null;
         Ensure("Build.Redo");
+        gate?.CheckArguments();
         if (ModContext.LateCall("Build.Redo", caller)) return null;
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller);
+        return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller, gate);
+    }
+
+    /// <summary><see cref="Undo(string?, TimeSpan?)"/> as <paramref name="options"/> say: asking protected zones and player
+    /// bases first, and stopped by their token. A refusal or a cancellation is the answer, not an exception:
+    /// <see cref="UndoResult.Refusal"/>, <see cref="UndoResult.Zone"/> and <see cref="UndoResult.RefusedAt"/> say what, and
+    /// the counts how far it got. Refused before the first write, nothing changed and the entry stays in history; stopped
+    /// later, the entry keeps what is left and the next undo of it goes on. Since 1.0.</summary>
+    /// <remarks>Late calls as <see cref="Undo(string?, TimeSpan?)"/>.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> Undo(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
+        UndoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
+    /// <summary><see cref="UndoEntry(long, TimeSpan?)"/> as <paramref name="options"/> say; see
+    /// <see cref="Undo(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout, BuildHistoryOptions options) =>
+        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout, new HistoryGate(options));
+    /// <summary><see cref="Redo(string?, TimeSpan?)"/> as <paramref name="options"/> say; see
+    /// <see cref="Undo(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> Redo(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
+        RedoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
+
+    /// <summary>Whether the undo of the entry <paramref name="id"/> (or its redo, when it is on the redo list) would be
+    /// refused now, asked as the run asks before its first write: the zones with <see cref="BuildHistoryOptions.RespectZones"/>,
+    /// the bases with <see cref="BuildHistoryOptions.BasePermission"/>, and a canceled token. It answers at once, writes
+    /// nothing and waits for no turn. It does not look for cells changed since (those a reversal leaves alone), and a zone
+    /// or base that appears after the answer still stops the run. Since 1.0.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) answers not ok.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static UndoCheckResult CheckUndo(long id, BuildHistoryOptions options)
+    {
+        var late = new UndoCheckResult(id, false, false, BuildRefusal.None, 0, null) { Why = "the calling mod has unloaded" };
+        if (!ModContext.TryCallerOrRetired("Build.CheckUndo", Assembly.GetCallingAssembly(), out var mod)) return late;
+        Ensure("Build.CheckUndo");
+        ArgumentNullException.ThrowIfNull(options);
+        if (ModContext.LateCall("Build.CheckUndo", mod)) return late;  // the retired instance
+        var redo = false;
+        var e = Journal.Find(id);
+        if (e is null) redo = (e = Journal.FindRedo(id)) is not null;
+        if (e is null) return new(id, false, false, BuildRefusal.None, 0, null);
+        var gate = new HistoryGate(options) { Mod = ModContext.CurrentMod ?? mod };
+        var no = gate.Canceled ? HistoryRefusal.Canceled : gate.Refuses(e.Reversal ?? new JournalReversal(e, redo));
+        return new(id, true, redo, no?.Refusal ?? BuildRefusal.None, no?.Zone ?? 0, no?.At) { Label = e.Label };
     }
 
     private static HistoryQueue _history = new();
@@ -718,14 +893,15 @@ public static partial class Build
     // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
     // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
     private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout,
-        ModContext? caller)
+        ModContext? caller, HistoryGate? gate)
     {
         EnsurePump();
         var session = Lifecycle.ServerSession;
         var origin = Caller;
         var mod = ModContext.CurrentMod;
         var lifetime = mod ?? caller;  // (an await with no mod on its thread: the mod whose code asks)
-        var run = new HistoryRun(_history, mod, cleanup: lifetime?.Unloading == true);
+        var run = new HistoryRun(_history, mod, cleanup: lifetime?.Unloading == true) { Gate = gate };
+        if (gate is not null) gate.Mod = lifetime;
         if (lifetime is not null && !lifetime.TryOnRetiring(run.Retired)) return null;
         try
         {
@@ -735,6 +911,8 @@ public static partial class Build
             if (run.Queue.Ended) throw new BuildException("history: the server world ended before the reversal began", BuildNative.Unavailable);
             var e = select(run.Only);
             if (e is null) return null;
+            // canceled while it waited for its turn (or before): nothing is written
+            if (gate?.Canceled == true) return (e.Reversal ?? new JournalReversal(e, redo)).Refused(HistoryRefusal.Canceled);
             var revision = Journal.Revision(e.Owner);
             var limit = timeout ?? TimeSpan.FromSeconds(20);
             foreach (var c in e.Cells)
@@ -747,13 +925,18 @@ public static partial class Build
                     await new HistoryWait(run);
                     if (run.Dropped) return null;
                     if (Ended(run, session)) throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
+                    if (gate?.Canceled == true) return (e.Reversal ?? new JournalReversal(e, redo)).Refused(HistoryRefusal.Canceled);
                 }
             }
             Ensure("Build history");
-            // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
-            if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             // A run that stopped partway left its reversal with the entry: this one goes on with it (JournalEntry.Reversal).
-            var reversal = run.Reversal = e.Reversal ??= new JournalReversal(e, redo);
+            // Every part is asked about before this run keeps or writes anything: a refusal leaves history as it was.
+            var next = e.Reversal ?? new JournalReversal(e, redo);
+            if (gate?.Refuses(next) is { } refused) return next.Refused(refused);
+            // Loading can yield, and a BasePermission is a mod's code: an edit/configuration may have evicted or
+            // invalidated this record in the meantime.
+            if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
+            var reversal = run.Reversal = e.Reversal = next;
             run.Took = ++reversal.Turn; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
@@ -763,7 +946,10 @@ public static partial class Build
             {
                 if (Ended(run, session))
                     throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
-                var count = reversal.Step(Math.Max(left, 0), left >= _jobSettings.CellsPerTick);
+                // (once history has recorded it everything is written: only the gives of a container's items are awaited)
+                if (gate?.Canceled == true && !reversal.Recorded) return reversal.Refused(HistoryRefusal.Canceled);
+                var count = reversal.Step(Math.Max(left, 0), left >= _jobSettings.CellsPerTick, gate);
+                if (reversal.Denied is { } denied) return reversal.Refused(denied);
                 if (count == 0 && !reversal.Done)
                 {
                     if (reversal.WaitingForItems)
@@ -918,9 +1104,12 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool clean
     // OnUnload (its cleanup) still runs, on the entries there were then.
     internal bool Dropped;
     internal HashSet<long>? Only;
+    // What it asks before it writes (BuildHistoryOptions); null for the calls without options.
+    internal HistoryGate? Gate;
     internal void Retired()
     {
         Mod = null;
+        Gate?.Unloaded();
         if (Reversal is null)
         {
             if (cleanup) Only = Journal.Ids();

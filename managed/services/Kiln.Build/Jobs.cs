@@ -585,6 +585,18 @@ internal sealed class CellSlabs(CellBox box, int edge)
         return true;
     }
 
+    /// <summary>The cells not passed yet, as boxes (a block a split has begun counts whole).</summary>
+    public IEnumerable<CellBox> Remaining()
+    {
+        if (Finished) yield break;
+        var block = Block;
+        yield return new(_x, _y, _z, _endX - _x, block.SizeY, block.SizeZ);  // the rest of this row of blocks
+        var y = _y + block.SizeY;
+        if (y < _endY) yield return new(box.X, y, _z, box.SizeX, _endY - y, block.SizeZ);  // the rows after it
+        var z = _z + block.SizeZ;
+        if (z < _endZ) yield return new(box.X, box.Y, z, box.SizeX, box.SizeY, _endZ - z);  // the layers after that
+    }
+
     /// <summary>Moves past <paramref name="slice"/>, the slice <see cref="TryNext"/> returned.</summary>
     public void Advance(CellBox slice)
     {

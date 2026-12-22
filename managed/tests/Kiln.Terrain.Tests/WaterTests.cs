@@ -23,6 +23,7 @@ public sealed partial class WaterTests
         internal int ShortOnAdd;
         internal WaterStatus RetryStatus = WaterStatus.ChunkNotLoaded;
         internal Action? WaterWriting;
+        internal Action? AfterRemove;  // runs when a removal has changed the water, before it answers
         internal bool ReadBackFails;
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
@@ -76,6 +77,7 @@ public sealed partial class WaterTests
             }
             var n = Math.Min(Wet.GetValueOrDefault(p), units);
             Wet[p] = (ushort)(Wet.GetValueOrDefault(p) - n);
+            AfterRemove?.Invoke();
             return (WaterStatus.Ok, n);
         }
         public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max)

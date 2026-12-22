@@ -30,6 +30,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   When the game saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the
   bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
   digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
+  `Build.Release(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
+  `Actor` terraforming anywhere in the box (or zones that cannot be checked) refuses the whole release, and the
+  `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise).
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
@@ -108,7 +111,10 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 - **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
-  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Touching a face, edge
+  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Since 1.0 also
+  `RemoveProp`/`TryRemoveProp` (they ignored the flag before; a removal asks whether the actor may break there, as a
+  player's own dismantling does), `Release(box, options)`, and undo and redo with `BuildHistoryOptions`
+  ([below](#asking-zones-and-bases-before-an-undo-since-10)). Touching a face, edge
   or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
   box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
   count), a prop's the 1 m box round its position, water's the box checked, fringe included, a site's its footprint.
@@ -397,10 +403,10 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (check `Game.IsHost` or `Mods.Side == ModSide.Server` first) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
-| `Keep(box)`, `Release(box)` | Kiln's save regions |
+| `Keep(box)`, `Release(box)`, `Release(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
 | `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
 | `PlanSite(schematic, target, options)`, `ApplySite(plan)` | [Selective clearance, bounded supports and one reversible placement](#plan-a-schematic-site) |
-| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
+| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)`, `CheckUndo(id, options)` | the session journal; undo and redo take `BuildHistoryOptions` since 1.0 ([below](#asking-zones-and-bases-before-an-undo-since-10)) |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
@@ -460,7 +466,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
 `NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
-`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
+`ItemsUnreadable`, `Zone` (since 1.0: `RespectZones` is set and a zone denies the actor breaking there, or the zones
+cannot be checked; `PropRemoveResult.Zone` is its id, `uint.MaxValue` when unchecked). `RemoveProp(e, o)` is
+`TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
 creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
 transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
@@ -552,6 +560,37 @@ tick), as before.
   mod code); one waiting on water through that mod's scheduler, or for the items of a container it put back (it is in
   `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server stop fails
   every queued or unfinished one ("the server world ended"), so none runs in a later session.
+
+#### Asking zones and bases before an undo (since 1.0)
+`Undo`, `UndoEntry` and `Redo` write wherever their entry did, inside bases and protected zones too. Pass a
+`BuildHistoryOptions` to have them ask first, for example `Undo(owner, timeout, new BuildHistoryOptions { Actor = player,
+RespectZones = true })`. The calls without options are as they were.
+
+- `RespectZones` asks for `Actor` what the forward edit would: building and terraforming where cells or water are
+  written, building where a removed prop is put back, and breaking where a placed prop is taken away. Boxes are 1 cm
+  smaller on every face, as everywhere. No actor is never refused by a zone; `Gameplay.Unowned` asks as nobody's.
+- `BasePermission` (`Func<PlayerBase, bool>`, the meaning of `WaterOptions.BasePermission`) is asked for every base a
+  part touches: false refuses with `BuildRefusal.Base`, and unreadable bases refuse too. Without it a reversal writes
+  inside bases, as before. It is the mod's code: an exception from it ends the call like any failure, and it is dropped
+  when the mod unloads; no write that needs it is made after that.
+- **All of it before the first write.** One refused part refuses the whole reversal: nothing is written and the entry
+  stays in history. Many parts are asked as a few joined boxes, and a part on its own only where a joined box is
+  refused, so a refusal never comes from ground the entry does not touch. Cells ask where they would change, water one
+  column more on each side of its own.
+- **And again before each write.** A reversal over several ticks asks each slice right before writing it. If a zone or
+  base has appeared, it stops there: the entry keeps what is left, the next undo of it goes on, and one redo then brings
+  back both parts.
+- **The answer is the result**, not an exception: `UndoResult.Refusal` (`Zone`, `Base` or `Canceled`), `Zone` (the zone,
+  or the base's altar; `uint.MaxValue` when it could not be checked), `RefusedAt` (the box of the refused part), with
+  `Complete` false, `Reason` in words and the counts so far.
+- `CancellationToken` stops a reversal between steps the same way (`BuildRefusal.Canceled`); canceled before its turn,
+  nothing is written.
+- `Build.CheckUndo(id, options)` gives the same answer without doing anything (`UndoCheckResult`: `Ok`, `Found`, `Redo`,
+  `Refusal`, `Zone`, `RefusedAt`, `Reason`), for a menu or a prompt. It does not look for cells changed since.
+
+A reversal that stops for any reason (an exception, out of memory included) keeps the record of what it wrote (since
+1.0), so the next run goes on and the result can still be undone.
+
 Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
 `Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`

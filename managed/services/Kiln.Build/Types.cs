@@ -138,7 +138,7 @@ public enum BuildFlags
     /// where the voxel tiles are loaded, and it is saved with the world.</summary>
     None = 0,
     /// <summary>Refuse when a <c>Gameplay.Protect</c> zone denies the <see cref="BuildOptions.Actor"/> building or
-    /// terraforming there (for edits made on a player's behalf).</summary>
+    /// terraforming there, or (a prop removal, since 1.0) breaking there (for edits made on a player's behalf).</summary>
     RespectZones = 1 << 0,
     /// <summary>Allow touching a player base's build zone.</summary>
     InBases = 1 << 1,
@@ -250,13 +250,15 @@ public enum BuildRefusal
     None = 0,
     /// <summary>A protection zone denies the actor (<see cref="BuildFlags.RespectZones"/>).</summary>
     Zone,
-    /// <summary>The box touches a player base (no <see cref="BuildFlags.InBases"/>).</summary>
+    /// <summary>The box touches a player base (no <see cref="BuildFlags.InBases"/>), or (an undo or redo, since 1.0) a
+    /// base <see cref="BuildHistoryOptions.BasePermission"/> refused.</summary>
     Base,
     /// <summary>The voxel tiles did not stream in in time.</summary>
     NotLoaded,
     /// <summary><see cref="BuildFlags.DryRun"/>.</summary>
     DryRun,
-    /// <summary>A <see cref="BuildEditingEvent"/> handler canceled it.</summary>
+    /// <summary>A <see cref="BuildEditingEvent"/> handler canceled it, or (an undo or redo, since 1.0) its
+    /// <see cref="BuildHistoryOptions.CancellationToken"/> did.</summary>
     Canceled,
     /// <summary><see cref="Build.WriteIfUnchanged"/>: when the edit was about to commit, the world no longer held the
     /// expected cells (a <see cref="BuildEditingEvent"/> handler, or another edit since the caller read them, changed
