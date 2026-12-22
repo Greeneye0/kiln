@@ -3274,15 +3274,15 @@ void test_attitude_input() {
 }
 
 void test_attitude_levelled() {
-    // Nose and roll go back by at most 6 degrees for each 1/60 s; the facing is the engine's.
+    // Nose and roll go back by at most 90 degrees a second, 1.5 for each 1/60 s; the facing is the engine's.
     struct Case {
         double heading, nose, roll;
         uint32_t clocks;
         double per_step;
         int steps;
     };
-    for (const Case c : {Case{100, 30, 45, 1, 6, 8}, Case{-50, -80, -75, 1, 6, 14}, Case{20, 0, 180, 1, 6, 30},
-                         Case{100, 30, 45, 3, 18, 3}, Case{100, 80, -80, 60, 72, 2}}) {
+    for (const Case c : {Case{100, 30, 45, 1, 1.5, 30}, Case{-50, -80, -75, 1, 1.5, 54}, Case{20, 0, 180, 1, 1.5, 120},
+                         Case{100, 30, 45, 3, 4.5, 10}, Case{100, 80, -80, 60, 18, 5}}) {
         Tilted t;
         auto& h = t.h;
         auto& body = *t.body;
@@ -3293,7 +3293,7 @@ void test_attitude_levelled() {
         h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading += 2, 0, 0); };
         double nose = std::abs(c.nose), roll = std::abs(c.roll);
         int steps = 0;
-        while ((nose > 0.01 || roll > 0.01) && steps < 40) {
+        while ((nose > 0.01 || roll > 0.01) && steps < 130) {
             CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick(1, c.clocks);
             ++steps;
@@ -3316,15 +3316,27 @@ void test_attitude_levelled() {
         CHECK(t.h.tilt(t.a, turned(40, nose, 0)) == KILN_FLIGHT_ACCEPTED);
         t.h.tick();
         t.h.tick(2);
-        CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 78) < 0.05);
+        CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 87) < 0.05);
         CHECK(std::abs(heading_of(t.body->orientation) - 40) < 0.05);
+    }
+    // The engine takes a nose back by 6 degrees for each 1/60 s and drops the roll. Kiln goes on from its own last angles.
+    {
+        Tilted t;
+        auto& h = t.h;
+        CHECK(h.tilt(t.a, turned(100, -21, 12)) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.turning.engine = [](FakeEntity& e) { e.orientation = turned(100, std::min(0.0, nose_of(e.orientation) + 6), 0); };
+        for (int i = 1; i <= 14; ++i) {
+            h.tick();
+            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - 1.5 * i), std::max(0.0, 12 - 1.5 * i))) < 0.05);
+        }
     }
 }
 
-// The roll left after each step goes down by 6 degrees, to upright, and then nothing is written.
+// The roll left after each step goes down by 1.5 degrees, to upright, and then nothing is written.
 void check_rolls_back(Harness& h, const FakeEntity& body, double from) {
     for (double left = from; left > 0.01;) {
-        left = std::max(0.0, left - 6);
+        left = std::max(0.0, left - 1.5);
         h.tick();
         CHECK(std::abs(std::abs(roll_of(body.orientation)) - left) < 0.02);
     }
@@ -3357,6 +3369,17 @@ void test_attitude_levelled_after_the_end() {
         t.h.tick();
         t.h.broker.owner_retiring(kOwner);
         check_rolls_back(t.h, *t.body, 30);
+    }
+    // Out of the air: falling, and on the ground.
+    for (const bool stands : {false, true}) {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        t.body->actor_flags = kReadyBit;
+        if (stands) t.body->actor_flags |= kGroundedBit;
+        check_rolls_back(t.h, *t.body, 30);
+        const uint32_t phase = t.h.read(t.a).phase;
+        CHECK(stands ? phase == KILN_FLIGHT_GROUNDED : phase == KILN_FLIGHT_FALLING);
     }
     // Flight itself is off (a velocity store lost): the body still comes back.
     {
@@ -3399,14 +3422,14 @@ void test_attitude_from_the_stop_event() {
     CHECK(h.stops() == 0);
     body.collider_ground_distance = 0.02f;
     body.action_active = true;  // the engine holds on to the flight for a while
-    step(24);
+    step(28.5);
     CHECK(h.stops() == 1);
-    step(18);
+    step(27);
     body.action_active = false;
     body.actor_flags = kReadyBit | kGroundedBit;
     h.tick();
-    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 12) < 0.02);
-    check_rolls_back(h, body, 12);
+    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 25.5) < 0.02);
+    check_rolls_back(h, body, 25.5);
 }
 
 void test_attitude_only_in_the_air() {

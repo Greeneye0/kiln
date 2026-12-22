@@ -290,8 +290,9 @@ typedef struct KilnFlightVelocity {
     /* x, y, z, w: the body's whole rotation in the world (+Y up) for this step. Finite, with |length squared - 1| <=
      * 0.002, else KILN_ERR_INVALID_ARGUMENT; Kiln normalises it. No limit of Kiln's on the angle. A body tilts only in
      * the air, under this flight and before a landing's stop event. A step without an attitude takes nose and roll back
-     * out by at most 6 degrees per 1/60 s, facing kept, also once the lease or the mod is gone. Where Kiln can't tilt
-     * on a build, the velocity order counts without it: read_flight's attitude says what the body does. */
+     * out by at most 90 degrees a second, facing kept, in the air and on the ground, also once the lease or the mod is
+     * gone; for another speed give the attitude yourself until the body is level. Where Kiln can't tilt on a build, the
+     * velocity order counts without it: read_flight's attitude says what the body does. */
     float attitude[4];
 } KilnFlightVelocity;
 
