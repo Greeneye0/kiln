@@ -443,6 +443,40 @@ public sealed class SavesLateCallTests : IDisposable
         }
     }
 
+    // The mod was reloaded twice, or its reload unloaded too: the first instance's save must not write over what the second one
+    // left, also when no instance runs at that moment.
+    [Fact]
+    public void A_retired_instance_does_not_write_over_what_a_later_retired_instance_saved()
+    {
+        var first = TestMods.Create("twice-reloaded");
+        ModContext.TrackLive(first);
+        TestMods.As(first, () => WorldData.Set("kept", new Note { Text = "first" }));
+        TestMods.Retire(first);
+        TestMods.As(first, () => WorldData.Set("kept", new Note { Text = "first, unloading" }));  // no reload yet: saved
+        var second = TestMods.Create("twice-reloaded");
+        ModContext.TrackLive(second);
+        TestMods.As(second, () =>
+        {
+            Assert.Equal("first, unloading", WorldData.Get<Note>("kept").Text);
+            WorldData.Set("kept", new Note { Text = "second" });
+        });
+        TestMods.Retire(second);
+        TestMods.As(first, () =>
+        {
+            WorldData.Set("kept", new Note { Text = "stale" });
+            Assert.False(WorldData.Remove("kept"));
+        });
+        TestMods.As(second, () => WorldData.Set("last", new Note { Text = "second, unloading" }));  // the last one's still acts
+        var third = TestMods.Create("twice-reloaded");
+        ModContext.TrackLive(third);
+        TestMods.As(third, () =>
+        {
+            Assert.Equal("second", WorldData.Get<Note>("kept").Text);
+            Assert.Equal("second, unloading", WorldData.Get<Note>("last").Text);
+        });
+        TestMods.Retire(third);
+    }
+
     // A value of the retired instance that cannot be written as JSON leaves the stored one, as the freeze at an unload does.
     [Fact]
     public void The_retired_instances_value_that_does_not_serialize_keeps_the_stored_one()

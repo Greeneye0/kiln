@@ -377,22 +377,31 @@ public sealed class ModContext
         lock (LiveGate) LiveByInfo.AddOrUpdate(mod.Info, new WeakReference<ModContext>(mod));
     }
 
+    // The newest instance of each mod that has retired (the order of their making): an older one is replaced for good, also
+    // when no instance runs. Under LiveGate; holds no context.
+    private static readonly Dictionary<(string Id, ModSide Side), long> NewestRetired = [];
+    private static long _made;
+    private readonly long _order = Interlocked.Increment(ref _made);
+
     internal static ModContext? FindLive(ModInfo info)
     {
         lock (LiveGate)
             return LiveByInfo.TryGetValue(info, out var weak) && weak.TryGetTarget(out var mod) && mod.Alive ? mod : null;
     }
 
-    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs: a reload of it. What the retired
-    /// instance still saves then gives way to what that one saves (Kiln.Saves). A boot author's context whose OnBoot returned
-    /// runs nothing and does not count. Any thread.</summary>
+    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs, or ran since this one retired: a reload
+    /// of it. What the retired instance still saves then gives way to what that one saves or saved (Kiln.Saves). A boot author's
+    /// context whose OnBoot returned runs nothing and does not count. Any thread.</summary>
     internal static bool Replaced(ModContext mod)
     {
         lock (LiveGate)
+        {
+            if (NewestRetired.TryGetValue((mod.Info.Id, mod.Info.Side), out var newest) && newest > mod._order) return true;
             foreach (var (info, weak) in LiveByInfo)
                 if (info.Side == mod.Info.Side && string.Equals(info.Id, mod.Info.Id, StringComparison.Ordinal) &&
                     weak.TryGetTarget(out var other) && !other.Gone && !ReferenceEquals(other, mod))
                     return true;
+        }
         return false;
     }
 
@@ -663,6 +672,8 @@ public sealed class ModContext
             if (!Alive) return;
             _alive = false;
             if (LiveByInfo.TryGetValue(Info, out var weak) && weak.TryGetTarget(out var current) && ReferenceEquals(current, this)) LiveByInfo.Remove(Info);
+            // (a boot author's context after its OnBoot ran nothing since: it replaces none)
+            if (!BootEnded && _order > NewestRetired.GetValueOrDefault((Info.Id, Info.Side))) NewestRetired[(Info.Id, Info.Side)] = _order;
         }
         // (1) of TryRegister's ordering: whoever adds after this fence sees the mod gone, and whoever added before it is seen
         // by the cleanups below.
