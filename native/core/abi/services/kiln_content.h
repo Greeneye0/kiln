@@ -462,21 +462,22 @@ typedef struct KilnContentApi {
      * version at which that item's definition last changed: added, redefined, set aside (its owner went away, undefine_owner, a
      * pack that dropped it), taken back (a pack that threw), given another owner label or source, or given another base item,
      * icon or root base by the world that built it. Versions only grow and are shared by all items, so an item that did not
-     * change keeps its version while others are added. item_id 0: KILN_OK and the newest version of all, recipes included.
-     * An item counts by any front-end (define, a registry add, a data pack, server sync), also one set aside, as definitions()
-     * lists it. KILN_ERR_NOT_FOUND (out_version untouched): every other id (a game item, an unknown id, a recipe's, an item
-     * taken out: a boot generation that was not published). KILN_ERR_INVALID_ARGUMENT: out_version NULL. Any thread, a draw
-     * callback too: it never waits for a definition, a world's build, a data pack or definitions(). */
+     * change keeps its version while others are added; they are this process's own (never store one). item_id 0: KILN_OK and
+     * the newest version of all, recipes included. An item counts by any front-end (define, a registry add, a data pack, server
+     * sync), also one set aside, as definitions() lists it. KILN_ERR_NOT_FOUND (out_version untouched): every other id (a game
+     * item, an unknown id, a recipe's, an item taken out: a boot generation that was not published). KILN_ERR_INVALID_ARGUMENT:
+     * out_version NULL. Any thread, a draw callback too: it never waits for a definition, a world's build, a data pack or
+     * definitions(). */
     KilnResult(KILN_CALL* definition_version)(uint32_t item_id, uint64_t* out_version);
     /* item_definitions: what definition_version tells of, for names and icons, with the same promise: it never waits for a
      * definition, a world's build, a data pack or definitions(). JSON array, the oldest change first, of the item's definition
      * when it is newer than `since` (else []), or for item_id 0 of every item's that is: {"kind": "item", "id", "guid",
      * "iconFile"?, "definition": {"displayName"?, "description"?, "texts"?, "registryId"?, "registryKind"?}, "baseGuid"?,
      * "iconGuid"?, "rootBase"?, "version"}, each part as in definitions(); baseGuid, iconGuid and rootBase once a world built
-     * the item. For item_id 0 also {"id", "gone": true, "version"} for an item taken out. *out_version: pass it as the next call's
-     * `since` with the same item_id. UTF-8, copied into buffer (NUL-terminated, cut at cap); *out_len = the whole length
-     * (KILN_ERR_BUFFER_TOO_SMALL when it did not fit). KILN_ERR_NOT_FOUND: as definition_version. KILN_ERR_INVALID_ARGUMENT:
-     * out_version NULL. Any thread. */
+     * the item. For item_id 0 also {"id", "gone": true, "version"} for an item taken out. *out_version (set with KILN_OK only):
+     * pass it as the next call's `since` with the same item_id. UTF-8, copied into buffer (NUL-terminated, cut at cap);
+     * *out_len = the whole length (KILN_ERR_BUFFER_TOO_SMALL when it did not fit). KILN_ERR_NOT_FOUND: as definition_version.
+     * KILN_ERR_INVALID_ARGUMENT: out_version NULL. Any thread. */
     KilnResult(KILN_CALL* item_definitions)(uint32_t item_id, uint64_t since, char* buffer, size_t cap, size_t* out_len,
                                             uint64_t* out_version);
 } KilnContentApi;

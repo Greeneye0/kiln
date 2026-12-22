@@ -8094,8 +8094,9 @@ KilnResult KILN_CALL nc_item_definitions_api(uint32_t item_id, uint64_t since, c
             out += b;
         }
         out += ']';
-        *out_version = now;
-        return textnames::copy_out(out, buffer, cap, out_len);
+        const KilnResult rc = textnames::copy_out(out, buffer, cap, out_len);
+        if (rc == KILN_OK) *out_version = now;  // not with a cut answer: a reader that kept it would never see the change
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
