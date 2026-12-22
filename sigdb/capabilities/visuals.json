@@ -1082,6 +1082,55 @@
       ],
       "confidence": "checked",
       "note": "Server-authoritative held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): available on dedicated servers so server mods can set/replicate glows to Kiln clients while vanilla clients join safely; on clients reflects kiln.render's ui.mesh_glow status."
+    },
+    "visuals.overlay": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.model_overlay",
+          "kiln.net"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Server-authoritative whole-character overlay layers kept in Kiln and replicated over kiln:visuals_overlay v1 (required: false) to ready Kiln clients; no game ECS or save memory is written",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:286"
+        },
+        {
+          "what": "On the viewing client, the layers and their images handed to kiln.render overlay_set / overlay_image_create (ui.model_overlay)",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:994"
+        }
+      ],
+      "api": [
+        "Visuals.OverlayCapability",
+        "Visuals.OverlayAvailable",
+        "Visuals.SetOverlay",
+        "Visuals.ClearOverlay",
+        "Visuals.ClearOverlays",
+        "Visuals.OverlayOf",
+        "Visuals.OverlaysOf",
+        "Visuals.OverlaysChanged",
+        "Visuals.SetLocalOverlayPreview",
+        "Visuals.ClearLocalOverlayPreview",
+        "Visuals.LocalOverlayPreview",
+        "OverlayLayer",
+        "OverlayGrowth",
+        "OverlayState"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:16",
+        "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:286",
+        "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1",
+        "managed/services/Kiln.Visuals/Visuals.cs:391"
+      ],
+      "confidence": "checked",
+      "note": "Whole-character overlays (1.0): available on dedicated servers, which keep and send them; on a client it is also kiln.render's ui.model_overlay status, off unless an installed mod uses overlays."
     }
   }
 }
