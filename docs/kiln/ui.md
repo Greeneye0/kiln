@@ -1805,6 +1805,47 @@ int choice = await wheel!.Result;                                           // o
 - `UiWheel.Result` resumes on the context that awaited it, so `await` from tick-thread code stays on the tick thread.
 - Not done: gamepad steering. The pad is idle for the game while the wheel is open.
 
+### Entries with entries of their own (since 1.0)
+
+`Ui.OpenWheelTree` opens a wheel whose entries can hold entries of their own. Pointing at such an entry opens them as a
+band outside its ring, centred on it; an entry of that band can open a third ring.
+
+```
+ring 1:  Pets | Orders | Dismiss all
+ring 2 (pointing at Pets):  Wolf  Bear  Fox
+ring 3 (pointing at Wolf):  Call  Dismiss
+```
+
+```csharp
+UiWheelEntry[] entries =
+[
+    new() { Label = "Pets", Children = [new() { Label = "Wolf" }, new() { Label = "Bear (level 3)" }] },
+    new() { Label = "Orders", Children = [new() { Label = "Attack" }, new() { Label = "Come back" }] },
+    new() { Label = "Dismiss all" },
+];
+var wheel = Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName),   // "Pets / Wolf", or "Cancelled"
+    new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
+```
+- Everything said about `Ui.OpenWheel` above holds here too, except as follows.
+- `onResult` gets a `UiWheelPick`: `Entry` is the entry the player chose (the object you passed in; null when cancelled),
+  `Path` where it is (`[0, 1]`: the second child of the first entry), `DisplayName` the labels along the path.
+  `wheel.Picked` is the same as a task. `wheel.Result` and `wheel.Entries` stay about the first ring: the index there
+  of what the pick is under, and its labels.
+- Only an entry without children can be picked. A click on one with children does nothing (its ring is open already),
+  and letting go of the hold key on it leaves the wheel open for a click, as a tap does.
+- An open ring stays open while the pointer is outside its parent's ring. It changes when the pointer is in that ring
+  again and points at another entry.
+- Esc or a right click closes the outermost open ring, and cancels when only the first ring is open. What the pointer is
+  over then opens its own ring only after the pointer was on something else.
+- Letting go of the hold key in the middle, or beside the entries of an outer ring, cancels.
+- The mouse wheel turns the page of the ring the pointer is in (8 entries a page in every ring).
+- At most `UiWheel.MaxRings` (3) rings. `Ui.OpenWheelTree` throws `ArgumentException` for an entry in a fourth ring, a null
+  entry, label or `Children`, and names the entry's path. The rings are sized from the screen's height and the
+  interface scale, so three of them fit a Steam Deck's 800 lines.
+- The entries are read once, as the wheel opens: changing your lists afterwards does not change the wheel.
+- Entries without any children open on every Kiln that has the wheel. Entries with children need kiln.ui's
+  `wheel_open_tree` (1.0): on an older kiln-ui.dll `Ui.OpenWheelTree` returns null for them.
+
 ## HUD and toasts
 ```csharp
 Hud.Show("mymod.status", () => $"temp {_temp:F1}", HudAnchor.TopRight, Color.Orange);  // text computed per frame
@@ -2625,7 +2666,9 @@ Kiln.Ui's window docking reads ([services/ui.md](services/ui.md#a-windows-state-
 appends `is_item_clicked(button)` (a click of `KILN_UI_MOUSE_LEFT/RIGHT/MIDDLE` on the item drawn last, inside a frame callback) and
 the wheel: `wheel_open(owner, &KilnUiWheel, fn, user, &handle)` (`fn(choice, user)` once on the render thread; -1 = cancelled),
 `wheel_close(handle)` (ends it without `fn`) and `wheel_active()`. The pure rules (pages, hit test, hold key, tap) are in
-`native/services/ui/wheel_math.h`, tested by `native/services/ui/tests/run.sh`. Version 3 appends the layout calls above
+`native/services/ui/wheel_math.h`, tested by `native/services/ui/tests/run.sh`. Since 1.0 a size-guarded slot at the table's end,
+`wheel_open_tree(owner, &KilnUiWheelTree, fn, user, &handle)`, opens a wheel whose entries have entries of their own: a flat array
+of `KilnUiWheelItem` (label, the index of its parent or -1, a parent before its children; `item_size` = its size), `fn`'s choice the index into it. Version 3 appends the layout calls above
 (check `header.size >= offsetof(KilnUiApi, set_scroll_here_y) + sizeof(void*)`): `push_font_size` / `pop_font_size`,
 `begin_child_ex` (`KILN_UI_CHILD_*`), `set_next_item_width`, `cursor` (`KilnUiCursor`), `set_cursor_pos`, `item`
 (`KilnUiItem`), `selectable_ex` (`KILN_UI_SELECTABLE_*`), `set_keyboard_focus_here`, `set_item_default_focus`,
