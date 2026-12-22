@@ -127,6 +127,7 @@ internal static class CreativeNet
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 if (!_ticking)
                 {
                     ServiceTick.Add("kiln creative", static (in TickInfo _) => Drain());

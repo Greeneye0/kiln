@@ -426,6 +426,7 @@ internal static unsafe class RulesNet
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Network.Channel(Rules.ChannelName, ChannelVersion, required: false)
                     .Register<RulesMsg>(MsgRules, static (m, w) => WriteRules(m, w), static (ref NetReader r) => ReadRules(ref r),
                         static (m, _) => OnRules(m), NetDirection.ToClient)

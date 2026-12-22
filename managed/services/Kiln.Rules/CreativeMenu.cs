@@ -96,6 +96,7 @@ internal static partial class CreativeMenu
         ModContext.CurrentMod = null;  // Kiln's, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _screen = Ui.Screen(KilnText.T("creative.title"), Draw, ScreenOptions());
             _screen.Opened += () =>
             {
@@ -220,6 +221,7 @@ internal static partial class CreativeMenu
                 ModContext.CurrentMod = null;
                 try
                 {
+                    using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                     _hud = Hud.Show("kiln.creative", KilnText.T("creative.hud"), HudAnchor.TopRight, new Color(255, 196, 92));
                 }
                 finally
