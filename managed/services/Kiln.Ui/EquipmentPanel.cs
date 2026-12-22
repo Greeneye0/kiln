@@ -272,7 +272,7 @@ internal static class EquipmentPanel
         // The game draws its UI so large that the strip is gone: under the labelled rows, beside the tool and ring slots,
         // where no button is, lower and narrower (its lists scroll).
         width = Math.Min(wanted, Math.Max((canvasW / 2 - ClearOfSlots - 8) * ux - margin, LeastWidth * ux));
-        height = Math.Min(height, screenH - (canvasH / 2 + BelowLabels) * uy - margin);
+        height = Math.Min(height, Math.Max(screenH - (canvasH / 2 + BelowLabels) * uy - margin, screenH / 4));
         return new(margin, screenH - margin - height, width, height);
     }
 
@@ -287,6 +287,7 @@ internal static class EquipmentPanel
     internal static void Draw(UiDraw ui)
     {
         if (Current is not { } visit) return;
+        if (!(ui.Width >= 1 && ui.Height >= 1)) return;  // a minimised window: no place to work out, the visit goes on
         var check = CheckLive(visit, Available(ui), out var sheet);
         if (check == MenuCheck.Closed || sheet == null) return;
         var confirmed = check == MenuCheck.Confirmed;
@@ -324,6 +325,13 @@ internal static class EquipmentPanel
 
     private static string ItemText(ItemId item, int count, int level) =>
         Items.DisplayName(Items.ShownAs(item)) + (level > 0 ? $" · Lv {level}" : "") + (count > 1 ? $" ×{count}" : "");
+
+    private const string ReturnText = "Return to backpack";
+
+    /// <summary>The return button's label: the short one when the whole text, <paramref name="textWidth"/> pixels wide,
+    /// would be cut (a large Kiln size in the strip <see cref="Place"/> leaves; the button's padding is 13 units a side).</summary>
+    internal static string ReturnLabel(float textWidth, float avail, float scale) =>
+        textWidth + 26 * scale <= avail ? ReturnText : "Return";
 
     private static void Contents(UiDraw ui, Visit visit, EquipmentSheet sheet, float height, bool pad, bool confirmed)
     {
@@ -377,7 +385,8 @@ internal static class EquipmentPanel
         ui.Separator("Backpack");
         var back = Array.FindIndex(sheet.Slots, s => !s.Item.IsNone && s.FullId == visit.Selected);
         if (back < 0) back = Array.FindIndex(sheet.Slots, s => !s.Item.IsNone);
-        if (ui.Button($"Return to backpack##{slot}", -1) && active && back >= 0) Pick(back, -1);
+        var label = ReturnLabel(ui.MeasureText(ReturnText, 0, 0).Width, ui.Cursor.AvailWidth, ui.Scale);
+        if (ui.Button($"{label}###return.{slot}", -1) && active && back >= 0) Pick(back, -1);
         if (active && int.TryParse(ui.DropTarget(slot), out var source)) Pick(source, -1);
         ui.Tooltip(back < 0 ? "Drop equipment here" : $"Drop equipment here or click to return {sheet.Slots[back].DisplayName}");
         if (ui.BeginChild("equipment.pack", 0, 0, UiChildFlags.NavFlattened))

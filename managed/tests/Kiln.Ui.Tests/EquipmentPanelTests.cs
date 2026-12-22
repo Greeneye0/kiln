@@ -222,6 +222,32 @@ public sealed unsafe class EquipmentPanelTests
         Assert.True(low.X + low.W < (768 - 567) * 1.25f);
     }
 
+    [Fact]
+    public void AnOddCanvasOrShapeNeverMovesThePanelOffTheScreenOrTurnsItsSizeOver()
+    {
+        static UiScaleInfo Game(float w, float h, bool from = true) => new(1, 1, 1, 1, 1, w, h, from);
+        // no game canvas yet, or a broken one: the place the default canvas gives, so nothing jumps when it arrives
+        var normal = EquipmentPanel.Place(1920, 1080, 1, Game(1920, 1080), 1);
+        foreach (var odd in new[] { Game(1920, 1080, false), Game(0, 0), Game(float.NaN, 1080), Game(1920, float.NaN), Game(-1, 1080) })
+            Assert.Equal(normal, EquipmentPanel.Place(1920, 1080, 1, odd, 1));
+        // the canvas of another window shape (a resize: the game's last frame is of the old one), and absurd ones
+        foreach (var (w, h) in new[] { (1920f, 1080f), (800f, 1200f), (3840f, 1080f), (320f, 200f), (1f, 1f) })
+            foreach (var (cw, ch) in new[] { (1920f, 1080f), (3840f, 1080f), (1920f, 2880f), (1300f, 731f), (100f, 100f) })
+            {
+                var b = EquipmentPanel.Place(w, h, Math.Min(w / 1920, h / 1080), Game(cw, ch), 40);
+                Assert.True(b.W > 0 && b.H > 0 && b.X >= 0 && b.Y >= 0 && b.X + b.W <= w && b.Y + b.H <= h, $"{w}x{h} on {cw}x{ch}: {b}");
+            }
+    }
+
+    [Fact]
+    public void TheReturnButtonTakesItsShortLabelWhenTheWholeOneWouldBeCut()
+    {
+        Assert.Equal("Return to backpack", EquipmentPanel.ReturnLabel(181, 248, 1));    // Kiln size 1 at 16:9
+        Assert.Equal("Return", EquipmentPanel.ReturnLabel(272, 216, 1.5f));             // size 1.5: the strip is as wide
+        Assert.Equal("Return to backpack", EquipmentPanel.ReturnLabel(272, 311, 1.5f)); // with the padding, just
+        Assert.Equal("Return", EquipmentPanel.ReturnLabel(272, 310, 1.5f));
+    }
+
     private static uint _hover, _capture, _demand;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Hover(uint n) => _hover = n;
@@ -583,6 +609,16 @@ public sealed unsafe class EquipmentPanelTests
             Assert.Equal(0, _dragSourceCalls);
             Assert.Equal(0, _dropTargetCalls);
             Assert.Empty(p.Picks);
+
+            // A minimised window: nothing is drawn, and the visit goes on.
+            var begun = BegunFlags.Count;
+            foreach (var (w, h) in new[] { (0f, 0f), (1920f, 0f), (float.NaN, 1080f) })
+            {
+                var small = new UiDraw { Frame = ui.Frame with { Width = w, Height = h } };
+                EquipmentPanel.Draw(small);
+            }
+            Assert.Equal(begun, BegunFlags.Count);
+            Assert.Same(visit, EquipmentPanel.Current);
 
             // Frame 2 (in-flight priority-0..90 skew): still renders cleanly without closing, ZERO DragSource/DropTarget/picks.
             p.Screen = p.Screen with { Frame = 42 };
