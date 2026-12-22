@@ -282,11 +282,13 @@ internal static unsafe class UiWorldSnapshotNative
                 break;
             case InvalidArgument when strict:
                 throw new ArgumentException($"kiln.ui.snapshot refused the groups {fields}", nameof(fields));
-            case Revoked when strict:
+            case Revoked when strict && ReferenceEquals(ModContext.CurrentMod, mod):
                 throw new InvalidOperationException("the mod is unloading");
             case Unavailable when strict:
                 throw ServiceCaps.Unavailable(UiWorldCaps.World, "kiln.ui.snapshot is not available here");
             case Revoked:
+                // strict: the mod unloaded since its own thread's call was read, a late call by now; nobody there catches an exception
+                if (strict) ModContext.LateCall(BlockUi.DemandApi, mod);
                 return new UiDemandRegistration(false, "Revoked", 0, null);
             default:
                 if (strict) throw new InvalidOperationException($"kiln.ui.snapshot: demand_add failed ({rc})");

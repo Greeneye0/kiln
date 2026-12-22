@@ -18,7 +18,7 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
     private sealed class FakeBackend(nint table) : IKilnBackend
     {
         public string Version => "test";
-        public bool IsTickThread => true;
+        public bool IsTickThread { get; set; } = true;
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => name == N.Service ? table : 0;
         public void Log(ulong owner, LogLevel level, string text) { }
@@ -31,7 +31,7 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
     private static readonly List<(ulong Token, uint Capacity)> CopyCalls = [];
     private static ulong _lastOwner, _lastRemoved, _publication;
     private static uint _lastMask, _acquireOk, _acquireReason, _mask, _demandOk, _demandReason;
-    private static int _copyRc, _rows;
+    private static int _copyRc, _rows, _addRc;
     private static bool _wrongPublication;
     private static uint[] _reasons = new uint[4];
 
@@ -47,7 +47,7 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
         _mask = 15;
         _demandOk = 1;
         _demandReason = 0;
-        _copyRc = 0;
+        _copyRc = _addRc = 0;
         _rows = 40;
         _wrongPublication = false;
         _reasons = new uint[4];
@@ -60,6 +60,7 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
         _lastOwner = owner;
         _lastMask = mask;
         if (r == null || r->Size < 24) return N.InvalidArgument;
+        if (_addRc != 0) return _addRc;
         r->Ok = _demandOk;
         r->Reason = _demandReason;
         r->Handle = _demandOk != 0 ? 0x5544_0000_0000_00A0UL + (ulong)_adds : 0;
@@ -342,6 +343,57 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
         Kiln.TestKit.LateCalls.LateCall(mod, () => got = BlockUi.DemandWorld(UiWorldFields.LocalVitals), () => _adds,
             Kiln.TestKit.LateCallShapes.NullUnderFlow, refused: static _ => false);
         Assert.Equal((false, "Revoked", UiWorldFields.None), (got!.Ok, got.Reason, got.Fields));
+    }
+
+    // A loaded mod's own thread, a timer or an await (since 1.0): the demand is the mod's, so its unload takes it back. It was
+    // Kiln.Blocks' own before, and stayed for good.
+    [Fact]
+    public void A_live_mods_demand_from_its_own_thread_is_the_mods()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("demand-own", "demand-own", "1", ""), 0x64, "");
+        ((FakeBackend)Backend.Current).IsTickThread = false;
+        var d = OnOwnThread(mod, () => BlockUi.DemandWorld(UiWorldFields.LocalVitals));
+        Assert.Equal((true, 0x64ul, UiWorldFields.LocalVitals), (d.Ok, _lastOwner, d.Fields));
+        mod.Retire();
+        Assert.Equal(UiWorldFields.None, d.Fields);
+        d.Dispose();
+    }
+
+    // The mod unloads between the read of the caller and kiln-core's answer: on its own thread nobody catches an exception and the
+    // process ends, so that is a late call. With the instance on the thread: the documented refusal.
+    [Fact]
+    public void A_mod_that_unloads_while_its_own_thread_demands_is_not_thrown_at()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("demand-midcall", "demand-midcall", "1", ""), 0x65, "");
+        ((FakeBackend)Backend.Current).IsTickThread = false;
+        _addRc = N.Revoked;  // what kiln-core answers for the owner of a mod that is gone
+        var d = OnOwnThread(mod, () => BlockUi.DemandWorld(UiWorldFields.LocalVitals));
+        Assert.Equal((false, "Revoked", 0x65ul, UiWorldFields.None), (d.Ok, d.Reason, _lastOwner, d.Fields));
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            Assert.Equal("the mod is unloading", Assert.Throws<InvalidOperationException>(() => BlockUi.DemandWorld(UiWorldFields.LocalVitals)).Message);
+        }
+        finally { ModContext.CurrentMod = outer; }
+        mod.Retire();
+    }
+
+    private static T OnOwnThread<T>(ModContext mod, Func<T> call)
+    {
+        T made = default!;
+        Exception? error = null;
+        var flow = ModAttribution.Enter(mod);
+        var thread = new Thread(() =>
+        {
+            try { made = call(); }
+            catch (Exception e) { error = e; }
+        }) { IsBackground = true };
+        try { thread.Start(); }
+        finally { ModAttribution.Restore(flow); }
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        if (error is not null) throw new AggregateException(error);
+        return made;
     }
 
     // A boot author's demand: kiln-core revokes its native owner when its OnBoot returns, so the registration asks for nothing
