@@ -133,10 +133,11 @@ Dedicated server 27410843, a creature on the vukah's base with `Flying` added, a
 
 | What | Measured |
 |---|---|
-| Speed | 30, 60 and 90 m/s are flown exactly. An order of zero stops the body in one step. A step moves a body by at most 0.05 s, so below 20 steps per second everything covers less ground |
+| Speed | the test gave its orders through `ActorInput`, the engine's own flight, which approaches them with `maxAcceleration`: at 40 m/s² it took 0.75 s to 30 m/s, 1.6 s to 60 and 2.6 s to 90. Kiln's velocity orders replace the result at both stores, so they skip that. 30, 60 and 90 m/s are flown exactly. An order of zero stops the body in one step. A step moves a body by at most 0.05 s, so below 20 steps per second everything covers less ground |
 | Take-off at a gallop (`EnterFlyingStateEvent`) | flying after one step; from 12.0 m/s evenly to the ordered 9.6 in 11 steps, no dip. One dip in a run was an obstacle on the ground: on a flat deck there was none |
 | Touchdown at 12 m/s, stop event at ground contact | never below 11.7 m/s on flat ground, ground orders count after 3 steps |
 | Natural slopes of 5, 15 and 30 degrees | from a hover the body stands 5 to 6 steps after the stop event and doesn't creep in the next second. At a run it touches down uphill, downhill and across. The feet end up to 0.19 m above the ground under the middle, where a bump carries the edge of the body |
+| Hits [static] | the AI (program `enemy01`) alone plays hit, stun and parry reactions, and it is off while a mod flies the body. An action zeroes the engine's own order, not Kiln's velocity. Only root motion in "pure" mode leaves the step before both stores |
 | Tilt | written right after `actor_rotation`, nose down 45 and 80 degrees and roll 45 come out exactly and the rider sits within 0.001 m of the turned seat. Written before the step a nose loses 6 degrees per 1/60 s; a roll stays until the body really turns |
 | Walls, hillsides | a wall 1 m thick stops the body at 90 m/s; a hillside at 90 m/s too, the body slides along it and can stay in a notch |
 | Ceilings | only the creature's collider is checked. Straight up at 30 m/s under a deck, a rider on a 1.0 m collider ended with their feet 0.46 m above its underside. With a collider of 3.4 m, up to the rider's head, they stayed 1.83 m below it, at the same speeds |

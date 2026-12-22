@@ -82,12 +82,16 @@ If it doesn't get into the air, the phase goes back to `Grounded` and the ride g
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
 up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
 
-**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it. See
+**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it, but doesn't follow a clip
+that leans, so put the lean there and not into the clips. See
 [tilting the body](creature-control.md#tilting-the-body).
 
 **Looks.** What the creature looks like in the air is picked the same way as on the ground, with
 `ActorAnimations.OverrideLocomotionStates` and `SetLocomotionStates`, when its animation says
 [`"looks": "mod"`](../modding/npc-blocks.md#flying-creatures).
+
+**Hits.** A hit on the creature doesn't stop the flight, and no stagger shows while a mod flies it. See
+[flight velocities and readings](creature-control.md#flight-velocities-and-readings) for a look of your own.
 
 **Landing.** `LandingCheck.Ok` is true when the landing has begun; otherwise `Refusal` says why, and the creature flies on
 under control. Water is checked where the server can read it: `WaterChecked` is false where it can't, and the landing can
@@ -98,7 +102,8 @@ still be possible then.
   higher than the creature climbs, and where a wall, a tree or somebody stands in its space.
 - `Running` keeps the way and goes over into a run when the feet reach the ground. It asks only for ground without water,
   so it also works where `Settle` is refused for the slope or the space. It needs a creature whose animation leaves the
-  `touchdown` role empty.
+  `touchdown` role empty. While you order velocities, keep ordering a descent until it stands. The check doesn't see the
+  game's own props: on a low bridge of the game over water the landing is refused as `Water`.
 
 **When a landing isn't possible, offer something else:** another place, a landing at a run, or `SafeFall`. Over the sea or
 a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only

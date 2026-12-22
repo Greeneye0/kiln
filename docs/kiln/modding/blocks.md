@@ -286,8 +286,9 @@ largest. A mod with shield logic of its own shows its value with `Ui.ShieldBars.
 `move-speed: -1` (leave `move-speed` out of `Modifies`), and it can still turn, attack and cast. `StatusControl.Stun` stops a
 creature: the game's long stun as it starts, then Kiln.CreatureControl holds it still (AI off) from when its current action
 ends until the status does (several stuns share one hold, let go when the last ends; death, unloading and the mod's unload let go too). The hold
-is the base role `PetStay`, one per body: a creature someone else already holds (a pet, a mount, another mod's lease) gets the long stun and
-the root but no hold, and is never taken from them. A player is rooted, since the game has no hold for a player's input yet. Several roots or a
+is the base role `PetStay`, one per body: a creature someone else already holds (a pet, a mount, another mod's lease) gets the root but no
+hold, and is never taken from them. The game's long stun shows only while the creature's AI runs, so a stun status doesn't stop a creature
+a mod is flying. A player is rooted, since the game has no hold for a player's input yet. Several roots or a
 root with a haste add up: `move-speed` -1 plus +0.5 is still no moving, plus +2 is not. An effect stuns too:
 `Flinch = Flinch.LongStun` (`"flinch": "longStun"`; also `boss`, `trapStun`, `throwIntoAir`) is the game's own hit reaction, with
 no damage a stun that hurts nothing.

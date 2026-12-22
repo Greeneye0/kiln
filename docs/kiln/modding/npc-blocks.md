@@ -123,9 +123,11 @@ change it with `SetLocomotionStates(lease, state, state)`. Give idle and moving 
 below 0.01 m/s across the ground as idle, so a straight climb would otherwise show the idle one. The graph's `blendIn` does
 the transition and the velocity isn't touched, so a mod can have as many looks as it likes. Build the graph so:
 
-- one looping state per look, each with its own `blendIn` and **without root motion** (a step in which the graph delivers
-  root motion takes no velocity from Kiln): flap, hard flap, glide, bank left and right, climb, dive, brake, hover, turn
-  left and right;
+- one looping state per look, each with its own `blendIn` and **without root motion**: flap, hard flap, glide, bank left and
+  right, climb, dive, brake, hover, turn left and right. **Keep the joint `root` still in every flight clip:** a clip that
+  moves the body by its root can take over while it moves it, and Kiln's velocity orders don't count then;
+- no big lean in the clips of a creature that carries a rider: the rider's place is fixed to the body and doesn't follow the
+  clip. Tilt the body instead, with [`FlightVelocity.Attitude`](../services/creature-control.md#tilting-the-body);
 - the ground states as for a ground creature;
 - a take-off at a gallop and a touchdown at a run as looping states too; a take-off or landing from a stand may be a
   one-shot;
@@ -137,6 +139,9 @@ the transition and the velocity isn't touched, so a mod can have as many looks a
 stood the creature still for 0.66 s, while the same clip as a locomotion state kept running). Use an override for anything
 that should keep moving. A flight Kiln drives goes on during a one-shot, but the engine waits with the touchdown until it
 is over, so stop it before you land.
+
+While a mod flies a creature its AI is off, so a hit shows no `Stagger` and no stun. For a look when it is hit, listen to
+`EntityHurtEvent` and swap the states for a moment with `SetLocomotionStates`.
 
 A creature on a ground base starts on the ground, however high it appears: one placed in the air drops like the same
 creature without flight, and takes ground orders. It can take off from its first steps on, at a run also while it is still

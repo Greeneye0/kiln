@@ -247,19 +247,33 @@ before using them.
 
 Since 1.0, `DriveFlightVelocity(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
 metres per second in the world, for one server step. Kiln passes it on as it is: no smoothing, no gravity, and no limit
-of speed, sink or height, so a mod can write its own flight model. It works in every flight mode, and needs no known
+of speed, sink or height, so a mod can write its own flight model. It takes the place of the velocity the engine has worked
+out, after the engine's own acceleration, so the creature has the new speed in the same step. For a soft start or stop,
+change your orders little by little. [`ai.flight.acceleration`](../modding/npc-blocks.md#flying-creatures) (40 m/s² by
+default) counts for Kiln's hover and momentum, not for these orders. They work in every flight mode, and need no known
 ground below. Zero `look` keeps the facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
 gives it back). A body that hits something keeps its order and slides along it or stays there: compare `Velocity` with
-`CommandedVelocity` in the reading. The game deletes a creature that leaves the world sideways, so Kiln stops a flying body
+`CommandedVelocity` in the reading. `CommandedVelocity` is what Kiln gave the engine: your order as it came, but for the
+part that is cut at the side of the world. The game deletes a creature that leaves the world sideways, so Kiln stops a flying body
 1 m before the side of the world, in every flight mode; at the top it stops nothing.
 
 `ReadFlight(authority)` answers with everything about the flight and costs no query, because Kiln refreshes the readings
 itself: the phase, the measured and the commanded velocity, the height over the ground and what is below (`Unknown`,
 `Ground`, or `None` within 250 m), the mode and limits in force, whether it could land right below and why not, and
 whether it could take off here. `Result` and `TakeOff` are null until Kiln has read something. An empty or refused answer
-never says yes.
+never says yes. A creature that flies again after its flight is over reads `Airborne` with `NotStarted`; the next `TakeOff`
+takes it over.
+
+`Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
+game it is the height above the ground below the bridge.
+
+**A hit doesn't stop the flight.** While a mod flies a creature its AI is off, and the AI plays the hit, stun and parry
+looks, so the creature shows none. For a look of your own, listen to `EntityHurtEvent` and swap the states for a moment with
+`ActorAnimations.SetLocomotionStates`. A flying creature of the game whose data lets a hit take it down still falls; one that
+got its flight from Kiln doesn't, unless its block sets `fallsWhenHit`. A clip that moves the body by its root can take over
+while it moves it, and the orders count again after it.
 
 #### Tilting the body
 
@@ -270,11 +284,13 @@ never says yes.
   seat and a touchdown at a run all hold. Kiln sets no limit.
 - **The collider doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the ground or a wall.
 - **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side.
-- **Kiln levels the body again by itself,** by at most 6 degrees for each 1/60 s: when an order comes without an attitude,
-  from the touchdown on, and also after the lease, the ride or the mod has ended.
+- **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
+  without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
+  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts.
 - A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
   level.
-- For the looks, let the clips carry most of the lean and add the body's tilt in small amounts.
+- **With a rider, put the lean into `Attitude`, not into the clips.** The rider's place is fixed to the body and doesn't
+  follow a clip that leans. Keep the joint `root` still in every flight clip: one that moves it can take the body over.
 
 What a player sees of it in a real game client hasn't been checked yet.
 
@@ -322,7 +338,8 @@ Use `StartMomentumFlight(authority, profile, momentum)` to supply limits directl
 the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
 toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
 specified deceleration in m/s². A creature in the air keeps its controller: starting the other mode then returns
-`NotReady`, while a start from the ground may name it (since 1.0). A controlled landing uses its own
+`NotReady`, while a start from the ground may name it (since 1.0). During a landing a take-off breaks it off, whatever mode it
+names, and the flight goes on in its own mode. A controlled landing uses its own
 slower approach in either flight mode.
 
 ### Controlled landing
@@ -335,7 +352,8 @@ and buildings are checked for clearance, but a shape the game hasn't registered 
 one. Both answer a
 `LandingCheck`: `Ok` only when `Refusal` is `None`, a `Reason` in words for a log, the surface found, `WaterChecked` and
 the step of the answer, at most half a second old. A place that was never looked at answers `Pending`; ask again a few
-steps later. `CancelLanding(authority)` breaks a landing off, and the creature flies on.
+steps later. For a flight started with `StartFlight` the first answer is always `Pending`, because Kiln looks from the first
+`CheckLanding`, `Land` or `ReadFlight` on. `CancelLanding(authority)` breaks a landing off, and the creature flies on.
 
 | Refusal | Meaning |
 |---|---|
@@ -357,9 +375,13 @@ touches something, and the engine owns the touchdown. Kiln reports `Grounded` on
 action and no flight. `LandFlight(authority, site)` is this landing.
 
 `LandingStyle.Running` has no approach: the creature keeps its way and goes over into a run when its feet reach the
-ground. Velocity orders stay in force until then; without one Kiln keeps the horizontal speed, sinks at 3 m/s, and gives
-up after five seconds without contact. It asks only for ground without water: Kiln looks for those one step ahead, and the
-engine moves the body with collision and decides what happens on contact. On ground too steep to stand on it slides or
+ground. Under velocity orders the landing goes on until the feet touch the ground, or until the creature, ordered down, is
+held within 0.3 m of it for ten steps, as on uneven ground. So keep ordering a descent: an order that stays level never
+lands, and after five seconds the creature flies on. Without an order Kiln keeps the horizontal speed, sinks at 3 m/s, and
+also gives up after five seconds without contact. It asks only for ground without water: Kiln looks for those one step ahead, and the
+engine moves the body with collision and decides what happens on contact. The check doesn't see the game's own props, so a
+landing at a run on a low bridge of the game over water is refused as `Water`: offer another place or `SafeFall`.
+On ground too steep to stand on it slides or
 falls after the touch. It needs a creature whose
 animation leaves the `touchdown` [flight role](../modding/npc-blocks.md#flying-creatures) empty: with a touchdown
 sequence the body would stand still while it plays, so `Running` is refused as `Unavailable`.
