@@ -260,7 +260,7 @@ private:
         std::memset(r, 0, kResourceBytes);
         const ResLayout l;
         const int32_t rel = 0x100 - static_cast<int32_t>(l.params);
-        uint8_t* p = r + 0x100;
+        uint8_t* p = r + 0x100;  // kiln-game-value: not the game's: where this made-up resource keeps its descriptions, as make_resource does
         uint32_t count = 0;
         auto add = [&](const char* name, uint32_t type, const void* value) {
             uint32_t h = 0x811c9dc5u;
