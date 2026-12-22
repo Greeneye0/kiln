@@ -791,8 +791,8 @@
         "BlockUi.DemandWorld"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:331-357",
-        "managed/services/Kiln.Blocks/BlockUi.World.cs:29"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359",
+        "managed/services/Kiln.Blocks/BlockUi.World.cs:32"
       ],
       "confidence": "checked",
       "note": "the live game values are read by kiln.ui.snapshot (core); this row says its table is here (client only)."
@@ -910,7 +910,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:331-357"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
       ],
       "confidence": "checked",
       "note": "the host's time of day, read through kiln.ui.snapshot; also needs kiln.time. Reported by Kiln.Blocks (UiWorldCaps)."
@@ -930,7 +930,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:331-357"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
       ],
       "confidence": "checked",
       "note": "the local player's own inventory, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
@@ -1072,7 +1072,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:331-357"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
       ],
       "confidence": "checked",
       "note": "the local player's vitals, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
