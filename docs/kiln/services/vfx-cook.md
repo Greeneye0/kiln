@@ -45,6 +45,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `rate` | per second; at most 64 spawn per tick | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
+| `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
 | `maxCount` | alive at once, 1 to 4096 | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
@@ -104,7 +105,7 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 |---|---|---|---|---|
 | `color` | `VfxEffectParameterColor` `0x53039620`, RGBA8 sRGB | 0–3 | white | tints particles and light; alpha multiplies alpha |
 | `size` | `VfxEffectParameterFloat` `0x90b5085d` | 4–7 | 1 | particle size |
-| `speed` | float | 8–11 | 1 | start speed |
+| `speed` | float | 8–11 | 1 | start speed, and the emitter's clock for a particle with `"time": "speed"` |
 | `brightness` | float | 12–15 | 1 | particle colour and light |
 | `count` | float | 16–19 | 1 | burst and rate. A burst keeps at least one particle above 0, and what a count above 1 adds comes only as far as `maxCount` has room at that moment |
 | `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
@@ -212,7 +213,7 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
 
 - `notes`: what a block chose on purpose and is still worth knowing (`gameSpriteModule`). Kiln.Blocks logs only the `warnings`.
 - `status`: `"registered"` means the game has this block with this definition; `"pending"` means it's there from the next start. A block with errors isn't listed.
-- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16. `Vfx.PlayAt` without a `lifetime` applies it on its own. It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
+- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16, at speed 1. `Vfx.PlayAt` without a `lifetime` applies it on its own; for particles with `"time": "speed"` it takes the delay and the duration at the speed the play starts with (held to 1/16 at least). It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
 - `budget`: this document alone, against the game's numbers. The boot count over all mods is what decides; `build_status` returns it in the same shape, with `"fingerprint"`.
 - The manifest rule (`clients`) is checked at boot, not here. A pending file stays until deleted, even if the mod stops defining that block.
 

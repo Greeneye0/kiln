@@ -543,6 +543,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.kill_time = v.kill_time;
             info.decals = static_cast<uint32_t>(b.def.decals.size());
             info.stop_after = v.stop_after;
+            info.length = v.length;
             info.loops = v.loops;
             info.definition = b.definition;
             built_blocks.push_back(info);
