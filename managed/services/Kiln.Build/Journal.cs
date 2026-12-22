@@ -444,11 +444,9 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     {
         if (_waterInverse is not null && Array.Exists(_waterInverse.Credits, c => c != 0)) Inverse.AddWater(_waterInverse);
         _waterInverse = null;
-        foreach (var c in _unrecorded)
-        {
-            if (Array.Exists(c.Record!.Credits, units => units != 0)) Inverse.AddWater(c.Record);
-            c.Record = null;
-        }
+        foreach (var run in _unrecorded)
+            if (Array.Exists(run.Record!.Credits, units => units != 0)) Inverse.AddWater(run.Record);  // it stays the run's record
+            else run.Record = null;
         _unrecorded.Clear();
     }
     internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _swept && _itemsDone;
@@ -704,7 +702,6 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
 
     private int StepWater(HistoryGate? gate)
     {
-        _ = Plan;  // the columns as recorded, before this changes any credit (JournalWaterSweep.cs)
         // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
         while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
         if (_waterPatch < 0) return 1;
@@ -715,8 +712,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
         var credit = patch.Credits[cell];
         var amount = Math.Abs(credit);
         var sample = Kiln.Water.World.Sample(box);
-        if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
-        { WaitingForWater = true; return 0; }
+        if (sample.Units is null && Later(sample.Reason)) { WaitingForWater = true; return 0; }
         if (sample.Units is null) { _waterMissing += amount; Incomplete(sample.Reason); }
         else
         {
@@ -775,8 +771,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 if (inverse is not null) Reversed(patch, inverse, cell, credit, now, changed);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
-                else if (credit < 0) _toPour += amount - changed;
-                else _toDraw += amount - changed;
+                else (credit < 0 ? _toPour : _toDraw).Add(patch, cell, amount - changed);
             }
         }
         NextWaterCell();

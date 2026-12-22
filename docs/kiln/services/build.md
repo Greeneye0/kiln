@@ -304,13 +304,17 @@ session-only and water undo is best effort, not an exact rewind of a flowing sim
 column runs on into columns whose turn has not come. A reversal that goes cell by cell and never past a cell's recorded
 level then leaves part of the recorded water out (measured before 1.0: the undo of a drain 30 m wide brought back 68 %).
 What is left after the last cell is now moved over the entry's own columns: poured into the lowest surface first, up to
-the highest surface the entry recorded in that connected area (columns side by side whose water overlapped in height),
-or, where the reversal takes water away, drawn from the highest first, down to the lowest level the area had before the
-edit. Only recorded volume is moved and never more of it; what a rule, zone or base refused is not moved elsewhere.
-Water that has come in since already stands toward the old surface, so pouring never goes above it; drawing may take
-such water, above the old level and up to the missing volume, in place of the water that left. The columns are looked at
-first and then written, at the water pace (128 steps a tick), in up to 8 passes while one still moves water; each write
-is checked and recorded like every other, so a redo takes it out again and a stopped run goes on where it was.
+the surface that stood there before the edit, or, where the reversal takes water away, drawn from the highest first, down
+to the level the water stood at before. A column recorded late goes by its neighbours: water side by side stood at one
+level, down to the floor or ridge between them. So a pool behind a ridge, or a puddle on a ledge over a pool, keeps a level
+of its own, and water that was falling into a pool does not raise it. Nothing is poured into or on top of what has been
+built there since. Only recorded volume is moved and never more of it, also when an undo or a job's rollback stops partway
+and a later one goes on; what a rule, zone or base refused is not moved elsewhere. Water that has come in since already
+stands toward the old surface, so pouring never goes above it; drawing may take such water, above the old level and up to
+the missing volume, in place of the water that left. The columns are looked at first and then written, at the water pace
+(128 steps a tick), in up to 8 passes while one still moves water; each write is checked and recorded like every other, so
+a redo takes it out again and a stopped run goes on where it was. What is left within the sampling's precision (above) is
+tried on up to 128 columns only.
 
 **Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
 the water run off. So a redo that has cut cells waits 8 ticks before its first water, and asks again, a tick later each

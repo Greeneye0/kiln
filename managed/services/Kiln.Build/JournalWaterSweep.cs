@@ -2,261 +2,446 @@
 // Since 1.0. A pool levels out while it is drained, and water poured into one column runs on into columns whose turn has
 // not come. A reversal that goes cell by cell and never past the recorded level then leaves part of the recorded volume
 // undone. What the level kept from its cell is moved at the end, over the entry's own columns: poured into the lowest
-// surface first, up to the highest surface recorded in its connected area, or drawn from the highest first, down to the
-// lowest. Only recorded volume and never more of it; every write is asked about like any other water step and is part of
-// the reversal's record.
+// surface first, up to the surface that stood there before the edit, or drawn from the highest first, down to the level
+// the water stood at before. Only recorded volume and never more of it: each unit moved comes off the credit it was
+// recorded with. Every write is asked about like any other water step and is part of the reversal's record.
 namespace Kiln;
 
 internal sealed partial class JournalReversal
 {
-    // One of the entry's columns in one direction.
-    private sealed class SweptColumn
+    // One run of recorded water in one of the entry's columns. A column can have two: a pool, and a puddle on a ledge above
+    // it. Surfaces are in units above cell 0 (y * 256 + the cell's).
+    private sealed class WaterRun
     {
         internal int X, Z;
-        internal int Bottom = int.MaxValue, Top = int.MinValue;  // the span of its patches' boxes (Top exclusive)
-        internal int Low = int.MaxValue, High = int.MinValue;    // the cells that held water (High exclusive)
-        // Surfaces the patches recorded before their writes, in units above cell 0 (y * 256 + the cell's); null: dry. Held:
-        // the highest. First: of the first patch that saw the column, before water that came back could be seen there.
+        internal int Low, High;  // the cells that held water (High exclusive); the lowest is the run's floor
+        internal int Limit;      // exclusive: where the entry's cells of the column end, or its next run begins
+        // The surface before the edit: the highest standing one a patch recorded (Held), and that of the first patch that
+        // saw the run, before water that came back could be seen there (First); null: dry.
         internal long? Held, First;
         internal bool Seen;
         internal bool Adds, Removes;  // the reversal writes water into it, takes water out of it
-        internal long Target;   // the surface it may be brought to
-        internal int Reach;     // the exclusive top of the cells looked at
-        internal long Surface;  // as last looked at
+        internal long Fill, Drain;    // how far up and how far down it may be brought (Reach)
+        internal int AreaTop;         // the highest High of the runs its water touched, directly or through others
         internal WaterRules[] Rules = [];
-        internal WaterPatch? Record;  // what this run has written there and not yet put in the inverse
-        internal CellBox Span => new(X, Bottom, Z, 1, Top - Bottom, 1);
-        internal CellBox Looked => new(X, Low, Z, 1, Reach - Low, 1);
-        internal SweptColumn For(long target, int reach) =>
-            new() { X = X, Z = Z, Bottom = Bottom, Top = Top, Low = Low, High = High, Rules = Rules, Target = target, Reach = reach };
+        // The runs in the four columns round it whose water overlapped its own in height: water moves between them.
+        internal readonly List<WaterRun> Beside = new(4);
+        internal WaterPatch? Record;  // what the walk has written there: a patch of the inverse, or one of _unrecorded
+        internal long Floor => Low * (long)Water.UnitsPerCell;
     }
 
-    // One direction of the move: its columns are looked at, put in order, then written in that order; water flows while a
-    // pass walks them, so another pass follows while one still moves water.
-    private sealed class WaterSweep(bool pour, List<SweptColumn> columns)
+    // A run in one direction of the walk: what it is brought to and the cells looked at for it.
+    private sealed class SweptColumn(WaterRun run, long target, int top)
+    {
+        internal readonly WaterRun Run = run;
+        internal readonly long Target = target;
+        internal readonly CellBox Looked = new(run.X, run.Low, run.Z, 1, Math.Max(1, top - run.Low), 1);
+        internal long Surface;  // as last looked at
+    }
+
+    // The volume the level kept from its cells in one direction, by the cell it was recorded at. What is moved instead
+    // comes off those cells' credits, so an entry that is kept with a part undone (a job's rollback that stopped) never
+    // gives the same water a second time.
+    private sealed class Leftover
+    {
+        private readonly List<(WaterPatch Patch, int Cell)> _cells = new();
+        private int _next;
+        internal long Units { get; private set; }
+
+        internal void Add(WaterPatch patch, int cell, int units)
+        {
+            if (units <= 0) return;
+            _cells.Add((patch, cell));
+            Units += units;
+        }
+
+        internal void Take(int units)
+        {
+            Units -= units;
+            while (units > 0 && _next < _cells.Count)
+            {
+                var (patch, cell) = _cells[_next];
+                var credit = patch.Credits[cell];
+                var n = Math.Min(Math.Abs(credit), units);
+                patch.Credits[cell] = credit - Math.Sign(credit) * n;
+                units -= n;
+                if (n == Math.Abs(credit)) _next++;
+            }
+        }
+    }
+
+    // One direction of the walk: its columns are looked at, put in order, then written in that order; water flows while a
+    // pass goes over them, so another pass follows while one still moves water.
+    private sealed class WaterSweep(bool pour, Leftover left, List<SweptColumn> columns, bool brief)
     {
         internal readonly bool Pour = pour;
+        internal readonly Leftover Left = left;
         internal readonly List<SweptColumn> Columns = columns;
-        internal readonly List<string> Why = new();  // why a column was passed over
-        internal bool Looking = true;
+        internal readonly List<string> Why = new();  // why a column was passed over, each reason once
+        internal readonly int Count = brief ? Math.Min(columns.Count, BriefColumns) : columns.Count;
+        internal bool Looking = !brief;
         internal int Next, Pass = 1;
+        internal void Again() { Pass++; Moved = 0; Next = 0; Looking = !brief; }
         internal long Moved;  // units this pass
+        internal void Passed(string why) { if (!Why.Contains(why)) Why.Add(why); Next++; }
     }
 
     // A pass places most of what is left; a later one finds the room that flowing water has opened again since.
     private const int SweepPasses = 8;
+    // What is left but within the sampling's precision (WaterShort) is not worth a walk over every column. It is tried on
+    // this many, about a tick's water steps, so that undo and redo in turn do not lose a little each time.
+    private const int BriefColumns = 128;
 
-    // Water the level kept the reversal from restoring cell by cell (or the game took less of), in units.
-    private long _toPour, _toDraw;
+    private readonly Leftover _toPour = new(), _toDraw = new();
     private bool _swept = entry.Water.Count == 0;
     private readonly List<WaterSweep> _sweeps = new();
-    private readonly List<SweptColumn> _unrecorded = new();  // columns with a Record
+    private readonly List<WaterRun> _unrecorded = new();  // runs whose Record is not in the inverse yet
+    private Dictionary<(int X, int Z), List<WaterPatch>>? _written;  // the inverse's patches by column, once the walk writes
     private (List<SweptColumn> Pour, List<SweptColumn> Draw)? _plan;
 
-    // The columns of both directions, from the patches as they were recorded: worked out before the first water step
-    // changes any credit.
-    private (List<SweptColumn> Pour, List<SweptColumn> Draw) Plan => _plan ??= PlanSweeps(entry.Water);
-
-    private static (List<SweptColumn>, List<SweptColumn>) PlanSweeps(IReadOnlyList<WaterPatch> patches)
+    // What each patch's credits asked for, before any was used: water into its cells, out of them, or both.
+    [Flags] private enum Moves : byte { None, Adds = 1, Removes = 2 }
+    private readonly Moves[] _moves = Array.ConvertAll(entry.Water.ToArray(), static p =>
     {
-        var found = new Dictionary<(int X, int Z), SweptColumn>();
-        var all = new List<SweptColumn>();
-        foreach (var p in patches)
+        var moves = Moves.None;
+        foreach (var credit in p.Credits) moves |= credit < 0 ? Moves.Adds : credit > 0 ? Moves.Removes : Moves.None;
+        return moves;
+    });
+
+    // The columns of both directions, from the patches as they were recorded. Worked out once, when something is left to
+    // move or a gate asks about it: it goes over the whole entry.
+    private (List<SweptColumn> Pour, List<SweptColumn> Draw) Plan => _plan ??= PlanSweeps(entry.Water, _moves);
+
+    private static (List<SweptColumn>, List<SweptColumn>) PlanSweeps(List<WaterPatch> patches, Moves[] moves)
+    {
+        var at = new Dictionary<(int X, int Z), int>(patches.Count);
+        var columns = new List<(int First, List<int>? More)>(patches.Count);  // indexes of a column's patches, in order
+        for (var i = 0; i < patches.Count; i++)
         {
-            if (!found.TryGetValue((p.Box.X, p.Box.Z), out var c))
-            {
-                found[(p.Box.X, p.Box.Z)] = c = new() { X = p.Box.X, Z = p.Box.Z };
-                all.Add(c);
-            }
-            c.Bottom = Math.Min(c.Bottom, p.Box.Y);
-            c.Top = Math.Max(c.Top, p.Box.Y + p.Box.SizeY);
-            if (p.Rules.Length > 0) c.Rules = WaterRules.Merge(c.Rules, p.Rules);
-            long? surface = null;
-            var saw = false;
-            for (var i = 0; i < p.Credits.Length; i++)
-            {
-                // (a cell with neither water nor credit: dry, or one a reversal's record did not write)
-                if (p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0) continue;
-                var y = p.Box.Y + i;
-                saw = true;
-                c.Low = Math.Min(c.Low, y);
-                c.High = Math.Max(c.High, y + 1);
-                if (p.Before[i] > 0) surface = y * (long)Water.UnitsPerCell + p.Before[i];
-                c.Adds |= p.Credits[i] < 0;
-                c.Removes |= p.Credits[i] > 0;
-            }
-            if (surface is { } top) c.Held = Math.Max(c.Held ?? long.MinValue, top);
-            if (saw && !c.Seen) { c.Seen = true; c.First = surface; }
+            var key = (patches[i].Box.X, patches[i].Box.Z);
+            if (at.TryAdd(key, columns.Count)) { columns.Add((i, null)); continue; }
+            var c = at[key];
+            if (columns[c].More is { } more) more.Add(i);
+            else columns[c] = (columns[c].First, [i]);
         }
-        all.RemoveAll(c => c.High == int.MinValue);
+        var runs = new List<WaterRun>(columns.Count);
+        var firstRun = new int[columns.Count + 1];  // runs[firstRun[c]..firstRun[c + 1]] are column c's
+        for (var c = 0; c < columns.Count; c++)
+        {
+            Runs(patches, moves, columns[c].First, columns[c].More, runs);
+            firstRun[c + 1] = runs.Count;
+        }
+        for (var c = 0; c < columns.Count; c++)
+        {
+            var box = patches[columns[c].First].Box;
+            for (var side = 0; side < 2; side++)
+            {
+                if (!at.TryGetValue(side == 0 ? (box.X + 1, box.Z) : (box.X, box.Z + 1), out var o)) continue;
+                for (var i = firstRun[c]; i < firstRun[c + 1]; i++)
+                for (var j = firstRun[o]; j < firstRun[o + 1]; j++)
+                    if (Math.Max(runs[i].Low, runs[j].Low) < Math.Min(runs[i].High, runs[j].High))
+                    { runs[i].Beside.Add(runs[j]); runs[j].Beside.Add(runs[i]); }
+            }
+        }
+        Reach(runs);
         var pour = new List<SweptColumn>();
         var draw = new List<SweptColumn>();
-        foreach (var area in Areas(all))
+        foreach (var run in runs)
         {
-            var highest = area.Max(c => c.Held);  // null: the area was dry before
-            var lowest = area.Min(c => c.First ?? c.Low * (long)Water.UnitsPerCell);
-            var reach = area.Max(c => c.High);
-            foreach (var c in area)
-            {
-                if (c.Adds && highest is { } up)
-                {
-                    var target = Math.Min(up, c.Top * (long)Water.UnitsPerCell);
-                    var cells = (int)((target + Water.UnitsPerCell - 1) / Water.UnitsPerCell);
-                    pour.Add(c.For(target, Math.Min(c.Top, Math.Max(c.High, cells))));
-                }
-                if (c.Removes) draw.Add(c.For(Math.Max(lowest, c.Low * (long)Water.UnitsPerCell), Math.Min(c.Top, reach)));
-            }
+            if (run.Adds && run.Fill > run.Floor)
+                pour.Add(new(run, run.Fill, Math.Min(run.Limit, Math.Max(run.High, CeilingCell(run.Fill)))));
+            if (run.Removes) draw.Add(new(run, run.Drain, Math.Min(run.Limit, run.AreaTop)));
         }
         return (pour, draw);
     }
 
-    // Columns side by side whose water overlapped in height: water moves between them.
-    private static IEnumerable<List<SweptColumn>> Areas(List<SweptColumn> columns)
+    private static int CeilingCell(long surface) => (int)((surface + Water.UnitsPerCell - 1) / Water.UnitsPerCell);
+
+    // Adds the runs of one column, lowest first: cells next to each other that held water in any of its patches.
+    private static void Runs(List<WaterPatch> all, Moves[] moves, int first, List<int>? more, List<WaterRun> runs)
     {
-        var at = columns.ToDictionary(c => (c.X, c.Z));
-        var seen = new HashSet<SweptColumn>();
-        var next = new Stack<SweptColumn>();
-        foreach (var first in columns)
+        var box = all[first].Box;
+        int bottom = box.Y, top = box.Y + box.SizeY, count = 1 + (more?.Count ?? 0), start = runs.Count;
+        for (var k = 1; k < count; k++)
         {
-            if (!seen.Add(first)) continue;
-            var area = new List<SweptColumn>();
-            next.Push(first);
-            while (next.TryPop(out var c))
+            var b = all[more![k - 1]].Box;
+            bottom = Math.Min(bottom, b.Y); top = Math.Max(top, b.Y + b.SizeY);
+        }
+        Span<bool> wet = top - bottom <= 512 ? stackalloc bool[top - bottom] : new bool[top - bottom];
+        wet.Clear();
+        for (var k = 0; k < count; k++)
+        {
+            var p = all[k == 0 ? first : more![k - 1]];
+            for (var i = 0; i < p.Credits.Length; i++)
+                // (a cell with neither water nor credit: dry, or one a reversal's record did not write)
+                if (p.Before[i] != 0 || p.After[i] != 0 || p.Credits[i] != 0) wet[p.Box.Y - bottom + i] = true;
+        }
+        for (var i = 0; i < wet.Length; i++)
+        {
+            if (!wet[i]) continue;
+            var run = new WaterRun { X = box.X, Z = box.Z, Low = bottom + i, Limit = top };
+            while (i < wet.Length && wet[i]) i++;
+            run.High = bottom + i;
+            if (runs.Count > start) runs[^1].Limit = run.Low;
+            runs.Add(run);
+        }
+        for (var r = start; r < runs.Count; r++)
+        for (var k = 0; k < count; k++)
+        {
+            var run = runs[r];
+            var index = k == 0 ? first : more![k - 1];
+            var p = all[index];
+            int from = Math.Max(run.Low, p.Box.Y) - p.Box.Y, to = Math.Min(run.High, p.Box.Y + p.Box.SizeY) - p.Box.Y;
+            long? surface = null;
+            bool saw = false, wetBelow = false, stands = true;
+            for (var i = from; i < to; i++)
             {
-                area.Add(c);
-                foreach (var side in new[] { (c.X - 1, c.Z), (c.X + 1, c.Z), (c.X, c.Z - 1), (c.X, c.Z + 1) })
-                    if (at.TryGetValue(side, out var o) && Math.Max(o.Low, c.Low) < Math.Min(o.High, c.High) && seen.Add(o))
-                        next.Push(o);
+                if (p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0) continue;
+                saw = true;
+                if (p.Before[i] == 0) continue;
+                surface = (p.Box.Y + i) * (long)Water.UnitsPerCell + p.Before[i];
+                // Less than half a cell of water with more above it is falling, not standing: no surface to pour up to. (The
+                // lowest cell may hold little because ground fills the rest of it.)
+                stands &= !wetBelow || p.Before[i] >= Water.UnitsPerCell / 2 || i + 1 >= to || p.Before[i + 1] == 0;
+                if (stands) run.Held = Math.Max(run.Held ?? long.MinValue, surface.Value);
+                wetBelow = true;
             }
-            yield return area;
+            if (!saw) continue;
+            run.Adds |= (moves[index] & Moves.Adds) != 0;
+            run.Removes |= (moves[index] & Moves.Removes) != 0;
+            if (run.Rules.Length == 0) run.Rules = p.Rules;
+            else if (p.Rules.Length > 0) run.Rules = WaterRules.Merge(run.Rules, p.Rules);
+            if (!run.Seen) { run.Seen = true; run.First = surface; }
         }
     }
 
-    // What the main pass left to move, decided when its last patch is done. The same measure as an incomplete result:
-    // a sampling's few units are not worth a walk over the columns.
-    private void BeginSweeps()
+    // How far each run may be filled and drained. A column whose turn came late was recorded with the water that had run
+    // into or out of it by then, so its neighbours say more: water side by side stood at one level, as far as that is above
+    // both floors. The highest level that reached a run is what it may be filled to, the lowest it drained toward what it
+    // may be drawn down to. A ridge between two pools ends both at its top.
+    private static void Reach(List<WaterRun> runs)
     {
-        if (WaterShort(_toDraw, _waterRecorded)) _sweeps.Add(new(false, Plan.Draw));  // drawing first, as the main pass
-        if (WaterShort(_toPour, _waterRecorded)) _sweeps.Add(new(true, Plan.Pour));
-        _swept = _sweeps.Count == 0;
+        var next = new PriorityQueue<WaterRun, long>();
+        foreach (var run in runs)
+        {
+            run.Fill = run.Held ?? long.MinValue;
+            if (run.Held is not null) next.Enqueue(run, -run.Fill);
+        }
+        while (next.TryDequeue(out var run, out var order))
+        {
+            if (-order != run.Fill) continue;  // raised since
+            foreach (var o in run.Beside)
+                if (run.Fill > o.Floor && run.Fill > o.Fill) { o.Fill = run.Fill; next.Enqueue(o, -o.Fill); }
+        }
+        foreach (var run in runs)
+        {
+            run.Drain = run.First ?? run.Floor;
+            next.Enqueue(run, run.Drain);
+        }
+        while (next.TryDequeue(out var run, out var order))
+        {
+            if (order != run.Drain) continue;  // lowered since
+            foreach (var o in run.Beside)
+                if (Math.Max(run.Drain, o.Floor) is var down && down < o.Drain) { o.Drain = down; next.Enqueue(o, down); }
+        }
+        var area = new List<WaterRun>();
+        foreach (var first in runs)
+        {
+            if (first.AreaTop != 0) continue;
+            area.Clear(); area.Add(first); first.AreaTop = first.High;
+            var top = first.High;
+            for (var i = 0; i < area.Count; i++)
+                foreach (var o in area[i].Beside)
+                    if (o.AreaTop == 0) { o.AreaTop = o.High; area.Add(o); top = Math.Max(top, o.High); }
+            foreach (var run in area) run.AreaTop = top;
+        }
+        foreach (var run in runs)
+            if (run.Fill != long.MinValue) run.Fill = Math.Min(run.Fill, run.Limit * (long)Water.UnitsPerCell);
     }
 
-    private long Left(WaterSweep s) => s.Pour ? _toPour : _toDraw;
+    // What the main pass left to move, decided when its last patch is done. The measure of a whole walk is that of an
+    // incomplete result: a sampling's few units are not worth one.
+    private void BeginSweeps()
+    {
+        if (_toDraw.Units > 0) _sweeps.Add(new(false, _toDraw, Plan.Draw, Brief(_toDraw)));  // drawing first, as the main pass
+        if (_toPour.Units > 0) _sweeps.Add(new(true, _toPour, Plan.Pour, Brief(_toPour)));
+        _swept = _sweeps.Count == 0;
+    }
+    private bool Brief(Leftover left) => !WaterShort(left.Units, _waterRecorded);
 
     // One step: one column looked at or written (the water pace counts it).
     private int StepSweep(HistoryGate? gate)
     {
         var s = _sweeps[0];
-        if (Left(s) <= 0 || s.Next >= s.Columns.Count)
+        if (s.Left.Units <= 0 || s.Next >= s.Count)
         {
             EndPass(s);
             return 1;
         }
         var c = s.Columns[s.Next];
+        var run = c.Run;
         var (units, why) = Kiln.Water.World.Sample(c.Looked);
-        if (units is null && why is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
-        { WaitingForWater = true; return 0; }
-        if (units is null) { s.Why.Add(why); s.Next++; return 1; }
-        var surface = c.Low * (long)Water.UnitsPerCell;
+        if (units is null && Later(why)) { WaitingForWater = true; return 0; }
+        if (units is null) { s.Passed(why); return 1; }
+        var surface = run.Floor;
         for (var i = units.Length - 1; i >= 0; i--)
-            if (units[i] > 0) { surface = (c.Low + i) * (long)Water.UnitsPerCell + units[i]; break; }
+            if (units[i] > 0) { surface = (run.Low + i) * (long)Water.UnitsPerCell + units[i]; break; }
         if (s.Looking) { c.Surface = surface; s.Next++; return 1; }
 
-        var room = s.Pour ? c.Target - surface : surface - c.Target;
-        var n = (int)Math.Min(Math.Min(room, Left(s)), int.MaxValue);
+        var room = s.Pour ? OpenUpTo(c, ref surface) - surface : surface - c.Target;
+        var n = (int)Math.Min(Math.Min(room, s.Left.Units), int.MaxValue);
         if (n <= 0) { s.Next++; return 1; }
         // the cells the write reaches: up from the surface, or down from it
         var from = (int)Math.Floor((s.Pour ? surface : surface - n) / (double)Water.UnitsPerCell);
         var to = (int)Math.Ceiling((s.Pour ? surface + n : surface) / (double)Water.UnitsPerCell);
-        var cells = new CellBox(c.X, from, c.Z, 1, Math.Max(1, to - from), 1);
+        var cells = new CellBox(run.X, from, run.Z, 1, Math.Max(1, to - from), 1);
+        var calls = gate?.Calls;
         if (gate?.RefusesNow(HistoryBox.Of(HistoryPart.Footprint(cells)), HistoryPart.Ground) is { } no)
         { Denied = no; return 0; }
-        if (Refusal(c.Rules, cells) is { Length: > 0 } refusal) { s.Why.Add(refusal); s.Next++; return 1; }
+        // (a BasePermission that changed this very water: a later pass looks at the column again)
+        if (gate?.Calls != calls && !(Kiln.Water.World.Sample(c.Looked).Units is { } again && again.AsSpan().SequenceEqual(units)))
+        { s.Next++; return 1; }
+        if (Refusal(run.Rules, cells) is { Length: > 0 } refusal) { s.Passed(refusal); return 1; }
 
-        // the record first, as every water step (an exception out of the write never loses it)
-        if (c.Record is null)
-        {
-            Inverse.Water.EnsureCapacity(Inverse.Water.Count + _unrecorded.Count + 1);
-            _unrecorded.EnsureCapacity(_unrecorded.Count + 1);
-            var height = c.Top - c.Bottom;
-            c.Record = new(c.Span, new ushort[height], new ushort[height]) { Rules = c.Rules };
-            _unrecorded.Add(c);
-        }
-        Note(c, units, surface, s.Pour, n, 1);
+        Recording(run);  // room for the record before the write
         // the cell the game is asked at: the one the water goes on, or the top of what is there
         var aim = (int)Math.Floor((s.Pour ? surface : surface - 1) / (double)Water.UnitsPerCell);
-        var center = Kiln.Water.Center(new(c.X, aim, c.Z));
+        var center = Kiln.Water.Center(new(run.X, aim, run.Z));
         var radius = Kiln.Water.World.Grid.CellSize / 2;
-        var result = s.Pour
-            ? Kiln.Water.Writes.Add(center, n, radius, false)
-            : Kiln.Water.Writes.Remove(center, n, radius);
-        if (result.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Units == 0)
+        // An exception out of the write counts as all of it written: a redo then puts back what may be gone, and no later
+        // step moves it a second time. Nothing in `finally` allocates.
+        var moved = n;
+        try
         {
-            Note(c, units, surface, s.Pour, n, -1);
-            WaitingForWater = true; return 0;
+            var result = s.Pour
+                ? Kiln.Water.Writes.Add(center, n, radius, false)
+                : Kiln.Water.Writes.Remove(center, n, radius);
+            moved = Math.Clamp(result.Units, 0, n);
+            if (result.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Units == 0)
+            { moved = 0; WaitingForWater = true; return 0; }
+            if (result.Status != WaterStatus.Ok) s.Passed(Kiln.Water.Reason(result.Status));
+            else s.Next++;
+            return 1;
         }
-        var moved = Math.Clamp(result.Units, 0, n);
-        if (moved != n) { Note(c, units, surface, s.Pour, n, -1); Note(c, units, surface, s.Pour, moved, 1); }
-        if (s.Pour) _toPour -= moved; else _toDraw -= moved;
-        s.Moved += moved;
-        _waterRestored += moved; _waterMissing -= moved;
-        if (result.Status != WaterStatus.Ok) s.Why.Add(Kiln.Water.Reason(result.Status));
-        s.Next++;
-        return 1;
+        finally
+        {
+            if (moved > 0)
+            {
+                Note(run, units, surface, s.Pour, moved);
+                s.Left.Take(moved);
+                s.Moved += moved;
+                _waterRestored += moved; _waterMissing -= moved;
+            }
+        }
     }
+
+    // A sampling the world refuses for this tick only.
+    private static bool Later(string why) => why is "BudgetExceeded" or "FrameBudget" or "WorldNotReady";
+
+    // How high water may be poured on `surface`: up to the target, but not into or past a cell that has been closed since
+    // the edit. A dry column built up from its floor takes the water on top of that. (Without its voxel tiles, which water
+    // does not need, nobody has built there.)
+    private static long OpenUpTo(SweptColumn c, ref long surface)
+    {
+        if (surface >= c.Target || !Kiln.Water.World.IsLoaded(c.Looked)) return c.Target;
+        var voxels = Kiln.Water.World.Read(c.Looked);
+        var y = (int)(surface / Water.UnitsPerCell) - c.Run.Low;
+        if (surface == c.Run.Floor)
+        {
+            while (y < voxels.Length && Closed(voxels[y])) y++;
+            surface = (c.Run.Low + y) * (long)Water.UnitsPerCell;
+        }
+        while (y < voxels.Length && !Closed(voxels[y])) y++;
+        return Math.Min(c.Target, (c.Run.Low + y) * (long)Water.UnitsPerCell);
+    }
+    private static bool Closed(Voxel v) => v.IsSolid || v.IsBuilding;
 
     // The end of looking (the columns go in order of their surfaces) or of a pass of writes.
     private void EndPass(WaterSweep s)
     {
-        if (Left(s) > 0 && s.Looking)
+        if (s.Left.Units > 0 && s.Looking)
         {
             var ordered = s.Pour ? s.Columns.OrderBy(c => c.Surface).ToList() : s.Columns.OrderByDescending(c => c.Surface).ToList();
             s.Columns.Clear();
             s.Columns.AddRange(ordered);
             s.Looking = false; s.Next = 0;
+            return;
         }
-        else if (Left(s) > 0 && s.Moved > 0 && s.Pass < SweepPasses)
-        {
-            s.Pass++; s.Moved = 0;
-            s.Looking = true; s.Next = 0;
-        }
-        else
-        {
-            if (Left(s) > 0)
-                foreach (var why in s.Why) Incomplete(why);
-            _sweeps.RemoveAt(0);
-            if (_sweeps.Count > 0) return;
-            AddWaterRecord();
-            _swept = true;
-        }
+        if (s.Left.Units > 0 && s.Moved > 0 && s.Pass < SweepPasses) { s.Again(); return; }
+        if (WaterShort(s.Left.Units, _waterRecorded))
+            foreach (var why in s.Why) Incomplete(why);
+        AddWaterRecord();  // (first: should it fail, this sweep is still the current one)
+        _sweeps.RemoveAt(0);
+        _swept = _sweeps.Count == 0;
     }
 
-    // `amount` units written at the column's surface (poured up from it, or drawn down from it) go into its record cell by
-    // cell, as the write's own cells would: sign 1 adds them, -1 takes them back.
-    private static void Note(SweptColumn c, ushort[] looked, long surface, bool pour, int amount, int sign)
+    // Where what the walk writes in this run is recorded. The inverse's newest patch over the run takes it, so that undo and
+    // redo in turn do not add a patch a column each time; else a patch of its own.
+    private void Recording(WaterRun run)
     {
-        var record = c.Record!;
-        var left = amount;
-        var y = (int)Math.Floor((pour ? surface : surface - 1) / (double)Water.UnitsPerCell);
-        for (; left > 0 && y >= c.Low && y < c.Top; y += pour ? 1 : -1)
+        if (run.Record is null)
         {
-            var level = y - c.Low < looked.Length ? looked[y - c.Low] : (ushort)0;  // above what was looked at: dry
-            var take = Math.Min(left, pour ? Water.UnitsPerCell - level : level);
+            if (_written is null)
+            {
+                var written = new Dictionary<(int X, int Z), List<WaterPatch>>();
+                foreach (var p in Inverse.Water)
+                {
+                    if (!written.TryGetValue((p.Box.X, p.Box.Z), out var column)) written[(p.Box.X, p.Box.Z)] = column = new(1);
+                    column.Add(p);
+                }
+                _written = written;
+            }
+            if (_written.TryGetValue((run.X, run.Z), out var patches))
+                for (var i = patches.Count - 1; i >= 0; i--)
+                {
+                    var p = patches[i];
+                    if (p.Box.Y <= run.Low && p.Box.Y + p.Box.SizeY >= run.Limit)
+                    {
+                        p.Rules = WaterRules.Merge(p.Rules, run.Rules);
+                        run.Record = p;
+                        break;
+                    }
+                    if (p.Box.Y < run.Limit && p.Box.Y + p.Box.SizeY > run.Low) break;  // a part of it: that order stays
+                }
+            if (run.Record is null)
+            {
+                Inverse.Water.EnsureCapacity(Inverse.Water.Count + _unrecorded.Count + 1);
+                _unrecorded.EnsureCapacity(_unrecorded.Count + 1);
+                var height = run.Limit - run.Low;
+                run.Record = new(new(run.X, run.Low, run.Z, 1, height, 1), new ushort[height], new ushort[height]) { Rules = run.Rules };
+                _unrecorded.Add(run);
+            }
+        }
+        Inverse.WaterChanged();
+    }
+
+    // `amount` units written at the run's surface (poured up from it, or drawn down from it) go into its record cell by cell,
+    // as the write's own cells would.
+    private static void Note(WaterRun run, ushort[] looked, long surface, bool pour, int amount)
+    {
+        var record = run.Record!;
+        var y = (int)Math.Floor((pour ? surface : surface - 1) / (double)Water.UnitsPerCell);
+        for (; amount > 0 && y >= run.Low && y < run.Limit; y += pour ? 1 : -1)
+        {
+            var level = y - run.Low < looked.Length ? looked[y - run.Low] : (ushort)0;  // above what was looked at: dry
+            var take = Math.Min(amount, pour ? Water.UnitsPerCell - level : level);
             if (take <= 0) continue;
-            left -= take;
-            var i = y - c.Bottom;
+            amount -= take;
+            var i = y - record.Box.Y;
             if (record.Credits[i] == 0) record.Before[i] = level;
-            record.Credits[i] += sign * (pour ? take : -take);
+            record.Credits[i] += pour ? take : -take;
             record.After[i] = (ushort)Math.Clamp((long)record.Before[i] + record.Credits[i], 0, ushort.MaxValue);
             if (record.Credits[i] == 0) record.Before[i] = record.After[i] = 0;
         }
     }
 
-    // The columns still to be moved over, as the gate asks about them before the first write.
+    // The columns still to be moved over, as the gate asks about them before the first write: those of the walk that has
+    // begun, else all there can be.
     private void SweepParts(List<HistoryPart> parts)
     {
         if (_swept) return;
-        foreach (var c in Plan.Draw.Concat(Plan.Pour))
+        var columns = _sweeps.Count == 0 ? Plan.Draw.Concat(Plan.Pour) : _sweeps.Where(s => s.Left.Units > 0).SelectMany(s => s.Columns.Take(s.Count));
+        foreach (var c in columns)
         {
             var asked = HistoryPart.Footprint(c.Looked);
             parts.Add(new(asked, HistoryPart.Ground, () => [HistoryBox.Of(asked)]));

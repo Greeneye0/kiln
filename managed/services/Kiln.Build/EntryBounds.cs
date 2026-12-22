@@ -47,6 +47,9 @@ internal sealed partial class JournalEntry
         if (first >= 0) Bound(patch.Box with { Y = patch.Box.Y + first, SizeY = last - first + 1 });
     }
 
+    // A water patch that may be in _bounds already has been written to again.
+    internal void WaterChanged() => _boundedWater = 0;
+
     // Together they cover everything the entry changes; empty when nothing of it has a place in the world.
     internal IReadOnlyList<CellBox> Boxes
     {
