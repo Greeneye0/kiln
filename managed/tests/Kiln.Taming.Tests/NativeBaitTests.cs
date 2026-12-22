@@ -107,6 +107,19 @@ public sealed class NativeBaitTests : IDisposable
         for (var t = 0.0; t < seconds; t += 0.5) Step();
     }
 
+    // one server step of the service tick (60 a second), for the ground waits that act every step
+    private void OneStep(double seconds = 1 / 60.0)
+    {
+        _w.Now += seconds;
+        NativeTamingRuntime.Tick(++_step);
+    }
+
+    private void GroundNotThereYet(string reason = "NotLoaded")
+    {
+        _w.GroundY = null;
+        _w.GroundWhy = reason;
+    }
+
     private static EntityId Placed(NativeTamingTests.FakeWorld w, int i = 0) => new(9001u + (uint)i);
 
     [Fact]
@@ -725,5 +738,202 @@ public sealed class NativeBaitTests : IDisposable
         Assert.Equal(0, mod.RetiringHandlers);
         Assert.Equal(0, NativeBaitRuntime.Count);
         Assert.Equal(Placed(_w), Assert.Single(_w.Destroyed));
+    }
+
+    // kiln#387's client pass: a ground ray at a spot nothing has read yet answers NotLoaded, even 10 m from the player, and
+    // the same spot has ground two or three steps later. A placement whose ray answers that, or that the step's ray budget
+    // stopped, casts it again once a step for up to a second; a first ray that hits still places in the same step.
+    [Theory]
+    [InlineData("NotLoaded")]
+    [InlineData("BudgetExceeded")]
+    [InlineData("FrameBudget")]
+    public void A_ground_ray_without_data_yet_is_cast_again_in_the_next_steps_and_places_once_it_hits(string reason)
+    {
+        GroundNotThereYet(reason);
+        var t = NativeTaming.PlaceBait(Dog);
+        Assert.False(t.IsCompleted);                                // waiting for the ground, not refused
+        Assert.Empty(_w.Spawned);
+        NativeTamingRuntime.Tick(_step);                            // the step of the call: its ray is spent
+        Assert.Single(_w.GroundAsked);
+        OneStep();
+        Assert.Equal(2, _w.GroundAsked.Count);                      // one ray in each step
+        Assert.False(t.IsCompleted);
+        Assert.Equal(1, NativeBaitRuntime.Waiting);
+
+        _w.GroundY = 4.6;                                           // the data came
+        OneStep();
+        Assert.Equal(3, _w.GroundAsked.Count);
+        var (template, at) = Assert.Single(_w.Spawned);
+        Assert.Equal(DogBait, template);
+        Assert.Equal(12.5, at.X, 3);
+        Assert.Equal(4.6 + NativeBaitRuntime.Lift, at.Y, 3);
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+        Assert.False(t.IsCompleted);                                // placed is not sensed, as after a first ray that hits
+
+        _w.Set(Dog, Pursue, bait: Placed(_w).Value);
+        for (var i = 0; i < 5; i++) OneStep();                      // the watch looks every 5th step
+        Assert.Equal(Placed(_w), t.Result);
+        Assert.Equal(3, _w.GroundAsked.Count);
+    }
+
+    [Theory]
+    [InlineData("OutOfGrid")]
+    [InlineData("WorldNotReady")]
+    [InlineData("no ground within 10 m below")]
+    public void Any_other_ground_miss_still_answers_at_once(string reason)
+    {
+        GroundNotThereYet(reason);
+        var t = NativeTaming.PlaceBait(Dog);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Contains(_said, s => s == "NoGround: " + reason);
+        OneStep();
+        Assert.Single(_w.GroundAsked);
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+    }
+
+    [Fact]
+    public void Ground_that_stays_unloaded_answers_no_ground_after_a_second_and_casts_no_more()
+    {
+        GroundNotThereYet();
+        var t = NativeTaming.PlaceBait(Dog);
+        for (var i = 0; i < 50; i++) OneStep();                     // 50 steps at 60 a second: inside the second
+        Assert.False(t.IsCompleted);
+        Assert.Equal(51, _w.GroundAsked.Count);
+        for (var i = 0; i < 12; i++) OneStep();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Contains(_said, s => s.StartsWith("NoGround: NotLoaded"));
+        var rays = _w.GroundAsked.Count;
+        Assert.InRange(rays, 60, 62);                               // about a second of steps, never more
+        OneStep();
+        Assert.Equal(rays, _w.GroundAsked.Count);
+        Assert.Empty(_w.Spawned);
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+    }
+
+    [Fact]
+    public void A_later_ray_aims_from_where_the_animal_is_then()
+    {
+        GroundNotThereYet();
+        var t = NativeTaming.PlaceBait(Dog);
+        _w.At = new WorldPosition(30, 6, 40);                       // it walked on
+        _w.YawDeg = 0;                                              // and turned to +Z
+        _w.GroundY = 5.2;
+        OneStep();
+        var (_, at) = Assert.Single(_w.Spawned);
+        Assert.Equal(30, at.X, 3);
+        Assert.Equal(42.5, at.Z, 3);
+        Assert.Equal(5.2 + NativeBaitRuntime.Lift, at.Y, 3);
+        Assert.False(t.IsCompleted);
+    }
+
+    // Before each new ray the call's own checks are made again: the mod, the world, the same animal (its incarnation), no
+    // bait chosen meanwhile, steps still to make, placement still on. Any change ends the wait with none and no ray.
+    [Theory]
+    [InlineData("unload", "Unloaded")]
+    [InlineData("world", "WorldEnded")]
+    [InlineData("stopping", "WorldEnded")]
+    [InlineData("off", "Unavailable")]
+    [InlineData("gone", "CreatureGone")]
+    [InlineData("replaced", "CreatureGone")]
+    [InlineData("bait", "HasBait")]
+    [InlineData("tamed", "NoLongerWild")]
+    [InlineData("complete", "Complete")]
+    public void A_wait_ends_with_none_and_no_ray_when_the_mod_the_world_or_the_animal_changed(string change, string word)
+    {
+        GroundNotThereYet();
+        var t = NativeTaming.PlaceBait(Dog);
+        switch (change)
+        {
+            case "unload": NativeBaitRuntime.Retire(_modA); break;
+            case "world": ++_epoch; break;
+            case "stopping": NativeBaitRuntime.Phase = () => ServerPhase.Stopping; break;
+            case "off": NativeTamingRuntime.BaitOn = () => false; break;
+            case "gone": _w.Alive.Remove(Dog); _w.Parts.Remove((Dog, "DynamicWildlife")); break;
+            case "replaced": _w.Generations[Dog] = 2; break;          // another animal under the same id
+            case "bait": _w.Alive.Add(new EntityId(777)); _w.Set(Dog, Pursue, bait: 777); break;
+            case "tamed": _w.Parts[(Dog, "IsTame")] = new byte[1]; break;
+            case "complete": _w.Set(Dog, Roaming, progress: 2); break;
+        }
+        _w.GroundY = 4.6;                                           // the ground is there now: a ray would place
+        OneStep();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Single(_w.GroundAsked);                              // no ray after the change
+        Assert.Empty(_w.Spawned);
+        Assert.Contains(_said, s => s.StartsWith(word));
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+    }
+
+    // A host that leaves for another world: the next world's steps may count from the start again. The wait still ends at
+    // that world's first tick, not once the count passes the old world's.
+    [Fact]
+    public void A_wait_ends_in_the_next_world_even_when_its_step_count_starts_again()
+    {
+        for (var i = 0; i < 40; i++) OneStep();
+        GroundNotThereYet();
+        var t = NativeTaming.PlaceBait(Dog);
+        ++_epoch;
+        _step = 0;
+        OneStep();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Contains(_said, s => s.StartsWith("WorldEnded"));
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+    }
+
+    // The later rays run in Kiln's service tick, yet for the mod that placed the bait: its ray budget, and its id as the
+    // Origin of the EntitySpawnedEvent. Whatever ran the tick is put back.
+    [Fact]
+    public void A_bait_placed_by_a_later_ray_is_the_placing_mods_own()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-ground-origin", "lab", "1", "."), 129, ".");
+        var other = HostAccess.CreateContext(new ModInfo("taming-other", "lab", "1", "."), 130, ".");
+        GroundNotThereYet();
+        var state = NativeTamingRuntime.Read(Dog, placement: true)!;
+        var before = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            _ = NativeBaitRuntime.Place(mod, state, null, 2.5);
+            ModContext.CurrentMod = other;
+            OneStep();
+            _w.GroundY = 4.6;
+            OneStep();
+            Assert.Same(other, ModContext.CurrentMod);
+        }
+        finally { ModContext.CurrentMod = before; }
+        Assert.Equal(["ray", "ray", "ray", "spawn", "publish"], _w.RanFor.Select(r => r.Call));
+        Assert.All(_w.RanFor, r => Assert.Equal("taming-ground-origin", r.Mod));
+        mod.Retire();
+        other.Retire();
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_while_it_waits_places_nothing_and_gets_none()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-ground-wait", "lab", "1", "."), 127, ".");
+        GroundNotThereYet();
+        var state = NativeTamingRuntime.Read(Dog, placement: true)!;
+        var t = NativeBaitRuntime.Place(mod, state, null, 2.5);
+        Assert.False(t.IsCompleted);
+        Assert.Equal(1, mod.RetiringHandlers);
+        mod.Retire();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        _w.GroundY = 4.6;
+        OneStep();
+        Assert.Single(_w.GroundAsked);
+        Assert.Empty(_w.Spawned);
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
+    }
+
+    [Fact]
+    public void A_wait_for_a_mod_already_gone_ends_at_once_and_subscribes_nothing()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-gone-wait", "lab", "1", "."), 128, ".");
+        mod.EndBoot();  // gone, yet live to Place's first check: the window a racing unload opens
+        GroundNotThereYet();
+        var state = NativeTamingRuntime.Read(Dog, placement: true)!;
+        var t = NativeBaitRuntime.Place(mod, state, null, 2.5);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(0, mod.RetiringHandlers);
+        Assert.Equal(0, NativeBaitRuntime.Waiting);
     }
 }

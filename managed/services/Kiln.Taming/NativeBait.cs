@@ -13,6 +13,9 @@ internal static class NativeBaitRuntime
     internal const double Above = 1.5;
     // kiln-game-value: not a game value: Kiln's pending observation window, allowing for the 10 s neediness delay and staggered sensor.
     internal const double SenseSeconds = 15;
+    // kiln-game-value: not a game value: how long a ground ray without data yet (GroundWaits) is cast again, one ray a step.
+    // kiln#387's client pass: a spot nothing had read answered NotLoaded and had ground two or three steps later.
+    internal const double GroundSeconds = 1;
 
     internal static Func<object?> Owner = () => ModContext.CurrentMod;
     internal static Func<ulong> Epoch = () => (ulong)Lifecycle.ServerSession;
@@ -77,28 +80,57 @@ internal static class NativeBaitRuntime
         public required ulong Epoch;
         public required long Binding;
         public required double PlacedAt;
-        public readonly TaskCompletionSource<EntityId> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public required TaskCompletionSource<EntityId> Done;  // a ground wait's own, when it waited (one task for the mod)
         public bool Cleaning;
         public bool Warned;
     }
 
+    /// <summary>A placement whose ground ray found no data yet (NotLoaded, or the step's ray budget was spent): cast again
+    /// once a step (Tick) for <see cref="GroundSeconds"/>, after the call's checks are made again, from where the animal is
+    /// then. Nothing is spawned while it waits.</summary>
+    private sealed class GroundWait
+    {
+        public required object? Owner;
+        public required BaitIdentity Creature;
+        public required double Distance;
+        public required ulong Epoch;
+        public required long Binding;
+        public required double Until;
+        public required ulong Step;   // the step of its last ray: one ray a step
+        public required string Last;  // the last ray's reason
+        public int Rays = 1;
+        public readonly TaskCompletionSource<EntityId> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     private static readonly object Gate = new();
     private static readonly HashSet<Placement> Pending = [];
+    private static readonly HashSet<GroundWait> GroundWaits = [];
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModContext, object> WatchedMods = new();
     private static INativeTamingWorld World => NativeTamingRuntime.World;
+    private static ulong _step;   // the step of the last service tick (Tick)
     internal static int Count { get { lock (Gate) return Pending.Count; } }
+    internal static int Waiting { get { lock (Gate) return GroundWaits.Count; } }
+
+    // A ray answer that means "the data is not there yet, ask in a later step" (services/queries.md), not "no ground".
+    private static bool NotThereYet(string? why) => why is "NotLoaded" or "BudgetExceeded" or "FrameBudget";
 
     // Any live mod whose code runs on the server world's thread (PlaceBait's switch): a server or both mod, and on a host a
     // client mod too, since the hosted world drives every mod there. A placement belongs to its mod until it unloads.
     private static bool Active(object? owner) => owner is not null && (owner is not ModContext mod || mod is { Alive: true, Unloading: false });
 
-    internal static Task<EntityId> Place(object? owner, NativeTamingState s, WorldPosition? at, double distance)
+    internal static Task<EntityId> Place(object? owner, NativeTamingState s, WorldPosition? at, double distance) =>
+        Place(owner, s, at, distance, wait: null)!;
+
+    /// <summary>One try. <paramref name="wait"/>: a ground wait's next ray (Again); null back while it waits on. A first try
+    /// whose ray finds no data yet becomes a ground wait and answers with its task.</summary>
+    private static Task<EntityId>? Place(object? owner, NativeTamingState s, WorldPosition? at, double distance, GroundWait? wait)
     {
         var creature = s.Creature;
-        if (!Active(owner)) return Refuse(owner, "Unloaded", "no live mod");
+        Task<EntityId> No(string word, string why) => wait is null ? Refuse(owner, word, why) : Answer(wait, word, why);
+        if (!Active(owner)) return No("Unloaded", "no live mod");
         if (!s.Bait.IsNone || s.Phase is NativeTamingPhase.PursuingBait or NativeTamingPhase.EatingBait)
-            return Refuse(owner, "HasBait", $"{creature} already chose {s.Bait}");
-        if (s.Required <= s.Progress) return Refuse(owner, "Complete", $"{creature} has no remaining steps");
+            return No("HasBait", $"{creature} already chose {s.Bait}");
+        if (s.Required <= s.Progress) return No("Complete", $"{creature} has no remaining steps");
 
         var epoch = Epoch();
         var binding = Capabilities.CurrentBinding.Epoch;
@@ -106,45 +138,52 @@ internal static class NativeBaitRuntime
         try
         {
             if (!World.BaitReady(s.BaitTemplate, out var why))
-                return Refuse(owner, "Unavailable", why ?? "bait support is off");
+                return No("Unavailable", why ?? "bait support is off");
             var target = World.Identity(creature);
             if (target.Id != creature || target.Session == 0 || target.Generation == 0 || World.Position(creature) is not { } from)
-                return Refuse(owner, "CreatureGone", $"cannot identify or locate {creature}");
+                return No("CreatureGone", $"cannot identify or locate {creature}");
 
             var range = s.SensorRangeMeters;
             if (!(range > 0) || !double.IsFinite(range))
-                return Refuse(owner, "OutOfRange", $"no valid bait sensor range for {creature}");
+                return No("OutOfRange", $"no valid bait sensor range for {creature}");
             WorldPosition where;
             if (at is { } given) where = given;
             else
             {
-                if (distance > range) return Refuse(owner, "OutOfRange", $"{distance} m exceeds {range} m");
+                if (distance > range) return No("OutOfRange", $"{distance} m exceeds {range} m");
                 var facing = distance == 0 ? 0 : World.Yaw(creature);
                 if (facing is not { } yaw || !float.IsFinite(yaw))
-                    return Refuse(owner, "CreatureGone", $"cannot read the facing of {creature}");
+                    return No("CreatureGone", $"cannot read the facing of {creature}");
                 var radians = yaw * Math.PI / 180;
                 var probe = new WorldPosition(from.X + Math.Sin(radians) * distance, from.Y + Above,
                     from.Z + Math.Cos(radians) * distance);
                 var down = Math.Min(Queries.MaxRayLength, Above + range + Lift);
                 if (World.GroundBelow(probe, down, out var miss) is not { } ground ||
                     !(ground.Y < probe.Y && ground.Y >= probe.Y - down))
-                    return Refuse(owner, "NoGround", miss ?? "no ground under the spot");
+                {
+                    if (!NotThereYet(miss)) return No("NoGround", miss ?? "no ground under the spot");
+                    if (wait is null) return WaitForGround(owner, target, distance, epoch, binding, miss!);
+                    wait.Step = _step;  // waits on: Again answers once its second is over
+                    wait.Rays++;
+                    wait.Last = miss!;
+                    return null;
+                }
                 where = probe with { Y = ground.Y + Lift };
             }
 
             double dx = from.X - where.X, dy = from.Y - where.Y, dz = from.Z - where.Z;
             if (!(Math.Sqrt(dx * dx + dy * dy + dz * dz) <= range))
-                return Refuse(owner, "OutOfRange", $"outside {creature}'s bait sensor ({range} m)");
+                return No("OutOfRange", $"outside {creature}'s bait sensor ({range} m)");
 
             var now = World.Now;
             var bait = World.SpawnBait(s.BaitTemplate, where, out var refused);
-            if (bait.IsNone) return Refuse(owner, "SpawnRefused", refused ?? "the game refused the spawn");
+            if (bait.IsNone) return No("SpawnRefused", refused ?? "the game refused the spawn");
             BaitIdentity body;
             try
             {
                 body = World.Identity(bait.Id);
                 if (body.Id != bait.Id || body.Session != target.Session)
-                    return Refuse(owner, "BaitGone", $"no matching live body for {bait}");
+                    return No("BaitGone", $"no matching live body for {bait}");
                 if (body.Generation == 0) throw new InvalidOperationException($"no incarnation for {bait}");
             }
             catch
@@ -160,17 +199,14 @@ internal static class NativeBaitRuntime
             {
                 Owner = owner, Creature = target, Body = body, Bait = bait, Favourite = s.BaitTemplate,
                 Epoch = epoch, Binding = binding, PlacedAt = now,
+                Done = wait?.Done ?? new(TaskCreationOptions.RunContinuationsAsynchronously),
             };
+            if (wait is not null) lock (Gate) GroundWaits.Remove(wait);  // a placement now: the watch has it
             var gone = false;
             lock (Gate)
             {
                 Pending.Add(p);
-                // the mod's unload ends its placements; refused when the mod went meanwhile (nothing is subscribed on it then)
-                if (owner is ModContext mod && WatchedMods.TryAdd(mod, new object()) && !mod.TryOnRetiring(() => Retire(mod)))
-                {
-                    WatchedMods.Remove(mod);
-                    gone = true;
-                }
+                gone = !Watch(owner);
             }
             if (gone)
             {
@@ -185,14 +221,84 @@ internal static class NativeBaitRuntime
         }
         catch (Exception e)
         {
-            if (p is null) return Refuse(owner, "Failed", e.Message);
+            if (p is null) return No("Failed", e.Message);
             Cancel(p, "Failed", e.Message);
             return p.Done.Task;
         }
     }
 
+    // The mod's unload ends its placements and ground waits (Retire). False when the mod went meanwhile: nothing is
+    // subscribed on it then. Under Gate.
+    private static bool Watch(object? owner)
+    {
+        if (owner is not ModContext mod || !WatchedMods.TryAdd(mod, new object())) return true;
+        if (mod.TryOnRetiring(() => Retire(mod))) return true;
+        WatchedMods.Remove(mod);
+        return false;
+    }
+
+    private static Task<EntityId> WaitForGround(object? owner, BaitIdentity creature, double distance, ulong epoch, long binding, string why)
+    {
+        var w = new GroundWait
+        {
+            Owner = owner, Creature = creature, Distance = distance, Epoch = epoch, Binding = binding,
+            Until = World.Now + GroundSeconds, Step = _step, Last = why,
+        };
+        lock (Gate)
+        {
+            if (Watch(owner))
+            {
+                GroundWaits.Add(w);
+                return w.Done.Task;
+            }
+        }
+        return Refuse(owner, "Unloaded", "the mod unloaded as its bait waited for the ground");
+    }
+
+    // A ground wait's next ray, in a later step than its last: every check of a call made again first (the mod, its world,
+    // the same animal, which may have walked on, chose a bait or got its steps meanwhile). Null while it waits on.
+    private static Task<EntityId>? Again(GroundWait w)
+    {
+        if (!Active(w.Owner)) return Answer(w, "Unloaded", "the placing mod unloaded as its bait waited for the ground");
+        if (w.Epoch != Epoch() || w.Binding != Capabilities.CurrentBinding.Epoch || !ServerWorld(running: true))
+            return Answer(w, "WorldEnded", "the world changed as the bait waited for the ground");
+        if (!NativeTamingRuntime.Available() || !NativeTamingRuntime.BaitOn())
+            return Answer(w, "Unavailable", "placement support ended as the bait waited for the ground");
+        var creature = w.Creature.Id;
+        if (World.Identity(creature) != w.Creature || NativeTamingRuntime.Read(creature, placement: true) is not { } s)
+            return Answer(w, "CreatureGone", $"{creature} is gone or changed");
+        if (!s.Tameable || s.Phase is NativeTamingPhase.Tamed or NativeTamingPhase.Dead || s.BaitTemplate == Guid.Empty)
+            return Answer(w, "NoLongerWild", $"{creature} no longer takes a bait");
+        if (World.Now >= w.Until)
+            return Answer(w, "NoGround", $"{w.Last} for {GroundSeconds:0.#} s ({w.Rays} rays, one a step)");
+        return Place(w.Owner, s, null, w.Distance, w);
+    }
+
+    private static Task<EntityId> Answer(GroundWait w, string word, string why)
+    {
+        lock (Gate) GroundWaits.Remove(w);
+        if (w.Done.TrySetResult(EntityId.None)) Say(w.Owner, $"{word}: {why}");
+        return w.Done.Task;
+    }
+
+    private static void NextRay(GroundWait w)
+    {
+        try { Again(w); }
+        catch (Exception e) { Answer(w, "Failed", e.Message); }
+    }
+
     internal static void Tick(ulong step)
     {
+        _step = step;
+        GroundWait[] waits;
+        lock (Gate) waits = GroundWaits.Count == 0 ? [] : GroundWaits.ToArray();
+        foreach (var w in waits)
+        {
+            if (w.Step == step) continue;  // one ray a step: this step's is spent (a count that starts again is a new step)
+            // As in the mod's own call: the ray counts in that mod's budget, and EntitySpawnedEvent.Origin names it.
+            if (w.Owner is ModContext { Alive: true } mod) ModInvoke.Run(mod, () => NextRay(w), "NativeTaming.PlaceBait");
+            else NextRay(w);
+        }
         if (step % 5 != 0) return;
         Placement[] all;
         lock (Gate)
@@ -273,14 +379,22 @@ internal static class NativeBaitRuntime
     internal static void Retire(object owner)
     {
         Placement[] mine;
+        GroundWait[] waits;
         lock (Gate)
         {
             mine = Pending.Where(p => ReferenceEquals(p.Owner, owner)).ToArray();
+            waits = GroundWaits.Where(w => ReferenceEquals(w.Owner, owner)).ToArray();
             if (owner is ModContext mod) WatchedMods.Remove(mod);
             foreach (var p in mine)
             {
                 p.Done.TrySetResult(EntityId.None);
                 p.Owner = null; // A delayed cleanup must not retain the retiring mod's load context.
+            }
+            foreach (var w in waits)
+            {
+                GroundWaits.Remove(w);  // nothing was spawned for it: no cleanup
+                w.Done.TrySetResult(EntityId.None);
+                w.Owner = null;
             }
         }
         foreach (var p in mine)
@@ -288,6 +402,7 @@ internal static class NativeBaitRuntime
             if (Backend.Current.IsTickThread) Cleanup(p);
             Say(owner, $"Unloaded bait {p.Bait} for {p.Creature.Id}");
         }
+        foreach (var w in waits) Say(owner, $"Unloaded before a bait for {w.Creature.Id} found its ground: none placed");
     }
 
     private static void Cancel(Placement p, string word, string why)
@@ -348,8 +463,11 @@ internal static class NativeBaitRuntime
         {
             foreach (var p in Pending) p.Done.TrySetResult(EntityId.None);
             Pending.Clear();
+            foreach (var w in GroundWaits) w.Done.TrySetResult(EntityId.None);
+            GroundWaits.Clear();
             WatchedMods.Clear();
         }
+        _step = 0;
         Owner = () => ModContext.CurrentMod;
         Epoch = () => (ulong)Lifecycle.ServerSession;
         Say = SayDefault;
