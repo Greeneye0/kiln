@@ -133,6 +133,10 @@ the first live request. Native actions have priority over playback requests. A s
 actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`
 on the server tick. Unloading the requesting mod releases its requests.
 
+A creature on the ground stands still for as long as the sequence plays: the game gives it no walking speed until the clip ends
+(measured with a horse at a 12 m/s gallop: a 0.67 s clip held it for 0.66 s). In the air it flies on. For a clip on a creature
+that keeps moving, use a locomotion state instead (`OverrideLocomotionStates`, below): it shows the same clip and holds nothing.
+
 The generated sequence contains a single animation event. Its release checks the actor's exact pending or active
 sequence instance before touching the animation. Use gameplay APIs for ability, cost, and damage cancellation.
 
@@ -184,6 +188,7 @@ Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A 
 `"loop": false`. Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
 The graph signature used at join includes only poses with a served animation sequence.
 
-A native hit or emote can interrupt the pose. It resumes after the native action ends if the request is still live
-and has the highest priority. Releasing during the interruption prevents re-entry. A pose does not change movement,
+A native hit, an emote or aiming can interrupt the pose. It resumes after the native action ends if the request is still live
+and has the highest priority. The cancel key does not end a pose (since 0.2.0-dev.33.27: it shares the right mouse button with
+aiming, and ended the pose before the aim could start). Releasing during the interruption prevents re-entry. A pose does not change movement,
 damage or boarding rules.

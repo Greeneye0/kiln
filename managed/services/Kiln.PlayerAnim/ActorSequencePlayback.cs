@@ -28,7 +28,8 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence.</summary>
+    /// equal priorities keep the earliest live request. Native actions keep precedence. A creature on the ground stands still while the
+    /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)
