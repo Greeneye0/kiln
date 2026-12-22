@@ -135,7 +135,7 @@ test("every locale translates all saveTransfer keys", () => {
     "saveTransfer.cleanImportHint",
   ];
   const english = flatten(en as never) as Record<string, string>;
-  const dir = new URL("../src/i18n/", import.meta.url).pathname;
+  const dir = import.meta.dir + "/../src/i18n/";
   const files = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "en.json");
   expect(files.length).toBe(10);
   for (const f of files) {

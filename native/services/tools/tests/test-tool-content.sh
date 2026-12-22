@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (needs a game folder copy and a compiler fixture no runner has; without them it only prints SKIP)
 # Run through the build limiter. ToolCompiler's emitted content (ToolCompilerContentTests with KILN_TOOL_CONTENT_FIXTURE)
 # through kiln.content's resolvers with the game client's real reflection and data. The game never runs: its exe and
 # archive are only read as files, and what is read from them stays in OUTPUT_DIRECTORY, never this tree.

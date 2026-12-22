@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: resource patches and Kiln's base rules (bootpatch_test.cpp, baserules_test.cpp, host); the game's own texts (text_test.cpp, host: the loca hook, text() and text_info() over a fake lookup); content transactions (txn_test.cpp, host: store.cpp over a made-up memory with failing writes); the hook on the
+# kiln.content: resource patches and Kiln's base rules (bootpatch_test.cpp, baserules_test.cpp, host); the game's own texts (text_test.cpp, host: the loca hook, text() and text_info() over a fake lookup); content transactions (txn_test.cpp, host: store.cpp over a made-up memory with failing writes); field edits composed with the data rules over worlds (resource_rules_test.cpp, host: store.cpp and resource_rules.cpp over an arena, plain and under AddressSanitizer); the hook on the
 # game's item lookup only when it is needed (itemfind_test.cpp, host: newcontent.cpp over a fake kiln.hooks table); a late
 # kitbash reference written only by the world that has the clone, a hosted server world's clone only in server Pre
 # (lateref_test.cpp, host, and under ThreadSanitizer); a copy of a building tool shown as itself where the game names it after its root base (shown_self_test.cpp, host, and under ThreadSanitizer; lateref_test.cpp's last case: the clone's root record and the hooks' handlers); a mod's data packs following its load: a reload re-applies them, a
@@ -76,6 +76,7 @@ bash "$here/bootview_eml_test.sh"
 bash "$here/refs_test.sh"
 echo "== txn-test (host)"
 bash "$here/txn_test.sh"
+bash "$here/resource_rules_test.sh"  # field edits of a resource composed with the data rules (resource_rules.cpp), plain and ASan
 bash "$here/guard_code_test.sh"
 echo "== seqnames-test (host)"
 bash "$here/seqnames_test.sh"

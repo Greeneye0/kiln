@@ -117,12 +117,15 @@ struct Def {
     std::vector<std::string> warnings;
     std::vector<std::string> parse_notes;
     std::string room_note;    // perks: registered past the game's own perk room in the server world (a warning; 0.2.0-dev.33)
-    uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
+    uintptr_t data = 0;       // the clone's live bytes (what kiln.assets served when this world began; buffs: its record in Kiln's collection)
+    uintptr_t own = 0;        // the block Kiln made for it, own_size bytes: not `data` while another mod's override is served in its place
+    size_t own_size = 0;
     std::set<uintptr_t> worlds;
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
+    bool stand_in_told = false;  // templates: the log said once that the stand-in stays for this run
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
     uint32_t slot = UINT32_MAX;  // buffs: the record index in Kiln's collection
@@ -441,20 +444,35 @@ void apply_fields(Def& d, const GEntry& e) {
     if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
 }
 
+// Template places a stand-in never takes: mods that define templates only after the world is read (on a timer, in a
+// WorldLoadedEvent handler, in a reloaded pack) still find room. The game has about 550 free places.
+constexpr uint64_t kStandInReserve = 64;
+
+// Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
+bool template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
+    uint64_t count = 0;
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcount, count) ||
+        !rdv(*storage + g_tarr + g_tcap, *cap)) {
+        d.state = "error", d.problem = "the world's template storage is not readable";
+        return false;
+    }
+    // (a joined client takes every stand-in its server has: the server kept the room)
+    const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
+    if (count + 1 + keep > *cap) {
+        d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(*cap) + ")" +
+                                       (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "");
+        return false;
+    }
+    return true;
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
         uintptr_t storage = 0;
-        uint64_t count = 0, cap = 0;
+        uint64_t cap = 0;
         const uintptr_t holder = world + static_cast<uintptr_t>(g_storage);
-        if (!rdv(holder, storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) || !rdv(storage + g_tarr + g_tcap, cap)) {
-            d.state = "error", d.problem = "the world's template storage is not readable";
-            return false;
-        }
-        if (count + 1 > cap) {
-            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
-            return false;
-        }
+        if (!template_room(d, world, &storage, &cap)) return false;
         std::string span_err;
         if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
             d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
@@ -646,6 +664,29 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
+// Puts a clone's resource; d.data is what the game gets for it. That is another mod's override when one waited for this key, and only
+// a block of our own ends in kCloneRoom and is ours to write again (d.own).
+bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, Def& d) {
+    const void* p = nullptr;
+    size_t n = 0;
+    if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
+    d.data = reinterpret_cast<uintptr_t>(p);
+    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) {
+        d.own = d.data, d.own_size = n;
+        near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
+    }
+    return true;
+}
+
+// A clone of an earlier world, in the world that begins: kiln.assets may serve other bytes for it by now (another mod's override came,
+// changed or went between the worlds). The game's registries must get the bytes the registry entry and the rules have. A world that
+// was given the earlier ones (a hosted client's step between two turns of clones_world_ready) is given these at its next try.
+void follow_served(Def& d, uintptr_t now) {
+    if (!now || now == d.data) return;
+    d.data = now;
+    d.worlds.clear();
+}
+
 bool assets_ok(const KilnAssetsApi* A) {
     return A && A->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && A->resource_data;
 }
@@ -739,6 +780,7 @@ void register_sequence(Def& d, uintptr_t world) {
         }
         for (GEntry& e : S.entries)
             if (std::memcmp(e.guid, d.guid, 16) == 0) e.clone = true;
+        follow_served(d, res_data(d.guid, st->hash));
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
     bool item_ready = false;
@@ -770,14 +812,13 @@ void register_sequence(Def& d, uintptr_t world) {
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
             if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
+        } else {
+            d.data = reinterpret_cast<uintptr_t>(p);
         }
-        d.data = reinterpret_cast<uintptr_t>(p);
     }
     if (!ensure_seq(d, world)) return;
     const TField* subs = st->field("subSequences");
@@ -927,6 +968,56 @@ bool remove_components(const Def& d, const TType* type, std::vector<uint8_t>* by
     }
     const uint32_t left = static_cast<uint32_t>(k);
     std::memcpy(bytes->data() + cf->offset + 4, &left, 4);
+    return true;
+}
+
+// A stand-in for a placed thing of a mod that is missing ("placeholder": {"components": [...]}, made by Kiln.Content from
+// its record of the save): exactly those components, so each part of a saved entity has its place. Written into the
+// definition as "removeComponents" / "addComponents", so clients get the same from the content sync.
+bool shape_stand_in(Def& d, const TType* type, const std::vector<uint8_t>& bytes, std::string* err) {
+    if (!d.placeholder) return true;
+    const auto ph = d.body.find("placeholder");
+    if (ph == d.body.end() || !ph->contains("components")) return true;
+    const gjson want = (*ph)["components"];
+    const TField* cf = type->field("components");
+    if (!want.is_array() || want.empty() || !cf) {
+        *err = "\"placeholder\": the recorded component list is empty";
+        return false;
+    }
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, bytes.data() + cf->offset, 4);
+    std::memcpy(&count, bytes.data() + cf->offset + 4, 4);
+    const size_t list_at = static_cast<size_t>(static_cast<int64_t>(cf->offset) + rel);
+    if (list_at + count * 12ull > bytes.size()) {
+        *err = "the base's component list is not readable";
+        return false;
+    }
+    gjson drop = gjson::array();
+    std::set<std::string> has;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t h = 0;
+        std::memcpy(&h, bytes.data() + list_at + i * 12ull, 4);
+        const TType* t = type_hash(h);
+        if (!t) {
+            *err = "the base has a component this build does not name";
+            return false;
+        }
+        has.insert(t->brief);
+        if (std::none_of(want.begin(), want.end(), [&](const gjson& w) { return w == t->brief; })) drop.push_back(t->brief);
+    }
+    // A component the base has not got starts as zeros, and in these a zero shows nothing: a scale of 0, a rotation of zeros
+    // (Kiln.Blocks sets the same where it adds them).
+    static constexpr std::pair<const char*, const char*> kOnes[] = {{"ScaleComponent", "ScaleComponent.uniformScale"},
+                                                                    {"VfxComponent", "VfxComponent.attachmentOffset.orientationOffset.w"}};
+    for (const auto& [component, path] : kOnes)
+        if (!has.count(component) && !d.fields.contains(path) &&
+            std::any_of(want.begin(), want.end(), [c = std::string(component)](const gjson& w) { return w == c; }))
+            d.fields[path] = 1, d.body["fields"][path] = 1;
+    d.body["removeComponents"] = std::move(drop);
+    d.body["addComponents"] = want;
+    d.export_body = 0;
+    ++g_export_changes;
     return true;
 }
 
@@ -1441,6 +1532,8 @@ void register_template(Def& d, uintptr_t world) {
             return;
         }
         g->clone = true;
+        T.rename(id, d.name);  // an override's bytes can hold another name
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = T.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
         d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
@@ -1463,6 +1556,13 @@ void register_template(Def& d, uintptr_t world) {
     KilnAssetKey key{};
     std::memcpy(key.guid, d.guid, 16);
     key.type = T.type->hash;
+    if (d.placeholder && !d.data) {
+        // a stand-in without a place leaves no resource behind: its own mod may still define it (define_parsed keeps a
+        // stand-in that has one)
+        uintptr_t storage = 0;
+        uint64_t cap = 0;
+        if (!template_room(d, world, &storage, &cap)) return;
+    }
     if (!d.data) {
         // already served (an earlier world of this process)?
         const void* p = nullptr;
@@ -1476,6 +1576,7 @@ void register_template(Def& d, uintptr_t world) {
             {
                 PhaseTimer bt(PH_BUILD_BYTES);
                 built = build_bytes(d, *base, T.type, "name", &bytes, &err) &&
+                        shape_stand_in(d, T.type, bytes, &err) &&
                         remove_components(d, T.type, &bytes, &err) &&
                         add_components(d, T.type, &bytes, &err) &&
                         copy_components(d, T.type, &bytes, &copy_wait, &err) &&
@@ -1485,13 +1586,10 @@ void register_template(Def& d, uintptr_t world) {
                 d.state = copy_wait ? "waiting" : "error", d.problem = err;
                 return;
             }
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
     }
     if (!ensure_info(d, world, base->name)) return;
@@ -1913,6 +2011,8 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         g->clone = true;
+        P.rename(id, d.name);
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = P.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
         d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
@@ -1936,23 +2036,20 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         dress(d, P.type, bytes.data(), bytes.size());
-        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place
-            if (A->resource_data(&key, &p, &n) != KILN_OK || reinterpret_cast<uintptr_t>(p) != d.data || n != bytes.size()) {
+        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place. Only in Kiln's own block
+            if (!d.own || d.own_size != bytes.size()) {
                 d.state = "error", d.problem = "the placeholder's resource cannot be rebuilt in place (restart the server)";
                 return;
             }
             // without the spare room: lists are in it, this clone's and those of others near it
-            std::memcpy(reinterpret_cast<void*>(d.data), bytes.data(), bytes.size() - kCloneRoom);
+            std::memcpy(reinterpret_cast<void*>(d.own), bytes.data(), bytes.size() - kCloneRoom);
         } else if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);  // an earlier world of this process
         } else {
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
         d.rebuild = false;
     }
@@ -3703,12 +3800,27 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (d.placeholder && !it->placeholder && !it->orphan) {
+        // a template its mod refused is not in the game: a stand-in takes its place
+        const bool refused = section == KILN_GD_TEMPLATES && it->state == "error" && !it->data;
+        if (d.placeholder && !it->placeholder && !it->orphan && !refused) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
             r["state"] = "defined";
             r["id"] = fnv1a(it->guid, 16);
             r["warning"] = "defined by " + owner_label(it->owner) + ": no placeholder needed";
+            *report = r.dump();
+            return KILN_OK;
+        }
+        if (section == KILN_GD_TEMPLATES && it->placeholder && !d.placeholder && it->data) {
+            // What stands in the world was built from the stand-in, and a template is not swapped under it: the stand-in stays
+            // for this run of the game, and the next start has the mod's own before the world is read.
+            if (!std::exchange(it->stand_in_told, true))
+                LOGW("gamedata: templates %s is defined again (%s), but a stand-in for it is in the game: the stand-in stays until "
+                     "the next start", it->name.c_str(), owner_label(owner).c_str());
+            r["ok"] = true;
+            r["state"] = "placeholder";
+            r["id"] = fnv1a(it->guid, 16);
+            r["warning"] = "a stand-in for it is in the game: the definition applies from the next start";
             *report = r.dump();
             return KILN_OK;
         }

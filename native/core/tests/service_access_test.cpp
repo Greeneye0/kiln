@@ -353,6 +353,35 @@ void body_physics_host_view() {
     g_service_owners.clear();
 }
 
+// kiln.internal.resource_rules (since 1.0): kiln-content publishes it; Kiln.Api's Overrides (ResourceRules.cs) and kiln-assets'
+// Gate binder ask for it. A mod or plugin can never publish it, and the plugins' view never resolves it.
+void resource_rules_host_view() {
+    using namespace kiln;
+    g_published.clear();
+    g_service_owners.clear();
+    constexpr char rules_name[] = "kiln.internal.resource_rules";
+    const KilnStr rules{rules_name, sizeof rules_name - 1};
+    const KilnServiceHeader rules_tbl{32, 1};  // KilnResourceRulesApi v1: 32 bytes
+    alive.insert(1);
+    alive.insert(2);
+    service_owner_add(1);
+    check(api_service_managed_host(rules, 1) == nullptr, "before publish, the host view does not resolve resource rules");
+    check(api_register_service(1, rules, &rules_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, rules, &rules_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, rules, &rules_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod or plugin cannot publish kiln.internal.resource_rules ahead of kiln-content");
+    check(api_register_service_services(1, rules, &rules_tbl) == KILN_OK, "kiln-content publishes kiln.internal.resource_rules");
+    check(api_service_managed_host(rules, 1) == &rules_tbl, "the managed host view resolves it (Kiln.Api's ResourceRules)");
+    check(api_service_managed_host(rules, 2) == nullptr, "...not for a later version");
+    check(api_service_services(rules, 1) == &rules_tbl && api_service(rules, 1) == nullptr,
+          "the services' view resolves it too (kiln-assets' Gate binder); the plugins' view never does");
+    alive.erase(1);
+    check(api_service_managed_host(rules, 1) == nullptr, "after kiln-content unloads, it resolves nowhere");
+    alive.insert(1);
+    g_published.clear();
+    g_service_owners.clear();
+}
+
 // Every Kiln-internal name Kiln's own managed code asks the host for (test-service-access.sh lists the
 // "kiln.internal.*" literals under managed/, outside the tests, leaving out the kiln.saves relays it names) resolves in
 // the managed host view: as one of the core's own tables, or as the table a Kiln service of this build published under
@@ -686,6 +715,7 @@ int main() {
     hud_panel_host_view();
     managed_host_view();
     body_physics_host_view();
+    resource_rules_host_view();
     managed_names_resolve();
     launch_views();
     internal_launch_views();

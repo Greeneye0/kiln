@@ -34,6 +34,31 @@ const toastWith = (page: Page, text: string | RegExp) => page.locator(".k-toast"
 
 const say = (page: Page) => page.locator(".k-hero .k-hero-say");
 
+// (33.25) On a loaded runner (win1, 16 workers) a step can take longer than the launcher's own timers, which then end the
+// very state the test is about to use. These hold that state until the test has used it, instead of racing the clock.
+/** Toasts whose title has one of `texts` stay until closed (a click on one of their buttons, or ×) instead of going
+ *  after their 8 s: the test clicks their buttons after other steps. Call before the toast comes. */
+async function holdToasts(page: Page, ...texts: string[]) {
+  await page.evaluate(async (texts) => {
+    const { useToasts, titleText } = await import("/src/ui/Toast.tsx");
+    const dismiss = useToasts.getState().dismiss;
+    useToasts.setState({ dismiss: (id: number) => {
+      const i = useToasts.getState().items.find((x) => x.id === id);
+      if (i && texts.some((t) => titleText(i.title).includes(t))) return;
+      dismiss(id);
+    } });
+  }, texts);
+}
+/** The first start's "Looking for Enshrouded" lasts until `findGame` (the mock's game_detect waits at a gate; it takes
+ *  1.6 s otherwise, which a loaded page can spend before it draws). Call before `start`. */
+async function holdLooking(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __kilnMockPlans?: Record<string, unknown[]> };
+    w.__kilnMockPlans = { ...w.__kilnMockPlans, game_detect: Array.from({ length: 4 }, () => ({ gate: "detect" })) };
+  });
+}
+const findGame = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("detect"));
+
 /** "My mods" is loaded and empty: Play says no mods yet, and names no profile (the default is never named there). */
 async function myModsReady(page: Page) {
   await expect(say(page)).toHaveText("No mods yet.", { timeout: 10_000 });
@@ -60,10 +85,13 @@ async function installOnPlay(page: Page) {
 }
 
 test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, Undo", async ({ page }) => {
+  // the whole first run in one test, two page loads' worth of work: 32 s with 5 workers on PC, past 60 s on win1 at 16
+  test.slow();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !m.location().url.includes("/assets-local/")) errors.push(m.text()); });
   await page.setViewportSize({ width: 1280, height: 800 });
+  await holdLooking(page);
   await start(page, "fresh");
   const hero = page.locator(".k-hero");
 
@@ -71,6 +99,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   await expect(hero.getByText("Looking for Enshrouded in your Steam libraries.")).toBeVisible();
   await expect(mouth(page)).toHaveAccessibleName("Looking for Enshrouded in your Steam libraries");
   await shot(page, "1-looking", 0);
+  await findGame(page);
 
   // 2. found: the main action is Install Kiln, right here
   await expect(hero.getByText("Kiln is not in this game yet.")).toBeVisible({ timeout: 8000 });
@@ -83,6 +112,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   const confirm = page.getByRole("dialog", { name: "Install Kiln" });
   await expect(confirm.getByText("0.2.0-dev+20261104.0f1ffa6")).toBeVisible();
   await shot(page, "3-confirm");
+  await holdToasts(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed"); // a short toast, checked only once the install is done
   await confirm.getByRole("button", { name: "Install" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(mouth(page)).toHaveAccessibleName("Installing Kiln");
@@ -91,6 +121,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
 
   // 4. done: My mods is made and loaded, and Play is ready
   await expect(toastWith(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed")).toBeVisible({ timeout: 10_000 });
+  await toastWith(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed").getByRole("button", { name: "Dismiss" }).click(); // held: closed here
   await myModsReady(page);
   await expect(hero.getByText("Add your first mod")).toBeVisible();
   await expect(mouth(page)).toHaveAccessibleName("Play My mods");
@@ -111,7 +142,9 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   await shot(page, "6-drag-over", 300);
   await page.evaluate(() => clearInterval((window as unknown as { __drag: ReturnType<typeof setInterval> }).__drag));
 
-  // 6. dropped anywhere (here on Play): imported, on in My mods, applied; the toast says so with Undo
+  // 6. dropped anywhere (here on Play): imported, on in My mods, applied; the toast says so with Undo (held: its Undo is
+  // clicked after the checks and the screenshot below)
+  await holdToasts(page, "Added Night Owl");
   await dropOn(page, hero, "night-owl-1.2.0.zip");
   await expect(veil).toHaveCount(0);
   const added = toastWith(page, "Added Night Owl");
@@ -152,6 +185,7 @@ test("a mod that needs another says which, briefly", async ({ page }) => {
 test("a mod dropped before Kiln is installed is added once Install Kiln is done", async ({ page }) => {
   await start(page, "fresh");
   await expect(mouth(page)).toHaveAccessibleName("Install Kiln", { timeout: 8000 });
+  await holdToasts(page, "Install Kiln first"); // its button is clicked after the screenshot
   await dropOn(page, page.locator(".k-hero"), "night-owl-1.2.0.zip");
   const first = toastWith(page, "Install Kiln first");
   await expect(first).toBeVisible();
@@ -250,7 +284,10 @@ test("players with profiles: a drop is on in the loaded one; the setting can tur
 });
 
 test("the first run's Play states fit 1024×640", async ({ page }) => {
+  // the whole first run up to a started game: 29 s with 5 workers on PC, 53-60 s on win1 at 16
+  test.slow();
   await page.setViewportSize({ width: 1024, height: 640 });
+  await holdLooking(page);
   await start(page, "fresh");
   const fits = async (what: string) => {
     const over = await page.evaluate(() => ({ x: document.documentElement.scrollWidth > innerWidth + 1, y: document.documentElement.scrollHeight > innerHeight + 1 }));
@@ -260,7 +297,11 @@ test("the first run's Play states fit 1024×640", async ({ page }) => {
     const door = await mouth(page).boundingBox();
     expect(say && door && say.x + say.width <= door.x + 1, what).toBeTruthy();
   };
+  // measured once the looking state is drawn (start only waits for the splash)
+  await expect(mouth(page)).toHaveAccessibleName("Looking for Enshrouded in your Steam libraries");
+  await expect(page.locator(".k-hero-say")).toBeVisible();
   await fits("looking");
+  await findGame(page);
   await expect(mouth(page)).toHaveAccessibleName("Install Kiln", { timeout: 8000 });
   await fits("install");
   await mouth(page).click();
@@ -348,6 +389,7 @@ test("Add to which profile? makes a new profile with the dropped mod in it, and 
 test("Load it while another profile is still loading is refused, and the first load stays", async ({ page }) => {
   await start(page, null, "/");
   await loadNoProfile(page);
+  await holdToasts(page, "Added Night Owl"); // both toasts' buttons are clicked after other steps
   await dropOn(page, page.locator(".k-hero"), "night-owl-1.2.0.zip");
   await toastWith(page, "Added Night Owl, switched off").getByRole("button", { name: "Add to a profile" }).click();
   await page.getByRole("dialog", { name: "Add to which profile?" }).getByRole("button", { name: /Ember run/ }).click();
@@ -355,9 +397,14 @@ test("Load it while another profile is still loading is refused, and the first l
   await expect(added).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => { location.hash = "#/settings/mods"; });
   const vanilla = page.getByRole("region", { name: "Profiles" }).getByRole("listitem").filter({ hasText: "Vanilla plus" });
-  await vanilla.getByRole("button", { name: "Load" }).click(); // the mock takes 1.5 s
+  // (33.25) the first load waits at a gate until the second click was refused: the mock's 1.5 s ran out first on a
+  // loaded runner, and Load it then simply loaded
+  await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("profile_activate", { gate: "first-load" }));
+  await vanilla.getByRole("button", { name: "Load" }).click();
+  await expect.poll(() => page.evaluate(async () => (await import("/src/api/oneActivation.ts")).useDirectActivations.getState().games["client-steam"] ?? false)).toBe(true);
   await added.getByRole("button", { name: "Load it" }).click();
   await expect(toastWith(page, "Could not load Ember run")).toContainText("Kiln is still loading a profile in this game. Try again when that is done.");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("first-load"));
   await expect(vanilla).toContainText("Loaded", { timeout: 10_000 });
   await page.waitForTimeout(500);
   await expect.poll(async () => (await page.evaluate(async () => (await import("/src/api/commands.ts")).profileActive("client-steam")))?.profileId).toBe("vanilla-plus");
@@ -390,12 +437,16 @@ test("Make and add that fails after the profile was made keeps the drop, says so
 test("Play while a profile is still loading is refused with the same sentence, and a Load while Play starts too", async ({ page }) => {
   await start(page, null, "/settings/mods");
   const vanilla = page.getByRole("region", { name: "Profiles" }).getByRole("listitem").filter({ hasText: "Vanilla plus" });
-  await vanilla.getByRole("button", { name: "Load" }).click(); // the mock takes 1.5 s
+  // the Load waits at a gate until Play was refused (33.25: the mock's 1.5 s ran out first on a loaded runner)
+  await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("profile_activate", { gate: "first-load" }));
+  await vanilla.getByRole("button", { name: "Load" }).click();
+  await expect.poll(() => page.evaluate(async () => (await import("/src/api/oneActivation.ts")).useDirectActivations.getState().games["client-steam"] ?? false)).toBe(true);
   const play = await page.evaluate(async () => {
     const api = await import("/src/api/commands.ts");
     try { await api.launchPlay("client-steam", { mode: "profile" }); return "started"; } catch (e) { return (e as { message: string }).message; }
   });
   expect(play).toBe("Kiln is still loading a profile in this game. Try again when that is done.");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("first-load"));
   await expect(vanilla).toContainText("Loaded", { timeout: 10_000 });
   // the other way: a Load while Play's start runs
   await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("launch_play", { delay: 1500 }));

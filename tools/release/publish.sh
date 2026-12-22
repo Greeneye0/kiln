@@ -24,18 +24,24 @@
 #   (created when missing). Never the dev or stable manifests, updates-dev, Nexus Mods (--nexus is refused) or sdk/.
 # 1. Checks the folder: built from a commit (README.txt says so; a test build of the working tree is refused before
 #    anything else), SHA256SUMS, the updater signatures against the launcher's built-in key in tauri.conf.json.
-# 2. frostdev.io: uploads the folder to <host>:/opt/frostdev-downloads/kiln/downloads/<version>/, then the manifests
-#    (updates/frostdev.io/<channel>/latest.json) to /opt/frostdev-downloads/kiln/updates/<channel>/, each through a
-#    temporary name, so a manifest never points at files that are not there yet. Then reads them back over https.
+#    The draft must hold both files of the runtime the launchers download (runtime/kiln-runtime-*.tar.zst and .zip), whole.
+# 2. frostdev.io: uploads the folder to <host>:/opt/frostdev-downloads/kiln/downloads/<version>/. No manifest moves yet.
 #    Never nexus/ (the Nexus Mods build, no self-update: only nexus.py uploads it), sdk/feed/ and sdk/api/ only with
 #    --sdk-site; the SHA256SUMS that goes up lists what goes up.
-# 3. GitHub: publishes the draft v<version> (a pre-release for dev builds; "latest" for a stable one) and points the
-#    dev channel at it: the `updates-dev` pre-release holds the dev channel's latest.json (created when missing).
+# 3. GitHub, then the channels: a launcher is never offered before both of its runtime files are at both addresses. In
+#    this order: both files must answer on frostdev.io with their whole size; the draft v<version> is published (a
+#    pre-release for dev builds; "latest" for a stable one), which makes its files downloadable; both must answer on
+#    GitHub too; only then the manifests move, on frostdev.io (updates/frostdev.io/<channel>/latest.json to
+#    /opt/frostdev-downloads/kiln/updates/<channel>/, each through a temporary name, read back over https) and on GitHub
+#    (the `updates-dev` pre-release holds the dev channel's latest.json, created when missing).
+# After a stop anywhere, the same command goes on: a release that is published already is taken as it is (its runtime
+# files must be whole), and each channel moves to it unless a newer build is there by then, so an old folder can be run
+# again without taking a channel back.
 # 4. The roadmap (a release, never a test build; releasing.md "The roadmap"): once the GitHub release is published,
 #    tools/release/roadmap.py ship moves the version to the released ones in tools/release/roadmap/roadmap.json (its date:
 #    the GitHub publish time in New York); publish.sh prints the command that commits it, then roadmap.py deploy updates
-#    and deploys the frostdev.io checkout in KILN_SITE_DIR (default ~/Work/frostdev.io). A roadmap failure never fails or
-#    undoes the release: a loud warning names the retry, and the exit status is the release's.
+#    and deploys the site checkout in KILN_SITE_DIR (default ~/Work/frostdev.io; another site: lib/site-env.sh). A roadmap
+#    failure never fails or undoes the release: a loud warning names the retry, and the exit status is the release's.
 # 2b. The hosted MCP server (a release, never a test build): sdk/kiln-mcp-data-<version>.zip into $KILN_RELEASE_DIR/mcp/,
 #    and its current.zip link moves forward (latest_mcp below; docs/kiln/modding/mcp.md, tools/mcp-host). Afterwards
 #    (or after GitHub/Nexus/Docker in a resumed run that skipped frostdev.io), check_mcp_health (lib/mcp_health.py) reads
@@ -45,7 +51,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo_dir=$(cd "$here/../.." && pwd)
-dir="" gh_repo=frostdev-ops/kiln host=${KILN_RELEASE_HOST:-} yes=0 dev_channel=1 beta_channel=1 nexus=0 sdk_site=0 docker_img=0 docker_ghcr=0 dry=0 force_beta=0
+dir="" gh_repo=frostdev-ops/kiln host=${KILN_RELEASE_HOST:-} yes=0 dev_channel=1 beta_channel=1 nexus=0 sdk_site=0 docker_img=0 docker_ghcr=0 dry=0 force_beta=0 published=0
 while (($#)); do
   case $1 in
     --repo) gh_repo=$2; shift 2 ;;
@@ -101,6 +107,15 @@ fi
 tag=v$name
 remote=${KILN_RELEASE_DIR:-/opt/frostdev-downloads/kiln}
 
+# KILN_SITE_DIR, KILN_SITE_ORIGIN, KILN_SITE_LIVE_HOST, KILN_SITE_LIVE_LINK: the environment, else
+# ~/.config/kiln-release/site.env. A wrong site stops here, before anything is public (a test build never touches the
+# site's pages: its live revision does not matter)
+source "$here/lib/site-env.sh"
+load_site_env
+site_check=("$here/roadmap.py")
+if [[ $channel != beta ]] && ((!dry)); then site_check+=(--live); fi
+check_site_env "${site_check[@]}"
+
 echo "== checking $dir ($name, $channel)"
 python3 "$here/lib/release.py" sums "$dir" --check
 pub=$(mktemp) sums=$(mktemp)
@@ -109,11 +124,27 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["upda
   "$repo_dir/launcher/src-tauri/tauri.conf.json" >"$pub"
 mapfile -t signed < <(find "$dir/linux" "$dir/windows" -name '*.sig' | sed 's/\.sig$//')
 python3 "$here/lib/release.py" verify --pubkey "$pub" --version "$build_id" "${signed[@]}"
+# what the launchers in this folder download: their runtime as a .tar.zst, and the zip itself (release.sh, 4.)
+runtime_files=()
+for f in "$dir/runtime/kiln-runtime-$version".{tar.zst,zip}; do [[ -f $f ]] && runtime_files+=("$f"); done
 if ((dry)); then
-  echo "would check: gh release view $tag --repo $gh_repo (a draft)"
+  echo "would check: gh release view $tag --repo $gh_repo (a draft, or published by a run that stopped, with ${runtime_files[*]##*/})"
 else
-  gh release view "$tag" --repo "$gh_repo" --json isDraft -q .isDraft | grep -qx true \
-    || { echo "no draft $tag on $gh_repo (tools/release/github-draft.sh first)" >&2; exit 1; }
+  case $(gh release view "$tag" --repo "$gh_repo" --json isDraft -q .isDraft) in
+    true) ;;
+    false) published=1; echo "$tag is published already: going on from there" ;;
+    *) echo "no draft $tag on $gh_repo (tools/release/github-draft.sh first)" >&2; exit 1 ;;
+  esac
+  # size, name, sha256 (GitHub makes it; empty for an old file) of every file that is up whole
+  assets=$(gh release view "$tag" --repo "$gh_repo" --json assets -q '.assets[] | select((.state // "uploaded") == "uploaded") | "\(.size) \(.name) \(.digest // "")"')
+  for f in "${runtime_files[@]}"; do
+    has=$(awk -v n="${f##*/}" '$2 == n {print $1, $3; exit}' <<<"$assets")
+    if [[ ${has%% *} != "$(stat -c %s "$f")" || ( ${has#* } == sha256:* && ${has#* } != "sha256:$(sha256sum <"$f" | cut -d' ' -f1)" ) ]]; then
+      if ((published)); then echo "the published $tag does not hold this folder's ${f##*/} whole, which its launchers download: is this the folder it was made from? If so, put the file back: gh release upload $tag --repo $gh_repo --clobber $(printf %q "$f"). No channel was moved." >&2
+      else echo "the draft $tag does not hold ${f##*/} whole, which its launchers download (tools/release/github-draft.sh again). Nothing was published." >&2; fi
+      exit 1
+    fi
+  done
 fi
 
 # the channels this folder moves: a test build only beta; a release its own, dev for a stable one (unless
@@ -150,7 +181,37 @@ for f in "$dir"/updates/frostdev.io/*/latest.json; do
   esac
   channels+=("$ch")
 done
-echo "channels to move: ${channels[*]}"
+# A release that is published already: the run that published it stopped, or somebody runs an old folder again. Each
+# channel still moves to it, unless one of its two manifests names a newer build by now.
+live_manifest() { # url file: 0 read, or not there at all (no file); 1 no answer, so nobody knows what is there
+  local code
+  code=$(curl -LsS --connect-timeout 15 --max-time 60 -o "$2" -w '%{http_code}' "$1") || code=000
+  # an empty answer is a manifest that cannot be read (beta_guard: nobody knows), never "not there"
+  case $code in 200) ;; 404) rm -f "$2" ;; *) return 1 ;; esac
+}
+if ((published)); then
+  still=()
+  for ch in "${channels[@]}"; do
+    # a release's beta channel was decided above, or forced
+    if [[ $ch == beta ]] && { [[ $channel != beta ]] || ((force_beta)); }; then still+=("$ch"); continue; fi
+    gh_url=https://github.com/$gh_repo/releases/download/updates-$ch/latest.json
+    [[ $ch == stable ]] && gh_url=https://github.com/$gh_repo/releases/latest/download/latest.json
+    fd_live=$(mktemp) gh_live=$(mktemp) rc=0
+    if live_manifest "https://frostdev.io/kiln/updates/$ch/latest.json" "$fd_live" && live_manifest "$gh_url" "$gh_live"; then
+      why=$(python3 "$here/lib/beta_guard.py" "$build_id" "$fd_live" "$gh_live" --again "$ch") || rc=$?
+    else
+      rc=2 why="the $ch channel's manifests could not be read, so nobody knows whether a newer build is out"
+    fi
+    rm -f "$fd_live" "$gh_live"
+    case $rc in
+      0) still+=("$ch") ;;
+      1) echo "$why" >&2 ;;
+      *) echo "$why. Nothing was changed: run this again." >&2; exit 1 ;;
+    esac
+  done
+  channels=("${still[@]}")
+fi
+echo "channels to move: ${channels[*]:-none}"
 
 # the latest alias of the API reference (--sdk-site, a release): $remote/api -> downloads/<name>/sdk/api, swapped in one rename
 latest_api() {
@@ -233,7 +294,7 @@ release_notes_url() {
   if [[ $slug =~ ^[0-9]+\.[0-9]+\.[0-9]+-(.+)$ ]]; then
     slug=${BASH_REMATCH[1]}
   fi
-  printf 'https://frostdev.io/kiln/announcements/%s\n' "${slug//./-}"
+  printf '%s/announcements/%s\n' "${KILN_SITE_ORIGIN:-https://frostdev.io/kiln}" "${slug//./-}"
 }
 
 update_status_feed() {
@@ -301,9 +362,24 @@ update_status_feed() {
   rm -f "$tmp_feed"
 }
 
+# both runtime files answer at an address with their whole size, or no launcher is offered
+runtime_served() { # address tries
+  local f url size n whole
+  for f in "${runtime_files[@]}"; do
+    url=$1/${f##*/} whole=$(stat -c %s "$f")
+    if ((dry)); then echo "would check: $url answers with $whole bytes"; continue; fi
+    for ((n = 1; ; n++)); do
+      size=$(curl -fsSIL --connect-timeout 15 --max-time 60 "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" {n = $2} END {print n}') || size=""
+      [[ $size == "$whole" ]] && break
+      ((n < $2)) || { echo "$url does not answer with the whole file (${size:-no} bytes, not $whole): no manifest was moved, so no launcher is offered without its runtime. Run this again once it does." >&2; return 1; }
+      sleep "${KILN_PUBLISH_RETRY_SECONDS:-5}"
+    done
+  done
+}
+
 echo "== frostdev.io ($host:$remote)"
-if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests of ${channels[*]}?"; then
-  r ssh "$host" mkdir -p "$remote/downloads" "${channels[@]/#/$remote/updates/}"
+if ask "Upload $name to $host:$remote/downloads/$name?"; then
+  r ssh "$host" mkdir -p "$remote/downloads"
   # The download folder excludes Nexus builds and update manifests (published separately), and without --sdk-site the
   # NuGet feed and the API reference (publish_filter: the same paths out of the rsync and out of the SHA256SUMS); a
   # test build's sdk/ never goes up (its packages carry the release's version)
@@ -311,22 +387,7 @@ if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests o
   grep -Ev "^[0-9a-f]+  ($sums_skip)/" "$dir/SHA256SUMS" >"$sums"
   r rsync -a --chmod=D755,F644 "${rsync_skip[@]}" "$dir/" "$host:$remote/downloads/$name/"
   r rsync -a --chmod=F644 "$sums" "$host:$remote/downloads/$name/SHA256SUMS"
-  for ch in "${channels[@]}"; do
-    f=$dir/updates/frostdev.io/$ch/latest.json
-    r rsync -a --chmod=F644 "$f" "$host:$remote/updates/$ch/.latest.json.new"
-    r ssh "$host" mv -f "$remote/updates/$ch/.latest.json.new" "$remote/updates/$ch/latest.json"
-    ((dry)) && continue
-    got=$(curl -fsS "https://frostdev.io/kiln/updates/$ch/latest.json" | sha256sum | cut -d' ' -f1)
-    [[ $got == "$(sha256sum <"$f" | cut -d' ' -f1)" ]] && echo "https://frostdev.io/kiln/updates/$ch/latest.json is $build_id" \
-      || echo "WARNING: https://frostdev.io/kiln/updates/$ch/latest.json does not match yet (cache?)" >&2
-  done
   ((dry)) || { curl -fsSI "https://frostdev.io/kiln/downloads/$name/SHA256SUMS" >/dev/null && echo "downloads reachable"; }
-  update_status_feed
-  if ((sdk_site)) && [[ $channel != beta ]]; then latest_api; fi
-  if [[ $channel != beta ]]; then
-    latest_mcp
-    check_mcp_health
-  fi
 fi
 
 # the fixed pre-release that holds a channel's latest.json on GitHub (created when missing)
@@ -338,12 +399,27 @@ pointer() { # release-name title-word
   fi
   r gh release upload "$1" --repo "$gh_repo" --clobber "$dir/updates/github/latest.json"
 }
-echo "== GitHub ($gh_repo)"
+echo "== GitHub ($gh_repo), then the channels"
 gh_published=0
-if ask "Publish the draft $tag and point the GitHub ${channels[*]} channels at it?"; then
-  if [[ $channel == stable ]]; then r gh release edit "$tag" --repo "$gh_repo" --draft=false --latest
-  else r gh release edit "$tag" --repo "$gh_repo" --draft=false --prerelease; fi
+if ask "Publish $tag on GitHub and offer it to the launchers of these channels, on frostdev.io and GitHub: ${channels[*]:-none}?"; then
+  runtime_served "https://frostdev.io/kiln/downloads/$name/runtime" 1 || exit 1
+  if ((!published)); then
+    if [[ $channel == stable ]]; then r gh release edit "$tag" --repo "$gh_repo" --draft=false --latest
+    else r gh release edit "$tag" --repo "$gh_repo" --draft=false --prerelease; fi
+  fi
   gh_published=1
+  # GitHub may need a moment before a release it just published answers
+  runtime_served "https://github.com/$gh_repo/releases/download/$tag" 12 || exit 1
+  for ch in "${channels[@]}"; do
+    f=$dir/updates/frostdev.io/$ch/latest.json
+    r ssh "$host" mkdir -p "$remote/updates/$ch"
+    r rsync -a --chmod=F644 "$f" "$host:$remote/updates/$ch/.latest.json.new"
+    r ssh "$host" mv -f "$remote/updates/$ch/.latest.json.new" "$remote/updates/$ch/latest.json"
+    ((dry)) && continue
+    got=$(curl -fsS "https://frostdev.io/kiln/updates/$ch/latest.json" | sha256sum | cut -d' ' -f1) || got=""
+    [[ $got == "$(sha256sum <"$f" | cut -d' ' -f1)" ]] && echo "https://frostdev.io/kiln/updates/$ch/latest.json is $build_id" \
+      || echo "WARNING: https://frostdev.io/kiln/updates/$ch/latest.json does not match yet (cache?)" >&2
+  done
   # the dev channel's fixed pre-release (GitHub's "latest" skips pre-releases); a stable release also serves dev
   if [[ " ${channels[*]} " == *" dev "* ]]; then
     pointer updates-dev dev
@@ -358,24 +434,35 @@ if ask "Publish the draft $tag and point the GitHub ${channels[*]} channels at i
   else
     echo "the beta channel stays where it was"
   fi
+  update_status_feed
+  if ((sdk_site)) && [[ $channel != beta ]]; then latest_api; fi
+  if [[ $channel != beta ]]; then latest_mcp; fi
 fi
 if [[ $channel != beta ]] && ((gh_published && !mcp_health_checked)); then
   check_mcp_health
 fi
 
-# 4. the roadmap: the version as released on frostdev.io/kiln/roadmap. Its failure is a warning, never the release's
+# 4. the roadmap: the version as released on the site's roadmap page. Its failure is a warning, never the release's
 roadmap_warning=""
 if [[ $channel != beta ]]; then
-  echo "== Roadmap (frostdev.io/kiln/roadmap)"
+  site_pages=${KILN_SITE_ORIGIN:-https://frostdev.io/kiln}
+  echo "== Roadmap (${site_pages#https://}/roadmap)"
   site_dir=${KILN_SITE_DIR:-$HOME/Work/frostdev.io}
   roadmap=(python3 -I "$here/roadmap.py")
   roadmap_file=tools/release/roadmap/roadmap.json
   deploy_args=(deploy "$site_dir" --version "$version")
   ((yes && !dry)) && deploy_args+=(--yes)
   commit_cmd="git -C $(printf %q "$repo_dir") commit -m $(printf %q "Kiln roadmap: $version released") -- $roadmap_file"
+  # by hand, roadmap.py reads only the environment: the retry names another site itself
+  site_vars=""
+  if [[ -v KILN_SITE_ORIGIN ]]; then
+    printf -v site_vars 'KILN_SITE_ORIGIN=%q KILN_SITE_LIVE_HOST=%q KILN_SITE_LIVE_LINK=%q ' "$KILN_SITE_ORIGIN" "$KILN_SITE_LIVE_HOST" "$KILN_SITE_LIVE_LINK"
+  fi
+  deploy_cmd="${site_vars}python3 -I $(printf %q "$here/roadmap.py") $(printf '%q ' "${deploy_args[@]}")"
+  deploy_cmd=${deploy_cmd% }
   retry="  python3 -I $(printf %q "$here/roadmap.py") ship $version   (add --date YYYY-MM-DD if GitHub has no publish date)
   $commit_cmd
-  python3 -I $(printf %q "$here/roadmap.py") ${deploy_args[*]}"
+  $deploy_cmd"
   if ((dry)); then
     "${roadmap[@]}" check "$version" || echo "WARNING: the roadmap check failed (above): the real run would not update the roadmap" >&2
     r "${roadmap[@]}" ship "$version"
@@ -393,7 +480,7 @@ $retry"
       echo "  $commit_cmd"
     fi
     "${roadmap[@]}" "${deploy_args[@]}" || roadmap_warning="roadmap.py deploy failed or was declined (above). The source is shipped; to retry the site:
-  python3 -I $(printf %q "$here/roadmap.py") ${deploy_args[*]}"
+  $deploy_cmd"
   fi
   # said now as well as at the end: a later step (Nexus Mods) may stop the script first
   if [[ -n $roadmap_warning ]]; then echo "WARNING: ROADMAP NOT UPDATED: $roadmap_warning" >&2; fi
@@ -438,7 +525,7 @@ if [[ -n ${mcp_warning:-} ]]; then
   printf '\n== Hosted MCP server version check\n%s\n' "$mcp_warning" >&2
 fi
 if [[ -n $roadmap_warning ]]; then
-  printf '\n%s\nWARNING: ROADMAP NOT UPDATED. The release %s itself is published; only frostdev.io/kiln/roadmap is behind.\n%s\n%s\n' \
-    "$(printf '!%.0s' {1..100})" "$name" "$roadmap_warning" "$(printf '!%.0s' {1..100})" >&2
+  printf '\n%s\nWARNING: ROADMAP NOT UPDATED. The release %s itself is published; only %s/roadmap is behind.\n%s\n%s\n' \
+    "$(printf '!%.0s' {1..100})" "$name" "${site_pages#https://}" "$roadmap_warning" "$(printf '!%.0s' {1..100})" >&2
 fi
 exit 0

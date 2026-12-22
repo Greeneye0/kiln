@@ -528,7 +528,7 @@ class PublishShMcpCheck(unittest.TestCase):
         roadmap.write_text(
             "#!/usr/bin/env python3\n"
             "import os, sys\n"
-            "if os.environ.get('STUB_FAIL_ROADMAP') == '1':\n"
+            "if os.environ.get('STUB_FAIL_ROADMAP') == '1' and sys.argv[1] != 'where':\n"
             "    print('stub roadmap failure', file=sys.stderr)\n"
             "    sys.exit(1)\n"
             "sys.exit(0)\n"
@@ -541,7 +541,8 @@ class PublishShMcpCheck(unittest.TestCase):
         conf.write_text(json.dumps({"plugins": {"updater": {"pubkey": self.key.pub}}}))
 
         git_env = dict(
-            os.environ,
+            {k: v for k, v in os.environ.items() if not k.startswith("KILN_SITE_")},
+            KILN_SITE_ENV="/dev/null",  # not the site settings of whoever runs this
             GIT_AUTHOR_NAME="t",
             GIT_AUTHOR_EMAIL="t@example.invalid",
             GIT_COMMITTER_NAME="t",
@@ -589,8 +590,21 @@ exit 0
         (self.stub_bin / "gh").write_text(
             f"""#!/usr/bin/env bash
 echo "gh $*" >> '{self.cmd_log}'
+# STUB_STATE: a folder that keeps what a run changed, for a run after it (a file "published")
 if [[ $1 == release && $2 == view && " $* " == *" --json isDraft "* ]]; then
-  echo true
+  if [[ -e ${{STUB_STATE:-/none}}/published ]]; then echo false; else echo true; fi
+  exit 0
+fi
+if [[ $1 == release && $2 == edit && " $* " == *" --draft=false "* && -n ${{STUB_STATE:-}} ]]; then touch "$STUB_STATE/published"; fi
+if [[ $1 == release && $2 == upload && -n ${{STUB_FAIL_POINTER:-}} && $3 == "$STUB_FAIL_POINTER" ]]; then echo "stub upload failed" >&2; exit 1; fi
+# the draft's files, as github-draft.sh put them there (STUB_DRAFT_GONE: one that is not; STUB_DRAFT_CUT: one cut off)
+if [[ $1 == release && $2 == view && " $* " == *" --json assets "* ]]; then
+  for f in "$STUB_RELEASE_DIR"/runtime/kiln-runtime-*; do
+    n=${{f##*/}}
+    [[ -n ${{STUB_DRAFT_GONE:-}} && $n == *"$STUB_DRAFT_GONE" ]] && continue
+    sum=${{STUB_DRAFT_SUM:-$(sha256sum <"$f" | cut -d' ' -f1)}}
+    if [[ -n ${{STUB_DRAFT_CUT:-}} && $n == *"$STUB_DRAFT_CUT" ]]; then echo "1 $n"; elif [[ " $* " == *.digest* ]]; then echo "$(stat -c %s "$f") $n sha256:$sum"; else echo "$(stat -c %s "$f") $n"; fi
+  done
   exit 0
 fi
 exit 0
@@ -600,6 +614,20 @@ exit 0
             f"""#!/usr/bin/env bash
 echo "curl $*" >> '{self.cmd_log}'
 url="${{@: -1}}"
+# what a run after a stop asks: the manifest into a file, its status on stdout (STUB_LIVE_<channel>: the version that is
+# there, "none" for no manifest, "empty" for an empty answer, "down" for no answer)
+if [[ " $* " == *" -w "* ]]; then
+  while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
+  case "$url" in */dev/*|*/updates-dev/*) live=${{STUB_LIVE_DEV:-}} ;; */beta/*|*/updates-beta/*) live=${{STUB_LIVE_BETA:-}} ;; esac
+  case "$live" in
+    down) exit 28 ;;
+    none) printf 404; echo "not found" >"$out" ;;
+    empty) printf 200; : >"$out" ;;
+    "") cat "$STUB_RELEASE_DIR/updates/github/latest.json" >"$out"; printf 200 ;;
+    *) printf '{{"version": "%s"}}' "$live" >"$out"; printf 200 ;;
+  esac
+  exit 0
+fi
 case "$url" in
   */updates/beta/latest.json|*/updates-beta/latest.json)
     cat "$STUB_RELEASE_DIR/updates/frostdev.io/beta/latest.json"
@@ -609,6 +637,22 @@ case "$url" in
     ;;
   */SHA256SUMS)
     exit 0
+    ;;
+  # the launchers' runtime download (STUB_SITE_GONE: one that answers 404; STUB_SITE_CUT: one cut off)
+  */downloads/*/runtime/kiln-runtime-*)
+    if [[ -n ${{STUB_SITE_GONE:-}} && $url == *"$STUB_SITE_GONE" ]]; then echo "curl: (22) 404" >&2; exit 22; fi
+    size=$(stat -c %s "$STUB_RELEASE_DIR/runtime/${{url##*/}}") || exit 22
+    [[ -n ${{STUB_SITE_CUT:-}} && $url == *"$STUB_SITE_CUT" ]] && size=1
+    printf 'HTTP/2 200\r\nContent-Length: %s\r\n\r\n' "$size"
+    ;;
+  # the same on GitHub: 404 while the release is a draft (STUB_GH_GONE, STUB_GH_CUT; STUB_GH_LATE: that many asks fail first)
+  https://github.com/*/releases/download/v*/kiln-runtime-*)
+    if ! grep -q "gh release edit .*--draft=false" '{self.cmd_log}' && [[ ! -e ${{STUB_STATE:-/none}}/published ]]; then echo "curl: (22) 404" >&2; exit 22; fi
+    if [[ -n ${{STUB_GH_GONE:-}} && $url == *"$STUB_GH_GONE" ]]; then echo "curl: (22) 404" >&2; exit 22; fi
+    (( $(grep -c "curl .*$url" '{self.cmd_log}') > ${{STUB_GH_LATE:-0}} )) || exit 22
+    size=$(stat -c %s "$STUB_RELEASE_DIR/runtime/${{url##*/}}") || exit 22
+    [[ -n ${{STUB_GH_CUT:-}} && $url == *"$STUB_GH_CUT" ]] && size=1
+    printf 'HTTP/2 302\r\nContent-Length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: %s\r\n\r\n' "$size"
     ;;
   *)
     echo "unexpected curl url: $url" >&2
@@ -643,6 +687,7 @@ esac
         self.key.sign(setup, bid)
         files = [
             f"runtime/kiln-runtime-{version}.zip",
+            f"runtime/kiln-runtime-{version}.tar.zst",
             f"runtime/kiln-server-{version}.zip",
             "runtime/INSTALL-RUNTIME.txt",
             "runtime/kilnctl",
@@ -703,6 +748,8 @@ esac
         stdin_text=None,
         fail_mcp_move=False,
         fail_roadmap=False,
+        stubs=None,
+        site_env=None,
     ):
         if self.cmd_log.exists():
             self.cmd_log.unlink()
@@ -715,6 +762,9 @@ esac
         env["KILN_MCP_HEALTH_URL"] = health_url
         env["KILN_MCP_HEALTH_TIMEOUT"] = str(timeout)
         env["KILN_SITE_DIR"] = str(self.tmp / "site")
+        env["KILN_PUBLISH_RETRY_SECONDS"] = "0"
+        env.update(stubs or {})
+        env.update(site_env or {})
         r = subprocess.run(
             ["bash", str(self.repo / "tools/release/publish.sh"), str(release_dir), "--host", "example-host", *extra_args],
             cwd=self.repo,
@@ -731,6 +781,179 @@ esac
         srv = LocalHealthServer(handler_fn)
         self.addCleanup(srv.close)
         return srv
+
+    # ---- the runtime the launchers download (docs/kiln/launcher/bundle.md): there before a launcher is offered
+
+    def test_both_runtime_files_answer_before_any_manifest_moves(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = self.cmd_log.read_text().splitlines()
+        first_move = next(i for i, c in enumerate(log) if "/updates/" in c and c.startswith("ssh") and " mv -f " in c)
+        at = lambda what: next((i for i, c in enumerate(log) if what(c)), None)
+        published = at(lambda c: c.startswith("gh release edit v0.2.0-dev.34 ") and "--draft=false" in c)
+        pointer = at(lambda c: c.startswith("gh release upload updates-dev "))
+        # frostdev.io's two files, then the draft is published, then GitHub's two, and only then a manifest moves
+        for e in ("tar.zst", "zip"):
+            f = f"kiln-runtime-0.2.0-dev.34.{e}"
+            site = at(lambda c: c.startswith("curl") and c.endswith(f"https://frostdev.io/kiln/downloads/0.2.0-dev.34/runtime/{f}"))
+            github = at(lambda c: c.startswith("curl") and c.endswith(f"https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.34/{f}"))
+            self.assertTrue(None not in (site, published, github) and site < published < github < first_move < pointer, log)
+        draft = at(lambda c: c.startswith("gh release view v0.2.0-dev.34 ") and "--json assets" in c)
+        self.assertTrue(draft is not None and draft < at(lambda c: c.startswith("rsync")), log)
+
+    def test_a_runtime_file_that_is_not_served_whole_stops_before_any_manifest(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        for stub in ("STUB_SITE_GONE", "STUB_SITE_CUT"):
+            for end in (".tar.zst", ".zip"):
+                with self.subTest(stub=stub, file=end):
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={stub: end})
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(f"runtime/kiln-runtime-0.2.0-dev.34{end}", r.stderr)
+                    self.assertIn("no launcher is offered", r.stderr)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn(" mv -f ", log)
+                    self.assertNotIn("gh release edit", log)
+                    self.assertNotIn("gh release upload", log)
+
+    def test_a_runtime_file_github_does_not_serve_whole_stops_before_any_manifest_and_the_next_run_goes_on(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        for stub in ("STUB_GH_GONE", "STUB_GH_CUT"):
+            for end in (".tar.zst", ".zip"):
+                with self.subTest(stub=stub, file=end):
+                    state = Path(tempfile.mkdtemp(dir=self.tmp))
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={stub: end, "STUB_STATE": str(state)})
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(f"releases/download/v0.2.0-dev.34/kiln-runtime-0.2.0-dev.34{end} does not answer with the whole file", r.stderr)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn(" mv -f ", log)
+                    self.assertNotIn("gh release upload", log)
+                    # GitHub answers now: the same command goes on, without publishing again
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={"STUB_STATE": str(state)})
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn("published already: going on from there", r.stdout)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn("gh release edit", log)
+                    for ch in ("dev", "beta"):
+                        self.assertIn(f"/updates/{ch}/latest.json", log)
+                        self.assertIn(f"gh release upload updates-{ch} ", log)
+
+    def test_github_may_need_a_moment_after_the_release_is_published(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={"STUB_GH_LATE": "3"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("gh release upload updates-dev ", self.cmd_log.read_text())
+
+    def test_no_manifest_moves_when_only_the_upload_is_wanted(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        r = self.run_publish(d, health_url=srv.url, stdin_text="y\nn\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = self.cmd_log.read_text()
+        self.assertIn("/downloads/0.2.0-dev.34/", log)
+        for never in (" mv -f ", "gh release edit", "gh release upload", "feed.json"):
+            self.assertNotIn(never, log)
+        # ... and the publish alone, with nothing uploaded in this run, still asks for both files first
+        r = self.run_publish(d, health_url=srv.url, stdin_text="n\ny\n", stubs={"STUB_SITE_GONE": ".zip"})
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("gh release edit", self.cmd_log.read_text())
+
+    def test_a_run_after_a_stop_moves_what_is_left_and_never_takes_a_channel_back(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        state = self.tmp / "state"
+        state.mkdir()
+        # the stop: GitHub's dev pointer could not be moved, after the release was published and frostdev.io's had moved
+        r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={"STUB_STATE": str(state), "STUB_FAIL_POINTER": "updates-dev"})
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertTrue((state / "published").exists())
+        again = {"STUB_STATE": str(state)}
+        for live, moves in (({}, True), ({"STUB_LIVE_DEV": "0.2.0-dev.33.9"}, True), ({"STUB_LIVE_DEV": "none"}, True), ({"STUB_LIVE_DEV": "0.2.0-dev.34.1"}, False)):
+            with self.subTest(live=live):
+                r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={**again, **live})
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                log = self.cmd_log.read_text()
+                self.assertNotIn("gh release edit", log)
+                self.assertEqual("gh release upload updates-dev " in log, moves, log)
+                self.assertEqual("/updates/dev/latest.json" in "\n".join(c for c in log.splitlines() if c.startswith("ssh")), moves, log)
+                self.assertIn("gh release upload updates-beta ", log)
+                if not moves:
+                    self.assertIn("The dev channel stays: it offers 0.2.0-dev.34.1 by now, newer than 0.2.0-dev.34.", r.stderr)
+        # nobody can tell what is offered now (no answer, or an empty one): nothing changes
+        for unknown in ("down", "empty"):
+            with self.subTest(live=unknown):
+                r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={**again, "STUB_LIVE_DEV": unknown})
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertIn("run this again", r.stderr)
+                self.assertNotIn("rsync", self.cmd_log.read_text())
+        # a test build that is published already: the same rule for the beta channel
+        b = self.make_release_dir("0.2.0-dev.35", beta=2, with_sdk=False)
+        for live, moves in (("0.2.0-dev.35+beta.1", True), ("0.2.0-dev.35+beta.3", False)):
+            r = self.run_publish(b, health_url=srv.url, extra_args=("--yes",), stubs={**again, "STUB_LIVE_BETA": live})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual("gh release upload updates-beta " in self.cmd_log.read_text(), moves, live)
+
+    def test_a_published_release_that_holds_another_runtime_is_not_offered(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        state = self.tmp / "state"
+        state.mkdir()
+        for published in (False, True):
+            if published:
+                (state / "published").touch()
+            r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={"STUB_STATE": str(state), "STUB_DRAFT_SUM": "0" * 64})
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertIn("gh release upload v0.2.0-dev.34" if published else "github-draft.sh again", r.stderr)
+            log = self.cmd_log.read_text()
+            for never in ("rsync", "gh release edit", "gh release upload"):
+                self.assertNotIn(never, log)
+
+    def test_a_draft_without_a_whole_runtime_file_stops_before_anything_is_uploaded(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        for stub in ("STUB_DRAFT_GONE", "STUB_DRAFT_CUT"):
+            for end in (".tar.zst", ".zip"):
+                with self.subTest(stub=stub, file=end):
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={stub: end})
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(f"kiln-runtime-0.2.0-dev.34{end}", r.stderr)
+                    self.assertIn("github-draft.sh", r.stderr)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn("rsync", log)
+                    self.assertNotIn("gh release edit", log)
+
+    def test_a_wrong_site_stops_a_real_run_before_anything_is_public(self):
+        d = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)
+        shutil.copy2(HERE / "roadmap.py", self.repo / "tools/release/roadmap.py")
+        site = self.tmp / "other site"
+        for rel, text in (("src/lib/kilnRoadmap.ts", ""), ("src/pages/roadmap.astro", ""),
+                          ("astro.config.mjs", "export default {\n  site: 'https://site.example',\n};\n")):
+            (site / rel).parent.mkdir(parents=True, exist_ok=True)
+            (site / rel).write_text(text)
+        whole = {"KILN_SITE_DIR": str(site), "KILN_SITE_ORIGIN": "https://site.example", "KILN_SITE_LIVE_HOST": "web1",
+                 "KILN_SITE_LIVE_LINK": "/srv/site/current"}
+        for bad, why in (
+            ({"KILN_SITE_DIR": str(self.tmp)}, "not a site checkout"),
+            ({"KILN_SITE_DIR": str(site)}, "is a checkout of site.example, but the links would go to frostdev.io"),
+            ({"KILN_SITE_DIR": ""}, "set but empty"),
+            ({**whole, "KILN_SITE_ORIGIN": "http://site.example"}, "not an https address"),
+            ({**whole, "KILN_SITE_ORIGIN": "https://frostdev.io/kiln"}, "is a checkout of site.example"),
+            ({"KILN_SITE_ORIGIN": "https://site.example"}, "go together"),
+        ):
+            with self.subTest(why=why):
+                r = self.run_publish(d, health_url="http://127.0.0.1:9/", extra_args=("--yes",), site_env=bad)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn(why, r.stderr)
+                self.assertFalse(self.cmd_log.exists(), "no ssh, rsync, gh or curl ran")
+        # the whole set, but a live link that answers nothing: that one read is all that ran
+        r = self.run_publish(d, health_url="http://127.0.0.1:9/", extra_args=("--yes",), site_env=whole)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("cannot read the live revision", r.stderr)
+        self.assertEqual(self.cmd_log.read_text().splitlines(), ["ssh -o BatchMode=yes web1 readlink /srv/site/current"])
 
     def test_matching_and_newer_programs_succeed_without_warning(self):
         d335 = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)

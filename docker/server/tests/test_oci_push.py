@@ -452,9 +452,7 @@ class MockRegistryServer:
                     if blob is None:
                         self._send(404, b'{"errors":[{"code":"BLOB_UNKNOWN"}]}')
                         return
-                    if self.command == "HEAD":
-                        self._send(200, b"", {"Docker-Content-Digest": dig, "Content-Length": str(len(blob))})
-                        return
+                    # a HEAD answer gets the blob's size once and no body (_send writes none)
                     self._send(200, blob, {"Docker-Content-Digest": dig})
                     return
 

@@ -27,8 +27,11 @@ public sealed class NativeAttributionTests : IDisposable
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => 0;
         public void Log(ulong owner, LogLevel level, string text) { }
+        // a dedicated server's tick, or a hosted world's own thread; a game client's menu and a joined game are not
+        public bool OnServerWorldThread { get; set; } = true;
     }
 
+    private readonly Backend _backend = new();
     private readonly NativeTamingTests.FakeWorld _w = new();
     private readonly List<KilnEvent> _events = new();
     private readonly List<string> _logged = new();
@@ -38,7 +41,7 @@ public sealed class NativeAttributionTests : IDisposable
 
     public NativeAttributionTests()
     {
-        Kiln.Backend.Current = new Backend();
+        Kiln.Backend.Current = _backend;
         NativeTamingRuntime.Reset();
         NativeTamingTests.InstallLayouts();
         NativeTamingRuntime.World = _w;
@@ -172,6 +175,29 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.Equal(((PlayerRef?)BotRef, "game:animal_wildlife_dog_05_white_ag2"), (tamed.TamedBy, tamed.CreatureId));
         Assert.Equal([OtherRef, BotRef], tamed.StepsBy);
         Assert.Equal((PlayerRef?)BotRef, NativeTaming.Read(Dog)!.TamedBy);
+    }
+
+    // ---- the watch on its own thread (33.24's 63657af860; 1.0 has the per-world tests below) ----
+
+    // A game client runs Kiln's service tick in its main menu (the UI thread) and in a joined game (the main thread), where
+    // kiln.world answers WRONG_THREAD. With a mod listening to the native taming events, the watch called World.Find there
+    // every 5 steps and kiln.log showed "kiln service tick 'kiln.taming' threw" at Error level. The watch reads the world on
+    // the server world's thread only: a dedicated server's tick, a hosted world's own thread.
+    [Fact]
+    public void The_watch_reads_no_world_off_the_server_world_s_thread()
+    {
+        _backend.OnServerWorldThread = false;                         // the menu's UI thread, a joined game's main thread
+        _w.FindThrows = new InvalidOperationException("World.Find(DynamicWildlife): wrong thread (game state is tick-thread only)");
+        var finds = _w.Finds;
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
+        for (var i = 0; i < 12; i++) Tick();                          // 60 steps: a list was due
+        Assert.Equal(finds, _w.Finds);
+        Assert.Empty(_events);
+
+        _backend.OnServerWorldThread = true;                          // a world this game hosts, on its own thread
+        _w.FindThrows = null;
+        Tick();
+        Assert.Equal(finds + 1, _w.Finds);
     }
 
     // ---- hooks of a mod's creature ----

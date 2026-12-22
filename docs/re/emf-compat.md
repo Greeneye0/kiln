@@ -299,13 +299,16 @@ point.
     `fn(program_context)` runs inside it on a worker thread. With `EMF_WORLD_CLIENT` it is a SYSTEM|WORLD_SLOTS program
     through `register_program_world` (HOST_ONLY is for server programs). WORLD_SLOTS only where kiln.world reports
     `KILN_WORLD_CAP_WORLD_SLOTS`: an older kiln.world refuses the bit, so there the programs and the relays below keep
-    name order, as before.
+    name order, as before. EMF mods' programs follow each world's type order since 0.2.0-dev.33.24 (kiln#376 by
+    Maskinen; 33.x sets a Kiln-internal bit with the same value, 1.0 the public `KILN_PROGRAM_WORLD_SLOTS`).
   - `program_singleton` / `program_read_other` read the iterator slots, asked for at each call. With WORLD_SLOTS these are
     the running world's own, so a mod may list components whose type order is not their name order, as in EMF. Without
-    it kiln.world refused such a program in every world: `CurrentTransform` with `DynamicAggro` for one (type indices 129
-    and 7). With it a probe program with those two, `Durability` and `Health` ran in a hosted server world, in two client
-    worlds one after the other (client 27410447) and on a dedicated server (27410843), and `program_read_other` gave the
-    component `get_component` gives every time.
+    it kiln.world refused such a program at the world's start in every world, and it never ran (up to
+    0.2.0-dev.33.23): `CurrentTransform` with `DynamicAggro` for one (type indices 129 and 7; the game sorts a
+    component's `Dynamic...` half under the component's own name). With it a probe program with those two,
+    `Durability` and `Health` ran in a hosted server world, in two client worlds one after the other (client 27410447)
+    and on a dedicated server (27410843), and `program_read_other` gave the component `get_component` gives every time.
+    Host test: `world/tests/programs_test.cpp`, that probe's program as kiln-emf registers it.
   - `emit_event` = the game's emitter through the job in the events-out slot, as `kiln.gameplay` does
     (`gameplay/JobEventBuffer`, `JobProgramId`, `EmitEvent`, and `ProgramTime` for the timestamp). The size comes from
     reflection; 256 bytes or more is refused.
@@ -321,9 +324,11 @@ point.
     other name keeps one of its own, `emf_ev_<Event>`. Without `kiln.types` every type has a program of its own.
   - The relays are laid out by each world's own type order (`KILN_PROGRAM_WORLD_SLOTS`), so a game build that orders its
     event types differently from their names costs no event: a relay asks `program_slot` in its first update of every
-    world, and kiln.log names the build and the moved types once (`program emf_ev: on this game build ...`). No such
-    build is known: throwaway programs that listed all 130 event types in name order were accepted in a hosted server
-    world and a client world (client 27410447) and on a dedicated server (27410843).
+    world and forgets the slots at that world's `KILN_WORLD_STOPPING`, and kiln.log names the build and the moved types
+    once (`program emf_ev: on this game build ...`). Up to 0.2.0-dev.33.23 kiln.world laid event slots out in name order
+    and refused the program if the world's type order differed, which would have stopped every event of the shared
+    program. No such build is known: throwaway programs that listed all 130 event types in name order were accepted in a
+    hosted server world and a client world (client 27410447) and on a dedicated server (27410843).
   - The record stride is the event's reflected size. EMF refuses sizes that are not a multiple of 8; kiln-emf takes
     any size from 1 to 2047 bytes (12-byte events included).
   - Queue layout: `combat/evq.*` constants, the walk `kiln.combat` uses.

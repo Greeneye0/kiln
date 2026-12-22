@@ -12,7 +12,10 @@ namespace Kiln;
 
 internal static unsafe class MissingContent
 {
-    private const string Key = "missing-content";
+    internal const string Key = "missing-content";
+    /// <summary>Kiln.Saves' bundle of the record.</summary>
+    internal const string Scope = "world/" + Id;
+    private const string Id = "kiln.content";
 
     /// <summary>The record kept in the world's WorldData (key "missing-content" of Kiln's own "kiln.content" bundle).</summary>
     public sealed class Record
@@ -64,7 +67,7 @@ internal static unsafe class MissingContent
     {
         if (_ctx != null) return true;
         if (!Saves.Available) return false;
-        _ctx = HostAccess.CreateContext(new ModInfo("kiln.content", "Kiln content", "4", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
+        _ctx = HostAccess.CreateContext(new ModInfo(Id, "Kiln content", "4", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
         try
         {
             _owner = Backend.Current.OwnerCreate("content-missing");
@@ -80,6 +83,7 @@ internal static unsafe class MissingContent
         }
         AsKiln(() => _saving ??= Events.On<WorldSavingEvent>(_ => Snapshot(), EventPriority.Lowest));
         AsKiln(() => _loaded ??= Events.On<WorldLoadedEvent>(_ => OnWorldLoaded(), EventPriority.Highest));
+        MissingStandIns.Listen();
         return true;
     }
 
@@ -95,6 +99,24 @@ internal static unsafe class MissingContent
         _stalled = false;
         _placed.Clear();
         _atLastSave.Clear();
+        MissingStandIns.ResetForTests();
+    }
+
+    /// <summary>The save the game is about to read (MissingStandIns): a stand-in for every recorded item that nothing defines
+    /// and has none yet, before the game reads the chests.</summary>
+    internal static void BeforeLoad(Record rec)
+    {
+        if (!NewContent.Available || !Ensure()) return;
+        var have = new HashSet<Guid>(NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned").Select(d => d.Guid));
+        var before = _placed.Count;
+        var places = new List<string>();
+        foreach (var (g, seen) in rec.Items)
+        {
+            if (!Guid.TryParse(g, out var guid) || have.Contains(guid)) continue;
+            if (Place(guid, seen) && GameDataMissing.PlacedEntity(seen.Definition) is not null)
+                places.Add(GameDataMissing.Friendly(seen.DisplayName, seen.Mod, seen.Name));
+        }
+        if (_placed.Count > before) Log(LogLevel.Warn, StandInText(_placed.GetRange(before, _placed.Count - before), places, late: false));
     }
 
     /// <summary>The game has loaded the world: a hosted world's record can be read only now, so stand-ins placed here come
@@ -169,11 +191,14 @@ internal static unsafe class MissingContent
                 var defined = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid));
                 var have = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items).Select(d => d.Guid));
                 var places = new List<string>();  // the stand-ins of items that place something in the world
+                var standing = 0;                 // stand-ins there already: a hosted world's, placed before its load
                 foreach (var (g, seen) in rec.Items)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
-                    if (defined.Contains(guid) || (have.Contains(guid) && defs.Any(d => d.Guid == guid && d.IsPlaceholder && d.State != "orphaned")))
+                    var standsIn = !defined.Contains(guid) && have.Contains(guid) && defs.Any(d => d.Guid == guid && d.IsPlaceholder && d.State != "orphaned");
+                    if (defined.Contains(guid) || standsIn)
                     {
+                        if (standsIn) standing++;
                         Keep(guid, seen, lost: false);
                         continue;
                     }
@@ -183,7 +208,7 @@ internal static unsafe class MissingContent
                 }
                 if (_placed.Count > 0)
                     Log(LogLevel.Warn, StandInText(_placed, places, late));
-                else if (rec.Items.Count > 0)
+                else if (rec.Items.Count > 0 && standing == 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Items.Count} new item(s) recorded, all defined");
                 defs = NewContent.Definitions();
             }
@@ -201,8 +226,8 @@ internal static unsafe class MissingContent
         var text = $"{standIns.Count} item(s) that nothing defines in this start have a stand-in, \"[Missing: ...]\": " +
                    (late ? "stacks of them in bags stay, but stacks in this hosted world's chests may be gone from it (the game read the chests before the stand-ins were there)"
                          : "stacks of them in bags and chests stay") + $": {string.Join(", ", standIns)}";
-        return places.Count == 0 ? text : text + $". What was placed in the world from {GameDataMissing.Names([.. places])} has no stand-in and does not stay: the " +
-                                                 "\"missing gamedata\" line after the world's load says what is missing, whether the world is copied, and where";
+        return places.Count == 0 ? text : text + $". For what was placed in the world from {GameDataMissing.Names([.. places])}, see the \"missing gamedata\" " +
+                                                 "lines of the world's load: what of it stays, what does not, and where the world is copied";
     }
 
     /// <summary>Every ~4 s: items registered since (a hot-loaded mod, a pack) join the record. While a hosted world

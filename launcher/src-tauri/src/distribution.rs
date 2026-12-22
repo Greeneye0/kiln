@@ -32,6 +32,16 @@ pub fn build_marker() -> &'static str {
     std::hint::black_box(MARKER)
 }
 
+/// Where this build's Kiln runtime comes from, black-boxed like [`build_marker`] so the release scanner can read it in
+/// every launcher executable: `fetch` downloads the one it is paired with (crate::pair), `carried` ships it.
+pub fn runtime_marker() -> &'static str {
+    #[cfg(feature = "runtime-fetch")]
+    const MARKER: &str = "KILN-LAUNCHER-RUNTIME:fetch";
+    #[cfg(not(feature = "runtime-fetch"))]
+    const MARKER: &str = "KILN-LAUNCHER-RUNTIME:carried";
+    std::hint::black_box(MARKER)
+}
+
 /// (dev.29) This launcher's beta number when it is a test build (build.rs bakes `KILN_LAUNCHER_BETA`; only with the beta
 /// channel), else None. In every build: a Nexus build is never a test build (they go to frostdev.io and GitHub only).
 pub fn beta() -> Option<u32> {
@@ -69,6 +79,9 @@ mod tests {
     fn the_feature_is_the_distribution() {
         assert_eq!(CURRENT.self_updates(), cfg!(feature = "self-update"));
         assert!(build_marker().contains(&format!(":{}:self-update={}", CURRENT.as_str(), u8::from(CURRENT.self_updates()))));
+        // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)
+        assert!(runtime_marker().ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
+        assert!(CURRENT == Distribution::Direct || !cfg!(feature = "runtime-fetch"));
         assert_eq!(CURRENT.as_str(), if cfg!(feature = "self-update") { "direct" } else { "nexus" });
         assert_eq!(serde_json::to_value(Distribution::Nexus).unwrap(), "nexus");
         assert_eq!(serde_json::to_value(Distribution::Direct).unwrap(), "direct");

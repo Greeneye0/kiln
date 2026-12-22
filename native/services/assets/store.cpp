@@ -319,23 +319,30 @@ void flush_res_hooks_sync() {
     else g_res_hooks_failed.fetch_add(1, std::memory_order_acq_rel);
 }
 
-// Puts the game did not take, bound by this thread under g_mu: their kiln.log lines are written once the lock is free (a mod's
-// name comes from the Gate's owner table).
-struct SkippedPut {
+// Puts the game did not take and overrides of another mod's resource, bound by this thread under g_mu: their kiln.log lines are
+// written once the lock is free (a mod's name comes from the Gate's owner table).
+struct PutNote {
     KilnOwner owner;
     Key key;
     std::string mod;
     uint32_t flags;
+    KilnOwner maker = 0;  // whose resource the override replaces; 0: the put is skipped
+    std::string maker_mod{};
 };
-thread_local std::vector<SkippedPut> t_skips;
-void log_skips() {
-    for (const SkippedPut& p : std::exchange(t_skips, {})) {
-        std::string who = p.mod, label;
-        if (who.empty()) who = owner_mod(p.owner, &label);
-        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(p.owner));
-        if (p.flags & KILN_ASSET_PUT_OVERRIDE)
-            LOGW("assets: %s: %s is not in the game; 'override' skipped. Check its GUID, type and part; a resource of your own is put as "
-                 "new (Assets.Register, \"mode\": \"new\")", who.c_str(), key_str(p.key).c_str());
+thread_local std::vector<PutNote> t_put_notes;
+std::string put_by(KilnOwner owner, const std::string& mod) {
+    std::string label;
+    const std::string who = !mod.empty() ? mod : owner_mod(owner, &label);
+    return !who.empty() ? who : !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(owner));
+}
+void log_put_notes() {
+    for (const PutNote& p : std::exchange(t_put_notes, {})) {
+        const std::string who = put_by(p.owner, p.mod);
+        if (p.maker)
+            LOGI("assets: %s, a resource %s made, is replaced by %s's override", key_str(p.key).c_str(), put_by(p.maker, p.maker_mod).c_str(), who.c_str());
+        else if (p.flags & KILN_ASSET_PUT_OVERRIDE)
+            LOGW("assets: %s: %s is not in the game and no mod has made it; 'override' skipped until one does. Check its GUID, type and "
+                 "part; a resource of your own is put as new (Assets.Register, \"mode\": \"new\")", who.c_str(), key_str(p.key).c_str());
         else if (p.key.type == KILN_ASSET_TYPE_UI_TEXTURE)  // an icon for a game item: assets.cpp retextures it instead
             LOGD("assets: %s: %s is a game item's icon texture: retextured instead of a new one", who.c_str(), key_str(p.key).c_str());
         else
@@ -351,7 +358,7 @@ struct StoreLock {
         if (lock.owns_lock()) {
             lock.unlock();
             flush_res_hooks_sync();
-            log_skips();
+            log_put_notes();
         }
     }
     ~StoreLock() { unlock(); }
@@ -376,6 +383,9 @@ struct ResItem {
     uint32_t gen = 0;                      // its layer generation (layer_generation, taken at the put)
     bool skipped = false;                  // bound, but the game does not take it (a new key it has, an override of none)
     std::string skip_why{};
+    bool replaces = false;                 // an override of a key the game lacks: served in place of the new resource another owner
+                                           // made, under its handle, else skipped (replace_made_locked, at every rebuild)
+    KilnOwner maker = 0;                   // the owner of that resource; 0: none is served
 };
 struct BlobItem {
     KilnOwner owner;
@@ -518,6 +528,7 @@ void rebuild_content_locked(bool admitting = false) {
 void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* reports) {
     if (it.bound || !S) return;
     it.vfx_refused = false;
+    if (std::exchange(it.replaces, false)) it.is_new = false, it.handle = 0;  // another owner's handle, not one it serves
     const uint32_t gh = game_handle(S, it.key);
     const bool want_new = it.flags & KILN_ASSET_PUT_NEW;
     const bool want_over = it.flags & KILN_ASSET_PUT_OVERRIDE;
@@ -526,7 +537,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
     const auto skip = [&it](const char* why) {
         it.bound = true, it.is_new = false, it.handle = 0;
         it.skipped = true, it.skip_why = why;
-        t_skips.push_back({it.owner, it.key, it.ctx.mod, it.flags});
+        t_put_notes.push_back({it.owner, it.key, it.ctx.mod, it.flags});
     };
     if (gh) {
         if (want_new && it.handle != gh) return skip("a new resource whose key the game has");
@@ -534,7 +545,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
         it.handle = gh;
     } else {
         if (want_over) {
-            if (!it.is_new) return skip("an override of a resource the game does not have");
+            if (!it.is_new) return it.replaces = true, skip("an override of a resource the game does not have");
             it.bound = true;  // its own new resource (Assets.Register then Assets.Override, a second Gate write): the same handle
             return;
         }
@@ -580,8 +591,10 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     auto serve = [&](Served& at, bool fresh) {
         if (fresh || sv.generation >= at.generation) at = sv;
     };
+    bool listed = false;
     {
         auto [at, fresh] = s->keys.try_emplace(it.key, sv);
+        listed = !fresh && at->second.is_new;
         serve(at->second, fresh);
     }
     if (it.handle) {
@@ -591,7 +604,8 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
-        if (it.key.type != kVfxType || std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
+        // a key is listed once, however many owners made or replaced it
+        if (it.key.type != kVfxType ? !listed : std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
         s->synth_keys[it.handle] = it.key;
     }
 }
@@ -656,6 +670,26 @@ void carry_sync_all_locked() {
     }
 }
 
+// An override of a resource another owner made (the game lacks the key) is served in its place, under its handle, for as long as
+// that one is served. Runs after every other item is in, so it does not matter which of the two was put first; among such
+// overrides the store's order stands, as for a game resource.
+void replace_made_locked(ResSnap* s, ResItem& it) {
+    const auto at = s->keys.find(it.key);
+    const bool made = at != s->keys.end() && at->second.is_new;
+    it.is_new = made;
+    it.handle = made ? at->second.handle : 0;
+    it.skipped = !made;
+    const KilnOwner before = std::exchange(it.maker, 0);
+    if (!made) return;
+    add_served(s, it, nullptr);
+    std::string maker_mod;
+    for (size_t i : g_item_at[it.key])
+        if (const ResItem& m = g_items[i]; !m.replaces && m.is_new && m.handle == it.handle) it.maker = m.owner, maker_mod = m.ctx.mod;
+    std::erase_if(t_put_notes, [&](const PutNote& n) { return !n.maker && n.owner == it.owner && n.key == it.key; });
+    if (it.maker != before && s->keys.at(it.key).registration == it.registration)
+        t_put_notes.push_back({it.owner, it.key, it.ctx.mod, it.flags, it.maker, std::move(maker_mod)});
+}
+
 // Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
@@ -666,7 +700,9 @@ void rebuild_resources_locked() {
             if (b->ever_new.emplace(k, true).second) ++b->ever_new_by_type[k.type];
     }
     for (const auto& it : g_items)
-        if (it.bound) add_served(b, it, nullptr);
+        if (it.bound && !it.replaces) add_served(b, it, nullptr);
+    for (auto& it : g_items)
+        if (it.bound && it.replaces) replace_made_locked(b, it);
     FlatHandleTable* vh = nullptr;
     for (const auto& [h, sv] : b->handles) {
         if (h && h < kSynthBase) {
@@ -880,11 +916,11 @@ void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, cons
         for (const ResourceRegistration& r : omitted) {
             const auto at = g_item_at.find(r.key);
             if (at == g_item_at.end()) continue;
-            for (size_t i : at->second) {
-                ResItem& it = g_items[i];
-                if (it.registration == r.registration && it.bound && it.is_new && it.handle)
-                    queue_omission_locked(it, why, &reports);
-            }
+            uint32_t handle = 0;
+            for (size_t i : at->second)
+                if (const ResItem& it = g_items[i]; it.registration == r.registration && it.bound && it.is_new) handle = it.handle;
+            for (size_t i : at->second)  // the one made, and the overrides of it: one VFX
+                if (ResItem& it = g_items[i]; handle && it.bound && it.is_new && it.handle == handle) queue_omission_locked(it, why, &reports);
         }
     }
     publish_omissions(reports);
@@ -1655,7 +1691,9 @@ reg::Registration reg_of(const RefItem& x);
 std::vector<reg::Registration> registrations_locked() {
     std::vector<reg::Registration> out;
     out.reserve(g_items.size() + g_blobs.size() + g_refs.size());
-    for (const ResItem& it : g_items) out.push_back(reg_of(it));
+    for (const bool replaces : {false, true})  // the overrides of a resource another owner made are above it, whichever came first
+        for (const ResItem& it : g_items)
+            if (it.replaces == replaces) out.push_back(reg_of(it));
     for (const BlobItem& b : g_blobs) out.push_back(reg_of(b));
     for (const RefItem& x : g_refs) out.push_back(reg_of(x));
     return out;
@@ -1673,7 +1711,9 @@ std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
         k.type = id.type;
         k.part = id.part;
         if (const auto at = g_item_at.find(k); at != g_item_at.end())
-            for (size_t i : at->second) out.push_back(reg_of(g_items[i]));
+            for (const bool replaces : {false, true})
+                for (size_t i : at->second)
+                    if (g_items[i].replaces == replaces) out.push_back(reg_of(g_items[i]));
     }
     // a Gate override that serves this asset's bytes for another one: a use of it (its usedBy)
     auto serves_this = [&](const RegCtx& c) {
@@ -1705,6 +1745,7 @@ reg::Registration reg_of(const ResItem& it) {
         r.type = it.key.type, r.part = it.key.part, r.flags = it.flags;
         r.bound = it.bound, r.is_new = it.is_new, r.skipped = it.skipped, r.refused = it.vfx_refused;
         r.generation = it.gen;
+        r.replaces = it.replaces;
         r.pinned = g_pinned.count(it.key) != 0;
         r.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new) : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
         r.skip_why = it.vfx_refused ? "the game's VFX table has no room for it (see kiln.log)" : it.skip_why;

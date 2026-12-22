@@ -55,7 +55,7 @@ You can expose `/data/mods` and `/data/config` over SFTP/SMB separately from `/d
 
 Game patches often change native offsets before Kiln finishes testing build support. By default (`KILN_HOLD_UNSUPPORTED_GAME_UPDATE=true`):
 
-1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists.
+1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists. A Kiln an install left partly installed (it stopped before it finished, or the container stopped while it ran) is installed again even at the same version: `kilnctl run` does not start such a folder. Without the feed (offline), with `UPDATE_ON_START=false` (then nothing else is checked or updated), and when the channel's release is older than it (a pinned `KILN_VERSION` is installed as asked), it is installed again at the version it had, from the bundles the image has at hand (staged under `/data/state/kiln/bundles` or baked in); a newer one when that version is not at hand, never an older one. `KILN_ENABLE=false` starts the server without Kiln, and the partly installed Kiln does not keep it from starting.
 2. It queries SteamCMD (`+app_info_print 2278520 +quit`) for the public branch `buildid` without touching live game files.
 3. If the remote Steam `buildid` matches a verified build in Kiln's server build support or published build packs:
    - stops the running server cleanly (if running),
@@ -434,7 +434,7 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `DATA_DIR` | `/data` | Base mount path (`SERVER_DIR`, `MODS_DIR`, `CONFIG_DIR`, `BACKUP_DIR`, `PREFIX_DIR`, `STATE_DIR`) |
 | `KILN_INSTANCE_NAME` | `enshrouded` | `kilnctl` instance name |
 | `KILN_CHANNEL`, `KILN_VERSION` | `dev`, `latest` | Kiln release channel (`dev`/`beta`) and pinned version or `latest` |
-| `UPDATE_ON_START` | `true` | Run coordinated update check before starting the server |
+| `UPDATE_ON_START` | `true` | Run coordinated update check before starting the server (`false`: no update at the start; a partly installed Kiln is still installed again at its own version, step 1) |
 | `KILN_HOLD_UNSUPPORTED_GAME_UPDATE` | `true` | Hold Steam game updates until Kiln publishes verified build support |
 | `ALLOW_UNVERIFIED_GAME_BUILD` | `false` | Allow Steam update/start even without a verified Kiln build record |
 | `UPDATE_CRON`, `UPDATE_CHECK_INTERVAL_MIN` | empty, `0` | Background UTC cron or polling interval for coordinated updates |

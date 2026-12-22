@@ -150,6 +150,27 @@ int main() {
     check(layers_text(e) == "new-mod*" && (*e)["game"] == false, "is served, and not named as skipped: " + layers_text(e));
     op_revert_owner(gen1);
 
+    std::puts("-- 5b: a mod's new resource another mod overrides: one entry, who made it and who replaces it, whichever came first");
+    for (const bool first : {true, false}) {
+        if (first) put(mod_a, fresh, "A-OVER", KILN_ASSET_PUT_OVERRIDE);
+        put(mod_b, fresh, "B-MADE", KILN_ASSET_PUT_NEW);
+        if (!first) put(mod_a, fresh, "A-OVER", KILN_ASSET_PUT_OVERRIDE);
+        r = report();
+        const std::string made_id = "retex-b:resource.b5ce8765/44444444-5555-6666-7777-888888888888";
+        e = entry(r, made_id);
+        check(layers_text(e) == "retex-b, retex-a*" && (*e)["game"] == false && (*e)["winner"] == "retex-a" && read(fresh) == "A-OVER" && r["counts"]["entries"] == 1,
+              "one entry under its maker's id, the maker beneath, the override served: " + layers_text(e));
+        const json one = json::parse(store_registry_entry(made_id), nullptr, false);
+        check(one.is_object() && layers_text(&one) == "retex-b, retex-a*", "the single entry says the same");
+        check(r["conflicts"].size() == 1 && r["conflicts"][0]["winner"] == "retex-a" && r["conflicts"][0]["text"].get<std::string>().find("the resource it replaces") != std::string::npos,
+              "its conflict line: " + (r["conflicts"].empty() ? std::string("<none>") : r["conflicts"][0]["text"].get<std::string>()));
+        op_revert_owner(mod_b);
+        r = report();
+        e = r["entries"].empty() ? nullptr : &r["entries"][0];
+        check(e && layers_text(e) == "retex-a(skipped: an override of a resource the game does not have)", "its maker gone, the override is skipped: " + layers_text(e));
+        op_revert_owner(mod_a);
+    }
+
     std::puts("-- 6: blobs: an override of the game's blob by two owners; a new blob is its mod's");
     const HashK game_hash{8, 0x11, 0x22, 0x33};
     const KilnContentHash gh = kch(game_hash);

@@ -54,7 +54,7 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | Member | Does |
 |---|---|
 | `GameInput.Available` | a game client with a local player, the game's input sites resolved here (row `client.game_input`) |
-| `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it; false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
+| `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it, before any handler or play writes its input (a play's holds are not in it: `GameInputPlayer.IsHeld`); false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
 | `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
 | `GameInput.HotbarSlot` | `int?`: the local player's selected action bar slot, the game's own `SlotSelection.actionbarSlotSelection.index` (0..15: slot `index % 8` of bar `index / 8`, the number a server reads as `HotbarIndex`), what `SelectSlot` and `StepSlot` change. kiln-tools' held-item observer reads it at each client world step ([kiln.tools](tools.md#hotbar-slot-since-020-dev3323)), fresh within one step. Null on a dedicated server, before a local player is in a world, in a new world's first step and on a client build kiln-tools' presentation is not qualified for (the current client 27410447 is). Any thread, never throws. Since 0.2.0-dev.33.23 |
@@ -220,7 +220,7 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
 | `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
 | `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
-| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only (the keys and other players are `GameInput.IsHeld`); false while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
+| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only; `GameInput.IsHeld`, the game's sample of the keys taken before any play's input is written, counts no play's steps, so `p.IsHeld(action) \|\| GameInput.IsHeld(action)` covers both. False while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
 | `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it. `GameInput.HotbarSlot` reads the slot back (since 0.2.0-dev.33.23) |
 | `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
@@ -293,7 +293,7 @@ Kiln wrote for it).
 | `Gate` | a gate is closed (`Gate` says which); a step that was down ends there |
 | `Skipped` | the game skipped its input writer for a sample of it (blocked input): Kiln took its input back out of that message |
 | `Changed` | the game did not get what the step asked for: the record changed before the input message sent it, or another player kept the action down (or chose another slot or spell) at that sample |
-| `NoPlayer` | no local player in a live client world (answered at once), or it changed |
+| `NoPlayer` | no live client world (answered at once), no local player in it for about 1 s after the call, or it changed |
 | `WorldEnded` | the client world ended |
 | `Ended` | the player was disposed (or finalized), or its mod unloaded, first |
 | `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`), the action bar (`client.actionbar_hold`) or the input of `SelectAmmo`; answered at once |
@@ -340,7 +340,10 @@ with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEA
 (`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
 (then `done(result, user)` comes once: on the game's main thread, except an `ENDED` from `unsubscribe(play)`, which comes
 on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
-`UNSUPPORTED`; no `done`). `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
+`UNSUPPORTED`; no `done`). Steps queued before the session's first sample (the first use puts the hooks in) wait for it
+since 0.2.0-dev.33.24: the first starts at that sample, the others keep the time between them, nothing queued after them
+starts first, and a step ends `NO_PLAYER` through `done` when none comes for about 1 s; an older Kiln refuses them at
+once. `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
 (`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
 answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header
 has the full rules.

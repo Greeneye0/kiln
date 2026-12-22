@@ -36,6 +36,9 @@ async function again(page: Page) {
 const card = (page: Page) => page.getByRole("region", { name: "ShroudForge", exact: true });
 const row = (page: Page, b: string) => card(page).getByTestId(`sf-backend-${b}`);
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Change the ShroudForge backend?" });
+/** ShroudForge 1.8 as a backend ("sf18", "1.8", "1.8." at a sentence's end). "My installed ShroudForge" names the versions
+ *  it is for ("1.8.4 or older", 029e87d114), which is not that backend: a version with a third part does not count. */
+const SF18 = /sf18|1\.8(?!\.?\d)/;
 
 test("default, then the older switch, then a choice that replaces it (one key written)", async ({ page }) => {
   await open(page);
@@ -96,7 +99,7 @@ test("Kiln's interpreter: greyed with its reason while held, never ShroudForge 1
   await expect(k.getByTestId("sf-backend-held")).toContainText("Not available in this Kiln build: game test pending: sfi-backend-roundtrip");
   await k.click({ force: true });
   await expect(dialog(page)).toHaveCount(0);
-  await expect(card(page)).not.toContainText(/sf18|1\.8/);
+  await expect(card(page)).not.toContainText(SF18);
   await expect(card(page).getByRole("radio")).toHaveCount(3);
   await shot(page, "kiln-held");
 
@@ -117,7 +120,7 @@ test("Kiln's interpreter: greyed with its reason while held, never ShroudForge 1
   await mock(page, "setKilnJson", "preview", ["kiln-sfi.interpreter", "kiln-sfi.sf18"]);
   await again(page);
   await expect(row(page, "kiln")).toHaveAttribute("aria-disabled", "false");
-  await expect(card(page)).not.toContainText(/sf18|1\.8/);
+  await expect(card(page)).not.toContainText(SF18);
   await row(page, "kiln").click();
   const d = dialog(page);
   await expect(d.getByTestId("sf-backend-kiln-warning")).toContainText("Nothing switches back to Kiln's bundled ShroudForge on its own.");
@@ -145,7 +148,7 @@ test("an invalid value, the last start, and a held kiln that cannot be written",
   await expect(c.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(c.getByTestId("sf-backend-last")).toContainText("Last start: no ShroudForge");
   // ShroudForge 1.8 appears only as the value the file holds, never as a choice
-  await expect(c.getByRole("radio").filter({ hasText: /sf18|1\.8/ })).toHaveCount(0);
+  await expect(c.getByRole("radio").filter({ hasText: SF18 })).toHaveCount(0);
   await shot(page, "invalid");
   await row(page, "installed").click();
   await dialog(page).getByRole("button", { name: "Save" }).click();

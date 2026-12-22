@@ -684,6 +684,12 @@ fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, 
     if let Some(sha) = request.unverified_build.as_deref() {
         check_unverified_build(sha)?;
     }
+    // An install stopped and could not put every file back, or the launcher closed while one changed the folder: a start
+    // with Kiln would load half of one Kiln and half of another. Vanilla stays open (Kiln's proxy, old or new, loads
+    // nothing then), so the player can still play while Repair is pending.
+    if request.mode != LaunchMode::Vanilla && let Some(e) = crate::install::half_refusal(&install.path) {
+        return Err(e);
+    }
     // Another mod manager deployed EMF or Ultimate ASI Loader over Kiln's proxy again since the last install: said
     // plainly instead of a start without Kiln (every mode but vanilla needs Kiln's proxy, which reads play-once.ini)
     if request.mode != LaunchMode::Vanilla && let Some(e) = crate::install::ual_refusal(&install.path) {

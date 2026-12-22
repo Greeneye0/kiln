@@ -16,6 +16,9 @@ const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
 /** A game-folder row of Play's list (it says "Game folder"; a Library row of the same name does not). */
 const folderRow = (page: Page, name: string) => page.locator(".k-hero").getByRole("list", { name: "Mods" }).locator("li.found")
   .filter({ has: page.getByText(name, { exact: true }) });
+/** A profile row of Play's list (not a game-folder one). */
+const listRow = (page: Page, name: string) => page.locator(".k-hero").getByRole("list", { name: "Mods" }).locator("li:not(.found)")
+  .filter({ has: page.getByText(name, { exact: true }) });
 
 test("Play's list shows the game folder's mods, and one click loads EML's", async ({ page }) => {
   await desktop(page, "/");
@@ -23,7 +26,9 @@ test("Play's list shows the game folder's mods, and one click loads EML's", asyn
   await expect(row("Hoarder's Helper")).toContainText("Game folder");
   await expect(row("Hoarder's Helper")).toContainText("Does not load");
   await expect(row("Hoarder's Helper").locator(".k-mod-note span[title]")).toHaveAttribute("title", /EML drop-ins are off/);
-  await expect(row("Zoom Out")).toContainText("A copy is in your list");
+  // a game-folder copy of a mod the profile lists has no row of its own (kiln#352, 29d10ede87): the profile's row says so
+  await expect(row("Zoom Out")).toHaveCount(0);
+  await expect(listRow(page, "Zoom Out").getByRole("button", { name: "Duplicate installation" })).toBeVisible();
   await expect(row("Fly Mode")).toContainText("Loads from the game folder");
   await expect(row("screenshots")).toContainText("Can't run");
   // no switch the backend could not honour
@@ -51,10 +56,12 @@ test("Add imports a mod from a folder its loader does not read, and it is on", a
   const row = folderRow(page, "Pack Mule");
   await expect(row.locator(".k-mod-note span[title]")).toHaveAttribute("title", /Kiln looks for them in emf\/mods/);
   await row.getByRole("button", { name: "Add Pack Mule to my mods" }).click();
-  await expect(row).toContainText("A copy is in your list");
+  // now the profile lists it, the game-folder copy goes into that row (kiln#352)
+  await expect(row).toHaveCount(0);
+  await expect(listRow(page, "Pack Mule").getByRole("button", { name: "Duplicate installation" })).toBeVisible();
   const p = await api<{ mods: Record<string, { id: string; enabled: boolean }[]> }>(page, "profileGet", "ember-run");
   expect(p.mods.emf.find((m) => m.id === "pack-mule")?.enabled).toBe(true);
-  // the Library copy is a row of its own, on
+  // the Library row is on
   await expect(page.locator(".k-hero").getByRole("switch", { name: "Pack Mule" })).toHaveAttribute("aria-checked", "true");
 });
 

@@ -379,6 +379,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
         (rel / "linux" / f"kiln-launcher_{version}_amd64.AppImage").write_bytes(b"appimage")
         (rel / "windows" / f"kiln-launcher_{version}_x64-setup.exe").write_bytes(b"setup")
         (rel / "runtime" / f"kiln-runtime-{version}.zip").write_bytes(b"PK\x05\x06" + b"\0" * 18)
+        (rel / "runtime" / f"kiln-runtime-{version}.tar.zst").write_bytes(b"\x28\xb5\x2f\xfd")
         (rel / "runtime" / "INSTALL-RUNTIME.txt").write_text("install\n", encoding="utf-8")
         (rel / "runtime" / "kilnctl").write_bytes(b"kilnctl")
         (rel / "runtime" / "kilnctl.exe").write_bytes(b"kilnctl.exe")

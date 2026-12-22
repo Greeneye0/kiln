@@ -474,7 +474,7 @@ def validate_launcher_archive(path, repo):
         needles = scan.updater_needles(pubkey=pubkey)
         with tempfile.TemporaryDirectory(prefix="kiln-nexus-check-") as tmp:
             report = scan.updater_scan(path, path, needles, tmp)
-            problems = scan.updater_problems(report, path, needles, absent=True)
+            problems = scan.updater_problems(report, path, needles, absent=True) + scan.runtime_problems(report, path, absent=True)
         with zipfile.ZipFile(path) as z:
             problems.extend(f"{n}: updater signature in Nexus upload" for n in z.namelist() if n.lower().endswith(".sig"))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:

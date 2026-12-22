@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type Task, type TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
+import { inWords } from "./format";
 import { useExitGhost } from "./motion";
 import { toast } from "./Toast";
 
@@ -41,8 +42,11 @@ function endedText(task: Task): string {
 export const useTasks = create<TaskStore>((set, get) => ({
   tasks: {},
   order: [],
-  upsert: (task) => {
+  upsert: (news) => {
     const s = get();
+    // every page shows a task's error from here, so it is put into the player's language once
+    const error = news.error && inWords(news.error);
+    const task = error ? { ...news, error, message: news.message === news.error?.message ? error.message : news.message } : news;
     // a task never runs again once it ended: task_list's answer at start can arrive after the event of its end, and
     // must not bring it back to running (Play waits for running activations, shell/applying.ts)
     const was = s.tasks[task.id];
@@ -185,7 +189,8 @@ export function ProgressBar({ value }: { value: number | null | undefined }) {
   );
 }
 
-/** One task: title, step track, message, cancel. Pass a task or its id. */
+/** One task: title, step track, message, cancel. Pass a task or its id. While an install downloads the Kiln runtime
+ *  (its stage, shell/runtimeDownload.tsx) it can always be canceled: nothing is in the game yet. */
 export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; taskId?: TaskId; cancel?: boolean }) {
   const t = useT();
   const fromStore = useTasks((s) => (taskId ? s.tasks[taskId] : undefined));
@@ -210,7 +215,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
         <span className="k-ellipsis" style={{ flex: 1 }}>{tk.title}</span>
         {word && <span className={`k-word-sm k-tone-${failure ? "warn" : tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
         {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
-        {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
+        {running && (cancel || tk.stage === "runtime_download") && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
       {message && <div className="k-task-msg" data-menu-copy={message} title={message}>{message}</div>}
     </div>

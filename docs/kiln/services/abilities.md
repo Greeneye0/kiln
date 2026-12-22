@@ -188,7 +188,9 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   taken right after the call): `ImpactDamageEvent` (applyDamage: `Attacker` args[1], `Target` args[2], `Position`,
   `AttackMod` args[6], `Damage` args[14], `Blocked` args[0], `Result`), `ImpactBuffEvent` (`Buff`, `Target`,
   `Duration`), `ImpactSpawnEvent` (`Template`, `Position`, `Spawned`). `Abilities.Natives.Observe("getTransform")`
-  adds any other vanilla native.
+  adds any other vanilla native. Their `Impact.Root` is read at the call (since 0.2.0-dev.33.25), so a program that ends
+  its entity in the step it calls the native (an area's explosion dealing damage) still names its caster; where the ECS
+  bridge is off it is read in the next Pre, as before.
 - **Rewrite or cancel a native call (job thread)**: `Abilities.Natives.Wrap(name, (ref NativeCall c) => …)` runs
   synchronously inside the sim step on the thread that runs the program: read and change argument variables
   (`GetFloat/SetFloat(i)`, `Bytes(i)`), `CallOriginal()`, `Return(v)` / `Cancel()`; the game's native runs after the
@@ -1527,7 +1529,9 @@ content changes. Nothing per tick when nobody asks.
   keeps is the game's choice per component (`World.WriteInfo<T>().SaveTracked`: `CurrentTransform`, `Level`, `Fuel` yes;
   `Health`, `Comfort` no on a dedicated server): a write of an untracked component lasts until the world reloads.
 - **Built-ins**: `kiln.Log(value)` (one kiln.log line) and `kiln.Signal(value, tag)` → `ImpactSignalEvent`
-  (`Tag`, `Value`, `AsInt/AsFloat/AsEntity`, `Impact`, `Site`). Neither suspends.
+  (`Tag`, `Value`, `AsInt/AsFloat/AsEntity`, `Impact`, `Site`). Neither suspends. A signal's `Impact.Root` is read when
+  `kiln.Signal` runs (since 0.2.0-dev.33.24), so a program that ends its entity in the step it signals (an area, a cone, an
+  item's use, a projectile's hit) still names its caster; where the ECS bridge is off it is read in the next Pre, as before.
 - **Programs**: ship them as kiln.assets resources (`assets/assets.json`, kind `resource`, type
   `keen::ImpactProgram`, mode `new`; `tools/impact` cooks them). Kiln keeps its own copy of each, whose calls of Kiln
   natives go through Kiln's routers (next section). The game fills its ImpactRegistry while the world

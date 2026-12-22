@@ -51,7 +51,48 @@ internal static unsafe class RulesRuntime
     private static IReadOnlyList<PlayerBase> _bases = Array.Empty<PlayerBase>();
     private static ulong _basesStep;
 
-    public static RulesPolicy Policy => _config?.Value ?? new RulesPolicy();
+    /// <summary>The server's rules.json from the first read (since 0.2.0-dev.33.24: before, the defaults until a rule set, NoClip or
+    /// Unlimited Flight had registered the file). On the tick thread the first read registers it (<see cref="StartPolicy"/>), followed
+    /// from then on; elsewhere, until then, the file is read as it is now (at most once a second), nothing registered or written.</summary>
+    public static RulesPolicy Policy
+    {
+        get
+        {
+            if (Volatile.Read(ref _config) is { } config) return config.Value;
+            // Config.Register: the tick thread, not inside a mod's OnBoot or a registry frame (each would register it as theirs)
+#pragma warning disable KILNX031  // Kiln's own look at the frame (the registry's types are experimental for mods)
+            if (Game.IsTickThread && !Game.InBoot && RegistryContext.Current is null)
+#pragma warning restore KILNX031
+            {
+                StartPolicy();
+                return Volatile.Read(ref _config)?.Value ?? new RulesPolicy();  // unavailable: logged, the defaults apply
+            }
+            // a draw callback or a task may ask every frame before anything on the tick did: the file is read at most once a second
+            // (Policy's "edits apply within a second"), not at every call
+            var now = PolicyClock();
+            if (Volatile.Read(ref _policyNow) is { } last && now - last.At < PolicyReadEvery) return last.Value;
+            RulesPolicy read;
+            try
+            {
+                read = Config.ReadNow<RulesPolicy>("rules");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                read = new RulesPolicy();
+            }
+            Volatile.Write(ref _policyNow, new PolicyRead(now, read));
+            return read;
+        }
+    }
+
+    /// <summary>How long (ms) an off-tick read of rules.json before it is registered answers again without reading the file.</summary>
+    internal const long PolicyReadEvery = 1000;
+
+    /// <summary>Tests: the clock of the off-tick reads (Environment.TickCount64).</summary>
+    internal static Func<long> PolicyClock = static () => Environment.TickCount64;
+
+    private sealed record PolicyRead(long At, RulesPolicy Value);
+    private static PolicyRead? _policyNow;  // the last off-tick read of rules.json before it was registered
 
     // ---------------------------------------------------------------------------------------- start --------
 
@@ -63,8 +104,9 @@ internal static unsafe class RulesRuntime
     }
 
     /// <summary>Only the server's limits: registers <c>rules.json</c> (followed when it changes) without the rest of
-    /// <see cref="Start"/>. NoClip reads them before any rule set exists (issue #37), and reading them must not
-    /// subscribe to building events or the gameplay listener. Once; tick thread.</summary>
+    /// <see cref="Start"/>. NoClip reads them before any rule set exists (issue #37), and so does <see cref="Policy"/>'s first read on
+    /// the tick (since 0.2.0-dev.33.24); reading them must not subscribe to building events or the gameplay listener. Once; tick
+    /// thread.</summary>
     internal static void StartPolicy()
     {
         if (_policyStarted) return;

@@ -600,6 +600,7 @@ void gd_owner_revoked(KilnOwner owner) { clones_owner_revoked(owner); }
 void gd_world_ready(uintptr_t world, uint32_t kind) {
     PhaseTimer pt(PH_GD_READY);
     const auto t0 = std::chrono::steady_clock::now();
+    res_world_begins();  // a new world: the game's resources are there again (a stop closed them)
     std::string why;
     bool ok = false;
     {
@@ -643,6 +644,9 @@ void gd_world_reset() {
         for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_BALANCE; ++s) greg(s).clear();
     }
     g_ready.store(false);
+    // after the world's own put-backs above: no refresh of the config vocabulary (another thread's report) and no other read
+    // reaches the game's resources until the next world is ready; the game may free them now (back to the menu, its exit)
+    res_world_stopped();
     set_detail("waiting for a world");
 }
 

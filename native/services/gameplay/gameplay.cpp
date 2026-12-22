@@ -18,6 +18,7 @@
 #include "services/kiln_ui.h"
 #include "../../core/src/gate_events.h"
 #include "../time/include/kiln_worldstate.h"
+#include "include/kiln_zone_box.h"
 #include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
@@ -277,6 +278,14 @@ bool KILN_CALL t_zone_denies_sphere(KilnEntity player, KilnVec3 center, double r
     if (out_zone) *out_zone = z == kZoneUndecided ? 0 : z;
     return z != 0;
 }
+// kiln.internal.zone_box (since 0.2.0-dev.33.26): same threads as zone_denies_sphere
+uint32_t KILN_CALL t_zone_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t actions) {
+    try {
+        return zone_box_check(actor, lo, hi, actions);
+    } catch (...) {  // no memory for the pieces
+        return KILN_ZONE_BOX_UNDECIDED;
+    }
+}
 KilnResult KILN_CALL t_inject(const KilnGameplayInject* r) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
     const KilnResult rc = inject(r);
@@ -400,6 +409,9 @@ KilnResult KILN_CALL t_request_hooks(KilnOwner owner,uint32_t groups) {
     if(groups & ~KILN_GAMEPLAY_HOOK_ALL) return KILN_ERR_INVALID_ARGUMENT;
     return hooks_request(groups,owner) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
+
+static_assert(KILN_ZONE_BOX_UNDECIDED == kZoneUndecided);
+const KilnZoneBoxApi kZoneBox = {{sizeof(KilnZoneBoxApi), KILN_ZONE_BOX_VERSION}, &t_zone_box};
 
 const KilnGameplayApi kTable = {
     {sizeof(KilnGameplayApi), KILN_GAMEPLAY_VERSION},
@@ -724,6 +736,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!kiln::retire::attach(api, owner, &subs_owner_retiring))
         KG_W("kiln.gameplay: kiln.hooks has no owner cleanup: a revoked owner's subscribers stay until it unsubscribes");
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, &kTable);
+    if (rc == KILN_OK &&
+        api->register_service(owner, KilnStr{KILN_ZONE_BOX_SERVICE, sizeof(KILN_ZONE_BOX_SERVICE) - 1}, &kZoneBox) != KILN_OK)
+        KG_W("kiln.internal.zone_box could not be published: edits that respect protection zones are refused");
     if (rc == KILN_OK && protect_register(owner) != KILN_OK) KG_W("kiln.gameplay.protect could not be published");
     if (rc == KILN_OK && hammer_register(owner) != KILN_OK) KG_W("kiln.gameplay.hammer could not be published");
     if (rc == KILN_OK && grapple_register(owner) != KILN_OK) KG_W("kiln.gameplay.grapple could not be published");

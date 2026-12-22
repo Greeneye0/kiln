@@ -293,7 +293,7 @@ public readonly record struct ClientSkillNode(uint Id, int Index, SkillNodeType 
     public int Spent => Cost * Level;
 
     /// <summary>The name players see for the node, as <see cref="SkillNode.DisplayName"/>: the game's text in the game's
-    /// text language, else one made from its id. Never null or empty. Since 0.2.0-dev.31.35.</summary>
+    /// text language, else the text a mod gave it, else one made from its id. Never null or empty. Since 0.2.0-dev.31.35.</summary>
     public string DisplayName => DisplayNames.SkillNode(Id).Name;
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;

@@ -18,7 +18,7 @@ import { badgeWord } from "../../ui/StatusPill";
 import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { engineStatusKey } from "../../components/EngineStatus";
-import { KilnArch, PlayGlyph, errorText, toast } from "../../ui";
+import { KilnArch, PlayGlyph, errorText, toast, useTasks } from "../../ui";
 import type { KilnArchHandle } from "../../ui/KilnArch";
 import { useHearthEggs } from "../../shell/forgeEggs";
 import { HearthWhisper } from "../../shell/ForgeHearth";
@@ -109,6 +109,11 @@ export default function Home() {
   const [focusModKey, setFocusModKey] = useState<string | null>(null);
   const [detailModKey, setDetailModKey] = useState<string | null>(null);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
+  // what an install says while it downloads the runtime first ("Downloading Kiln ...: 40 MB of 78 MB"); Kiln has its Cancel
+  const download = useTasks((s) => {
+    const task = change?.state === "running" && change.taskId ? s.tasks[change.taskId] : undefined;
+    return task?.stage === "runtime_download" ? task.message : null;
+  });
   const engines = useQuery({ queryKey: engineStatusKey(game?.id ?? ""), queryFn: () => api.engineStatus(game!.id), enabled: !!game,
     refetchInterval: usePoll(GAME_POLL_MS) });
   const sfRow = engines.data?.find((e) => e.kind === "shroudforge");
@@ -171,6 +176,7 @@ export default function Home() {
   let kilnWord: { text: string; tone: "ok" | "warn" | "err" | "idle" };
   if (!game) kilnWord = { text: t("deck.home.gameNotFound"), tone: "warn" };
   else if (change?.state === "failed") kilnWord = { text: t("deck.shared.whatFailed", { what: change.what }), tone: "err" };
+  else if (download) kilnWord = { text: download, tone: "idle" };
   else if (!rt) kilnWord = { text: t("deck.shared.checking"), tone: "idle" };
   else if (!rt.installed) kilnWord = { text: kiln.shroudforge ? t("deck.home.shroudforgeHere") : t("deck.shared.kilnNotInstalled"), tone: "warn" };
   // (dev.29) the game's Kiln came with a test build; Play puts this launcher's own in first (shell/play.ts)
@@ -399,7 +405,7 @@ export default function Home() {
                   {kilnVer && <code className="deck-mono" title={kilnLabel(kilnVer)}>{kilnVer.split("+")[0]}</code>}
                 </span>
                 <span className={`deck-d6-stat-val ${runtimeTone}`} data-testid="deck-kiln-state">
-                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" ? t("newLook.runtimeReady") : kilnWord.text}
+                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" && change?.state !== "running" ? t("newLook.runtimeReady") : kilnWord.text}
                 </span>
               </button>
 

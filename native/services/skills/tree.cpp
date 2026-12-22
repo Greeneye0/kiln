@@ -1474,14 +1474,19 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         edit_guid(id, g);
         const bool own_texts = texts_ok && m.texts.is_object() && !m.texts.empty();
         if (own_texts) R.edit_texts.emplace_back(id, m.texts);
+        // An edit of the description alone keeps the node's name (kiln#395 review): a tag of Kiln's own with no text under it shows
+        // nothing. The per-level line belongs to the description, so it goes with it.
+        const bool own_name = own_texts && std::any_of(m.texts.begin(), m.texts.end(), [](const json& t) {
+            return t.is_object() && t.contains("name") && t["name"].is_string() && !t["name"].get_ref<const std::string&>().empty();
+        });
         for (int s = 0; s < 3; ++s) {
             const size_t f = s == 0 ? F::name : s == 1 ? F::desc : F::perlvl;
-            if (own_texts) wr32(n + f, text_tag(g, s));
+            if (s == 0 ? own_name : own_texts) wr32(n + f, text_tag(g, s));
             else if (eff != src) wr32(n + f, rd32(eff + f));
         }
         if (own_texts)
             if (auto it = m.by.find("texts"); it != m.by.end())
-                for (int s = 0; s < 3; ++s) it->second->tag[s] = text_tag(g, s);
+                for (int s = 0; s < 3; ++s) it->second->tag[s] = rd32(n + (s == 0 ? F::name : s == 1 ? F::desc : F::perlvl));
     }
 
     // new links: the game's copied (less those taken away), then ours

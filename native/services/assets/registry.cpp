@@ -239,7 +239,7 @@ Snapshot build(const std::vector<Registration>& regs, NameFn name, void* user) {
         l.mod = !r.mod.empty() ? r.mod : o.mod;
         l.who = !o.label.empty() ? o.label : !r.mod.empty() ? r.mod : !o.mod.empty() ? o.mod : "owner " + std::to_string(r.owner);
         l.generation = r.generation;  // the layer's own (store.cpp layer_generation): the stack it is served in
-        l.via = r.via, l.origin = r.origin, l.source = r.source, l.label = r.label, l.sequence = r.sequence;
+        l.via = r.via, l.origin = r.origin, l.source = r.source, l.label = r.label, l.sequence = r.sequence, l.replaces = r.replaces;
         return l;
     };
     // resources (icons too) first: an icon's or a retexture's blob is a layer of the asset it was made for
@@ -408,7 +408,9 @@ bool conflict_of(const Entry& e, json* out) {
             {"text", w.empty() ? e.id + ": " + names + " layer it; none is served yet"
                      : older ? e.id + ": " + w + "'s layer is served over " + names +
                                    "'s (a new-SDK layer sits above old-SDK layers, whatever the load order)"
-                             : e.id + ": " + w + "'s layer is served over " + names + "'s (the later registration wins)"}};
+                     : win->replaces && !owners.front()->replaces
+                         ? e.id + ": " + w + "'s layer is served over " + names + "'s (an override is above the resource it replaces; among overrides the later wins)"
+                         : e.id + ": " + w + "'s layer is served over " + names + "'s (the later registration wins)"}};
     return true;
 }
 }  // namespace

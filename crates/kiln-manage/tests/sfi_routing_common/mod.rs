@@ -370,16 +370,25 @@ pub fn snapshot(root: &Path) -> BTreeMap<String, String> {
 }
 
 /// A text with the temporary folder of a test written `<T>` (as a host path and as the game's Windows Z: path, each also
-/// as JSON spells it: a Windows path doubles its backslashes there).
+/// as JSON spells it: a Windows path doubles its backslashes there), and this build's version as the tree's own
+/// (0.2.0-dev): a checkout's build calls itself "<current release>.local" (build.rs, KILN_BUILD_VERSION) and a release
+/// build its release, while the goldens (legacy.golden's `"writer": "kiln-manage 0.2.0-dev"`) were written unstamped.
 pub fn normal(text: &str, t: &Path) -> String {
     let host = t.to_string_lossy().into_owned();
     let hj = host.replace('\\', "\\\\");
     let z = format!("Z:{}", host.replace('/', "\\"));
     let zj = z.replace('\\', "\\\\");
-    text.replace(&zj, "<T>")
+    let text = text
+        .replace(&zj, "<T>")
         .replace(&z, "<T>")
         .replace(&hj, "<T>")
-        .replace(&host, "<T>")
+        .replace(&host, "<T>");
+    let (stamp, tree) = (kiln_manage::VERSION, env!("CARGO_PKG_VERSION"));
+    if stamp == tree {
+        text
+    } else {
+        text.replace(stamp, tree)
+    }
 }
 
 /// JSON with the members that change from run to run (times, a fingerprint over host paths) taken out, and `<T>`.

@@ -258,10 +258,10 @@ grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, a
 `owner_id(owner, buf, cap, out_len)`: an owner's id as the core keeps it (`mod:<manifest id>` for a Kiln mod's owner from
 Kiln.Host, a native mod's or a plugin's own id); kiln.registry resolves it with min_version 2 and binds a caller to its mod
 with it (the id without its kind prefix, lower case). An owner that is not alive is `KILN_ERR_REVOKED`, a buffer too small
-`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. Since 1.0 (v3, appended at offset 32) it also has
-`managed_host(owner)`: 1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world
-resolves it with min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a
-binding with such an owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
+`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. The same table (v3, appended at offset 32) also has `managed_host(owner)`:
+1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world resolves it with
+min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a binding with such an
+owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
 
 One table is a service's and is read by the managed host (Kiln.Host and, since v5, Kiln.Content): `kiln.internal.registry`
 (`native/services/content/include/kiln_registry_host.h`), published by kiln-content.dll. Kiln.Host calls
@@ -285,10 +285,9 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([sync.md](../sync.md#content-sync)). v7 (136 bytes, null-item) adds the four members of a Kiln client's "Missing mod item" report:
 `missing_state()` (bit 0 answering, bit 1 overflow, bits 32-63 the lacking set's generation), `missing_index(json)` (the server's
 `@kilnItems`), `missing_prepare()` and `missing_list(ids, cap, count)`; Kiln.Content reads them by offset
-([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. The managed host's
-`KilnApi` resolves it only as the published table of a Kiln service owner, as it does the few other internal tables of
-Kiln's services it reads (`kiln.internal.ui.hudpanels`, `kiln.internal.creature_visuals`,
-`kiln.internal.player_action_holds_link_v2`, and the one below).
+([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Like the
+other published names `api_service_managed_host` lists (`native/core/src/api.cpp`), the managed host's `KilnApi` resolves it
+only as the published table of a Kiln service owner.
 
 Since 1.0 the managed host also resolves `kiln.internal.pets.state`
 (`native/services/creature_control/kiln_pets_state_internal.h`), and only when kiln-creature-control.dll, a Kiln service,
@@ -296,6 +295,24 @@ published it. Its one member, `saved_list(key, buf, cap, len)`, gives Kiln.Tamin
 server world handed back for a key ([taming.md](taming.md)). A Kiln.Taming write that the Gate applies in the same turn, after
 the restore, replaces the whole list, so Kiln.Taming reads this copy as well as the field. Kiln.Taming takes version 1 and at
 least 16 bytes. Without them it reads the field alone.
+
+Another table of kiln-content.dll is read by Kiln.Api and by kiln-assets.dll: `kiln.internal.resource_rules` (since 1.0,
+`native/services/content/include/kiln_resource_rules.h`, v1, 72 bytes). It composes a resource's field edits
+(`Overrides`, `ReflectedResource.Set`) with the data rules on that resource. `read` gives the resource's bytes without what
+data rules changed in them, with every list, text, optional and variant they refer to inside them; a list that can't be read is
+`KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` serves those bytes with the edits for an owner and keeps a record that
+follows the rules while the world runs; `remove` ends it. Kiln.Api (`ResourceRules.cs`) takes the earlier path, a copy of the
+served bytes, without the table or when it says `KILN_ERR_UNAVAILABLE`. `copy` gives what a resource serves now, the rules'
+values and edits in, with its lists brought in the same way: the Gate binder of kiln-assets.dll reads an asset an `override`
+names through it, so the copy holds what that asset serves, as before, and reads right at its own address
+([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)). `hold`, `try_hold` and `release` take and leave
+kiln.content's store lock, and `held` says whether this thread holds it: a pack section's code (`Content.RegisterSection`) runs
+under it and may call `Overrides`, and a mod's code under `Overrides`' lock (a `Claim`'s apply or restore) may take it, so
+`Overrides` holds both on every path that puts through the table and never waits for one while it holds the other, with two
+exceptions: code that already holds the store lock (a pack section's) waits for `Overrides`' lock and says so (a counter), and a
+field change inside a `Claim`'s apply or restore waits for the store lock only while no thread that holds it waits for
+`Overrides`; otherwise the change is refused. They take the lock as a read does: the Gate's Content writes that wait on the thread
+are not landed by a field edit.
 
 On the client, kiln-vfx.dll publishes `kiln.internal.vfx.surface` for kiln.ui
 (`native/services/vfx/kiln_vfx_surface_internal.h`). Kiln.ui requires version 1, at least 32 bytes and all three

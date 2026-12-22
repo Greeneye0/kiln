@@ -341,13 +341,34 @@ def fetch_and_stage_kiln_release(
     return dest_kilnctl, dest_bundle
 
 
+def _version_core(version: str) -> str:
+    """A release version without its +build and -beta.N, as staged bundles are named."""
+    return re.sub(r"-beta\.\d+$", "", version.strip().lstrip("v").split("+", 1)[0])
+
+
+def bundle_version(path: Path) -> str | None:
+    """The Kiln version of a runtime bundle: from its name (kiln-runtime-<version>.zip, kiln-server-<version>.zip), else from
+    the kiln-runtime.json inside it (the image's kiln-runtime.zip). None when neither says."""
+    m = re.fullmatch(r"kiln-(?:runtime|server)-(.+)\.zip", path.name)
+    if m:
+        return m.group(1)
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            manifest = json.loads(zf.read("kiln-runtime.json").decode("utf-8"))
+        raw = manifest.get("version") or manifest.get("kiln")
+        return str(raw) if raw else None
+    except Exception:
+        return None
+
+
 def find_local_bundle(
     target_version: str | None,
     state_dir: Path,
     baked_dir: Path = BAKED_BUNDLE_DIR,
     allow_fallback: bool = True,
 ) -> Path | None:
-    """Locate an already cached or baked runtime bundle matching target_version (or newest available)."""
+    """Locate an already cached or baked runtime bundle of target_version (its whole version: 0.2.0-dev.33.2 is not
+    33.22), else (allow_fallback, or no target_version) the one of the newest version; staged before baked on a tie."""
     candidates: list[Path] = []
     staged_dir = state_dir / "kiln" / "bundles"
     if staged_dir.is_dir():
@@ -362,24 +383,39 @@ def find_local_bundle(
 
     if not candidates:
         return None
+    versions = [(c, _version_core(v) if (v := bundle_version(c)) else None) for c in candidates]
     if target_version:
-        core = re.sub(r"-beta\.\d+$", "", target_version.split("+", 1)[0])
-        for c in candidates:
-            if core in c.name:
+        core = _version_core(target_version)
+        for c, v in versions:
+            if v == core:
                 return c
-            if c.name == "kiln-runtime.zip":
-                try:
-                    with zipfile.ZipFile(c, "r") as zf:
-                        manifest = json.loads(zf.read("kiln-runtime.json").decode("utf-8"))
-                        raw_mver = str(manifest.get("version") or manifest.get("kiln") or "")
-                        mver = re.sub(r"-beta\.\d+$", "", raw_mver.split("+", 1)[0])
-                        if mver == core:
-                            return c
-                except Exception:
-                    pass
         if not allow_fallback:
             return None
-    return candidates[0]
+    # the newest version, not the first name: 0.2.0-dev.33.9 sorts after 33.22 by name
+    best, best_v = versions[0]
+    for c, v in versions[1:]:
+        if v is not None and (best_v is None or compare_semver(v, best_v) > 0):
+            best, best_v = c, v
+    return best
+
+
+def local_bundle_for_folder(server_dir: Path, state_dir: Path) -> Path | None:
+    """The bundle at hand for `server_dir` when no release names one (the feed cannot be reached, or a repair alone): the
+    version its receipt names (what the launcher's Repair installs), else the newest version at hand when it is newer.
+    Never an older Kiln than the folder had: a world a newer Kiln ran can lose what it added. No receipt: the newest."""
+    had = read_installed_kiln_version(server_dir)
+    if not had:
+        return find_local_bundle(None, state_dir)
+    same = find_local_bundle(had, state_dir, allow_fallback=False)
+    if same is not None:
+        return same
+    newest = find_local_bundle(None, state_dir)
+    version = bundle_version(newest) if newest is not None else None
+    if version is not None and compare_semver(_version_core(version), _version_core(had)) > 0:
+        return newest
+    if newest is not None:
+        log_warn(f"No Kiln bundle of version {had} or newer is at hand for the server folder; not installing an older one")
+    return None
 
 
 def supported_builds_from_runtime_zip(zip_path: Path) -> set[str]:
@@ -481,7 +517,53 @@ def is_server_exe_verified(server_dir: Path, kiln_version: str | None = None) ->
     return False, sha
 
 
+def kiln_half_installed(server_dir: Path) -> bool:
+    """kiln_manage::install::half_refusal: an install stopped in `server_dir` and could not put every file back, or the
+    program installing was closed meanwhile (the container stopped). The install writes `kiln/.install.changing`, with the
+    SHA-256 of `kiln/.install.json` as it began (null: there was none), before its first change and removes it when it ends
+    whole. While the mark stands and the receipt is still the one it names, `kilnctl run` refuses to start the folder. A
+    mark or receipt that cannot be read counts as half installed; a receipt written since is an install that went through."""
+    mark = server_dir / "kiln" / ".install.changing"
+    if not os.path.lexists(mark):
+        return False
+    try:
+        doc = json.loads(mark.read_bytes().removeprefix(b"\xef\xbb\xbf"))
+    except (OSError, ValueError):
+        return True
+    said = doc.get("receipt") if isinstance(doc, dict) else 0
+    if said is not None and not isinstance(said, str):
+        return True
+    try:
+        now: str | None = sha256_file(server_dir / "kiln" / ".install.json")
+    except FileNotFoundError:
+        now = None
+    except OSError:
+        return True
+    return said == now
+
+
 def evaluate_update_plan(
+    server_dir: Path,
+    state_dir: Path,
+    remote_game_build: str | None,
+    target_kiln_version: str | None,
+    target_kiln_folder: str | None,
+    target_runtime_zip: Path | None,
+    packs_index: dict[str, Any] | None,
+    environ: dict[str, str] | None = None,
+) -> UpdatePlan:
+    """Compute coordinated Kiln + Steam game update decisions without mutating disk. A Kiln an install left half installed
+    (kiln_half_installed) is installed again, also when it is the target's version: `kilnctl run` does not start it."""
+    plan = _evaluate_update_plan(server_dir, state_dir, remote_game_build, target_kiln_version, target_kiln_folder,
+                                 target_runtime_zip, packs_index, environ)
+    if plan.has_game and kiln_half_installed(server_dir):
+        plan.kiln_needs_update = True
+        plan.notes.insert(0, "Kiln is only partly installed in the server folder (an install stopped before it finished, or "
+                             "the container stopped while it ran): installing it again")
+    return plan
+
+
+def _evaluate_update_plan(
     server_dir: Path,
     state_dir: Path,
     remote_game_build: str | None,
@@ -768,9 +850,12 @@ def apply_coordinated_update(
     start_server_cb: Any = None,
     dry_run: bool = False,
     stage_cb: Any = None,
+    repair_only: bool = False,
 ) -> UpdatePlan:
     """Execute full coordinated update: Kiln feed/packs first -> Steam check -> hold/update -> backup -> deploy.
-    `stage_cb(stage, message)` follows it (check, stop, backup, steamcmd, kiln, packs, start) for manager-state.json."""
+    `stage_cb(stage, message)` follows it (check, stop, backup, steamcmd, kiln, packs, start) for manager-state.json.
+    `repair_only` (a start with UPDATE_ON_START=false over a half-installed Kiln): the versions stay. The feed, the packs
+    index and Steam are not asked; Kiln is installed again from the bundles at hand (local_bundle_for_folder)."""
     env = os.environ if environ is None else environ
 
     def stage(name: str, message: str | None = None) -> None:
@@ -792,8 +877,20 @@ def apply_coordinated_update(
     steamcmd_bin = env_str("STEAMCMD_PATH", "/opt/steamcmd/steamcmd.sh", env).strip() or "/opt/steamcmd/steamcmd.sh"
 
     kilnctl_bin = resolve_kilnctl_bin(state_dir)
-    target_ver, target_folder = resolve_target_kiln_release(channel, requested_ver)
-    packs_index = fetch_packs_index()
+    target_ver: str | None = None
+    target_folder: str | None = None
+    packs_index: dict[str, Any] | None = None
+    if not repair_only:
+        target_ver, target_folder = resolve_target_kiln_release(channel, requested_ver)
+        packs_index = fetch_packs_index()
+    # a half-installed Kiln is installed again whatever the versions (evaluate_update_plan): one newer than the channel's
+    # release (installed from elsewhere, or another channel) goes back to its own version, as without a release, not to
+    # the older one over a world it ran. A pinned KILN_VERSION stays the user's choice.
+    had = read_installed_kiln_version(server_dir)
+    if (target_ver and had and requested_ver.lower() == "latest" and kiln_half_installed(server_dir)
+            and compare_semver(_version_core(target_ver), _version_core(had)) < 0):
+        log_warn(f"Kiln {had} is only partly installed and the {channel} release {target_ver} is older: installing {had} again")
+        target_ver, target_folder = None, None
 
     staged_bundle: Path | None = None
     if target_folder:
@@ -837,9 +934,10 @@ def apply_coordinated_update(
         else:
             staged_bundle = existing_staged
     else:
-        staged_bundle = find_local_bundle(None, state_dir)
+        # no release to go by: what the folder had (or newer), never an older Kiln
+        staged_bundle = local_bundle_for_folder(server_dir, state_dir)
 
-    remote_build = query_remote_steam_buildid(steamcmd_bin)
+    remote_build = None if repair_only else query_remote_steam_buildid(steamcmd_bin)
     plan = evaluate_update_plan(
         server_dir=server_dir,
         state_dir=state_dir,
@@ -897,7 +995,7 @@ def apply_coordinated_update(
             run_steamcmd_app_update(server_dir, steamcmd_bin)
 
         if staged_bundle is None and do_game_update and not (server_dir / "dinput8.dll").is_file():
-            staged_bundle = find_local_bundle(None, state_dir)
+            staged_bundle = local_bundle_for_folder(server_dir, state_dir)
 
         if staged_bundle is not None and (do_kiln_deploy or do_game_update or not (server_dir / "dinput8.dll").is_file()):
             raw_policy = env_str("KILN_POLICY", "", env).strip().lower()

@@ -806,7 +806,7 @@
           "size": 336
         }
       },
-      "sha256": "f351b19f23a87f0479666c0154d0b67a44d50f332bc691209eb343a2a0ba0700"
+      "sha256": "1d16d63b279262f2a8300261aafb2381f91b702c0e8f8a3249a47c8cade099db"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],
@@ -1071,7 +1071,7 @@
           "size": 88
         }
       },
-      "sha256": "ce3c871fceb851e073386878ba996e57d273d5a746981b018c01772ef9cf0bf9"
+      "sha256": "f018a5a19ffd555e268be74a05247c0452ec426582a85b55c040049e7a8731e7"
     },
     "native/core/abi/services/kiln_base_count.h": {
       "function_macros": [],
@@ -2366,7 +2366,7 @@
           "size": 32
         }
       },
-      "sha256": "674701fb27b6c2238197781cc824479e4a3c2206fde1b9319d1e9e40321c3b6b"
+      "sha256": "4462c547bf88d3e7bfcca468aef43110fc3c9345abf59da3aa3f7b935e708e24"
     },
     "native/core/abi/services/kiln_client_skill_input.h": {
       "function_macros": [],
@@ -7259,7 +7259,7 @@
           "size": 80
         }
       },
-      "sha256": "a6024efc89ef5e727d7bf25b81a686c5b79af7e237528a4556df0d28de3bd8e2"
+      "sha256": "a5df70d7be586dec37b2170333a6445876a8bcf4a62958bf02f05d26882be288"
     },
     "native/core/abi/services/kiln_jump.h": {
       "function_macros": [],
@@ -11031,7 +11031,7 @@
           "size": 128
         }
       },
-      "sha256": "366165603cbca9ca77d57e3a1fbb67d2851eb1feaef33e25f21df1e3b8f8bd6a"
+      "sha256": "7c9d1a34d2d2892f75fec6b9b1e3d93689207685f4e2d9405b44a6b690690ed2"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -17006,7 +17006,7 @@
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
     "src/services/kiln_rules.rs": "72712b4ff29f01a11eec7b49dda93bbfa4787c2e769b067d5d91876828b59a19",
-    "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
+    "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "5de306161d84fb25ab302f3d20f7b6a2e929690b5f4186a6eec5ce52ffa9f9e8",

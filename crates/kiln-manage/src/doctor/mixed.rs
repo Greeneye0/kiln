@@ -5,6 +5,7 @@
 use super::*;
 use crate::engine_mods::refuse_symlink_path;
 use crate::hash::{sha256_file, sha256_hex};
+use crate::util::LockedFile;
 use std::fs::{self, File};
 use std::io::Read;
 
@@ -259,6 +260,21 @@ pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash:
     }
     let Ok(path) = regular(game, DATA_FILES[0]) else { return false };
     sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size))
+}
+
+/// When kiln-eml's last pass ended (unix seconds: when it wrote its completed ownership receipt), when that receipt names
+/// the live data pair as its own output: the resources file has the size it recorded, and the header its digest
+/// ([`has_kiln_eml_live_header`]; before Play a header over 16 MiB by size). Kiln Doctor then knows kiln-eml wrote them,
+/// as long as nothing wrote them after that pass ended (KR-2QZ6). kiln-eml writes the receipt as it publishes (`prepare_from`)
+/// and again once the new header is live (`committed`, gpl/kiln-eml ownership.rs), so its time is the pass's end.
+pub(super) fn kiln_eml_pass_end(game: &Path, hash: bool) -> Option<i64> {
+    let (r, _) = receipt(game).ok()?;
+    let size = |name: &str| regular(game, name).ok().and_then(|p| fs::metadata(p).ok()).map(|m| m.len());
+    let header = size(DATA_FILES[0])?;
+    let live = r.files.get(DATA_FILES[1]).is_some_and(|d| d.size > 0 && size(DATA_FILES[1]) == Some(d.size))
+        && has_kiln_eml_live_header(game, header, hash);
+    let written = fs::metadata(regular(game, RECEIPT).ok()?).ok()?.modified().ok()?;
+    live.then(|| written.duration_since(std::time::UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok())).flatten()
 }
 
 pub(super) fn standalone_eml_finding(
@@ -617,14 +633,15 @@ impl Plan {
     }
 }
 
-fn writer_lock_at(game: &Path, path: &Path, busy: &str) -> Result<File> {
+// (each lock unlocked when it is dropped, not only closed: see crate::util::LockedFile)
+fn writer_lock_at(game: &Path, path: &Path, busy: &str) -> Result<LockedFile> {
     refuse_symlink_path(game, path)?;
     let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
     file.try_lock().map_err(|_| refused(busy))?;
-    Ok(file)
+    Ok(LockedFile(file))
 }
 
-fn guards(game: &Path) -> Result<Vec<File>> {
+fn guards(game: &Path) -> Result<Vec<LockedFile>> {
     let mut locks = vec![crate::restore_data::guard(game)?];
     if game_file(game, "shroudforge/config")?.is_some() {
         let cfg = regular_dir(game, "shroudforge/config")?;
@@ -641,7 +658,7 @@ fn guards(game: &Path) -> Result<Vec<File>> {
         {
             let folder = File::open(dir)?;
             folder.try_lock().map_err(|_| refused("The OnBoot game data is being prepared."))?;
-            locks.push(folder);
+            locks.push(LockedFile(folder));
         }
         #[cfg(windows)]
         {

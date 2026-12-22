@@ -577,14 +577,16 @@ internal sealed class TaskRun
 
     // ---- cancellation ----
 
-    /// <summary><see cref="KilnTask.Cancel"/>, and Kiln's own cancels: the token (callbacks on the thread pool, never
-    /// here) and the lease. A lease that never started ends Cancelled here.</summary>
+    /// <summary><see cref="KilnTask.Cancel"/>, and Kiln's own cancels: the lease, then the token (callbacks on the thread
+    /// pool, never here). The lease first: work that stops on its token ends its lease
+    /// <see cref="LeaseOutcome.OwnTokenCancelled"/>, which the backend records Cancelled only when the cancel already
+    /// reached it, else Faulted. A lease that never started ends Cancelled here.</summary>
     internal void RequestCancel()
     {
-        CancelToken();
         var lease = Lease;
-        if (lease == 0) return;
-        if (_backend.Cancel(OwnerId, lease) != KilnTaskState.Cancelled) return;
+        var state = lease == 0 ? KilnTaskState.None : _backend.Cancel(OwnerId, lease);
+        CancelToken();
+        if (state != KilnTaskState.Cancelled) return;
         lock (_gate)
         {
             if (_started || _finished) return;

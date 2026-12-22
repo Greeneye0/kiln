@@ -44,6 +44,8 @@ function fakeServer(): Fake {
     stop: () => server.stop(true),
   };
   const server = Bun.serve({
+    // this PC only: Bun's default is every address, and Windows then asks whether to let bun.exe through the firewall
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req, srv) {
       const u = new URL(req.url);

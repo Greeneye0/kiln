@@ -85,15 +85,15 @@
       "writes": [
         {
           "what": "a look's animated held model: a template clone through kiln.gamedata, its cooked model and graph served through kiln.assets",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:46-52"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:46-52",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:77"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:81-82"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts."
@@ -603,7 +603,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:272"
+        "managed/services/Kiln.Saves/InstanceStore.cs:294"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."

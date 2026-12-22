@@ -129,21 +129,20 @@ public sealed class StrictEntityIdentityTests
     }
 
     [Fact]
-    public void Ambiguity_expires_after_three_missed_sessions()
+    public void Ambiguity_waits_and_counts_its_missed_sessions()
     {
         var a = Place(2001); Place(2002, 42.2); var t = Load();
-        for (var session = 1; session <= 3; session++)
+        for (var session = 1; session <= 5; session++)
         {
             t.Tick(); Assert.Null(t.FindOrMatch(a));
             typeof(EntityTable).GetField("_matchUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(t, DateTime.UtcNow.AddSeconds(-1));
             t.Tick();
             var staged = t.Stage(new Dictionary<string, JsonSerializerOptions>()).ToList();
-            if (session == 3) { Assert.Empty(staged); Assert.Equal(0, t.UnresolvedCount); }
-            else {
-                t = new EntityTable(true);
-                foreach (var (scope, data) in staged) t.Absorb(scope, JsonNode.Parse(data)!.AsObject());
-                t.StartMatching();
-            }
+            Assert.Equal(session, JsonNode.Parse(Assert.Single(staged).data)!["entities"]![0]!["missed"]!.GetValue<int>());
+            Assert.Equal(1, t.UnresolvedCount);
+            t = new EntityTable(true);
+            foreach (var (scope, data) in staged) t.Absorb(scope, JsonNode.Parse(data)!.AsObject());
+            t.StartMatching();
         }
     }
 

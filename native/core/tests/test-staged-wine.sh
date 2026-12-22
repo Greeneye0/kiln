@@ -21,8 +21,9 @@ xwin=${XWIN_ROOT:-$HOME/.cache/cargo-xwin/xwin}
 [[ -d $xwin/crt/include ]] || { printf 'No xwin SDK under %s; run `cargo xwin env` once\n' "$xwin" >&2; exit 2; }
 inc=(-imsvc "$xwin/crt/include" -imsvc "$xwin/sdk/include/ucrt" -imsvc "$xwin/sdk/include/um" -imsvc "$xwin/sdk/include/shared")
 libdirs=(-libpath:"$xwin/crt/lib/x86_64" -libpath:"$xwin/sdk/lib/um/x86_64" -libpath:"$xwin/sdk/lib/ucrt/x86_64")
+# third_party as system headers (-imsvc): stb_image, which staged_manifest.h brings in, is not /W4 clean
 cl=(clang-cl --target=x86_64-pc-windows-msvc /std:c++20 /EHa /W4 /WX /O1 /MT -Wno-msvc-not-found -fuse-ld=lld "${inc[@]}"
-    /DUNICODE /D_UNICODE /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS -I"$src" -I"$abi" -I"$here/../../third_party")
+    /DUNICODE /D_UNICODE /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS -I"$src" -I"$abi" -imsvc "$here/../../third_party")
 "${cl[@]}" "$here/staged_test.cpp" "$src/staged.cpp" /Fe:"$out/staged_test.exe" /link "${libdirs[@]}" >/dev/null
 
 out=$(cd "$out" && pwd)

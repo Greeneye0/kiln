@@ -417,6 +417,26 @@ public sealed unsafe class UiDockTests : IDisposable
         AssertRightOf(spells, book);
     }
 
+    // A locked window (Movable = false, 0.2.0-dev.33.25) is not the player's to drag, but the dock still places it: it
+    // goes where the group goes (ImGui never reports a NoMove window as moved, so it cannot lead or Shift-undock itself).
+    [Fact]
+    public void A_locked_window_still_moves_with_the_window_the_player_drags()
+    {
+        var spells = Spells();
+        var book = Window(_grimoire, "Grimoire", new UiWindowOptions
+            { Width = 240, Height = 160, Position = (0.75f, 0.25f), Movable = false, Resizable = false });
+        book.DockTo(Handle(), DockSide.Right, 10);
+        Frame();
+        Drag(spells, 100, 100);
+        Frame();
+        At(Of(spells), 100, 100);
+        AssertRightOf(spells, book, 10);
+        Release(spells);
+        Frame();
+        AssertRightOf(spells, book, 10);
+        Assert.Equal(Handle(), book.DockedTo);
+    }
+
     // ---- Shift and snapping ----
 
     [Fact]

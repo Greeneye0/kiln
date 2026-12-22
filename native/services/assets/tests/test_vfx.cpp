@@ -346,7 +346,12 @@ void own_override() {
     check(h && put(100, k, "TWO-LONGER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER" && read(k) == "TWO-LONGER",
           "an override by its owner: new bytes, the same handle (" + read(k) + ")");
     check(listed().size() == 1577 && budget().reserved == 2, "listed once, no more room taken");
-    check(put(101, k, "OTHER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER", "another owner's override of it is skipped and hides nothing");
+    check(named_put(101, k, "other.mod", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "COOKED" && listed().size() == 1577 && budget().reserved == 2,
+          "another owner's override of it is served under its handle and takes no room");
+    report_vfx_omissions(registrations(), "synthetic final omission");
+    check(fault("other.mod", k, "synthetic") && logged(0, "<unknown> owner 100 resource " + key_str(k), "synthetic"), "one the game's list leaves out is reported for both owners");
+    const KilnAssetKey kk = ak(k);
+    check(op_resource_remove(101, &kk) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER", "it gone, the first owner's is served again");
     g_fake_vfx_readable = false;
     check(put(100, k, "REFUSED", 0) == KILN_ERR_UNAVAILABLE && handle(k) == h && by_handle(h) == "TWO-LONGER", "a refused second put leaves the first as it is");
     g_fake_vfx_readable = true;

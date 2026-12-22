@@ -15,7 +15,8 @@ case "$mode" in
   *) printf 'expected asan or tsan\n' >&2; exit 2 ;;
 esac
 # -fno-sanitize=function: the fake exports have their own (layout-equal) record types, as a C DLL's would
-"${CXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize="$sanitizer" -fno-sanitize=function \
+# clang, not the runners' CXX=g++: -fno-sanitize=function is its option
+"${KILN_CLANGXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize="$sanitizer" -fno-sanitize=function \
   -fno-sanitize-recover=all \
   -I"$here/../../../core/abi" "$here/steam_messages_test.cpp" "$here/../steam_messages.cpp" \
   -o "$out/steam_messages_test-$mode"

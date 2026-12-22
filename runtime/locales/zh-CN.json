@@ -716,8 +716,17 @@
     }
   },
   "keyspage": {
+    "title": "按键绑定",
     "search": "搜索模组和标签",
     "no_match": "没有符合搜索条件的模组。",
+    "caption": "操作绑定",
+    "kiln": "Kiln",
+    "menu": "打开 Kiln 菜单",
+    "col": {
+      "action": "操作",
+      "keyboard": "键盘",
+      "controller": "手柄"
+    },
     "only_conflicts": "仅显示冲突",
     "only_changed": "仅显示已更改",
     "only_conflicts_short": "冲突",
@@ -730,23 +739,84 @@
     "confirm": "确认",
     "keep_key": "取消",
     "cancel": "取消更改",
+    "unbind": "解绑操作",
+    "unbind_keyboard": "解绑键盘按键",
+    "unbind_controller": "解绑手柄按键",
+    "reset": "恢复默认",
+    "reset_owner": "重置 {owner} 的按键",
+    "reset_group_ask": "将 {owner} 的所有按键恢复为默认？",
+    "keep": "保留按键",
+    "reset_group": "重置按键",
+    "show_raw": "# 显示原始 ID",
+    "hide_raw": "隐藏原始 ID",
+    "toast": {
+      "bound": "{action}：{key}",
+      "reset": "{owner}：按键已恢复默认"
+    },
+    "pad": {
+      "up": "十字键上",
+      "down": "十字键下",
+      "left": "十字键左",
+      "right": "十字键右",
+      "ls": "按下左摇杆",
+      "rs": "按下右摇杆",
+      "start": "菜单",
+      "back": "视图"
+    },
+    "add_key": "添加第二个按键",
+    "add_key_short": "添加按键",
+    "add_button": "添加第二个按钮",
+    "add_button_short": "添加按钮",
+    "remove_key": "移除此按键",
+    "remove_key_short": "移除按键",
+    "remove_button": "移除此按钮",
+    "remove_button_short": "移除按钮",
     "shared_with": "与 {owner} 共用：{action}",
     "owner_action": "{owner}：{action}",
     "action_context": "{action}（{context}）",
     "shared_more": {
       "other": "与 {owner} 共用：{action}（+{count} 个）"
     },
+    "unbound": "未绑定",
+    "listening": "等待输入…",
+    "pause_menu": "暂停菜单",
     "keyboard_only": "仅键盘",
+    "foot": {
+      "idle": "选择一项绑定进行修改。"
+    },
+    "hint": {
+      "cancel": "取消",
+      "rebind": "重新绑定"
+    },
     "refused": {
+      "modifier": "先松开所有按键，再单独按一下 Ctrl、Shift 或 Alt。",
+      "want_keyboard": "这是手柄按键：此列只接受键盘按键或鼠标按键。",
+      "want_pad": "这是键盘按键：此列只接受手柄按键。",
+      "chat_log_mouse": "这是鼠标：聊天记录通过键盘按键打开（在「手柄」列中则用手柄按键）。",
+      "same_key": "该按键已能触发此操作。请按其他按键。",
+      "same_button": "该按钮已能触发此操作。请按其他按钮。",
       "emf_input": "刚才按的是鼠标或手柄按钮：此按键是键盘上的单个按键。",
       "emf_chord": "模组的按键是单个按键：不能搭配 Ctrl、Shift 或 Alt。",
       "emf_key": "模组无法使用该按键。请按其他键。"
     },
     "info": {
+      "caption": "绑定详情",
+      "rebind": "重新绑定操作",
+      "press_key": "按下键盘按键，绑定到「{action}」。",
+      "press_modifier": "按下并松开 Ctrl、Shift 或 Alt，用于「{action}」。鼠标左键保持不变。",
+      "press_pad": "按下手柄按键，绑定到「{action}」。",
+      "one_key": "聊天记录只用一个按键打开：新按键会替换 {key}。",
+      "pad_combo": "在手柄上按住 {held}，再按 {button}。",
+      "line": "{owner} · 默认：{default}",
+      "menu_line": "{owner} · 默认：{default}。使用手柄时，从暂停菜单打开 Kiln 菜单。",
       "emf_line": "{owner} · 默认：{default}。键盘上的单个按键，保存在模组的设置中。",
+      "shared": "共用绑定",
+      "shared_text": "共用同一按键的操作会一起触发。选择其中一项进行修改。",
+      "conflict": "冲突",
       "change": "将 {from} 更改为 {to}？",
       "bind": "绑定到 {to}？此处目前未绑定。"
-    }
+    },
+    "no_clash": "无冲突"
   },
   "network": {
     "on": "Kiln 网络已开启，模组可在本机与 Kiln 服务器之间收发消息。",

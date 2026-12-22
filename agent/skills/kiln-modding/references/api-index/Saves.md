@@ -443,7 +443,7 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 - `Item { get; } -> ItemId` — The item type it was saved on.
 - `Reason { get; } -> string` — Why it is not on an item, in words.
 - `RecordId { get; } -> string` `0.2.2` — The saved record's id (what `/instances` lists and `/instances claim` takes).
-- `SessionsMissed { get; } -> int` — Sessions in which its holder or its item was not found.
+- `SessionsMissed { get; } -> int` — Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.
 - `State { get; } -> ParkedState` — Whether it waits for its item or was set aside (`ParkedState`).
 - `Value { get; } -> T?` — A copy of the value; null when it does not read as `T`.
 
@@ -454,7 +454,7 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 - `Item { get; } -> ItemId` — The item type it was saved on.
 - `Reason { get; } -> string` — Why it is not on an item, in words.
 - `RecordId { get; } -> string` — The saved record's id (what `/instances` lists and `/instances claim` takes).
-- `SessionsMissed { get; } -> int` — Sessions in which its holder or its item was not found.
+- `SessionsMissed { get; } -> int` — Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.
 - `State { get; } -> ParkedState` — Whether it waits for its item or was set aside (`ParkedState`).
 - `Uid { get; } -> ItemUid` — The id.
 

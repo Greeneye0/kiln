@@ -8,7 +8,7 @@ builds" below).
 ## The two builds: direct and Nexus Mods
 Nexus Mods does not allow programs that update themselves (or download and replace their own files). The launcher on
 the Kiln page there (Enshrouded mod 301) is therefore its own build, made by `release.sh` from the same export, with
-the same runtime and notices:
+the same runtime and notices. It carries its runtime and never downloads one:
 
 | | direct (`linux/`, `windows/`) | Nexus Mods (`nexus/linux/`, `nexus/windows/`) |
 |---|---|---|
@@ -16,6 +16,7 @@ the same runtime and notices:
 | Cargo feature `self-update` (default) | on | off (`--no-default-features`) |
 | `tauri-plugin-updater`, `src/selfupdate/` | compiled in | not compiled in |
 | Update feeds (frostdev.io, GitHub `updates-dev` / `latest`) | in the binary | not in the binary |
+| Kiln's runtime (feature `runtime-fetch`, default; [bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)) | not in the app: the release's pin is, and that runtime is downloaded when a player installs Kiln | in the app; no pin, no address and no download code |
 | Updater key (`plugins.updater` in the config) | `tauri.conf.json` | removed by `tauri.nexus.conf.json` (`"updater": null`) |
 | `.sig` files, `latest.json` | yes | none |
 | `app_info.distribution`, `--selftest` | `direct` | `nexus` |
@@ -25,12 +26,14 @@ the same runtime and notices:
 
 - **The switch:** `launcher/src-tauri/Cargo.toml` feature `self-update` (`default`); `src/distribution.rs` turns it into
   the distribution (`direct` with it, `nexus` without). `tools/launcher/build-linux.sh --nexus` and
-  `build-windows.sh --nexus` build without it (`tauri build ... -- --no-default-features`) and merge
+  `build-windows.sh --nexus` build without it and without `runtime-fetch` (`tauri build ... -- --no-default-features`) and merge
   `src-tauri/tauri.nexus.conf.json` last; their files go to `$KILN_OUT/bundles/{linux,windows}-nexus/`.
   Plain Cargo builds without `self-update` also remove `plugins.updater` and disable updater artifacts in
   `build.rs`, including any updater config supplied through `TAURI_CONFIG`. Building the Nexus overlay with
   `self-update` enabled is refused. Packaging wrappers clear old bundle output before each build.
 - **Nothing else updates the launcher:** the only code that downloads or replaces the launcher is `src/selfupdate/`.
+  The direct build's runtime download (`kiln_manage::runtime_fetch`) fetches the runtime it was built with, never the
+  launcher.
   The other network use, the server modpack download (`kiln_manage::modpack::download`, after the player's explicit
   consent), fetches mods, never the launcher. So does the Nexus Mods catalog (`kiln_manage::nexus`, [catalog.md](catalog.md)):
   it downloads only mod files the user picks (Add, Update, a Mod Manager Download link), in both builds, and refuses
@@ -100,8 +103,10 @@ release plus `.local`** (`0.2.0-dev.32.37.local`; `tools/release/version.sh buil
 code is for, so **move it to the next release when that release's cycle starts**: the commit that raises the mod API for it
 (`tools/release/api-gate.sh bump-api`, then the versions row it asks for) sets it, as 0.2.0-dev.32.37's did, and the
 release's docs commit sets it at the latest. Until it moves, local builds keep naming the release before (32.36.local
-satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>`
-at the start of a line followed by a comma or a space: a line that is missing or not a numbered release of `VERSION`'s
+satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). When the line names a stable release (`Kiln 1.0.0`) and
+`VERSION` is still `1.0.0-dev`, a local build is the next patch's working version, `1.0.1-dev`: the same as after `VERSION`
+is raised. Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>` or `<X.Y.Z>`
+at the start of a line followed by a comma or a space: a line that is missing or not a release of `VERSION`'s
 X.Y.Z leaves local builds at `VERSION` itself (`0.2.0-dev`, never a broken string) and every build says so in a warning
 (`version.sh build` and CMake on stderr, cargo, MSBuild); `tools/release/test_version.py` and Kiln.Host.Tests'
 `LocalBuildVersionTests` fail on such a tree. A release build never reads the line: its `VERSION` is the release's own.
@@ -204,7 +209,8 @@ Direct builds only (the Nexus Mods build has none, above).
   hold a manual Restart: the next launcher's own install waits for the game to close. A channel switch keeps its own
   dialog and its Restart now.
 - **After an update:** `<data>/update.json` remembers it, and the next start shows "Updated to <version>". The
-  launcher ships a runtime: when it is newer than the game's, it goes into the game by itself while the game is closed
+  launcher brings a runtime (a direct build downloads it first, also while the game runs): when it is newer than the
+  game's, it goes into the game by itself while the game is closed
   (0.2.0-dev.30.5; the ordinary install with its backup and refusals, the parts the game has, a toast "Kiln <x>
   installed. It came with the launcher update to <version>."), once per update and game, and the notice goes. Only the
   shipped runtime (`update_status` `shippedRuntime`) goes in by itself; any other offer (a newer bundle in the Library)
@@ -234,7 +240,8 @@ Direct builds only (the Nexus Mods build has none, above).
   Kiln <x> from a test build; Play puts this launcher's Kiln <y> in first", "Updated to" offers Update game, and the
   next Play (not a vanilla start) installs it first through the ordinary install: the same receipt and backups, the same
   refusals (the game running, Steam updating, a folder that is not Kiln's). When that fails, the start goes on with the
-  Kiln the game has and says why. A test build itself keeps whatever the game has and offers its own newer Kiln as an
+  Kiln the game has and says why. A launcher that has to download that Kiln first shows it as the game's runtime change,
+  and its Cancel starts the game with the Kiln it has. A test build itself keeps whatever the game has and offers its own newer Kiln as an
   update. A release launcher offers only its shipped runtime as an ordinary update, even when a newer test runtime is cached. Other cached bundles remain selectable on Runtime. An unbundled release offers no automatic runtime update. The first switch back of all goes to 0.2.0-dev.28, which has none of this: its Play keeps the beta's Kiln in
   the game until the player installs dev.28's on Runtime (a dev.28 launcher with a dev.29 Kiln in the game is the case
   testers should report on).
@@ -328,7 +335,8 @@ kiln-<version>/
   README.txt  RELEASE-NOTES.md  SHA256SUMS  LICENSE  CREDITS.md  THIRD-PARTY-NOTICES.txt
   linux/     kiln-launcher_<v>_amd64.AppImage (+ .sig), kiln-launcher_<v>_amd64.deb, kiln-launcher-<v>.x86_64.rpm
   windows/   kiln-launcher_<v>_x64-setup.exe (+ .sig)
-  runtime/   kiln-runtime-<v>.zip, kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-<v>.zip (the server pack),
+  runtime/   kiln-runtime-<v>.zip, kiln-runtime-<v>.tar.zst (the same runtime, as the direct launchers download it),
+             kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-<v>.zip (the server pack),
              kiln@.service, kiln-backup@.service, kiln-backup@.timer (kilnctl's systemd units, from runner/systemd/)
   sdk/       Kiln.Api, Kiln.Sdk, Kiln.Templates .<v>.nupkg (the release's version: NuGet never re-fetches a version), kiln, kiln.exe, kiln-vscode-<x>.vsix
   samples/   <mod>-<version>.zip for each sample that builds
@@ -337,6 +345,31 @@ kiln-<version>/
   nexus/     the Nexus Mods build (no self-update; only nexus.py uploads it): README.txt,
              linux/kiln-launcher_<v>_amd64.AppImage, linux/kiln-launcher_<v>_amd64.deb, windows/kiln-launcher_<v>_x64-setup.exe
 ```
+**The runtime's files and where the launchers look for them.** The direct launchers hold the addresses of this release's
+runtime zip and `.tar.zst`, made from the release's name ([bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)). Both files
+must be at both addresses before such a launcher is offered, and must stay there, unchanged, as long as anyone uses that
+launcher:
+- `https://frostdev.io/kiln/downloads/<name>/runtime/`: publish.sh puts the folder there under the release's name
+  (`kiln-<name>`, a test build's with `-beta.<n>`);
+- `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
+  `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
+
+publish.sh sees to the order. It stops before it uploads anything when the draft does not hold both files whole (size, and the
+SHA-256 GitHub makes). Then: the upload to frostdev.io; both files must answer there with their whole size; the draft is
+published; both must answer on GitHub too (it asks for up to a minute, GitHub may need a moment); and only then the manifests
+move, on frostdev.io and on GitHub. Wherever it stops before that, no launcher was offered (a stable release is the exception
+GitHub makes: its "latest" manifest is there the moment the release is published, with both files in that same release and
+already checked on frostdev.io).
+
+**After a stop, run the same command again.** A release that is published already is taken as it is, and each channel moves to
+it unless one of its two manifests names a newer build by now: that channel stays, and the run says so. When a manifest cannot
+be read, nothing is changed. When github-draft.sh stopped during its upload, it says how to delete that draft; then run it again.
+
+The file names carry the Kiln version without `-beta.<n>`.
+
+The runtime has no XML docs (`<assembly>.xml`): editors read them, and mod authors get them with the SDK. The managed PDBs
+stay in, for the line numbers of crash reports.
+
 The server pack (`tools/release/lib/serverpack.py build`, [../dedicated-servers.md](../dedicated-servers.md)) is the
 runtime zip's server components as a flat zip with `KILN-SERVER-README.txt` (template
 `tools/release/templates/KILN-SERVER-README.txt`) at its root: unzipped into a server folder, it is a working install,
@@ -370,11 +403,14 @@ build: its AppImage (unpacked), its deb, the exe inside its setup (7z) and the e
 hold none of the update feeds, the updater key (base64 and decoded) or updater plugin signatures (in every native
 binary, including renamed files), and nexus/ holds no `.sig`. Every launcher executable must contain the compiled
 distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
-when no feed string survived optimization. Uninspectable archives, excessive nesting and external symlinks fail
+when no feed string survived optimization. The same scan looks for the runtime: the Nexus build must hold this release's
+runtime zip, the marker `KILN-LAUNCHER-RUNTIME:carried`, no pin and no runtime address; each direct launcher must hold
+`KILN-LAUNCHER-RUNTIME:fetch`, exactly this release's pin, and no runtime. Uninspectable archives, excessive nesting and external symlinks fail
 the check. `release.py updater --present` requires the direct marker and all feeds and the public key in each
 launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
 optimized direct build. The deb's control fields and files (both builds); the rpm's files;
-`kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
+`kilnctl bundle verify`; the runtime's download (`runtime-pack check`, and `runtimepack.py check` without Kiln's code: the pin
+names the folder's two files and where they are published, and the `.tar.zst` gives the zip back byte for byte); the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
 (the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine; every Linux ELF file (the
 AppImage unpacked with unsquashfs, the deb's and rpm's files, kilnctl, kiln, and nested zip/tar/compressed archives) needing no
@@ -460,9 +496,9 @@ compare with.
 | Stage | Makes (its stamped outputs) | Its own inputs (tools/release/lib/resume.py `STAGES`) |
 |---|---|---|
 | cook-tools | `<work>/cook-helpers` (soundcook's helper, Linux and Windows, signed) | tools/soundcook, native/third_party, native/cmake/clang-cl-xwin.cmake, fetch-python.sh, authenticode.sh |
-| cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
+| cli | `<work>/linux-bin/{kilnctl,kiln,runtime-pack}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
-| runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
+| runtime | `<work>/dist` (the runtime zip, its `.tar.zst` and the pin), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
 | launcher-linux | the notices with the AppImage's libraries, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
 | launcher-windows | the setups (direct, Nexus) | (the stages above) |
 | launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
@@ -754,8 +790,9 @@ Each release:
    build").
 4. `tools/release/github-draft.sh ~/Kiln-release/kiln-$V` → a draft release `v$V` with the files (flat names, its own
    SHA256SUMS). Check it on GitHub.
-5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: uploads to frostdev.io (files first, then the manifests),
-   publishes the draft, points `updates-dev` at it. Launchers on that channel see it at their next check. Then the
+5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: it asks twice: to upload the files to
+   frostdev.io, then to publish the draft and offer it (the manifests on frostdev.io, `updates-dev` on GitHub). No launcher is
+   offered before the second yes. Launchers on that channel see it at their next check. Then the
    roadmap ("The roadmap" below): `roadmap.py ship $V`, the commit command for the source (run it), and
    `roadmap.py deploy` of the site checkout in `KILN_SITE_DIR` (default `~/Work/frostdev.io`). A roadmap failure
    prints `WARNING: ROADMAP NOT UPDATED` and the retry commands; the release itself stays published.
@@ -792,6 +829,21 @@ Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, m
    deploy that failed after its push is retried by the same command (it deploys undeployed roadmap-only commits).
 4. **Test builds** never touch the roadmap. The page has no "in beta" field: the next minor patch's `note` says it in
    words when wanted, edited by hand.
+
+**Which site.** With nothing set, all of this works on frostdev.io. `KILN_SITE_DIR` alone names another checkout of it. To
+publish to another site, set all four, in the environment or in `~/.config/kiln-release/site.env`
+(`tools/release/lib/site-env.sh` has the rules):
+
+    KILN_SITE_DIR=~/Work/example-site              # its checkout (or the site's folder in a larger repository)
+    KILN_SITE_ORIGIN=https://site.example          # its Kiln pages: ORIGIN/roadmap, ORIGIN/announcements/<release>
+    KILN_SITE_LIVE_HOST=web1                       # its server, as ssh knows it
+    KILN_SITE_LIVE_LINK=/srv/site/current          # its live link there
+
+`release.sh` and `publish.sh` stop before they do anything when the set is incomplete, a value is empty or malformed, or the
+checkout is not that site's; `publish.sh` also when the site's live revision can't be read or is a preview build. Downloads,
+update feeds, the API reference and the hosted MCP server stay where they are. By hand: `python3 -I
+tools/release/roadmap.py where CHECKOUT --live` checks the same and changes nothing; roadmap.py reads the environment only,
+not site.env.
 
 Tests: `python3 -I tools/release/test_roadmap.py` (offline; git, ssh, npm and curl stubbed).
 
@@ -1045,6 +1097,8 @@ publishing status.
   `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, an
   .exe it has no rule for stopping the build, manifest paths and bytes, deterministic, safe names, tampered or unlisted
   files refused), also against the published dev.17 runtime zip when it is there (`KILN_SERVERPACK_RUNTIME`).
+  `python3 -I tools/release/test_runtime_pack.py`: the runtime's download and its pin (the format, names and addresses,
+  tampered files, the scan of a direct and a Nexus launcher, the folder's files).
   `python3 -I tools/release/test_linux_release.py` also checks the updater scanner and upload gate offline, using
   generated throwaway public keys (no release credentials, sockets or Docker daemon).
 

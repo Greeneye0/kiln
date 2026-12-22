@@ -39,6 +39,7 @@
 #if KC_GAMEDATA
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "resource_rules.h"
 #endif
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats.host: a slow Pre part for tick-stats
 #include "game_functions/content.g.h"
@@ -338,6 +339,7 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
     nc_world_ready(world, kind);  // new items / recipes into this world's maps (and the snapshot), before the packs
 #if KC_GAMEDATA
     gd_world_ready(world, kind);
+    rr::world_begin();  // edited resources: the block served now is where the rules go on (resource_rules.cpp)
 #endif
     LOGI("registries ready at step %llu (%.0f ms after the %s world's first step): %zu items, %zu recipes (%zu input "
          "categories), %zu random-loot items, drop tables %s, loot rules %s, %zu random loot tables; snapshot in %.1f ms",
@@ -435,6 +437,9 @@ void world_reset(bool revert, const char* why) {
     std::string err;
     {
         std::lock_guard lock(store_mutex());
+#if KC_GAMEDATA
+        rr::world_end(revert);  // edited resources served without this world's rules, so the next world applies each once
+#endif
         n = store_reset(revert, &err);
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
@@ -1664,8 +1669,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 }
 #if KC_GAMEDATA
 // Kiln's own exit step (KilnPluginInfo.on_unload): a live registry report its writer thread has not written yet reaches
-// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit).
-void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
+// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit). The game's resources
+// are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
+void KILN_CALL registry_exit_step(void*) {
+    gd::res_exit_begins();
+    registry::stage::flush_reports();
+}
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);
@@ -1674,6 +1683,14 @@ void KILN_CALL registry_ready(void*) {
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
 #endif
+void KILN_CALL on_ready(void* user) {
+#if KC_GAMEDATA
+    registry_ready(user);
+#else
+    (void)user;
+#endif
+    nc_ready();
+}
 }  // namespace
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1691,6 +1708,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
     gd_boot();  // registers kiln.gamedata (available or not)
+    // kiln.internal.resource_rules: Kiln.Api's field edits and the Gate's asset copies composed with the data rules; without it they
+    // keep their earlier paths (a copy of the served bytes)
+    if (const KilnResult rc = api->register_service(owner, KilnStr{KILN_RESOURCE_RULES_SERVICE, sizeof(KILN_RESOURCE_RULES_SERVICE) - 1}, rr::table());
+        rc != KILN_OK)
+        LOGW("kiln.internal.resource_rules could not be registered (rc %d): field edits keep the rules' values of the moment they are made", rc);
 #endif
     // bind of a boot generation's content part (no definitions are read here either way); kiln.content without its registries takes none
     // kiln.stationmenus (menulayout.cpp): station menu layouts, stored on every side (a dedicated server too), drawn by a client's menu hook
@@ -1704,9 +1726,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
 #if KC_GAMEDATA
     gd_boot_patches_bind();  // the seventh collector: fields of game resources, written when the resource service is up
     registry::stage::bind_service();  // kiln.registry and kiln.internal.registry; the stage runs in the patches' resources-ready apply
-    info->on_ready = &registry_ready;
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &registry_exit_step;
 #endif
+    info->on_ready = &on_ready;
     if (!E.items || !E.reflection) {
         set_detail("the item registry or the game's reflection is not available on this build");
         LOGW("kiln.content unavailable on this build (items %s, reflection %s)", E.items ? "on" : "off",

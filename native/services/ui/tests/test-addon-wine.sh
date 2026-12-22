@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by services/ui/tests/run.sh)
 # Integration test of foreign_scan.cpp and input.cpp against fixtures and, when you supply one, an unmodified shroudlink
 # 0.8.0 client DLL. No game or display.
 #   KILN_OUT=/build native/services/ui/tests/test-addon-wine.sh                                  (the two fixture modes)

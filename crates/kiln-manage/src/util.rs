@@ -420,6 +420,19 @@ pub fn rename_replace(from: &Path, to: &Path) -> Result<()> {
     std::fs::rename(from, to).map_err(io_at(to, "renaming to"))
 }
 
+/// [`rename_replace`] of a file that was just written: on Windows an antivirus may be reading it, which lets nobody
+/// rename it for a moment, so it is tried again for up to five seconds. Elsewhere nobody's reading is in the way.
+pub(crate) fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        replace_durable_with_retry(from, to, Duration::from_secs(5))
+    }
+    #[cfg(not(windows))]
+    {
+        rename_replace(from, to)
+    }
+}
+
 /// [`write_atomic`] for a file whose new content must be on disk when this returns, a crash or power cut later
 /// included (the publish journal: an intent written here is what keeps a request from being sent twice). The temp file
 /// `<name>.tmp` is written and flushed (`fsync`; `FlushFileBuffers` on Windows), then it replaces `path` durably: on

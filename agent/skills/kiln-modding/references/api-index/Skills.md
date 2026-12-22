@@ -16,7 +16,7 @@ enum: Unlock, Unlearn, ResetAll
 - `ClientSkillNode(uint Id, int Index, SkillNodeType Type, int ClassAlignment, int Cost, int MaxLevel, int Level, bool Unlocked, bool Shadow, float UiX, float UiY, int Incoming, int Outgoing)`
 - `ClassAlignment { get; init; } -> int` — 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.
 - `Cost { get; init; } -> int` — Skill points (per level for a node with levels).
-- `DisplayName { get; } -> string` `0.2.32` — The name players see for the node, as `SkillNode.DisplayName`: the game's text in the game's text language, else one...
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the node, as `SkillNode.DisplayName`: the game's text in the game's text language, else the...
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `ClientSkillNode.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The node's id (the game's SkillNodeId, as `SkillNode.Id`).
 - `Incoming { get; init; } -> int` — Links into it.
@@ -144,7 +144,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 
 ## GameNodeEditInfo `0.2.56` — An edit of a game node as kiln.skills holds it.
 - `GameNodeEditInfo(uint Node, string Owner, string Source, string State, string? Error, IReadOnlyList<string> Notes, bool Hidden)`
-- `DisplayName { get; } -> string` — The name players see for the node, never null or empty: the game's text of its name, else one made from its id.
+- `DisplayName { get; } -> string` — The name players see for the node, never null or empty: the game's text of its name, else the text a mod gave it (an...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `GameNodeEditInfo.DisplayName` comes from.
 - `Error { get; init; } -> string?` — Why the edit is refused; null when it is not.
 - `Hidden { get; init; } -> bool` — The edit hides the node.
@@ -171,7 +171,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 ## GameNodeRef `0.2.56` — A node of the game's skill tree as an edit or a definition names it: a game node's id (`0x81d8b64f`), the same written `"0x81d8b64f"`, a node's GUID, or a Kiln node's...
 - `GameNodeRef()`
 - `GameNodeRef(string Value)`
-- `DisplayName { get; } -> string` — The name players see for the node, never null or empty: the game's text of its name, else one made from the reference.
+- `DisplayName { get; } -> string` — The name players see for the node, never null or empty: the game's text of its name, else the text a mod gave it...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `GameNodeRef.DisplayName` comes from.
 - `Id { get; } -> uint?` — The node's id when the reference names one directly ("0x..." or a GUID); null for a Kiln node's name.
 - `static implicit operator GameNodeRef(Guid guid) -> GameNodeRef` — A node by its GUID (its id is FNV-1a of the GUID's bytes).
@@ -308,7 +308,7 @@ enum: Integer, Percent
 ## SkillTreeCanvasNode `0.2.42` — One node of the game's skill-tree page as the page shows it (`SkillTreeCanvas.Nodes`).
 - `SkillTreeCanvasNode()`
 - `SkillTreeCanvasNode(uint Id, SkillNodeType Type, Vector2 Position, Vector2 Screen, bool Visible)`
-- `DisplayName { get; } -> string` — The name players see for the node: the game's text in the game's text language, else one made from its id.
+- `DisplayName { get; } -> string` — The name players see for the node: the game's text in the game's text language, else the text a mod gave it (a node...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `SkillTreeCanvasNode.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The node's id (the game's SkillNodeId, as `ClientSkillNode.Id`).
 - `Position { get; init; } -> Vector2` — Its place on the page's canvas (the node's uiPosition: canvas units, the space of `SkillTreeView.Center` and...

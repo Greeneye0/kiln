@@ -517,22 +517,25 @@ public abstract class ConfigFile
     /// <summary>Writes the snapshot atomically unless the file already holds the same schema (its
     /// <c>schemaHash</c>, a sha256 of everything but <c>written</c>): a reload with an unchanged config class leaves
     /// it alone; a changed class or mod version rewrites it.</summary>
-    internal bool WriteSnapshot()
+    internal bool WriteSnapshot() => WriteSnapshot(SnapshotPath);
+
+    private bool WriteSnapshot(string file)
     {
         var snap = SchemaSnapshot();
         var hash = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             Encoding.UTF8.GetBytes(snap.ToJsonString(ConfigSchema.JsonText))));
-        var file = SnapshotPath;
         try
         {
             if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject old &&
                 old["schemaHash"]?.GetValue<string>() == hash)
                 return false;
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException
+                                      or ArgumentException or FormatException)
         {
             // unreadable: write it again
         }
+        _earlierLines ??= EarlierLines();  // the record of what the file may still say goes now
         snap["written"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
         snap["schemaHash"] = hash;
         try
@@ -788,8 +791,12 @@ public abstract class ConfigFile
             // These values now reflect the edit. A successful rewrite replaces this text with the
             // canonical one, but even if it fails, restoring the previous file must undo the edit.
             _lastText = text;
-            var canonical = Generate();
-            if (write && canonical != text) Write(canonical);
+            if (write)
+            {
+                var canonical = Compose(text);
+                if (canonical != text) Write(canonical);
+                else WriteWorldRecord();
+            }
             LoadedAt = DateTime.UtcNow;
             if (!initial)
             {
@@ -831,6 +838,7 @@ public abstract class ConfigFile
                 missing++;
     }
 
+    // Kiln's own text of the file, from the running schema and values.
     private string Generate()
     {
         var sb = new StringBuilder();
@@ -843,6 +851,88 @@ public abstract class ConfigFile
         ConfigSchema.WriteSection(sb, _nodes, ValueObject, 1, (node, _) => _file.GetValueOrDefault(node.Path), _unknown, "");
         sb.Append("}\n");
         return sb.ToString();
+    }
+
+    // The file's text: Kiln's own, with an admin's comments of `source`, the text it replaces (null: none), where they stand
+    // there (ConfigComments.cs). When they cannot be kept safely, Kiln's own.
+    private string Compose(string? source)
+    {
+        var plain = Generate();
+        if (source is null || source == _bareText) return _bareText = plain;  // nothing of an admin's to keep
+        var text = ConfigComments.Keep(plain, source, () => _earlierLines ??= EarlierLines(), out var problem);
+        _bareText = text == plain ? plain : null;
+        if (problem is not null && !_commentsLost)
+        {
+            _commentsLost = true;
+            Log(LogLevel.Warn, $"config {Id}: comments added to {FilePath} could not be kept ({problem}); the file is written without them, its values are not affected");
+        }
+        return text;
+    }
+
+    private string? _bareText;  // the text made last, when it holds Kiln's comments only: a Set of a file without an admin's costs no more
+    private bool _commentsLost;  // logged once
+    private List<(string, string[])>? _earlierLines;
+
+    // What an earlier schema wrote above this file's keys (a mod's update rewords them), from the record of the start before.
+    // The launcher's snapshot of a global config is that record; a world's file
+    // has none, so Kiln keeps one beside it. No name in a world's folder may start with a dot: the launcher refuses a save
+    // transfer that holds one (normalize_transfer_path, crates/kiln-manage/src/saves/transfer.rs).
+    private string RecordPath => PerWorld
+        ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(FilePath)!, "schema", Id + ".json")
+        : SnapshotPath;
+
+    private List<(string, string[])> EarlierLines()
+    {
+        var lines = ConfigSchema.EarlierLines(_nodes).ToList();
+        try
+        {
+            if (File.Exists(RecordPath) && JsonNode.Parse(File.ReadAllText(RecordPath)) is JsonObject record)
+                lines.AddRange(ConfigSchema.SnapshotLines(record));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // unreadable: an earlier comment stays in the file as an admin's would
+        }
+        return lines;
+    }
+
+    private bool _recorded;  // the open world's record is written, or was right
+
+    private void WriteWorldRecord()
+    {
+        if (!PerWorld || FilePath.Length == 0 || _recorded) return;
+        _recorded = true;
+        try
+        {
+            WriteSnapshot(RecordPath);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log(LogLevel.Warn, $"config {Id}: cannot write {RecordPath}: {e.Message}");
+        }
+    }
+
+    // The text a write replaces: the file as it is (an admin may have saved since the last read), else the last good one.
+    private string? CurrentText()
+    {
+        try
+        {
+            string text;
+            if (Seen is { } seen && seen.Stamp == ReadStamp()) text = seen.Text;
+            else
+            {
+                // Don't hold up a concurrent save or replacement on Windows.
+                using var stream = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                text = reader.ReadToEnd();
+            }
+            if (text == _lastText || ConfigComments.Readable(text)) return text;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // gone, held by an editor or half saved
+        }
+        return _lastText;
     }
 
     // Reading a config never fails because its file cannot be rewritten: the load paths log and go on.
@@ -863,12 +953,12 @@ public abstract class ConfigFile
     {
         error = "";
         if (FilePath.Length == 0) return true;  // per-world, no world open
-        text ??= Generate();
         var tmp = FilePath + ".tmp";
         var clock = WriteClock;
         var start = Quiet ? 0L : (clock is null ? Stopwatch.GetTimestamp() : clock());
         try
         {
+            text ??= Compose(CurrentText());
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             File.Move(tmp, FilePath, overwrite: true);
@@ -877,6 +967,7 @@ public abstract class ConfigFile
             Seen = new(ReadStamp(), text);
             LastWriteError = null;
             _unsaved = false;  // the file holds every value now
+            WriteWorldRecord();
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -983,6 +1074,8 @@ public abstract class ConfigFile
         if (leaving) ResetToDefaults();
         FilePath = worldDirectory is null ? "" : System.IO.Path.Combine(worldDirectory, "config", Id + ".json");
         _lastText = null;
+        _earlierLines = null;
+        _recorded = false;
         Seen = null;
         ClearReadError();
         LastWriteError = null;  // the other world's file
@@ -1372,6 +1465,16 @@ public static partial class Config
         var file = new ModConfig<T>(null, id, kind) { Quiet = true };
         file.LoadForBoot();
         return file.ValuesJson();
+    }
+
+    /// <summary>The settings config <paramref name="id"/>'s file gives now (validated and clamped; the defaults where there is no file
+    /// or it cannot be read), without registering, writing or logging anything. Any thread. Kiln.Rules' policy before rules.json is
+    /// registered (since 0.2.0-dev.33.24).</summary>
+    internal static T ReadNow<T>(string id, ConfigKind kind = ConfigKind.Common) where T : class, new()
+    {
+        var file = new ModConfig<T>(null, id, kind) { Quiet = true };
+        file.LoadForBoot();
+        return file.Value;
     }
 
     /// <summary>The runtime registration of <paramref name="id"/> takes over what the same mod's OnBoot read (null: none).</summary>

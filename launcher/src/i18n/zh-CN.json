@@ -4272,6 +4272,56 @@
     "addBundle": "添加运行时包",
     "readingBundle": "正在读取运行时包…",
     "bundleFilter": "Kiln 运行时",
+    "download": {
+      "pill": "未下载（{size}）",
+      "size": "需下载 {size}",
+      "left": "还需下载 {left}（共 {size}）",
+      "again": "此电脑上的文件不正确，将重新下载。",
+      "byHand": "此电脑没有网络？请在其他电脑上获取 {file}（{size}），然后在此添加。",
+      "error": {
+        "offline": "无法下载 Kiln {kiln}：连接不上下载服务器。未安装任何内容。请检查此电脑的网络连接，然后重试。如果是杀毒软件或防火墙阻止了下载，可以在“运行时”页面手动获取该文件。",
+        "stopped": "连接中断，Kiln {kiln} 的下载已停止。重试后会从中断处继续。",
+        "unavailable": "暂时无法下载 Kiln {kiln}。未安装任何内容。请稍后重试，或自行获取 {file}，然后在“运行时”页面添加。",
+        "full": "空间不足，无法下载 Kiln {kiln}：Kiln 数据文件夹所在磁盘剩余 {free}，需要 {need}。请释放一些空间，然后重试。",
+        "unwritable": "Kiln 无法将下载内容保存到 {folder}。请确认磁盘有空间，并且杀毒软件没有阻止该文件夹，然后重试。未安装任何内容。",
+        "gone": "下载的文件已从 {folder} 中消失，可能被杀毒软件删除了。请将该文件夹加入排除项，然后重试。未安装任何内容。",
+        "inTheWay": "{path} 妨碍了下载。请将它移到别处，然后重试。",
+        "wrongFile": "{name} 不是此启动器对应的 Kiln {kiln}。文件可能已损坏或不完整。请重新获取 {file}：{url}",
+        "changed": "安装过程中 Kiln {kiln} 的文件发生了变化。未安装任何内容。请重试。"
+      }
+    },
+    "old": {
+      "button": "移除旧的运行时",
+      "buttonSize": "移除旧的运行时（{size}）",
+      "about": "Kiln 无法区分旧版启动器留下的运行时和你自己添加的运行时。",
+      "again": "移除后可以重新下载或添加。",
+      "againNexus": "移除后可以重新添加。",
+      "unread": "Kiln 无法读取以下对象使用的运行时：{names}。可能属于它们的运行时不会列为可移除。",
+      "list": "可以移除的运行时",
+      "recent": "最新的两个之一，方便回退",
+      "setAside": "Kiln 不再使用的旧副本",
+      "none": "没有可移除的内容。",
+      "stay": "以下会保留",
+      "why": {
+        "launcher": "属于此启动器",
+        "used": "{names} 正在使用",
+        "installing": "正在安装",
+        "unknown": "{names} 可能在使用"
+      },
+      "remove": {
+        "other": "移除 {count} 个运行时（{size}）"
+      },
+      "removeNone": "移除",
+      "removed": {
+        "other": "已移除 {count} 个运行时，释放 {size}"
+      },
+      "notAll": "有些未能移除",
+      "freed": "已释放 {size}。",
+      "failed": "无法移除 {file}。可能有杀毒软件或其他程序正在打开它。",
+      "changed": "{file} 已不是列表中的那个文件。",
+      "gone": "{file} 早已不在。",
+      "kept": "{file} 会保留。{reason}。"
+    },
     "uninstallAsk": "卸载 Kiln？",
     "uninstallFiles": "卸载时，Kiln 会移除游戏目录中未经修改的 Kiln 文件，并还原它替换过的文件，例如原来的 dinput8.dll。如果其他加载器后来放入了同名文件，Kiln 会保留现有文件，并在卸载结果中列出原文件的位置。对于 Kiln 放在 kiln/ 以外的模组副本，只移除未经修改的副本，改动过的会保留并列出。kiln/ 目录里的配置、数据和日志都会保留。",
     "uninstallEml": "已被 EML 修改的游戏资源包不会随卸载还原。如需还原，请先停用 EML 模组，再通过 Kiln 启动一次游戏。该操作只会恢复 Kiln 的 EML 插件写入后未被改动的资源包。其他加载器修改的资源包将保留现状。",
@@ -5581,6 +5631,7 @@
       "switchBackDetail": "游戏此前安装了测试版 Kiln {from}。此启动器配套的是正式版。",
       "profileNotReady": "游戏未启动。请在设置中检查配置方案，然后重试。{reason}",
       "switchBackFailed": "未能安装 Kiln {to}，游戏将使用原有测试版 Kiln {from} 启动。",
+      "halfInstalled": "游戏未启动：Kiln 只安装了一部分。请修复 Kiln，然后重新开始游戏",
       "directly": "已直接启动游戏。",
       "applyingProfile": "正在应用配置方案…",
       "queuedFailed": "整合包更新没能完成，游戏将以你原来的版本启动",
@@ -6168,6 +6219,7 @@
       "applying": "正在为游戏安装 Kiln {version}…",
       "afterGame": "游戏正在运行，退出后会安装 Kiln {version}。",
       "afterSteam": "Steam 正在更新游戏，更新完成后会安装 Kiln {version}。",
+      "afterDownload": "正在下载 Kiln {version}，完成后会安装到游戏中。",
       "appliedLead": "此版本随启动器 {build} 更新一同提供。"
     },
     "useMods": {
@@ -6188,6 +6240,7 @@
         "other": "启动器目录中缺少 {files}，可能已被杀毒软件隔离。请从隔离区恢复文件并添加排除项，或重新安装启动器。"
       }
     },
+    "runtimeHalf": "此游戏中的 Kiln 只安装了一部分。请重新安装或修复后再开始游戏。",
     "runtimeBlocked": {
       "file": "Windows 阻止了 Kiln 写入 {file}。",
       "why": "可能是杀毒软件或其他程序阻止了写入。",
@@ -6349,7 +6402,8 @@
       "closedAll": {
         "other": "已关闭 {count} 条通知"
       },
-      "closeAllCount": "全部关闭（{count}）"
+      "closeAllCount": "全部关闭（{count}）",
+      "earlierButton": "{button}：{title}"
     },
     "banner": {
       "hide": "收起",
@@ -9086,6 +9140,8 @@
         "standaloneEml": "{writer} 在上次启动时修改了 {file}，但未保留 Kiln 所需的完整干净备份对。只要 {writerFile} 仍留在游戏文件夹中，在 Steam 中验证文件完整性后下次启动仍会重复出现此差异。若继续使用 {writerFile}，无需重复在 Steam 中验证；若改由 Kiln 管理，请先将 {writerFile} 移出游戏文件夹，再在 Steam 中验证一次。",
         "verifyLoopTitle": "Steam 已经验证过游戏文件，但每次启动时都有程序再次修改它们",
         "verifyLoop": "这个游戏已经在 Steam 中验证过文件，但数据文件又发生了变化。另一个模组加载器或工具会在每次启动游戏时重写它们，所以再次在 Steam 中验证也无法解决。",
+        "verifyLoopWaitingTitle": "Kiln 已请求 Steam 验证游戏文件，但之后文件又发生了变化",
+        "verifyLoopWaiting": "Kiln 已在 {verifyAt} 请求 Steam 验证游戏文件，但尚未看到该验证完成，而数据文件在那之后发生了变化。如果另一个模组加载器或工具会在每次启动游戏时重写它们，再次在 Steam 中验证也无法解决。",
         "verifyLoopLoaders": "Kiln 发现了 {staleBackupLoaders} 和旧备份 {staleBackupFiles}：再次验证前，请将旧备份移出游戏文件夹，并将这些加载器也移出或关闭。"
       },
       "outside-loader": {
@@ -9184,7 +9240,10 @@
         "placed": "可放置的东西：{placed}。",
         "items": "可能放在箱子里的物品：{items}。",
         "copied": "Kiln 已将此前的世界复制到 {folder}。",
-        "notCopied": "Kiln 未能事先复制该世界：{why}。"
+        "notCopied": "Kiln 未能事先复制该世界：{why}。",
+        "keptTitle": "缺少一个模组：它放置的东西以普通物件保留",
+        "keptText": "本次启动缺少一个模组，而某个世界中放置了它的东西。它们不会丢失：在模组回来之前，它们连同里面的物品作为游戏的普通物件保留在原处。在此期间，模组自带的锁和规则不起作用。",
+        "kept": "作为普通物件保留：{kept}。"
       },
       "voxel-store": {
         "title": "世界超出原版建筑内存上限",
@@ -9231,7 +9290,8 @@
       "missing-content": {
         "copied": "关闭游戏，或停止服务器。在此之前不要继续在这个世界中游玩：副本不包含之后发生的任何内容。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n在存档页面（服务器则在其备份页面）恢复标有“模组内容保护副本”的副本。它只还原这个世界。\n再次通过 Kiln 启动。",
         "notCopied": "继续游玩之前，请把存档文件夹复制到安全的地方：其中的“backup”文件夹有游戏自己的旧存档。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n如果东西已经消失，请放回此前的存档，然后再次通过 Kiln 启动。",
-        "unknown": "继续游玩之前，请把存档文件夹复制到安全的地方：其中的“backup”文件夹有游戏自己的旧存档。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n如果东西已经消失，请放回此前的存档，然后再次通过 Kiln 启动。"
+        "unknown": "继续游玩之前，请把存档文件夹复制到安全的地方：其中的“backup”文件夹有游戏自己的旧存档。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n如果东西已经消失，请放回此前的存档，然后再次通过 Kiln 启动。",
+        "kept": "重新安装缺少的模组。如果它已安装但出过错误，请更新或修复它。\n通过 Kiln 重新启动。"
       },
       "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。",
       "compat-layers": "点击下方“Windows 设置”中的“修复”。Windows 会请求一次管理员确认，撤销可恢复。\n或自行修改（{programs}）：右键点击该程序，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。"

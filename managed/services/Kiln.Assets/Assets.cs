@@ -361,7 +361,7 @@ public static unsafe partial class Assets
         return rc;
     }
 
-    /// <summary>Override a game resource's bytes for the session.</summary>
+    /// <summary>Override a resource's bytes for the session: the game's own, or one a mod registered.</summary>
     /// <remarks>The player's animation graph (GUID 21319e83-5087-4fff-8795-22997843649e,
     /// type keen::anim_graph::runtime_graph::AnimationGraphResource2_0, part 0) is refused: kiln.playeranim owns that key,
     /// and replacing a running player's graph can end the server. Add player animation states in assets/player-states.json

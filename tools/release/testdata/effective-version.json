@@ -72,11 +72,39 @@
    "warn": true
   },
   {
-   "name": "a Current without a pre-release stays VERSION",
+   "name": "VERSION's own stable release as Current: the next patch's working version",
    "version": "0.2.0-dev\n",
    "page": "# Builds\n\nintro line\n\n**Current:** Kiln 0.2.0, mod API 0.2.56, MDK packs X\nThe native checks are measured.\n",
-   "expect": "0.2.0-dev",
-   "warn": true
+   "expect": "0.2.1-dev",
+   "warn": false
+  },
+  {
+   "name": "1.0.0 is out, VERSION not raised yet",
+   "version": "1.0.0-dev\n",
+   "page": "# Builds\n\nintro line\n\n**Current:** Kiln 1.0.0, mod API 1.0.0, MDK packs X\nThe native checks are measured.\n",
+   "expect": "1.0.1-dev",
+   "warn": false
+  },
+  {
+   "name": "1.0.0 is out, VERSION raised",
+   "version": "1.0.1-dev\n",
+   "page": "# Builds\n\nintro line\n\n**Current:** Kiln 1.0.0, mod API 1.0.0, MDK packs X\nThe native checks are measured.\n",
+   "expect": "1.0.1-dev",
+   "warn": false
+  },
+  {
+   "name": "a patch number of two digits",
+   "version": "1.0.9-dev\n",
+   "page": "# Builds\n\nintro line\n\n**Current:** Kiln 1.0.9, mod API 1.0.0, MDK packs X\nThe native checks are measured.\n",
+   "expect": "1.0.10-dev",
+   "warn": false
+  },
+  {
+   "name": "a build that leads to 1.0.0",
+   "version": "1.0.0-dev\n",
+   "page": "# Builds\n\nintro line\n\n**Current:** Kiln 1.0.0-dev.3, mod API 1.0.0, MDK packs X\nThe native checks are measured.\n",
+   "expect": "1.0.0-dev.3.local",
+   "warn": false
   },
   {
    "name": "a Current with build metadata stays VERSION",

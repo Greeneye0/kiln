@@ -5030,6 +5030,58 @@
     "addBundle": "Aggiungi un bundle del runtime",
     "readingBundle": "Lettura del bundle…",
     "bundleFilter": "Runtime di Kiln",
+    "download": {
+      "pill": "Non scaricato ({size})",
+      "size": "{size} da scaricare",
+      "left": "Ancora {left} di {size} da scaricare",
+      "again": "Il file su questo PC non è quello giusto e viene scaricato di nuovo.",
+      "byHand": "Questo PC non ha internet? Scarica {file} ({size}) su un altro e aggiungilo qui.",
+      "error": {
+        "offline": "Non è stato possibile scaricare Kiln {kiln}: i server di download non sono raggiungibili. Non è stato installato nulla. Controlla la connessione internet di questo PC, poi riprova. Se un antivirus o un firewall lo blocca, nella pagina Runtime trovi il file da scaricare a mano.",
+        "stopped": "Il download di Kiln {kiln} si è fermato perché la connessione è caduta. Riprova: riparte da dove si era fermato.",
+        "unavailable": "Kiln {kiln} non si può scaricare in questo momento. Non è stato installato nulla. Riprova più tardi, oppure scarica tu {file} e aggiungilo nella pagina Runtime.",
+        "full": "Non c'è abbastanza spazio per scaricare Kiln {kiln}: il disco con la cartella dati di Kiln ha {free} liberi e ne servono {need}. Libera spazio, poi riprova.",
+        "unwritable": "Kiln non ha potuto salvare il download in {folder}. Controlla che il disco abbia spazio e che nessun antivirus blocchi quella cartella, poi riprova. Non è stato installato nulla.",
+        "gone": "Un file scaricato non è più in {folder}. Forse un antivirus lo ha rimosso: aggiungi un'esclusione per quella cartella, poi riprova. Non è stato installato nulla.",
+        "inTheWay": "{path} è d'intralcio al download. Spostalo altrove, poi riprova.",
+        "wrongFile": "{name} non è il Kiln {kiln} di questo launcher. Il file potrebbe essere danneggiato o incompleto. Scarica di nuovo {file} da {url}.",
+        "changed": "Il file di Kiln {kiln} è cambiato durante l'installazione. Non è stato installato nulla. Riprova."
+      }
+    },
+    "old": {
+      "button": "Rimuovi i vecchi runtime",
+      "buttonSize": "Rimuovi i vecchi runtime ({size})",
+      "about": "Kiln non può distinguere un runtime lasciato da un launcher precedente da uno che hai aggiunto tu.",
+      "again": "Uno rimosso si può scaricare o aggiungere di nuovo.",
+      "againNexus": "Uno rimosso si può aggiungere di nuovo.",
+      "unread": "Kiln non riesce a leggere quale runtime si usa qui: {names}. Ciò che potrebbe farne parte non viene proposto.",
+      "list": "Runtime che si possono rimuovere",
+      "recent": "Uno dei due più recenti, utile per tornare indietro",
+      "setAside": "Una vecchia copia che Kiln non usa più",
+      "none": "Non c'è niente da rimuovere.",
+      "stay": "Questi restano",
+      "why": {
+        "launcher": "Appartiene a questo launcher",
+        "used": "Usato da {names}",
+        "installing": "In corso di installazione",
+        "unknown": "Forse usato da {names}"
+      },
+      "remove": {
+        "one": "Rimuovi {count} runtime ({size})",
+        "other": "Rimuovi {count} runtime ({size})"
+      },
+      "removeNone": "Rimuovi",
+      "removed": {
+        "one": "{count} runtime rimosso, {size} liberati",
+        "other": "{count} runtime rimossi, {size} liberati"
+      },
+      "notAll": "Non tutto è stato rimosso",
+      "freed": "{size} liberati.",
+      "failed": "Impossibile rimuovere {file}. Forse un antivirus o un altro programma lo tiene aperto.",
+      "changed": "{file} non è più il file dell'elenco.",
+      "gone": "{file} non c'era già più.",
+      "kept": "{file} resta. {reason}."
+    },
     "uninstallAsk": "Disinstallare Kiln?",
     "uninstallFiles": "I file non modificati di Kiln escono dalla cartella del gioco e tornano i file che aveva sostituito, come il dinput8.dll originale, a meno che nel frattempo un file di un altro loader non abbia preso il suo nome: quello resta, e il risultato dice dov'è l'originale. Vanno via anche le copie non modificate delle mod che ha messo fuori da kiln/; quelle modificate restano e vengono elencate. kiln/ (config, dati, log) resta.",
     "uninstallEml": "Gli archivi del gioco modificati da EML restano modificati. Per annullare, prima spegni le mod EML e avvia il gioco una volta tramite Kiln; questo ripristina solo gli archivi scritti dal plugin EML di Kiln e non modificati da allora. Gli archivi modificati da un altro loader restano come sono.",
@@ -6412,6 +6464,7 @@
       "switchBackDetail": "Questo gioco aveva Kiln {from} dalla beta; quello della release va con questo launcher.",
       "profileNotReady": "Il gioco non è stato avviato. Controlla il profilo nelle impostazioni e riprova. {reason}",
       "switchBackFailed": "Non è stato possibile installare Kiln {to}: il gioco parte con Kiln {from} dalla beta",
+      "halfInstalled": "Il gioco non è stato avviato: Kiln è installato solo in parte. Ripara Kiln, poi riavvia il gioco",
       "directly": "Avviato direttamente."
     },
     "startProgress": {
@@ -6888,6 +6941,7 @@
         "other": "{files} non ci sono più nella cartella del launcher. Potrebbe averli messi in quarantena un antivirus. Ripristinali dalla quarantena e aggiungi un'esclusione, o installa di nuovo il launcher."
       }
     },
+    "runtimeHalf": "Kiln è installato solo in parte in questo gioco. Installalo o riparalo di nuovo prima di giocare.",
     "runtimeBlocked": {
       "file": "Windows non ha permesso a Kiln di scrivere {file}.",
       "why": "Un antivirus o un altro programma potrebbe bloccarlo.",
@@ -7044,6 +7098,7 @@
       "applying": "Installazione di Kiln {version} nel gioco…",
       "afterGame": "Il gioco è in esecuzione: Kiln {version} entra nel gioco quando si chiude.",
       "afterSteam": "Steam sta aggiornando il gioco: Kiln {version} entra quando ha finito.",
+      "afterDownload": "Kiln {version} è in download. Entra nel gioco quando è pronto.",
       "appliedLead": "È arrivato con l'aggiornamento del launcher a {build}."
     },
     "useMods": {
@@ -7207,7 +7262,8 @@
         "one": "{count} avviso chiuso",
         "other": "{count} avvisi chiusi"
       },
-      "closeAllCount": "Chiudi tutti ({count})"
+      "closeAllCount": "Chiudi tutti ({count})",
+      "earlierButton": "{button}: {title}"
     },
     "banner": {
       "hide": "Nascondi",
@@ -10048,6 +10104,8 @@
         "standaloneEml": "{writer} ha modificato {file} all'ultimo avvio senza mantenere la coppia di backup puliti di Kiln. Verificare i file su Steam mentre {writerFile} resta nella cartella del gioco ripeterà questa differenza al prossimo avvio. Continua a usare {writerFile} senza ripetere la verifica su Steam, oppure sposta {writerFile} fuori dalla cartella del gioco prima di verificare una volta su Steam per Kiln.",
         "verifyLoopTitle": "Steam ha già verificato i file del gioco, ma qualcosa li cambia di nuovo a ogni avvio",
         "verifyLoop": "La verifica dei file di Steam è già stata eseguita per questo gioco, ma i dati sono cambiati di nuovo. Un altro loader di mod o un altro strumento li riscrive a ogni avvio del gioco, quindi verificarli di nuovo su Steam non basta.",
+        "verifyLoopWaitingTitle": "Kiln ha chiesto a Steam di verificare i file del gioco, ma dopo sono cambiati di nuovo",
+        "verifyLoopWaiting": "Kiln ha chiesto a Steam di verificare i file del gioco il {verifyAt} e non ha ancora visto finire quella verifica, ma dopo i dati sono cambiati. Se un altro loader di mod o un altro strumento li riscrive a ogni avvio del gioco, verificarli di nuovo su Steam non basta.",
         "verifyLoopLoaders": "Kiln ha trovato {staleBackupLoaders} e il vecchio backup {staleBackupFiles}: sposta il vecchio backup fuori dalla cartella del gioco e sposta anche quei loader o disattivali prima di verificare di nuovo."
       },
       "outside-loader": {
@@ -10152,7 +10210,10 @@
         "placed": "Cose piazzabili: {placed}.",
         "items": "Oggetti che potevano essere nei suoi forzieri: {items}.",
         "copied": "Kiln ha copiato il mondo com'era prima in {folder}.",
-        "notCopied": "Kiln non è riuscito a copiare prima il mondo: {why}."
+        "notCopied": "Kiln non è riuscito a copiare prima il mondo: {why}.",
+        "keptTitle": "Manca una mod: ciò che ha piazzato resta come oggetti normali",
+        "keptText": "A questo avvio manca una mod le cui cose sono piazzate in un mondo. Non si perde nulla: restano lì come oggetti normali del gioco, con il loro contenuto, finché la mod non torna. Nel frattempo i blocchi e le regole propri della mod non valgono.",
+        "kept": "Conservati come oggetti normali: {kept}."
       },
       "voxel-store": {
         "title": "Il mondo supera la memoria di costruzione vanilla",
@@ -10199,7 +10260,8 @@
       "missing-content": {
         "copied": "Chiudi il gioco o ferma il server. Non continuare prima a giocare in questo mondo: la copia non contiene nulla di ciò che succede dopo.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nNella pagina dei salvataggi (per un server: nella sua pagina Backup) ripristina la copia indicata come \"copia di sicurezza per i contenuti delle mod\". Rimette solo questo mondo.\nAvvia di nuovo con Kiln.",
         "notCopied": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",
-        "unknown": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln."
+        "unknown": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",
+        "kept": "Reinstalla la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nAvvia di nuovo tramite Kiln."
       },
       "voxel-store": "Chiudi le app che usano molta memoria (come browser o altri giochi) prima di caricare mondi grandi così Kiln ha abbastanza RAM libera.\nSe hai impostato un limite manuale, apri {config} e aumenta {setting} (oppure impostalo su 0 per usare automaticamente la RAM disponibile).",
       "compat-layers": "Fai clic su Ripara in Impostazioni di Windows, più in basso. Windows chiede una volta il sì di un amministratore, e Annulla ripristina tutto.\nOppure cambialo a mano ({programs}): fai clic destro sul programma, apri Proprietà > Compatibilità, fai clic su «Cambia impostazioni per tutti gli utenti» e deseleziona «Esegui questo programma come amministratore» e qualsiasi modalità di compatibilità."

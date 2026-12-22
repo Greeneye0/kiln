@@ -195,6 +195,7 @@ void GRegistry::add(GEntry e) {
     by_name[e.name] = static_cast<uint32_t>(entries.size());
     entries.push_back(std::move(e));
 }
+void GRegistry::rename(uint32_t, const std::string&) { unreachable("GRegistry::rename"); }
 const GEntry* GRegistry::get(uint32_t id) const {
     auto it = by_id.find(id);
     return it == by_id.end() ? nullptr : &entries[it->second];

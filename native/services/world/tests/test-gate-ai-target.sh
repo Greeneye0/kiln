@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by services/world/tests/run.sh)
 # Owned ai.target backend over the real codec and pair executor, without Wine or game memory.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

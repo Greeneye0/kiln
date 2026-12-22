@@ -631,10 +631,12 @@ typedef struct KilnItemsStorageApi {
     /* Carried pairs (items.storage.carried; the persistence owner only). The map of a capture (kind KIS_CARRIED_CAPTURE,
      * id = KilnStorageCapture.seq; kept while its batch is) or of a join (kind KIS_CARRIED_JOIN, id =
      * KilnStorageWitness.join; kept until the slot's next join, also after the player left). A JOIN map exists from the
-     * end of the join apply. Two calls: with too little room BUFFER_TOO_SMALL, *out filled (pair_count = pairs needed)
-     * and the array left alone. INVALID_ARGUMENT: a bad size or kind (pairs[0].size must be sizeof(KilnCarriedPair));
-     * NOT_FOUND: no such map (none observed, released, or a newer join); UNAVAILABLE: not the persistence owner, or
-     * items.storage.carried is off. Since 1.0.0. */
+     * end of the join apply; for a brand-new character, which has none, from the world save that joins its storage
+     * (complete, no pairs: it brought no items). That save's capture then has a CAPTURE map like every later one, and its
+     * KilnStorageCapture is flagged KIS_CAPTURE_UNRESTORED. Two calls: with too little room BUFFER_TOO_SMALL, *out
+     * filled (pair_count = pairs needed) and the array left alone. INVALID_ARGUMENT: a bad size or kind (pairs[0].size
+     * must be sizeof(KilnCarriedPair)); NOT_FOUND: no such map (none observed, released, or a newer join); UNAVAILABLE:
+     * not the persistence owner, or items.storage.carried is off. Since 1.0.0. */
     KilnResult(KILN_CALL* carried_map)(KilnOwner owner, uint32_t kind, uint64_t id, KilnCarriedMap* out,
                                        KilnCarriedPair* pairs, uint32_t capacity);
     /* Append new rows here. */

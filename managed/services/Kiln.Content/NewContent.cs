@@ -629,6 +629,8 @@ public static unsafe class NewContent
         if (rc == ContentNative.Unavailable) throw ContentCaps.Off(ContentCaps.New, $"{kind} register: {error ?? "unavailable on this build"}");
         if (rc != ContentNative.Ok) throw new ArgumentException($"{kind} register {(string?)j["name"]}: {error ?? ContentNative.Message(rc)}");
         var guid = Guid.Parse((string)j["guid"]!);
+        // its name and description answer from the definition at once (ContentNames keys the listing by the GUID's id)
+        if (kind == ContentKind.Items) ContentNames.Defined(IdOf(guid));
         return new ContentDefinition(kind, guid, id != null ? ParseId(id) : IdOf(guid), (string)j["name"]!, state ?? "defined", [], null, warning);
     }
 

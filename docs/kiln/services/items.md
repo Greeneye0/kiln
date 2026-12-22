@@ -1633,6 +1633,13 @@ Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After 
 identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
 A null in the five-entry list preserves both the live slot and its saved choice.
 
+**Identical copies** (same item, level, unlocked slots, gem and dye) differ for Kiln only by where they are.
+After a relog each gets its own perks back when Kiln can rule out that two of them traded places
+([saves.md](saves.md), "How the matching decides"). Sometimes it cannot: after a crash, or when copies changed places
+shortly before leaving. Then it keeps the choices aside rather than put them on the wrong copy, and an admin can put them
+on an item with `/instances claim`. A mod can call `Items.SetPerk` again; `InstanceData.Parked` and `InstanceData.Claim`
+reach only a mod's own keys, not these choices.
+
 **A hosted world works the same way** (every game build Kiln knows as a client, 26404966 through 27410447, since
 0.2.0-dev.33.4; before, only the newest, 27234833). When a game client hosts the world (single player, or a co-op game),
 that game is the server: `Items.SetPerk` changes the copy's real perk slots in the hosted world, so the perk acts for the
@@ -1705,7 +1712,7 @@ bonus to 150. A 10% sprint bonus is `await Items.SetBonus(item, EquipBonus.Sprin
 | `await Items.SetBonuses(item, changes)` | Patch a dictionary of `EquipBonus` to `double?` in one operation. All 117 game bonus keys are supported. A mod-defined attribute needs its own effect. |
 | `await Items.SetItemConfig(item, configId, value)` | Set a numeric impact config by its game ID. Use the underlying config units, seconds for Time and 0 or 1 for Bool. |
 | `await Items.SetItemConfigs(item, changes)` | Patch a dictionary of `uint` to `double?`. Up to 128 distinct overrides can coexist on one copy. |
-| `await Items.SetBuffDuration(item, 120)` | Set the base duration for subsequent applications from this copy to two minutes. Existing timers keep running. |
+| `await Items.SetBuffDuration(item, 120)` | On a copy with an item entity (gear, an eternal spell: a stamped `ItemInstanceRef`), set the base buff duration for later uses of this copy to two minutes, where the item's use program reads the buff time. Existing timers keep running. An ordinary food stack has no item entity (`Items.Give` of a food: `ItemEntity` 0, `Ref` none), so its portions cannot get a time of their own: change a food's time per kind with the items registry's [`buff.duration`](../modding/registries/items.md). |
 | `Items.GearOf(item)?.BonusOverride(EquipBonus.ManaRegen)` | The explicit amount in bonus units, or null if inherited or unreadable. |
 | `Items.GearOf(item)?.ConfigOverrides` | Read-only numeric overrides in game units. An empty map means all defaults. A null map means this read did not include the configs. |
 
@@ -1722,7 +1729,9 @@ unsigned 32-bit integers. The lower-level config calls keep the requested number
 numeric type on use. Integer bindings round halves away from zero and clamp to their range. A matching
 flat override replaces the program's scaling for that variable. A changed
 equipped copy asks the game to rebuild its effect on its next slot check. The game still controls activation,
-later modifiers and the item's perk slots. The calls cannot distinguish portions of an ordinary food stack.
+later modifiers and the item's perk slots. The calls cannot distinguish portions of an ordinary food stack: such a stack
+has no item entity to stamp (the game makes item entities for gear and eternal ammo only, and no Kiln call gives a food one),
+so a food's buff time changes per kind, with the items registry's `buff.duration`.
 
 On a qualified Kiln client the detail view uses the identified copy's own stat and buff rows. A missing
 equipment row can be added where the game has inline room. Scaled or ambiguous rows, calculated comparison

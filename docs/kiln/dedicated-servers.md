@@ -418,6 +418,14 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
 - **Server build 27054986: keep it at 15 players.** A 16th player joining once a base exists can crash the server. This
   is the game's issue, not Kiln's.
 
+### A start that misses one mod (since 1.0)
+
+Placed things of a mod that is missing at a start are kept as plain ones of the game where Kiln can hold them still (chests,
+decor, benches, beds, signs, doors, levers, teleporters), and the world is copied before its next save (at the first such
+start; later ones lose nothing more and make no new copy). Stations that work on their own, plants, water sources, pets
+and villagers are not kept. Install the mod again and the next start has its own
+things back. What stays, what does not and the limits: [client.md](client.md#what-stays-as-a-plain-thing-since-10).
+
 ### A start without Kiln's mods backs up the world first (0.2.0-dev.32.9)
 
 A world that loads without Kiln's mods loses the blocks and items the mods added to it: the game has no template for

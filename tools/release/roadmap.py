@@ -18,7 +18,7 @@ site's src/data/kilnRoadmap.json, which this script writes byte for byte. Stdlib
     roadmap.py [--source FILE] site CHECKOUT
         Writes CHECKOUT/src/data/kilnRoadmap.json from the source (nothing else).
     roadmap.py [--source FILE] deploy CHECKOUT [--version VERSION] [--yes] [--dry-run]
-        In a frostdev.io checkout (publish.sh: KILN_SITE_DIR, default ~/Work/frostdev.io): refuses a dirty tree or
+        In a site checkout (publish.sh: KILN_SITE_DIR, default ~/Work/frostdev.io): refuses a dirty tree or
         another branch than main; git pull --ff-only origin main; stops unless the live revision on loothing-vps
         (readlink /opt/frostdev-public/current) is origin/main (deploying over a newer or different live site would
         drop someone's deploy; undeployed commits that only change the roadmap file, a failed earlier run of this
@@ -26,6 +26,18 @@ site's src/data/kilnRoadmap.json, which this script writes byte for byte. Stdlib
         build; commits "Kiln roadmap: VERSION released" (Frostdev identity); pushes; ops/deploy.sh; checks that
         https://frostdev.io/kiln/roadmap shows VERSION as released. --dry-run does everything up to the commit, then
         puts the data file back. Without --yes it asks before the commit.
+        The site's place comes from the environment, and only from there (publish.sh also reads
+        ~/.config/kiln-release/site.env, lib/site-env.sh): KILN_SITE_LIVE_HOST and KILN_SITE_LIVE_LINK (the server and
+        its `current` link; a link naming releases/<commit>-<stage> is read as that commit), KILN_SITE_ORIGIN (the pages:
+        ORIGIN/roadmap and ORIGIN/announcements/<id>; default https://frostdev.io/kiln). All three or none, and CHECKOUT
+        must be that site's (`where` below). CHECKOUT may be a folder inside a larger repository: then the clean-tree,
+        live-revision and build checks look only at that folder and at the repository's design/ folder, and paths are
+        read relative to it, so other folders' commits never stop a roadmap deploy.
+    roadmap.py where CHECKOUT [--live]
+        Checks the site settings and changes nothing (release.sh and publish.sh, before they do anything): the
+        KILN_SITE_* values are well-formed, and CHECKOUT is a checkout of the site KILN_SITE_ORIGIN names (the host is
+        `site` in its astro.config, and the roadmap page is at ORIGIN's path). --live, for another site than the default
+        one: its live revision can be read, is a release and not a preview build, and is a commit CHECKOUT knows.
 Exit status: 0 done (or nothing to do), 1 refused or failed (the message says why and what to run), 2 usage.
 """
 import argparse
@@ -54,9 +66,14 @@ NOTES_SERIES_DIR = "src/data/kiln-release-notes"
 GH_REPO = "frostdev-ops/kiln"
 LIVE_HOST = "loothing-vps"
 LIVE_LINK = "/opt/frostdev-public/current"
-PAGE_URL = "https://frostdev.io/kiln/roadmap"
-NOTES_PAGE_BASE = "https://frostdev.io/kiln/announcements"
+SITE_ORIGIN = "https://frostdev.io/kiln"
+PAGE_URL = f"{SITE_ORIGIN}/roadmap"
+NOTES_PAGE_BASE = f"{SITE_ORIGIN}/announcements"
 NEW_YORK = ZoneInfo("America/New_York")
+# what a live link names: releases/<commit>, or releases/<commit>-<stage> (a site deploy that builds a preview and a
+# release of one commit)
+LIVE_NAME = re.compile(r"([0-9a-f]{40})(?:-(preview|release))?")
+SITE_VARS = ("KILN_SITE_ORIGIN", "KILN_SITE_LIVE_HOST", "KILN_SITE_LIVE_LINK")
 
 
 def is_allowed_site_path(rel):
@@ -416,11 +433,87 @@ def ship(data, version, day):
 
 
 # ------------------------------------------------------------------------------------------------------------- site
+def site_target(env=None):
+    """Where the site lives (module docstring): origin, live_host, live_link, page_url, notes_base, label, custom (not the
+    default site), env_prefix (the settings in front of a command to run by hand). A refusal never shows a value: it could
+    be a secret pasted into the wrong place."""
+    env = os.environ if env is None else env
+    given = [k for k in SITE_VARS if k in env]
+    if given and not all(env.get(k) for k in SITE_VARS):
+        raise RoadmapError(f"{', '.join(SITE_VARS)} name the site together: set all three, or none for the default site "
+                           f"(missing or empty: {', '.join(k for k in SITE_VARS if not env.get(k))})")
+    origin, host, link = (env[k] for k in SITE_VARS) if given else (SITE_ORIGIN, LIVE_HOST, LIVE_LINK)
+    origin = origin.rstrip("/")
+    if not re.fullmatch(r"(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9._-]*", host) or host.startswith("-"):
+        raise RoadmapError("KILN_SITE_LIVE_HOST is not an ssh host name")
+    if not re.fullmatch(r"(?:/[A-Za-z0-9._-]+)+", link):
+        raise RoadmapError("KILN_SITE_LIVE_LINK is not an absolute path without a trailing slash")
+    if not re.fullmatch(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*", origin):
+        raise RoadmapError("KILN_SITE_ORIGIN is not an https address (https://HOST or https://HOST/PATH)")
+    label = re.sub(r"^https://", "", origin).split("/", 1)[0]
+    prefix = "".join(f"{k}={shlex.quote(env[k])} " for k in SITE_VARS) if given else ""
+    return {"origin": origin, "live_host": host, "live_link": link, "page_url": f"{origin}/roadmap",
+            "notes_base": f"{origin}/announcements", "label": label, "env_prefix": prefix,
+            "custom": (origin, host, link) != (SITE_ORIGIN, LIVE_HOST, LIVE_LINK)}
+
+
+def check_checkout(checkout, target):
+    """CHECKOUT is a checkout of the site TARGET names: never one site's data with the other's links."""
+    if not (checkout / SITE_MARK).is_file():
+        raise RoadmapError(f"{checkout} is not a site checkout (no {SITE_MARK})")
+    config = next((p for p in sorted(checkout.glob("astro.config.*")) if p.is_file()), None)
+    text = config.read_text(encoding="utf-8") if config else ""
+    m = re.search(r"^\s*site:\s*(['\"])https://([^'\"/]+)/?\1", text, re.M)
+    if not m:
+        raise RoadmapError(f"cannot tell which site {checkout} is a checkout of (no site: 'https://...' in its astro.config)")
+    settings = "KILN_SITE_ORIGIN" if target["custom"] else "the default site: KILN_SITE_ORIGIN is not set"
+    if m.group(2).lower() != target["label"].lower():
+        raise RoadmapError(f"{checkout} is a checkout of {m.group(2)}, but the links would go to {target['label']} "
+                           f"({settings}). Set KILN_SITE_DIR and the other KILN_SITE_* for one site")
+    page = Path("src/pages", *target["origin"].split("/")[3:], "roadmap.astro")
+    if not (checkout / page).is_file():
+        raise RoadmapError(f"{target['page_url']} is not a page of {checkout} (no {page}): is the path in "
+                           f"KILN_SITE_ORIGIN right?")
+
+
+def read_live(target, runner):
+    """(commit, stage) of the release the live link names; stage is None for releases/<commit>."""
+    host, link = target["live_host"], target["live_link"]
+    code, out = runner.run(["ssh", "-o", "BatchMode=yes", host, "readlink", link], check=False)
+    name = LIVE_NAME.fullmatch(out.strip().rsplit("/", 1)[-1])
+    if code != 0 or not name:
+        raise RoadmapError(f"cannot read the live revision (ssh {host} readlink {link}): {out.strip()}")
+    return name.groups()
+
+
+def where(checkout, runner, live=False, env=None):
+    """The settings name one site, and CHECKOUT is its; changes nothing but CHECKOUT's origin/* refs (a fetch, when the
+    live commit is not there yet)."""
+    checkout = Path(checkout).resolve()
+    target = site_target(env)
+    check_checkout(checkout, target)
+    if not target["custom"]:
+        return target
+    print(f"site: {target['origin']} (checkout {checkout}, live {target['live_host']}:{target['live_link']})")
+    if live:
+        commit, stage = read_live(target, runner)
+        if stage == "preview":
+            raise RoadmapError(f"{target['label']} serves a preview build ({commit[:8]}), not a release: the links would "
+                               f"go to a site that is not open. Open it first")
+        known = ["git", "cat-file", "-e", f"{commit}^{{commit}}"]
+        if runner.run(known, cwd=checkout, check=False)[0] != 0:
+            runner.run(["git", "fetch", "origin"], cwd=checkout)
+            if runner.run(known, cwd=checkout, check=False)[0] != 0:
+                raise RoadmapError(f"the live site is {commit[:8]}, a revision {checkout} does not have: another site's "
+                                   f"live link, or a deploy from an unpushed tree")
+    return target
+
+
 def write_site(data, checkout):
     """Writes CHECKOUT/src/data/kilnRoadmap.json; False when it already holds exactly that."""
     checkout = Path(checkout)
     if not (checkout / SITE_MARK).is_file():
-        raise RoadmapError(f"{checkout} is not a frostdev.io checkout (no {SITE_MARK})")
+        raise RoadmapError(f"{checkout} is not a site checkout (no {SITE_MARK})")
     validate(data)
     path = checkout / SITE_FILE
     new = dump(site_view(data)).encode("utf-8")
@@ -462,10 +555,12 @@ def step(text):
     print(f"\n== roadmap deploy: {text}", flush=True)
 
 
-def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_ask, sleep=time.sleep, notes_dir=NOTES):
+def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_ask, sleep=time.sleep, notes_dir=NOTES,
+           env=None):
     checkout = Path(checkout).resolve()
-    if not (checkout / SITE_MARK).is_file():
-        raise RoadmapError(f"{checkout} is not a frostdev.io checkout (no {SITE_MARK})")
+    target = site_target(env)
+    check_checkout(checkout, target)
+    live_host, live_link, page_url, notes_base = (target[k] for k in ("live_host", "live_link", "page_url", "notes_base"))
     validate(data)
     version = version or data["released"][0]["version"]
     where, release_idx = find(data, version)
@@ -477,7 +572,17 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         return runner.run(["git", *args], cwd=checkout, check=check)
 
     step(f"site checkout {checkout} (dry run)" if dry_run else f"site checkout {checkout}")
-    dirty = git("status", "--porcelain", "--untracked-files=all")[1].strip()
+    # A checkout inside a larger repository (prefix "site/"): only its own folder and the repository's design/ build the
+    # site, so only they are checked (a pathspec that matches nothing is fine); git prints paths from the repository's
+    # top, read here relative to the checkout (None: outside it).
+    prefix = git("rev-parse", "--show-prefix")[1].strip()
+    scope = ["--", f":(top){prefix.rstrip('/')}", ":(top)design"] if prefix else []
+
+    def local(path):
+        path = path.strip().strip('"')
+        return path[len(prefix):] if path.startswith(prefix) else None
+
+    dirty = git("status", "--porcelain", "--untracked-files=all", *scope)[1].strip()
     if dirty:
         raise RoadmapError(f"{checkout} is not clean (commit or stash first; the deploy ships a clean, committed "
                            f"tree):\n{dirty}")
@@ -493,11 +598,8 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         raise RoadmapError(f"{checkout} has commits origin/main does not ({head[:8]} vs origin/main {origin[:8]}): "
                            f"push or drop them first")
 
-    step(f"live revision ({LIVE_HOST}:{LIVE_LINK}) against origin/main")
-    code, out = runner.run(["ssh", "-o", "BatchMode=yes", LIVE_HOST, "readlink", LIVE_LINK], check=False)
-    live = out.strip().rsplit("/", 1)[-1]
-    if code != 0 or not re.fullmatch(r"[0-9a-f]{40}", live):
-        raise RoadmapError(f"cannot read the live revision (ssh {LIVE_HOST} readlink {LIVE_LINK}): {out.strip()}")
+    step(f"live revision ({live_host}:{live_link}) against origin/main")
+    live, _ = read_live(target, runner)
     pending = False  # undeployed roadmap-only commits (an earlier run that failed after its commit)
     if live != origin:
         if git("cat-file", "-e", f"{live}^{{commit}}", check=False)[0] != 0:
@@ -510,14 +612,19 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         if git("merge-base", "--is-ancestor", live, origin, check=False)[0] != 0:
             raise RoadmapError(f"the live site {live[:8]} and origin/main {origin[:8]} have gone different ways: "
                                f"sort that out by hand (docs/public-pages.md), then run this again")
-        changed = git("diff", "--name-only", live, origin)[1].split()
+        changed = [local(p) for p in git("diff", "--name-only", live, origin, *scope)[1].splitlines() if p.strip()]
         count = git("rev-list", "--count", f"{live}..{origin}")[1].strip()
-        if not changed or any(not is_allowed_site_path(p) for p in changed):
+        if prefix and not changed:
+            # the commits since the live one change other folders of the repository, nothing this site builds from
+            print(f"origin/main has {count} commit(s) since the live {live[:8]}, none in {prefix} or design/: the live "
+                  f"site is origin/main's")
+        elif not changed or any(p is None or not is_allowed_site_path(p) for p in changed):
             raise RoadmapError(f"origin/main has {count} commit(s) the live site {live[:8]} does not have yet, beyond "
                                f"the roadmap: they would go live with it. Deploy them on purpose first (ops/deploy.sh "
                                f"after a review) or ask who pushed them, then run this again")
-        pending = True
-        print(f"origin/main has {count} undeployed commit(s) that change only roadmap/release-notes data: they go live now")
+        else:
+            pending = True
+            print(f"origin/main has {count} undeployed commit(s) that change only roadmap/release-notes data: they go live now")
     else:
         print(f"live = origin/main = {origin[:8]}")
 
@@ -572,10 +679,11 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         runner.run(["npm", "ci"], cwd=checkout, stream=True)
         runner.run(["npm", "run", "check"], cwd=checkout, stream=True)
         runner.run(["npm", "run", "build"], cwd=checkout, stream=True)
-        others = [line for line in git("status", "--porcelain", "--untracked-files=all")[1].splitlines()
-                  if line.strip() and not is_allowed_site_path(line[3:].strip())]
+        others = [line[3:].strip() for line in git("status", "--porcelain", "--untracked-files=all", *scope)[1].splitlines()
+                  if line.strip()]
+        others = [p for p in others if local(p) is None or not is_allowed_site_path(local(p))]
         if others:
-            raise RoadmapError("the build changed other files than the roadmap: " + ", ".join(o[3:] for o in others))
+            raise RoadmapError("the build changed other files than the roadmap: " + ", ".join(others))
         only_roadmap = changed_paths == [SITE_FILE]
         message = f"Kiln roadmap: {version} released" if only_roadmap else f"Kiln roadmap and release notes: {version} released"
         # the site checkout's own git identity (its history is the owner's), no override
@@ -586,13 +694,13 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
                 print("would run: " + " ".join(shlex.quote(c) for c in commit))
             print("would run: git push origin HEAD:main")
             print("would run: bash ops/deploy.sh")
-            print(f"would check: {PAGE_URL} shows {version} (#{anchor(version)}) as released")
+            print(f"would check: {page_url} shows {version} (#{anchor(version)}) as released")
             if notes_synced:
-                print(f"would check: {NOTES_PAGE_BASE}/{anchor(version)} is live")
+                print(f"would check: {notes_base}/{anchor(version)} is live")
             restore()
             print(f"{SITE_FILE} put back as it was")
             return 0
-        if not yes and not ask(f"Commit {message!r}, push to origin main and deploy frostdev.io?"):
+        if not yes and not ask(f"Commit {message!r}, push to origin main and deploy {target['label']}?"):
             restore()
             print(f"not deployed; {SITE_FILE} put back as it was")
             return 1
@@ -612,17 +720,18 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
     step("ops/deploy.sh")
     code, _ = runner.run(["bash", "ops/deploy.sh"], cwd=checkout, check=False, stream=True)
     if code != 0:
-        raise RoadmapError(f"ops/deploy.sh failed (the roadmap commit is pushed). Retry: python3 -I {Path(__file__)} "
+        raise RoadmapError(f"ops/deploy.sh failed (the roadmap commit is pushed). Retry: {target['env_prefix']}python3 -I "
+                           f"{Path(__file__)} "
                            f"deploy {checkout} --version {version} (it deploys pushed roadmap-only commits), or "
                            f"(cd {checkout} && ops/deploy.sh)")
-    step(f"check {PAGE_URL}")
+    step(f"check {page_url}")
     shows = re.compile(r'<details\b[^>]*\bid="' + re.escape(anchor(version)) + r'"[^>]*\bdata-status="released"')
     for attempt in range(4):
-        code, page = runner.run(["curl", "-fsSL", "--max-time", "60", f"{PAGE_URL}?v={version}"], check=False)
+        code, page = runner.run(["curl", "-fsSL", "--max-time", "60", f"{page_url}?v={version}"], check=False)
         if code == 0 and shows.search(page):
-            print(f"{PAGE_URL} shows {version} as released")
+            print(f"{page_url} shows {version} as released")
             if notes_synced:
-                notes_url = f"{NOTES_PAGE_BASE}/{anchor(version)}"
+                notes_url = f"{notes_base}/{anchor(version)}"
                 ncode, _ = runner.run(["curl", "-fsSI", "--max-time", "30", notes_url], check=False)
                 if ncode == 0:
                     print(f"{notes_url} is live")
@@ -631,13 +740,13 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
             return 0
         if attempt < 3:
             sleep(15)
-    raise RoadmapError(f"deployed, but {PAGE_URL} does not show {version} (#{anchor(version)}) as released yet "
+    raise RoadmapError(f"deployed, but {page_url} does not show {version} (#{anchor(version)}) as released yet "
                        f"(a cache?). Look at the page; the deploy itself went through")
 
 
 # -------------------------------------------------------------------------------------------------------------- cli
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="roadmap.py", description="Kiln's roadmap on frostdev.io in the release flow")
+    p = argparse.ArgumentParser(prog="roadmap.py", description="Kiln's roadmap on its site in the release flow")
     p.add_argument("--source", type=Path, default=SOURCE, help="the roadmap source (default %(default)s)")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="VERSION has its entry and the file is well-formed")
@@ -648,13 +757,19 @@ def main(argv=None):
     s.add_argument("--date", help="YYYY-MM-DD (default: the GitHub publish time as a New York date)")
     w = sub.add_parser("site", help="write CHECKOUT/src/data/kilnRoadmap.json")
     w.add_argument("checkout", type=Path)
-    d = sub.add_parser("deploy", help="update, build, commit, push and deploy the frostdev.io checkout")
+    d = sub.add_parser("deploy", help="update, build, commit, push and deploy the site checkout")
     d.add_argument("checkout", type=Path)
     d.add_argument("--version", help="for the commit message and the page check (default: the newest released)")
     d.add_argument("--yes", action="store_true", help="do not ask before the commit")
     d.add_argument("--dry-run", action="store_true", help="everything up to the commit, then put the file back")
+    h = sub.add_parser("where", help="check the site settings (KILN_SITE_*) against CHECKOUT; changes nothing")
+    h.add_argument("checkout", type=Path)
+    h.add_argument("--live", action="store_true", help="also read the live revision, when it is not the default site")
     args = p.parse_args(argv)
     try:
+        if args.cmd == "where":
+            where(args.checkout, Runner(), live=args.live)
+            return 0
         data = load(args.source)
         if args.cmd == "check":
             for warning in check(data, args.version, args.notes_dir):

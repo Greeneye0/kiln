@@ -508,6 +508,49 @@ export interface RuntimeBundle {
   components: string[];
   /** Every component with its sides and whether it is a default (kiln_manage::bundle::BundlePart). */
   parts: BundlePart[];
+  /** The runtime this launcher belongs to, while it is not downloaded: an install downloads it first. Absent for
+   *  a bundle that is there, and in builds that ship their runtime. */
+  pending?: RuntimePending;
+}
+/** What the download of a runtime is (kiln_manage::runtime_fetch::PairStatus). */
+export interface RuntimePending {
+  /** "different": a file has its name and is not it (damaged, or another build's). */
+  state: "missing" | "different";
+  /** Bytes to download, and how many of them arrived already. */
+  size: number;
+  arrived: number;
+  /** The file to get by hand on a PC without internet, and where it is. */
+  zipName: string;
+  zipSize: number;
+  zipUrl: string;
+}
+/** A game or server by the name the player knows (kiln_manage::runtime_cleanup::User); `path`: its folder, or the
+ *  launcher's file about it when that is what cannot be read. */
+export interface RuntimeUser { name: string; path: string }
+/** Why a runtime stays (kiln_manage::runtime_cleanup::Reason). "unknown": what `by` have cannot be read, and it could be
+ *  this one. */
+export type RuntimeKept = { why: "launcher" } | { why: "installing" } | { why: "used" | "unknown"; by: RuntimeUser[] };
+/** A runtime zip in the launcher's own folders ("Remove old runtimes"; kiln_manage::runtime_cleanup::OldRuntime). */
+export interface OldRuntime {
+  file: string;
+  /** Which file it was when it was listed: goes back with `file`. */
+  stamp: string;
+  version: string;
+  created: string | null;
+  size: number;
+  /** Another file took its place; nothing reads it any more. */
+  setAside: boolean;
+  /** Ticked as the dialog opens. */
+  ticked: boolean;
+  /** null: the player can remove it. */
+  kept: RuntimeKept | null;
+}
+export type RuntimeStayed = { file: string } & ({ stayed: "gone" | "changed" } | { stayed: "kept"; kept: RuntimeKept } | { stayed: "failed"; message: string });
+export interface RuntimesRemoved {
+  removed: { file: string; version: string; size: number }[];
+  stayed: RuntimeStayed[];
+  /** The bytes of the files that are gone. */
+  freed: number;
 }
 export interface BundlePart {
   name: string;
@@ -619,6 +662,10 @@ export interface InstallState {
    *  the receipt's version while the file is the receipt's. Absent: no core, one that cannot be told, older backends.
    *  The last start's boot.json says only which core ran then. */
   coreVersion?: string | null;
+  /** An install stopped in the game and could not put every file back, or the launcher closed while one ran
+   *  (kiln_manage::install::half_refusal): every start with Kiln is refused until an install goes through, so Runtime
+   *  offers Repair even when every file the receipt lists is as it says. Absent: no such stop, older backends. */
+  halfInstalled?: boolean;
 }
 
 // profiles
@@ -2524,6 +2571,9 @@ export const gameStartSet = (gameId: GameId, settings: StartSettings) => call<Ga
 // runtime.rs
 export const runtimeList = () => call<RuntimeBundle[]>("runtime_list");
 export const runtimeImport = (path: string) => call<RuntimeBundle>("runtime_import", { path });
+export const runtimeOld = () => call<OldRuntime[]>("runtime_old");
+/** Each file is looked at again first; what stayed is in the answer, not an error. */
+export const runtimeRemoveOld = (files: Pick<OldRuntime, "file" | "stamp">[]) => call<RuntimesRemoved>("runtime_remove_old", { files });
 export const runtimeStatus = (gameId: GameId) => call<InstallState>("runtime_status", { gameId });
 /** Task result: InstallReceipt. */
 export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}) =>
@@ -3896,7 +3946,7 @@ export const COMMANDS = [
   "snapshot_status", "snapshot_continue", "launcher_peer_show", "launcher_peer_close", "launcher_peer_retry",
   "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "app_clipboard_text", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
-  "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
+  "runtime_list", "runtime_import", "runtime_old", "runtime_remove_old", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
   "profile_list", "profile_get", "profile_create", "profile_save", "profile_delete", "profile_resolve", "profile_activate",
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "mod_package_files",

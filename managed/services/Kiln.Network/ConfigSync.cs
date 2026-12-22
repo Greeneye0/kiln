@@ -29,6 +29,7 @@ public sealed class SyncSettings
 
     /// <summary>Client: whether to use a server's <c>[Synced]</c> config values and its locked settings
     /// (docs/kiln/server-locked-settings.md) while connected. The local values come back on leave. Default true.</summary>
+    [EarlierComment("Client: use a server's [Synced] config values while connected (local values come back on leave).")]
     [Comment("Client: use a server's [Synced] config values and its locked settings while connected (local values come\n" +
              "back on leave).")]
     public bool AcceptConfigs { get; set; } = true;

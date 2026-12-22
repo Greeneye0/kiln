@@ -371,7 +371,7 @@
       "evidence": [
         "native/services/world/wraps.cpp:516",
         "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:182-194"
+        "managed/services/Kiln.Systems/Systems.cs:184-196"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."
@@ -875,32 +875,63 @@
     },
     "world.rider_realm": {
       "kind": "sigdb-feature",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 1,
       "inputs": {
-        "capabilities": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray", "kiln.window_clock"]
+        "capabilities": [
+          "world.lifecycle",
+          "tick.wait_jobs",
+          "queries.voxel_ray",
+          "kiln.window_clock"
+        ]
       },
-      "evidence": ["docs/re/rider-realm.md:5-42", "native/services/world/tests/rider_realm_test.cpp:279-330"],
+      "evidence": [
+        "docs/re/rider-realm.md:5-42",
+        "native/services/world/tests/rider_realm_test.cpp:279-330"
+      ],
       "confidence": "checked"
     },
     "kiln.internal.rider_realm": {
       "kind": "service",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 1,
-      "inputs": { "capabilities": ["world.rider_realm"] },
-      "evidence": ["native/core/src/services/rider_realm.h:9-19", "docs/re/rider-realm.md:28-42"],
+      "inputs": {
+        "capabilities": [
+          "world.rider_realm"
+        ]
+      },
+      "evidence": [
+        "native/core/src/services/rider_realm.h:9-19",
+        "docs/re/rider-realm.md:28-42"
+      ],
       "confidence": "checked"
     },
     "world.rider_teleport": {
       "kind": "sigdb-feature",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 4,
       "inputs": {
-        "capabilities": ["world.teleport", "world.entity_incarnation", "world.programs", "kiln.players"],
-        "literals": ["native/services/world/wraps.h:14 program update pointer at 0x28"]
+        "capabilities": [
+          "world.teleport",
+          "world.entity_incarnation",
+          "world.programs",
+          "kiln.players"
+        ],
+        "literals": [
+          "native/services/world/wraps.h:14 program update pointer at 0x28"
+        ]
       },
       "hooks": [
         {
@@ -912,16 +943,35 @@
       "writes": [
         {
           "what": "Stages a sealed recovery move in the stock Teleport component. Enables the single matching row for one update after the destination and rider are revalidated, then seals it again.",
-          "via": ["world/QueuePush", "world/GuardedTeleportUpdate", "@world/GuardedTeleportRemoveOnly"],
-          "constants": ["world/teleport.applied", "world/teleport.target_entity", "world/teleport.find_ground"],
-          "layouts": [
-            "keen::ecs::Teleport@size", "keen::ecs::Teleport.targetEntityId", "keen::ecs::Teleport.delayEndTime",
-            "keen::ecs::Teleport.applied", "keen::ecs::Teleport.searchBestSpawnPosition",
-            "keen::ecs::CurrentTransform.transform", "keen::WorldTransform.position",
-            "keen::ecs::PlayerSpawnPoint@size", "keen::ecs::PlayerSpawnPoint.target", "keen::ecs::PlayerSpawnPoint.landingPads",
-            "keen::ecs::Offset.localOffset", "keen::ecs::Offset.worldOffset"
+          "via": [
+            "world/QueuePush",
+            "world/GuardedTeleportUpdate",
+            "@world/GuardedTeleportRemoveOnly"
           ],
-          "enums": ["keen::ecs::PlayerSpawnType.StartLocation", "keen::ecs::PlayerSpawnType.SavePoint", "keen::ecs::PlayerSpawnType.Base"],
+          "constants": [
+            "world/teleport.applied",
+            "world/teleport.target_entity",
+            "world/teleport.find_ground"
+          ],
+          "layouts": [
+            "keen::ecs::Teleport@size",
+            "keen::ecs::Teleport.targetEntityId",
+            "keen::ecs::Teleport.delayEndTime",
+            "keen::ecs::Teleport.applied",
+            "keen::ecs::Teleport.searchBestSpawnPosition",
+            "keen::ecs::CurrentTransform.transform",
+            "keen::WorldTransform.position",
+            "keen::ecs::PlayerSpawnPoint@size",
+            "keen::ecs::PlayerSpawnPoint.target",
+            "keen::ecs::PlayerSpawnPoint.landingPads",
+            "keen::ecs::Offset.localOffset",
+            "keen::ecs::Offset.worldOffset"
+          ],
+          "enums": [
+            "keen::ecs::PlayerSpawnType.StartLocation",
+            "keen::ecs::PlayerSpawnType.SavePoint",
+            "keen::ecs::PlayerSpawnType.Base"
+          ],
           "literals": [
             "native/services/world/teleport.cpp:37 Teleport size 80",
             "native/services/world/rider_teleport_permit.h:16-21 two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"

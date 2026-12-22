@@ -35,6 +35,7 @@ internal sealed class SystemsFake : IKitFake
         ProgramLists.Reset();
         WrapWrites.Reset();
         SystemsNative.Reset();
+        FirstSlice.Elsewhere = static work => work();  // a wrap a test makes runs from its first slice on
         KitFakes.State<SystemsState>(harness).Begin();
     }
 

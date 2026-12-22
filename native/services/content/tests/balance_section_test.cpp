@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Resident balance discovery through the real gamedata resource and world lifecycle code, with host fakes.
+// Resident balance discovery through the real gamedata resource and world lifecycle code, with host fakes; and the real GRegistry::rename.
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -157,6 +157,29 @@ void section_identity() {
           "the existing items/itemdata routing is unchanged");
     check(!kc::gd::valid_section(0) && !kc::gd::valid_section(9), "the section range rejects other values");
 }
+// A clone listed under the name inside another mod's override of it takes its own name back (register_template, register_perk). The
+// name it gives up stays findable: the next entry that has it gets it, as add() would have given it without the clone.
+void rename_hands_a_shared_name_on() {
+    kc::gd::GRegistry r;
+    r.section = KILN_GD_TEMPLATES;
+    const auto entry = [&](uint32_t id, const char* name) {
+        kc::gd::GEntry e;
+        e.id = id, e.name = name;
+        r.add(std::move(e));
+    };
+    entry(1, "Base_Template");  // the clone, under the name in a dump of its base that another mod put for it
+    entry(2, "Base_Template");  // that base, listed after it (a mod's own resource)
+    entry(3, "base_template");  // a name that differs only in case
+    check(r.lookup("Base_Template") == r.get(1), "setup: the first entry listed has the name");
+    r.rename(1, "My_Clone");
+    check(r.lookup("My_Clone") == r.get(1), "the clone is found by its own name");
+    check(r.lookup("Base_Template") == r.get(2), "the name it gave up goes to the entry that has it");
+    check(r.lookup("BASE_TEMPLATE") == r.get(2), "in any case, to the first such entry, as add gives it");
+    r.rename(2, "Renamed");
+    check(r.lookup("Base_Template") == r.get(3) && r.lookup("base_template") == r.get(3), "and on to the one left with it");
+    r.rename(1, "My_Clone");
+    check(r.lookup("My_Clone") == r.get(1) && r.lookup("Renamed") == r.get(2), "a rename to the same name changes nothing");
+}
 }  // namespace
 
 namespace kc {
@@ -224,6 +247,7 @@ int main() {
         {"type hash wrong", wrong_hash}, {"type size wrong", wrong_size}, {"reflection missing", missing_type},
         {"offset unavailable", missing_offset}, {"pointer unreadable", unreadable_pointer}, {"world end and new world", new_world},
         {"section identity and kind", section_identity}, {"section registry global ASan bounds", registry_global_bounds},
+        {"a rename hands a shared name on", rename_hands_a_shared_name_on},
     };
     int failed = 0;
     for (const auto& t : tests) {

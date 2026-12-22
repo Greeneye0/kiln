@@ -164,6 +164,7 @@ internal sealed unsafe class FakeWorld : IDisposable
         Kiln.Backend.Current = new Backend((nint)_table, feature ?? (n => n is "systems.wraps" or "systems.wraps.typed"));
         Capabilities.Reset();
         SystemsNative.Reset();
+        FirstSlice.Elsewhere = static work => work();  // a stage runs from its first slice on (FirstSliceTests: the other way)
         Logs.Clear();
     }
 
@@ -177,6 +178,7 @@ internal sealed unsafe class FakeWorld : IDisposable
         Kiln.Backend.Current = _old;
         Capabilities.Reset();
         SystemsNative.Reset();
+        FirstSlice.Elsewhere = FirstSlice.InPool;
         Current = null;
     }
 

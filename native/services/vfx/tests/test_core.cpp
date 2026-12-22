@@ -725,6 +725,109 @@ static void test_preload_queue(const uint8_t known2[16]) {
     ticks(1);
 }
 
+// ---- 33.24's port test (33e4c7e8a9), kept beside the reads: a new instance gets the values set after its start again; a value
+// given before the start comes from the start block; an ended effect sends nothing ----
+static bool colour_at(const uint32_t b[16], int byte, const uint8_t c[4]) { return std::memcmp(reinterpret_cast<const uint8_t*>(b) + byte, c, 4) == 0; }
+
+static void test_resend(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
+    const uint32_t duration = fnv("duration"), color = fnv("color"), radius = fnv("radius");
+    const uint8_t magenta[4] = {0xff, 0x00, 0xff, 0xff}, blue[4] = {0x20, 0x40, 0xff, 0xff}, green[4] = {0x10, 0xc0, 0x10, 0xff};
+    uint32_t game[16] = {};
+
+    // the second simulated VFX: duration (float) at byte 0, 2 by default; color at byte 8, magenta by default
+    auto p1 = at(known2, -1);
+    const KilnVfx a = core_play(1, &p1);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING && sim_instance_block(info(a).instance, game) && block_float(game, 0) == 2.f &&
+              colour_at(game, 8, magenta),
+          "re-send: a play without parameters starts with the VFX's defaults");
+    check(core_set_param(a, color, kColor, green, 4) == KILN_OK, "re-send: a set after the start");
+    const float wrong = 9.f;
+    check(core_set_param(a, radius, kFloat, &wrong, 4) == KILN_OK && core_set_param(a, duration, kColor, green, 4) == KILN_OK,
+          "re-send: values the VFX does not take are still accepted (the game ignores them)");
+    ticks(1);
+    check(sim_instance_block(info(a).instance, game) && colour_at(game, 8, green) && block_float(game, 0) == 2.f,
+          "re-send: the instance has the colour set after the start");
+
+    // the game makes the entry a new instance (culling, a retried start): it starts from the start block, Kiln sends the later values again
+    const uint32_t old_instance = info(a).instance;
+    sim_renew_instances();
+    check(!sim_instance_block(old_instance, game), "re-send: the old instance is gone");
+    const float d5 = 5.f;
+    check(core_set_param(a, duration, kFloat, &d5, 4) == KILN_OK, "re-send: a new set in the same update as the new instance");
+    const uint64_t applied = sim_params_applied();
+    ticks(1);
+    const uint32_t renewed = info(a).instance;
+    check(renewed != old_instance && renewed != 0, "re-send: Kiln sees the new instance");
+    check(sim_instance_block(renewed, game) && colour_at(game, 8, green) && block_float(game, 0) == 5.f,
+          "re-send: the colour set before the new instance and the duration set with it are both there");
+    check(sim_params_applied() == applied + 2, "re-send: each value goes once: the colour again and the new duration (not what the VFX ignored)");
+    ticks(2);
+    check(sim_params_applied() == applied + 2, "re-send: nothing more at the next updates");
+
+    // an effect nothing was set on after its start gets nothing again
+    auto p2 = at(known2, -1);
+    const KilnVfx b = core_play(1, &p2);
+    ticks(1);
+    const uint64_t before_b = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_b + 2 && sim_instance_block(info(b).instance, game) && colour_at(game, 8, magenta),
+          "re-send: an effect nothing was set on after its start gets nothing again (only a's two later values)");
+
+    // a value given before the start is in the start block: a new instance has it from there, it is not sent again
+    auto p3 = at(known2, -1);
+    p3.flags |= KILN_VFX_WAIT_GUID;
+    const KilnVfx c = core_play(1, &p3);
+    core_set_param(c, color, kColor, blue, 4);
+    core_bind_guid(c, known2);
+    ticks(1);
+    check(sim_last_start_params().has == 1, "re-send: a value set while pending goes into the start block");
+    const uint64_t before_c = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_c + 2 && sim_instance_block(info(c).instance, game) && colour_at(game, 8, blue),
+          "re-send: the new instance has the start block's value, and only a's later values are sent");
+
+    // a stopped effect forgets its later values
+    core_stop(a, 1);
+    ticks(1);
+    const uint64_t before_stop = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_stop, "re-send: nothing is sent for an effect that ended");
+
+    // a start without an instance yet (an attachment the game resolves late): the first instance gets what was set meanwhile once,
+    // from the queue, and that is no re-send; a new instance after it is one
+    KilnVfxPlay late{};
+    late.size = sizeof late;
+    late.flags = KILN_VFX_ON;
+    std::memcpy(late.vfx, known2, 16);
+    late.entity = kSimEntityNoSlot;
+    late.slot = 8;
+    late.lifetime_ns = -1;
+    const KilnVfx w = core_play(1, &late);
+    ticks(1);
+    check(core_state(w) == KILN_VFX_PLAYING && info(w).instance == 0, "re-send: a start without an instance yet");
+    check(core_set_param(w, color, kColor, green, 4) == KILN_OK, "re-send: a set while it waits for its first instance");
+    const unsigned long long resent0 = resent_count();
+    const uint64_t applied_w = sim_params_applied();
+    sim_give_instances();
+    ticks(1);
+    check(info(w).instance != 0 && sim_instance_block(info(w).instance, game) && colour_at(game, 8, green) && sim_params_applied() == applied_w + 1 &&
+              resent_count() == resent0,
+          "re-send: the first instance gets the value set while it waited once, and that is no re-send");
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == applied_w + 2 && resent_count() == resent0 + 1 && sim_instance_block(info(w).instance, game) &&
+              colour_at(game, 8, green),
+          "re-send: a new instance after the first is a re-send, and gets the colour again");
+
+    for (KilnVfx h : {b, c, w}) core_stop(h, 1);
+    ticks(1);
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
@@ -1212,6 +1315,7 @@ int main(int argc, char** argv) {
     test_param_sizes(known2);
     test_drop_lines_bounded(known2);
     test_info_given(known);
+    test_resend(known2);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

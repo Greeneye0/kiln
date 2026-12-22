@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -133,7 +134,8 @@ class Scripts(unittest.TestCase):
         conf = self.repo / "launcher/src-tauri/tauri.conf.json"
         conf.parent.mkdir(parents=True)
         conf.write_text(json.dumps({"plugins": {"updater": {"pubkey": self.key.pub}}}))
-        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+        env = {k: v for k, v in os.environ.items() if not k.startswith("KILN_SITE_")}  # not the settings of who runs this
+        env = dict(env, KILN_SITE_ENV="/dev/null", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
                    GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         self.env = env
         for c in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "fixture"]):
@@ -161,7 +163,7 @@ class Scripts(unittest.TestCase):
         setup = d / "windows" / f"kiln-launcher_{name}_x64-setup.exe"
         setup.write_bytes(b"MZ " + name.encode())
         self.key.sign(setup, bid)
-        for f in (f"runtime/kiln-runtime-{version}.zip", f"runtime/kiln-server-{version}.zip", "runtime/INSTALL-RUNTIME.txt", "runtime/kilnctl",
+        for f in (f"runtime/kiln-runtime-{version}.zip", f"runtime/kiln-runtime-{version}.tar.zst", f"runtime/kiln-server-{version}.zip", "runtime/INSTALL-RUNTIME.txt", "runtime/kilnctl",
                   f"sdk/Kiln.Sdk.{version}.nupkg", "sdk/kiln", "sdk/kiln-vscode-0.1.0.vsix", "samples/hello-1.0.0.zip", f"source/kiln-{version}-src.tar.gz"):
             (d / f).write_bytes(b"x")
         channels = ["beta"] if beta else ["dev", "beta"]
@@ -191,6 +193,9 @@ class Scripts(unittest.TestCase):
         staged = sorted(p.name for p in Path(str(d) + ".github").iterdir())
         self.assertIn("kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage", staged)
         self.assertIn("latest.json", staged)
+        # the names a test build's launcher downloads: the release's tag has the beta number, the files keep the version
+        self.assertIn("kiln-runtime-0.2.0-dev.29.tar.zst", staged)
+        self.assertIn("kiln-runtime-0.2.0-dev.29.zip", staged)
         for gone in ("Kiln.Sdk.0.2.0-dev.29.nupkg", "kiln-vscode-0.1.0.vsix", "kiln-0.2.0-dev.29-linux-x86_64", "kiln-samples-0.2.0-dev.29.zip"):
             self.assertNotIn(gone, staged)
         # a release keeps its SDK and samples
@@ -200,6 +205,34 @@ class Scripts(unittest.TestCase):
         self.assertIn("v0.2.0-dev.29 ", r.stdout)
         self.assertIn("Kiln.Sdk.0.2.0-dev.29.nupkg", sorted(p.name for p in Path(str(d) + ".github").iterdir()))
 
+    def test_another_site_takes_the_links_of_a_release_and_leaves_the_downloads(self):
+        d = self.folder("0.2.0-dev.29")
+        site = self.tmp / "my site"
+        for rel, text in (("src/lib/kilnRoadmap.ts", ""), ("src/pages/roadmap.astro", ""),
+                          ("astro.config.mjs", "export default {\n  site: 'https://site.example',\n};\n")):
+            (site / rel).parent.mkdir(parents=True, exist_ok=True)
+            (site / rel).write_text(text)
+        (self.repo / "tools/status").mkdir()
+        shutil.copy(HERE.parent / "status/feed.py", self.repo / "tools/status/feed.py")
+        plain = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
+        self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
+        self.env.update(KILN_SITE_DIR=str(site), KILN_SITE_ORIGIN="https://site.example", KILN_SITE_LIVE_HOST="web1",
+                        KILN_SITE_LIVE_LINK="/srv/site/current")
+        r = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--notes-url=https://site.example/announcements/dev-29 ", r.stdout)
+        self.assertIn("== Roadmap (site.example/roadmap)", r.stdout)
+        self.assertNotIn("frostdev.io/kiln/announcements", r.stdout)
+        self.assertNotIn("frostdev.io/kiln/roadmap", r.stdout)
+
+        def remote(out):  # every remote command but the temporary files' names
+            return [re.sub(r"/tmp/\S+|/\S*/tmp\.\S+", "TMP", line) for line in out.splitlines()
+                    if line.startswith("would run: ") and "roadmap.py" not in line and "set-release" not in line]
+        self.assertEqual(remote(r.stdout), remote(plain.stdout))
+        del self.env["KILN_SITE_ORIGIN"]
+        r = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
+        self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+
     def test_a_test_build_moves_only_the_beta_channel(self):
         d = self.folder("0.2.0-dev.29", beta=3)
         r = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
@@ -208,6 +241,15 @@ class Scripts(unittest.TestCase):
         self.assertIn("channels to move: beta", out)
         self.assertIn("downloads/0.2.0-dev.29-beta.3/", out)
         self.assertIn("updates/beta/latest.json", out)
+        # its launchers' runtime is asked for first, under the test build's folder
+        for e in ("tar.zst", "zip"):
+            asked = f"would check: https://frostdev.io/kiln/downloads/0.2.0-dev.29-beta.3/runtime/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertIn(asked, out)
+            self.assertLess(out.index(asked), out.index("gh release edit v0.2.0-dev.29-beta.3"))
+            # then at the tag it was just published under
+            asked = f"would check: https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.29-beta.3/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertLess(out.index("gh release edit v0.2.0-dev.29-beta.3"), out.index(asked))
+            self.assertLess(out.index(asked), out.index("updates/beta/.latest.json.new"))
         self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo frostdev-ops/kiln --draft=false --prerelease", out)
         self.assertIn("gh release upload updates-beta", out)
         self.assertIn("--exclude /sdk/", out)

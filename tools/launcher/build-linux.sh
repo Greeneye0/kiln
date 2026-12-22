@@ -2,7 +2,8 @@
 # Builds the Kiln Launcher for Linux: AppImage + deb.
 #   tools/launcher/build-linux.sh [--debug] [--bundles appimage,deb] [--runtime ZIP|none] [--version V] [--features F]
 #                                 [--config JSON|FILE]... [--nexus]
-# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree.
+# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree. A release's direct launcher
+#   ships none: KILN_LAUNCHER_RUNTIME_PIN names the kiln-runtime-pin.json of the one it downloads (src-tauri/build.rs).
 # --version: the launcher's version (a release: tools/release/version.sh); default the crate's (VERSION).
 # --features: cargo features (QA builds: dev-eval, update-test-feeds). --config: more Tauri config to merge, in order.
 # --nexus: the Nexus Mods build: no self-update at all (cargo --no-default-features drops the self-update feature and
@@ -55,6 +56,8 @@ export NO_STRIP=${NO_STRIP:-true}
 # Tauri reuses these paths across distributions. Copy only packages from this invocation.
 kind=release; ((${#profile[@]})) && kind=debug
 rm -rf "$CARGO_TARGET_DIR/$kind/bundle"
+# tauri-build also puts the resources beside the binary: a build without a runtime leaves no earlier one there
+if [[ $runtime == none ]]; then rm -rf "$CARGO_TARGET_DIR/$kind/runtime"; fi
 bun x tauri build "${profile[@]}" --bundles "$bundles" --config "{\"bundle\":{\"resources\":$resources}}" "${extra[@]}" "${runner_args[@]}"
 out=$KILN_OUT/bundles/$variant
 mkdir -p "$out"

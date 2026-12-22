@@ -314,7 +314,8 @@ struct CallbackShape {
     virtual void Run(void*, bool, uint64_t) = 0;
     virtual int32_t GetCallbackSizeBytes() = 0;
 };
-void dispatch(const Identity& request) {
+// no vptr check here: the object is kiln.net's own class, called through a look-alike as the Steam DLL would
+__attribute__((no_sanitize("vptr"))) void dispatch(const Identity& request) {
     void* object = g_fake->registered.load();
     if (object) static_cast<CallbackShape*>(object)->Run(const_cast<Identity*>(&request));
 }

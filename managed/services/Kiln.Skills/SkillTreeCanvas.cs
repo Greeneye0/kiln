@@ -191,8 +191,8 @@ public sealed record SkillTreeHighlightStyle(Color Color, SkillTreeHighlightShap
 /// <param name="Visible">Its centre is inside the page's view.</param>
 public readonly record struct SkillTreeCanvasNode(uint Id, SkillNodeType Type, Vector2 Position, Vector2 Screen, bool Visible)
 {
-    /// <summary>The name players see for the node: the game's text in the game's text language, else one made from its
-    /// id. Never null or empty.</summary>
+    /// <summary>The name players see for the node: the game's text in the game's text language, else the text a mod gave it (a node
+    /// it added or renamed), else one made from its id. Never null or empty.</summary>
     public string DisplayName => DisplayNames.SkillNode(Id).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>

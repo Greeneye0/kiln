@@ -50,7 +50,9 @@ void recount_pending() {}
 bool bounded_lock(std::mutex& mu) { mu.lock(); return true; }
 uint8_t* instance(uintptr_t, uint32_t) { return nullptr; }
 bool read_bytes(const void* p, void* out, size_t n) { std::memcpy(out, p, n); return true; }
-uint32_t root_of(uintptr_t, uint32_t e) { return e; }
+// the Pre's read of an entity's root: the entity's id, or what a test put here (0: the entity is gone by the Pre)
+std::unordered_map<uint32_t, uint32_t> pre_roots;
+uint32_t root_of(uintptr_t, uint32_t e) { auto it = pre_roots.find(e); return it == pre_roots.end() ? e : it->second; }
 KilnAbilityEvent new_event(uint32_t kind) { KilnAbilityEvent ev{}; ev.kind = kind; return ev; }
 uint32_t seh_listener(KilnAbilityListenerFn fn, KilnAbilityEvent* ev, uint32_t n, void* user, bool*) {
     return fn(ev, n, user);
@@ -123,6 +125,53 @@ int main() {
     on_world(&world, nullptr);
     CHECK(g_events.size() == 1);
     CHECK(tag_stops == 2);  // a start after a stop: nothing
+    // 33.24: a signal's root read at the signal (dispatch_signal, through the bridge) stays at the Pre, whose read finds no
+    // entity when the program ended it in the step it signalled (around, cone, self, target, point, projectile, on-hit); a
+    // signal without one (the bridge off) still gets the Pre's read, as before
+    static std::vector<std::pair<uint32_t, uint32_t>> seen;  // (self, root) delivered
+    g_listener = [](KilnAbilityEvent* events, uint32_t count, void*) -> uint32_t {
+        for (uint32_t i = 0; i < count; ++i) seen.emplace_back(events[i].self, events[i].root);
+        return KILN_ABILITY_INTEREST_HOLD;
+    };
+    g_events.clear();
+    KilnAbilityEvent signal{};
+    signal.kind = KILN_ABILITY_EV_SIGNAL;
+    signal.impact_id = 40;
+    signal.self = 4096;
+    signal.root = 15;           // the caster, read at the signal
+    pre_roots[4096] = 0;        // the program destroyed its entity in that step: gone at the Pre
+    push_event(signal);
+    KilnAbilityEvent late = signal;
+    late.impact_id = 41;
+    late.self = 4097;
+    late.root = 0;              // the bridge was off: the Pre reads it
+    pre_roots[4097] = 25;
+    push_event(late);
+    deliver(0xB);
+    CHECK(seen.size() == 2);
+    CHECK(seen.size() == 2 && seen[0] == std::make_pair(4096u, 15u));
+    CHECK(seen.size() == 2 && seen[1] == std::make_pair(4097u, 25u));
+    // 33.25: an observed native's root is read at the call too (dispatch_wrapped, observe_root_test): an area's damage keeps
+    // its caster though the program ended its entity in that step; one without (the bridge off) gets the Pre's read
+    seen.clear();
+    KilnAbilityEvent damage{};
+    damage.kind = KILN_ABILITY_EV_NATIVE;
+    damage.native_hash = KILN_NATIVE_APPLY_DAMAGE;
+    damage.impact_id = 50;
+    damage.self = 4100;
+    damage.root = 15;           // the caster, read at the call
+    pre_roots[4100] = 0;        // gone at the Pre
+    push_event(damage);
+    KilnAbilityEvent buff = damage;
+    buff.native_hash = KILN_NATIVE_APPLY_BUFF;
+    buff.impact_id = 51;
+    buff.self = 4101;
+    buff.root = 0;              // the bridge was off: the Pre reads it
+    pre_roots[4101] = 26;
+    push_event(buff);
+    deliver(0xB);
+    CHECK(seen.size() == 2 && seen[0] == std::make_pair(4100u, 15u));
+    CHECK(seen.size() == 2 && seen[1] == std::make_pair(4101u, 26u));
     std::printf("events_test: %d failures\n", failed);
     return failed ? 1 : 0;
 }

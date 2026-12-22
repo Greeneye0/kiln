@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by test-impact.sh, which services/abilities/tests/engine_includers_test.sh runs)
 # Run through the shared build limiter. This links the production service and presentation lifecycle together.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

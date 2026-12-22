@@ -1859,6 +1859,631 @@ void carried_tests() {
     kitems::storage_reset();
     kitems::model = Model{};
 }
+// The game's player records as identity() reads them (handle +0, account, character), and the players rows from them.
+constexpr size_t kRecStride = 0x148, kRecAccount = 0x48, kRecCharacter = 0x50;
+std::vector<uint8_t> player_records;
+uint32_t record_state[16]{};
+KilnResult KILN_CALL record_status(KilnPlayersStatus* out) {
+    out->records = 1;
+    out->server_players = reinterpret_cast<uintptr_t>(player_records.data());
+    return KILN_OK;
+}
+KilnResult KILN_CALL record_get(KilnEntity entity, KilnPlayer* out) {
+    uint32_t handle = 0;
+    if (entity && entity <= 16)
+        std::memcpy(&handle, player_records.data() + (entity - 1) * kRecStride, 4);
+    if (!handle)
+        return KILN_ERR_NOT_FOUND;
+    out->entity = entity;
+    out->slot = entity - 1;
+    out->handle = handle;
+    out->state = record_state[entity - 1];
+    return KILN_OK;
+}
+void set_handle(uint32_t slot, uint32_t handle) {
+    std::memcpy(player_records.data() + slot * kRecStride, &handle, 4);
+}
+auto fake_component_map() {
+    return kiln::gate::functions::items::componentMapFind::set_fake([](void*, const void*) -> void* {
+        static uint16_t index = 0;
+        return &index;
+    });
+}
+// characters/Capture as a world save calls it for the player in `slot`.
+void game_capture(uint32_t slot, const void* character) {
+    kitems::storage::Result8 result{};
+    EntityRef ref{slot + 1, 0, 0, 0, game_world(), nullptr};
+    uint64_t stack[3]{0, 0, reinterpret_cast<uint64_t>(&ref)};
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    frame.gpr[1] = reinterpret_cast<uint64_t>(character);
+    frame.stack = stack;
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.frame = &frame;
+    kiln::gate::functions::characters::capture::AfterEvent ev(&call);
+    kitems::on_capture_after(ev);
+}
+enum class Read { Ok, Failed, None };
+// characters/JoinApply with the characters/Read it makes: the join of a character that has a save.
+void game_join_apply(uint32_t slot, const void* character, Read outcome = Read::Ok) {
+    kitems::storage::Result8 result{};
+    uint64_t stack[1]{};
+    KilnCallFrame join{};
+    join.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    join.gpr[3] = slot;
+    join.stack = stack;
+    KilnCallFrame read{};
+    read.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    read.gpr[1] = reinterpret_cast<uint64_t>(character);
+    KilnGameFuncCall join_call{}, read_call{};
+    join_call.size = read_call.size = sizeof join_call;
+    join_call.frame = &join;
+    read_call.frame = &read;
+    kiln::gate::functions::characters::joinApply::BeforeEvent before(&join_call);
+    kitems::on_join_apply_before(before);
+    if (outcome == Read::Failed)
+        result.error = 7;
+    if (outcome != Read::None) {
+        kiln::gate::functions::characters::read::AfterEvent after_read_event(&read_call);
+        kitems::on_read_after(after_read_event);
+    }
+    kiln::gate::functions::characters::joinApply::AfterEvent after(&join_call);
+    kitems::on_join_apply_after(after);
+}
+// A server with readable player records and everything a storage needs to be built.
+struct JoinTest {
+    KilnWorldApi world{};
+    std::vector<uint8_t> character = std::vector<uint8_t>(0x5500); // an empty inventory, in the layout main() derived
+    decltype(fake_component_map()) component_map = fake_component_map();
+    decltype(components) other_tests = std::exchange(components, {});
+    uint64_t at = 10'000;
+
+    JoinTest() {
+        kitems::storage_reset();
+        kitems::model = Model{};
+        kitems::enabled = true;
+        kitems::baseline_authored = true;
+        kitems::join_hook_lost = false;
+        CHECK(kitems::bind(0, &review_stage, &review_hints, nullptr) == KILN_OK);
+        world.header = {sizeof world, 1};
+        world.game_wrap_info = +[](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+            out->state = KILN_WRAP_ACTIVE;
+            out->disabled = KILN_WRAP_OK;
+            return KILN_OK;
+        };
+        kitems::world_api = &world;
+        kitems::death_before_wrap = 1;
+        kitems::death_after_wrap = 2;
+        kitems::structural_access = {};
+        kitems::structural_access.items = fake_registry;
+        kitems::structural_access.storage = game_storage();
+        kitems::structural_access.ctx = reinterpret_cast<void*>(2);
+        kitems::structural_access.job = reinterpret_cast<void*>(3);
+        for (int i = 0; i < A_COUNT; ++i)
+            kitems::structural_access.acc[i] = i == A_SETUP       ? kHashInventorySetup
+                                               : i == A_INVENTORY ? kHashInventory
+                                                                  : kHashSlotSelection;
+        item_bytes[E.item_flags] = 0;
+        player_records.assign(16 * kRecStride, 0);
+        std::fill(std::begin(record_state), std::end(record_state), 0u);
+        kitems::player_stride = kRecStride;
+        kitems::account_offset = kRecAccount;
+        kitems::id_offset = kRecCharacter;
+        fake_players.status = &record_status;
+        fake_players.get = &record_get;
+        kitems::players_api = &fake_players;
+    }
+    ~JoinTest() {
+        kitems::storage_reset();
+        kitems::join_hook_lost = false;
+        kitems::carried_on = false;
+        kitems::players_api = nullptr;
+        kitems::world_api = nullptr;
+        components = std::move(other_tests);
+    }
+    // One server step (never one of report_not_ready's: its clock is the test's own).
+    void step() {
+        while (++at % 50 == 0) {}
+        kitems::storage_pre(at);
+        kitems::post(nullptr, nullptr);
+    }
+    // The record of a login, as the game fills it: JOINING until the character is in game.
+    void record(uint32_t slot, uint32_t handle, uint64_t account, uint8_t id, uint32_t state) {
+        uint8_t* row = player_records.data() + slot * kRecStride;
+        set_handle(slot, handle);
+        std::memcpy(row + kRecAccount, &account, 8);
+        std::memset(row + kRecCharacter, id, 16);
+        record_state[slot] = state;
+    }
+    void log_in(uint32_t slot, uint32_t handle, uint64_t account, uint8_t id) {
+        record(slot, handle, account, id, KILN_PLAYER_JOINING);
+        step();
+    }
+    void enter(uint32_t slot) {
+        record_state[slot] = KILN_PLAYER_IN_GAME;
+        review_player(slot + 1);
+        step();
+    }
+    void new_character(uint32_t slot, uint32_t handle, uint64_t account, uint8_t id) {
+        log_in(slot, handle, account, id);
+        enter(slot);
+    }
+    void saved_character(uint32_t slot, uint32_t handle, uint64_t account, uint8_t id) {
+        log_in(slot, handle, account, id);
+        game_join_apply(slot, character.data());
+        enter(slot);
+    }
+    const Player* live(uint32_t slot) const {
+        auto p = kitems::model.players.find(slot);
+        return p == kitems::model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT) ? nullptr : &p->second;
+    }
+    uint64_t join(uint32_t slot) const { return live(slot) ? live(slot)->witness.join : 0; }
+    // One world save: every slot of `slots` is captured. The batch it leaves for kiln.saves, empty when none.
+    Frozen save(std::initializer_list<uint32_t> slots) {
+        std::lock_guard lock(kitems::storage_mu);
+        for (uint32_t slot : slots)
+            game_capture(slot, character.data());
+        Frozen batch;
+        if (const uint64_t tag = kitems::model.active_tag()) {
+            CHECK(kitems::model.take(tag, &batch, false) == KILN_OK);
+            kitems::model.complete();
+            kitems::model.release(tag);
+        }
+        return batch;
+    }
+    // What kiln.saves sends: the stored copy of (account, id), `count` of item 123 in mod:lent, or no copy at all.
+    KilnResult restore(uint32_t slot, uint64_t account, uint8_t id, uint16_t count) {
+        auto record = review_record(2, 123, count);
+        auto entry = review_entry("mod:lent", KIS_ENTRY_LIVE, 8, 0, 0, 1);
+        auto doc = count ? review_doc(account, KIS_SOURCE_SERVER, &entry, 1, &record, 1)
+                         : review_doc(account, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+        std::memset(doc.character, id, 16);
+        return kitems::restore(0, slot, join(slot), &doc);
+    }
+    KilnStorageState state(uint32_t handle, uint32_t player) const {
+        KilnStorageState s{};
+        s.size = sizeof s;
+        CHECK(kitems::state(90, handle, player, &s) == KILN_OK);
+        return s;
+    }
+    // How many of item 123 all built holders keep, whoever they belong to.
+    uint32_t items_built() const {
+        uint32_t n = 0;
+        for (const auto& [at, bytes] : components)
+            if (at.second == kHashInventory && at.first > 16)
+                for (size_t cell = 0; cell + 12 <= bytes.size() && cell < 96; cell += 12) {
+                    uint32_t stack[2]{};
+                    std::memcpy(stack, bytes.data() + cell, 8);
+                    n += stack[0] == 123 ? stack[1] : 0;
+                }
+        return n;
+    }
+};
+// A brand-new character uploads only its creator choices, so the server spawns it without characters/JoinApply or
+// characters/Read (docs/re/player-storage.md). Its storage stayed Waiting for the whole session.
+void new_character_join_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    {
+        std::puts("  new character: joined from its first world save, which stages nothing for it");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.new_character(0, 0x40, 55, 0xC1);
+        CHECK(!t.live(0) && t.state(lent, 1).status == KIS_STATE_WAITING);
+        auto batch = t.save({0});
+        CHECK(batch.captures.empty() && batch.entries.empty());
+        CHECK(t.live(0));
+        if (!t.live(0))
+            return;
+        const auto witness = t.live(0)->witness;
+        CHECK(t.live(0)->applied && !t.live(0)->restored && witness.player == 1 && witness.account == 55 &&
+              witness.character[0] == 0xC1 && witness.character[15] == 0xC1);
+        // Until kiln.saves restored it, a mod finds no storage to put into or take from, and a save says "unrestored".
+        t.step();
+        uint32_t holder = 0;
+        CHECK(kitems::holder(90, lent, 1, &holder) == KILN_ERR_NOT_FOUND && !holder);
+        CHECK(kitems::set_ref(90, lent, 1, 12, 0) == KILN_ERR_NOT_FOUND);
+        CHECK(t.state(lent, 1).status == KIS_STATE_WAITING);
+        batch = t.save({0});
+        CHECK(batch.captures.size() == 1 && batch.captures[0].flags == KIS_CAPTURE_UNRESTORED && batch.entries.empty());
+        CHECK(t.join(0) == witness.join);
+        CHECK(t.restore(0, 55, 0xC1, 0) == KILN_OK);
+        t.step();
+        CHECK(t.state(lent, 1).status == KIS_STATE_READY);
+        const auto built = creates;
+        batch = t.save({0}); // the next world save: the same join, its storage captured, nothing built again
+        CHECK(batch.captures.size() == 1 && !batch.captures[0].flags && batch.captures[0].join == witness.join &&
+              batch.entries.size() == 1 && !std::strcmp(batch.entries[0].key, "mod:lent"));
+        t.step();
+        CHECK(t.join(0) == witness.join && creates == built);
+    }
+    {
+        std::puts("  saved character: joined by JoinApply, never by a capture");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.saved_character(1, 0x41, 66, 0xC2);
+        const uint64_t join = t.join(1);
+        CHECK(join && t.live(1)->applied);
+        t.save({1});
+        CHECK(t.join(1) == join);
+        kitems::model.leave(1); // it left: a late capture of the same login joins nothing
+        CHECK(t.save({1}).captures.empty() && !t.live(1) && t.state(lent, 2).status == KIS_STATE_WAITING);
+    }
+    {
+        std::puts("  a login not known to be a new character's is never joined from a capture");
+        struct Case {
+            const char* name;
+            void (*login)(JoinTest&);
+        };
+        const Case cases[]{
+            {"the game's read failed",
+             [](JoinTest& t) {
+                 t.log_in(0, 0x40, 55, 0xC1);
+                 game_join_apply(0, t.character.data(), Read::Failed);
+                 t.enter(0);
+             }},
+            {"JoinApply ran without a read Kiln saw",
+             [](JoinTest& t) {
+                 t.log_in(0, 0x40, 55, 0xC1);
+                 game_join_apply(0, t.character.data(), Read::None);
+                 t.enter(0);
+             }},
+            {"the player record could not be read in JoinApply",
+             [](JoinTest& t) {
+                 t.log_in(0, 0x40, 55, 0xC1);
+                 set_handle(0, 0);
+                 game_join_apply(0, t.character.data(), Read::Failed);
+                 set_handle(0, 0x40);
+                 t.enter(0);
+             }},
+            {"Kiln started after the login",
+             [](JoinTest& t) {
+                 t.record(0, 0x40, 55, 0xC1, KILN_PLAYER_IN_GAME);
+                 t.enter(0);
+             }},
+            {"the JoinApply hook was dropped after a fault",
+             [](JoinTest& t) {
+                 kitems::join_hook_lost = true;
+                 t.new_character(0, 0x40, 55, 0xC1);
+             }},
+            {"the player is leaving",
+             [](JoinTest& t) {
+                 t.new_character(0, 0x40, 55, 0xC1);
+                 record_state[0] = KILN_PLAYER_LEAVING;
+             }},
+            {"the player is still joining", [](JoinTest& t) { t.log_in(0, 0x40, 55, 0xC1); }},
+            {"the player record has no character id", [](JoinTest& t) { t.new_character(0, 0x40, 55, 0); }},
+        };
+        for (const auto& c : cases) {
+            JoinTest t;
+            const uint32_t lent = review_register(90, "mod:lent", 8);
+            c.login(t);
+            const auto built = creates;
+            for (int save = 0; save < 3; ++save) {
+                const auto batch = t.save({0});
+                t.step();
+                // Nothing staged for it: kiln.saves keeps the stored copy as it is.
+                if (t.live(0) || !batch.captures.empty() || creates != built ||
+                    t.state(lent, 1).status != KIS_STATE_WAITING) {
+                    std::printf("  FAILED case: %s (save %d)\n", c.name, save + 1);
+                    CHECK(false);
+                }
+            }
+        }
+    }
+    {
+        std::puts("  two new characters in one save, beside a saved one");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.saved_character(2, 0x42, 77, 0xC3);
+        CHECK(t.restore(2, 77, 0xC3, 9) == KILN_OK);
+        t.new_character(0, 0x40, 55, 0xC1);
+        t.new_character(1, 0x41, 66, 0xC2);
+        const auto batch = t.save({0, 1, 2});
+        CHECK(batch.captures.size() == 1 && batch.captures[0].slot == 2 && !batch.captures[0].flags);
+        CHECK(t.live(0) && t.live(1) && t.join(0) != t.join(1));
+        CHECK(t.restore(0, 66, 0xC2, 4) != KILN_OK); // the other one's copy is refused
+        CHECK(t.restore(0, 55, 0xC1, 0) == KILN_OK && t.restore(1, 66, 0xC2, 0) == KILN_OK);
+        t.step();
+        CHECK(t.state(lent, 1).status == KIS_STATE_READY && t.state(lent, 2).status == KIS_STATE_READY);
+        CHECK(!t.state(lent, 1).stacks && !t.state(lent, 2).stacks && t.state(lent, 3).stacks == 1 && t.items_built() == 9);
+    }
+    {
+        std::puts("  a new character in the slot of a player who just left gets nothing of theirs");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.saved_character(0, 0x40, 55, 0xC1);
+        CHECK(t.restore(0, 55, 0xC1, 5) == KILN_OK);
+        t.step();
+        CHECK(t.state(lent, 1).stacks == 1 && t.items_built() == 5);
+        const uint32_t old_holder = t.state(lent, 1).holder;
+        const uint64_t old_join = t.join(0);
+        t.log_in(0, 0x80, 66, 0xC2); // before any save, and before the leave was seen
+        CHECK(!t.live(0) && !t.items_built() && !components.count({old_holder, kHashInventorySetup}));
+        uint32_t holder = 0;
+        CHECK(t.state(lent, 1).status == KIS_STATE_WAITING && kitems::holder(90, lent, 1, &holder) == KILN_ERR_NOT_FOUND);
+        t.enter(0);
+        CHECK(t.save({0}).captures.empty() && t.live(0) && t.join(0) != old_join && t.live(0)->witness.account == 66);
+        CHECK(t.restore(0, 55, 0xC1, 5) != KILN_OK); // the last player's copy
+        CHECK(t.restore(0, 66, 0xC2, 0) == KILN_OK);
+        t.step();
+        CHECK(t.state(lent, 1).status == KIS_STATE_READY && !t.state(lent, 1).stacks && !t.items_built());
+    }
+    {
+        std::puts("  the same new character on a new connection gets its stored copy, once");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.new_character(0, 0x40, 55, 0xC1);
+        t.save({0});
+        CHECK(t.restore(0, 55, 0xC1, 5) == KILN_OK);
+        t.step();
+        CHECK(t.items_built() == 5);
+        const uint64_t first = t.join(0);
+        t.new_character(0, 0x80, 55, 0xC1); // it never saved its character: the game treats it as new again
+        CHECK(!t.live(0) && !t.items_built());
+        t.save({0});
+        CHECK(t.live(0) && t.join(0) != first && t.restore(0, 55, 0xC1, 5) == KILN_OK);
+        CHECK(t.restore(0, 55, 0xC1, 5) != KILN_OK); // a second answer for the same join
+        for (int i = 0; i < 3; ++i)
+            t.step();
+        CHECK(t.items_built() == 5 && t.state(lent, 1).stacks == 1);
+        // The next time it has a save: the ordinary join, from the slot's next login.
+        t.saved_character(0, 0xC0, 55, 0xC1);
+        CHECK(t.live(0) && !t.items_built() && t.restore(0, 55, 0xC1, 5) == KILN_OK);
+        t.step();
+        CHECK(t.items_built() == 5);
+    }
+    {
+        std::puts("  a copy restored late into play: no body, then the body, then a leave");
+        JoinTest t;
+        const uint32_t lent = review_register(90, "mod:lent", 8);
+        t.new_character(0, 0x40, 55, 0xC1);
+        t.save({0});
+        components.erase({1, kHashInventorySetup}); // no inventory on the player's entity (dead, respawning)
+        const auto built = creates;
+        CHECK(t.restore(0, 55, 0xC1, 5) == KILN_OK);
+        t.step();
+        t.step();
+        CHECK(creates == built && t.state(lent, 1).status == KIS_STATE_WAITING && t.live(0)->entries.size() == 1);
+        // A save now stages the restored copy itself, never an empty storage.
+        const auto batch = t.save({0});
+        CHECK(batch.captures.size() == 1 && !batch.captures[0].flags && batch.records.size() == 1 &&
+              batch.records[0].count == 5);
+        review_player(1);
+        t.step();
+        CHECK(t.state(lent, 1).status == KIS_STATE_READY && t.items_built() == 5);
+        // Joined, but the player leaves before the copy arrives: the copy is refused and nothing is built.
+        t.new_character(1, 0x41, 66, 0xC2);
+        t.save({1});
+        const uint64_t join = t.join(1);
+        CHECK(join);
+        record_state[1] = KILN_PLAYER_LEAVING;
+        components.erase({2, kHashInventorySetup});
+        for (int i = 0; i < 260; ++i)
+            t.step();
+        CHECK(!t.live(1));
+        auto doc = review_doc(66, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+        std::memset(doc.character, 0xC2, 16);
+        CHECK(kitems::restore(0, 1, join, &doc) == KILN_ERR_NOT_FOUND && t.items_built() == 5);
+    }
+}
+// Persist.Carried: a new character brought nothing, so its join for the carried map is empty and complete, and the world
+// save that joins its storage is captured like any other, with the pairs of what it picked up before. A login that is not
+// known to be a new character's gets neither.
+void new_character_carried_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    using carried_fixture::Character, carried_fixture::converted, carried_fixture::get, carried_fixture::at;
+    {
+        std::puts("  new character: an empty, complete carried join, and the joining save's own pairs");
+        JoinTest t;
+        kitems::carried_on = true;
+        t.new_character(0, 0x40, 55, 0xC1);
+        CHECK(!t.join(0));
+        // picked up, and worn, before the first world save
+        Character ch;
+        carried_fixture::capture(ch, [&] {
+            ch.wear(7, carried_fixture::rec(1, 0x200, 1, 3));
+            converted(ch.worn(7), 0x200, 12);
+            converted(ch.grow(carried_fixture::rec(0, 0x300, 1, 4)), 0x300, 21);
+            ch.pages(0, 1, 0, 0);
+        });
+        const uint64_t join = t.join(0);
+        CHECK(join);
+        if (join) {
+            const auto witness = t.live(0)->witness;
+            auto j = get(KIS_CARRIED_JOIN, join);
+            CHECK(j.rc == KILN_OK && j.map.flags == KIS_MAP_COMPLETE && j.map.reason == KIS_MAP_REASON_NONE && j.pairs.empty());
+            CHECK(j.map.kind == KIS_CARRIED_JOIN && j.map.join == join && j.map.witness == witness.witness &&
+                  j.map.account == 55 && j.map.character[0] == 0xC1 && j.map.character[15] == 0xC1 &&
+                  j.map.player == 1 && j.map.slot == 0);
+            const uint64_t tag = kitems::model.active_tag();
+            Frozen batch;
+            CHECK(tag && kitems::model.take(tag, &batch, false) == KILN_OK);
+            CHECK(batch.captures.size() == 1 && batch.captures[0].flags == KIS_CAPTURE_UNRESTORED &&
+                  batch.captures[0].join == join && batch.entries.empty() && batch.records.empty());
+            if (batch.captures.size() == 1) {
+                auto c = get(KIS_CARRIED_CAPTURE, batch.captures[0].seq);
+                CHECK(c.rc == KILN_OK && c.map.flags == KIS_MAP_COMPLETE && c.map.join == join &&
+                      c.map.witness == witness.witness && c.pairs.size() == 2);
+                CHECK(at(c, KIS_PLACE_WORN, 7) && at(c, KIS_PLACE_WORN, 7)->entity == 12);
+                CHECK(at(c, KIS_PLACE_MAIN, 0) && at(c, KIS_PLACE_MAIN, 0)->entity == 21);
+            }
+            kitems::model.complete();
+            kitems::model.release(tag);
+            t.save({0}); // the next world save: the same join, its map kept
+            CHECK(t.join(0) == join && get(KIS_CARRIED_JOIN, join).rc == KILN_OK);
+        }
+    }
+    {
+        std::puts("  two new characters in one world save: a join and a map each");
+        JoinTest t;
+        kitems::carried_on = true;
+        t.new_character(0, 0x40, 55, 0xC1);
+        t.new_character(1, 0x41, 66, 0xC2);
+        const auto batch = t.save({0, 1});
+        CHECK(batch.captures.size() == 2 && t.join(0) && t.join(1) && t.join(0) != t.join(1));
+        const auto a = get(KIS_CARRIED_JOIN, t.join(0)), b = get(KIS_CARRIED_JOIN, t.join(1));
+        CHECK(a.rc == KILN_OK && a.map.account == 55 && a.map.slot == 0);
+        CHECK(b.rc == KILN_OK && b.map.account == 66 && b.map.slot == 1);
+    }
+    {
+        std::puts("  a login not known to be new: no join, no capture, no carried map");
+        struct Case {
+            const char* name;
+            void (*login)(JoinTest&);
+        };
+        const Case cases[]{
+            {"Kiln started after the login",
+             [](JoinTest& t) {
+                 t.record(0, 0x40, 55, 0xC1, KILN_PLAYER_IN_GAME);
+                 t.enter(0);
+             }},
+            {"the JoinApply hook was dropped after a fault",
+             [](JoinTest& t) {
+                 kitems::join_hook_lost = true;
+                 t.new_character(0, 0x40, 55, 0xC1);
+             }},
+            {"the player record has no character id", [](JoinTest& t) { t.new_character(0, 0x40, 55, 0); }},
+        };
+        for (const auto& c : cases) {
+            JoinTest t;
+            kitems::carried_on = true;
+            c.login(t);
+            const auto batch = t.save({0});
+            if (t.live(0) || !batch.captures.empty()) {
+                std::printf("  FAILED case: %s\n", c.name);
+                CHECK(false);
+            }
+        }
+    }
+}
+// The one line that says why a storage is still not ready: only when a player really waits, then when the cause changes.
+void not_ready_line_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    JoinTest t;
+    size_t from = storage_logs.size();
+    std::string last;
+    auto said = [&] {
+        size_t n = 0;
+        for (size_t i = from; i < storage_logs.size(); ++i)
+            if (storage_logs[i].find("storage is not ready") != std::string::npos) {
+                ++n;
+                last = storage_logs[i];
+            }
+        return n;
+    };
+    auto says = [&](const char* text) { return last.find(text) != std::string::npos; };
+    uint64_t now = 1000;
+    auto wait = [&](uint64_t seconds) { // checked about once a second, as storage_pre does
+        for (uint64_t i = 0; i < seconds; ++i)
+            kitems::report_not_ready(now += 1000);
+    };
+
+    std::puts("  no line in a healthy session");
+    t.new_character(0, 0x40, 55, 0xC1);
+    wait(200); // nothing registered
+    review_register(90, "mod:lent", 8);
+    review_register(90, "mod:bag", 8);
+    t.log_in(0, 0x80, 55, 0xC1);
+    wait(60); // still joining
+    t.enter(0);
+    wait(115); // saves are about 30 s apart; one is missed now and then
+    t.save({0});
+    wait(5);
+    CHECK(t.restore(0, 55, 0xC1, 0) == KILN_OK);
+    t.step();
+    wait(200);
+    t.saved_character(1, 0x41, 66, 0xC2);
+    wait(3);
+    CHECK(t.restore(1, 66, 0xC2, 0) == KILN_OK);
+    t.step();
+    wait(200);
+    CHECK(said() == 0);
+    set_handle(1, 0); // the second player is gone; the lines below are the first one's
+
+    std::puts("  a new character no save captures: after two minutes, then per cause");
+    from = storage_logs.size();
+    t.new_character(0, 0xC0, 77, 0xC3);
+    wait(1); // the first check in game starts its clock
+    wait(119);
+    CHECK(said() == 0);
+    wait(1);
+    CHECK(said() == 1 && says("slot 0 ") && says("mod:bag, mod:lent: ") && says("a new character has no save yet"));
+    wait(100);
+    CHECK(said() == 1); // the same cause: quiet
+    t.save({0}); // joined; kiln.saves has not restored yet
+    wait(10);
+    CHECK(said() == 1); // a step on the way to ready is no news
+    wait(1);
+    CHECK(said() == 2 && says("kiln.saves has not handed over"));
+    CHECK(t.restore(0, 77, 0xC3, 0) == KILN_OK);
+    components.erase({1, kHashInventorySetup});
+    t.step();
+    wait(11);
+    CHECK(said() == 3 && says("inventory is not set up yet"));
+    review_player(1);
+    t.step();
+    wait(60);
+    CHECK(said() == 3); // ready: nothing to say
+
+    std::puts("  every other cause after 30 seconds in game");
+    auto after_30s = [&](const char* text) {
+        from = storage_logs.size();
+        wait(30);
+        const size_t before = said();
+        wait(1);
+        const bool ok = before == 0 && said() == 1 && says(text);
+        if (!ok)
+            std::printf("  FAILED line: expected \"%s\", got %zu then %zu: %s\n", text, before, said(), last.c_str());
+        return ok;
+    };
+    t.log_in(0, 0x100, 88, 0xC4);
+    game_join_apply(0, t.character.data(), Read::Failed);
+    t.enter(0);
+    CHECK(after_30s("the character read at the join is not tied to this player"));
+    t.record(0, 0x140, 88, 0xC4, KILN_PLAYER_IN_GAME);
+    t.step();
+    CHECK(after_30s("did not see this player log in"));
+    t.new_character(0, 0x180, 88, 0); // no character id
+    t.save({0});
+    CHECK(after_30s("a world save captured this new character, but Kiln could not read"));
+    kitems::join_hook_lost = true;
+    t.new_character(0, 0x1C0, 88, 0xC4);
+    CHECK(after_30s("hook on the game's join was switched off"));
+    kitems::join_hook_lost = false;
+
+    std::puts("  time the game did not run is no waiting");
+    from = storage_logs.size();
+    t.log_in(0, 0x200, 88, 0xC4);
+    game_join_apply(0, t.character.data(), Read::Failed);
+    t.enter(0);
+    wait(2);
+    kitems::report_not_ready(now += 600'000); // the PC slept ten minutes
+    wait(20);
+    CHECK(said() == 0);
+    wait(10);
+    CHECK(said() == 1);
+
+    std::puts("  storage off, not in game, and six lines at most");
+    from = storage_logs.size();
+    kitems::enabled = false;
+    kitems::detail = "test: the structural hooks are gone";
+    record_state[0] = KILN_PLAYER_LEAVING;
+    wait(60);
+    CHECK(said() == 0);
+    record_state[0] = KILN_PLAYER_IN_GAME;
+    wait(12);
+    CHECK(said() == 1 && says("player storage is off") && says("(test: the structural hooks are gone)"));
+    for (int i = 0; i < 12; ++i) {
+        kitems::enabled = i % 2 == 0;
+        wait(12);
+    }
+    CHECK(said() == 5); // the sixth of this connection: one came before the storage went off
+    kitems::enabled = true;
+}
 void init_caps_test() {
     fake_caps.header = {sizeof fake_caps, 1};
     fake_caps.report = &record_caps;
@@ -2462,6 +3087,11 @@ int main() {
     leave_timeout_tests();
     std::puts("storage native: carried_tests");
     carried_tests();
+    std::puts("storage native: new_character_join_tests");
+    new_character_join_tests();
+    new_character_carried_tests();
+    std::puts("storage native: not_ready_line_tests");
+    not_ready_line_tests();
     std::puts("storage native: guard_ready_tests");
     guard_ready_tests();
     std::puts("storage native: init_caps_test");

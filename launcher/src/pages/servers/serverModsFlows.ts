@@ -12,7 +12,7 @@ import type {
   ServerUndoResult,
 } from "../../api/commands";
 import { confirm } from "../../admin/ui";
-import { runTask, toast } from "../../ui";
+import { runTask, toast, undoAction } from "../../ui";
 import { t } from "../../i18n";
 import { flowRunning, runFlow, type FlowSpec, type StepSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
@@ -170,7 +170,7 @@ export function removed(s: ModsServer, r: ServerRemoveResult, names: string) {
   const detail = [t("servers.mods.settingsStay"), live, ...r.notes].filter(Boolean).join(" ");
   const backup = r.backup;
   toast.ok(t("servers.mods.removed", { names, server: s.name }), detail,
-    backup ? { ms: 20_000, actions: [{ label: t("servers.mods.undo"), onClick: () => void undoRemoval(s, backup) }] } : {});
+    backup ? { ms: 20_000, actions: [undoAction(() => void undoRemoval(s, backup), t("servers.mods.undo"))] } : {});
 }
 
 /** Puts a removal's backup back. */
