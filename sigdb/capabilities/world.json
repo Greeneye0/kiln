@@ -371,7 +371,7 @@
       "evidence": [
         "native/services/world/wraps.cpp:516",
         "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:189-201"
+        "managed/services/Kiln.Systems/Systems.cs:191-203"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."
@@ -1255,7 +1255,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.World/TransformScale.cs:187-248",
-        "managed/services/Kiln.World/TransformScale.cs:256-280"
+        "managed/services/Kiln.World/TransformScale.cs:257-281"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."

@@ -27,7 +27,7 @@
     "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1095": "var rc = _host.Set(_clientOwner",
     "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1": "// SPDX-License-Identifier",
     "managed/services/Kiln.Visuals/VisualsRuntime.cs:388": "\nif (Network.Available)",
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs:1276": "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default",
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs:1307": "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default",
     "managed/services/Kiln.Visuals/VisualsWire.cs:26": "public const string ChannelName =",
     "native/core/abi/services/kiln_body_physics.h:59": "* All or nothing. KILN_ERR_INVALID_ARGUMENT",
     "native/core/abi/services/kiln_model_ref.h:127": "typedef struct KilnModelRefApi",
