@@ -741,6 +741,25 @@ static void test_map_owner_per_mod() {
     CHECK(fake.empty());
 }
 
+// Two mods that set and draw one canvas id by turns, frame after frame: it stays the first one's. The owner follows the mod
+// that has the canvas, so nothing is ended and made again, and the calls leave no line a frame.
+static void test_map_owner_two_mods_one_id() {
+    reset();
+    mod_a.owner = 11, mod_b.owner = 12;
+    EmfCanvas c = spec(16, 16, 220, 220);
+    EmfCanvasCmd list[] = {map_cmd(0, 0, 2)};
+    CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+    canvas_client_step();
+    CHECK(creates == 1 && destroys == 0);
+    for (int i = 0; i < 600; ++i, clock_ms += 16) {
+        list[0] = map_cmd(static_cast<float>(i), 0, 2);
+        CHECK(!canvas_api_set(&mod_b, "a", &c) && !canvas_api_draw(&mod_b, "a", list, 1));
+        CHECK(canvas_api_set(&mod_a, "a", &c) && canvas_api_draw(&mod_a, "a", list, 1));
+        canvas_client_step();
+    }
+    CHECK(creates == 1 && destroys == 0 && fake.size() == 1u && fake.begin()->second.owner == 11 && logs.empty());
+}
+
 // A mod that unloads while its map shows: kiln.map sweeps the canvas and refuses the owner. The adapter takes that as the
 // end of that map: nothing said, nothing asked again and again, nothing left, the other mod's map goes on.
 static void test_map_owner_gone() {
@@ -901,6 +920,7 @@ int main() {
     test_map_per_canvas();
     test_world_stop();
     test_map_owner_per_mod();
+    test_map_owner_two_mods_one_id();
     test_map_owner_gone();
     test_shutdown_is_final();
     test_hidden_costs_nothing();

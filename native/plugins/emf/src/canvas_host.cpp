@@ -4,13 +4,14 @@
 // command, and the private service kiln.emf.canvas (canvas_service.h) that gives Kiln.Ui everything else. See canvas_host.h.
 //
 // kiln.map canvases (docs/kiln/services/map-views-and-pan.md, "EMF canvases"): one per canvas that is not hidden and whose
-// list has a MAP command (the last one counts), owned by kiln-emf's own owner and named "EMF <mod>:<id>". The rectangle is the
-// EMF canvas laid out against the game's UI canvas (1080 canvas units = its height); the world bounds put the command's point at
-// the centre at a[2] metres per canvas unit with the rectangle's aspect. The UI canvas's size is not given by canvas_info(0)
-// (canvas 0 is the service); a canvas that was drawn reports it. Until one has, the canvases are laid out against 1920 x 1080,
-// the size the game's UI starts from, and laid out again when a drawn one says otherwise. A rectangle that is inside the
-// size believed but that kiln.map calls off the screen says the belief is too big (a window made smaller: kiln.map tells no size
-// with that answer): the canvases are laid out against a smaller one until one is drawn and tells the real size.
+// list has a MAP command (the last one counts), owned by the calling mod's own owner (kiln-emf's for a mod that has none) and
+// named "EMF <mod>:<id>". The rectangle is the EMF canvas laid out against the game's UI canvas (1080 canvas units = its
+// height); the world bounds put the command's point at the centre at a[2] metres per canvas unit with the rectangle's aspect.
+// The UI canvas's size is not given by canvas_info(0) (canvas 0 is the service); a canvas that was drawn reports it. Until one
+// has, the canvases are laid out against 1920 x 1080, the size the game's UI starts from, and laid out again when a drawn one
+// says otherwise. A rectangle that is inside the size believed but that kiln.map calls off the screen says the belief is too
+// big (a window made smaller: kiln.map tells no size with that answer): the canvases are laid out against a smaller one until
+// one is drawn and tells the real size.
 //
 // What kiln.map answers is never the mod's problem: a list stays, and the map is tried again by itself.
 //  - no kiln.map, an older one or a table without one of the four functions: nothing is marked as done, the canvases are made
