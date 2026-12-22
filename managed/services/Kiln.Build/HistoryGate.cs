@@ -222,23 +222,46 @@ internal sealed partial class JournalReversal
                 parts.Add(new(rest, HistoryPart.Ground,
                     () => HistoryPart.Round(box, rest, k => before[k] != after[k]) is { } changed ? [HistoryBox.Of(changed)] : []));
         }
-        for (var i = _waterPatch; i >= 0; i--) WaterParts(i, parts);
-        SweepParts(parts);
+        if (!_drawDone)
+        {
+            if (_waterPatch >= 0)
+            {
+                for (var i = _waterPatch; i >= 0; i--) WaterParts(i, pour: false, parts);
+                SweepParts(DrawPlan, parts);
+            }
+            else if (_sweep is { Left.Units: > 0 } s) SweepParts(s.Columns.Take(s.Count), parts);
+        }
+        if (!_pourDone)
+        {
+            if (!_drawDone)
+            {
+                for (var i = entry.Water.Count - 1; i >= 0; i--) WaterParts(i, pour: true, parts);
+                SweepParts(PourPlan, parts);
+            }
+            else if (_waterPatch >= 0)
+            {
+                for (var i = _waterPatch; i >= 0; i--) WaterParts(i, pour: true, parts);
+                SweepParts(PourPlan, parts);
+            }
+            else if (_sweep is { Left.Units: > 0 } s) SweepParts(s.Columns.Take(s.Count), parts);
+        }
         if (_props) return parts;
         foreach (var p in Removals(null)) parts.Add(HistoryPart.Prop(p.Position, GameplayActions.Break));
         foreach (var p in PutBacks(null)) parts.Add(HistoryPart.Prop(p.Position, GameplayActions.Build));
         return parts;
     }
 
-    // One part per run of cells with water still to reverse.
-    private void WaterParts(int index, List<HistoryPart> parts)
+    // One part per run of cells with water still to reverse in this direction.
+    private void WaterParts(int index, bool pour, List<HistoryPart> parts)
     {
         var patch = entry.Water[index];
+        var len = patch.Credits.Length;
+        var current = index == _waterPatch && pour == Pouring;
         var start = -1;
-        for (var y = 0; y <= patch.Credits.Length; y++)
+        for (var y = 0; y <= len; y++)
         {
-            var wet = y < patch.Credits.Length && patch.Credits[y] != 0
-                && !(index == _waterPatch && _waterOrder is { } done && Array.IndexOf(done, y, 0, _waterStep) >= 0);
+            var wet = y < len && Matches(patch.Credits[y], pour)
+                && !(current && (pour ? y < _waterStep : len - 1 - y < _waterStep));
             if (wet) { if (start < 0) start = y; continue; }
             if (start < 0) continue;
             var asked = HistoryPart.Footprint(patch.Box with { Y = patch.Box.Y + start, SizeY = y - start });

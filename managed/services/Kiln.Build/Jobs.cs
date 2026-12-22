@@ -239,6 +239,8 @@ public sealed partial class BuildJob
             if (_rollbackRequested && _rollback is null) _rollback = Rollback();
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
+            // Count down a post-cut settle wait once per server tick so rollback never hangs before pouring water back.
+            _rollback?.Settled();
             var used = 0;
             var water = false;
             var started = _pace?.Start() ?? 0;
@@ -272,6 +274,7 @@ public sealed partial class BuildJob
         var count = _rollback!.Step(budget, split);
         if (_rollback.Done) Finish(false, _rollback.Result.Complete);
         else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
+        else if (count == 0 && _rollback.WaitingToSettle) _loadingSince = null;  // wait after a cut never counts against LoadTimeout
         else if (count == 0 && TileWaitExpired())
         { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : _rollback.WaitingForItems ? "; rollback could not give a container's items back in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
         else if (count > 0) _loadingSince = null;

@@ -20,13 +20,11 @@ internal sealed partial class JournalReversal
         // saw the run, before water that came back could be seen there (First); null: dry.
         internal long? Held, First;
         internal bool Seen;
-        internal bool Adds, Removes;  // the reversal writes water into it, takes water out of it
         internal long Fill, Drain;    // how far up and how far down it may be brought (Reach)
         internal int AreaTop;         // the highest High of the runs its water touched, directly or through others
         internal WaterRules[] Rules = [];
         // The runs in the four columns round it whose water overlapped its own in height: water moves between them.
         internal readonly List<WaterRun> Beside = new(4);
-        internal WaterPatch? Record;  // what the walk has written there: a patch of the inverse, or one of _unrecorded
         internal long Floor => Low * (long)Water.UnitsPerCell;
     }
 
@@ -37,6 +35,7 @@ internal sealed partial class JournalReversal
         internal readonly long Target = target;
         internal readonly CellBox Looked = new(run.X, run.Low, run.Z, 1, Math.Max(1, top - run.Low), 1);
         internal long Surface;  // as last looked at
+        internal WaterPatch? Record;  // what this direction's walk has written there: a patch of the inverse, or in _unrecorded
     }
 
     // The volume the level kept from its cells in one direction, by the cell it was recorded at. What is moved instead
@@ -94,36 +93,31 @@ internal sealed partial class JournalReversal
     private const int BriefColumns = 128;
 
     private readonly Leftover _toPour = new(), _toDraw = new();
-    private bool _swept = entry.Water.Count == 0;
-    private readonly List<WaterSweep> _sweeps = new();
-    private readonly List<WaterRun> _unrecorded = new();  // runs whose Record is not in the inverse yet
-    private Dictionary<(int X, int Z), List<WaterPatch>>? _written;  // the inverse's patches by column, once the walk writes
-    private (List<SweptColumn> Pour, List<SweptColumn> Draw)? _plan;
+    private WaterSweep? _sweep;
+    private readonly List<SweptColumn> _unrecorded = new();  // columns whose Record is not in the inverse yet
+    private Dictionary<(int X, int Z), List<WaterPatch>>? _written;  // the current pass's inverse patches by column
+    private int _passInverseStart;  // where the current water pass's patches start in Inverse.Water
+    private List<SweptColumn>? _pourPlan, _drawPlan;
 
     // What each patch's credits asked for, before any was used: water into its cells, out of them, or both. One without any
     // left was used up by a job's rollback that stopped; what the edit did there says it, so that the columns whose own
-    // water is back are still there for what is left of the others'.
+    // water is back are still there for what is left of the others'. Initialized in JournalReversal's constructor.
     [Flags] private enum Moves : byte { None, Adds = 1, Removes = 2 }
-    private readonly Moves[] _moves = Array.ConvertAll(entry.Water.ToArray(), static p =>
+    private readonly Moves[] _moves;
+
+    // The columns of one direction, from the patches as they were recorded. Worked out once per direction, only when
+    // something is left to move in that direction or a gate asks about it: it goes over the whole entry.
+    private List<SweptColumn> PourPlan => _pourPlan ??= PlanSweep(entry.Water, _moves, pour: true);
+    private List<SweptColumn> DrawPlan => _drawPlan ??= PlanSweep(entry.Water, _moves, pour: false);
+
+    private static List<SweptColumn> PlanSweep(List<WaterPatch> patches, Moves[] moves, bool pour)
     {
-        var moves = Moves.None;
-        foreach (var credit in p.Credits) moves |= Of(credit);
-        for (var i = 0; moves == Moves.None && i < p.Credits.Length; i++) moves = Of(p.After[i] - p.Before[i]);
-        return moves;
-
-        static Moves Of(int change) => change < 0 ? Moves.Adds : change > 0 ? Moves.Removes : Moves.None;
-    });
-
-    // The columns of both directions, from the patches as they were recorded. Worked out once, when something is left to
-    // move or a gate asks about it: it goes over the whole entry.
-    private (List<SweptColumn> Pour, List<SweptColumn> Draw) Plan => _plan ??= PlanSweeps(entry.Water, _moves);
-
-    private static (List<SweptColumn>, List<SweptColumn>) PlanSweeps(List<WaterPatch> patches, Moves[] moves)
-    {
-        var at = new Dictionary<(int X, int Z), int>(patches.Count);
-        var columns = new List<(int First, List<int>? More)>(patches.Count);  // indexes of a column's patches, in order
+        var want = pour ? Moves.Adds : Moves.Removes;
+        var at = new Dictionary<(int X, int Z), int>();
+        var columns = new List<(int First, List<int>? More)>();  // indexes of a column's matching patches, in order
         for (var i = 0; i < patches.Count; i++)
         {
+            if ((moves[i] & want) == 0) continue;
             var key = (patches[i].Box.X, patches[i].Box.Z);
             if (at.TryAdd(key, columns.Count)) { columns.Add((i, null)); continue; }
             var c = at[key];
@@ -134,7 +128,7 @@ internal sealed partial class JournalReversal
         var firstRun = new int[columns.Count + 1];  // runs[firstRun[c]..firstRun[c + 1]] are column c's
         for (var c = 0; c < columns.Count; c++)
         {
-            Runs(patches, moves, columns[c].First, columns[c].More, runs);
+            Runs(patches, pour, columns[c].First, columns[c].More, runs);
             firstRun[c + 1] = runs.Count;
         }
         for (var c = 0; c < columns.Count; c++)
@@ -149,22 +143,29 @@ internal sealed partial class JournalReversal
                     { runs[i].Beside.Add(runs[j]); runs[j].Beside.Add(runs[i]); }
             }
         }
-        Reach(runs);
-        var pour = new List<SweptColumn>();
-        var draw = new List<SweptColumn>();
+        Reach(runs, pour);
+        var result = new List<SweptColumn>(runs.Count);
         foreach (var run in runs)
         {
-            if (run.Adds && run.Fill > run.Floor)
-                pour.Add(new(run, run.Fill, Math.Min(run.Limit, Math.Max(run.High, CeilingCell(run.Fill)))));
-            if (run.Removes) draw.Add(new(run, run.Drain, Math.Min(run.Limit, run.AreaTop)));
+            if (pour)
+            {
+                if (run.Fill > run.Floor)
+                    result.Add(new(run, run.Fill, Math.Min(run.Limit, Math.Max(run.High, CeilingCell(run.Fill)))));
+            }
+            else result.Add(new(run, run.Drain, Math.Min(run.Limit, run.AreaTop)));
         }
-        return (pour, draw);
+        return result;
     }
 
     private static int CeilingCell(long surface) => (int)((surface + Water.UnitsPerCell - 1) / Water.UnitsPerCell);
+    private static bool Opposite(WaterPatch p, int cell, bool pour)
+    {
+        var d = p.Directions is { } dir ? dir[cell] : p.Credits[cell];
+        return pour ? d > 0 : d < 0;
+    }
 
-    // Adds the runs of one column, lowest first: cells next to each other that held water in any of its patches.
-    private static void Runs(List<WaterPatch> all, Moves[] moves, int first, List<int>? more, List<WaterRun> runs)
+    // Adds the runs of one column, lowest first: cells next to each other that held water in any of its patches for this direction.
+    private static void Runs(List<WaterPatch> all, bool pour, int first, List<int>? more, List<WaterRun> runs)
     {
         var box = all[first].Box;
         int bottom = box.Y, top = box.Y + box.SizeY, count = 1 + (more?.Count ?? 0), start = runs.Count;
@@ -179,8 +180,10 @@ internal sealed partial class JournalReversal
         {
             var p = all[k == 0 ? first : more![k - 1]];
             for (var i = 0; i < p.Credits.Length; i++)
-                // (a cell with neither water nor credit: dry, or one a reversal's record did not write)
-                if (p.Before[i] != 0 || p.After[i] != 0 || p.Credits[i] != 0) wet[p.Box.Y - bottom + i] = true;
+                // (a cell with neither water nor credit: dry, or one a reversal's record did not write;
+                // a cell whose credit belongs to the other pass stays with that pass's plan)
+                if (!Opposite(p, i, pour) && (p.Before[i] != 0 || p.After[i] != 0 || p.Credits[i] != 0))
+                    wet[p.Box.Y - bottom + i] = true;
         }
         for (var i = 0; i < wet.Length; i++)
         {
@@ -195,14 +198,13 @@ internal sealed partial class JournalReversal
         for (var k = 0; k < count; k++)
         {
             var run = runs[r];
-            var index = k == 0 ? first : more![k - 1];
-            var p = all[index];
+            var p = all[k == 0 ? first : more![k - 1]];
             int from = Math.Max(run.Low, p.Box.Y) - p.Box.Y, to = Math.Min(run.High, p.Box.Y + p.Box.SizeY) - p.Box.Y;
             long? surface = null;
             bool saw = false, wetBelow = false, stands = true;
             for (var i = from; i < to; i++)
             {
-                if (p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0) continue;
+                if (Opposite(p, i, pour) || p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0) continue;
                 saw = true;
                 if (p.Before[i] == 0) continue;
                 surface = (p.Box.Y + i) * (long)Water.UnitsPerCell + p.Before[i];
@@ -213,31 +215,35 @@ internal sealed partial class JournalReversal
                 wetBelow = true;
             }
             if (!saw) continue;
-            run.Adds |= (moves[index] & Moves.Adds) != 0;
-            run.Removes |= (moves[index] & Moves.Removes) != 0;
             if (run.Rules.Length == 0) run.Rules = p.Rules;
             else if (p.Rules.Length > 0) run.Rules = WaterRules.Merge(run.Rules, p.Rules);
             if (!run.Seen) { run.Seen = true; run.First = surface; }
         }
     }
 
-    // How far each run may be filled and drained. A column whose turn came late was recorded with the water that had run
+    // How far each run may be filled or drained. A column whose turn came late was recorded with the water that had run
     // into or out of it by then, so its neighbours say more: water side by side stood at one level, as far as that is above
     // both floors. The highest level that reached a run is what it may be filled to, the lowest it drained toward what it
     // may be drawn down to. A ridge between two pools ends both at its top.
-    private static void Reach(List<WaterRun> runs)
+    private static void Reach(List<WaterRun> runs, bool pour)
     {
         var next = new PriorityQueue<WaterRun, long>();
-        foreach (var run in runs)
+        if (pour)
         {
-            run.Fill = run.Held ?? long.MinValue;
-            if (run.Held is not null) next.Enqueue(run, -run.Fill);
-        }
-        while (next.TryDequeue(out var run, out var order))
-        {
-            if (-order != run.Fill) continue;  // raised since
-            foreach (var o in run.Beside)
-                if (run.Fill > o.Floor && run.Fill > o.Fill) { o.Fill = run.Fill; next.Enqueue(o, -o.Fill); }
+            foreach (var run in runs)
+            {
+                run.Fill = run.Held ?? long.MinValue;
+                if (run.Held is not null) next.Enqueue(run, -run.Fill);
+            }
+            while (next.TryDequeue(out var run, out var order))
+            {
+                if (-order != run.Fill) continue;  // raised since
+                foreach (var o in run.Beside)
+                    if (run.Fill > o.Floor && run.Fill > o.Fill) { o.Fill = run.Fill; next.Enqueue(o, -o.Fill); }
+            }
+            foreach (var run in runs)
+                if (run.Fill != long.MinValue) run.Fill = Math.Min(run.Fill, run.Limit * (long)Water.UnitsPerCell);
+            return;
         }
         foreach (var run in runs)
         {
@@ -261,24 +267,36 @@ internal sealed partial class JournalReversal
                     if (o.AreaTop == 0) { o.AreaTop = o.High; area.Add(o); top = Math.Max(top, o.High); }
             foreach (var run in area) run.AreaTop = top;
         }
-        foreach (var run in runs)
-            if (run.Fill != long.MinValue) run.Fill = Math.Min(run.Fill, run.Limit * (long)Water.UnitsPerCell);
     }
 
-    // What the main pass left to move, decided when its last patch is done. The measure of a whole walk is that of an
+    // What this pass's main walk left to move, decided when its last patch is done. The measure of a whole walk is that of an
     // incomplete result: a sampling's few units are not worth one.
-    private void BeginSweeps()
+    private void BeginSweep(bool pour)
     {
-        if (_toDraw.Units > 0) _sweeps.Add(new(false, _toDraw, Plan.Draw, Brief(_toDraw)));  // drawing first, as the main pass
-        if (_toPour.Units > 0) _sweeps.Add(new(true, _toPour, Plan.Pour, Brief(_toPour)));
-        _swept = _sweeps.Count == 0;
+        var left = pour ? _toPour : _toDraw;
+        if (left.Units > 0)
+        {
+            var columns = pour ? PourPlan : DrawPlan;
+            if (columns.Count > 0) { _sweep = new(pour, left, columns, Brief(left)); return; }
+        }
+        FinishWaterPass(pour);
+    }
+
+    private void FinishWaterPass(bool pour)
+    {
+        _sweep = null;
+        if (pour) { _pourDone = true; return; }
+        _drawDone = true;
+        _written = null;
+        _passInverseStart = Inverse.Water.Count;
+        if (!_pourDone) StartWaterPass(pour: true);
     }
     private bool Brief(Leftover left) => !WaterShort(left.Units, _waterRecorded);
 
     // One step: one column looked at or written (the water pace counts it).
     private int StepSweep(HistoryGate? gate)
     {
-        var s = _sweeps[0];
+        var s = _sweep!;
         if (s.Left.Units <= 0 || s.Next >= s.Count)
         {
             EndPass(s);
@@ -308,7 +326,7 @@ internal sealed partial class JournalReversal
         if (gate?.Calls != calls && !Same(c, units, s.Pour, surface, n)) { s.Changed = true; s.Next++; return 1; }
         if (Refusal(run.Rules, cells) is { Length: > 0 } refusal) { s.Passed(refusal); return 1; }
 
-        Recording(run);  // room for the record before the write
+        Recording(c);  // room for the record before the write
         // the cell the game is asked at: the one the water goes on, or the top of what is there
         var aim = (int)Math.Floor((s.Pour ? surface : surface - 1) / (double)Water.UnitsPerCell);
         var center = Kiln.Water.Center(new(run.X, aim, run.Z));
@@ -333,7 +351,7 @@ internal sealed partial class JournalReversal
             if (moved > 0)
             {
                 _run.Reached(cells);
-                Note(run, units, surface, s.Pour, moved);
+                Note(c, units, surface, s.Pour, moved);
                 s.Left.Take(moved);
                 s.Moved += moved;
                 _waterRestored += moved; _waterMissing -= moved;
@@ -400,21 +418,23 @@ internal sealed partial class JournalReversal
         if (WaterShort(s.Left.Units, _waterRecorded))
             foreach (var why in s.Why) Incomplete(why);
         AddWaterRecord();  // (first: should it fail, this sweep is still the current one)
-        _sweeps.RemoveAt(0);
-        _swept = _sweeps.Count == 0;
+        FinishWaterPass(s.Pour);
     }
 
-    // Where what the walk writes in this run is recorded. The inverse's newest patch over the run takes it, so that undo and
-    // redo in turn do not add a patch a column each time; else a patch of its own.
-    private void Recording(WaterRun run)
+    // Where what this direction's walk writes in this run is recorded. The inverse's newest patch of the current pass
+    // over the run takes it, so that undo and redo in turn do not add a patch a column each time while draw and pour keep
+    // separate records; else a patch of its own.
+    private void Recording(SweptColumn c)
     {
-        if (run.Record is null)
+        if (c.Record is null)
         {
+            var run = c.Run;
             if (_written is null)
             {
                 var written = new Dictionary<(int X, int Z), List<WaterPatch>>();
-                foreach (var p in Inverse.Water)
+                for (var i = _passInverseStart; i < Inverse.Water.Count; i++)
                 {
+                    var p = Inverse.Water[i];
                     if (!written.TryGetValue((p.Box.X, p.Box.Z), out var column)) written[(p.Box.X, p.Box.Z)] = column = new(1);
                     column.Add(p);
                 }
@@ -427,18 +447,18 @@ internal sealed partial class JournalReversal
                     if (p.Box.Y <= run.Low && p.Box.Y + p.Box.SizeY >= run.Limit)
                     {
                         p.Rules = WaterRules.Merge(p.Rules, run.Rules);
-                        run.Record = p;
+                        c.Record = p;
                         break;
                     }
                     if (p.Box.Y < run.Limit && p.Box.Y + p.Box.SizeY > run.Low) break;  // a part of it: that order stays
                 }
-            if (run.Record is null)
+            if (c.Record is null)
             {
                 Inverse.Water.EnsureCapacity(Inverse.Water.Count + _unrecorded.Count + 1);
                 _unrecorded.EnsureCapacity(_unrecorded.Count + 1);
                 var height = run.Limit - run.Low;
-                run.Record = new(new(run.X, run.Low, run.Z, 1, height, 1), new ushort[height], new ushort[height]) { Rules = run.Rules };
-                _unrecorded.Add(run);
+                c.Record = new(new(run.X, run.Low, run.Z, 1, height, 1), new ushort[height], new ushort[height]) { Rules = run.Rules };
+                _unrecorded.Add(c);
             }
         }
         Inverse.WaterChanged();
@@ -446,9 +466,10 @@ internal sealed partial class JournalReversal
 
     // `amount` units written at the run's surface (poured up from it, or drawn down from it) go into its record cell by cell,
     // as the write's own cells would.
-    private static void Note(WaterRun run, ushort[] looked, long surface, bool pour, int amount)
+    private static void Note(SweptColumn c, ushort[] looked, long surface, bool pour, int amount)
     {
-        var record = run.Record!;
+        var run = c.Run;
+        var record = c.Record!;
         var y = (int)Math.Floor((pour ? surface : surface - 1) / (double)Water.UnitsPerCell);
         for (; amount > 0 && y >= run.Low && y < run.Limit; y += pour ? 1 : -1)
         {
@@ -464,12 +485,9 @@ internal sealed partial class JournalReversal
         }
     }
 
-    // The columns still to be moved over, as the gate asks about them before the first write: those of the walk that has
-    // begun, else all there can be.
-    private void SweepParts(List<HistoryPart> parts)
+    // The columns still to be moved over in one pass, as the gate asks about them before the first write.
+    private static void SweepParts(IEnumerable<SweptColumn> columns, List<HistoryPart> parts)
     {
-        if (_swept) return;
-        var columns = _sweeps.Count == 0 ? Plan.Draw.Concat(Plan.Pour) : _sweeps.Where(s => s.Left.Units > 0).SelectMany(s => s.Columns.Take(s.Count));
         foreach (var c in columns)
         {
             var asked = HistoryPart.Footprint(c.Looked);

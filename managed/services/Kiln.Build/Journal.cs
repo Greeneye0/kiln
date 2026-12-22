@@ -135,8 +135,9 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
                 old.Credits[i] = 0; moved = true;
             }
             // The moved credit is reversed under the rules of every edit that contributed to it.
-            if (moved) patch.Rules = WaterRules.Merge(patch.Rules, old.Rules);
+            if (moved) { patch.Rules = WaterRules.Merge(patch.Rules, old.Rules); old.UpdateDirections(); }
         }
+        patch.UpdateDirections();
         column.Add(patch);
         Water.Add(patch);
         _waterIndexed = Water.Count;
@@ -387,18 +388,53 @@ internal static class Journal
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; the only mod callback
 // between reading and writing is a BasePermission, and what that changed is read again and left alone. Its inverse contains
 // only actual changes, never cells skipped as conflicts.
-internal sealed partial class JournalReversal(JournalEntry entry, bool redo = false)
+internal sealed partial class JournalReversal
 {
-    private int _waterPatch = entry.Water.Count - 1, _waterStep;
-    private int[]? _waterOrder;
-    private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
+    private readonly JournalEntry entry;
+    private readonly bool redo;
+    private int _waterPatch = -1, _waterStep;
+    private bool _drawDone, _pourDone;
+    private long _waterRestored, _waterMissing;
     // The water this reversal is to restore, in units: every patch's credit and the volume the edit could not sample.
-    private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
+    private readonly long _waterRecorded;
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
-    internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner) { Literal = true };  // JournalEntry.Literal
-    private int _patch = entry.Cells.Count - 1;
+    internal readonly JournalEntry Inverse;  // JournalEntry.Literal
+    private int _patch;
     private CellSlabs? _cells;  // the current patch's slices, whole engine blocks (since 0.2.0-dev.32.18)
+
+    internal JournalReversal(JournalEntry entry, bool redo = false)
+    {
+        this.entry = entry;
+        this.redo = redo;
+        _waterMissing = entry.WaterUnknownUnits;
+        _waterRecorded = entry.WaterUnknownUnits;
+        Inverse = new(entry.Kind, entry.Owner) { Literal = true };
+        _patch = entry.Cells.Count - 1;
+        _moves = new Moves[entry.Water.Count];
+        bool hasDraw = false, hasPour = false;
+        for (var i = 0; i < entry.Water.Count; i++)
+        {
+            var p = entry.Water[i];
+            var moves = Moves.None;
+            foreach (var credit in p.Credits)
+            {
+                if (credit > 0) { hasDraw = true; moves |= Moves.Removes; _waterRecorded += credit; }
+                else if (credit < 0) { hasPour = true; moves |= Moves.Adds; _waterRecorded -= (long)credit; }
+            }
+            if (p.Directions is { } dir)
+                foreach (var d in dir) moves |= d < 0 ? Moves.Adds : d > 0 ? Moves.Removes : Moves.None;
+            else if (moves == Moves.None)
+                for (var j = 0; moves == Moves.None && j < p.Credits.Length; j++)
+                    moves = p.After[j] < p.Before[j] ? Moves.Adds : p.After[j] > p.Before[j] ? Moves.Removes : Moves.None;
+            if (moves == (Moves.Adds | Moves.Removes) && p.Directions is null) p.UpdateDirections();
+            _moves[i] = moves;
+        }
+        _drawDone = !hasDraw;
+        _pourDone = !hasPour;
+        if (!_drawDone) StartWaterPass(pour: false);
+        else if (!_pourDone) StartWaterPass(pour: true);
+    }
     // The last step wrote nothing because the rest of the caller's budget holds no whole block (and it allowed no split).
     internal bool NeedsRoom { get; private set; }
     // The last step was a water step (one cell of a column), not a voxel slice: callers pace water steps on their own.
@@ -447,12 +483,12 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     {
         if (_waterInverse is not null && Array.Exists(_waterInverse.Credits, c => c != 0)) Inverse.AddWater(_waterInverse);
         _waterInverse = null;
-        foreach (var run in _unrecorded)
-            if (Array.Exists(run.Record!.Credits, units => units != 0)) Inverse.AddWater(run.Record);  // it stays the run's record
-            else run.Record = null;
+        foreach (var c in _unrecorded)
+            if (Array.Exists(c.Record!.Credits, units => units != 0)) Inverse.AddWater(c.Record);  // it stays the column's record
+            else c.Record = null;
         _unrecorded.Clear();
     }
-    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _swept && _itemsDone;
+    internal bool Done => _drawDone && _patch < 0 && _props && _pourDone && _itemsDone;
     internal UndoResult Result
     {
         get
@@ -498,8 +534,8 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     {
         WaitingForWater = false; WaitingForItems = false; WaitingToSettle = false;
         NeedsRoom = false; StepWasWater = false; Denied = null;
-        // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if ((_waterPatch >= 0 || !_swept) && (!redo || _patch < 0 && _props)) return StepWaterTurn(gate);
+        // Same order for undo, redo and rollback (since 1.0): draw recorded water out, then cells, then props, then pour.
+        if (!_drawDone) return StepWaterTurn(gate);
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -627,9 +663,8 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
             states.After();
             _props = true;
         }
-        // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        if (_waterPatch < 0 && _swept) return StepItems();
-        return StepWaterTurn(gate);
+        if (!_pourDone) return StepWaterTurn(gate);
+        return StepItems();
     }
 
     // The water's turn: the recorded patches, then what the water level kept them from (JournalWaterSweep.cs).
@@ -715,8 +750,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
 
     private int StepWater(HistoryGate? gate)
     {
-        // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
-        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
+        // Unchanged cells and cells of the other pass are skipped by SkipWater, so a tall column costs only its wet cells.
         if (_waterPatch < 0) return 1;
         var patch = entry.Water[_waterPatch];
         var cell = WaterCell;
@@ -777,7 +811,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                     WaitingForWater = true; return 0;
                 }
                 if (_cut && inverse is not null && credit < 0 && result is (WaterStatus.Ok, 0) && _asked < AsksPerCell
-                    && _askedInAll < AsksInAll && Open(Kiln.Water.World.Read(box)[0]))
+                    && _askedInAll < AsksInAll && Kiln.Water.World.IsLoaded(box) && Open(Kiln.Water.World.Read(box)[0]))
                 {
                     Reversed(patch, inverse, cell, credit, now, 0);
                     _run.Box = reached;
@@ -806,23 +840,40 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
         inverse.Credits[cell] = units == 0 ? 0 : next - now;
     }
 
+    private bool Pouring => _drawDone;
+    private static bool Matches(int credit, bool pour) => pour ? credit < 0 : credit > 0;
+
     // The cell the current step reverses. The game's Remove lowers a column's surface and its Add stacks on it, whatever
-    // cell they aim at (kw-lab, server 27054986): removals go top-down and additions bottom-up, so each step's sample is
-    // the cell the game changes. Walked bottom-up, a filled column's undo took half of it (the upper cells read dry first).
-    private int WaterCell => (_waterOrder ??= WaterOrder(entry.Water[_waterPatch]))[_waterStep];
-    private static int[] WaterOrder(WaterPatch patch)
+    // cell they aim at (kw-lab, server 27054986): draw goes top-down and pour bottom-up, so each step's sample is the cell
+    // the game changes. Walked bottom-up, a filled column's undo took half of it (the upper cells read dry first).
+    private int WaterCell => Pouring ? _waterStep : entry.Water[_waterPatch].Credits.Length - 1 - _waterStep;
+
+    private void StartWaterPass(bool pour)
     {
-        var cells = Enumerable.Range(0, patch.Credits.Length);
-        return cells.Where(i => patch.Credits[i] > 0).Reverse().Concat(cells.Where(i => patch.Credits[i] <= 0)).ToArray();
+        _waterPatch = entry.Water.Count - 1;
+        _waterStep = 0;
+        SkipWater(pour);
+    }
+
+    private void SkipWater(bool pour)
+    {
+        while (_waterPatch >= 0)
+        {
+            var patch = entry.Water[_waterPatch];
+            var len = patch.Credits.Length;
+            while (_waterStep < len && !Matches(patch.Credits[pour ? _waterStep : len - 1 - _waterStep], pour)) _waterStep++;
+            if (_waterStep < len) return;
+            AddWaterRecord();  // (first: should it fail, this patch is still the current one)
+            _waterPatch--; _waterStep = 0;
+        }
+        BeginSweep(pour);
     }
 
     private void NextWaterCell()
     {
         _asked = 0;
-        if (_waterStep + 1 < entry.Water[_waterPatch].Before.Length) { _waterStep++; return; }
-        AddWaterRecord();  // (first: should it fail, this patch is still the current one)
-        _waterPatch--; _waterStep = 0; _waterOrder = null;
-        if (_waterPatch < 0) BeginSweeps();
+        _waterStep++;
+        SkipWater(Pouring);
     }
 
     private static string Refusal(WaterRules[] recorded, CellBox cell)
@@ -1099,6 +1150,7 @@ public static partial class Build
                         await new HistoryWait(run);
                         reversal.Settled();
                         waitStart = DateTime.UtcNow;
+                        waterSteps = 0;
                         left = pace?.PerTick ?? _jobSettings.CellsPerTick;
                         started = pace?.Start() ?? 0;
                         continue;
@@ -1107,6 +1159,7 @@ public static partial class Build
                     {
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
+                        waterSteps = 0;
                         if (run.Cleanup) await new HistoryWait(run); else await WaterTick(run);
                         if (run.Gone) return null;  // the next run goes on with it
                         started = pace?.Start() ?? 0;
@@ -1121,6 +1174,7 @@ public static partial class Build
                             throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     }
                     await new HistoryWait(run);
+                    waterSteps = 0;
                     left = pace?.PerTick ?? _jobSettings.CellsPerTick;
                     started = pace?.Start() ?? 0;
                     continue;

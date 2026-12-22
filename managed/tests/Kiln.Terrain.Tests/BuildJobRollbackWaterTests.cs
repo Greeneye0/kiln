@@ -89,12 +89,18 @@ public sealed partial class WaterTests
     {
         using var kiln = Start(out var f);
         var soil = new CellBox(96, 104, 64, 4, 4, 4);
-        Full(f, [(64, 64)]);
-        var job = Drained(kiln, Box, new() { Actor = new(96335) });
-        kiln.Run(() => Build.Write(soil, Enumerable.Repeat(Voxel.Of(3), 64).ToArray(), job.Options));
+        var options = new BuildOptions { Actor = new(96335) };
+        var job = kiln.Run(() => Build.StartJob(new CellBox(32, 104, 32, 1, 1, 1), (_, v) => v, options));
+        kiln.Run(() =>
+        {
+            job.Hold();
+            var filled = Water.Fill(Box, new() { Actor = options.Actor, Transaction = job.Options.Transaction, ColumnsPerStep = 4096 });
+            Assert.True(filled.IsCompletedSuccessfully && filled.Result.Ok, filled.Exception?.ToString());
+            Build.Write(soil, Enumerable.Repeat(Voxel.Of(3), 64).ToArray(), job.Options);
+        });
         kiln.Run(job.Cancel);
         Assert.InRange(kiln.StepUntil(() => job.Completed.IsCompleted, 10), 1, 2);
-        Assert.Equal(512, Total(f));
+        Assert.Equal(0, Total(f));
         Assert.All(kiln.Run(() => Build.Read(soil)), v => Assert.Equal(Voxel.Air, v));
     }
 }
