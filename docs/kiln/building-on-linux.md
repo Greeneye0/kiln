@@ -46,7 +46,8 @@ satisfies `>=0.2.0-dev.32.36` and `>=0.2.0-dev.32.37`, not a later release's ran
 | a release (its export's `VERSION` is `0.2.0-dev.32.37`, `0.2.0`, a quick fix `0.2.0-dev.32.37.1`) | exactly that, unchanged |
 | a local build of a committed tree (`VERSION` is `0.2.0-dev`) | `<current release>.local`, e.g. `0.2.0-dev.32.37.local` |
 | a tree whose versions.md line is missing or is not a numbered release (`TBD`, `0.2.0-dev`) | `VERSION` as it is, and every build warns (`version.sh build` and CMake on stderr, cargo, MSBuild) |
-| a tree whose versions.md line names another `X.Y.Z` than `VERSION` (after a stable release, until it is updated) | `VERSION` as it is (already above that release) |
+| a tree whose versions.md line names `VERSION`'s own stable release (`Kiln 1.0.0`, `VERSION` still `1.0.0-dev`) | the next patch's working version, `1.0.1-dev` (above `1.0.0`, so `>=1.0.0` takes it) |
+| a tree whose versions.md line names another `X.Y.Z` than `VERSION` (after a stable release, `VERSION` raised) | `VERSION` as it is (already above that release) |
 
 One rule, `tools/release/version.sh build`, so every place that stamps the version agrees: `native/cmake/kiln_version.cmake`
 (the core's `KilnCore/1` marker, the proxy's marker, `kiln_build_stamp()`), kiln-sfi's stamp (it must equal the core's),

@@ -222,10 +222,18 @@ that it requires a live Kiln mod context). When the checks pass, a member that w
 does nothing instead, and Kiln logs one line per mod and member. A refusal that only Kiln's native code makes is not
 repeated.
 
-Saving a player's data is the exception. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData` and `EntityData`,
-`CharacterData.Carried.Set`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still save from that code, so nothing
-written there is lost. The value is stored as JSON at once, and what you read there is a copy: change it and `Set` it again
-to save it. Once the next load of the mod is running, its data wins and the old instance writes nothing.
+Saving a player's data is the exception. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData`,
+`CharacterData.Carried` and `EntityData`, `EntityData.Clear`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still
+save from that code, so nothing written there is lost and what you delete there stays deleted. The value is stored as JSON
+at once, and what you read there is a copy: change it and `Set` it again to save it. Once a later load of the mod has
+started, its data wins and the old instance writes and deletes nothing, also after that load has unloaded in its turn.
+`CharacterData.MigrateFromPlayerData` moves nothing from that code: the value stays where it was, and the next load moves it.
+
+A *loaded* mod may call Kiln from its own thread, a timer or the rest of an `await` too, where the member allows it. Since
+1.0 what such a call adds belongs to your mod and is removed when it unloads; before, Kiln kept it as its own (`kiln`)
+until the game closed. What players and server owners saved under the old name still counts: a window's place, a theme the
+player picked, a permission given for `kiln.command.<name>`. A quest, quest NPC or dialogue defined that way keeps its plain
+id (`x`, not `<mod>:x`), because players' progress is saved under it.
 
 ## Per-world config (`WorldConfig<T>`)
 Settings that an admin tunes for each world: one file per world, in the world's folder next to `WorldData`

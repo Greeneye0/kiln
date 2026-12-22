@@ -89,7 +89,8 @@ public sealed class QuestDefinition
     /// <summary>Actions that run when the quest fails.</summary>
     public List<QuestAction> OnFail { get; set; } = new();
 
-    /// <summary>The mod that defined it ("" for code outside a mod).</summary>
+    /// <summary>The mod that defined it. "" for code outside a mod, and for a mod's own thread, a timer or the rest of an await:
+    /// a definition from there keeps the plain id players' progress was saved under before 1.0.</summary>
     public string ModId { get; internal set; } = "";
     /// <summary><c>&lt;modId&gt;:&lt;id&gt;</c>.</summary>
     public string FullId => ModId.Length > 0 ? $"{ModId}:{Id}" : Id;
@@ -497,7 +498,8 @@ public sealed class DialogueDefinition
     public List<UiText> Farewell { get; set; } = new();
     /// <summary>The game's menu: replaces the line between topics.</summary>
     public List<UiText> Transition { get; set; } = new();
-    /// <summary>The mod that defined it ("" for code outside a mod).</summary>
+    /// <summary>The mod that defined it. "" for code outside a mod, and for a mod's own thread, a timer or the rest of an await:
+    /// a definition from there keeps the plain id players' progress was saved under before 1.0.</summary>
     public string ModId { get; internal set; } = "";
     /// <summary><c>&lt;modId&gt;:&lt;id&gt;</c>, or just the id outside a mod.</summary>
     public string FullId => ModId.Length > 0 ? $"{ModId}:{Id}" : Id;
@@ -588,7 +590,8 @@ public sealed class QuestNpcDefinition
     public WorldPosition? At { get; set; }
     /// <summary>How close a player must be to talk (metres).</summary>
     public double TalkRange { get; set; } = 8;
-    /// <summary>The mod that defined it ("" for code outside a mod).</summary>
+    /// <summary>The mod that defined it. "" for code outside a mod, and for a mod's own thread, a timer or the rest of an await:
+    /// a definition from there keeps the plain id players' progress was saved under before 1.0.</summary>
     public string ModId { get; internal set; } = "";
     /// <summary><c>&lt;modId&gt;:&lt;id&gt;</c>, or just the id outside a mod.</summary>
     public string FullId => ModId.Length > 0 ? $"{ModId}:{Id}" : Id;

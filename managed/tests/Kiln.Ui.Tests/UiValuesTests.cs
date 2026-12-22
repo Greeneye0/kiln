@@ -1329,6 +1329,43 @@ public sealed unsafe class UiValuesTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void WindowBounds(float* x, float* y, float* w, float* h) { *x = *y = 0; *w = 700; *h = 500; }
 
+    // The details window and the watch that sees its X are Kiln's. The watch was filed under the mod that opened the window: its
+    // unload took the watch and left the window, and a close by the X ended nothing any more.
+    [Fact]
+    public void The_details_window_is_still_watched_once_the_mod_that_opened_it_unloaded()
+    {
+        FakeUiTable.Install();
+        UiNative.ResetForTests();
+        var mod = HostAccess.CreateContext(new ModInfo("opens-details", "opens-details", "1.0.0", Path.GetTempPath()), 0x7e77ul, Path.GetTempPath());
+        var panels = new List<(bool Open, string? Reason)>();
+        UiWindow? window = null;
+        try
+        {
+            Events.On<UiTooltipPanelChangedEvent>(e => panels.Add((e.Open, e.Reason)));
+            ModContext.CurrentMod = mod;
+            try { Assert.True(Ui.Values.OpenTooltipDetails().Ok); }
+            finally { ModContext.CurrentMod = null; }
+            window = (UiWindow?)typeof(UiTooltipBridge).GetField("_window", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+            Assert.True(window!.Open);
+            mod.Retire();
+            Assert.False(window.Disposed);
+            var watch = Assert.Single(UiEngine.FrameHandlers.Snapshot(), h => h.Fn.Method.DeclaringType == typeof(UiTooltipBridge));
+            Assert.Null(watch.Owner);
+            window.Open = false;  // its X
+            watch.Fn(new UiDraw());
+            Assert.Equal(1, FakeUiValues.Closes);
+            Events.DrainQueued();
+            Assert.Equal([(true, null), (false, "closed by its window's X")], panels);
+        }
+        finally
+        {
+            UiTooltipBridge.Close("test ended");
+            window?.Dispose();
+            UiNative.ResetForTests();
+            FakeUiTable.Free();
+        }
+    }
+
     [Fact]
     public void The_details_viewer_wraps_to_the_childs_content_width()
     {

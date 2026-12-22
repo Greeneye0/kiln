@@ -46,6 +46,24 @@ public sealed class CreaturesLateCallTests
         next.Retire();
     }
 
+    // Bound by name, a late condition or action kept its delegate, and with it the gone mod's code, for the process.
+    [Fact]
+    public void A_late_Condition_or_Action_keeps_nothing_of_the_mod()
+    {
+        using var kiln = new KilnHarness();
+        Assert.True(LateCalls.Collected(LateCalls.FromModCode(() => TestMod("late-keeps"), typeof(RulesModCode), nameof(RulesModCode.Bind))));
+    }
+
+    /// <summary>Run as a gone mod's code, from a copy of this assembly in its load context.</summary>
+    private static class RulesModCode
+    {
+        internal static void Bind()
+        {
+            Arsenals.Condition("late-keeps:ready", static _ => true);
+            Arsenals.Action("late-keeps:shout", static _ => { });
+        }
+    }
+
     [Fact]
     public void A_late_call_of_an_unloaded_mod_registers_no_variant()
     {

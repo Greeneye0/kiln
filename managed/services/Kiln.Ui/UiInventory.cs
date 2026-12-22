@@ -327,6 +327,7 @@ internal static unsafe class UiInventoryBridge
         if (rc != UiValuesNative.Ok || r.Ok == 0)
         {
             Subs.TryRemove(id, out _);
+            if (rc == UiValuesNative.Revoked && ModContext.FiledAsKilns(mod)) return UiModCalls.Nothing();
             throw rc switch
             {
                 UiValuesNative.Ok => new InvalidOperationException($"Ui.Inventory.OnClick refused: {UiValueBridge.ReasonText(r.Reason)}"),
@@ -396,7 +397,7 @@ internal static unsafe class UiInventoryBridge
     // ---- hovered ----
     internal static VisibleSlot? Hovered()
     {
-        if (!ModContext.TryCaller("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
+        if (!UiModCalls.TryOwner("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
         var t = UiInventoryNative.T;
         if (t == null) return null;
         UiInventoryNative.Hit h = default;
@@ -529,18 +530,18 @@ internal static unsafe class UiInventoryBridge
 
     // a late call reads and changes nothing: Kiln's own marks (no mod) are not its
     internal static SlotMark? MarkOf(EntityId item) =>
-        ModContext.TryCaller("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
+        UiModCalls.TryOwner("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
 
     internal static void Unmark(EntityId item)
     {
-        if (!ModContext.TryCaller("Ui.Inventory.Unmark", out var mod)) return;
+        if (!UiModCalls.TryOwner("Ui.Inventory.Unmark", out var mod)) return;
         Marks.TryRemove((mod, item.Value), out _);
         StopDrawingIfIdle();
     }
 
     internal static void ClearMarks()
     {
-        if (ModContext.TryCaller("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
+        if (UiModCalls.TryOwner("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
     }
 
     private static void ClearMarksOf(ModContext? mod)
@@ -555,7 +556,7 @@ internal static unsafe class UiInventoryBridge
         ArgumentNullException.ThrowIfNull(rule);
         RequireMarks();
         // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
-        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", out var mod)) return new RuleHandle(rule);
+        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", rule, out var mod)) return new RuleHandle(rule);
         UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
         if (!Watch(mod)) return new RuleHandle(rule);
         Rules.Add(rule);  // its owner is checked again under the list's lock, which the unload's removal takes too

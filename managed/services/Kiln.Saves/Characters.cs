@@ -60,9 +60,9 @@ public readonly record struct CharacterKey(ulong Account, Guid Id)
 /// <para>The native analogue is the world's quest and base state: world knowledge and <c>known_users</c>.</para>
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
 /// writes, moves and deletes nothing and does not throw, here and in <see cref="Carried"/>: each member says what it
-/// answers. Code Kiln still runs for the mod while it unloads saves (<see cref="Set{T}(CharacterKey, string, T)"/> here and in
-/// <see cref="Carried"/>), removes (<see cref="Remove"/> here) and reads, as with <see cref="WorldData"/>; it moves nothing
-/// (<see cref="MigrateFromPlayerData"/>) and removes no carried value. Since 1.0.</para>
+/// answers. Code Kiln still runs for the mod while it unloads saves, removes and reads, here and in <see cref="Carried"/>, as
+/// with <see cref="WorldData"/>; it moves nothing (<see cref="MigrateFromPlayerData"/>: the value stays where the mod's next
+/// load can move it). Since 1.0.</para>
 /// </remarks>
 public static class CharacterData
 {
@@ -431,8 +431,6 @@ internal static class CharacterStore
     {
         if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
         CheckModKey(key);
-        // the retired instance gets the checks, then nothing for a carried value: only its Set is among the saves that act again
-        if (prefix == CharacterData.CarriedPrefix && ModContext.LateCall(api, mod)) return false;
         return store.Drop(b.Keys, mod, key, api);
     }
 

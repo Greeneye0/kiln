@@ -194,11 +194,11 @@ public static class StatusLines
     // The caller's line, made or changed; null when the caller's boot ended since its late check (the late answer, logged).
     private static StatusLine? Upsert(string api, ModContext? owner, string? id, Func<string?>? source, string? text)
     {
-        if (owner is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (owner is { Alive: false }) UiModCalls.Refuse(owner);
         var modId = owner?.Info.Id ?? "kiln";
         lock (Lock)
         {
-            if (owner is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+            if (owner is { Alive: false }) UiModCalls.Refuse(owner);
             if (Watch(owner))
             {
                 id ??= "line" + (_sequence + 1);
@@ -250,7 +250,7 @@ public static class StatusLines
             Watched.Add(mod);
             return true;
         }
-        if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
+        if (!mod.Alive) UiModCalls.Refuse(mod);
         return false;
     }
 

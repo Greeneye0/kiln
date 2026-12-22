@@ -678,7 +678,7 @@ public static class Menus
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onClick);
-        if (!ModContext.TryCaller("Ui.Menus.Add", out var owner)) return null;  // a late call adds nothing, not even as Kiln's own
+        if (!ModContext.TryCaller("Ui.Menus.Add", null, out var owner, onClick)) return null;  // a late call adds nothing, not even as Kiln's own
         UiEngine.EnsureStarted();
         if (!UiNative.HasGameUi) return null;
         var e = new MenuEntry(where, text, onClick, order, owner);
@@ -716,7 +716,7 @@ public static class Menus
         set
         {
             // a late set hides nothing and takes back no hide, not even Kiln's own (a hide with no mod's call)
-            if (!ModContext.TryCaller("Ui.Menus.KilnEntryVisible", out var mod)) return;
+            if (!UiModCalls.TryOwner("Ui.Menus.KilnEntryVisible", out var mod)) return;
             SetModEntryHidden(mod, !value);
             if (!value) UiModCalls.Watch(mod);  // its unload takes its hide back (UiEngine.Retire -> RemoveOwnedBy)
         }

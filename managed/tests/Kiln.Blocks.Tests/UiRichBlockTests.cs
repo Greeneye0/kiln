@@ -6,6 +6,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -689,6 +690,51 @@ public sealed class UiRichBlockTests : IDisposable
             ModContext.CurrentMod = outer;
             UiDataRegistry.Forget(Mod);
         }
+    }
+
+    // BlockUi.SetState of a gone mod wrote the state of the next load's window (windows go by mod id), or threw on its own
+    // thread. The unloading instance's own call gets 0.2.0-dev.33.23's checks, then writes nothing.
+    [Fact]
+    public void A_late_SetState_writes_nothing_and_the_unloading_instance_gets_33_23s_checks_first()
+    {
+        Define("w", W(new Dictionary<string, UiStateDefinition> { ["n"] = new UiInt64State(1, 0, 10) }, new TextRow { Text = "{state.n}" }));
+        var state = UiRuntime.FindWindow(Mod, "w")!.State;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x57, "");
+        UiStateValue five = new UiStateValue.Int64(5);
+        static string Show(Task<UiStateResult> t) => $"{t.IsCompletedSuccessfully} {(t.IsCompletedSuccessfully ? t.Result.Reason : "queued")}";
+        Func<string>[] calls =
+        [
+            () => Show(BlockUi.SetState("w", "n", five)),
+            () => Show(BlockUi.SetState("w", "n", null!)),
+            () => Show(BlockUi.SetState("w", "n", new UiStateValue.Int64(11))),
+            () => Show(BlockUi.SetState("w", "none", five)),
+            () => Show(BlockUi.SetState("elsewhere", "n", five)),
+        ];
+        List<string> Under(LateCallShapes shape) => calls.Select(call =>
+        {
+            var answer = "";
+            LateCalls.LateCall(old, () =>
+            {
+                try { answer = call(); }
+                catch (Exception e) { answer = e.GetType().Name; }
+            }, () =>
+            {
+                UiRuntime.Pump();
+                return state.Snapshot.Version;
+            }, shape);
+            return answer;
+        }).ToList();
+        var unloaded = $"True {UiStateReasons.Unloaded}: mod {Mod} unloaded";
+        string[] checks =
+        [
+            unloaded, "ArgumentNullException", "ArgumentException",
+            $"True {UiStateReasons.UnknownKey}: window {Mod}:w declares no state \"none\"",
+            $"True {UiStateReasons.UnknownWindow}: mod {Mod} has no window \"elsewhere\" here",
+        ];
+        Assert.Equal(checks, Under(LateCallShapes.OnTick));
+        Assert.Equal(checks, Under(LateCallShapes.DeadOnWorker));
+        Assert.All(Under(LateCallShapes.NullUnderFlow), a => Assert.Equal($"True {UiStateReasons.Unloaded}: the mod unloaded", a));
+        LateCalls.LateCall(old, () => Assert.StartsWith(UiStateReasons.Unloaded, BlockUi.State("w").Reason), LateCallShapes.NullUnderFlow);
     }
 
     // From a thread or a timer the mod started (no mod on the thread, under its flow) a late call threw "called from a

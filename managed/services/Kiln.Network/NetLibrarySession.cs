@@ -43,7 +43,8 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
             NetEngine.ServerPeers().Count != 0 || NetEngine.AllChannels().Any(c => c.Name == LibraryProtocol.Channel) ||
             NetAdmission.HasProtocol(LibraryProtocol.Channel, LibraryProtocol.Version)) return null;
         Services.RequireTickThread("Kiln library reservation");
-        var channel = NetEngine.Open(LibraryProtocol.Channel, LibraryProtocol.Version, false, LibraryProtocol.MaxFrameBody);
+        var channel = NetEngine.Open(LibraryProtocol.Channel, LibraryProtocol.Version, false, LibraryProtocol.MaxFrameBody,
+            typeof(NetEngine).Assembly);  // Kiln's own
         var mandatory = false;
         try
         {

@@ -234,7 +234,7 @@ public static partial class Ui
         public static GameScreenRow? Get(string id)
         {
             ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
-            return ModContext.TryCaller("Ui.GameScreenRows.Get", out var mod) ? GameScreenRowsRuntime.Get(mod, id) : null;
+            return UiModCalls.TryOwner("Ui.GameScreenRows.Get", out var mod) ? GameScreenRowsRuntime.Get(mod, id) : null;
         }
 
         /// <summary>Takes your mod's row <paramref name="id"/> away (from the next UI frame on); false when there was none.
@@ -245,7 +245,7 @@ public static partial class Ui
         public static bool Remove(string id)
         {
             ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
-            return ModContext.TryCaller("Ui.GameScreenRows.Remove", out var mod) && GameScreenRowsRuntime.Remove(mod, id);
+            return UiModCalls.TryOwner("Ui.GameScreenRows.Remove", out var mod) && GameScreenRowsRuntime.Remove(mod, id);
         }
 
         /// <summary>Takes all of your mod's rows away (unloading the mod does too). A late call
@@ -254,7 +254,7 @@ public static partial class Ui
         [AnyThread]
         public static void Clear()
         {
-            if (ModContext.TryCaller("Ui.GameScreenRows.Clear", out var mod)) GameScreenRowsRuntime.RemoveOwnedBy(mod);
+            if (UiModCalls.TryOwner("Ui.GameScreenRows.Clear", out var mod)) GameScreenRowsRuntime.RemoveOwnedBy(mod);
         }
     }
 }

@@ -285,7 +285,9 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   is not a placement (a missing or non-number field, a size of 0 or less) is skipped; a key given twice counts once (the
   last one). A file Kiln cannot read (locked by another program, no permission) is left as it is for that game start,
   with a warning; so is a file a newer Kiln wrote (a higher `version`, after going back from a beta), whose placements
-  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it.
+  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it. A window or screen a mod opened from
+  its own thread, a timer or the rest of an `await` was kept under `kiln` before 1.0; it opens at that place until the mod's
+  own entry exists, and is written under the mod from then on (with `alsoUnderKiln`: clearing it clears the old entry too).
 - **Clear UI placement** (since 0.2.0-dev.33.14): a player clears what Kiln remembers for one mod from that mod's form in
   Kiln's Settings (the button shows only while something is remembered, and asks first). Every remembering screen and
   window of the mod, open or closed, goes back to its options on the next frame it draws (a window without `Position`:
@@ -1542,7 +1544,8 @@ using (ui.Theme(frost)) { /* windows begun here */ }
   same name again from the same mod changes the theme in place (the same `UiTheme`; windows using it follow). Owned by the
   calling mod: gone when it unloads (a window using it falls back to the player's look; a player who picked it sees the game
   look until it is offered again). `UiTheme.Dispose()` removes it earlier. Any thread. On a dedicated server, or with
-  drawing off, `Define` returns a theme that draws nothing and is never offered.
+  drawing off, `Define` returns a theme that draws nothing and is never offered. A theme defined from a mod's own thread, a
+  timer or the rest of an `await` had the id `kiln:<name>` before 1.0; a player who picked it by that id still gets it.
 - `Ui.Themes.Offered`: the themes mods offer to the player now. `Ui.Themes.Player`: the player's setting (read only).
 - Roles take colours without alpha (the alpha is ignored; `Background` is the windows' opacity). `Colors` are
   `UiColorSlot`s with alpha, set after the roles. `UiColorSlot` gains `TitleBg`, `TitleBgActive`, `PopupBg`, `Tab`,
@@ -1852,7 +1855,8 @@ and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus
 the action once per physical press. Distinct keys can be held together.
 
 **A second key (since 1.0).** Every action has two more slots, `keyboard.extra` and `controller.extra`, for a
-second key the player sets on the Keys page (Esc and Mouse4 on one action, say). A window key has `keyboard.extra`
+second key the player sets on the Keys page (Esc and Mouse4 on one action, say). Players add it with **Add a second
+key** (or **button**) in the page's side panel; your mod declares nothing. A window key has `keyboard.extra`
 only; a click modifier and the chat log's key have neither. Both are `None` by default, and `Assignments` lists one
 only while it holds a key, after all of the action's own slots (`keyboard.extra` first): no index of your own slots
 ever moves, and `Assignments[^1]` is a second key once the player sets one. `RebindSlot(id, "keyboard.extra", "Mouse4")`

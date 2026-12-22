@@ -183,6 +183,9 @@ internal static class PermissionRules
         return n;
     }
 
+    /// <summary>The rule that decided (<see cref="PermissionDecision.Rule"/>) is one for <paramref name="node"/> itself, not a pattern.</summary>
+    public static bool Names(string? rule, string node) => rule is not null && rule.AsSpan().TrimStart('-').SequenceEqual(node);
+
     /// <summary>How specific <paramref name="pattern"/> is for <paramref name="node"/>: -1 no match, 0 for "*",
     /// the prefix's segment count for "prefix.*", 1000 for the node itself.</summary>
     public static int Match(string pattern, string node)

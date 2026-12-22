@@ -233,7 +233,7 @@ public static unsafe class KeyInput
             throw new ArgumentOutOfRangeException(nameof(flags), flags, "unknown key listener flags");
         if ((flags & KeyListenFlags.Pointer) != 0 && (flags & KeyListenFlags.Own) == 0)
             throw new ArgumentException("the left and right mouse buttons come to an owning listener only (KeyListenFlags.Own | KeyListenFlags.Pointer)", nameof(flags));
-        if (!UiModCalls.TryCaller("KeyInput.Listen", out var owner)) return new KeyListener(false, UiModCalls.Unloaded, false, null, null);
+        if (!UiModCalls.TryCaller("KeyInput.Listen", onKey, out var owner)) return new KeyListener(false, UiModCalls.Unloaded, false, null, null);
         UiModCalls.RequireAlive(owner);
         if ((flags & KeyListenFlags.Own) != 0) return ListenOwning(onKey, flags, owner);
         var t = UiNative.T;

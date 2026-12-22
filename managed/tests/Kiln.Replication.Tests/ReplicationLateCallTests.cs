@@ -168,6 +168,27 @@ public sealed class ReplicationLateCallTests : IDisposable
         Assert.True(ext.IsRegistered);
     }
 
+    // The same for a late call: it hands over handlers of a mod whose unload is past, so nothing would take them out again.
+    [Fact]
+    public void A_late_handler_keeps_nothing_of_the_mod()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        Assert.True(LateCalls.Collected(kiln.Run(() => LateCalls.FromModCode(() => NewMod("repl-keeps", 7314), typeof(HandlerModCode), nameof(HandlerModCode.Add)))));
+    }
+
+    /// <summary>Run as a gone mod's code, from a copy of this assembly in its load context.</summary>
+    private static class HandlerModCode
+    {
+        internal static void Add()
+        {
+            Replication.Touched += static _ => { };
+            Replication.Injected += static _ => { };
+            Replication.OnMessage(GameChannel.ChatMessages, MessageDirection.Send,
+                static (NetPeer? _, ReadOnlySpan<byte> _, ref MessageRewrite _) => MessageAction.Pass);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int ProviderCount(ReplicatedExtension<Water> ext) => ext.Providers.Count;
 

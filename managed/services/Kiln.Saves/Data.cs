@@ -230,7 +230,7 @@ public static class PlayerData
 /// <see cref="NotSupportedException"/>, as before), which is why the members are not marked with it.</para>
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
 /// writes and deletes nothing and does not throw: each member says what it answers. Code Kiln still runs for the mod while
-/// it unloads saves, removes (<see cref="Remove"/>, not <see cref="Clear"/>) and reads, as with <see cref="WorldData"/>.
+/// it unloads saves, removes (<see cref="Remove"/>, <see cref="Clear"/>) and reads, as with <see cref="WorldData"/>.
 /// Since 1.0.</para>
 /// </remarks>
 public static class EntityData
@@ -318,8 +318,8 @@ public static class EntityData
     public static bool Clear(EntityId entity)
     {
         if (Keys(entity, "EntityData.Clear", create: false) is not (_, var mod, _)) return false;
-        // the retired instance gets the checks, then nothing: Clear is not among the saves that act again for it
-        if (ModContext.LateCall("EntityData.Clear", mod)) return false;
+        // the retired instance deletes its data as Remove does, unless the mod's next load already runs
+        if (!mod.Alive && !WorldStore.RetiredMayWrite("EntityData.Clear", mod)) return false;
         return SavesRuntime.Store.Entities.Find(entity)?.ByMod.Remove(mod.Info.Id) == true;
     }
 
