@@ -628,6 +628,8 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Sets a named parameter of a running VFX. A name or type the VFX does not have is ignored.</summary>
+    /// <remarks><c>age</c>, the parameter of a Kiln VFX that says how far into its life an effect starts, is given with the play: set on a
+    /// running effect it changes nothing and is logged once per mod (since 1.0).</remarks>
     /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static void Set(VfxHandle h, string parameter, float value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
 
@@ -652,7 +654,8 @@ public static unsafe partial class Vfx
     /// earlier one (from the code: a start it retries; not seen in a client yet) gets those values again. While the effect is
     /// pending (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that
     /// name and type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it
-    /// started.</para>
+    /// started. <c>age</c> of a Kiln VFX is not the value given: it reads how far into its life the effect is now, the age it started
+    /// with plus the time since.</para>
     /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
     /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
@@ -1178,7 +1181,23 @@ internal static unsafe class VfxCore
     {
         var t = VfxNative.T;
         if (t == null) return;
-        fixed (byte* d = param.Data) t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+        int rc;
+        fixed (byte* d = param.Data) rc = t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+        if (rc == VfxNative.InvalidArgument && IsAge(param)) RefuseAge();
+    }
+
+    /// <summary>Kiln's play parameter <c>age</c>, by name and type.</summary>
+    public static bool IsAge(VfxParam param) => param.Hash == AgeHash && param.Type == VfxLayouts.TypeFloat;
+
+    private static readonly uint AgeHash = VfxParam.Fnv1a("age");
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> AgeRefused = new();
+
+    /// <summary>A Set of <c>age</c> on a running Kiln effect changes nothing: the modules read it when the effect starts. Once per mod.</summary>
+    public static void RefuseAge()
+    {
+        var mod = Caller()?.Info.Id ?? "kiln";
+        if (AgeRefused.TryAdd(mod, 0))
+            VfxLog.Warn($"{mod}: Vfx.Set of \"age\" changes nothing on a running effect: give it at the start (VfxParams on the play). TryGet reads the age it has now.");
     }
 
     /// <summary>A read of a live effect may go on for its caller: false (one log line per mod) for a late call of a mod that has

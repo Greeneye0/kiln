@@ -3240,7 +3240,7 @@ fn rarity_rolls_crafted(out: &mut Out, m: &LMod, files: &[&LFile]) {
 }
 
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
-const KILN_VFX_PARAMETERS: [&str; 5] = ["color", "size", "speed", "brightness", "count"];
+const KILN_VFX_PARAMETERS: [&str; 6] = ["color", "size", "speed", "brightness", "count", "age"];
 
 /// One `vfx` field of a blocks file: "burst", "other-mod:burst", "game:<name>", a GUID, or { "name": ..., "parameters": ... }.
 struct VfxUse<'a> {
@@ -3575,7 +3575,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
             if let Some(p) = u.parameters.filter(|_| u.fixed_route.is_none()) {
                 if !u.is_game() {
-                    // a VFX block (a mod's own) takes Kiln's five play settings
+                    // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
                             out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {}", u.name, mm.key, KILN_VFX_PARAMETERS.join(", "))).severity(Severity::Error));

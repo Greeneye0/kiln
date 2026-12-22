@@ -69,7 +69,12 @@ streaks.
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block
-serves a blue frost and a red ember, a small and a large burst:
+serves a blue frost and a red ember, a small and a large burst.
+
+A sixth, `age` (since 1.0), is not a factor: it is in seconds, 0 by default, and starts the effect that far into its life. An effect with
+`age` 2 is as faded as it would be two seconds in, a burst that has happened is not repeated, and a decal that had a 10 s lifetime goes after 8
+more. Give it with the play: on a running effect `Vfx.Set(handle, "age", …)` changes nothing and says so in the log, and
+`Vfx.TryGet(handle, "age", out float seconds)` reads how far into its life the effect is now.
 ```jsonc
 "statuses": { "glowing": { "name": "Glowing", "seconds": 6, "vfx": { "name": "warm_glow", "parameters": { "color": "#80c0ff", "brightness": 1.5 } } } }
 ```
@@ -78,7 +83,7 @@ Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
 ```
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
-component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the five is an error that names
+component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the six is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).
 
 ### Model particles
@@ -215,7 +220,7 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
+A VFX block's own sound, fog, custom meshes, named parameters of your own (the six above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
 
 ## Read it back

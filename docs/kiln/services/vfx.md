@@ -70,8 +70,8 @@ that spawns at once has them. The play line then ends in `N parameter(s) in its 
 game's setter once there is an instance, and the game ignores it. `Vfx.Set` on a running VFX also uses the setter: only what spawns or is read
 after it changes.
 
-A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `count`, all factors on what its block says
-([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
+A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `count`, factors on what its block says, and `age`
+(since 1.0), the seconds into its life it starts ([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
 count and speed apply to what spawns afterwards.
 
 When the FxController makes a new instance of an effect that already had one, the new instance starts from the play's block. In the
@@ -135,7 +135,7 @@ resources, so it can't read a VFX's layout: Kiln ships one.
 size, a never-null `DisplayName`), `Defaults` (16 words), `TintParameter`, `SizeParameter`, `Find(name)`, `Block(values)` and `Apply(start, values)`,
 and a never-null `DisplayName` for the VFX (a template that carries it: `"Fireplace Small"`; else `"Game VFX 1a2b3c4d"`). `Vfx.GameLayouts` lists the
 game's 1,371 VFX with parameters (8,128 in all); `Vfx.GameLayoutsSource` says which game data. A mod's VFX (`VfxId.Named`, a `VfxBlock`) have Kiln's
-five. The table is `managed/services/Kiln.Vfx/Data/game-vfx-params.tsv`, made from the client's `keen::VfxResource`s by
+six. The table is `managed/services/Kiln.Vfx/Data/game-vfx-params.tsv`, made from the client's `keen::VfxResource`s by
 `tools/kfc/kfc.py vfx-params --build <steam build>` (`tools/kfc/kfc/vfxparams.py`, offsets from the game's reflection). Names are recovered by
 hashing (about 75 of the 415 distinct ones; the rest are `"#1a2b3c4d"`, which every setter takes too). Types: `float`, `float2`, `float3`, `float4`,
 `color` (RGBA8, red low), `int`, `uint`, `bool` (4 bytes), `quaternion`, and the references `model`, `mesh`, `joint-collection`, which Kiln keeps
@@ -237,6 +237,13 @@ parameters, 10 s if it says nothing, 1 to 60 s. Pass `lifetime` to say otherwise
 After a stop an instance stays for its kill time at most (10 s for almost every game VFX). Measured, it goes well before that, and a stop doesn't remove what's
 alive at once: use `immediate` for that. `PlayOn` runs until `Stop` or until the entity is gone. An effect that gets no instance within 5 s (a slot this body
 doesn't have, a full pool) ends with `VfxEndReason.NoInstance`.
+
+**Effects with ground decals** (since 1.0). Past its cull distance the game destroys an instance that was started with an end time and only parks one that
+wasn't, so kiln.vfx starts an effect of a VFX block with `decals` without one and stops it itself: after the block's length less the `age` it was given,
+or after the `lifetime` the play gave. A start whose `age` is past the length ends as finished without reaching the game. While such an effect plays,
+kiln.vfx sends its `age` to the instance about four times a second, so an instance that comes back from parking (which runs its modules from the first
+tick again) goes on at the point it has reached instead of starting over. `Vfx.TryGet(handle, "age", …)` reads that age; a `Set` of it on a running effect
+is refused.
 
 ## The guard
 `VfxResolve` aborts the process on a GUID the VFX system didn't register. Kiln checks three times:

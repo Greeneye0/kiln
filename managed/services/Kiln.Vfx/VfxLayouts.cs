@@ -280,7 +280,7 @@ internal static class VfxLayouts
         return KilnLayouts.GetOrAdd(vfx, id => Kiln(id, DisplayNames.FromDebugName(named.Name) is { Length: > 0 } n ? n : named.Name));
     }
 
-    /// <summary>The layout every Kiln VFX has: color, size, speed, brightness, count, and the word that marks the block as Kiln's.</summary>
+    /// <summary>The layout every Kiln VFX has: color, size, speed, brightness, count, age, and the word that marks the block as Kiln's.</summary>
     public static VfxLayout Kiln(Guid vfx, string displayName)
     {
         var defaults = new uint[VfxLayout.Words];
@@ -289,7 +289,8 @@ internal static class VfxLayouts
         defaults[15] = 0x4e4c494b;  // KX_MAGIC_VALUE, "KILN"
         VfxParameterInfo P(string n, uint t, int at) => new(n, VfxParam.Fnv1a(n), Types[t], t, at, 4);
         return new VfxLayout(vfx, displayName, DisplayNameSource.Mod, null, true,
-            [P("color", TypeColor, 0), P("size", TypeFloat, 4), P("speed", TypeFloat, 8), P("brightness", TypeFloat, 12), P("count", TypeFloat, 16)], defaults);
+            [P("color", TypeColor, 0), P("size", TypeFloat, 4), P("speed", TypeFloat, 8), P("brightness", TypeFloat, 12), P("count", TypeFloat, 16),
+             P("age", TypeFloat, 20)], defaults);
     }
 
     private static (Dictionary<Guid, VfxLayout>, IReadOnlyList<VfxLayout>, string, IReadOnlyList<int>) Load()

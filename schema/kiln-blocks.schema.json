@@ -619,7 +619,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count, age. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },

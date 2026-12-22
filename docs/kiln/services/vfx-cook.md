@@ -97,7 +97,7 @@ registers nothing, and the file's other blocks still load. Unknown fields are er
 grid; a grid that divides but doesn't match the art can't be detected.
 
 ## Per-play parameters
-Every `VfxResource` the builder writes describes the same five parameters, with the same defaults, so a play, a template, a sequence or a buff
+Every `VfxResource` the builder writes describes the same six parameters, with the same defaults, so a play, a template, a sequence or a buff
 can set them by name, and a server can lay the block out without a VFX of its own (`VfxParameterBlock` in Kiln.Blocks):
 
 | Name | DsTypeId | Bytes | Default | Does |
@@ -107,9 +107,11 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 | `speed` | float | 8–11 | 1 | start speed |
 | `brightness` | float | 12–15 | 1 | particle colour and light |
 | `count` | float | 16–19 | 1 | burst and rate |
+| `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
-effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
+effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is clamped to 0..1,000,000; a value that isn't
+finite reads as 0, and with 0 the modules write what they wrote before it existed. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
 
 ## What a block becomes
 Ids follow the rule of all blocks, `UUIDv5(6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77, "<mod>:vfx:<name>")`, the same as `BlockIds.Derive(mod, "vfx", name)` in
@@ -318,11 +320,11 @@ Explicit release of unattached, boot-only replacements requires Kiln.Blocks' dat
 
 ## Cooked ABI compatibility
 The JSON format remains 1. Particle ABI 2 grows the sprite block from 272 to 328 bytes and sprite state from 60 to 64 bytes;
-it adds the five play parameters. Older, self-contained cooked ABI 1 assets keep their original modules by content hash and have
+it adds the play parameters (five, and `age` since 1.0: the block and the ABI are the same, the word was 0). Older, self-contained cooked ABI 1 assets keep their original modules by content hash and have
 no play parameters and zero defaults. The offline strict checker accepts that layout as well as ABI 2, rejecting mixed root ABIs.
 Re-cooking source definitions produces ABI 2; do not substitute an ABI 2 module into an ABI 1 asset or merely change its stamp.
 
 ## Not done yet
 - The sound of a VFX, decals, fog and custom meshes.
-- Named parameters of a block's own: every Kiln VFX has the five above.
+- Named parameters of a block's own: every Kiln VFX has the six above.
 - A definition from code doesn't take effect until the next start.
