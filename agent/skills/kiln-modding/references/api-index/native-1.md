@@ -535,8 +535,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 - kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `upcoming` — Since 1.0.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `upcoming` — One server step at a velocity, passed on as it is.
-- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `upcoming` — The newest reading of the flight, prepared by the server each step: costs no query. result and take_off...
+- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `upcoming` — One server step at a velocity.
+- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `upcoming` — The newest reading of the flight, prepared by the server each step: costs no query.
 - kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `upcoming` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.
 - kiln_creature_control.h `KilnCreatureControlApi.land` @184 `upcoming` — Starts a landing, or says why not.
 - kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `upcoming` — Breaks a landing off; the body flies on.

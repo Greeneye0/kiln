@@ -128,7 +128,7 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `
 
 ## FlightReading `upcoming` — One server step of a flight.
 - `Attitude { get; init; } -> Quaternion?` — The rotation the body has in the world, or null when it wasn't read.
-- `CommandedVelocity { get; init; } -> Vector3` — The velocity Kiln gave the engine in this step.
+- `CommandedVelocity { get; init; } -> Vector3` — The velocity Kiln gave the engine in this step: a `FlightVelocity` as it came, but for the part cut at the side of...
 - `CommandStep { get; init; } -> ulong` — The server step of the newest order, zero before one.
 - `Equals(FlightReading other) -> bool`
 - `Ground { get; init; } -> FlightGround` — What is below.
@@ -153,7 +153,7 @@ enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted,
 - `FlightState()`
 - `FlightState(FlightPhase Phase, FlightResult Result, ulong CommandStep, Vector3 CommandedVelocity, float? ClearanceMetres)`
 - `ClearanceMetres { get; init; } -> float?` — The last loaded surface reading below the body, or null when unavailable.
-- `CommandedVelocity { get; init; } -> Vector3` — World velocity sent to the controller in m/s.
+- `CommandedVelocity { get; init; } -> Vector3` — World velocity Kiln gave the engine in m/s, cut at the side of the world.
 - `CommandStep { get; init; } -> ulong` — The most recent accepted input's server step, or zero before input.
 - `Phase { get; init; } -> FlightPhase` — The body's current phase.
 - `Result { get; init; } -> FlightResult` — The outcome of the operation.
