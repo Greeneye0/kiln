@@ -125,7 +125,8 @@ public static unsafe partial class ActorAnimations
         if (mod is not { } owner)
             throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
         if (ModContext.LateCall("ActorAnimations.Release", owner)) return false;  // the retired instance, after the checks
-        if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
+        if (!Requests.TryGetValue(lease, out var request)) return ReleaseGraphInput(lease, owner);
+        if (request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
     }
@@ -173,19 +174,23 @@ public static unsafe partial class ActorAnimations
             layers.Target = request.Target;
         Requests.Add(request.Lease, request);
         layers.Requests.Add(request);
-        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
-        if (Owners.Add(request.Owner))
-        {
-            var owner = request.Owner;
-            owner.UnloadStarting += () =>
-            {
-                foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
-                    End(item, AnimationPlaybackStatus.Released);
-                Owners.Remove(owner);
-                return null;
-            };
-        }
+        Watch(request.Owner);
         return new(request.Lease, null);
+    }
+
+    // The step that keeps requests up to date, and the end of a mod's requests when it unloads.
+    private static void Watch(ModContext owner)
+    {
+        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
+        if (!Owners.Add(owner)) return;
+        owner.UnloadStarting += () =>
+        {
+            foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
+                End(item, AnimationPlaybackStatus.Released);
+            EndGraphInputs(owner);
+            Owners.Remove(owner);
+            return null;
+        };
     }
 
     private static void End(Request request, AnimationPlaybackStatus status)
@@ -197,6 +202,7 @@ public static unsafe partial class ActorAnimations
 
     private static void Step(in TickInfo tick)
     {
+        StepGraphInputs();
         if (Layers.Count == 0) return;
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)
