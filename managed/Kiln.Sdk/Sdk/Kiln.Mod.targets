@@ -37,7 +37,8 @@
                          while kiln/state/debug/session.json says a debugger is attached (kiln debug writes it)
       KilnPackageOutputPath  where KilnPack writes <id>-<version>.kiln and its Nexus release .zip (default: next to the output folder; a relative path is
                          relative to the project folder, wherever the build runs from)
-      KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries)
+      KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries,
+                         and of shaders/ the compiled modules, shaders/**/*.spv without *.linked.spv)
       KilnIncludeModFolders  false: copy none of them automatically
       KilnPackExclude    ;-list of globs (relative to the mod folder) KilnPack leaves out (default assets/cooked/**)
       KilnAnalyzers      false: no Kiln analyzers (KILN1xx; Kiln.Analyzers.targets)
@@ -85,9 +86,13 @@
        kiln.gamedata data packs), assets/ (kiln.assets: assets.json, cook recipes, sources, cooked/), skills/
        (Kiln.Skills trees), quests/ (quest chains, NPCs), icons/, impact/ (Impact sources + recipe), audio/ (sound sources), vfx/ (VFX blocks' PNGs). KilnModFolders replaces
        the list; KilnIncludeModFolders=false turns it off (then add None items with CopyToOutputDirectory yourself).
+       shaders/ is not in the list: a block names a compiled module (.spv), so with the default list those are copied and the
+       shader sources stay out; not *.linked.spv, which "kiln-vfxcook shader build -linked" writes to be looked at. A list
+       of the mod's own copies what it names, and "shaders" in it the whole folder.
        KilnPack leaves out KilnPackExclude (default assets/cooked/**: files cooked from the player's own game are made
        on each player's machine and never shipped; docs/kiln/modding/models.md). -->
   <PropertyGroup>
+    <_KilnShaderModules Condition="'$(KilnModFolders)' == ''">true</_KilnShaderModules>
     <KilnModFolders Condition="'$(KilnModFolders)' == ''">content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries</KilnModFolders>
     <KilnPackExclude Condition="'$(KilnPackExclude)' == ''">assets/cooked/**</KilnPackExclude>
     <_KilnModFolderGlobs>$([MSBuild]::Unescape($(KilnModFolders.Replace(' ', '').Replace(',', ';').Replace(';', '/**;'))))/**</_KilnModFolderGlobs>
@@ -95,6 +100,10 @@
   <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false'">
     <None Update="$(_KilnModFolderGlobs)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="kiln.programs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false' and '$(_KilnShaderModules)' == 'true'">
+    <_KilnShaderModule Include="shaders/**/*.spv" Exclude="shaders/**/*.linked.spv" />
+    <None Update="@(_KilnShaderModule)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The mod's icon (docs/kiln/modding/mod-icons.md): a mod-icon.png beside the project file is copied into the mod folder,
@@ -230,7 +239,7 @@
        copied and baked is what is looked at. -->
   <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
-  <Target Name="KilnShaderFiles" AfterTargets="Build" Condition="'$(KilnManifest)' != 'false'">
+  <Target Name="KilnShaderFiles" AfterTargets="Build" Condition="'$(KilnManifest)' != 'false' and '$(TargetDir)' != ''">
     <KilnShaderFiles ModFolder="$(TargetDir)" ProjectDirectory="$(MSBuildProjectDirectory)" />
   </Target>
 

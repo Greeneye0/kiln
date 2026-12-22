@@ -7,8 +7,9 @@ namespace Kiln.Sdk;
 /// <summary>
 /// Warns (KILN045) when a block file of the built mod folder names a shader that does not ship: <c>"shader": "x.spv"</c> or
 /// <c>{"file": "x.spv"}</c> in blocks/*.json or blocks/generated/*.json. Kiln only says so when the game starts ("not a regular
-/// module file"), and <c>shaders/</c> is not one of the folders the build copies by itself. Looks in <see cref="ModFolder"/>,
-/// not the project: that is what is deployed and packed. A warning, never a stop: Kiln draws its own particle instead.
+/// module file"); the build copies <c>shaders/**/*.spv</c> by itself, but not a module elsewhere, nor any for a mod whose own
+/// KilnModFolders leaves shaders/ out. Looks in <see cref="ModFolder"/>, not the project: that is what is deployed and packed.
+/// A warning, never a stop: Kiln draws its own particle instead.
 /// </summary>
 public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
 {
@@ -79,7 +80,7 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
             return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): Kiln draws its own particle instead. " +
                 (Find(ProjectDirectory, shader) is { } own
                     ? $"The project has it, but the build does not copy it: add <None Update=\"{own}\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project file."
-                    : "Build it with `kiln-vfxcook shader build --mod <mod folder>`, and copy it into the mod folder (docs/kiln/modding/shaders.md).");
+                    : "Build it with `kiln-vfxcook shader build --mod <project folder>`, then build the mod again (docs/kiln/modding/shaders.md).");
         return found == string.Join('/', Parts(shader)) ? null
             : $"but the file is \"{found}\": Windows finds it, Linux does not. Write the name in the file's own letter case.";
     }

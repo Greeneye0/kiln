@@ -61,7 +61,7 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnDeployPackage` | false | true: deploy one `<id>.kiln` instead of a development folder; leaves an existing folder alone (the folder wins) |
 | `KilnReload` | false | KilnDeploy also writes `kiln/control/deploy-<id>.cmd` = `reload <id>` |
 | `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the `.kiln` and its release ZIP; a relative path is relative to the project folder, wherever the build runs from (since 0.2.0-dev.32.17; before, a build run from another folder wrote the zip there) |
-| `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models` | data folders copied into the mod folder |
+| `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries` | data folders copied into the mod folder. With the default list, the compiled shaders `shaders/**/*.spv` are copied too (since 0.2.0-dev.33.27; not the sources or `*.linked.spv`, [shaders.md](shaders.md)); a list of your own replaces both |
 | `KilnIncludeModFolders` | true | false: copy none of them automatically |
 | `KilnPackExclude` | `assets/cooked/**` | globs KilnPack leaves out, relative to the mod folder. Cooked files are made from the player's own game, so they never ship |
 | `KilnAnalyzers` | true | false: no KILN1xx analyzers ([analyzers.md](analyzers.md)) |
