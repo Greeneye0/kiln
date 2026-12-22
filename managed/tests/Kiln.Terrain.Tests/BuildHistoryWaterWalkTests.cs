@@ -248,6 +248,63 @@ public sealed partial class WaterTests
         Assert.Equal(150 / 256.0, undo.WaterRestored);
     }
 
+    // At every step: what the entry has left to give, what the record says and what the water did agree, and the next run
+    // takes or pours exactly the rest it can.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stop_at_any_step_leaves_credits_and_record_that_match_the_water(bool fill)
+    {
+        using var kiln = Start(out var f);
+        var row = Enumerable.Range(64, 5).Select(x => (X: x, Z: 64)).ToArray();
+        var box = new CellBox(64, Floor, 64, 5, 2, 1);
+        var actor = fill ? 96323u : 96324u;
+        var steps = 1;
+        for (var stop = 0; stop < steps; stop++)
+        {
+            f.Wet.Clear(); f.ColumnRemove = fill;
+            if (fill)
+            {
+                f.Waiting = () => Level(f, row);
+                Assert.True((await kiln.Run(() => Water.Fill(box, new() { Actor = new(actor), ColumnsPerStep = 1 }))).Ok);
+                Level(f, row);
+            }
+            else { Full(f, row); await Drain(kiln, f, actor, box, row, 1); }
+            var entry = Newest($"player:{actor}");
+            var start = Total(f);
+            var recorded = Credits(entry);
+            kiln.Run(() =>
+            {
+                var first = new JournalReversal(entry);
+                var n = 0;
+                for (; n < stop && !first.Done; n++) Step(first, n);
+                Check(first, start);
+                var second = new JournalReversal(entry);
+                var from = Total(f);
+                for (n = 0; !second.Done; n++) { Assert.True(n < 5000, "it never ended"); Step(second, n); }
+                Check(second, from);
+                if (stop == 0) steps = n + 1;
+                Assert.InRange(Total(f), 0, 5 * 512);
+                if (fill) Assert.Equal(0, Total(f));
+            });
+
+            void Step(JournalReversal r, int n)
+            {
+                r.Step(8192);
+                if (n % 3 == 2) Level(f, row);
+            }
+            void Check(JournalReversal r, long before)
+            {
+                Assert.Equal(recorded, Credits(entry) + Math.Abs(Total(f) - start));
+                Assert.Equal(Total(f) - before, r.Partial()?.Water.Sum(p => p.Credits.Sum(c => (long)c)) ?? 0);
+                Assert.Equal(Math.Abs(Total(f) - before) / 256.0, r.Result.WaterRestored);
+            }
+        }
+        Assert.InRange(steps, 20, 500);
+    }
+
+    private static long Credits(JournalEntry entry) => entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
