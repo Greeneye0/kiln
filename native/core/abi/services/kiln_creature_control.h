@@ -298,7 +298,11 @@ typedef struct KilnFlightReading {
     uint32_t mode, flags;                   /* mode KILN_FLIGHT_HOVER or _MOMENTUM; flags KILN_FLIGHT_READING_* */
     KilnFlightProfile profile;              /* the limits in force; momentum: deceleration and turn rate too */
     KilnLandingCheck landing;               /* whether it could land right below */
-    uint32_t reserved[2];
+    /* KILN_LANDING_*: why the last landing was broken off by itself. Set in the first reading that is AIRBORNE again,
+     * until the next landing or take-off starts or the body is on the ground; PENDING (0) in every other case, also after
+     * cancel_landing. A landing at a run that found no contact: NO_GROUND. */
+    uint32_t landing_broken;
+    uint32_t reserved;
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {
@@ -418,6 +422,7 @@ static_assert(sizeof(KilnFlightTakeOff) == 48 && offsetof(KilnFlightTakeOff, pro
               offsetof(KilnFlightVelocity, attitude) == 72 && sizeof(KilnFlightLanding) == 40 && offsetof(KilnFlightLanding, site) == 16 &&
               sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 160 &&
               offsetof(KilnFlightReading, step) == 16 && offsetof(KilnFlightReading, velocity) == 32 &&
-              offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104);
+              offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104 &&
+              offsetof(KilnFlightReading, landing_broken) == 152);
 #endif
 #endif

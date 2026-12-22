@@ -3625,10 +3625,11 @@
             "ground": 60,
             "height": 56,
             "landing": 104,
+            "landing_broken": 152,
             "mode": 64,
             "phase": 4,
             "profile": 72,
-            "reserved": 152,
+            "reserved": 156,
             "result": 8,
             "size": 0,
             "step": 16,
@@ -3721,7 +3722,7 @@
           "size": 56
         }
       },
-      "sha256": "9c033536a457b80204837a48c456a222f704f4f45514d84444831ee82e6e1f9e"
+      "sha256": "f136625e643cdb532de91f8a7b26a3092167c4c2ef512371d2b1bb069b01784f"
     },
     "native/core/abi/services/kiln_creatures.h": {
       "function_macros": [
@@ -17063,7 +17064,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "d808bd05a81889891f88933df89292f940300a2deb2b9f1c073fb6c3b99c0b4a",
+    "src/layout.rs": "9f07354f4383e54523c734cfffc141a36d16fb458ffd10e4bab5623fad6da0ad",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17097,7 +17098,7 @@
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
     "src/services/kiln_content.rs": "5714ffb3b8c31b10e2f90f1cdd57d4fc7cbf24366bab2ee14e59efa169fe9e64",
-    "src/services/kiln_creature_control.rs": "184a63ca4748edc3e161f8bbe0ef626d29a6918c9f2f6455b0238f149d3eb43d",
+    "src/services/kiln_creature_control.rs": "1a7f78bda26693e347037cae59464f71299d5ac6520f19f5d16fa5e8a0f0563f",
     "src/services/kiln_creatures.rs": "09c2c25ebfeea22f1f87b5a5c66f22edfd97f47e16999f3e3f53ff3aac161701",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
