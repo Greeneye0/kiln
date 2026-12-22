@@ -174,12 +174,13 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
         for (var session = 0; session < 6; session++)
         {
             history.Add($"session {session}");
+            var saved = table.Stage(Json).ToList();  // the game saves with the world still standing
             TestWorld.World.Clear();
             counter = 1000;
             foreach (var thing in things) thing.Id = 0;
             var next = new EntityTable();
             Set(next, "PlayerNear", (Func<WorldPosition, bool>)(_ => false));
-            foreach (var (mod, data) in table.Stage(Json).ToList()) next.Absorb(mod, JsonNode.Parse(data)!.AsObject());
+            foreach (var (mod, data) in saved) next.Absorb(mod, JsonNode.Parse(data)!.AsObject());
             table = next;
             foreach (var thing in things.Where(x => !x.OfTheWorld)) Load(thing);  // placed things load with the world
             table.StartMatching();
