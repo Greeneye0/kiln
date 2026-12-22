@@ -66,7 +66,7 @@ public readonly record struct FlightMomentum(float DecelerationMetresPerSecondSq
 /// <param name="Phase">The body's current phase.</param>
 /// <param name="Result">The outcome of the operation.</param>
 /// <param name="CommandStep">The most recent accepted input's server step, or zero before input.</param>
-/// <param name="CommandedVelocity">World velocity sent to the controller in m/s.</param>
+/// <param name="CommandedVelocity">World velocity Kiln gave the engine in m/s, cut at the side of the world.</param>
 /// <param name="ClearanceMetres">The last loaded surface reading below the body, or null when unavailable.</param>
 public readonly record struct FlightState(
     FlightPhase Phase, FlightResult Result, ulong CommandStep, Vector3 CommandedVelocity, float? ClearanceMetres);
@@ -252,7 +252,8 @@ public static unsafe partial class CreatureControl
     /// Since 1.0.</summary>
     /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
-    /// <see cref="FlightResult.NotReady"/>. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight
+    /// goes on in its own mode. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -273,10 +274,10 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
     /// <c>DriveFlight</c> it came through. Since 1.0.</summary>
-    /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. Only at
-    /// the side of the world Kiln stops a flying body in every mode, 1 m before the edge, because the game deletes a creature
-    /// that leaves it: the body slides along there as along a wall. The game's own countdown for a player outside the playable area
-    /// (2.5 s, in the outer 10 m) runs in the saddle too. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. The
+    /// creature has it in the same step. Only at the side of the world Kiln stops a flying body in every mode, 1 m before the
+    /// edge, because the game deletes a creature that leaves it: the body slides along there as along a wall. The game's own
+    /// countdown for a player outside the world starts only past the edge itself, so a rider never sees it there. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -348,7 +349,8 @@ public static unsafe partial class CreatureControl
         reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling;
 
     /// <summary>Whether a landing right below would be accepted, and why not. Since 1.0.</summary>
-    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <remarks>For a flight started with <c>StartFlight</c> the first answer is <see cref="LandingRefusal.Pending"/>: Kiln
+    /// looks from the first check, landing or <see cref="ReadFlight"/> on. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]

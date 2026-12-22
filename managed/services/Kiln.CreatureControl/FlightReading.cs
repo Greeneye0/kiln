@@ -47,15 +47,16 @@ public readonly record struct FlightTakeOff
 
 /// <summary>A flight order in metres per second, good for one server step. Since 1.0.</summary>
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit
-/// of speed, sink or height.</param>
+/// of speed, sink or height. The creature has it in the same step, so change your orders little by little for a soft start:
+/// the flight acceleration of the creature (<c>ai.flight.acceleration</c>) counts only for hover and momentum.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
 public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)
 {
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
-    /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself
-    /// when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
+    /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
+    /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
     /// up to 80 degrees, for a roll and for the nose down. The collider does not turn with the body, and the rider swings out
-    /// by the height of the seat. On a game version where Kiln can't tilt a body the order counts without it:
+    /// by the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game version where Kiln can't tilt a body the order counts without it:
     /// <see cref="FlightReading.Attitude"/> says how the body really is. Since 1.0.</summary>
     public Quaternion? Attitude { get; init; }
 }
@@ -67,7 +68,8 @@ public enum LandingStyle
     /// <see cref="CreatureControl.LandFlight"/> does.</summary>
     Settle = 0,
     /// <summary>The creature keeps its way and goes over into a run when its feet reach the ground. The mod's velocity
-    /// orders stay in force until then; without one Kiln keeps the way and lowers it.</summary>
+    /// orders stay in force until then; without one Kiln keeps the way and lowers it. Keep ordering a descent: an order that
+    /// stays level never lands, and after five seconds the creature flies on.</summary>
     Running = 1,
 }
 
@@ -166,7 +168,7 @@ public enum FlightGround
 public readonly record struct FlightReading
 {
     /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
-    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then.</summary>
+    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
@@ -179,7 +181,8 @@ public readonly record struct FlightReading
     /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something.</summary>
     public Vector3 Velocity { get; init; }
 
-    /// <summary>The velocity Kiln gave the engine in this step.</summary>
+    /// <summary>The velocity Kiln gave the engine in this step: a <see cref="FlightVelocity"/> as it came, but for the part cut
+    /// at the side of the world.</summary>
     public Vector3 CommandedVelocity { get; init; }
 
     /// <summary>The server step of the newest order, zero before one. On a ride Kiln's seat gives an order at the start of
@@ -197,7 +200,8 @@ public readonly record struct FlightReading
     /// <summary>What is below.</summary>
     public FlightGround Ground { get; init; }
 
-    /// <summary>Metres from the creature's feet to the ground, or null.</summary>
+    /// <summary>Metres from the creature's feet to the ground, or null. Terrain and what players have built count; the game's
+    /// own props, a wooden bridge for example, aren't seen.</summary>
     public float? Height { get; init; }
 
     /// <summary>The mode in force, hover or momentum. Null on the ground.</summary>
