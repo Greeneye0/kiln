@@ -5,7 +5,7 @@
 // broker's authority right before it (Pending, Preempted: nothing is written). A far or stuck pet is put next to its owner
 // on validated ground when its definition allows catch-up, else it stops; never while the owner is in the air. A search or a
 // request that failed waits before the next one. Never a fly, jump, swim or door segment. A route answers some steps after
-// it was asked for: it is entered where the body has got to meanwhile, not at its start.
+// it was asked for: it is entered where the body has got to meanwhile, not at its start; one the body is not on is asked again.
 using System.Numerics;
 
 namespace Kiln;
@@ -57,8 +57,9 @@ internal sealed class PetFollower
     private object? _ticket;
     private PetRoute? _route;
     private int _wp;
-    private WorldPosition _askedFrom, _seenAt;   // where the body was at the request under way, and at the last step since
-    private double _walked;                      // the metres it went since that request
+    private WorldPosition _askedFrom, _seenAt;   // where the body was at the request under way, and where it was counted last
+    private double _walked;                      // the metres it went since that request, up to _seenAt
+    private int _off;                            // answers in a row that were not taken: the body was not on their way
     private WorldPosition _routeTarget;
     private double _routeAt = double.NegativeInfinity;
     private double _progressAt;
@@ -78,6 +79,14 @@ internal sealed class PetFollower
     internal const double BesideRouteMeters = 1.5;
     /// <summary>How much farther along a route than it walked since the request a body's place on it may be.</summary>
     internal const double RouteSlackMeters = 1;
+    /// <summary>A route's point this near is passed.</summary>
+    internal const double PassedMeters = 0.5;
+    /// <summary>What the body moves while a request is under way counts in lengths of this: shaking against a wall is no way
+    /// walked.</summary>
+    internal const double WalkedMeters = 0.25;
+    /// <summary>A body this far from where it was counted last was put there (a teleport) or fell, it did not walk: the way
+    /// asked for from the old place is no use.</summary>
+    internal const double PutMeters = 5;
     private double _routeRetryAt = double.NegativeInfinity;
     private double _requestRetryAt = double.NegativeInfinity;
     private string? _routeRefusal;
@@ -241,6 +250,7 @@ internal sealed class PetFollower
     {
         Forget(m);
         _route = null;
+        _off = 0;
         Limited = null;
         _noRouteSince = double.NaN;
         _routeRetryAt = double.NegativeInfinity;
@@ -258,17 +268,30 @@ internal sealed class PetFollower
 
     private void Plan(PetBody body, WorldPosition from, PetOwner owner, PetClearanceProfile clearance, PetDefinition def, IPetMover m, double now)
     {
+        if (_ticket is not null && _seenAt.DistanceTo(from) > PutMeters)
+        {
+            Forget(m);
+            _route = null;
+        }
         if (_ticket is { } t)
         {
-            _walked += Flat(_seenAt, from);
-            _seenAt = from;
+            if (Flat(_seenAt, from) is var went and >= WalkedMeters)
+            {
+                _walked += went;
+                _seenAt = from;
+            }
             if (m.PollPath(t) is not { } done) return;
             _ticket = null;
             _inFlight = Math.Max(0, _inFlight - 1);
-            _route = done.Route is { Points.Count: > 0 } r ? r : null;
             Limited = _routeRefusal = done.Refusal;
-            _routeRetryAt = _route is null ? now + RetrySeconds : double.NegativeInfinity;
-            _wp = _route is null ? 0 : Entry(_route.Points, _askedFrom, from, _walked);
+            if (done.Route is { Points.Count: > 0 } r)
+            {
+                _routeRetryAt = double.NegativeInfinity;
+                Take(r, from, owner.Position);
+                return;
+            }
+            _route = null;
+            _routeRetryAt = now + RetrySeconds;
             return;
         }
         var moved = owner.Position.DistanceTo(_routeTarget) > ReplanMeters;
@@ -296,52 +319,95 @@ internal sealed class PetFollower
         _routeAt = now;
     }
 
+    // the answer of the request made at _askedFrom, for a body that is at `at` now
+    private void Take(PetRoute route, WorldPosition at, WorldPosition owner)
+    {
+        var points = route.Points;
+        var entry = Entry(points, _askedFrom, at, _walked + Flat(_seenAt, at));
+        if (entry < 0 || entry >= points.Count)
+        {
+            // the body is beside none of it, or past its end: its start or its end is walked to when the body is still about where
+            // it asked, or when that is nearer the owner
+            var stayed = entry < 0 && at.DistanceTo(_askedFrom) <= BesideRouteMeters;
+            entry = entry < 0 ? 0 : points.Count - 1;
+            if (!stayed && _off < 2 && points[entry].DistanceTo(owner) >= at.DistanceTo(owner))
+            {
+                // else that is the way back: once the pet goes on along the route it has, when that leads to the owner, and asks
+                // again from here; the next time it stands and asks. A pet that stood is on the way it asked for, and a third
+                // answer is taken as it is, so this never goes on
+                if (_off++ == 0 && _route is not null && Ahead(at) && Towards(_route.Points[_wp], at, owner)) _routeAt = double.NegativeInfinity;
+                else
+                {
+                    _off = 2;
+                    _route = null;
+                }
+                return;
+            }
+        }
+        _off = 0;
+        _route = route;
+        _wp = entry;
+    }
+
+    private static bool Towards(WorldPosition point, WorldPosition at, WorldPosition owner) =>
+        (point.X - at.X) * (owner.X - at.X) + (point.Z - at.Z) * (owner.Z - at.Z) > 0;
+
     /// <summary>The first point to walk to on the answer of a request made at <paramref name="asked"/>, for a body now at
     /// <paramref name="at"/> that went <paramref name="walked"/> metres since. The body stands on the nearest piece (from one
     /// point to the next, the first from <paramref name="asked"/>) that it is past the start of, is beside (sideways and in
-    /// height) and could have walked to: the point is that piece's end. On none: the first point. <c>points.Count</c>: it is
-    /// past the route's end, nothing of it is ahead.</summary>
+    /// height) and could have walked to: the point is that piece's end. Beside the route's start it stands on the first piece.
+    /// -1: it is beside none. <c>points.Count</c>: it is past the route's end, nothing of it is ahead.</summary>
     internal static int Entry(IReadOnlyList<WorldPosition> points, WorldPosition asked, WorldPosition at, double walked)
     {
         var limit = walked + RouteSlackMeters;
         var start = asked;
-        double along = 0, nearest = BesideRouteMeters;
-        var entry = 0;
+        double along = 0, nearest = double.PositiveInfinity;
+        var entry = -1;
         var past = false;
         for (var i = 0; i < points.Count && along <= limit; i++)
         {
             var end = points[i];
             var length = Flat(start, end);
-            if (length >= 0.05)   // a point on the one before it is no piece
+            // no piece: a point on the one before it, and a first point that is as good as where the body was
+            if (length >= (i == 0 && points.Count > 1 ? PassedMeters : 0.05))
             {
                 double dx = end.X - start.X, dz = end.Z - start.Z;
                 var t = ((at.X - start.X) * dx + (at.Z - start.Z) * dz) / (length * length);
                 var on = Math.Clamp(t, 0, 1);
                 var y = start.Y + (end.Y - start.Y) * on;
-                var off = Flat(at, new WorldPosition(start.X + dx * on, y, start.Z + dz * on));
+                var side = Flat(at, new WorldPosition(start.X + dx * on, y, start.Z + dz * on));
+                var up = Math.Abs(at.Y - y);
+                var off = Math.Sqrt(side * side + up * up);
                 // of two as near (where they join), the later
-                if (t > 0 && off <= nearest && Math.Abs(at.Y - y) <= BesideRouteMeters && along + length * on <= limit) (entry, nearest) = (i, off);
-                // past the end of the last piece, beside its line
-                past = t > 1 && along + length <= limit && Math.Abs((at.X - start.X) * dz - (at.Z - start.Z) * dx) / length <= BesideRouteMeters &&
-                    Math.Abs(at.Y - end.Y) <= BesideRouteMeters;
-                along += length;
+                if ((t > 0 || along < PassedMeters) && side <= BesideRouteMeters && up <= BesideRouteMeters && off <= nearest && along + length * on <= limit)
+                    (entry, nearest) = (i, off);
+                // past the end of the last piece, beside its line, and on no other piece
+                var line = Math.Abs((at.X - start.X) * dz - (at.Z - start.Z) * dx) / length;
+                past = t > 1 && along + length <= limit && line <= BesideRouteMeters && up <= BesideRouteMeters && Math.Sqrt(line * line + up * up) <= nearest;
             }
+            along += length;
             start = end;
         }
         return past && along <= limit ? points.Count : entry;
     }
 
-    private void Advance(PetBody body, WorldPosition at, double distance, PetDefinition def, IPetMover m, double now, PetOwner owner)
+    // passes over the points of the route the body is at; false: none is left
+    private bool Ahead(WorldPosition at)
     {
         var points = _route!.Points;
-        while (_wp < points.Count && Flat(points[_wp], at) < 0.5) _wp++;
-        if (_wp >= points.Count)
+        while (_wp < points.Count && Flat(points[_wp], at) < PassedMeters) _wp++;
+        return _wp < points.Count;
+    }
+
+    private void Advance(PetBody body, WorldPosition at, double distance, PetDefinition def, IPetMover m, double now, PetOwner owner)
+    {
+        if (!Ahead(at))
         {
             Halt(body, m);
             _route = null;
             return;
         }
-        var target = points[_wp];
+        var target = _route!.Points[_wp];
         var dir = new Vector3((float)(target.X - at.X), 0, (float)(target.Z - at.Z));
         if (dir.LengthSquared() < 1e-6f)
         {
