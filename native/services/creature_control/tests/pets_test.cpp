@@ -357,6 +357,7 @@ void test_threads() {
                 }
             }
         });
+    while (!reads.load()) std::this_thread::yield();  // on a busy machine the rounds were over before a worker ran
     for (int round = 0; round < 200; ++round) {
         for (KilnEntity e = 5000; e < 5032; ++e) s->bind(binding(e, 1, 1));
         for (KilnEntity e = 5000; e < 5032; ++e) s->retire(key(e), false);
