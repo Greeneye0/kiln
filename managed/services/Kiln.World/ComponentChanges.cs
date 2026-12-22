@@ -118,7 +118,8 @@ public sealed record ComponentWatchRequest(ComponentWatchScope Scope, IReadOnlyL
 /// <summary>The answer of <see cref="ComponentChanges.Watch"/> and <see cref="ComponentChanges.Resume"/>. Since 0.2.0-dev.29.</summary>
 /// <param name="Ok">True: the watch is ready.</param>
 /// <param name="Reason">Why not (a budget, a root that cannot be followed, no server world); null when <paramref name="Ok"/>.</param>
-/// <param name="Watch">The watch (for Watch: null when it was not made; for Resume: the same object).</param>
+/// <param name="Watch">The watch (for Watch: null when it was not made, except for a call of a mod that has unloaded, since
+/// 1.0: a watch that has already ended; for Resume: the same object).</param>
 /// <param name="Pairs">The present (entity, component) pairs it covers, or would have needed.</param>
 public sealed record ComponentWatchResult(bool Ok, string? Reason, ComponentWatch? Watch, int Pairs) : IKilnResult;
 
@@ -406,6 +407,7 @@ public static unsafe class ComponentChanges
     public static ComponentWatchResult Resume(ComponentWatch watch)
     {
         ArgumentNullException.ThrowIfNull(watch);
+        if (watch.Id == 0) return new ComponentWatchResult(false, watch.Reason, watch, 0);  // a late call's: it never was one
         Services.RequireTickThread("ComponentChanges.Resume");
         if (watch.State == ComponentWatchState.Disposed) return new ComponentWatchResult(false, watch.Reason ?? "the watch ended", watch, 0);
         var t = Use();

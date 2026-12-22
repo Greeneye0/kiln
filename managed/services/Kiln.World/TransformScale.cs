@@ -240,10 +240,11 @@ internal static class TransformScale
         else ServiceCaps.Report(Capability, CapabilityState.Available, CapabilityReason.None, why);
     }
 
-    /// <summary>The layout, or the exception the call throws: the row is off.</summary>
+    /// <summary>The answer to a mod that unloaded (since 1.0): nothing was written.</summary>
     internal static Task<EntityScaleResult> Unloaded(EntityId entity, Scale3 requested) => Task.FromResult(new EntityScaleResult(
         entity, null, requested, null, null, WorldWriteStatus.Dropped, "the calling mod has unloaded", null, null));
 
+    /// <summary>The layout, or the exception the call throws: the row is off.</summary>
     internal static Layout Require()
     {
         Rows.Ensure();

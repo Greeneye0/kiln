@@ -116,14 +116,18 @@ public sealed unsafe class WorldLateCallTests : IDisposable
         Assert.Equal(0, kiln.ComponentChanges.Watches);
 
         var answers = new List<ComponentWatchResult>();
-        void Late(LateCallShapes shape) => kiln.Run(() => LateCalls.LateCall(mod,
-            () => answers.Add(ComponentChanges.Watch(request)), () => kiln.ComponentChanges.Watches, shape));
+        void Late(LateCallShapes shape) => kiln.Run(() => LateCalls.LateCall(mod, () =>
+        {
+            var answer = ComponentChanges.Watch(request);
+            answers.Add(answer);
+            answers.Add(ComponentChanges.Resume(answer.Watch!));  // the ended watch answers from every member, on every thread
+        }, () => kiln.ComponentChanges.Watches, shape));
         // the retired instance's call first: only its own path can have logged the line by now
         Late(LateCallShapes.OnTick);
         Assert.True(kiln.HasLog("ComponentChanges.Watch was called after the mod unloaded"), kiln.DumpLogs());
         Late(LateCallShapes.NullUnderFlow);
 
-        Assert.Equal(2, answers.Count);
+        Assert.Equal(4, answers.Count);
         Assert.All(answers, a => Assert.Equal((false, Gone, ComponentWatchState.Disposed), (a.Ok, a.Reason, a.Watch!.State)));
         answers[0].Watch!.Dispose();  // nothing to stop: no throw
     }
