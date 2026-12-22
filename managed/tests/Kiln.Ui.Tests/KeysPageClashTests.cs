@@ -3026,4 +3026,41 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             _focusSelectableId = null;
         }
     }
+
+    // "Show raw ID" showed nothing at the largest sizes: the fifth button took the room of its line under a heading of one
+    // line (four buttons left it there). The inspector's caption gives way for it.
+    [Theory]
+    [InlineData(1920f, 1080f, 1.5f, 1.4f)]
+    [InlineData(1366f, 768f, 1.5f, 1.4f)]
+    [InlineData(1920f, 1080f, 1.5f, 1.0f)]
+    [InlineData(3440f, 1440f, 2.0f, 1.4f)]
+    public void The_raw_id_shows_between_the_heading_and_five_buttons(float screenW, float screenH, float scale, float textScale)
+    {
+        var b = Register("raw." + Guid.NewGuid().ToString("N"), "J", "Dash", "Busy Hands Workshop");
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+J"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Busy Hands Workshop");
+            _focusSelectableId = "##kiln.keys." + b.Id + ".k";
+            DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            _clickButton = "kiln.keys.raw";
+            DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            Assert.Null(_clickButton);
+            var (_, texts) = DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            var s = ShellLayout.Fit(screenW, screenH, scale);
+            Assert.Equal(5, ButtonPlaces.Count);
+            var raw = Assert.Single(texts, t => t.Text == "# " + b.Id);
+            var info = SystemSplit.Of(ShellLayout.Compute(screenW, screenH, scale, UiGameLook.Tokens).Content, s).Info;
+            var under = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.X >= info.X).Max(t => t.Y) +
+                        43 * UiKit.LineEm * textScale * s;
+            Assert.True(raw.Y >= under - 0.5f, $"the raw ID at {raw.Y} over the heading's bottom {under}");
+            Assert.True(raw.Y + 17 * UiKit.LineEm * textScale * s <= ButtonPlaces[0].Y + 0.5f, $"the raw ID at {raw.Y} runs into the buttons at {ButtonPlaces[0].Y}");
+        }
+        finally
+        {
+            _focusSelectableId = null;
+            _clickButton = null;
+        }
+    }
 }

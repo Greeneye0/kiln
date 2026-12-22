@@ -1513,14 +1513,14 @@ internal sealed class PageKeys : IKilnPage
         var keep = buttons.Contains(KeysButton.AddKey)
             ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + d.U(ClashRowUnits)
             : 0;
-        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep);
+        var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;  // the raw ID's line, when it is asked for
+        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep, reserve);
         var y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
         var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
-        var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
         y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
             lineGap: 1.36f) + d.U(12);
@@ -1618,8 +1618,9 @@ internal sealed class PageKeys : IKilnPage
     // and the motif where it fits under the heading; else the motif (only a picture) is left out, and the buttons are the
     // compact ones where the full ones still do not fit. The question then keeps the lines that fit (cut with "…").
     // keep: the room to leave under the body's first line besides (the raw ID and the conflicts, with "Add a second key").
+    // raw: the room of the raw ID's line, 0 when it is not asked for.
     private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count, (string Text, int Lines) ask,
-        float keep)
+        float keep, float raw)
     {
         var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
         var askLine = th * 1.3f;  // the question's line (DrawButtons)
@@ -1640,13 +1641,17 @@ internal sealed class PageKeys : IKilnPage
         var compact = plain with { Step = d.U(UiKit.CompactButtonHeightUnits + 10), Gap = d.U(10), Compact = true };
         if (Fits(compact)) return compact;
         // five buttons at the largest sizes (with no question): the body's line gives way first; where even the compact ones
-        // still reach the heading, the caption does too (as the motif, it says nothing of the action), and only where that is
-        // not enough either do the buttons stand closer together
+        // still reach the heading, or leave no room for the raw ID's line the player asked for (it goes before the body's), the
+        // caption does too (as the motif, it says nothing of the action), and only where that is not enough either do the
+        // buttons stand closer together
         if (ask.Lines == 0)
         {
             bool Clear(Foot f) => Top(f) - keep - bodyLine + Height(f) <= d.FootBottom(r);
-            if (Clear(compact)) return compact;
+            // as InfoBody places it: over the first button's gap
+            bool ShowsRaw(Foot f) => d.InfoBodyTop(r, f.Caption ? caption : null, heading, f.Motif) + raw <= d.FootBottom(r) - count * f.Step;
             var bare = compact with { Caption = false };
+            if (raw > 0 && !ShowsRaw(compact) && ShowsRaw(bare)) return bare;
+            if (Clear(compact)) return compact;
             return Clear(bare) ? bare : bare with { Step = d.U(UiKit.CompactButtonHeightUnits + 5), Gap = d.U(5) };
         }
         var room = d.FootBottom(r) - count * compact.Step - Top(compact);
