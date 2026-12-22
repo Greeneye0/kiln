@@ -141,12 +141,12 @@ def _check_kiln(v):
         pos = start + count
     if pos != n:
         bad.append(f"the blocks end at {pos} of {n} bytes")
-    for arr in ("meshes", "images"):
+    for arr in ("meshes", "images", "decals"):
         for k, pp in enumerate(v[arr]):
             r = pp["patchPoint"]["resourceDataRange"]
             if not any(s <= r["start"] and r["start"] + r["count"] <= s + c for s, c in ranges):
                 bad.append(f"{arr}[{k}]: {r} is outside every block")
-    for arr in ("springs", "models", "decals", "lightFilters", "sounds", "curves", "effectJointCollections"):
+    for arr in ("springs", "models", "lightFilters", "sounds", "curves", "effectJointCollections"):
         if v[arr]:
             bad.append(f"{arr} is not empty")
     legacy = versions == {1}
