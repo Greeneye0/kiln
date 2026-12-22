@@ -575,6 +575,33 @@ public sealed class NpcBodyLoweringTests : IDisposable
         finally { NpcFlightBody.GameHasFlightData = previous; }
     }
 
+    // A base that another mod made from a flying creature keeps that creature's own flight, as before 0.2.0-dev.33.28, also where
+    // the game can't be read yet; one that got the component from Kiln counts as flying too.
+    [Theory]
+    [InlineData(StockFlyer, "{}", false)]
+    [InlineData("Enemy_Vukah_Melee", """{"addComponents":["Flying"]}""", false)]
+    [InlineData("Enemy_Vukah_Melee", """{"addComponents":["Hearing"]}""", true)]
+    [InlineData(StockFlyer, """{"removeComponents":["Flying"]}""", true)]
+    [InlineData("other.nowhere", "{}", true)]
+    public void A_base_made_by_a_mod_flies_when_what_it_was_made_from_does(string madeFrom, string definition, bool added)
+    {
+        using var fixture = new CookedBody();
+        var previous = (NpcFlightBody.GameHasFlightData, NpcFlightBody.Definitions);
+        NpcFlightBody.GameHasFlightData = _ => null;
+        NpcFlightBody.Definitions = () => [Made("other.bird", "other.parent", "{}"), Made("other.parent", madeFrom, definition)];
+        try
+        {
+            var low = LowerWithRoles(fixture, new AIBlock { Template = "other.bird", Moves = false });
+            Assert.Equal(added ? ["Flying"] : Array.Empty<string>(), Added(low));
+            Assert.Equal(added, Fields(low).ContainsKey("Flying.maxAcceleration"));
+            Assert.Equal(added, Template(low).ContainsKey("startsOnGround"));
+        }
+        finally { (NpcFlightBody.GameHasFlightData, NpcFlightBody.Definitions) = previous; }
+
+        static GameDataDefinition Made(string name, string from, string json) =>
+            new(GameDataSection.Templates, Guid.NewGuid(), 1, name, from, "registered", "other", "other", false, null, [], json);
+    }
+
     [Fact]
     public void Looks_of_the_mod_need_only_grounded_and_leave_the_engine_flag_off()
     {
