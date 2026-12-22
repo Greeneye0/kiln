@@ -20,8 +20,8 @@ Status:
   - Every cooked file decodes and re-encodes byte for byte with tools/kfc.
   - The native encoder equals the Python reference byte for byte.
   - Re-encoding vanilla sounds reproduces the game's own bytes.
-- **In game:** inline sounds (1 s or less) have been heard. Streamed sounds were silent up to Kiln 0.2.0-dev.33.26
-  (fixed in 33.27, not yet heard since). Playback is `kiln.audio` / `Kiln.Audio`; treat other in-game claims here as
+- **In game:** inline sounds (1 s or less) and streamed sounds (longer) have been heard. Streamed sounds were silent
+  up to Kiln 0.2.0-dev.33.26. Playback is `kiln.audio` / `Kiln.Audio`; treat other in-game claims here as
   unproven until a client confirms them.
 
 ## The rule: ship sources and a recipe, never game data
@@ -318,8 +318,8 @@ Its managed part logs one PASS/FAIL line per check:
 - where kiln.assets runs, each voice-over reads back as cooked.
 
 ## Limits
-- **In game.** Inline sounds (1 s or less) have been heard. Streamed sounds were refused by the game's loader up to
-  Kiln 0.2.0-dev.33.26; with 33.27 they pass its check in a host test and have not been heard in a client yet.
+- **In game.** Inline sounds (1 s or less) have been heard, and since Kiln 0.2.0-dev.33.27 streamed ones too. Up to
+  33.26 the game's loader refused those.
 - **Loops.** FramelessQOA stores no predictor state, so a loop can only restart from the encoder's start state, as
   a first play does. The cook codes a loop's first slice from silence; a loop that starts near zero comes out
   cleanest. How the game's mixer restarts a looping instance is not verified (client checklist).

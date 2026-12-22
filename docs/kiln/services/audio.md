@@ -371,8 +371,8 @@ near the player: the client's log line `entity N is X m from the expected positi
 sound (ids match) answers the remote entity-id question (C9).
 
 ## Limits
-- Heard in a client: mods' takes of 1 s or less. Streamed takes were silent up to 0.2.0-dev.33.26; that they play now is
-  shown by a host test of the loader's check, not yet heard in game.
+- Heard in a client: mods' takes of 1 s or less, and longer (streamed) ones since 0.2.0-dev.33.27. Up to 33.26 those were
+  silent.
 - A streamed take's end: Kiln knows it from the cooked length only, so a mod's streamed one-shot ends at most a margin
   after its length, and a take that starts late (its first read) can lose that much of its tail. The game's own streamed
   cues are judged by their instance.

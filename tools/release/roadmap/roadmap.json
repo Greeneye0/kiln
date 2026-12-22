@@ -8758,8 +8758,7 @@
           "title": "Mod sounds longer than a second play",
           "text": "Spell effects, voice lines, narrations and music from mods that are longer than one second could stay silent. They play now, with nothing to reinstall.",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Long calculations no longer freeze the game on Linux",
