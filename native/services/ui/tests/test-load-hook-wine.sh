@@ -3,6 +3,7 @@
 # kiln.ui's hook on LoadLibraryExW (load_hook.h) in a Windows process under plain Wine: no game, no display
 # (tests/load_hook/harness.cpp and its three libraries, fixture.cpp). The check that matters most: a load in progress
 # does not hold up another thread's load (GitHub PR 27; the game hung at its start).
+# Also what decides the hooks for CrossOver (GitHub PR 413): that this Wine needs none of them, and that they work.
 #   KILN_OUT=<build dir> native/services/ui/tests/test-load-hook-wine.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

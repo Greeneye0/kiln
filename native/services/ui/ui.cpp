@@ -116,15 +116,7 @@ std::unordered_map<KilnHandle, std::shared_ptr<CallbackLifetime>> g_retiring_sub
 // thread may hold the loader lock. Neither call waits for another thread: each lets one thread work and the others pass.
 void after_library_load() {
     // every load: vulkan-1.dll present and our hooks not in its code (first load, or a reload) -> (re)install
-    if (overlay_drawing_on() && GetModuleHandleW(L"vulkan-1.dll")) {
-        // Once: which load brought it, so a late install is told from one in time (the game resolves its Vulkan
-        // entry points inside its own start-up, and a hook that arrives after that catches nothing).
-        static std::atomic<bool> said_vulkan{false};
-        if (!said_vulkan.exchange(true, std::memory_order_relaxed))
-            logf(KILN_LOG_INFO, "ui: vulkan-1.dll is loaded, seen through %s: the overlay's Vulkan hooks go in now",
-                 load_hook::which_name());
-        vk_install();
-    }
+    if (overlay_drawing_on() && GetModuleHandleW(L"vulkan-1.dll")) vk_install();
     if (overlay_drawing_on()) input_xinput_after_load();  // once the game has started (xinput_order.h)
     graphics_after_load();  // NVIDIA's DLSS core, when a DLSS setting or the readout was on at start (one load otherwise)
 }
@@ -1111,8 +1103,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             game_unload();
             return KILN_ERR_UNAVAILABLE;
         }
-        logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked, LoadLibraryW %s, LoadLibraryA %s)",
-             load_hook::installed_w() ? "hooked" : "NOT hooked", load_hook::installed_a() ? "hooked" : "NOT hooked");
+        using load_hook::Seen;
+        if (load_hook::g_seen_w == Seen::through_ex_w && load_hook::g_seen_a == Seen::through_ex_w) {
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked)");
+        } else {  // CrossOver (load_hook.h)
+            const auto how = [](Seen s) {
+                return s == Seen::through_ex_w ? "goes through it" : s == Seen::own_hook ? "hooked too" : "NOT hooked: its loads are not seen";
+            };
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked; not every load of this Wine goes "
+                 "through it: LoadLibraryW %s, LoadLibraryA %s)", how(load_hook::g_seen_w), how(load_hook::g_seen_a));
+        }
     }
     if (game) api->register_service(owner, KilnStr{KILN_UI_TICK_SERVICE, sizeof(KILN_UI_TICK_SERVICE) - 1}, &kTickTable);
     api->register_service(owner, KilnStr{KILN_RENDER_SERVICE, sizeof(KILN_RENDER_SERVICE) - 1}, render_table());

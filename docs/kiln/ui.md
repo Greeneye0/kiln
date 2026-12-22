@@ -2582,7 +2582,8 @@ token of an ended scope or of another frame does nothing; a scope never ended is
 - When `vulkan-1.dll` is not loaded yet at kiln.ui's start (the usual case), kiln.ui hooks `LoadLibraryExW` and keeps
   the hook: after every load that gave a module it makes or repairs its Vulkan hooks and, once an XInput library is
   there, its gamepad hook. The game's own load runs first and under no lock of Kiln's, so loads on several threads
-  never wait for each other because of Kiln, and a load that fails keeps its error (`native/services/ui/load_hook.h`;
+  never wait for each other because of Kiln, and a load that fails keeps its error. Under a Wine whose `LoadLibraryW` and
+  `LoadLibraryA` do not go through `LoadLibraryExW` (CrossOver on a Mac) those two are hooked as well (`native/services/ui/load_hook.h`;
   `native/services/ui/tests/test-load-hook-wine.sh` runs the hook in a Windows process under Wine, no game).
 - `KILN_UI_DISABLE=1` turns the whole UI service off (the service is then unavailable). It also turns off the progress window of the
   early step (`kiln.progress`, [eml.md](eml.md#what-you-see-while-it-runs)).
