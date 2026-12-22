@@ -228,6 +228,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
 
     public void Dispose()
     {
+        Complete();  // what a test left open would stay in the service's static tables, for the counts of the next test
         ModContext.CurrentMod = _modBefore;
         GearKeep.Keeper = _keeperBefore;
         Kiln.Backend.Current = _was;
