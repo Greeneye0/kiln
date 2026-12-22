@@ -439,7 +439,9 @@ const void* component(KilnEntity entity, uint32_t kind, uint32_t* out_size) {
     }
     return nullptr;
 }
+std::map<KilnEntity, KilnVec3> fake_at;  // bodies that aren't where the rider is
 KilnResult position(KilnEntity entity, KilnVec3* out) {
+    if (const auto at = fake_at.find(entity); at != fake_at.end()) return *out = at->second, KILN_OK;
     for (uint32_t i = 0; i < fake_pad_count; ++i) {
         if (entity == fake_pad_entities[i]) {
             *out = fake_pad_pos[i];
@@ -982,6 +984,43 @@ static void left_creature_and_body_look() {
     assert(fake_volume_excluded == (std::vector<KilnEntity>{16, 900, 17, 19}));
     assert(clear_body(rider, {creature, true}, others.data(), 9, &why) == Body::Clear);
     assert(fake_volume_excluded == (std::vector<KilnEntity>{16, 900, 17, 19, 20, 21, 22, 23, 24}));
+
+    // Let go under a creature that is upside down just above the ground, 1.5 m deep in it: the ways out start at the
+    // creature's feet, also in the final check before the move. From the rider's own feet there is none.
+    fake_rider_pos = {100, 48.5, 100};
+    kw::fake_at[900] = {100.5, 50.5, 100};
+    fake_ground_hit = true;
+    fake_ground_y = 50;
+    fake_uncertain_below_y = 0;
+    KilnVec3 start{};
+    assert(free_start(rider, {creature, true}, &start) && start.x == 100.5 && start.y == 50.5 && start.z == 100);
+    Candidate out{};
+    out.rider = rider;
+    out.feet[0] = m_fixed(103), out.feet[1] = m_fixed(50.07), out.feet[2] = m_fixed(100);
+    assert(check(out, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+    out.has_start = true;
+    out.start = start;
+    assert(check(out, &why) == Verdict::Clear && out.voxel_support);
+    assert(near(fake_last_los_from.x, 100.5) && near(fake_last_los_from.y, 51) && near(fake_last_los_from.z, 100));
+    uint64_t ticket = 0;
+    assert(move(out, 9, [](const KilnTeleportResult*, void*) {}, nullptr, &ticket) == KILN_OK && ticket);
+    ++fake_step;
+    assert(submitted.revalidate(&submitted, fake_step) && submitted.current(&submitted, fake_step));
+    stop();
+    // No such start: the rider sits above it, it is far away by now, gone, or its ID is another creature's.
+    kw::fake_at[900].y = 48.5;
+    assert(!free_start(rider, {creature, true}, &start));
+    kw::fake_at[900] = {100, 58.6, 100};
+    assert(!free_start(rider, {creature, true}, &start));
+    kw::fake_at[900].y = 50.5;
+    assert(!free_start(rider, {later, true}, &start) && !free_start(rider, {}, &start));
+    kw::fake_gone = 900;
+    assert(!free_start(rider, {creature, true}, &start));
+    kw::fake_gone = 0;
+    kw::fake_at.clear();
+    fake_rider_pos = {3037.362, 902.494, 1569.300};
+    fake_ground_hit = false;
+    fake_ground_y = 902.6;
     fake_uncertain_below_y = 903.0;
     fake_origin_body = 0;
     std::puts("PASS the creature a rider left, ground contact on it, and the look at the rider's own body box");

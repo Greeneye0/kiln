@@ -66,6 +66,8 @@ struct Agent {
     uint32_t clears = 0, here_clears = 0;
     uint64_t held = 0;  // settle steps a query budget held the verification back (they do not count against the move)
     KilnVec3 last{}, here_last{};
+    bool have_start = false;  // the look found the rider inside something, under the creature they got off
+    KilnVec3 start{};         // that creature's feet then: the searches start there (landing::free_start)
     bool have_blocker = false;
     int64_t blocker[3]{};
     const char* reason = "";
@@ -272,6 +274,7 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
     if (!a || !a->key.entity || result->request != a->ticket || a->move != Agent::Move::Moving) return;
     a->ticket = 0;
     if (result->status == KILN_TELEPORT_MOVED) {
+        a->have_start = false;  // out of it: any later search starts at the rider again
         a->move = Agent::Move::Settling;
         a->moved_step = step_now();
         a->clears = 0;
@@ -339,7 +342,9 @@ Place start(Agent& a, Destination route) {
         a.probe_index = 0;
     }
     KilnVec3 at{};
-    if (!landing::rider_position(a.key, &at) || !representable(at.x) || !representable(at.y) || !representable(at.z)) {
+    const bool there = landing::rider_position(a.key, &at);
+    if (a.have_start) at = a.start;
+    if (!there || !representable(at.x) || !representable(at.y) || !representable(at.z)) {
         a.probing = false;
         a.probe_index = 0;
         a.count = 0;
@@ -355,6 +360,8 @@ Place start(Agent& a, Destination route) {
             if (v == Verdict::Pending) return a.reason = why, Place::Pending;
             if (v != Verdict::Clear) continue;
             std::copy(std::begin(here), std::end(here), c.base);
+            c.has_start = a.have_start;
+            c.start = a.start;
             a.list[a.count++] = c;
         }
         a.probing = false;
@@ -365,6 +372,8 @@ Place start(Agent& a, Destination route) {
             Candidate c{};
             c.rider = a.key;
             c.route = route;
+            c.has_start = a.have_start;
+            c.start = a.start;
             std::copy(base, base + 3, c.base);
             std::copy(base, base + 3, c.feet);
             const auto rise = m_to_fixed(h);
@@ -618,8 +627,11 @@ kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmen
     if (!r || !phase_ok()) return recover::Body::Unknown;
     const char* why = "";
     const auto body = landing::clear_body(*r, left_of(left, true), others, others ? count : 0, &why);
-    if (body == recover::Body::Stuck)
-        KW_I("rider recovery: rider %u is inside something (%s): it is placed as on the ground", r->entity, why);
+    if (body != recover::Body::Stuck) return body;
+    auto* a = agent_for(*r, true);
+    if (a) a->have_start = landing::free_start(*r, left_of(left, true), &a->start);
+    KW_I("rider recovery: rider %u is inside something (%s): it is placed as on the ground%s", r->entity, why,
+         a && a->have_start ? ", from the feet of the creature above it" : "");
     return body;
 }
 

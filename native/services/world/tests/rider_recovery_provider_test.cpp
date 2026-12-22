@@ -313,6 +313,11 @@ bool grounded(const KilnAttachmentKey&, const Left& left) {
 }
 bool flag_answer = false;
 bool grounded_flag(const KilnAttachmentKey&) { return flag_answer; }
+bool start_answer = false;            // free_start(): the creature's feet are above the rider's, at y 52
+bool free_start(const KilnAttachmentKey&, const Left&, KilnVec3* start) {
+    if (start_answer) *start = {101.0, 52.0, 100.0};
+    return start_answer;
+}
 std::vector<KilnEntity> last_others;
 recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const KilnAttachmentKey* others, uint32_t count,
                          const char** why) {
@@ -817,6 +822,30 @@ int main() {
         assert(kw::landing::last_others.empty());
         provider->forget(&key);
     }
+    // Inside something under the creature they got off: the ways out start at that creature's feet, until one was taken.
+    for (const bool under : {true, false}) {
+        reset();
+        const double y = under ? 52.0 : 50.0;
+        kw::landing::start_answer = under;
+        kw::landing::body_answer = kw::recover::Body::Stuck;
+        assert(provider->look(&rider, &kNoCreature, nullptr, 0) == kw::recover::Body::Stuck);
+        assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+        assert(last_submitted.has_start == under && last_submitted.feet[1] == kw::m_to_fixed(y));
+        refuse_next = true, refusal = "PathBlocked";
+        advance(), advance();
+        assert(!moves && provider->placement_refused(&rider));
+        assert(provider->place(&rider, Destination::Escape, 0, 9) == Place::Accepted);
+        assert(last_submitted.has_start == under && last_submitted.base[1] == kw::m_to_fixed(y));
+        advance(), advance();
+        verify_answer = Verdict::Blocked;
+        ++step;
+        assert(moves == 1 && !provider->settled(&rider) && provider->placement_refused(&rider));
+        assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+        assert(!last_submitted.has_start && last_submitted.feet[1] == kw::m_to_fixed(50.0));
+        provider->forget(&rider);
+    }
+    reset();
+    kw::landing::body_answer = kw::recover::Body::Clear;
     // on_ground is the game's own view, read as is (no Kiln check of that ground); with no creature named, for a ride that
     // ended on the ground, only the Grounded flag.
     {
