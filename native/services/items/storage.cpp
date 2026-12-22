@@ -642,21 +642,28 @@ void on_pide_from_record(const gf::items::pideFromRecord::Event& ev) {
     seen.entity = ev.result();
     carried_seen(scope, std::move(seen));
 }
+// The head of a carried map of `p` in `slot`: the character, its join and the join's witness.
+KilnCarriedMap carried_head(const Player& p, uint32_t slot) {
+    KilnCarriedMap head{};
+    head.size = sizeof head;
+    head.join = p.witness.join;
+    head.witness = p.witness.witness;
+    head.account = p.witness.account;
+    std::memcpy(head.character, p.witness.character, 16);
+    head.player = p.witness.player;
+    head.slot = slot;
+    return head;
+}
 // The capture's pairs, kept with its batch. Caller holds storage_mu.
 void carried_capture(const CarriedScope& scope, const void* character, const Player& p, uint32_t slot, uint64_t w) {
     carried::Stored stored;
     Inventory captured;
     auto map = inventory_from_character(character, &captured) ? carried::reconcile_capture(captured, scope.seen, scope.overflow)
                                                            : carried::refused(KIS_MAP_REASON_UNREADABLE);
-    stored.head.size = sizeof stored.head;
+    stored.head = carried_head(p, slot);
     stored.head.flags = map.flags;
     stored.head.reason = map.reason;
-    stored.head.join = p.witness.join;
-    stored.head.witness = w;
-    stored.head.account = p.witness.account;
-    std::memcpy(stored.head.character, p.witness.character, 16);
-    stored.head.player = p.witness.player;
-    stored.head.slot = slot;
+    stored.head.witness = w; // the captured record's, not the join's
     stored.pairs = std::move(map.pairs);
     stored.epoch = scope.epoch;
     stored.stamps = scope.stamps;
@@ -694,6 +701,7 @@ void drop_entry(uint32_t slot, Player& p) {
 }
 // The first world save captures an unsaved character: join it from that capture, under its player record's identity.
 // Only while it is in game. True when this capture joined it; it stages nothing, the stored copy is restored first.
+// Such a character brought no items from anywhere, so its join for the carried map is empty and complete.
 // Under storage_mu, in the world save: for every other player this is two compares.
 bool join_unsaved(uint32_t slot, const void* character) {
     auto& c = connections[slot];
@@ -716,6 +724,12 @@ bool join_unsaved(uint32_t slot, const void* character) {
     model.join(slot, account, id, w, step, witness_flags);
     model.applied(slot, slot + 1);
     c.entry = c.login;
+    if (carried_on) {
+        carried::Stored empty;
+        empty.head = carried_head(model.players.at(slot), slot);
+        empty.head.flags = KIS_MAP_COMPLETE;
+        carried_maps.put_join(slot, std::move(empty));
+    }
     items_log(KILN_LOG_INFO,
               "player-storage: slot %u: a new character (the game had no save of it to read at the join); its storage "
               "joins from this world save",
@@ -736,7 +750,9 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     if (!enabled)
         return;
     const uint32_t slot = entity.id - 1;
-    if (join_unsaved(slot, ev.character))
+    // With carried pairs on, the capture that joins a new character goes on like every later one: its pairs are what the
+    // character picked up before this save (the storage is not restored yet, so it stages nothing for it).
+    if (join_unsaved(slot, ev.character) && !carried_on)
         return;
     auto p = model.players.find(slot);
     if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT))
@@ -859,15 +875,9 @@ void on_join_apply_after(gf::characters::joinApply::AfterEvent& ev) {
         auto map = scope.has_character ? carried::reconcile_join(scope.read, scope.seen, scope.overflow, applied)
                                        : carried::refused(applied ? KIS_MAP_REASON_UNREADABLE : KIS_MAP_REASON_NOT_APPLIED);
         carried::Stored stored;
-        stored.head.size = sizeof stored.head;
+        stored.head = carried_head(p->second, ev.slot);
         stored.head.flags = map.flags;
         stored.head.reason = map.reason;
-        stored.head.join = p->second.witness.join;
-        stored.head.witness = p->second.witness.witness;
-        stored.head.account = p->second.witness.account;
-        std::memcpy(stored.head.character, p->second.witness.character, 16);
-        stored.head.player = p->second.witness.player;
-        stored.head.slot = ev.slot;
         stored.pairs = std::move(map.pairs);
         stored.epoch = scope.epoch;
         stored.stamps = std::move(scope.stamps);

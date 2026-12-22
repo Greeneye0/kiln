@@ -102,8 +102,10 @@ public sealed class CarriedDeliveryTests : IDisposable
     }
 
     /// <summary>A whole save: Kiln's stagings, the game's capture of the character (its pairs as they are now), the
-    /// captures-done staging, the world write and its confirmation, then the writer's outcomes on the tick.</summary>
-    private void Save(EntityId player, uint revision, bool commit = true, Action? beforeCommit = null)
+    /// captures-done staging, the world write and its confirmation, then the writer's outcomes on the tick.
+    /// <paramref name="captured"/> false: kiln.items has no join for the player, so the save captures no character.</summary>
+    private void Save(EntityId player, uint revision, bool commit = true, Action? beforeCommit = null, Action? beforeCapture = null,
+        bool captured = true)
     {
         var w = _h.World;
         _fake.CarriedPairs[0] = PairsOf(w, player);
@@ -112,7 +114,8 @@ public sealed class CarriedDeliveryTests : IDisposable
         Store.Stage(revision, SaveReason.Request, late: false, snapshot: true);
         _fake.SaveRevision = revision;
         _fake.SavesSeq = revision * 10;
-        _fake.CaptureOf(0, WitnessOf(w, player));
+        beforeCapture?.Invoke();
+        if (captured) _fake.CaptureOf(0, WitnessOf(w, player));
         _fake.CapturesDone();
         beforeCommit?.Invoke();
         if (!commit) return;
@@ -4538,5 +4541,200 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(2, claimed.Count);
         Assert.Contains($"kept offer {offer.Id} is settled: from the next save on, the player takes this world's values along", claimed[1]);
         Assert.Contains("A world that was played on since keeps its own and shows a new offer", claimed[1]);
+    }
+
+    // -------------------------------------------------------------------------------------- a brand-new character ----
+
+    /// <summary>A brand-new character is in game without a join: the game reads no save of it, so there is no
+    /// characters/JoinApply.</summary>
+    private EntityId EnterNew(FakeInstanceWorld w)
+    {
+        var e = w.Join(Hero, "Hero");
+        _h.Tick();
+        return e;
+    }
+
+    /// <summary>What kiln.items does in the first world save that captures a certain new character: it joins it, with an
+    /// empty and complete carried join, as it brought nothing (native/services/items/storage.cpp, join_unsaved).</summary>
+    private void JoinFromTheFirstSave(EntityId player)
+    {
+        var pairs = _fake.CarriedPairs.GetValueOrDefault(0u) ?? [];
+        _fake.CarriedPairs[0] = [];
+        _fake.JoinRead(0, Hero.Account, Hero.Id, WitnessOf(_h.World, player));
+        _fake.JoinApply(0, player.Value);
+        _fake.CarriedPairs[0] = pairs;
+    }
+
+    /// <summary>The visit's first answer (null link: a hosted world's own player, whose file is read off the tick).</summary>
+    private static TestLink? Arrive(EntityId player, bool local)
+    {
+        var link = local ? null : new TestLink(player);
+        Step((player, link));
+        Written();
+        Step((player, link));
+        return link;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANewCharactersFirstSessionTravelsToTheNextWorld(bool local)
+    {
+        var a = EnterNew(_h.World);
+        var link = Arrive(a, local);
+        var visit = CarriedSync.VisitOf(a)!;
+        Assert.True(visit.Decided);
+        if (link is not null)
+        {
+            var offer = Assert.Single(link.Offers);  // no file yet: no copy, and nothing kept back
+            Assert.Equal((null, null), (offer.Snapshot, offer.Withheld));
+        }
+        // picked up, and given a value by a mod, before the first world save
+        _h.World.Give(a, 3, Rec.Of(Rec.Sword));
+        var sword = _h.World.At(a, 3);
+        SetTravels(sword, 7);
+        Save(a, 1, beforeCapture: () => JoinFromTheFirstSave(a));
+        Written();
+        Step((a, link));
+        Assert.NotNull(Copy());  // the joining save carries already
+        Assert.Contains("\"Count\":7", Assert.Single(Copy()!.Entries).Json);
+        Assert.Equal((true, CarriedVerdict.Missing), (visit.Participates, visit.Verdict));
+        Assert.Empty(RecordHere().Parked);  // a file that did not exist is no dispute and no older copy
+        var status = TestMods.As(_h.Mod, () => InstanceData.CarriedStatus(a));
+        Assert.Equal((true, "", 1ul), (status.CanTravel, status.Reason, status.Revision));
+        if (link is not null) Assert.Equal(CarriedVerdict.Missing, link.Of<CarriedResult>().Last().Verdict);
+
+        SetTravels(sword, 8);  // and on as usual
+        Save(a, 2);
+        Written();
+        Step((a, link));
+
+        var w = Enter(_rootB, "world-b", load: null);
+        var b = Join(w);
+        Arrive(b, local);
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
+        Assert.Equal(8, Travels(w.At(b, 3)));
+        Assert.Empty(KeptHere());
+    }
+
+    [Fact]
+    public void ANewCharactersJoiningSaveCarriesWhileItsStorageIsStillSettling()
+    {
+        // as in the game: the player's inventory reads as not ready from the join until kiln.saves restored its storage
+        var w = _h.World;
+        Store.Instances.World = new StorageInstanceWorld(w, p => p, p => [p], Store.Storage.InstancesReady);
+        var a = EnterNew(w);
+        Arrive(a, local: false);
+        w.Give(a, 3, Rec.Of(Rec.Sword));
+        SetTravels(w.At(a, 3), 7);
+        Save(a, 1, beforeCapture: () => JoinFromTheFirstSave(a));
+        Assert.False(Store.Storage.InstancesReady(a));
+        Assert.Null(Store.Carried.Failure);
+        Assert.Contains("\"Count\":7", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Fact]
+    public void ANewCharactersVisitTakesPartAsSoonAsItsJoinIsThere()
+    {
+        var a = EnterNew(_h.World);
+        var link = Arrive(a, local: false)!;
+        Assert.False(CarriedSync.VisitOf(a)!.Participates);  // before the first save: as any visit without a join
+        JoinFromTheFirstSave(a);
+        Step((a, link));
+        Assert.True(CarriedSync.VisitOf(a)!.Participates);
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.CarriedStatus(a)).CanTravel);
+    }
+
+    [Fact]
+    public void ANewCharactersValueSetAfterTheFirstSaveLeavesWithTheLeaveSave()
+    {
+        var a = EnterNew(_h.World);
+        Arrive(a, local: false);
+        _h.World.Give(a, 3, Rec.Of(Rec.Sword));
+        Save(a, 1, beforeCapture: () => JoinFromTheFirstSave(a));
+        SetTravels(_h.World.At(a, 3), 5);
+        _h.World.BeginLeave(a);
+        Step();
+        _h.Tick();
+        Save(a, 2);
+        Assert.Contains("\"Count\":5", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUncertainLoginStaysAsItWas(bool local)
+    {
+        // kiln.items cannot tell this login from a saved character's: it never joins it, and its saves capture no character
+        var a = EnterNew(_h.World);
+        var link = Arrive(a, local);
+        _h.World.Give(a, 3, Rec.Of(Rec.Sword));
+        var sword = _h.World.At(a, 3);
+        SetTravels(sword, 7);
+        for (uint revision = 1; revision <= 3; revision++)
+        {
+            Step((a, link));
+            Save(a, revision, captured: false);
+        }
+        var visit = CarriedSync.VisitOf(a)!;
+        Assert.Equal((CarriedVerdict.Refused, false), (visit.Verdict, visit.Participates));
+        Assert.Contains("no complete carried pairs", visit.Reason);
+        Assert.Equal(0ul, RecordHere().Ledger.LastRevision);
+        Assert.Null(Copy());
+        if (link is not null) Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(7, Travels(sword));
+    }
+
+    [Fact]
+    public void ACrashBeforeTheFirstSaveLosesNothing()
+    {
+        var a = EnterNew(_h.World);
+        var link = Arrive(a, local: false)!;
+        _h.World.Give(a, 3, Rec.Of(Rec.Sword));
+        SetTravels(_h.World.At(a, 3), 7);
+        Assert.Null(Copy());
+        Assert.Empty(link.Of<CarriedUpdate>());
+
+        var w = Enter(_h.Root, "world-a", load: null);  // nothing was written: the character is still new
+        var b = EnterNew(w);
+        var again = Arrive(b, local: false)!;
+        Assert.Null(Assert.Single(again.Offers).Snapshot);
+        w.Give(b, 3, Rec.Of(Rec.Sword));
+        SetTravels(w.At(b, 3), 4);
+        Save(b, 1, beforeCapture: () => JoinFromTheFirstSave(b));
+        Assert.Empty(RecordHere().Parked);
+        Assert.Contains("\"Count\":4", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Fact]
+    public void ANewCharacterThatBringsACopyStaysAsItWas()
+    {
+        var (_, s1) = FirstVisit();
+        var w = Enter(_rootB, "world-b", load: null);
+        w.CharacterFiles.Remove(Hero);  // the game has no save of the character
+        var b = EnterNew(w);
+        var link = Arrive(b, local: false)!;
+        var visit = CarriedSync.VisitOf(b)!;
+        Assert.Equal((CarriedVerdict.Parked, false), (visit.Verdict, visit.Participates));
+        JoinFromTheFirstSave(b);
+        Step((b, link));
+        Save(b, 1);
+        Assert.False(visit.Participates);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(s1.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void ANewCharacterWhereImportsAreOffStaysOut()
+    {
+        Directory.CreateDirectory(KilnPaths.Config);
+        File.WriteAllText(Path.Combine(KilnPaths.Config, "characters.json"), "{\"importProgress\":false}");
+        var a = EnterNew(_h.World);
+        var link = Arrive(a, local: false)!;
+        JoinFromTheFirstSave(a);
+        Step((a, link));
+        Save(a, 1);
+        Assert.False(CarriedSync.VisitOf(a)!.Participates);
+        Assert.Empty(link.Of<CarriedUpdate>());
     }
 }

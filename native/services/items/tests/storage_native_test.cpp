@@ -1977,6 +1977,7 @@ struct JoinTest {
     ~JoinTest() {
         kitems::storage_reset();
         kitems::join_hook_lost = false;
+        kitems::carried_on = false;
         kitems::players_api = nullptr;
         kitems::world_api = nullptr;
         components = std::move(other_tests);
@@ -2265,6 +2266,97 @@ void new_character_join_tests() {
         auto doc = review_doc(66, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
         std::memset(doc.character, 0xC2, 16);
         CHECK(kitems::restore(0, 1, join, &doc) == KILN_ERR_NOT_FOUND && t.items_built() == 5);
+    }
+}
+// Persist.Carried: a new character brought nothing, so its join for the carried map is empty and complete, and the world
+// save that joins its storage is captured like any other, with the pairs of what it picked up before. A login that is not
+// known to be a new character's gets neither.
+void new_character_carried_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    using carried_fixture::Character, carried_fixture::converted, carried_fixture::get, carried_fixture::at;
+    {
+        std::puts("  new character: an empty, complete carried join, and the joining save's own pairs");
+        JoinTest t;
+        kitems::carried_on = true;
+        t.new_character(0, 0x40, 55, 0xC1);
+        CHECK(!t.join(0));
+        // picked up, and worn, before the first world save
+        Character ch;
+        carried_fixture::capture(ch, [&] {
+            ch.wear(7, carried_fixture::rec(1, 0x200, 1, 3));
+            converted(ch.worn(7), 0x200, 12);
+            converted(ch.grow(carried_fixture::rec(0, 0x300, 1, 4)), 0x300, 21);
+            ch.pages(0, 1, 0, 0);
+        });
+        const uint64_t join = t.join(0);
+        CHECK(join);
+        if (join) {
+            const auto witness = t.live(0)->witness;
+            auto j = get(KIS_CARRIED_JOIN, join);
+            CHECK(j.rc == KILN_OK && j.map.flags == KIS_MAP_COMPLETE && j.map.reason == KIS_MAP_REASON_NONE && j.pairs.empty());
+            CHECK(j.map.kind == KIS_CARRIED_JOIN && j.map.join == join && j.map.witness == witness.witness &&
+                  j.map.account == 55 && j.map.character[0] == 0xC1 && j.map.character[15] == 0xC1 &&
+                  j.map.player == 1 && j.map.slot == 0);
+            const uint64_t tag = kitems::model.active_tag();
+            Frozen batch;
+            CHECK(tag && kitems::model.take(tag, &batch, false) == KILN_OK);
+            CHECK(batch.captures.size() == 1 && batch.captures[0].flags == KIS_CAPTURE_UNRESTORED &&
+                  batch.captures[0].join == join && batch.entries.empty() && batch.records.empty());
+            if (batch.captures.size() == 1) {
+                auto c = get(KIS_CARRIED_CAPTURE, batch.captures[0].seq);
+                CHECK(c.rc == KILN_OK && c.map.flags == KIS_MAP_COMPLETE && c.map.join == join &&
+                      c.map.witness == witness.witness && c.pairs.size() == 2);
+                CHECK(at(c, KIS_PLACE_WORN, 7) && at(c, KIS_PLACE_WORN, 7)->entity == 12);
+                CHECK(at(c, KIS_PLACE_MAIN, 0) && at(c, KIS_PLACE_MAIN, 0)->entity == 21);
+            }
+            kitems::model.complete();
+            kitems::model.release(tag);
+            t.save({0}); // the next world save: the same join, its map kept
+            CHECK(t.join(0) == join && get(KIS_CARRIED_JOIN, join).rc == KILN_OK);
+        }
+    }
+    {
+        std::puts("  two new characters in one world save: a join and a map each");
+        JoinTest t;
+        kitems::carried_on = true;
+        t.new_character(0, 0x40, 55, 0xC1);
+        t.new_character(1, 0x41, 66, 0xC2);
+        const auto batch = t.save({0, 1});
+        CHECK(batch.captures.size() == 2 && t.join(0) && t.join(1) && t.join(0) != t.join(1));
+        const auto a = get(KIS_CARRIED_JOIN, t.join(0)), b = get(KIS_CARRIED_JOIN, t.join(1));
+        CHECK(a.rc == KILN_OK && a.map.account == 55 && a.map.slot == 0);
+        CHECK(b.rc == KILN_OK && b.map.account == 66 && b.map.slot == 1);
+    }
+    {
+        std::puts("  a login not known to be new: no join, no capture, no carried map");
+        struct Case {
+            const char* name;
+            void (*login)(JoinTest&);
+        };
+        const Case cases[]{
+            {"Kiln started after the login",
+             [](JoinTest& t) {
+                 t.record(0, 0x40, 55, 0xC1, KILN_PLAYER_IN_GAME);
+                 t.enter(0);
+             }},
+            {"the JoinApply hook was dropped after a fault",
+             [](JoinTest& t) {
+                 kitems::join_hook_lost = true;
+                 t.new_character(0, 0x40, 55, 0xC1);
+             }},
+            {"the player record has no character id", [](JoinTest& t) { t.new_character(0, 0x40, 55, 0); }},
+        };
+        for (const auto& c : cases) {
+            JoinTest t;
+            kitems::carried_on = true;
+            c.login(t);
+            const auto batch = t.save({0});
+            if (t.live(0) || !batch.captures.empty()) {
+                std::printf("  FAILED case: %s\n", c.name);
+                CHECK(false);
+            }
+        }
     }
 }
 // The one line that says why a storage is still not ready: only when a player really waits, then when the cause changes.
@@ -2997,6 +3089,7 @@ int main() {
     carried_tests();
     std::puts("storage native: new_character_join_tests");
     new_character_join_tests();
+    new_character_carried_tests();
     std::puts("storage native: not_ready_line_tests");
     not_ready_line_tests();
     std::puts("storage native: guard_ready_tests");
