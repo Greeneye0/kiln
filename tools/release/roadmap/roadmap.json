@@ -8803,6 +8803,13 @@
           "gamePending": true
         },
         {
+          "title": "Community libraries for effects",
+          "text": "A mod that shares its functions through a community library contract could not use Kiln's effects or most other Kiln services. Now it can use all of them, so one mod can offer effects that other mods play.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "One launcher at a time",
           "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
           "area": "launcher",
