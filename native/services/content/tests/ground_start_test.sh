@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Template ground-start override (ground_start.{h,cpp}, gamedata_span_arena.cpp, gamedata_clones.cpp, DESIGN.md 4.5):
+# Template ground-start override (ground_start.{h,cpp}, gamedata_span_arena.cpp, gamedata_clones.cpp):
 # ASan/UBSan + TSan for unit/detour, ASan/UBSan for gamedata_clones integration.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

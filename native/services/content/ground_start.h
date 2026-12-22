@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (repoints a startsOnGround template clone's DynamicFlying runtime default entry to a static NotFlying block in RegisterTemplateInfo, DESIGN.md 4.5)
+// gate: binder definitions (repoints a startsOnGround template clone's DynamicFlying runtime default entry to a static NotFlying block in RegisterTemplateInfo)
 #pragma once
 
 #include <array>
@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
-#include <limits>
 #include <mutex>
 #include <unordered_set>
 
@@ -75,7 +74,6 @@ struct MemoryOps {
 using LogFn = void (*)(const char* msg, size_t len, void* user) noexcept;
 
 enum class Outcome {
-    Skipped,
     Applied,
     AlreadyApplied,
     Refused,
@@ -271,13 +269,8 @@ class Controller {
         // kiln-game-value: sigdb @gamedata/RegisterTemplateInfo.dynamic_spans (16-byte {data, count} slice written by movups)
         static_assert(sizeof(SpanSlice) == 16);
 
-        const uint64_t span_off = static_cast<uint64_t>(l.dyn_spans);
-        if (template_info > UINTPTR_MAX - span_off || template_info + span_off > UINTPTR_MAX - sizeof(SpanSlice)) {
-            warn_once("TemplateInfo dynamic span address overflow");
-            return Outcome::Refused;
-        }
         SpanSlice span{};
-        if (!mem.read(template_info + static_cast<uintptr_t>(span_off), &span, sizeof span, mem.user)) {
+        if (!read_at(mem, template_info, static_cast<uint64_t>(l.dyn_spans), span)) {
             warn_once("TemplateInfo dynamic span header is unreadable");
             return Outcome::Refused;
         }
@@ -418,12 +411,6 @@ class Controller {
             *map_error = true;
             return false;
         }
-        const uint64_t word_count = (cap + 63) / 64;
-        if (bits > UINTPTR_MAX - word_count * sizeof(uint64_t) || keys > UINTPTR_MAX - cap * sizeof(uint32_t) ||
-            values > UINTPTR_MAX - cap * sizeof(uint16_t)) {
-            *map_error = true;
-            return false;
-        }
         uint64_t slot = static_cast<uint64_t>(hash) & (cap - 1);
         for (uint64_t probe = 0; probe < cap; ++probe) {
             uint64_t word = 0;
@@ -451,55 +438,29 @@ class Controller {
         return false;
     }
 
+    // DynamicFlying's type index in this world. The game gives a component and its run-time part one index, so Flying, when its
+    // map is known, must have the same.
     static bool resolve_type_index(const Layout& l, const MemoryOps& mem, uintptr_t storage, uint16_t* out_idx,
                                    const char** err_why) noexcept {
-        if (storage > UINTPTR_MAX - static_cast<uint64_t>(l.reg_components)) {
-            *err_why = "world dynamic component map address overflow";
+        bool map_err = false;
+        if (!lookup_component_index(l, mem, storage + static_cast<uintptr_t>(l.reg_components), l.dynamic_flying_hash,
+                                    out_idx, &map_err)) {
+            *err_why = map_err ? "world dynamic component map is unreadable" : "DynamicFlying is not registered in this world";
             return false;
         }
-        bool dyn_err = false;
-        uint16_t dyn_idx = 0;
-        const bool have_dyn = lookup_component_index(
-            l, mem, storage + static_cast<uintptr_t>(l.reg_components), l.dynamic_flying_hash, &dyn_idx, &dyn_err);
-        if (dyn_err) {
-            *err_why = "world dynamic component map is unreadable";
+        if (l.reg_templates < 0 || l.flying_hash == 0) return true;
+        uint16_t flying_idx = 0;
+        const bool have_flying = lookup_component_index(l, mem, storage + static_cast<uintptr_t>(l.reg_templates),
+                                                        l.flying_hash, &flying_idx, &map_err);
+        if (map_err) {
+            *err_why = "world template component map is unreadable";
             return false;
         }
-        if (l.reg_templates >= 0 && l.flying_hash != 0) {
-            if (storage > UINTPTR_MAX - static_cast<uint64_t>(l.reg_templates)) {
-                *err_why = "world template component map address overflow";
-                return false;
-            }
-            bool tpl_err = false;
-            uint16_t tpl_idx = 0;
-            const bool have_tpl = lookup_component_index(
-                l, mem, storage + static_cast<uintptr_t>(l.reg_templates), l.flying_hash, &tpl_idx, &tpl_err);
-            if (tpl_err) {
-                *err_why = "world template component map is unreadable";
-                return false;
-            }
-            if (have_dyn && have_tpl) {
-                if (dyn_idx != tpl_idx) {
-                    *err_why = "Flying and DynamicFlying disagree on component index";
-                    return false;
-                }
-                *out_idx = dyn_idx;
-                return true;
-            }
-            if (have_dyn) {
-                *out_idx = dyn_idx;
-                return true;
-            }
-            if (have_tpl) {
-                *out_idx = tpl_idx;
-                return true;
-            }
-        } else if (have_dyn) {
-            *out_idx = dyn_idx;
-            return true;
+        if (have_flying && flying_idx != *out_idx) {
+            *err_why = "Flying and DynamicFlying disagree on component index";
+            return false;
         }
-        *err_why = "DynamicFlying is not registered in this world";
-        return false;
+        return true;
     }
 
     void warn_once(const char* detail) noexcept {

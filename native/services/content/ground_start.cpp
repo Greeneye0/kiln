@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (resolves sigdb and kiln.types layout for startsOnGround template clones, DESIGN.md 4.5)
+// gate: binder definitions (resolves sigdb and kiln.types layout for startsOnGround template clones)
 #include "ground_start.h"
 
 #include "kiln_api.h"
@@ -107,13 +107,8 @@ bool arm_impl(const KilnApi* api, KilnOwner owner) noexcept {
         if (types->type_info(f_ty, &fi) == KILN_OK && fi.hash != 0) l.flying_hash = fi.hash;
     }
 
-    if (!l.valid()) {
-        global().set_unavailable("template dynamic-span layout failed validation", &log_warn, nullptr);
-        return false;
-    }
-
-    global().configure(l, &log_warn, nullptr);
-    return true;
+    global().configure(l, &log_warn, nullptr);  // checks the whole layout
+    return global().ready();
 }
 
 struct AutoBind {
