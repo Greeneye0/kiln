@@ -12,7 +12,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed unsafe class VisualsGlowTests : IDisposable
 {
-    private sealed class MockGlowHost : IGlowHost
+    internal sealed class MockGlowHost : IGlowHost
     {
         private ulong _nextOwner = 7000;
         public bool IsClient { get; set; }

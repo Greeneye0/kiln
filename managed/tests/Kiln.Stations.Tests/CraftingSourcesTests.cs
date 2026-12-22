@@ -105,6 +105,57 @@ public sealed class CraftingSourcesTests
         Assert.Empty(h.Crafting.Stock(next.Entity));
     }
 
+    // Late calls (since 1.0).
+    private static ModContext SourceCaller(string id) => HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "."), 0x61, ".");
+
+    internal static class SourceCode
+    {
+        public static CraftSourceHandle Call(EntityId player, EntityId chest) => Crafting.AddSource(player, chest);
+    }
+
+    [Fact]
+    public void A_late_call_registers_no_source()
+    {
+        using var h = new KilnHarness();
+        var player = h.Players.Join("Crafter", rights: PlayerPermissions.AccessInventories); h.Step();
+        var chest = h.Entities.Create(); h.Items.AddContainer(chest);
+        var mod = SourceCaller("late-source");
+        mod.Retire();
+        var handles = new List<CraftSourceHandle>();
+        // on the tick thread with no mod on it: a callback the unloaded mod left behind
+        h.Run(() =>
+        {
+            var flow = ModAttribution.Enter(mod);
+            try { handles.Add(Crafting.AddSource(player.Entity, chest)); }
+            finally { ModAttribution.Restore(flow); }
+        });
+        // its own thread, a timer, an await
+        LateCalls.LateCall(mod, () => handles.Add(Crafting.AddSource(player.Entity, chest)), () => h.Crafting.Sources.Count,
+            LateCallShapes.NullUnderFlow);
+        Assert.Empty(h.Crafting.Sources);
+        Assert.Equal(2, handles.Count);
+        Assert.All(handles, handle => { Assert.True(handle.IsDisposed); handle.Dispose(); });
+    }
+
+    // A live mod's code on the tick thread with no mod on it: the source is that mod's, and goes when it unloads.
+    [Fact]
+    public void A_source_registered_with_no_mod_on_the_thread_goes_with_the_mod_whose_code_asked()
+    {
+        using var h = new KilnHarness();
+        var player = h.Players.Join("Crafter", rights: PlayerPermissions.AccessInventories); h.Step();
+        var chest = h.Entities.Create(); h.Items.AddContainer(chest);
+        var mod = SourceCaller("live-source");
+        var context = new System.Runtime.Loader.AssemblyLoadContext("live source", isCollectible: true);
+        var copy = context.LoadFromAssemblyPath(typeof(SourceCode).Assembly.Location);
+        ModContext.Remember(copy, mod);
+        var call = copy.GetType(typeof(SourceCode).FullName!)!.GetMethod(nameof(SourceCode.Call))!;
+        h.Run(() => call.Invoke(null, [player.Entity, chest]));
+        Assert.Single(h.Crafting.Sources);
+        mod.Retire();
+        Assert.Empty(h.Crafting.Sources);
+        context.Unload();
+    }
+
     private sealed class SourceMod : Mod
     {
         public override void OnLoad() => Crafting.AddSource(new EntityId(1), Items.FindInventories(InventoryKinds.Containers).Single());

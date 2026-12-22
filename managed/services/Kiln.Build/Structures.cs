@@ -371,6 +371,7 @@ internal static class BuildStructures
         if (!Capabilities.Is("kiln.gamedata")) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         try
         {
             if (!Content.GameDataAvailable) return;

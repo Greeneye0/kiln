@@ -32,7 +32,6 @@ Kiln.Abilities/SequenceUsageCost.cs	1	2	0
 Kiln.Abilities/Spells/SpellEvents.cs	1	7	1
 Kiln.Abilities/Summons.cs	3	0	0
 Kiln.Abilities/ZoneLine.cs	1	0	0
-Kiln.Assets/Assets.cs	3	0	1
 Kiln.Audio/AudioRelay.cs	1	0	0
 Kiln.Audio/GamepadVibration.cs	2	2	1
 Kiln.Audio/Sound.cs	3	0	0
@@ -81,7 +80,6 @@ Kiln.Blocks/World/Stations/BaseMembers.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseStockNet.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseVisits.cs	1	0	0
 Kiln.Blocks/World/Stations/CraftStock.cs	4	0	0
-Kiln.Blocks/World/Stations/CraftingSources.cs	1	0	1
 Kiln.Blocks/World/Stations/GemStock.cs	2	0	0
 Kiln.Blocks/World/Stations/LinkSources.cs	1	0	0
 Kiln.Blocks/World/Stations/LockStock.cs	1	0	0
@@ -100,7 +98,7 @@ Kiln.Build/Structures.cs	1	1	0
 Kiln.Build/Water.cs	2	0	0
 Kiln.Build/WaterLakes.cs	1	0	0
 Kiln.Build/WaterWorld.cs	1	0	0
-Kiln.Camera/Camera.cs	2	2	1
+Kiln.Camera/Camera.cs	1	2	0
 Kiln.Camera/Transport/CameraStartup.cs	1	0	0
 Kiln.Chat/AdminCommands.cs	1	0	0
 Kiln.Chat/ChatCompletionNetwork.cs	1	0	0
@@ -109,8 +107,8 @@ Kiln.Chat/CommandIndexNetwork.cs	1	0	0
 Kiln.Chat/Commands.cs	1	0	0
 Kiln.Chat/ModCalls.cs	0	2	0
 Kiln.Client/BuildingInput.cs	1	0	0
-Kiln.Client/Client.cs	2	3	1
-Kiln.Client/GameInput.cs	1	5	2
+Kiln.Client/Client.cs	1	3	0
+Kiln.Client/GameInput.cs	1	5	0
 Kiln.Combat/ActionSpeedRelay.cs	1	0	0
 Kiln.Combat/ActionSpeedState.cs	5	2	1
 Kiln.Combat/Combat.cs	3	0	1
@@ -223,8 +221,7 @@ Kiln.PlayerAnim/PlayerAnimStates.cs	1	2	0
 Kiln.Players/JumpSelection.cs	1	2	1
 Kiln.Players/PlayerActionHolds.cs	1	0	0
 Kiln.Players/PlayerAdmin.cs	2	0	0
-Kiln.Players/PlayerGearVisibility.cs	1	0	1
-Kiln.Players/Players.cs	2	0	1
+Kiln.Players/Players.cs	1	0	0
 Kiln.Players/Progression.cs	1	0	0
 Kiln.Players/RespawnChoice.cs	2	0	0
 Kiln.Players/RespawnChoiceReplies.cs	2	0	0
@@ -268,8 +265,8 @@ Kiln.Settings/SettingsEvents.cs	1	0	0
 Kiln.Skills/Internals.cs	1	2	0
 Kiln.Spawn/Spawn.cs	2	0	0
 Kiln.Systems/Define.cs	1	0	0
-Kiln.Systems/ProgramWrap.cs	0	2	1
-Kiln.Systems/Systems.cs	3	0	0
+Kiln.Systems/ProgramWrap.cs	0	2	0
+Kiln.Systems/Systems.cs	1	0	0
 Kiln.Taming/NativeBait.cs	2	0	0
 Kiln.Taming/TamingGate.cs	0	1	0
 Kiln.Time/Time.cs	1	0	0
@@ -308,11 +305,11 @@ Kiln.Ui/UrlPromptDialog.cs	1	0	0
 Kiln.Vfx/ScreenRelay.cs	1	0	0
 Kiln.Vfx/Vfx.cs	1	0	0
 Kiln.Vfx/VfxRelay.cs	1	0	0
-Kiln.Visuals/Editor/CharacterEditorRuntime.cs	3	3	1
+Kiln.Visuals/Editor/CharacterEditorRuntime.cs	3	3	0
 Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0
 Kiln.Visuals/VisualsGlowRuntime.cs	1	3	0
 Kiln.Visuals/VisualsItemColors.cs	0	1	0
-Kiln.Visuals/VisualsRuntime.cs	4	4	1
+Kiln.Visuals/VisualsRuntime.cs	4	4	0
 Kiln.World/Teleport.cs	1	0	0
 Kiln.World/TransformScale.cs	2	0	0
 Kiln.World/WorldConcurrent.cs	1	0	0

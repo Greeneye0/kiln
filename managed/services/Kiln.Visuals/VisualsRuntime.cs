@@ -505,9 +505,13 @@ internal static unsafe partial class VisualsRuntime
         var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("Visuals.EffectiveChanged", callerAssembly);
         if (mod is { Alive: false })
             throw new InvalidOperationException("the mod is unloading");
-        WatchMod(mod);
+        // a boot author after its OnBoot, or a mod that went since the check above: nothing is added (and never kept)
+        if (Unloaded("Visuals.EffectiveChanged", mod) || !WatchMod(mod)) return;
         lock (StateLock)
+        {
+            if (mod is { Gone: true }) return;
             _effectiveChanged = [.. _effectiveChanged, new ChangedHandler(handler, mod)];
+        }
     }
 
     internal static void RemoveEffectiveChanged(Action<EntityId, VisualSlot>? handler)
@@ -532,6 +536,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void Set(EntityId entity, VisualOverride entry)
     {
         const string api = "Visuals.Set";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -566,11 +571,12 @@ internal static unsafe partial class VisualsRuntime
 
         RequireSlotCapability(entry.Slot, nativeEntry.Mode);
         if (NeedsColors(in nativeEntry)) RequireColors();
+        if (Unloaded(api, mod)) return;
 
         var rc = _host.NativeSet(owner, in nativeEntry, in colors);
         CheckNativeResult(rc, entry.Slot, api);
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         VisualsWireChange? delta = null;
         var entityEmptied = false;
@@ -595,6 +601,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetBatch(EntityId entity, ReadOnlySpan<VisualOverride> entries)
     {
         const string api = "Visuals.Set";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -621,6 +628,7 @@ internal static unsafe partial class VisualsRuntime
 
         needs.Require();
         if (needsColors) RequireColors();
+        if (Unloaded(api, mod)) return;
 
         if (hasAnyNonClear || _host.NativeAvailable)
         {
@@ -631,7 +639,7 @@ internal static unsafe partial class VisualsRuntime
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         List<VisualsWireChange>? deltas = null;
         var entityEmptied = false;
@@ -686,6 +694,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void Clear(EntityId entity, VisualSlot slot)
     {
         const string api = "Visuals.Clear";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -699,6 +708,7 @@ internal static unsafe partial class VisualsRuntime
 
     private static void ClearSlotCore(ulong owner, ModContext? mod, EntityId entity, VisualSlot slot, string api)
     {
+        if (Unloaded(api, mod)) return;
         if (_host.NativeAvailable)
         {
             var rc = _host.NativeClearSlot(owner, entity.Value, (uint)slot, VisualsNative.FlagNone);
@@ -706,7 +716,7 @@ internal static unsafe partial class VisualsRuntime
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         VisualsWireChange? delta = null;
         var entityEmptied = false;
@@ -734,11 +744,13 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearAll(EntityId entity)
     {
         const string api = "Visuals.ClearAll";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
         if (entity.IsNone)
             throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        if (Unloaded(api, mod)) return;
 
         if (_host.NativeAvailable)
         {
@@ -747,7 +759,7 @@ internal static unsafe partial class VisualsRuntime
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         List<VisualsWireChange>? deltas = null;
         var entityEmptied = false;
@@ -809,6 +821,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetLocalPreview(VisualOverride entry, Assembly callerAssembly)
     {
         const string api = "Visuals.SetLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
@@ -820,7 +833,7 @@ internal static unsafe partial class VisualsRuntime
             // Validate flags even on Clear so invalid flag bits fail consistently.
             if (((uint)entry.Flags & ~VisualsNative.PublicFlagsMask) != 0)
                 throw new ArgumentException($"{api}: flags 0x{(uint)entry.Flags:x} contain unsupported VisualOverrideFlags bits", nameof(entry));
-            ClearLocalPreviewCore(owner, mod, entry.Slot);
+            ClearLocalPreviewCore(owner, mod, entry.Slot, api);
             return;
         }
 
@@ -828,8 +841,10 @@ internal static unsafe partial class VisualsRuntime
         var placeholder = VisualsNative.ToNative(new EntityId(1), entry, localPreview: true, api, out var placeholderColors);
         RequireSlotCapability(entry.Slot, placeholder.Mode);
         if (NeedsColors(in placeholder)) RequireColors();
+        RefuseRetiredPendingPreview(mod);
+        if (Unloaded(api, mod)) return;
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         if (CharacterEditorRuntime.IsBodySlot(entry.Slot))
             CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entry);
         lock (StateLock)
@@ -860,6 +875,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetLocalPreviewBatch(ReadOnlySpan<VisualOverride> entries, Assembly callerAssembly)
     {
         const string api = "Visuals.SetLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
@@ -883,8 +899,10 @@ internal static unsafe partial class VisualsRuntime
 
         needs.Require();
         if (needsColors) RequireColors();
+        RefuseRetiredPendingPreview(mod);
+        if (Unloaded(api, mod)) return;
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         for (var i = 0; i < entries.Length; i++)
         {
             if (CharacterEditorRuntime.IsBodySlot(entries[i].Slot))
@@ -941,21 +959,33 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
+    /// <summary>33.23's one managed refusal of a retired mod's preview, for its own call before it does nothing: with a world
+    /// up and no local character yet, the preview would be kept for later, which a mod that is unloading could not ask for.
+    /// Reads only, as the session sync it stands in for also decides "no world".</summary>
+    private static void RefuseRetiredPendingPreview(ModContext? mod)
+    {
+        if (mod is not { Alive: false }) return;
+        var worldActive = _host.InGame || LocalPlayerOverride is { IsNone: false };
+        if (worldActive && _host.LocalPlayer.IsNone)
+            throw new InvalidOperationException("the mod is unloading");
+    }
+
     internal static void ClearLocalPreview(VisualSlot slot, Assembly callerAssembly)
     {
         const string api = "Visuals.ClearLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!Enum.IsDefined(slot))
             throw new ArgumentException($"{api}: slot {(int)slot} is not a valid VisualSlot", nameof(slot));
 
-        ClearLocalPreviewCore(owner, mod, slot);
+        ClearLocalPreviewCore(owner, mod, slot, api);
     }
 
-    private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot)
+    private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot, string api)
     {
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         if (CharacterEditorRuntime.IsBodySlot(slot))
             CharacterEditorRuntime.SyncVisualsLocalPreviewClearSlot(owner, slot);
         lock (StateLock)
@@ -992,11 +1022,12 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearAllLocalPreview(Assembly callerAssembly)
     {
         const string api = "Visuals.ClearAllLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
         {
@@ -1573,15 +1604,24 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
-    private static void WatchMod(ModContext? mod)
+    /// <summary>The mod's cleanup at its unload, subscribed once. False for a mod that is already gone (nothing is kept for
+    /// it, and the caller backs out): a cleanup subscribed on it would never run, and the set would hold it for good.</summary>
+    private static bool WatchMod(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (StateLock)
         {
-            if (!WatchedMods.Add(mod)) return;
+            if (WatchedMods.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => OnModUnloaded(mod))) return false;
+            WatchedMods.Add(mod);
+            return true;
         }
-        mod.Retiring += () => OnModUnloaded(mod);
     }
+
+    /// <summary>A late call since 1.0 (code of a mod that unloaded, and Kiln running the retired instance's code as it
+    /// unloads): asked after every check 0.2.0-dev.33.23 made, it does nothing and is logged once. Kiln's own entries pass no
+    /// mod and are never late, whatever thread they run on.</summary>
+    private static bool Unloaded(string api, ModContext? mod) => mod is not null && ModContext.LateCall(api, mod);
 
     internal static void OnModUnloaded(ModContext mod)
     {

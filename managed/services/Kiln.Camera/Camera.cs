@@ -263,10 +263,18 @@ public static unsafe class Camera
         add
         {
             if (value is null) return;
-            var mod = ModContext.CurrentMod;
+            // a late add subscribes nothing; with no mod on the thread the handler is the mod's whose code it is
+            if (!ModContext.TryCallerOrRetired("Camera.Changed", null, out var mod, value)) return;
             if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-            lock (Lock) _handlers = [.. _handlers, new Handler(value, mod)];
-            Watch(mod);
+            lock (Lock)
+            {
+                if (mod is not null && !Watch(mod))
+                {
+                    ModContext.LateCall("Camera.Changed", mod);
+                    return;
+                }
+                _handlers = [.. _handlers, new Handler(value, mod)];
+            }
             EnsureSubscribed();
         }
         remove
@@ -408,7 +416,11 @@ public static unsafe class Camera
         var pending = new Pending(mod);
         var key = (nint)Interlocked.Increment(ref _nextKey);
         Waiting[key] = pending;
-        Watch(mod);
+        if (mod is not null && !Watch(mod) && !mod.Alive)  // retired meanwhile: nothing here holds it
+        {
+            Waiting.TryRemove(key, out _);
+            throw new InvalidOperationException("the mod is unloading");
+        }
         return (key, pending);
     }
 
@@ -550,12 +562,18 @@ public static unsafe class Camera
 
     // ---- mods that go ----
 
-    private static void Watch(ModContext? mod)
+    // Subscribes the mod's cleanup once. False for a mod that is gone: nothing here holds it.
+    private static bool Watch(ModContext mod)
     {
-        if (mod is null) return;
         lock (Lock)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () => Forget(mod);
+        {
+            if (!Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() => Forget(mod))) return false;
+                Watched.Add(mod);
+            }
+            return !mod.Gone;
+        }
     }
 
     // The mod's handlers are removed and its waiting tasks cancelled: the service calls nothing of a retired owner.
