@@ -25,6 +25,7 @@
 - `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
 
 ## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
+- `Reason { get; } -> string?` `upcoming` — Why the request isn't playing, in words, when Kiln knows more than `AnimationLease.Status` says; null while it plays...
 - `Status { get; } -> AnimationPlaybackStatus` — The status of this request.
 
 ## AnimationPlaybackStatus `0.2.58` — The life of an animation request.
