@@ -2626,7 +2626,7 @@
       ],
       "evidence": [
         "native/core/src/services/boot_service.cpp:1295-1301",
-        "native/services/vfx/vfx.cpp:151"
+        "native/services/vfx/vfx.cpp:163"
       ],
       "confidence": "guess",
       "note": "staging VFX and material files into a boot generation: not in this version (always unavailable: reserved on a client, wrong-side on a server); class 3 for when it lands"

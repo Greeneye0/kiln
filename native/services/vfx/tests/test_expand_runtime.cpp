@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MIT
+// expand_runtime.{h,cpp}: when the larger VFX table is written, what the read at VfxInitResources makes of it and what a
+// mod can read about it. The real runtime and writer; only the game's memory and Kiln's service tables are stood in for.
+#include "expand_runtime.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../../core/src/hooks_protect_internal.h"
+#include "expand.h"
+#include "kiln_hook.hpp"
+#include "services/kiln_assets.h"
+#include "services/kiln_assets_vfx.h"
+#include "services/kiln_caps.h"
+
+namespace {
+
+using namespace kvx;
+namespace ex = kvx::expansion;
+
+int failures = 0, passes = 0;
+void check(bool ok, const std::string& what) {
+    if (ok) {
+        ++passes;
+        return;
+    }
+    ++failures;
+    std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+}
+
+constexpr uintptr_t kImage = 0x140000000, kSys = 0x600000000, kFrom = kImage + 0x19b800;
+constexpr uintptr_t kMapSite = kImage + 0x19b873, kTableSite = kImage + 0x19b8ac, kPendingSite = kImage + 0x19b9f2;
+constexpr uintptr_t kInit = kImage + 0x1b0ed0;
+constexpr int64_t kState = 0x1b00;  // where this test's VFX system keeps its initialisation state
+
+struct World {
+    std::vector<uint8_t> code = std::vector<uint8_t>(0x300, 0xcc), sys = std::vector<uint8_t>(0x2200, 0);
+    std::map<std::string, uintptr_t> symbols{{"caps/VfxMapReserveSite", kMapSite},
+                                             {"caps/VfxTableAllocationSite", kTableSite},
+                                             {"caps/VfxPendingResizeSite", kPendingSite},
+                                             {"caps/VfxInitResources", kInit}};
+    std::map<std::string, int64_t> constants{{"caps/vfx.table_stride", 0xc0}, {"caps/vfx.table_bytes", 0x60000},
+                                             {"caps/vfx.pending_bits", 0x800}, {"caps/vfx.table_init_count", 0x800},
+                                             {"caps/vfx.table_capacity", 0x800}, {"caps/vfx.map_limit_request", 0x800},
+                                             {"caps/vfx.map", 0x1bd8}, {"caps/vfx.map_limit_relative", 0x50},
+                                             {"vfx/map.cap", 0x1be8}, {"caps/vfx.table_capacity_offset", 0x1c40},
+                                             {"caps/vfx.pending_count", 0x2100}, {"caps/vfx.table", 0x1c38},
+                                             {"caps/vfx.alias", 0x2118}, {"caps/vfx.init_state", kState}};
+    std::set<std::string> features{"caps.vfx.expansion_sites", "qualified/caps.vfx.expansion_sites"};
+    std::map<KilnHandle, std::pair<uintptr_t, std::vector<uint8_t>>> backups;
+    KilnHandle next = 1;
+    int raw_patches = 0, code_patches = 0, patch_fail_at = -1;
+    bool internal_hooks = true, assets_vfx = true, resources_started = false, hook_refused = false, held = false, guard = true;
+    KilnMidFn mid = nullptr;
+    void* mid_user = nullptr;
+    uintptr_t mid_target = 0;
+    uint32_t (*room)(void*, uint32_t) = nullptr;
+    void* room_user = nullptr;
+    int room_registrations = 0;
+    std::vector<uint32_t> live;                   // set_live_capacity
+    std::vector<std::pair<uint32_t, bool>> read;  // Start::table_read
+    uint32_t state = 0, reason = 0;               // the capability row
+    std::string text;
+    std::vector<std::string> log;
+
+    int patches() const { return raw_patches + code_patches; }
+    uint8_t* at(uintptr_t a, size_t n) {
+        std::vector<uint8_t>& v = a >= kSys ? sys : code;
+        const uintptr_t from = a >= kSys ? kSys : kFrom;
+        if (a < from || a - from > v.size() || n > v.size() - (a - from)) return nullptr;
+        return v.data() + (a - from);
+    }
+    void put(uintptr_t where, const char* hex) {
+        uint8_t* out = at(where, 1);
+        for (const char* p = hex; *p;) {
+            if (*p == ' ') {
+                ++p;
+                continue;
+            }
+            unsigned v = 0;
+            std::sscanf(p, "%2x", &v);
+            *out++ = static_cast<uint8_t>(v);
+            p += 2;
+        }
+    }
+} w;
+
+std::string s_of(KilnStr s) { return std::string(s.ptr, s.len); }
+
+KilnResult read_mem(uintptr_t a, void* out, size_t n) {
+    const uint8_t* p = w.at(a, n);
+    if (!p) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, p, n);
+    return KILN_OK;
+}
+KilnResult write_mem(uintptr_t a, const void* in, size_t n) {
+    uint8_t* p = w.at(a, n);
+    if (!p) return KILN_ERR_NOT_FOUND;
+    std::memcpy(p, in, n);
+    return KILN_OK;
+}
+KilnResult do_patch(uintptr_t a, const void* in, size_t n, KilnHandle* out) {
+    if (w.patches() - 1 == w.patch_fail_at) return KILN_ERR_INTERNAL;
+    uint8_t* p = w.at(a, n);
+    if (!p) return KILN_ERR_NOT_FOUND;
+    w.backups[w.next] = {a, std::vector<uint8_t>(p, p + n)};
+    std::memcpy(p, in, n);
+    *out = w.next++;
+    return KILN_OK;
+}
+KilnResult do_unpatch(KilnHandle h) {
+    const auto it = w.backups.find(h);
+    if (it == w.backups.end()) return KILN_ERR_NOT_FOUND;
+    std::memcpy(w.at(it->second.first, it->second.second.size()), it->second.second.data(), it->second.second.size());
+    w.backups.erase(it);
+    return KILN_OK;
+}
+
+KilnHooksApi g_hooks_api{};
+KilnHooksInternalApi g_internal_api{};
+KilnAssetsApi g_assets_api{};
+KilnAssetsVfxApi g_vfx_api{};
+KilnCapsApi g_caps_api{};
+KilnApi g_api{};
+
+void tables() {
+    g_hooks_api.header = {sizeof g_hooks_api, 2};
+    g_hooks_api.read = &read_mem;
+    g_hooks_api.write = &write_mem;
+    g_hooks_api.patch = [](KilnOwner, uintptr_t a, const void* in, size_t n, KilnHandle* out) {
+        ++w.raw_patches;
+        return do_patch(a, in, n, out);
+    };
+    g_hooks_api.unpatch = &do_unpatch;
+    g_hooks_api.mid2 = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn, void* user, KilnHandle* out) -> KilnResult {
+        if (w.hook_refused) return KILN_ERR_UNAVAILABLE;
+        w.mid = fn, w.mid_user = user, w.mid_target = target;
+        *out = 100;
+        return KILN_OK;
+    };
+    g_hooks_api.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    g_internal_api.header = {sizeof g_internal_api, 2};
+    g_internal_api.patch_code = [](uint64_t, uintptr_t a, const void* in, size_t n, KilnHandle* out) {
+        ++w.code_patches;
+        return do_patch(a, in, n, out);
+    };
+    g_internal_api.unpatch_code = &do_unpatch;
+    g_assets_api.header = {sizeof g_assets_api, 1};
+    g_assets_api.when_resources_ready = [](void (*fn)(void*), void* user) -> KilnResult {
+        if (w.resources_started) fn(user);
+        return KILN_OK;
+    };
+    g_vfx_api.header = {sizeof g_vfx_api, 1};
+    g_vfx_api.set_room_request = [](KilnOwner, uint32_t (*fn)(void*, uint32_t), void* user) -> KilnResult {
+        ++w.room_registrations;
+        w.room = fn, w.room_user = user;
+        return KILN_OK;
+    };
+    g_vfx_api.set_live_capacity = [](KilnOwner, uint32_t n) -> KilnResult {
+        w.live.push_back(n);
+        return KILN_OK;
+    };
+    g_caps_api.header = {sizeof g_caps_api, 1};
+    g_caps_api.find = [](KilnStr, KilnCapRow* row) -> KilnResult {
+        if (!w.held) return KILN_ERR_NOT_FOUND;
+        row->state = KILN_CAP_UNAVAILABLE;
+        row->reason = KILN_CAP_REASON_POLICY;
+        row->text = KilnStr{KILN_CAP_GATE_TEXT "17a", sizeof(KILN_CAP_GATE_TEXT "17a") - 1};
+        return KILN_OK;
+    };
+    g_caps_api.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        check(s_of(name) == "vfx.expanded_room", "only the expanded room's row is reported");
+        w.state = state, w.reason = reason, w.text = s_of(text);
+        return KILN_OK;
+    };
+    g_api.size = sizeof g_api;
+    g_api.feature = [](KilnStr name) { return w.features.count(s_of(name)) != 0; };
+    g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const auto it = w.symbols.find(s_of(name));
+        if (it == w.symbols.end()) return KILN_ERR_NOT_FOUND;
+        *out = it->second;
+        return KILN_OK;
+    };
+    g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        const auto it = w.constants.find(s_of(name));
+        if (it == w.constants.end()) return KILN_ERR_NOT_FOUND;
+        *out = it->second;
+        return KILN_OK;
+    };
+    g_api.service = [](KilnStr name, uint32_t) -> const void* {
+        const std::string n = s_of(name);
+        if (n == KILN_HOOKS_SERVICE) return &g_hooks_api;
+        if (n == KILN_HOOKS_INTERNAL_SERVICE) return w.internal_hooks ? &g_internal_api : nullptr;
+        if (n == KILN_ASSETS_SERVICE) return &g_assets_api;
+        if (n == KILN_ASSETS_VFX_SERVICE) return w.assets_vfx ? &g_vfx_api : nullptr;
+        if (n == KILN_CAPS_SERVICE) return &g_caps_api;
+        return nullptr;
+    };
+}
+
+// A new process: the runtime forgets everything, the game has its stock code and an empty table.
+void fresh() {
+    ex::reset_for_test();
+    w = World{};
+    w.put(kMapSite, "48 8d 8b d8 1b 00 00 44 89 ab 68 1b 00 00 45 33 c9 41 b8 00 08 00 00 48 8b d6 e8 2e d5 ff ff");
+    w.put(kTableSite,
+          "ba 00 00 06 00 44 88 ad 90 08 00 00 41 b8 08 00 00 00 48 8b ce e8 ba 1b 6f 00 48 89 83 38 1c 00 00 b9 00 08 00 00 "
+          "48 c7 83 40 1c 00 00 00 08 00 00");
+    w.put(kPendingSite, "45 33 c9 44 88 6c 24 20 41 b8 00 08 00 00 48 8d 8b f8 20 00 00 48 8b d6 e8 71 9c ea ff");
+}
+
+void start(bool enabled = true) {
+    ex::Start s;
+    s.api = &g_api;
+    s.owner = 7;
+    s.enabled = enabled;
+    s.guard_on = [] { return w.guard; };
+    s.table_read = [](uint32_t limit, bool failed) { w.read.emplace_back(limit, failed); };
+    ex::start(s);
+}
+
+// What the game's VFX system holds, as the constructor leaves it for a table of n.
+void table(uint32_t n) {
+    const auto field = [](size_t offset, uint64_t v, size_t size) { std::memcpy(w.sys.data() + offset, &v, size); };
+    field(0x1c28, n, 4), field(0x1c40, n, 8), field(0x2100, n, 8), field(0x1be8, 2 * n, 8);
+    field(0x1c38, 0xabc000, 8), field(0x2118, 0xabc000, 8);
+}
+
+// One call of VfxInitResources with the system in state `state`.
+void frame(uint8_t state) {
+    if (!w.mid) {
+        check(false, "no read is installed");
+        return;
+    }
+    w.sys[kState] = state;
+    KilnRegisters r{};
+    r.rcx = kSys;
+    w.mid(&r, w.mid_user);
+}
+
+bool logged(const char* part) {
+    for (const auto& line : w.log)
+        if (line.find(part) != std::string::npos) return true;
+    return false;
+}
+bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+
+void test_ready_and_written() {
+    fresh();
+    start();
+    check(w.mid_target == kInit && w.room && w.room_registrations == 1, "the read and the room request are installed");
+    check(w.patches() == 0 && ex::growable() == kExpandedResources, "nothing is written before a mod needs it");
+    check(w.state == KILN_CAP_AVAILABLE && w.reason == KILN_CAP_REASON_NONE &&
+              has(w.text, "this start's effect table holds 2048, the next start can hold 4096"),
+          "the row names this start's 2048 and the next start's 4096: " + w.text);
+    check(ex::room_for(2048) == kStockResources && w.patches() == 0, "what the game's table holds needs no write");
+    ex::note_game(1611);
+    check(w.room(w.room_user, 2049) == kExpandedResources && w.code_patches == 5 && w.raw_patches == 0,
+          "one more writes the five values, through kiln.internal.hooks");
+    check(has(w.text, "holds 4096, the next start can hold 4096") && w.state == KILN_CAP_AVAILABLE, "the row then says 4096: " + w.text);
+    check(ex::room_for(3000) == kExpandedResources && ex::room_for(5) == kExpandedResources && w.patches() == 5,
+          "once written it stays, and is not written again");
+
+    table(4096);
+    frame(0);
+    check(w.live == std::vector<uint32_t>{4096} && w.read == std::vector<std::pair<uint32_t, bool>>{{4096, false}},
+          "the live table is handed to kiln.assets and the ledger");
+    check(logged("the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods"), "the counts are logged");
+    frame(0);
+    check(w.live.size() == 1, "one read for one renderer");
+    frame(1);
+    frame(2);
+    check(w.live.size() == 1, "other states read nothing");
+    frame(0);
+    check(w.live.size() == 2, "a new renderer is read again");
+}
+
+void test_no_internal_hooks() {
+    fresh();
+    w.internal_hooks = false;
+    start();
+    check(ex::room_for(2049) == kExpandedResources && w.raw_patches == 5 && w.code_patches == 0, "without it kiln.hooks patches");
+}
+
+void test_not_needed() {
+    fresh();
+    start();
+    ex::note_game(1611);
+    table(2048);
+    frame(0);
+    check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}},
+          "a stock table nobody enlarged is no failure");
+    check(ex::growable() == kExpandedResources && w.state == KILN_CAP_AVAILABLE && has(w.text, "holds 2048, the next start can hold 4096"),
+          "the next start can still be larger: " + w.text);
+    check(logged("holds 2048: 1611 the game's, 437 for mods (Kiln makes it 4096 when mods need more)"), "the counts are logged");
+}
+
+void test_live_check_fails() {
+    fresh();
+    start();
+    ex::note_game(1611);
+    check(ex::room_for(2500) == kExpandedResources, "written");
+    table(2048);  // the game did not build the table Kiln asked for
+    frame(0);
+    check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, true}},
+          "kiln.assets and the ledger get the number the game really holds");
+    check(ex::growable() == 0 && ex::room_for(3000) == kStockResources, "no larger table in this process after that");
+    check(w.state == KILN_CAP_UNAVAILABLE && w.reason == KILN_CAP_REASON_FAULTED &&
+              has(w.text, "holds 2048, the next start can hold 2048"),
+          "the row says so: " + w.text);
+    check(logged("the larger effect table is off") && logged("room for 437 mod effects"), "and so does the log");
+}
+
+void test_env_lowers_only() {
+    fresh();
+    start();
+    ex::room_for(2500);
+    table(4096);
+    setenv("KILN_VFX_TEST_LIVE_LIMIT", "9000", 1);
+    frame(0);
+    check(w.live == std::vector<uint32_t>{4096}, "the test variable never raises the number");
+    frame(1);
+    setenv("KILN_VFX_TEST_LIVE_LIMIT", "3000", 1);
+    frame(0);
+    unsetenv("KILN_VFX_TEST_LIVE_LIMIT");
+    check(w.live.back() == 3000 && w.read.back() == std::pair<uint32_t, bool>{3000, true}, "it lowers it, as a failed check");
+}
+
+void test_late() {
+    for (const bool by_assets : {true, false}) {
+        fresh();
+        w.resources_started = by_assets;
+        start();
+        if (!by_assets) {
+            table(2048);
+            frame(2);
+        }
+        check(ex::room_for(3000) == kStockResources && w.patches() == 0,
+              std::string("the game's resources are starting: nothing is written (") + (by_assets ? "kiln.assets" : "VfxInitResources") + ")");
+        check(ex::growable() == kExpandedResources, "the next start still can");
+    }
+}
+
+void test_off() {
+    struct Case {
+        const char* what;
+        void (*set)();
+        bool enabled;
+        uint32_t reason;
+        const char* text;
+    };
+    const Case cases[] = {
+        {"the player's switch", [] {}, false, KILN_CAP_REASON_POLICY, "\"expandedRoom\" is false"},
+        {"held by the gate", [] { w.held = true; }, true, KILN_CAP_REASON_POLICY, "held by the client gate"},
+        {"the sites do not resolve", [] { w.features.erase("caps.vfx.expansion_sites"); }, true, KILN_CAP_REASON_SYMBOL_MISSING,
+         "did not resolve"},
+        {"the build is not checked", [] { w.features.erase("qualified/caps.vfx.expansion_sites"); }, true, KILN_CAP_REASON_POLICY,
+         "not checked on this game build"},
+        {"no guard", [] { w.guard = false; }, true, KILN_CAP_REASON_FAULTED, "the VFX guard is off"},
+        {"no init symbol", [] { w.symbols.erase("caps/VfxInitResources"); }, true, KILN_CAP_REASON_SYMBOL_MISSING, "cannot be read"},
+        {"no state offset", [] { w.constants.erase("caps/vfx.init_state"); }, true, KILN_CAP_REASON_SYMBOL_MISSING, "cannot be read"},
+        {"the read is refused", [] { w.hook_refused = true; }, true, KILN_CAP_REASON_FAULTED, "could not be installed"},
+    };
+    for (const Case& c : cases) {
+        fresh();
+        c.set();
+        start(c.enabled);
+        const std::string name = c.what;
+        check(ex::room_for(3000) == kStockResources && w.patches() == 0 && ex::growable() == 0, name + ": nothing is written");
+        check(w.state == KILN_CAP_UNAVAILABLE && w.reason == c.reason && has(w.text, c.text) &&
+                  has(w.text, "holds 2048, the next start can hold 2048"),
+              name + ": the row says why: " + w.text);
+        check(logged("the larger effect table is off"), name + ": logged");
+        check(w.room != nullptr, name + ": the request is still answered");
+        const bool readable = std::string(c.text) != "cannot be read" && std::string(c.text) != "could not be installed";
+        check((w.mid != nullptr) == readable, name + ": the read is installed exactly where it can be");
+        if (w.mid) {  // what the table holds is read all the same
+            table(2048);
+            frame(0);
+            check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}},
+                  name + ": the table is still read");
+        }
+    }
+}
+
+void test_write_refused() {
+    fresh();
+    w.put(kPendingSite, "45 33 c9 44 88 6c 24 20 41 b8 00 09 00 00 48 8d 8b f8 20 00 00 48 8b d6 e8 71 9c ea ff");
+    const auto before = w.code;
+    start();
+    check(ex::room_for(3000) == kStockResources && w.patches() == 0 && w.code == before, "bytes that are not stock: nothing is written");
+    check(ex::growable() == 0 && w.reason == KILN_CAP_REASON_FAULTED && has(w.text, "is not the stock value"), "and why: " + w.text);
+    for (int k = 0; k < static_cast<int>(ex::kSiteCount); ++k) {
+        fresh();
+        const auto original = w.code;
+        w.patch_fail_at = k;
+        start();
+        check(ex::room_for(3000) == kStockResources && w.code == original && ex::growable() == 0 &&
+                  has(w.text, "could not be written"),
+              "write " + std::to_string(k + 1) + " fails: undone, and no larger table");
+        w.patch_fail_at = -1;
+        check(ex::room_for(3000) == kStockResources && w.code == original, "it is not tried again");
+    }
+}
+
+void test_assets_later() {
+    fresh();
+    check(!ex::register_room_request() && ex::room_for(3000) == kStockResources && ex::growable() == 0, "nothing before start()");
+    w.assets_vfx = false;
+    start();
+    check(w.room_registrations == 0 && !ex::register_room_request(), "kiln.assets' VFX service is not there yet");
+    w.assets_vfx = true;
+    check(ex::register_room_request() && ex::register_room_request() && w.room_registrations == 1, "registered once, later");
+    start(false);
+    check(ex::growable() == kExpandedResources && w.room_registrations == 1, "a second start() changes nothing");
+}
+
+}  // namespace
+
+namespace kvx {
+void vlog(int, const char* fmt, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(line, sizeof line, fmt, args);
+    va_end(args);
+    w.log.emplace_back(line);
+}
+}  // namespace kvx
+
+int main() {
+    tables();
+    test_ready_and_written();
+    test_no_internal_hooks();
+    test_not_needed();
+    test_live_check_fails();
+    test_env_lowers_only();
+    test_late();
+    test_off();
+    test_write_refused();
+    test_assets_later();
+    ex::reset_for_test();
+    std::printf("vfx expansion runtime: %d passed, %d failed\n", passes, failures);
+    return failures != 0;
+}

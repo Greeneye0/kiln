@@ -31,6 +31,7 @@
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
 #include "core.h"
+#include "expand_runtime.h"
 #include "generated.h"
 #include "pending.h"
 #include "pending_cleanup.h"
@@ -966,6 +967,33 @@ ledger::Id id_of(const kvb::Guid& g) {
     return id;
 }
 
+// ---- room for more (expand_runtime.h) ----
+
+// The VFX blocks in the mods' documents, their own files' and the ones stored from code. A block refused later only makes the
+// count a little high.
+uint32_t vfx_blocks(const std::vector<kvb::ModInput>& mods) {
+    uint32_t n = 0;
+    for (const kvb::ModInput& m : mods)
+        for (const auto& [file, text] : m.documents) {
+            const ojson doc = kvb::parse_relaxed(text);
+            if (doc.is_object() && doc.contains("vfx") && doc["vfx"].is_object()) n += static_cast<uint32_t>(doc["vfx"].size());
+        }
+    return n;
+}
+
+// More effects than the stock table holds: the larger one is written before the cook admits against it, and kiln.assets'
+// budget is asked again. `b`: what the budget said so far.
+void ask_room(const std::vector<kvb::ModInput>& mods, const KilnAssetsVfxApi* assets, KilnOwner self, ledger::Boot* b) {
+    const uint32_t need = b->game_vfx + b->reserved + vfx_blocks(mods);
+    if (need <= b->admission || !assets || !assets->set_capacity) return;
+    const uint32_t room = expansion::room_for(need);
+    if (room <= b->admission || assets->set_capacity(self, room) != KILN_OK) return;
+    KilnAssetsVfxBudget now{};
+    now.size = sizeof now;
+    if (assets->budget(&now) == KILN_OK && now.capacity == room && now.game <= now.capacity && now.reserved <= now.capacity - now.game)
+        b->admission = now.capacity, b->reserved = now.reserved;
+}
+
 }  // namespace
 
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
@@ -1109,6 +1137,12 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             }
             mods.push_back(std::move(m));
         }
+        expansion::note_game(lb.b.game_vfx);
+        if (diff.empty() && vfx_admission_error.empty() && api->side() == KILN_SIDE_CLIENT && core_game() && !core_game()->is_sim())
+            ask_room(mods,
+                     static_cast<const KilnAssetsVfxApi*>(api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)),
+                     self, &lb.b);
+        lb.b.growable = expansion::growable();
         kvb::CookOptions opt;
         opt.game = g_game;
         opt.game.vfx += lb.b.reserved;

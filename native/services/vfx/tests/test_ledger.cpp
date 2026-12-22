@@ -351,6 +351,93 @@ static void test_define(const fs::path& base) {
           "blocks.vfx_registration off: both members KILN_ERR_UNAVAILABLE");
 }
 
+// What a mod reads as CapacityInfo.Available (managed Kiln.Api/Capacity.cs): -1 here is its null, when the counts do not add up.
+static long long available(const KilnCapacityInfo& b) {
+    const uint64_t taken = uint64_t{b.game_used} + b.kiln_used + b.reserved;
+    return (b.flags & KILN_CAPACITY_READY) && taken <= b.capacity ? static_cast<long long>(b.capacity - taken) : -1;
+}
+
+static void test_larger_table(const fs::path& base) {
+    std::printf("-- the larger table\n");
+    fresh_root(base);
+    ledger::Boot b = boot_of("fxmod", 12);
+    b.growable = 4096;
+    ledger::boot(b);
+    ledger::observe(seen_of(b, 2048));
+    const auto n = budget();
+    check(n.capacity == 4096 && !(n.flags & KILN_CAPACITY_EXPANDED) && available(n) == 4096 - 1575 - 12,
+          "a stock table Kiln can enlarge: Capacity is the next start's 4,096, Expanded false");
+    auto one = define(request("fxmod", "later", 500, 1, KILN_DEFINE_ALLOW_NEXT_START));
+    const auto n2 = budget();
+    check(one.r.ok && n2.reserved == 1 && available(n2) == available(n) - 1 && n2.revision > n.revision,
+          "an accepted definition lowers Available by one");
+    define(request("fxmod", "later", 500, 1, KILN_DEFINE_ALLOW_NEXT_START));
+    check(budget().reserved == 1, "the same block again counts once");
+    ledger::observe(seen_of(b, 4096));
+    check(budget().capacity == 4096 && (budget().flags & KILN_CAPACITY_EXPANDED), "a live table of 4,096: Expanded");
+
+    // Kiln wrote the larger table and the game's holds 2,048 after all, with 440 definitions already accepted
+    fresh_root(base);
+    ledger::Boot c = boot_of("big", 0, 2048, 1611);
+    c.growable = 4096;
+    ledger::boot(c);
+    std::vector<ledger::Id> ids;
+    for (uint32_t i = 0; i < 440; ++i) {
+        const auto a = define(request("big", "n" + std::to_string(i), 1000 + i, i, KILN_DEFINE_ALLOW_NEXT_START));
+        if (a.r.disposition == KILN_DEFINITION_ACCEPTED_NEXT_START) ids.push_back(id_of(a.r));
+    }
+    check(ids.size() == 440, "440 are accepted while the next start can hold 4,096: " + std::to_string(ids.size()));
+    ledger::set_table(2048);
+    check(receipt(ids.back()).r.ok, "the live reading alone takes nothing back");
+    ledger::set_growable(0);
+    const auto kept = receipt(ids[436]), lost = receipt(ids[437]), last = receipt(ids[439]);
+    check(kept.r.ok && kept.r.disposition == KILN_DEFINITION_ACCEPTED_NEXT_START, "the 437 that still fit stay accepted, oldest first");
+    check(!lost.r.ok && lost.r.disposition == KILN_DEFINITION_REFUSED && lost.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED &&
+              lost.r.slots_consumed == 0 && lost.reason().find("no room at the next start any more") != std::string::npos,
+          "the 438th is refused with its own reason: " + lost.reason());
+    check(!last.r.ok && last.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED, "and the last");
+    ledger::observe(seen_of(c, 2048));
+    const auto m = budget();
+    check(m.readiness == KILN_CAPACITY_VALID && m.capacity == 2048 && m.reserved == 437 && available(m) == 0,
+          "the refused ones leave Reserved: a mod reads 0 left, not null (" + std::to_string(m.capacity) + " / " +
+              std::to_string(m.reserved) + " / " + std::to_string(available(m)) + ")");
+
+    // the same when the table turns out to hold more of another loader's than was known
+    ledger::observe(seen_of(c, 2048, 10));
+    const auto f = budget();
+    check(f.capacity == 2048 && available(f) == 0 && f.reserved == 437 && !receipt(ids[427]).r.ok && receipt(ids[426]).r.ok,
+          "ten more of another loader: the ten latest are refused, still 0 left (" + std::to_string(f.reserved) + ")");
+
+    // the built ones do not all fit a table that failed its check: Kiln's list is cut to what it holds
+    fresh_root(base);
+    ledger::Boot d = boot_of("big", 500, 4096, 1611);
+    d.growable = 4096;
+    ledger::boot(d);
+    const auto early = define(request("big", "early", 9000, 1, KILN_DEFINE_ALLOW_NEXT_START));
+    ledger::set_table(2048);
+    ledger::set_growable(0);
+    check(early.r.ok && !receipt(id_of(early.r)).r.ok, "a start that already cooked more than 2,048 has no room for it");
+    ledger::Seen cut;
+    cut.limit = 2048;
+    cut.init_state = 2;
+    cut.count = 2048;
+    for (uint32_t i = 0; i < 500; ++i) cut.kiln.push_back({d.built[i].guid, uint8_t(i < 437 ? ledger::kOwn : ledger::kMissing)});
+    ledger::observe(cut);
+    const auto g = budget();
+    check(g.readiness == KILN_CAPACITY_VALID && g.capacity == 2048 && g.kiln_used == 437 && g.reserved == 0 && available(g) == 0,
+          "what the game holds is what is counted: 0 left");
+
+    // before the first reading, define counts kiln.assets' own keys as fits_now does
+    fresh_root(base);
+    ledger::Boot r = boot_of("fxmod", 0, 1575 + 5 + 1);
+    r.reserved = 5;
+    ledger::boot(r);
+    const auto first = define(request("fxmod", "a", 70, 1, KILN_DEFINE_ALLOW_NEXT_START));
+    const auto second = define(request("fxmod", "b", 71, 1, KILN_DEFINE_ALLOW_NEXT_START));
+    check(first.r.ok && !second.r.ok && second.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED,
+          "one place left beside five foreign keys: one definition");
+}
+
 static void test_capacity(const fs::path& base) {
     std::printf("-- the 474th\n");
     const fs::path root = fresh_root(base);
@@ -560,6 +647,7 @@ int main(int argc, char** argv) {
     test_budget(base);
     test_define(base);
     test_capacity(base);
+    test_larger_table(base);
     test_stored(base);
     test_storage(base);
     test_review_regressions(base);

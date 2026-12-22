@@ -14,6 +14,11 @@
       "date": "2026-12-15",
       "evidence": "Client 27410447 vs 26430625 and server 27410843. TerrainCarveKernel (671 insns), TerrainCarveDispatch (519 insns) and RemoveBuildingVoxels (205 insns vs server 27410843) match apart from relocations; same guarded prologues, carve.report 0x80/0x18, TerraformImpact entry/ABI/call reachability, payment and history contracts. No client run."
     },
+    "caps.vfx.expansion_sites": {
+      "level": "static",
+      "date": "2026-12-22",
+      "evidence": "Client 27410447: the five values that size the VFX resource table are all in VfxSystemCreate (0x19a8a0): map request at 0x19b886, record bytes 0x19b8ad, init loop 0x19b8ce, record capacity 0x19b8d9, pending bits 0x19b9fc. No sixth in a sweep of all of .text (4,627,208 instructions) for accesses to the map, table, alias, pending bits and release list. 274 of the VFX module's 280 functions are identical to client 26430625 with call targets masked, the constructor among them. The definition index is 32 bits in every reader (13 functions). No client run above 2,048."
+    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-15",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder vfx (the sites and stock values of the VFX table size; expand.cpp writes them through kiln.hooks)
 // The game's VFX resource table: the five values VfxSystemCreate sizes it with, raised from 2,048 to 4,096 before the game
 // runs, and what the table really holds afterwards. Plain code over the Code interface: the game's memory is kiln.hooks'
 // (boot wiring, further down), a buffer in the host test. No address of any build is in here: each site is a sigdb symbol

@@ -56,6 +56,7 @@ struct Boot {
     std::vector<BuiltVfx> built;
     std::vector<Stored> stored;
     uint32_t reserved = 0;       // external VFX keys admitted by kiln.assets before the cooker started
+    uint32_t growable = 0;       // what a next start can hold with the larger table (expand_runtime.h growable); 0: no more
 };
 
 // What a Kiln VFX is in the game's table.
@@ -99,6 +100,11 @@ bool budget_available();
 bool registration_available();
 void boot(Boot b);         // once per start, after the build served (also with nothing built)
 void forget();             // a prepared build taken back: nothing is built
+// The game's table as read before it listed its VFX (the budget's limit until the first observe).
+void set_table(uint32_t limit);
+// The larger table is no longer possible (0) or is (4,096). Definitions accepted for a next start that have no room any
+// more are refused.
+void set_growable(uint32_t n);
 void observe(const Seen& s);  // the update thread; invalidates the snapshot unless init_state is 2
 bool observed();
 uint32_t release(const std::string& mod);  // the mod is no longer loaded: how many of its built VFX are kept for it now

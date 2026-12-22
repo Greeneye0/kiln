@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder vfx (kiln.vfx raises the VFX resource table's size through kiln.hooks; expand.h)
+// gate: raw-function the three VFX table-size sites in VfxSystemCreate (instruction immediates, not functions to call)
 #include "expand.h"
 
 #include <algorithm>
