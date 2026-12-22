@@ -493,7 +493,12 @@ The game's sound loader checks a streamed take's bytes against the `ContentHash`
 sound without a line when they differ ([docs/re/audio.md](../../re/audio.md) 3.4). When a SoundResource that names a
 blob Kiln serves is registered, kiln.assets serves the same bytes under the game's hash too and writes that hash into its
 copy of the resource. Mods change nothing and cooked packages need no new cook; the SHA key still works for whoever uses
-it, and removing the blob removes both. Register the blob before the resource (assets.json does).
+it, and removing the blob removes both. A resource may come before its blob: it is served with the game's hash from the
+moment the blob is there.
+
+A blob override of one of the **game's own** sounds (its hash, other bytes) cannot play: the game's SoundResource still names
+the old hash, and the loader refuses the new bytes. Override the SoundResource instead, with a blob of your own; soundcook's
+override takes do that.
 
 kiln.log says once per blob what the game did with it: `assets: sound <key>: the game asked for its blob <hash>:
 answered N of M bytes`, or a warning with the reason it will not play. Where the game reads Kiln's content file itself

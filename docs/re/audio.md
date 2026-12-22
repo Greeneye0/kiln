@@ -239,16 +239,24 @@ The loader (client 27410447 `0x109ecb0`; 26430625 `0x1076620`) reads a streamed 
 through the content service (slot +0x808), then recomputes `keen::ContentHash` over the bytes it read (call
 `0xfbfa90` at `0x109ee29`; the hash: docs/re/vfx.md §6) and compares all four words with the resource's
 (`0x109ee37`–`0x109ee5b`). A mismatch sets the sound's state to failed (3, `0x109ee70`) with no log line: every play is
-silent, and its instance was seen never to end. Inline data (1 s or less) is not read this way. Of the game's own
-streamed SoundResources, 40 of 40 tried carry `keen::ContentHash` of their blob and none the SHA-256 rule **[data]**.
+silent. Its instance never ends either: the mixer's voice function (`0x107d850`) returns before it advances the take or sets
+the voice's ended flag (+4, bit 3) while the take is not in state 4, which fits what clients showed. Inline data (1 s or
+less) is not read this way. Of the game's own streamed SoundResources, every one tried carries `keen::ContentHash` of its
+blob (three samples of 32 to 40; whole and broken 16- and 64-byte lengths, up to over 1.5 MB), and none of the 40 compared
+the SHA-256 rule **[data]**.
 So a mod's SoundResource must be served naming that hash (kiln.assets does it since 0.2.0-dev.33.27,
 docs/kiln/services/assets.md "Sound blobs"), and a blob override of a game sound with other bytes is refused too:
 override the SoundResource instead.
 
 **Cue pitch.** The start (`0x109bf30`) picks `pitch + uniform(−pitchRandomness, +pitchRandomness)` from the
 SoundContainerResource, clamps it to ≥ 0.01 and hands it to the audio thread unchanged (voice +0x34 → parameters
-+0x14, `0x1077eb0`); the "Instance Pitch" setter (`0x10956c0`) writes the same field **[dis]**. A default of 1 with that
-clamp reads like a playback-speed ratio, but the mixer's use of it has not been traced **[hyp]**.
++0x14, `0x1077eb0`); the "Instance Pitch" setter (`0x10956c0`) writes the same field. The audio thread's update message
+(`0x109de30`, pitch at message +0x28) makes it the target of the voice's ramp at +0x48 (`0x109e0d6`, reached in 16 ms).
+
+**Pitch is playback speed [dis].** The voice function multiplies `framesPerSecond` by that ramp's value (`0x107db80`..
+`0x107dbb2`) and gives the product to the resampler (`0x1090f40`) as the source rate, against 48,000 for the output. The
+source frames it used up move the take's position (`0x107e19b`), and the voice ends when the position reaches `frameCount`.
+So a take lasts `frameCount / 48,000 / pitch` seconds: 0.7 is 1.43 times as long and lower, 1.4 is 0.71 times as long.
 
 ## 4. Playback paths
 
