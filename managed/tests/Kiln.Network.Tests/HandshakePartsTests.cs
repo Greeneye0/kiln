@@ -114,6 +114,19 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(0, Logged("dropped frame") + Logged("cannot be sent"));
     }
 
+    [Fact]
+    public void The_advert_of_a_WELCOME_in_parts_names_every_required_mod()
+    {
+        var required = Enumerable.Range(0, 300).Select(i => new NetRequiredMod($"some-community-mod-{i:D3}", "1.2.3", new string('a', 64))).ToList();
+        var config = new NetworkConfig { ServerId = "srv-test", ServerName = "test" };  // nothing is read or made on disk for them
+        // the budget a WELCOME in parts has for them: that of a whole
+        var whole = NetAdvertise.Properties(config, NetAdvertise.FrameBudget - HandshakeParts.MaxWhole, required, true, out var truncated);
+        Assert.False(truncated);
+        Assert.Equal(required.Select(m => m.Id), NetAdvertise.Parse(whole, null).Required.Select(m => m.Id));
+        NetAdvertise.Properties(config, 0, required, true, out truncated);
+        Assert.True(truncated);  // one frame holds about fifty
+    }
+
     // ------------------------------------------------------------------------------------------------ a small pack pays nothing
 
     [Theory]
