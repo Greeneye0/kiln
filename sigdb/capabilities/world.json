@@ -1726,18 +1726,18 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:124-125"
+          "at": "native/services/world/rider_mount_contact.cpp:152-153"
         },
         {
           "symbol": "world/RiderContactId",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:133"
+          "at": "native/services/world/rider_mount_contact.cpp:162"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:408",
-        "native/services/world/rider_mount_contact.cpp:71-75",
-        "docs/re/rider-mount-contact.md:39"
+        "native/services/world/rider_mount_contact.cpp:99-103",
+        "docs/re/rider-mount-contact.md:44"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1782,18 +1782,18 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:124-125"
+          "at": "native/services/world/rider_mount_contact.cpp:152-153"
         },
         {
           "symbol": "world/RiderContactSweep",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:138"
+          "at": "native/services/world/rider_mount_contact.cpp:168"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:421",
-        "native/services/world/rider_mount_contact.cpp:83-100",
-        "docs/re/rider-mount-contact.md:39"
+        "native/services/world/rider_mount_contact.cpp:111-128",
+        "docs/re/rider-mount-contact.md:44"
       ],
       "confidence": "checked",
       "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1823,13 +1823,13 @@
         {
           "symbol": "world/RiderContactPush",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:155"
+          "at": "native/services/world/rider_mount_contact.cpp:186"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:434",
-        "native/services/world/rider_mount_contact.cpp:105-117",
-        "docs/re/rider-mount-contact.md:22-36"
+        "native/services/world/rider_mount_contact.cpp:133-145",
+        "docs/re/rider-mount-contact.md:27-41"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
