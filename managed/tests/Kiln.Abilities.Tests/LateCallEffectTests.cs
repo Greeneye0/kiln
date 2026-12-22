@@ -42,6 +42,28 @@ public sealed class LateCallEffectTests : IDisposable
         Assert.Equal(before, Abilities.ImmunitiesInForce().Count);
     }
 
+    // Kiln running the mod's code as it unloads: a lane kept for it now would never be forgotten, and would hold the mod
+    [Fact]
+    public void A_mod_that_unloaded_gets_no_explosion_lane_of_its_own()
+    {
+        using var backend = new LateTickBackend();
+        var mod = LateMods.New("late-lane");
+        var kilns = ExplosionWorld.Lane();
+        HostAccess.Current = mod;
+        try
+        {
+            Assert.Same(mod, ExplosionWorld.Lane());
+            mod.Retire();
+            var handlers = mod.RetiringHandlers;
+            Assert.Same(kilns, ExplosionWorld.Lane());
+            Assert.Equal(handlers, mod.RetiringHandlers);
+        }
+        finally
+        {
+            HostAccess.Current = null;
+        }
+    }
+
     private sealed class NoNatives : IImmunityNatives
     {
         public IDisposable? Attach(NativeWrapHandler handler, out string? why)

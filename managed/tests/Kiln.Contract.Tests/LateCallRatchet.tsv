@@ -13,7 +13,7 @@ Kiln.Abilities/BuffHitTriggers.cs	1	0	0
 Kiln.Abilities/BuffWatch.cs	3	0	1
 Kiln.Abilities/Buffs.cs	2	0	0
 Kiln.Abilities/Dispatch.cs	0	8	0
-Kiln.Abilities/Explosions/Explosions.cs	3	0	1
+Kiln.Abilities/Explosions/Explosions.cs	3	0	0
 Kiln.Abilities/Gems/GemCrafting.cs	2	0	0
 Kiln.Abilities/Gems/GemDamageRelay.cs	2	0	0
 Kiln.Abilities/Gems/GemDamageTracker.cs	2	0	0
