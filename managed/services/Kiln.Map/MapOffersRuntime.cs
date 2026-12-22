@@ -412,11 +412,13 @@ internal static class MapOfferServer
 
     // ---- registration (any thread) ----
 
-    // A declaration's caller: a late one (a gone mod's thread, timer or await) throws "has unloaded", as MapActions.Handle
-    // does (before 1.0 it threw too), and declares nothing.
-    private static (ModContext? Mod, string Id, string Name) Declarer(string api, System.Reflection.Assembly calling, Delegate? code = null) =>
-        MapMenuModel.Caller(api, calling, "MapActions", code) ??
-        throw new InvalidOperationException($"MapActions.{api}: the calling mod has unloaded (a late call), so nothing was declared");
+    // A declaration's caller, or null for a late one (a gone mod's thread, timer or await, a boot author's code after its
+    // OnBoot): it declares nothing, gets NothingDeclared and must not throw, as MapMenu.Add and MapGameMenu.Rebind.
+    private static (ModContext? Mod, string Id, string Name)? Declarer(string api, System.Reflection.Assembly calling, Delegate? code = null) =>
+        MapMenuModel.Caller(api, calling, "MapActions", code);
+
+    // What a late declaration returns: disposing it does nothing.
+    private static IDisposable NothingDeclared => new Handle(static () => { });
 
     // under Lock, before an entry is added: false when the mod went since the caller check (no cleanup would run for it),
     // logged as the late call it is; nothing is declared and nothing throws
@@ -434,7 +436,7 @@ internal static class MapOfferServer
 
     internal static IDisposable AddOffer(string id, MapOffer offer, System.Reflection.Assembly calling)
     {
-        var who = Declarer("Offer", calling);
+        if (Declarer("Offer", calling) is not { } who) return NothingDeclared;
         var nodes = Flatten(offer, null);
         var o = new Offer_
         {
@@ -444,7 +446,7 @@ internal static class MapOfferServer
         lock (Lock)
         {
             if (Offers.ContainsKey((who.Id, id))) throw new ArgumentException($"{who.Id} already offers the map action {id}", nameof(id));
-            if (!Watch("Offer", who.Mod)) return new Handle(static () => { });
+            if (!Watch("Offer", who.Mod)) return NothingDeclared;
             o.Seq = ++_seq;
             Offers[(who.Id, id)] = o;
             _ever = true;
@@ -494,12 +496,12 @@ internal static class MapOfferServer
     internal static IDisposable AddProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> fn,
         System.Reflection.Assembly calling)
     {
-        var who = Declarer("OfferProvider", calling, fn);
+        if (Declarer("OfferProvider", calling, fn) is not { } who) return NothingDeclared;
         var p = new Provider_ { Mod = who.Id, Id = id, Fn = fn, Owner = who.Mod };
         lock (Lock)
         {
             if (Providers.ContainsKey((who.Id, id))) throw new ArgumentException($"{who.Id} already has a provider for its offer {id}", nameof(id));
-            if (!Watch("OfferProvider", who.Mod)) return new Handle(static () => { });
+            if (!Watch("OfferProvider", who.Mod)) return NothingDeclared;
             Providers[(who.Id, id)] = p;
             _gen++;  // the offer's entry says it has a provider
         }
@@ -517,12 +519,12 @@ internal static class MapOfferServer
 
     internal static IDisposable AddTrigger(MapTrigger trigger, System.Reflection.Assembly calling)
     {
-        var who = Declarer("SetMenuTrigger", calling);
+        if (Declarer("SetMenuTrigger", calling) is not { } who) return NothingDeclared;
         var t = new Trigger_ { Trigger = trigger, Mod = who.Id, Owner = who.Mod };
         MapTrigger? before;
         lock (Lock)
         {
-            if (!Watch("SetMenuTrigger", who.Mod)) return new Handle(static () => { });
+            if (!Watch("SetMenuTrigger", who.Mod)) return NothingDeclared;
             before = _triggers.Length > 0 ? _triggers[^1].Trigger : null;
             _triggers = [.. _triggers, t];
             _ever = true;

@@ -88,9 +88,6 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         $"bindings={MapGameMenu.BindingCount} opening={MapGameMenu.OpeningCount} clicked={MapRuntime.ClickedCount}",
         $"offers={MapOfferServer.HeldCount}");
 
-    private static bool KeptUnloading(Exception e) =>
-        LateCalls.IsUnloadingRefusal(e) || LateCalls.IsKeptRefusal(e);
-
     [Fact]
     public void A_late_call_adds_shows_and_moves_nothing()
     {
@@ -137,11 +134,33 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         Check("MapMenu.Add", () => added.Add(MapMenu.Add(Entry).Ok), refused: LateCalls.IsUnloadingRefusal);
         Check("MapMenu.AddProvider", () => added.Add(MapMenu.AddProvider(MapScope.Anywhere, Provider).Ok), refused: LateCalls.IsUnloadingRefusal);
         Check("MapGameMenu.Rebind", () => added.Add(MapGameMenu.Rebind(MapTrigger.RightClick).Ok), refused: LateCalls.IsUnloadingRefusal);
-        Check("MapActions.Offer", () => MapActions.Offer("go", new MapOffer("Go")), refused: KeptUnloading);
-        Check("MapActions.OfferProvider", () => MapActions.OfferProvider("go", _ => null), refused: KeptUnloading);
-        Check("MapActions.SetMenuTrigger", () => MapActions.SetMenuTrigger(MapTrigger.RightClick), refused: KeptUnloading);
+        Check("MapActions.Offer", () => MapActions.Offer("go", new MapOffer("Go")).Dispose(), refused: LateCalls.IsUnloadingRefusal);
+        Check("MapActions.OfferProvider", () => MapActions.OfferProvider("go", _ => null).Dispose(), refused: LateCalls.IsUnloadingRefusal);
+        Check("MapActions.SetMenuTrigger", () => MapActions.SetMenuTrigger(MapTrigger.RightClick).Dispose(), refused: LateCalls.IsUnloadingRefusal);
         Assert.True(kept.Count == 0, string.Join("\n", kept));
         Assert.DoesNotContain(true, added);
+    }
+
+    // A boot author's code after its OnBoot returned (its context on the thread, still alive) offered and set the trigger
+    // before 1.0: the late call offers nothing and must not throw, as MapActions.Handle and Run do not.
+    [Fact]
+    public void A_boot_authors_late_offer_adds_nothing_and_does_not_throw()
+    {
+        var boot = Mod("boot.menu", 79);
+        boot.EndBoot();
+        var before = State();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            MapActions.Offer("go", new MapOffer("Go")).Dispose();
+            MapActions.OfferProvider("go", _ => null).Dispose();
+            MapActions.SetMenuTrigger(MapTrigger.RightClick).Dispose();
+        }
+        finally { ModContext.CurrentMod = outer; }
+        Assert.Equal(before, State());
+        Assert.Equal(0, boot.RetiringHandlers);
+        Assert.Null(MapActions.MenuTrigger);
     }
 
     [Fact]
