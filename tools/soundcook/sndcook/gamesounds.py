@@ -9,6 +9,7 @@ missing take fails the cook. The list only grows. On every game update, with the
     python3 tools/soundcook/soundcook.py --game DIR game-sounds
 """
 import hashlib
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,13 +26,18 @@ def key(guid):
     return hashlib.sha256(guid_bytes(guid)).digest()[:SIZE]
 
 
+def _keys(data):
+    return frozenset(data[i:i + SIZE] for i in range(0, len(data) - SIZE + 1, SIZE))
+
+
 @lru_cache(maxsize=4)
 def load(path):
+    """The list for a cook. One that is missing, cut short or unreadable never stops a cook: a sound it does not name is then
+    a missing take, as without a list."""
     try:
-        data = path.read_bytes()
-    except FileNotFoundError:
+        return _keys(path.read_bytes())
+    except OSError:
         return frozenset()
-    return frozenset(data[i:i + SIZE] for i in range(0, len(data), SIZE))
 
 
 def had(guid):
@@ -49,7 +55,13 @@ def add(game_dir, path=None):
         k.close()
     if not found:
         raise ValueError(f"{game_dir}: no sounds there (a dedicated server has none: give the client's folder)")
-    old = load(path)
-    path.write_bytes(b"".join(sorted(old | found)))
+    # the list only grows: one that is there but damaged or unreadable stops here, and is never replaced by a shorter one
+    data = path.read_bytes() if path.exists() else b""
+    if len(data) % SIZE:
+        raise ValueError(f"{path}: {len(data)} bytes is no list of {SIZE}-byte keys: restore it from git first")
+    old = _keys(data)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(b"".join(sorted(old | found)))
+    os.replace(tmp, path)
     load.cache_clear()
     return len(found), len(found - old), len(old | found)

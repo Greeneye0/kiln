@@ -215,10 +215,9 @@ python3 tools/soundcook/soundcook.py recipe mods/MySounds/assets/cook.json --che
   a vanilla cue stops the cook with "input … is not in …".
 - **A game sound that is gone** (since 0.2.0-dev.33.27). When a game update takes away one of the game's sounds that a
   cue names as a take (its GUID, or an `@input` used only as a take), the cue is cooked with the takes that are left and
-  the cook prints `warning: this game build no longer has …`. It still fails when none is left. It still fails for any
-  other missing take: a mistyped GUID, a sound of your own that is missing. Kiln tells them apart by a list of the
-  sounds the game has had (`tools/soundcook/types/game-sounds.bin`); `soundcook.py --game DIR game-sounds` adds a new
-  game build's sounds to it, part of Kiln's work on each game update.
+  the cook prints `warning: this game build no longer has …`. It still fails when none is left, and for any other
+  missing take: a mistyped GUID, or a sound of your own that is missing. Kiln knows the game's sounds by a list it
+  carries (`tools/soundcook/types/game-sounds.bin`).
 
 Single files, to try settings:
 ```sh

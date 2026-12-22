@@ -632,6 +632,39 @@ class GoneSoundTests(unittest.TestCase):
             self.cook({}, old, extra=[{"op": "sound", "name": "swap", "src": "../audio/t1.wav", "guid": "@old",
                                        "mode": "override"}])
 
+    def test_a_missing_or_damaged_list_never_stops_a_cook_that_needs_none(self):
+        key = GS.key(self.GONE)
+        for label, data in (("missing", None), ("empty", b""), ("cut short", key + key[:3])):
+            with self.subTest(label):
+                GS.FILE.unlink(missing_ok=True)
+                if data is not None:
+                    GS.FILE.write_bytes(data)
+                GS.load.cache_clear()
+                self.assertTrue(self.cook({"c": {"sounds": [self.snd, "chime"]}})[1]["ok"])
+                self.assertEqual(GS.had(self.GONE), label == "cut short")   # its whole keys still count
+                self.assertFalse(GS.had(self.TYPO))
+        GS.FILE.unlink()
+        GS.FILE.mkdir()     # there, but not readable as a file
+        GS.load.cache_clear()
+        _, r, out = self.cook({"c": {"sounds": [self.snd, self.GONE]}})
+        self.assertFalse(out["c"]["checks"]["takes_exist"])     # as before there was a list: a failed check, no crash
+
+    def test_each_take_keeps_its_own_chance(self):
+        _, r, out = self.cook({"c": {"sounds": [{"sound": self.snd, "chance": 0.25}, {"sound": self.GONE, "chance": 0.5},
+                                                {"sound": "chime", "chance": 0.75}], "avoidRepeatingLastX": 1}})
+        self.assertTrue(r["ok"])
+        c = R.decode(R.load_bundled(), R.CUE, self.takes("c")[2])
+        chime = str(uuid.uuid5(uuid.UUID(NS), "sound:chime"))
+        self.assertEqual([(e["value"]["sound"], e["value"]["chance"]) for e in c["entries"]], [(self.snd, 0.25), (chime, 0.75)])
+        self.assertEqual(c["avoidRepeatingLastX"], 1)
+
+    def test_a_damaged_list_is_not_replaced(self):
+        path = Path(self.tmp.name) / "list.bin"
+        path.write_bytes(GS.key(self.GONE) + b"abc")
+        with self.assertRaisesRegex(ValueError, "restore it"):
+            GS.add(self.game_dir, path)
+        self.assertEqual(path.read_bytes(), GS.key(self.GONE) + b"abc")
+
     def test_the_list_only_grows_and_ships(self):
         path = Path(self.tmp.name) / "list.bin"
         path.write_bytes(GS.key(self.GONE))
