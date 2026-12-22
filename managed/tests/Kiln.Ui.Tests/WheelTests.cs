@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.UiWheelTests;
@@ -805,6 +806,24 @@ public sealed class WheelTests : IDisposable
         Assert.Equal(0, FakeKilnUi.CloseCalls);
         owner.Retire();
         Assert.False(w.IsOpen);
+    }
+
+    [Fact]
+    public void ALateCallOpensNoWheelOfEitherKind()
+    {
+        foreach (var open in new Func<UiWheel?>[] { () => OpenWheel(["a"]), () => OpenWheelTree(Summons()), () => OpenWheelTree([new() { Label = "a" }]) })
+        {
+            // the unloaded mod's own thread, a timer or an await: nothing opens, not even as Kiln's own, and nothing is thrown
+            var answers = new List<UiWheel?>();
+            LateCalls.LateCall(NewMod(), () => { var w = open(); lock (answers) answers.Add(w); },
+                () => (FakeKilnUi.OpenCalls, FakeKilnUi.TreeCalls, UiWheel.IsAnyOpen), LateCallShapes.NullUnderFlow, refused: static _ => false);
+            Assert.Null(Assert.Single(answers));
+        }
+        // the retired instance's own call keeps its refusal, for the tree as for the labels
+        var mod = NewMod();
+        mod.Retire();
+        As(mod, () => Assert.Throws<InvalidOperationException>(() => OpenWheelTree(Summons())));
+        Assert.Equal(0, FakeKilnUi.TreeCalls);
     }
 
     [Fact]

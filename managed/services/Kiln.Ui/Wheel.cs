@@ -430,7 +430,8 @@ public static partial class Ui
     /// <see cref="UiWheelEntry.Children"/> opens them as a ring outside its own, up to <see cref="UiWheel.MaxRings"/> rings.
     /// <paramref name="onResult"/> gets the chosen entry and its path, or <see cref="UiWheelPick.None"/> (render thread).
     /// The entries are read once, as the wheel opens. Null when none can open (another wheel or the Kiln menu is open, no
-    /// overlay, or an entry has children and the loaded kiln-ui.dll is older than 1.0).</summary>
+    /// overlay, or an entry has children and the loaded kiln-ui.dll is older than 1.0), and for a late call (your mod has
+    /// unloaded: its own thread, a timer or an await that resumes after the unload).</summary>
     /// <example><code>
     /// UiWheelEntry[] entries =
     /// [
