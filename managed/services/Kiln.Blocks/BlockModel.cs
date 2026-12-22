@@ -859,7 +859,11 @@ public sealed record CastBlock
     public CastAnimation? Animation { get; init; }
     /// <summary>Seconds into the animation the spell leaves the staff (cost, sound and effects move with it). Null: the animation's own.</summary>
     public double? ReleaseAt { get; init; }
-    /// <summary>A VFX on the caster's hand, when the animation has its own: it takes that one's place and moment.</summary>
+    /// <summary>A VFX on the caster's hand, when the animation has its own: it takes that one's place and moment. On a held cast
+    /// (<see cref="Channel"/>, since 1.0.0) it is the charge-up instead: it replaces what the game shows on the caster while the cast charges, on a
+    /// copy of the object the game shows there, so it lasts from the charge's start until the beam has come (give it a VFX that lasts that long),
+    /// others see it too, and the game writes the charge's time into its <c>spell_charge_duration</c> parameter when it has one. A tint needs a
+    /// VFX with a colour (the Shroud Beam's and the Fireball's own have none).</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
     /// <summary>Hold to cast: the spell plays the game's channel motion (<see cref="CastAnimation.Channel"/>), its delivery lasts for as long as the

@@ -118,7 +118,7 @@ public sealed class HeldSpellLookTests : IDisposable
     [Fact]
     public void A_spell_that_is_not_held_is_as_before()
     {
-        var low = Lower(Mod(), """{ "name": "Bolt", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "effects": [ { "heal": 1 } ] } }""");
+        var low = Lower(Mod(), """{ "name": "Bolt", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "heal": 1 } ] } }""");
         Assert.Null(low.Json["itemRules"]!["equipment.appliedBuff"]);
         Assert.Null(low.Json["itemRules"]![ShroudTime]);
         Assert.Null(low.Json["chargeLook"]);
@@ -140,7 +140,7 @@ public sealed class HeldSpellLookTests : IDisposable
         };
         var answer = JsonNode.Parse(BootLowering.LowerOwner(request.ToJsonString()))!;
         Assert.True((bool)answer["ok"]!, (string?)answer["reason"]);
-        var cast = answer["docs"]!["content"]!.AsArray().Single(d => (string?)d!["section"] == "sequences")!["definition"]!;
+        var cast = answer["docs"]!["content"]!.AsArray().Single(d => (string?)d!["document"]!["section"] == "sequences")!["document"]!["definition"]!;
         Assert.Equal(buff, (string?)cast["fields"]![CastBuff]);
     }
 

@@ -328,6 +328,7 @@ internal static partial class Compiler
         }
         else if (cast.Animation?.Sequence == CastAnimation.Channel.Sequence)
             throw new BlockError(ctx.Block, "cast.animation", "the channel motion is held: say so with cast.channel (its manaPerSecond), and deliver a beam");
+        var fatigueOff = channel != null && !ShroudFatigue(ctx, low, channel);
         // like a game channel spell with a delivery of Kiln's: the channel spawns from its own sequence, so its copy launches this spell's projectile
         var channelLike = channel == null && !keeps && s.Like is { } likeSpell && IsGameChannel(likeSpell);
         if (channelLike) CheckChannelLike(ctx, s);
@@ -362,6 +363,8 @@ internal static partial class Compiler
             if (s.Like == null)
                 refs["equipment.visualEntity"] = "item:" + (channel != null && ReferenceEquals(s.Delivery is PlacedDelivery pd ? pd.Look : null, ProjectileLook.IceBolt) ? ChannelStarter : delivery.HandItem);
         }
+        // a held cast's charge-up is its item's hand template, which the game shows while the staff charges: a VFX of the cast's is on a copy of it
+        if (channel != null && cast.Vfx is { } chargeVfx) refs["equipment.visualEntity"] = ChargeUp(ctx, low, key, name, chargeVfx, delivery!.HandItem).ToString();
         // a bonus is read by the game's equipment program, which the spell slot runs only for an item that names it (a spell item names none);
         // a mod's own attribute (EquipBonus.Of) is the item's mod bonus (ModBonuses: applied while the spell is in its slot, as arrows are)
         if (GameConfigs(s.Bonus)) refs["equipment.impactEntity"] = SpellEquipmentImpact;
@@ -384,6 +387,13 @@ internal static partial class Compiler
         if (charge is { } chargeSeconds) rules["impactValues.0x579b2657"] = chargeSeconds;
         if (cast.StaminaCost > 0) rules["impactValues.StaminaCost"] = cast.StaminaCost;
         if (ring != null) RingRules(ring, rules);
+        if (fatigueOff)
+        {
+            // the channel item's own: the buff it applies, and the Time in the Shroud the game's equipment program takes by it (before the
+            // spell's bonus, so a bonus of its own on that config is what stands)
+            rules["equipment.appliedBuff"] = "none";
+            rules["impactValues.0xbc3567e0"] = 0;
+        }
         var rows = new List<JsonObject>();
         var modBonus = new Dictionary<Stat, double>();
         if (s.Bonus != null) SpellBonus(ctx, s.Bonus, "bonus", rules, rows, modBonus);
@@ -401,6 +411,8 @@ internal static partial class Compiler
             var times = new JsonObject();
             if (cast.Charges == 0)
                 for (var k = 0; k < ChannelPayments; k++) times[$"events[PayUsageCost#{k}].consume"] = false;
+            // the cast's own Shroud Fatigue: without it the event would apply what the item names, so both are cleared
+            if (fatigueOff) times["events[ApplyBuffEvent#0].buffTypeOverride"] = "none";
             low.Clone("sequences", seqGuid, seqName, sequence!, times);
             var seqRules = new JsonObject { ["events[SpawnEntityEvent#0].templateReference"] = delivery!.PlacedEntity.ToString() };
             // an event's own cost replaces the item's: the payments of the loop's second half pay the second half of the second
@@ -715,9 +727,46 @@ internal static partial class Compiler
         if (s.Cast.ManaCost != 0) throw new BlockError(ctx.Block, "cast.manaCost", "a held cast pays cast.channel.manaPerSecond while it is held: leave manaCost out");
         if (s.Cast.Charges is > 1) throw new BlockError(ctx.Block, "cast.charges", $"{s.Cast.Charges}: a held cast takes one charge at each payment (twice a second), or none with 0");
         if (s.Cast.ReleaseAt != null) throw new BlockError(ctx.Block, "cast.releaseAt", "a held cast's beam comes when its charge is done and lasts while it is held: leave releaseAt out");
-        if (s.Cast.Vfx != null) throw new BlockError(ctx.Block, "cast.vfx", "the channel's motion has no hand VFX of its own to replace: give the beam a vfx instead");
         if (s.Cast.Animation is { } a && (a.Sequence != CastAnimation.Channel.Sequence || a.Animation != null || a.HitAt != null))
             throw new BlockError(ctx.Block, "cast.animation", "a held cast plays the game's channel motion: leave the animation out, or give \"channel\" (C#: CastAnimation.Channel, its ChargeSeconds may change)");
+    }
+
+    private static readonly Version OwnShroudFatigueSince = new(1, 0, 0);
+
+    /// <summary>Whether a held cast brings Shroud Fatigue: what <see cref="ChannelBlock.ShroudFatigue"/> says, else only in a mod made before mod API
+    /// <see cref="OwnShroudFatigueSince"/> (<c>ModContext.BuiltForApi</c>; not known counts as before), which casts as it did and is told once.</summary>
+    private static bool ShroudFatigue(BlockContext ctx, Lowered low, ChannelBlock channel)
+    {
+        if (channel.ShroudFatigue is { } said) return said;
+        var blocks = ctx.Mod;
+        // OnBoot's definitions lower before any loaded mod lists the mod (BootLowering): the boot request says it
+        var made = blocks.BootBuiltFor ?? (ModContext.CurrentMod is { } current && current.Info.Id == blocks.Id ? current
+            : Mods.Get(blocks.Id)?.Info is { } info ? ModContext.FindLive(info) : null)?.BuiltForApi;
+        if (made is { } v && v >= OwnShroudFatigueSince) return false;
+        var text = $"block {ctx.Block}: cast.channel.shroudFatigue: the mod is made for mod API {(made is null ? "(not known)" : made.ToString())}, before 1.0, so holding this cast brings Shroud Fatigue as the game's Shroud Beam does, as before 1.0. " +
+                   $"cast.channel.shroudFatigue false leaves it off, and so does a build for mod API {OwnShroudFatigueSince}";
+        low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        return true;
+    }
+
+    // The hand templates of the looks a held cast starts from (their items' equipment.visualEntity): the Shroud Beam's, and the Fireball's for its
+    // look. A template is cloned by its name: "item:<name>" names what an item places, not what it shows in the hand.
+    private const string BeamHandTemplate = "VFX_Ability_Casting_Fog", FireballHandTemplate = "VFX_Ability_Casting_Fire";
+
+    /// <summary>A held cast's charge-up of its own (<see cref="CastBlock.Vfx"/>): a copy of the hand template the cast would show, with this VFX in
+    /// its place. The server spawns it while the cast is charged, so others see it too, and the game writes the charge's time into its VFX's
+    /// <c>spell_charge_duration</c>, when the VFX has one.</summary>
+    private static Guid ChargeUp(BlockContext ctx, Lowered low, string key, string name, VfxRef vfx, string handItem)
+    {
+        var mod = ctx.Mod.Id;
+        var template = $"{mod}.{name}.charge";
+        var guid = BlockIds.Derive(mod, "template", $"{key}.charge");
+        var add = new List<string>();
+        var fields = VfxData.Component(ctx, VfxData.Lower(ctx, vfx, "cast.vfx"), template, add);
+        low.Clone("templates", guid, template, handItem == ProjectileLook.Fireball.HandItem ? FireballHandTemplate : BeamHandTemplate, fields,
+            addComponents: add.Count > 0 ? add : null);
+        low.Json["chargeLook"] = new JsonObject { ["template"] = template, ["vfx"] = vfx.Name };
+        return guid;
     }
 
     // The rows a spell's tooltip shows, each only if the spell has it. Loca ids are the game's: Mana Cost, Charge Time, Debuff Duration, Radius.
