@@ -592,7 +592,7 @@ internal static partial class NpcCompiler
             templateGuid = BlockIds.Derive(mod, "template", key);
             template = $"{mod}.{name}";
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
-            var flightParts = NpcFlightBody.Lower(ctx, low, fields, ai, flight, aiBase);
+            var flightParts = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);
             // the base creature's gear hangs on its own slots: a body of your own does without it
             low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: flightParts, removeComponents: GearOf(aiBase));
             // and its hit, stun and death sequences play this animation's states, not the base creature's

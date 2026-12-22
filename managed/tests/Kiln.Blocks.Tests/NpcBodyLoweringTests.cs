@@ -494,7 +494,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
     {
         using var fixture = new CookedBody();
         var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false });
-        Assert.Equal(["Flying", "DynamicFlying"], Added(low));
+        Assert.Equal(["Flying"], Added(low));
         var fields = Fields(low);
         Assert.Equal(40d, (double)fields["Flying.maxAcceleration"]!);
         Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
@@ -513,56 +513,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
         var fields = Fields(low);
         Assert.False(fields.ContainsKey("Flying.maxAcceleration"));
         Assert.False(fields.ContainsKey("Flying.flyAfterSpawn"));
-        Assert.False(fields.ContainsKey("DynamicFlying.state"));
         Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
-    }
-
-    // A new body with Flying chooses once, from the ground under it, whether it is a flyer, and stays one. A template that
-    // says "not flying" itself is not asked.
-    [Theory]
-    [InlineData(null)]
-    [InlineData(false)]
-    public void A_ground_base_that_does_not_start_flying_starts_on_the_ground(bool? startsFlying)
-    {
-        using var fixture = new CookedBody();
-        var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false, Flight = new FlightBlock { StartsFlying = startsFlying } });
-        Assert.Equal(["Flying", "DynamicFlying"], Added(low));
-        Assert.Equal("NotFlying", (string?)Fields(low)["DynamicFlying.state"]);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_ground_base_that_starts_flying_gets_no_starting_state(bool tuned)
-    {
-        using var fixture = new CookedBody();
-        var ai = AIs.Vukah with { Moves = false };
-        ai = tuned ? ai with { Tune = new Dictionary<string, string> { ["Flying.flyAfterSpawn"] = "true" } } : ai with { Flight = new FlightBlock { StartsFlying = true } };
-        var low = LowerWithRoles(fixture, ai);
-        Assert.Equal(["Flying"], Added(low));
-        Assert.True((bool)Fields(low)["Flying.flyAfterSpawn"]!);
-        Assert.False(Fields(low).ContainsKey("DynamicFlying.state"));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [InlineData(null)]
-    public void A_game_without_the_starting_state_leaves_it_out_with_a_warning(bool? game)
-    {
-        using var fixture = new CookedBody();
-        var previous = NpcFlightBody.GameCanStartOnGround;
-        NpcFlightBody.GameCanStartOnGround = () => game;
-        try
-        {
-            var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false });
-            low.RunAfterCommitForTests();
-            var has = game != false;
-            Assert.Equal(has ? ["Flying", "DynamicFlying"] : ["Flying"], Added(low));
-            Assert.Equal(has, Fields(low).ContainsKey("DynamicFlying.state"));
-            Assert.Equal(has ? 0 : 1, fixture.LoweredMod!.Warnings.Count(w => w.Contains("can start in the air", StringComparison.Ordinal)));
-        }
-        finally { NpcFlightBody.GameCanStartOnGround = previous; }
     }
 
     [Theory]
@@ -578,7 +529,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
         try
         {
             var low = LowerWithRoles(fixture, new AIBlock { Template = template, Moves = false });
-            Assert.Equal(added ? ["Flying", "DynamicFlying"] : Array.Empty<string>(), Added(low));
+            Assert.Equal(added ? ["Flying"] : Array.Empty<string>(), Added(low));
         }
         finally { NpcFlightBody.GameHasFlightData = previous; }
     }
@@ -588,7 +539,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
     {
         using var fixture = new CookedBody();
         var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false }, out var handle, """{"grounded":"Idle","looks":"mod"}""");
-        Assert.Equal(["Flying", "DynamicFlying"], Added(low));
+        Assert.Equal(["Flying"], Added(low));
         var fields = Fields(low);
         Assert.False((bool)fields["Flying.useFlyAnimationHandling"]!);
         foreach (var field in new[] { "startFlyingSequence", "hoverSequence", "flyingSequence", "stopFlyingSequence" })
@@ -841,12 +792,10 @@ public sealed class NpcBodyLoweringTests : IDisposable
             return rows;
         }
 
-        internal ModBlocks? LoweredMod { get; private set; }
-
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature, AttackBlock? attack = null)
         {
-            var mod = LoweredMod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
             PartRef<BehaviourBlock>? behaviour = null;
             if (attack != null) behaviour = new BehaviourBlock { Attacks = [attack] };
             var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
