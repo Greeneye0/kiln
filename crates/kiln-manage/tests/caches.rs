@@ -156,3 +156,28 @@ fn the_game_process_is_found_followed_and_lost() {
     assert_eq!(kiln_manage::proc::still_running(found.pid, &game, "enshrouded.exe"), None, "it ended");
     assert!(kiln_manage::proc::find_game(&g).unwrap().is_none());
 }
+
+/// A beta of a release: tools/package/stage.sh writes "beta", and the bundle's version ends in it, as Kiln.Api's build
+/// stamp does (managed/Directory.Build.targets), so a mod built with a beta and the runtime it runs on can be compared.
+#[test]
+fn a_betas_bundle_version_ends_in_its_number() {
+    let t = tmp("beta-version");
+    let s = stage(&t.0, "a");
+    let manifest = s.join("kiln-runtime.json");
+    let plain = std::fs::read_to_string(&manifest).unwrap();
+    let options = CreateOptions { source_date_epoch: 1_793_000_000, git: "aaaaaaa".into() };
+    let version = |beta: &str| {
+        std::fs::write(&manifest, plain.replace("\"abi\": 2", &format!("\"abi\": 2, \"beta\": {beta}"))).unwrap();
+        bundle::manifest_for_stage(&s, &options).map(|(m, _)| m.version)
+    };
+    let release = bundle::manifest_for_stage(&s, &options).unwrap().0.version;
+    let beta = version("2").unwrap();
+    assert_eq!(beta, format!("{release}.beta.2"));
+    // it orders as the same Kiln of the same day does, and reads as a build stamp
+    assert_eq!(bundle::compare_versions(&beta, &release), std::cmp::Ordering::Equal);
+    assert_eq!(kiln_manage::manifest::KilnBuild::from_parts(&beta, None).unwrap().version, beta);
+    for bad in ["0", "-1", "1.5", "\"2\"", "1000000000", "true"] {
+        let e = version(bad).unwrap_err();
+        assert!(e.message.contains("is not a test build's number"), "{bad}: {}", e.message);
+    }
+}
