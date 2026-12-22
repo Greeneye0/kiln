@@ -9,6 +9,7 @@
 #ifndef KILN_MARKERS_EVENTS_H
 #define KILN_MARKERS_EVENTS_H
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -55,9 +56,14 @@ public:
     void close_owner(KilnOwner owner);
 
     // Takes a batch with `take` and delivers it in order. Deliveries are serialized among themselves (a batch taken
-    // first is delivered first); on a thread that is delivering already it takes nothing and returns, so the notes stay
-    // queued for the next dispatch (a change a callback makes arrives in the next batch).
-    void dispatch(const std::function<std::vector<Note>()>& take);
+    // first is delivered first); on a thread that is delivering already, or when another thread is delivering, it
+    // takes nothing and returns false without blocking, so the notes stay queued for the next step (a change a callback
+    // makes arrives in the next batch).
+    bool try_dispatch(const std::function<std::vector<Note>()>& take);
+    // Like try_dispatch, waiting up to `timeout` for a delivery on another thread to finish (world stop). If it does
+    // not finish in time, logs a warning and returns false without taking notes.
+    bool dispatch_for(const std::function<std::vector<Note>()>& take, std::chrono::milliseconds timeout);
+    void dispatch(const std::function<std::vector<Note>()>& take) { (void)try_dispatch(take); }
 
     size_t count() const;
 
@@ -82,7 +88,7 @@ private:
     std::vector<std::shared_ptr<Sub>> closing_;  // closed by close_owner, a callback maybe still running (mu_)
     std::unordered_set<KilnOwner> closed_;       // owners close_owner closed (mu_; owners are never reused)
     KilnHandle next_ = 0;
-    std::mutex deliver_mu_;  // serializes deliveries only; never taken by an API call
+    std::timed_mutex deliver_mu_;  // serializes deliveries only; never taken by an API call
 };
 
 }  // namespace kmk

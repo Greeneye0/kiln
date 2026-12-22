@@ -129,14 +129,35 @@ bool Subscribers::call(const std::shared_ptr<Sub>& s, const Note& n) {
     return ok;
 }
 
-void Subscribers::dispatch(const std::function<std::vector<Note>()>& take) {
-    if (t_delivering) return;
-    std::lock_guard serial(deliver_mu_);
+bool Subscribers::try_dispatch(const std::function<std::vector<Note>()>& take) {
+    if (t_delivering) return false;
+    std::unique_lock<std::timed_mutex> serial(deliver_mu_, std::try_to_lock);
+    if (!serial.owns_lock()) return false;
     const std::vector<Note> batch = take();
-    if (batch.empty()) return;
+    if (batch.empty()) return true;
     t_delivering = true;
+    struct Guard {
+        ~Guard() { t_delivering = false; }
+    } guard;
     deliver(batch);
-    t_delivering = false;
+    return true;
+}
+
+bool Subscribers::dispatch_for(const std::function<std::vector<Note>()>& take, std::chrono::milliseconds timeout) {
+    if (t_delivering) return false;
+    std::unique_lock<std::timed_mutex> serial(deliver_mu_, timeout);
+    if (!serial.owns_lock()) {
+        if (log_) log_(2, "markers: a previous notification delivery did not finish in time; leaving queued notes for later");
+        return false;
+    }
+    const std::vector<Note> batch = take();
+    if (batch.empty()) return true;
+    t_delivering = true;
+    struct Guard {
+        ~Guard() { t_delivering = false; }
+    } guard;
+    deliver(batch);
+    return true;
 }
 
 void Subscribers::deliver(const std::vector<Note>& batch) {
