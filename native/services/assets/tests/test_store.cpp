@@ -1523,6 +1523,61 @@ void streamed_sounds(KilnOwner manifest) {
               store_sound_take(f.g) == KILN_ASSETS_SOUND_UNKNOWN,
           "sound: where Kiln does not see the game's reads it does not say unread");
     g_fake_reads_visible = true;
+
+    // a take of 1 s or less: its samples follow the resource's struct and are never looked at, whatever bytes they hold
+    const Key g = key("a0000000-0000-4000-8000-000000000007", sound_type);
+    std::string inline_take(4'000, '\x11');
+    std::memset(&inline_take[kSoundHashAt], 0, 16);
+    std::memcpy(&inline_take[1'024], &added, 16);
+    check(put(manifest, g, inline_take, KILN_ASSET_PUT_NEW) == KILN_OK && read(g) == inline_take &&
+              store_sound_take(g.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound: a take of 1 s or less is served as put");
+
+    // A hand-written assets.json may list the SoundResource before its blob.
+    const KilnOwner late = 712;
+    const Key l = key("a0000000-0000-4000-8000-000000000008", sound_type);
+    const std::string late_bytes = take_bytes(123'457, 41);
+    const HashK late_key = content_hash_of(late_bytes.data(), late_bytes.size());
+    check(put(late, l, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(l) == "not found" &&
+              store_sound_take(l.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound.late: a resource whose blob is not here yet");
+    KilnContentHash late_h{};
+    check(op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK && hk(late_h) == late_key &&
+              served_hash(l) == game_hash(late_bytes) && store_sound_take(l.g) == KILN_ASSETS_SOUND_UNREAD && game_loads(l) == "played",
+          "sound.late: its blob comes: the resource is served naming the game's hash");
+    // the blob goes and comes back, the resource stays
+    check(op_blob_remove(late, &late_h) == KILN_OK && game_loads(l) == "not found" &&
+              op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK && game_loads(l) == "played",
+          "sound.late: a blob removed and added again plays");
+
+    // A mod's hot reload: everything off, the same again. The game keeps a take it has read, and reads it no second time.
+    op_revert_owner(late);
+    check(read(l) != sound_resource(late_key) && store_sound_take(l.g) == KILN_ASSETS_SOUND_UNKNOWN, "sound.reload: the mod's sound goes with it");
+    const size_t reload_mark = g_log.size();
+    check(op_blob_add(late, late_bytes.data(), late_bytes.size(), &late_h) == KILN_OK &&
+              put(late, l, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && store_sound_take(l.g) == KILN_ASSETS_SOUND_READ &&
+              game_loads(l) == "played" && lines_with(reload_mark, "assets: sound ", "") == 0,
+          "sound.reload: a take read before the reload is not told as never read after it, nor said again");
+
+    // Two mods with the same bytes under two sounds: one goes, the other's still plays.
+    const KilnOwner twin = 713;
+    const Key m = key("a0000000-0000-4000-8000-000000000009", sound_type);
+    check(op_blob_add(twin, late_bytes.data(), late_bytes.size(), nullptr) == KILN_OK &&
+              put(twin, m, sound_resource(late_key), KILN_ASSET_PUT_NEW) == KILN_OK && game_loads(m) == "played",
+          "sound.twins: another mod's sound of the same bytes");
+    op_revert_owner(late);
+    check(game_loads(m) == "played", "sound.twins: it still plays when the first mod goes");
+    // The later put of a key is what the game gets: its take's state is told, not that of the put under it.
+    const std::string over_bytes = take_bytes(64'000, 77);
+    KilnContentHash over_h{};
+    const KilnOwner over = 714;
+    check(op_blob_add(over, over_bytes.data(), over_bytes.size(), &over_h) == KILN_OK &&
+              put(over, m, sound_resource(hk(over_h)), KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              store_sound_take(m.g) == (served_hash(m) == game_hash(over_bytes) ? KILN_ASSETS_SOUND_UNREAD : KILN_ASSETS_SOUND_READ),
+          "sound.twins: the state told is of the take the game gets");
+    op_revert_owner(over);
+    check(game_loads(m) == "played" && store_sound_take(m.g) == KILN_ASSETS_SOUND_READ, "sound.twins: and again without the override");
+    op_revert_owner(twin);
 }
 }  // namespace
 #endif

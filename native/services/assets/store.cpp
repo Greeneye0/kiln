@@ -425,7 +425,11 @@ std::vector<BlobItem> g_blobs;
 std::vector<IconItem> g_iconv;
 std::vector<RefItem> g_refs;
 uint64_t g_next_ref = 0;
-std::unordered_map<Guid16, SoundNote*, GuidHash> g_sound_notes;  // by SoundResource, under g_mu
+// Under g_mu, process-lived. The notes by the hash the SoundResource names as served: a mod's hot reload registers the same bytes
+// again, and the game does not read a take it still holds a second time, so what is known of it stays. And the game's hash of
+// every blob a sound named by Kiln's own key (blob_add's), so a blob removed and added again is served under both again.
+std::unordered_map<HashK, SoundNote*, HashKHash> g_sound_notes;
+std::unordered_map<HashK, HashK, HashKHash> g_sound_game_hash;
 std::atomic<uint64_t> g_reg_gen{1};  // the asset registry's generation: moves with every change of a layer (under g_mu)
 void touch() { g_reg_gen.fetch_add(1, std::memory_order_acq_rel); }
 
@@ -798,10 +802,9 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             if (out) *out = h;
             return KILN_OK;
         }
-    SoundNote* note = nullptr;
-    for (const BlobItem& b : g_blobs)
-        if (b.hash == h && b.note) note = b.note;
-    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {}, note});
+    const auto note = g_sound_notes.find(h);
+    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
+                       note == g_sound_notes.end() ? nullptr : note->second});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -1118,58 +1121,104 @@ void tell_unseen(const BlobItem& b) {
 }
 
 // The game's sound loader checks a streamed take's bytes against the ContentHash its SoundResource names (client 27410447
-// 0x109ee29..0x109ee70, docs/re/audio.md): on a mismatch it fails the sound without a line, and every play is silent. Kiln's
+// 0x109ee29..0x109ee70, docs/re/audio.md 3.4): on a mismatch it fails the sound without a line, and every play is silent. Kiln's
 // own key for a new blob is not that hash, so a SoundResource naming one is served with the game's: the same bytes registered
-// under it too, and it written into Kiln's copy of the resource. The reference is found by value, not by offset: 16 bytes
-// equal to the key of a blob Kiln serves. Under g_mu; true when the content snapshot is to be built again.
-bool sound_blob_locked(KilnOwner owner, const Key& k, std::vector<uint8_t>* res, uint32_t gen) {
-    if (!content_hooks_on()) return false;
-    const BlobItem* served = nullptr;  // the registration rebuild_content_locked serves for the hash the resource names
-    size_t at = 0;
-    for (const BlobItem& b : g_blobs) {
-        if (!b.hash.size || (served && b.gen < served->gen)) continue;
-        for (size_t off = 0; off + sizeof(HashK) <= res->size(); off += 4)
-            if (std::memcmp(res->data() + off, &b.hash, sizeof(HashK)) == 0) {
-                served = &b, at = off;
-                break;
-            }
+// under it too, and it written into Kiln's copy of the resource.
+
+// Where a SoundResource names a blob Kiln serves: found by value, not by a field's offset. Only the head of the resource is
+// looked at (the struct is 64 bytes, its hash at +24): the samples of a take of 1 s or less follow it, 20 KB and more.
+constexpr size_t kSoundHead = 128;
+template <class Is>
+size_t sound_blob_at(const uint8_t* res, size_t size, Is is) {  // the offset, or SIZE_MAX
+    for (size_t off = 0; off + sizeof(HashK) <= std::min(size, kSoundHead); off += 4) {
+        HashK h;
+        std::memcpy(&h, res + off, sizeof h);
+        if (h.size && is(h)) return off;
     }
-    if (!served) return false;  // a game blob, or none
-    const uint8_t* bytes = served->bytes;  // never freed; `served` moves when g_blobs grows
+    return SIZE_MAX;
+}
+
+// The registration rebuild_content_locked serves for a hash, or null.
+const BlobItem* served_blob_locked(const HashK& h) {
+    const BlobItem* served = nullptr;
+    for (const BlobItem& b : g_blobs)
+        if (b.hash == h && (!served || b.gen >= served->gen)) served = &b;
+    return served;
+}
+
+// The bytes of `named` under the game's hash too, for this owner (once). `bytes` are a blob's own: never freed, not copied.
+KilnResult sound_copy_locked(KilnOwner owner, const HashK& named, const uint8_t* bytes, size_t n, const HashK& game, uint32_t gen,
+                             bool* added) {
+    for (const BlobItem& b : g_blobs)
+        if (b.owner == owner && b.hash == game) return KILN_OK;
+    const KilnResult r = add_blob_locked(owner, bytes, n, &game, false, nullptr, gen, true);
+    if (r == KILN_OK) g_blobs.back().alias_of = named, *added = true;
+    return r;
+}
+
+// Under g_mu; true when the content snapshot is to be built again.
+bool sound_blob_locked(KilnOwner owner, const Key& k, std::vector<uint8_t>* res, uint32_t gen) {
+    const ContentSnap* cs = g_content.load(std::memory_order_acquire);  // replaced under g_mu only
+    if (!content_hooks_on() || !cs) return false;
+    const size_t at = sound_blob_at(res->data(), res->size(), [&](const HashK& h) { return cs->entries.count(h) != 0; });
+    if (at == SIZE_MAX) return false;  // a game blob, or none
+    HashK named;
+    std::memcpy(&named, res->data() + at, sizeof named);
+    const BlobItem* served = served_blob_locked(named);
+    if (!served) return false;
+    const uint8_t* bytes = served->bytes;  // `served` moves when g_blobs grows
     const size_t n = served->size;
-    const HashK named = served->hash;
     const kvb::ContentHash real = kvb::content_hash(bytes, n);
     const HashK game{real.size, real.h0, real.h1, real.h2};
     HashK under = named;
     std::string refusal;
+    bool changed = false;
     if (!(game == named)) {
-        if (add_blob_locked(owner, bytes, n, &game, false, nullptr, gen, true) == KILN_OK) {
+        if (sound_copy_locked(owner, named, bytes, n, game, gen, &changed) == KILN_OK) {
             under = game;
             std::memcpy(res->data() + at, &game, sizeof game);
-            for (BlobItem& b : g_blobs)
-                if (b.owner == owner && b.hash == game) b.alias_of = named;
+            g_sound_game_hash[named] = game;
         } else {
             refusal = "Kiln could not serve a copy under the game's hash";
         }
     }
-    SoundNote* note = nullptr;
-    for (const BlobItem& b : g_blobs)
-        if (b.hash == under && b.note && b.note->refusal == refusal) note = b.note;
-    Guid16 sound;
-    std::memcpy(sound.g, k.g, 16);
+    SoundNote*& note = g_sound_notes[under];
     if (!note) {
-        note = new SoundNote{sound, under, static_cast<uint32_t>(n), refusal};  // process-lived, like the bytes
+        Guid16 sound;
+        std::memcpy(sound.g, k.g, 16);
+        note = new SoundNote{sound, under, static_cast<uint32_t>(n), refusal};
         if (!refusal.empty())
             LOGW("assets: sound %s will not play: %s (%zu bytes, %s)", key_str(k).c_str(), refusal.c_str(), n,
                  hash_str(named).c_str());
     }
-    g_sound_notes[sound] = note;
     for (BlobItem& b : g_blobs)
         if (b.hash == under) {
-            b.note = note;
+            if (b.note != note) b.note = note, changed = true;
             if (disk::active().load()) tell_unseen(b);
         }
-    return true;
+    return changed;
+}
+
+// A blob was added under `h` (the content snapshot has it): the sounds that waited for it. A SoundResource put before its blob
+// (a hand-written assets.json) is served naming the game's hash from now on; a blob added again under Kiln's own key
+// (`own_key`) gets its copy under the game's hash back.
+void sounds_of_blob_locked(KilnOwner owner, const HashK& h, uint32_t gen, bool own_key) {
+    bool blobs = false, resources = false;
+    if (const auto game = g_sound_game_hash.find(h); own_key && game != g_sound_game_hash.end())
+        if (const BlobItem* b = served_blob_locked(h)) sound_copy_locked(owner, h, b->bytes, b->size, HashK(game->second), gen, &blobs);
+    for (ResItem& it : g_items) {
+        if (it.key.type != kSoundType || sound_blob_at(it.bytes, it.size, [&](const HashK& x) { return x == h; }) == SIZE_MAX) continue;
+        std::vector<uint8_t> res(it.bytes, it.bytes + it.size);
+        if (sound_blob_locked(it.owner, it.key, &res, it.gen)) blobs = true;
+        if (std::memcmp(res.data(), it.bytes, it.size) == 0) continue;
+        const uint8_t* copy = keep_copy(res.data(), res.size());
+        if (!copy) continue;
+        it.bytes = copy;
+        it.registration = ++g_next_resource_registration;
+        resources = true;
+    }
+    if (blobs) rebuild_content_locked();
+    if (resources) rebuild_resources_locked();
 }
 
 static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags,
@@ -1475,8 +1524,8 @@ void sound_note_read(SoundNote& note, uint64_t bytes) {
     if (note.read.exchange(true, std::memory_order_acq_rel)) return;
     const std::string sound = sound_name(note.sound), hash = hash_str(note.hash);
     if (note.refusal.empty())
-        LOGI("assets: sound %s: the game asked for its blob %s: answered %llu of %u bytes", sound.c_str(), hash.c_str(),
-             static_cast<unsigned long long>(bytes), note.size);
+        LOGI("assets: sound %s: the game asked for its blob %s: answered %llu of %u bytes%s", sound.c_str(), hash.c_str(),
+             static_cast<unsigned long long>(bytes), note.size, bytes < note.size ? " (its first read; the rest is asked for next)" : "");
     else
         LOGW("assets: sound %s: the game asked for its blob %s: answered %llu of %u bytes, but the game will refuse them and "
              "play it silent: %s", sound.c_str(), hash.c_str(), static_cast<unsigned long long>(bytes), note.size,
@@ -1484,14 +1533,21 @@ void sound_note_read(SoundNote& note, uint64_t bytes) {
 }
 
 uint32_t store_sound_take(const uint8_t guid[16]) {
-    Guid16 sound;
-    std::memcpy(sound.g, guid, 16);
+    Key k{};
+    std::memcpy(k.g, guid, 16);
+    k.type = kSoundType;
     StoreLock lock;
-    const auto it = g_sound_notes.find(sound);
-    if (it == g_sound_notes.end()) return KILN_ASSETS_SOUND_UNKNOWN;
-    const SoundNote& n = *it->second;
-    if (!n.refusal.empty()) return KILN_ASSETS_SOUND_REFUSED;
-    if (n.read.load(std::memory_order_acquire)) return KILN_ASSETS_SOUND_READ;
+    const ResView* v = g_res.load(std::memory_order_acquire);  // replaced under g_mu only
+    const Served* sv = v ? v->key(k) : nullptr;                // what the game gets for it now, whoever put it
+    const SoundNote* note = nullptr;
+    if (sv)
+        (void)sound_blob_at(sv->data, sv->size, [&](const HashK& h) {
+            const auto it = g_sound_notes.find(h);
+            return it != g_sound_notes.end() && (note = it->second) != nullptr;
+        });
+    if (!note) return KILN_ASSETS_SOUND_UNKNOWN;
+    if (!note->refusal.empty()) return KILN_ASSETS_SOUND_REFUSED;
+    if (note->read.load(std::memory_order_acquire)) return KILN_ASSETS_SOUND_READ;
     if (disk::active().load() || !content_reads_visible()) return KILN_ASSETS_SOUND_UNKNOWN;
     return KILN_ASSETS_SOUND_UNREAD;
 }
@@ -1508,6 +1564,7 @@ KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnConten
     KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen);
     if (r == KILN_OK) {
         rebuild_content_locked();
+        sounds_of_blob_locked(owner, h, gen, true);
         catalog_changed(kChangeRegistration);
         if (out) std::memcpy(out, &h, 16);
     }
@@ -1527,6 +1584,7 @@ KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const 
     KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen);
     if (r == KILN_OK) {
         rebuild_content_locked();
+        sounds_of_blob_locked(owner, h, gen, false);
         catalog_changed(kChangeRegistration);
     }
     return r;
