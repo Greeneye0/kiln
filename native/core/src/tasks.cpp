@@ -906,6 +906,20 @@ void Pool::Core::sweep_watchdog(WatchFn fn, void* user) {
     for (const Watch& r : reports) fn(r, user);  // outside every lock
 }
 
+std::vector<Watch> Pool::running(uint64_t min_age_ns) const {
+    std::vector<Watch> out;
+    {
+        std::lock_guard lock(core_->mutex);
+        const uint64_t now = core_->platform.now_ns();
+        for (const auto& [task, m] : core_->meta)
+            if (m->running && !m->resident && m->running_since <= now && now - m->running_since >= min_age_ns)
+                out.push_back({Watch::Kind::RunningTooLong, m->owner, task, m->name, now - m->running_since, {}, false});
+    }
+    std::sort(out.begin(), out.end(), [](const Watch& a, const Watch& b) { return a.age_ns > b.age_ns; });
+    for (Watch& w : out) w.owner_name = core_->model.owner_name(w.owner);  // outside the pool mutex
+    return out;
+}
+
 Counts Pool::counts() const { return core_->model.counts(); }
 std::size_t Pool::tracked_tasks() const {
     std::lock_guard lock(core_->mutex);

@@ -158,6 +158,9 @@ public:
     // pool mutex is held only to copy and to mark (never with the model's mutex or the stats' writer flag), so a slow
     // sweep never holds up a tick thread's Post edge (0.2.0-dev.32.17).
     void run_watchdog(WatchFn fn, void* user);
+    // Bodies that have run for at least `min_age_ns`, oldest first, without resident tasks (they run until cancelled).
+    // For a log line; `owner_name` as in a report. Any thread.
+    std::vector<Watch> running(uint64_t min_age_ns) const;
     // The maintenance thread sweeps every watchdog_interval_ns and hands each new report to `fn` (outside every lock,
     // on the maintenance thread). nullptr stops it.
     void set_watch_sink(WatchFn fn, void* user);

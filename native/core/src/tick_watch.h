@@ -62,4 +62,42 @@ private:
     uint32_t lines_ = 0;
 };
 
+// A watch over the server world's step: true once when no new step began for kStillMs while a server world lives. The
+// watchdog then names the mods' tasks that run (tick.cpp), if any: a step can wait for one, for a lock or, under Wine, for
+// a garbage collection that cannot stop it. A paused or loading game stands still as well, so with no task running nothing
+// is said and it asks again kStillMs later. Used by the watchdog thread only.
+class StepWatch {
+public:
+    static constexpr double kStillMs = 5000;
+
+    // The watchdog's poll. True: ask for the running tasks now; *still_ms is how long the step has stood still.
+    bool due(bool world, uint64_t step, double now_ms, double* still_ms) {
+        if (!world || step != step_ || !watching_) {
+            watching_ = world;
+            step_ = step;
+            since_ = now_ms;
+            next_ = now_ms + kStillMs;
+            return false;
+        }
+        if (now_ms < next_) return false;
+        next_ = now_ms + kStillMs;
+        *still_ms = now_ms - since_;
+        return true;
+    }
+    // A line was written: nothing more until the next step.
+    void said() { next_ = 1e300; }
+
+    static std::string line(uint64_t step, double still_ms, const std::string& tasks) {
+        char head[128];
+        std::snprintf(head, sizeof head, "tick: no server step for %.0f s (the last one is step %llu) while a mod's task runs: ",
+                      still_ms / 1000.0, static_cast<unsigned long long>(step));
+        return head + tasks + ". If the game stands still too, it may be waiting for that task; said once, nothing is stopped";
+    }
+
+private:
+    bool watching_ = false;
+    uint64_t step_ = 0;
+    double since_ = 0, next_ = 0;
+};
+
 }  // namespace kiln::tick
