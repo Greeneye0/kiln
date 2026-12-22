@@ -174,6 +174,22 @@ public sealed class RosterTests : IDisposable
         Assert.Empty(Names());
     }
 
+    [Theory]
+    [InlineData(false)]   // a down
+    [InlineData(true)]    // a logout
+    public void A_body_that_does_not_go_is_not_retired_every_step_for_ever(bool leave)
+    {
+        var p = Summoned(A);
+        World.Faulty.Add("retire");
+        if (leave) World.Online.Remove(A);
+        else BodyOf(p.Id).Health = 0;
+        Step(PetRoster.RetireRetries + 600);
+        Assert.InRange(World.Faults["retire"], PetRoster.RetireRetries, PetRoster.RetireRetries + 12);
+        World.Faulty.Remove("retire");
+        Step(60);
+        Assert.Empty(World.Bodies);
+    }
+
     [Fact]
     public void A_lethal_body_goes_down_to_a_recovery_anchor_after_its_body_is_gone()
     {

@@ -22,6 +22,8 @@
     <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
     <!-- villager combat's rules on the kit's fake game side (Kiln.TestKit's Fakes/VillagerCombat, since 0.2.0-dev.31.33) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- Kiln.Pets' follower goes by the guards' in-the-air rule (CatchUpAir) -->
+    <InternalsVisibleTo Include="Kiln.Pets" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />

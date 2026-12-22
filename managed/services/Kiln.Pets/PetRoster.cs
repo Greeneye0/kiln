@@ -39,7 +39,7 @@ internal sealed class PetRecord
     public PetChangeCause? DownCause;
     public bool DownCaptured;
     public PetDownedOutcome? DownOutcome;
-    public int RetireTries;
+    public int RetireTries, DecorTries;
     public Guid? ReviveOperation;
     public double ReviveElapsed, ReviveDuration;
     public PetBody? Decor;                   // a downed pet's decorative body (PetDownedOutcome.Body), session only
@@ -502,7 +502,8 @@ internal sealed partial class PetRoster
         ReadInto(p);
         if (!TryRetire(p.Body!, cause))
         {
-            // retried at the next step: the body stays protected meanwhile, never left as a wild creature
+            // retried at the next step, after RetireRetries once in 60: the body stays protected meanwhile, never left as a wild creature
+            if (p.PendingLeave is null) p.RetireTries = 0;
             p.Presence = PetPresence.Retiring;
             p.PendingLeave = cause;
             return;
@@ -652,7 +653,7 @@ internal sealed partial class PetRoster
                 {
                     // 19d §4.5: a retried retirement reads the wounds again first; a down that came meanwhile is a down
                     if (DownBefore(p) is { } down) BeginDown(p, down);
-                    else RetireForLeave(p, leave);
+                    else if (++p.RetireTries <= RetireRetries || p.RetireTries % 60 == 0) RetireForLeave(p, leave);
                     continue;
                 }
                 if (p.Transition == PetTransition.Downing)
@@ -788,11 +789,16 @@ internal sealed partial class PetRoster
 
     private void ContinueDown(PetRecord p)
     {
-        if (p.Body is not null && !TryRetire(p.Body, p.DownCause ?? PetChangeCause.NativeLethal))
+        if (p.Body is not null)
         {
-            // the guard keeps it protected and its outgoing hits denied; retried every step, never resumed as alive
-            if (++p.RetireTries % 60 == 1) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}: its body {p.Body} could not be retired yet; retrying (it stays protected)");
-            return;
+            // the guard keeps it protected and its outgoing hits denied; never resumed as alive. Tried every step, after
+            // RetireRetries tries once in 60, as the leftovers are
+            if (++p.RetireTries > RetireRetries && p.RetireTries % 60 != 0) return;
+            if (!TryRetire(p.Body, p.DownCause ?? PetChangeCause.NativeLethal))
+            {
+                if (p.RetireTries is 1 or RetireRetries) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}: its body {p.Body} could not be retired yet; retrying (it stays protected)");
+                return;
+            }
         }
         SettleDown(p);
     }
@@ -879,10 +885,16 @@ internal sealed partial class PetRoster
                        TryRead(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
             try
             {
-                if (keep && _world.HoldDecor(d)) continue;
+                if (keep && _world.HoldDecor(d))
+                {
+                    p.DecorTries = 0;
+                    continue;
+                }
             }
             catch (Exception e) { Threw(d.Generation, $"holding the decorative body {d}", e); }   // not known to be held: it goes
-            if (!TryRetire(d, PetChangeCause.Request)) continue;   // tried again next step
+            if (++p.DecorTries > RetireRetries && p.DecorTries % 60 != 0) continue;
+            if (!TryRetire(d, PetChangeCause.Request)) continue;   // tried again next step, after RetireRetries once in 60
+            p.DecorTries = 0;
             Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);
         }
     }
@@ -921,7 +933,8 @@ internal sealed partial class PetRoster
                 try { f.Step(p, def, owner, Mover, _world.Now); }
                 catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
                 {
-                    PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}'s follower: {e.Message}");
+                    if (_threw.Add((p.Body.Generation, "following: " + e.GetType().Name)))
+                        PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}'s follower (logged once): {e.Message}");
                 }
                 catch (Exception e) { Threw(p.Body.Generation, $"moving body {p.Body}", e); }
                 if (f.TargetEnded && p.Order == PetOrder.Attack)
