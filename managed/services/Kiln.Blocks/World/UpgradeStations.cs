@@ -113,16 +113,21 @@ public static class UpgradeStation
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool Offer(EntityId entity, UpgradeAction action, out string reason, OfferOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("UpgradeStation.Offer", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+        {
+            reason = "the mod has unloaded";
+            return false;
+        }
         ArgumentNullException.ThrowIfNull(action);
         Services.RequireTickThread("UpgradeStation.Offer");
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         UpgradeStations.Check(action, nameof(action));
         UpgradeStations.Require();
-        var mod = ModContext.CurrentMod;
         var station = UpgradeStations.StationOf(action, mod?.Info.Id, mod?.Info.Id ?? "code", "Upgrade", mod);
-        return Offers.TryAdd(entity, null, OfferVerbs.Use, a => _ = UpgradeStations.Use(a.Player, a.Entity, station), out reason, options);
+        return Offers.TryAddAs(mod, entity, null, OfferVerbs.Use, a => _ = UpgradeStations.Use(a.Player, a.Entity, station), out reason, options);
     }
 }
 
