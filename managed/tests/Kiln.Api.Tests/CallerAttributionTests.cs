@@ -187,6 +187,50 @@ public sealed class CallerAttributionTests : KilnTest
         Assert.Equal("late none", UnderFlowOf(live, () => AttributionProbe.From(service, captured)));
         Assert.Equal("late start-lamp", As(live, () => AttributionProbe.From(service, own)));
     }
+
+    // A library's thread or timer that first started inside a call of a mod that uses it carries that mod's flow for good. What
+    // the library does there is the library's: it stays when that mod unloads, and it is no late call afterwards (33.23 let it
+    // act). The using mod's handler on the library's thread is the using mod's.
+    [Fact]
+    public void A_librarys_code_on_a_thread_the_mod_that_uses_it_started_is_the_librarys_also_after_that_mod_unloaded()
+    {
+        ModContext Loaded(ModInfo info) => HostAccess.CreateContext(info, 0x71b1, Path.GetTempPath());
+        var library = Loaded(new ModInfo("lib", "lib", "1.0.0", ".") { Exports = ["Lib.Api.dll"] });
+        var app = Loaded(new ModInfo("app", "app", "1.0.0", ".") { Dependencies = [new ModDependency("lib", "*", false)] });
+        var libraryCode = new System.Runtime.Loader.AssemblyLoadContext("attribution-library", isCollectible: true);
+        var appCode = new System.Runtime.Loader.AssemblyLoadContext("attribution-app", isCollectible: true);
+        try
+        {
+            string Call(System.Runtime.Loader.AssemblyLoadContext code, string how, params object[] args) =>
+                (string)code.Assemblies.Single().GetType(typeof(AttributionProbe).FullName!)!.GetMethod(how)!.Invoke(null, args)!;
+            ModContext.Remember(libraryCode.LoadFromAssemblyPath(typeof(AttributionProbe).Assembly.Location), library);
+            ModContext.Remember(appCode.LoadFromAssemblyPath(typeof(AttributionProbe).Assembly.Location), app);
+
+            Assert.Equal("pass lib", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.Here), true)));
+            Assert.Equal("pass lib", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.Here), false)));  // its thread alone names the app
+            Assert.Equal("pass app", UnderFlowOf(library, () => Call(appCode, nameof(AttributionProbe.Here), false)));  // the app's handler, raised there
+            Assert.Equal("pass app", UnderFlowOf(app, () => Call(appCode, nameof(AttributionProbe.Here), false)));
+
+            app.Retire();
+            foreach (var calling in new[] { true, false })
+            {
+                Assert.Equal("pass lib", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.Here), calling)));
+                Assert.Equal("pass lib", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.HereRetired), calling)));
+            }
+            Assert.Equal("pass kiln", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.HerePlain))));  // as on 33.23
+            Assert.Equal("late none", UnderFlowOf(app, () => Call(appCode, nameof(AttributionProbe.HerePlain))));  // the gone app's own code
+            Assert.Equal("late app", UnderFlowOf(library, () => Call(appCode, nameof(AttributionProbe.Here), false)));
+
+            library.Retire();
+            Assert.Equal("late none", UnderFlowOf(app, () => Call(libraryCode, nameof(AttributionProbe.HerePlain))));
+            Assert.Equal("late none", UnderFlowOf(library, () => Call(libraryCode, nameof(AttributionProbe.Here), false)));
+        }
+        finally
+        {
+            libraryCode.Unload();
+            appCode.Unload();
+        }
+    }
 }
 
 /// <summary>Stands in for a Kiln member that files its call under the caller. Its assembly is also loaded again in a
@@ -212,6 +256,14 @@ public static class AttributionProbe
     /// <summary>The mod's own code calling the member on this thread.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Here(bool assembly) => Member(assembly) + "";
+
+    /// <summary>As <see cref="Here"/>, a member that keeps its answer for the retired instance.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string HereRetired(bool assembly) => Retired(assembly) + "";
+
+    /// <summary>As <see cref="Here"/>, a member that asks for the mod on the thread alone.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string HerePlain() => Plain() + "";
 
     /// <summary>A mod's handler: in the copy loaded for a mod, its method is that mod's code.</summary>
     public static Delegate Handler() => new Func<int>(static () => 1);
