@@ -269,6 +269,13 @@ void per_item() {
           "since a version: the two items changed after it, each once, as they are now");
     check(rows[0]["definition"]["texts"]["de"]["description"] == "Das \"erste\"" && rows[0]["iconFile"].is_string() && !rows[0].contains("baseGuid"),
           "a row has the definition's texts and its icon file, and no base before a world built it");
+    {
+        char small[8];
+        size_t need = 0;
+        uint64_t kept = 77;
+        check(kc::nc_item_definitions_api(0, all, small, sizeof small, &need, &kept) == KILN_ERR_BUFFER_TOO_SMALL && kept == 77 && need > sizeof small,
+              "a buffer too small: the length, and no version (a reader that kept it would never see the change)");
+    }
     check(changed(0, version()).empty() && changed(id_of(kOne), one).empty() && changed(id_of(kOne), one - 1).size() == 1, "nothing newer: []");
 
     // a world builds item one (newcontent.cpp build_clone's fields, then the same call)
