@@ -12,7 +12,8 @@ namespace Kiln.Contract.Tests;
 /// no game. `age` of a relayed effect is read and refused here too.</summary>
 public sealed unsafe class VfxDecalRelayTests : FakeTableTest
 {
-    private static readonly VfxId Pool = VfxId.Named("decal-relay-test", "pool"), Spark = VfxId.Named("decal-relay-test", "spark");
+    private static readonly VfxId Pool = VfxId.Named("decal-relay-test", "pool"), Spark = VfxId.Named("decal-relay-test", "spark"),
+        Geyser = VfxId.Named("decal-relay-test", "geyser");  // 10 s at speed 1: 8 s on the play's clock ("time": "speed"), and 2 s until the last drop is gone
     private static readonly WorldPosition Here = new(10, 20, 30);
     private const float PoolLength = 20;
     private static int _plays;
@@ -46,7 +47,8 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
             return true;
         }));
         Swap(typeof(VfxRelay), nameof(VfxRelay.EntityAt), (Func<EntityId, WorldPosition?>)(e => _entities.TryGetValue(e, out var p) ? p : null));
-        VfxRelay.NoteDecals(Pool.Guid, PoolLength);
+        VfxRelay.NoteDecals(Pool.Guid, new(PoolLength));
+        VfxRelay.NoteDecals(Geyser.Guid, new(3, Emission: 8, After: 2));
         VfxRelay.NoteDecals(Spark.Guid, null);
     }
 
@@ -104,6 +106,61 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         Assert.Equal([own.Value], _sent.Select(s => s.Msg.Token));
         VfxRelay.NowOverride = 1021;
         Assert.Equal(VfxState.Stopped, Vfx.State(own));  // the block's 20 s, not the 60 s of an effect the server knows nothing of
+    }
+
+    [Theory]
+    [InlineData(null, 0f, 10)]
+    [InlineData(1f, 0f, 10)]
+    [InlineData(0.5f, 0f, 18)]
+    [InlineData(2f, 0f, 6)]
+    [InlineData(0.5f, 7f, 11)]   // what its `age` says it has lived comes off
+    [InlineData(2f, 5f, 1)]
+    [InlineData(1000f, 0f, 3)]   // held to 16, and never shorter than what does not follow the speed
+    [InlineData(0f, 0f, 130)]    // held to 1/16
+    [InlineData(-1f, 0f, 130)]
+    [InlineData(float.NaN, 0f, 10)]
+    public void An_effect_whose_emitters_follow_the_speed_ends_at_the_speed_it_was_played_with(float? speed, float age, double seconds)
+    {
+        var values = new VfxParams();
+        if (speed is { } v) values.Set("speed", v);
+        if (age > 0) values.Set("age", age);
+        var h = Vfx.PlayAt(Geyser, Here, parameters: values);
+        var given = Vfx.PlayAt(Geyser, Here, lifetime: TimeSpan.FromSeconds(4), parameters: new VfxParams().Set("speed", speed ?? 1));
+
+        VfxRelay.NowOverride = 1000 + seconds - 0.01;
+        Assert.Equal(VfxState.Playing, Vfx.State(h));
+        Join(10);
+        VfxRelay.Resend();
+        var m = Assert.Single(_sent, s => s.Msg.Token == h.Value).Msg;   // who comes in its last moment is sent it, and its game takes the length at that speed
+        Assert.Equal(0, m.LifetimeNs);
+        VfxRelay.NowOverride = 1000 + seconds + 0.01;
+        Assert.Equal(VfxState.Stopped, Vfx.State(h));
+        _sent.Clear();
+        Join(10);
+        VfxRelay.Resend();
+        Assert.DoesNotContain(_sent, s => s.Msg.Token == h.Value);
+
+        VfxRelay.NowOverride = 1003.9;
+        Assert.Equal(VfxState.Playing, Vfx.State(given));   // a lifetime the play gave is as long at any speed
+        VfxRelay.NowOverride = 1004.1;
+        Assert.Equal(VfxState.Stopped, Vfx.State(given));
+    }
+
+    [Fact]
+    public void A_later_speed_does_not_move_the_end_for_anybody()
+    {
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        var h = Vfx.PlayAt(Geyser, Here);
+        VfxRelay.NowOverride = 1004;
+        Vfx.Set(h, "speed", 0.5f);
+        Join(10);
+        VfxRelay.Resend();
+        var m = Assert.Single(_sent).Msg;
+        Assert.Equal((6_000_000_000L, 4f), (m.LifetimeNs, Age(m)));   // it would take 18 s for one that starts at half speed: it is told the 6 that are left
+        VfxRelay.NowOverride = 1009.9;
+        Assert.Equal(VfxState.Playing, Vfx.State(h));
+        VfxRelay.NowOverride = 1010.1;
+        Assert.Equal(VfxState.Stopped, Vfx.State(h));
     }
 
     [Fact]

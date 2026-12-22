@@ -177,6 +177,32 @@ public sealed class VfxAbi2Tests
     }
 
     [Fact]
+    public void An_emitter_on_the_plays_clock_takes_longer_at_a_low_speed()
+    {
+        // PlayLength in native/services/vfx/cook/build.cpp: the delay and the duration run at the play's speed, the last particles live as long as ever.
+        var stream = new ParticleBlock { Rate = 10, Duration = 2, Delay = 0.5f, Lifetime = (0.5f, 1f), Time = ParticleTime.Speed };
+        var block = new VfxBlock { Particles = [stream, new ParticleBlock { Burst = 1, Lifetime = 4f }] };
+        double At(float speed) => VfxTiming.Of(block, speed).Seconds;
+        var other = 0.001 + 1.0 / 60 + 4;
+        Assert.Equal(other, At(1), 3);
+        Assert.Equal(2.5 / 0.5 + 1, At(0.5f), 3);
+        Assert.Equal(other, At(2), 3);
+        Assert.Equal(2.5 * 16 + 1, At(0), 3);   // the clock stands still: the length is held to that of 1/16, so an effect that nobody stops has an end
+        Assert.Equal(VfxTiming.Of(block with { Particles = [stream with { Time = null }] }).Seconds, VfxTiming.Of(block with { Particles = [stream with { Time = ParticleTime.Real }] }, 0.5f).Seconds);
+        Assert.True(VfxTiming.Of(new VfxBlock { Particles = [stream with { Loop = true }] }, 0.5f).Loops);
+    }
+
+    [Fact]
+    public void Time_reaches_the_builder_as_its_word_and_reads_back()
+    {
+        JsonObject Particle(ParticleTime? time) =>
+            Compiler.VfxDefinition(new VfxBlock { Particles = [Spark with { Time = time }] })["particles"]![0]!.AsObject();
+        Assert.Equal("speed", (string?)Particle(ParticleTime.Speed)["time"]);
+        Assert.Equal("real", (string?)Particle(ParticleTime.Real)["time"]);
+        Assert.False(Particle(null).ContainsKey("time"));
+    }
+
+    [Fact]
     public void Nonfinite_shape_and_shader_values_name_the_field()
     {
         foreach (var p in new[] { Spark with { Shape = SpawnShape.Shell(float.NaN) },
