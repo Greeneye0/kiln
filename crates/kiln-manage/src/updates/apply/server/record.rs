@@ -253,9 +253,9 @@ pub(super) fn get(dirs: &DataDirs, instance: &ServerInstance, id: u64) -> Result
         .ok_or_else(|| Error::not_found("That update is not in this server's list any more."))
 }
 
-/// The player has read how these went.
+/// The player has read how these went. One that still waits for a start has not gone yet: what loaded is told after it.
 pub fn told(dirs: &DataDirs, instance: &ServerInstance, ids: &[u64]) -> Result<()> {
-    change(dirs, instance, |f| f.entries.iter_mut().filter(|e| ids.contains(&e.id)).for_each(|e| e.told = true))
+    change(dirs, instance, |f| f.entries.iter_mut().filter(|e| ids.contains(&e.id) && e.state != State::Waiting).for_each(|e| e.told = true))
 }
 
 /// A version the player went back from on this server.

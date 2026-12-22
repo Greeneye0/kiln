@@ -9681,11 +9681,11 @@
         "other": "Os mods se atualizaram sozinhos em {count} servidores."
       },
       "playersToo": "Os jogadores também atualizam",
-      "settingsAsk": "As configurações dele mudaram desde a atualização. Quais o servidor deve ter?",
+      "settingsAsk": "As configurações mudaram desde a atualização. Quais o servidor deve ter?",
       "settingsKeep": "Manter as configurações de hoje",
       "settingsBefore": "Usar as configurações de antes",
       "settingsKept": "O Kiln guarda o outro conjunto. Mundos e saves não são tocados.",
-      "settingsByHand": "As configurações dele mudaram desde a atualização. O servidor fica com as de hoje. O Kiln não consegue colocar as de antes em um servidor que está em outro computador. Elas estão neste PC, nesta pasta:",
+      "settingsByHand": "As configurações mudaram desde a atualização. O servidor fica com as de hoje. O Kiln não consegue colocar as de antes em um servidor que está em outro computador. Elas estão neste PC, nesta pasta:",
       "why": {
         "needsStop": "{name} só pode mudar com o servidor parado. Pare-o e depois atualize.",
         "byHand": "{name} foi colocado à mão neste servidor. Atualize pela lista de mods do servidor, que pergunta antes.",

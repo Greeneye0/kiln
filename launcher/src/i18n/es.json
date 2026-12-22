@@ -9681,11 +9681,11 @@
         "other": "Los mods se actualizaron solos en {count} servidores."
       },
       "playersToo": "Los jugadores también actualizan",
-      "settingsAsk": "Sus ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
+      "settingsAsk": "Los ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
       "settingsKeep": "Conservar los ajustes de hoy",
       "settingsBefore": "Usar los ajustes de antes",
       "settingsKept": "Kiln guarda el otro juego de ajustes. No toca mundos ni partidas.",
-      "settingsByHand": "Sus ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
+      "settingsByHand": "Los ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
       "why": {
         "needsStop": "{name} solo puede cambiar con el servidor parado. Páralo y luego actualiza.",
         "byHand": "{name} se puso a mano en este servidor. Actualízalo desde la lista de mods del servidor, que pregunta antes.",

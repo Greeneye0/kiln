@@ -11580,11 +11580,11 @@
         "other": "Mody zaktualizowały się same na {count} serwera."
       },
       "playersToo": "Gracze też aktualizują",
-      "settingsAsk": "Jego ustawienia zmieniły się od aktualizacji. Które ma mieć serwer?",
+      "settingsAsk": "Ustawienia zmieniły się od aktualizacji. Które ma mieć serwer?",
       "settingsKeep": "Zachowaj dzisiejsze ustawienia",
       "settingsBefore": "Użyj ustawień sprzed aktualizacji",
       "settingsKept": "Drugi zestaw Kiln przechowuje. Światy i zapisy zostają bez zmian.",
-      "settingsByHand": "Jego ustawienia zmieniły się od aktualizacji. Serwer zachowuje dzisiejsze. Kiln nie może przywrócić poprzednich na serwerze na innym komputerze. Są na tym komputerze, w tym folderze:",
+      "settingsByHand": "Ustawienia zmieniły się od aktualizacji. Serwer zachowuje dzisiejsze. Kiln nie może przywrócić poprzednich na serwerze na innym komputerze. Są na tym komputerze, w tym folderze:",
       "why": {
         "needsStop": "{name} można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i zaktualizuj.",
         "byHand": "{name} dodano na ten serwer ręcznie. Zaktualizuj go z listy modów serwera, która najpierw pyta.",

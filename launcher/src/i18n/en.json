@@ -11317,11 +11317,11 @@
         "other": "Mods updated by themselves on {count} servers."
       },
       "playersToo": "Players update too",
-      "settingsAsk": "Its settings changed since the update. Which should the server have?",
+      "settingsAsk": "The settings changed since the update. Which should the server have?",
       "settingsKeep": "Keep today's settings",
       "settingsBefore": "Use the settings from before",
       "settingsKept": "Kiln keeps the other set. Worlds and saves are not touched.",
-      "settingsByHand": "Its settings changed since the update. The server keeps today's. Kiln can't put the ones from before on a server on another computer. They are on this PC, in this folder:",
+      "settingsByHand": "The settings changed since the update. The server keeps today's. Kiln can't put the ones from before on a server on another computer. They are on this PC, in this folder:",
       "why": {
         "needsStop": "{name} can only change while the server is stopped. Stop it, then update.",
         "byHand": "{name} was put on this server by hand. Update it from the server's mod list, which asks first.",

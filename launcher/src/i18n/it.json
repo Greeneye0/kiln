@@ -11036,11 +11036,11 @@
         "other": "Le mod si sono aggiornate da sole su {count} server."
       },
       "playersToo": "Aggiornano anche i giocatori",
-      "settingsAsk": "Le sue impostazioni sono cambiate dopo l'aggiornamento. Quali deve avere il server?",
+      "settingsAsk": "Le impostazioni sono cambiate dopo l'aggiornamento. Quali deve avere il server?",
       "settingsKeep": "Tieni le impostazioni di oggi",
       "settingsBefore": "Usa le impostazioni di prima",
       "settingsKept": "Kiln conserva l'altro gruppo. Mondi e salvataggi non vengono toccati.",
-      "settingsByHand": "Le sue impostazioni sono cambiate dopo l'aggiornamento. Il server tiene quelle di oggi. Kiln non può rimettere quelle di prima su un server che sta su un altro computer. Sono su questo PC, in questa cartella:",
+      "settingsByHand": "Le impostazioni sono cambiate dopo l'aggiornamento. Il server tiene quelle di oggi. Kiln non può rimettere quelle di prima su un server che sta su un altro computer. Sono su questo PC, in questa cartella:",
       "why": {
         "needsStop": "{name} può cambiare solo a server fermo. Fermalo, poi aggiorna.",
         "byHand": "{name} è stata messa a mano su questo server. Aggiornala dall'elenco mod del server, che prima chiede.",

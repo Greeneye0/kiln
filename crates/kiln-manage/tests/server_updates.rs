@@ -1314,6 +1314,12 @@ fn auto_stages_what_every_rule_allows_and_tells_once() {
     assert_eq!(w.staged(), ["lamp"]);
     let news = w.entries();
     assert_eq!((news.len(), news[0].automatic, news[0].told, news[0].id), (1, true, false, report.updated[0].history));
+    // (looked at while it waits: what loaded is still to be told after the start)
+    server::told(&w.dirs, &w.server.instance, &[news[0].id]).unwrap();
+    assert!(!w.entry(news[0].id).told);
+    w.restart();
+    w.check();
+    assert_eq!((w.entry(news[0].id).state, w.entry(news[0].id).told), (State::Done, false));
     server::told(&w.dirs, &w.server.instance, &[news[0].id]).unwrap();
     assert!(w.entry(news[0].id).told);
 }

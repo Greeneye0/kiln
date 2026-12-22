@@ -9844,11 +9844,11 @@
         "other": "Des mods se sont mis à jour tout seuls sur {count} serveurs."
       },
       "playersToo": "Les joueurs mettent aussi à jour",
-      "settingsAsk": "Ses réglages ont changé depuis la mise à jour. Lesquels le serveur doit-il avoir ?",
+      "settingsAsk": "Les réglages ont changé depuis la mise à jour. Lesquels le serveur doit-il avoir ?",
       "settingsKeep": "Garder les réglages d'aujourd'hui",
       "settingsBefore": "Utiliser les réglages d'avant",
       "settingsKept": "Kiln garde l'autre jeu de réglages. Les mondes et les sauvegardes ne sont pas touchés.",
-      "settingsByHand": "Ses réglages ont changé depuis la mise à jour. Le serveur garde ceux d'aujourd'hui. Kiln ne peut pas remettre ceux d'avant sur un serveur qui est sur un autre ordinateur. Ils sont sur ce PC, dans ce dossier :",
+      "settingsByHand": "Les réglages ont changé depuis la mise à jour. Le serveur garde ceux d'aujourd'hui. Kiln ne peut pas remettre ceux d'avant sur un serveur qui est sur un autre ordinateur. Ils sont sur ce PC, dans ce dossier :",
       "why": {
         "needsStop": "{name} ne peut changer que serveur arrêté. Arrêtez-le, puis mettez à jour.",
         "byHand": "{name} a été mis à la main sur ce serveur. Mettez-le à jour depuis la liste des mods du serveur, qui demande d'abord.",

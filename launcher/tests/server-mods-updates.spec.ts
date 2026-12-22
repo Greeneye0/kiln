@@ -550,6 +550,11 @@ test("Update all on a server, with one mod switched off", async ({ page }) => {
   await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
   await expect(serverRow(page, "ember-lamps").getByTestId("row-update")).toHaveText("Update 1.3.0");
   await expect.poll(() => spilling(page)).toEqual([]);
+  // both wait for the restart: nothing says any more that two have an update
+  await serverRow(page, "ember-lamps").getByTestId("row-update").click();
+  await expect(serverRow(page, "ember-lamps").getByTestId("row-pending")).toBeVisible();
+  await expect(page.getByTestId("update-all")).toHaveCount(0);
+  await expect(page.getByTestId("server-updates-count")).toHaveCount(0);
 });
 
 test("a mod its players need too: the button says who has to update together, and the automatic run leaves it", async ({ page }) => {
@@ -635,7 +640,7 @@ test("a stopped server takes an update at once; going back asks which settings i
   await page.getByRole("table", { name: "Server mods" }).getByText("isle-guard", { exact: true }).first().click();
   await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
   const back = page.getByTestId("server-back-window");
-  await expect(back).toContainText("Its settings changed since the update. Which should the server have?");
+  await expect(back).toContainText("The settings changed since the update. Which should the server have?");
   await expect(back.getByRole("radio", { name: "Keep today's settings" })).toBeChecked();
   await back.getByRole("radio", { name: "Use the settings from before" }).click();
   await page.getByTestId("undo-go").click();
@@ -695,7 +700,8 @@ test("the connection breaks in the middle: the page says that a part may be ther
   const guard = serverRow(page, "isle-guard");
   await trouble(page, "part");
   await guard.getByTestId("row-update").click();
-  await expect(page.locator(".k-toast").filter({ hasText: "Maybe only part of this update is on the server." })).toBeVisible();
+  await expect(page.getByTestId("update-result")).toContainText("Maybe only part of this update is on the server.");
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await trouble(page, null);
   await expect(guard.getByTestId("row-pending")).toContainText("Maybe only part of this is on the server.");
   await expect(page.getByTestId("server-pending")).not.toContainText("Ready.");
@@ -744,14 +750,15 @@ test("an update that brought a mod: What changed lists it, and going back says t
   await expect(entry).toContainText("Isle Guard 1.1.0 → 1.0.0");
   await expect(entry).toContainText("Removed again, because the update added it: Lamp Oil");
   await page.keyboard.press("Escape");
+  // (having looked at it while it waited does not use up what the start has to tell)
   await restart(page, "lab");
-  await expect(page.getByTestId("server-report").first()).toContainText("Loaded at the last start: Isle Guard 1.0.0");
+  await expect(page.getByTestId("server-report")).toContainText("Loaded at the last start: Isle Guard 1.0.0");
 });
 
 test("several servers update by themselves: one message for all of them", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as Win;
-    w.__kilnInstallSeed = { servers: ["lab", "hollow-lab"], choices: { "kiln/isle-guard": "automatic" } };
+    w.__kilnInstallSeed = { servers: ["ember-isles", "hollow-lab"], choices: { "kiln/isle-guard": "automatic" } };
     w.__kilnDailyMs = 8000;
   });
   await open(page, "/servers", "?servers=3");

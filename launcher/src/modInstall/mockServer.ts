@@ -191,7 +191,7 @@ export function serverMock(deps: ServerMockDeps) {
         choices.servers = choices.servers.filter((s) => s !== c.id).concat(c.on ? [c.id] : []);
         return clone(choices);
       },
-      mod_updates_server_told: (a) => { for (const e of entries(a.serverId as string)) if ((a.ids as number[]).includes(e.id)) e.told = true; return null; },
+      mod_updates_server_told: (a) => { for (const e of entries(a.serverId as string)) if ((a.ids as number[]).includes(e.id) && e.state !== "waiting") e.told = true; return null; },
       mod_updates_server_preview: (a) => {
         const entry = find(a.serverId as string, a.history as number);
         const id = a.serverId as string;

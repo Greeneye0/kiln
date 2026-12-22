@@ -9662,7 +9662,7 @@
       "takeBack": "Zurücknehmen",
       "takenBack": "Zurückgenommen. Der Server bleibt bei seiner Version.",
       "backAtRestart": "Geht beim nächsten Neustart zurück: {names}",
-      "backStaged": "Der Server läuft weiter. Beim nächsten Neustart geht er zurück.",
+      "backStaged": "Der Server läuft weiter. Beim nächsten Neustart hat er wieder die frühere Version.",
       "loaded": "Beim letzten Start geladen: {names}",
       "quiet": "Jetzt auf dem Server: {names}. Ob es geladen wurde, sagt der Server nicht.",
       "half": "Nur ein Teil des Updates wurde geladen. Nicht geladen: {names}",
@@ -9681,11 +9681,11 @@
         "other": "Auf {count} Servern haben sich Mods selbst geupdatet."
       },
       "playersToo": "Spieler müssen mit updaten",
-      "settingsAsk": "Ihre Einstellungen haben sich seit dem Update geändert. Welche soll der Server haben?",
+      "settingsAsk": "Die Einstellungen haben sich seit dem Update geändert. Welche soll der Server haben?",
       "settingsKeep": "Heutige Einstellungen behalten",
       "settingsBefore": "Einstellungen von vorher verwenden",
       "settingsKept": "Den anderen Satz hebt Kiln auf. Welten und Spielstände bleiben unberührt.",
-      "settingsByHand": "Ihre Einstellungen haben sich seit dem Update geändert. Der Server behält die heutigen. Auf einen Server auf einem anderen Computer kann Kiln die von vorher nicht zurücklegen. Sie sind auf diesem PC, in diesem Ordner:",
+      "settingsByHand": "Die Einstellungen haben sich seit dem Update geändert. Der Server behält die heutigen. Auf einen Server auf einem anderen Computer kann Kiln die von vorher nicht zurücklegen. Sie sind auf diesem PC, in diesem Ordner:",
       "why": {
         "needsStop": "{name} lässt sich nur bei gestopptem Server ändern. Stoppe ihn und update dann.",
         "byHand": "{name} wurde von Hand auf diesen Server gelegt. Update die Mod in der Modliste des Servers, die vorher fragt.",
