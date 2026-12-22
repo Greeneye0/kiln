@@ -72,7 +72,7 @@
         "docs/re/mounts.md:12-45",
         "native/services/world/attachments.cpp:381-387",
         "native/services/world/attachments.cpp:597-603",
-        "native/services/world/attachments.cpp:740-745"
+        "native/services/world/attachments.cpp:744-749"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -148,10 +148,10 @@
         "Kiln.RideSeats.Board"
       ],
       "evidence": [
-        "native/services/world/rider_recovery.cpp:248-266",
+        "native/services/world/rider_recovery.cpp:276-294",
         "native/services/world/attachment_rider.h:37-87",
-        "native/services/world/rider_carry_settings.h:30-60",
-        "native/services/world/tests/rider_recovery_test.cpp:529-641"
+        "native/services/world/rider_carry_settings.h:33-63",
+        "native/services/world/tests/rider_recovery_test.cpp:550-662"
       ],
       "confidence": "checked",
       "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Ridden flight stays lab-only."
@@ -230,7 +230,7 @@
       ],
       "evidence": [
         "native/services/world/attachments.cpp:226-254",
-        "native/services/world/attachments.cpp:704-717",
+        "native/services/world/attachments.cpp:708-721",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
