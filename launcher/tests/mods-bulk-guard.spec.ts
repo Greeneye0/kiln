@@ -234,6 +234,15 @@ test("the last link back takes the More button's room when the menu holds nothin
     const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
     useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
   });
+  // a Mac's scrollbars lie over the page, so its bar has that much more room and nothing goes into the menu at 1024: the
+  // room of the others' scrollbars is taken here
+  await page.evaluate(() => {
+    const box = Object.assign(document.createElement("div"), { style: "position:absolute;top:-200px;width:99px;height:99px;overflow:scroll" });
+    document.body.append(box);
+    const over = box.offsetWidth === box.clientWidth;
+    box.remove();
+    if (over) document.head.append(Object.assign(document.createElement("style"), { textContent: ".k-hero .k-mods-bar { margin-right: 18px; }" }));
+  });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play", exact: true }).click();
   await expect(say(page)).toHaveText("No mods yet.", { timeout: 10_000 });
   const acts = page.locator(".k-hero .k-mods-acts");
