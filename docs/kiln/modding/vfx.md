@@ -82,10 +82,11 @@ more. Give it with the play: on a running effect `Vfx.Set(handle, "age", …)` c
 Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f).Set("count", 2f));
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next (speed also paces an emitter with "time": "speed")
 ```
-A burst of one particle stays one at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
+A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
-live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. (0.2.0-dev.33.27 and older: a burst of one
-vanishes below count 0.5, and particles without room come later as a second wave.)
+live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. Without a `maxCount` of its own a particle
+has room for every count, up to 4096 particles. (0.2.0-dev.33.27 and older: a burst of one vanishes below count 0.5, and particles without room come
+later as a second wave.)
 
 `speed` is the particles' start speed. What the emitter does keeps its own time: at `speed` 0.5 a loop still bursts as often as before. Give a
 particle `"time": "speed"` (since 1.0; C#: `Time = ParticleTime.Speed`) and its emitter's clock runs at the play's `speed`, so `delay`,

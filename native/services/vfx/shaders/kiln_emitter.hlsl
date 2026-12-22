@@ -46,11 +46,12 @@ uint kBurst(KilnParticle p, float count, uint waiting)
     uint burst = max((uint)min((float)block * count + 0.5f, 1048576.0f), 1u);
     if (burst <= block || p.emitterIndex >= kUpdateU(KU_EMITTER_STATE_COUNT))
         return burst;
-    uint emitter = p.emitterIndex * KM_STRIDE;
-    // Signed: the game's own roots count one down on emitter 0 when they end (docs/re/vfx.md §3.5), so it can be below 0.
-    int alive = max((int)kCounter(g_emitterStates.Load(emitter + KM_PARTICLE_COUNTER)), 0);
-    int room = (int)g_emitterStates.Load(emitter + KM_MAX_PARTICLES) - alive - (int)waiting;
-    return min(burst, max(block, (uint)max(room, 0)));
+    // The child's free list, not maxCount less the particle counter: the game's own roots count one down on emitter 0 each time one ends
+    // (docs/re/vfx.md §3.5), so that counter can be too low, and what has no room would wait again. Only this root takes from the list.
+    uint child = g_emitterStates.Load(p.emitterIndex * KM_STRIDE + KM_PARTICLE_CHUNK) * KC_STRIDE;
+    uint room = kCounter(g_chunkUpdate.Load(child + KC_FREE_COUNTER));
+    room -= min(waiting, room);
+    return min(burst, max(block, room));
 }
 
 [numthreads(32, 1, 1)]
