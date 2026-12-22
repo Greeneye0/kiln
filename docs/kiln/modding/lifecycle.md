@@ -203,16 +203,21 @@ unloads. What a mod must still release itself: threads, timers, sockets, files, 
 (non-mod) code.
 
 Code of a mod that outlives its unload still runs: its own thread, a timer, a `Task.Run`, or the rest of an `await`
-that finishes after the unload. When that code calls Kiln, it makes a *late call*. Since 1.0 a Kiln member that acts for
-its calling mod does nothing for a late call: it changes nothing, registers nothing and throws nothing, and it returns
-what it returns when there is nothing to do (`false`, `null`, an empty result). So a leftover thread never changes what
-the next load of the same mod sees after a `reload`. Kiln logs one line per mod and member, for example
+that finishes after the unload. When that code calls Kiln, it makes a *late call*. Since 1.0 a Kiln member that keeps
+something for its calling mod does nothing for a late call: it changes nothing, registers nothing and throws nothing, and it
+returns what it returns when there is nothing to do (`false`, `null`, an empty result, `Ok = false` with a reason). So a
+leftover thread never changes what the next load of the same mod sees after a `reload`. Kiln logs one line per mod and member, for example
 `my-mod: Hud.Show was called after the mod unloaded, so it did nothing`, so you can find the code that outlived the unload.
 Stop such code in `OnUnload`: cancel your loops, dispose your timers and watchers, and end your threads
 ([KILN106](analyzers.md#kiln106) points at the ones it can see). Kiln cancels the mod's own Kiln tasks for you
 ([tasks.md](tasks.md)). Calls made in `OnUnload` itself still act, and what they register is removed right after it. A
-handle that a late call returns (an affix pool of nothing defined, a refused `RegistryChange`) never throws later: each of
-its members answers "nothing" and Kiln logs it once.
+handle that a late call returns (an affix pool of nothing defined, a refused `RegistryChange`, a `Systems.Wrap` that was
+not made, a component watch that has ended) never throws later: each of its members answers "nothing".
+
+Some calls that do one thing and keep nothing still go through, or throw off the tick thread, as before 1.0: one spawn, one
+block or water edit, one item moved, equipped, renamed, changed or upgraded, a buff, a station's start or stop, a pet request, the
+preferred respawn altar, a load or unload of another mod, and setting the time, the weather or a game setting. Don't count on Kiln to stop
+those.
 
 Kiln can still run some of your code after `OnUnload` returns, while it takes the mod down (the rest of a Kiln task it
 cancelled, a `finally`, something it disposes). A call from that code gets every check 0.2.0-dev.33.23 made for it, in the
@@ -222,9 +227,11 @@ that it requires a live Kiln mod context). When the checks pass, a member that w
 does nothing instead, and Kiln logs one line per mod and member. A refusal that only Kiln's native code makes is not
 repeated.
 
-Saving a player's data is the exception. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData`,
+What a player would lose is the exception. `Items.Give`, `GiveOrDrop`, `Take` and `Replace`, the water writes
+(`Items.Fuel.Set`, `Add`, `Fill`, `FillAll`, `SetAll`), an item's power and armor, and which gear a player shows still act from
+that code, so what your mod hands back as it unloads arrives. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData`,
 `CharacterData.Carried` and `EntityData`, `EntityData.Clear`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still
-save from that code, so nothing written there is lost and what you delete there stays deleted. The value is stored as JSON
+save from it too, so nothing written there is lost and what you delete there stays deleted. The value is stored as JSON
 at once, and what you read there is a copy: change it and `Set` it again to save it. Once a later load of the mod has
 started, its data wins and the old instance writes and deletes nothing, also after that load has unloaded in its turn.
 `CharacterData.MigrateFromPlayerData` moves nothing from that code: the value stays where it was, and the next load moves it.
@@ -270,6 +277,7 @@ public sealed class ShopMod : Mod
   `[RequiresRestart]` entries wait for the next time this world opens, as Enshwick's settings do.
 - `[Synced]` entries reach Kiln clients like those of a server config. `Config.All` and `Config.Schema()` (what the dashboard reads) list the
   config with `perWorld: true` and `world: <id>`. There is no offline schema snapshot for the launcher: the files of a world do not exist before it does.
+  (`config/schema/` in the world's folder is Kiln's own record, [config.md](../config.md#per-world).)
 - A world's file is not removed when the mod is.
 
 Lab: `mods/tests/settings-test` ran on a lab server (a new world, with no id when the mod loaded): the config bound to the world

@@ -124,6 +124,8 @@ void owner_revoke(KilnOwner owner) {
     t_owners.erase(owner);
     t_revoked.push_back(owner);
 }
+// kiln.boot's author_open asks this of a mod's boot-time owner; nothing here opens one
+bool owner_managed_host(KilnOwner) { return false; }
 std::string owner_name(KilnOwner owner) {
     const auto it = t_owners.find(owner);
     return it == t_owners.end() ? "(revoked)" : it->second;

@@ -349,7 +349,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70",
-        "managed/services/Kiln.Assets/Assets.cs:494-499",
+        "managed/services/Kiln.Assets/Assets.cs:521-526",
         "native/services/assets/assets.cpp:97-164"
       ],
       "confidence": "checked",

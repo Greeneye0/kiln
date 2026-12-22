@@ -30,6 +30,7 @@ import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
+import { installMockHandlers } from "../modInstall/mock";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
 import { trayMockHandlers, trayMockHooks } from "./mockTray";
 import { mcpMockHandlers } from "./mockMcp";
@@ -4435,6 +4436,7 @@ Object.assign(handlers, deckMockHandlers(handlers));
 Object.assign(handlers, communityMockHandlers({ emit: mockEmit, gameRunning: () => Object.keys(running).some((g) => !!live(g)) }));
 Object.assign(handlers, nexusMockHandlers(handlers, mockEmit, startTask, quickAdd));
 Object.assign(handlers, updatesMockHandlers(handlers, mockEmit, { startTask, importPaths }));
+Object.assign(handlers, installMockHandlers(handlers, mockEmit, { startTask, addDownload }));
 Object.assign(handlers, vendorMockHandlers(startTask, (id) => gameOf(id).kind));
 // the tray icon and desktop notifications (./mockTray.ts, `?tray=` and `?notify=` flags)
 Object.assign(handlers, trayMockHandlers(() => settings));
@@ -4770,25 +4772,35 @@ function importPaths(paths: string[]): ImportReport {
     const d = p.includes(".zip/") ? detect(p.split(".zip/")[0].replace(/-pack$/i, "") + ".zip") : detect(p);
     const kind: ModKind | null = d.kind === "bare-dll" ? "native" : d.kind === "kiln" || d.kind === "native" || d.kind === "emf" || d.kind === "plugin" ? d.kind : null;
     if (!kind || !d.id) { report.skipped.push({ path: p, reason: d.reason }); continue; }
-    const version = d.version ?? "1.0.0";
-    const ex = library.find((l) => l.kind === kind && l.id === d.id);
-    const hash = kdh(kind + d.id + version);
-    const ref: LibraryRef = { kind, id: d.id, version, hash };
-    if (ex?.versions.some((v) => v.version === version)) { report.names[`${kind}/${d.id}`] = ex.name; report.existing.push(ref); continue; }
-    // a seed mod's file ("more-hotbars-2.1.0.zip") keeps the seed's manifest (its name, requires, side)
-    const seed = seedMods[kind].find((x) => x.id === d.id);
-    const m: MockManifest = seed ? { ...seed, version } : { id: d.id, name: d.id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
-    const fresh = entryFor(kind, m, now(), p);
-    if (ex) ex.versions.unshift(fresh.versions[0]);
-    else {
-      // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end
-      const at = library.findIndex((l) => MOD_KINDS.indexOf(l.kind) > MOD_KINDS.indexOf(kind) || (l.kind === kind && l.id > fresh.id));
-      library.splice(at < 0 ? library.length : at, 0, fresh);
-    }
-    report.names[`${kind}/${d.id}`] = ex?.name ?? fresh.name;
-    report.imported.push(ref);
+    addVersion(report, kind, d.id, d.version ?? "1.0.0", p);
   }
   return report;
+}
+
+/** One mod's version into the Library; `report` says whether it was there already. -> its ref. */
+function addVersion(report: ImportReport, kind: ModKind, id: string, version: string, from: string): LibraryRef {
+  const ex = library.find((l) => l.kind === kind && l.id === id);
+  const hash = kdh(kind + id + version);
+  const ref: LibraryRef = { kind, id, version, hash };
+  if (ex?.versions.some((v) => v.version === version)) { report.names[`${kind}/${id}`] = ex.name; report.existing.push(ref); return ref; }
+  // a seed mod's file ("more-hotbars-2.1.0.zip") keeps the seed's manifest (its name, requires, side)
+  const seed = seedMods[kind].find((x) => x.id === id);
+  const m: MockManifest = seed ? { ...seed, version } : { id, name: id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
+  const fresh = entryFor(kind, m, now(), from);
+  if (ex) ex.versions.unshift(fresh.versions[0]);
+  else {
+    // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end
+    const at = library.findIndex((l) => MOD_KINDS.indexOf(l.kind) > MOD_KINDS.indexOf(kind) || (l.kind === kind && l.id > fresh.id));
+    library.splice(at < 0 ? library.length : at, 0, fresh);
+  }
+  report.names[`${kind}/${id}`] = ex?.name ?? fresh.name;
+  report.imported.push(ref);
+  return ref;
+}
+
+/** A downloaded mod update (../modInstall/mock.ts): its version in the Library, whatever the kind. -> its hash. */
+function addDownload(kind: ModKind, id: string, version: string): string {
+  return addVersion({ imported: [], existing: [], skipped: [], notes: [], names: {} }, kind, id, version, `${id}-${version}.zip`).hash;
 }
 
 /** A Library ref of a mock manifest (the hash entryFor gives its version). */

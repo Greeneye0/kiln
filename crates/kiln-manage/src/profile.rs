@@ -735,7 +735,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "0.2.71";
+pub const KILN_API: &str = "0.2.72";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
@@ -1136,7 +1136,7 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
 
 /// A native.json as the resolver's manifest (same rules: requires = dependency, after/before, incompatible, the
 /// `kiln` range as a `kiln` dependency).
-fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
+pub(crate) fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
     let mut deps: Vec<Dependency> = n.requires.iter().map(|r| Dependency { id: r.clone(), range: "*".into(), optional: false }).collect();
     if let Some(k) = &n.kiln {
         deps.push(Dependency { id: crate::manifest::KILN_ID.into(), range: k.clone(), optional: false });
@@ -1285,8 +1285,21 @@ pub fn resolve_preview_for(dirs: &DataDirs, profile: &Profile, side: RunSide, ho
     preview_with(dirs, profile, side, hosted, None)
 }
 
+/// [`resolve_preview_in`] against the Kiln `(version, mod API)` installed in that game, not this launcher's (None: the
+/// launcher's, when the game's cannot be told).
+#[cfg(feature = "mod-updates")]
+pub(crate) fn resolve_against(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>,
+                              runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
+    preview_env(dirs, profile, side, game.is_none_or(hosted_server_mods), game, runtime)
+}
+
 /// The preview; EMF's dependencies (checked once) over the Library's mods, and with `game` its emf/mods folder too.
 fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: Option<&Path>) -> Result<ResolvePreview> {
+    preview_env(dirs, profile, side, hosted, game, None)
+}
+
+fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: Option<&Path>,
+               runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
     let mut warnings = Vec::new();
     // managed mods
     let mut candidates = Vec::new();
@@ -1325,6 +1338,9 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     candidates.extend(extra);
     let has_libraries = candidates.iter().any(|c| c.manifest.as_ref().is_some_and(|m| m.libraries.is_some()));
     let mut managed_env = environment(side);
+    if let Some((kiln, api)) = runtime {
+        (managed_env.kiln, managed_env.api) = (kiln.into(), api.into());
+    }
     let library_target = if has_libraries {
         if let Some((verified, kiln)) = game.and_then(|root| crate::community_libraries::Target::verified_runtime(dirs, root, side).ok()) {
             if verified.api.starts_with("1.") || managed_env.api.starts_with("1.") {
@@ -1447,6 +1463,9 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
                 }
             }
         }
+    }
+    if let Some((kiln, api)) = runtime {
+        (native_env.kiln, native_env.api) = (kiln.into(), api.into());
     }
     let nres = crate::resolver::resolve(&ncands, &native_env)?;
     let mut ordered: Vec<NativePlanEntry> = nres

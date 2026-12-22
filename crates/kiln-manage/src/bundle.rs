@@ -814,7 +814,14 @@ pub fn manifest_for_stage(stage: &Path, options: &CreateOptions) -> Result<(Runt
         return Err(Error::invalid(format!("git {:?}: 7-40 lower-case hex chars", options.git)));
     }
     let (y, mo, d, ..) = crate::util::utc_secs(options.source_date_epoch);
-    let version = format!("{kiln}+{y:04}{mo:02}{d:02}.{}", options.git);
+    let mut version = format!("{kiln}+{y:04}{mo:02}{d:02}.{}", options.git);
+    // a beta of a release (stage.sh's "beta"): the version ends as Kiln.Api's build stamp does, so the launcher and the
+    // host know the beta they run
+    if let Some(beta) = obj.remove("beta") {
+        let n = beta.as_u64().filter(|n| (1..=999_999_999).contains(n))
+            .ok_or_else(|| Error::new(ErrorCode::Schema, format!("kiln-runtime.json: beta {beta} is not a test build's number")))?;
+        version.push_str(&format!(".beta.{n}"));
+    }
     obj.insert("version".into(), version.into());
     obj.insert("git".into(), options.git.clone().into());
     obj.insert("created".into(), crate::util::rfc3339(options.source_date_epoch).into());

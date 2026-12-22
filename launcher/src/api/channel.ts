@@ -24,7 +24,9 @@ export function channelWord(ch: UpdateChannel): string {
   return ch === "beta" ? t("api.channel.word.beta") : ch === "stable" ? (STABLE_RELEASED ? t("api.channel.word.release") : t("api.channel.word.stable")) : STABLE_RELEASED ? t("api.channel.word.dev") : t("api.channel.word.release");
 }
 
-/** The release line a tester goes back to: the stable channel once there is a stable release, else dev. */
+/** The release line a tester goes back to: the stable channel once there is a stable release, else dev.
+ *  The backend reads STABLE_RELEASED's line when it is built (src-tauri/build.rs), so flipping it also makes that
+ *  launcher move a stored "dev" to "stable", once (src-tauri/src/channel_move.rs). Never flip it in a test build. */
 export const RELEASE_CHANNEL: UpdateChannel = STABLE_RELEASED ? "stable" : "dev";
 
 /** The choices of Settings > Updates > Channel, the release line first. `current`: the channel in use (a "stable" chosen

@@ -5,6 +5,8 @@
 // row is reported (CurrentTransform -> transform -> scale), never assumed: a build whose layout is not one of the two
 // accepted shapes turns the row off and nothing is written. Not a physics resize: colliders and ScaleComponent are not
 // touched (CreatureRef.Scale is the uniform creature scale). Guide: docs/kiln/services/world.md "Transform scale".
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
@@ -66,7 +68,7 @@ public sealed record EntityScaleResult(EntityId Entity, Scale3? Before, Scale3 R
     /// the save (kiln.saves' entity attachments) and sets it again, in the
     /// setting mod's name, after a unique positional match and equal optional SpawnTime values (loaded entities have none).
     /// When both are absent, use rechecks positional uniqueness; this is positional identity, not proof. Ambiguity stays
-    /// waiting until explicit reapplication or ordinary missed-session expiry; use World.GetWaitingTransformScales to
+    /// waiting until explicit reapplication; use World.GetWaitingTransformScales to
     /// inspect it and SetTransformScale to explicitly choose the entity. True: kept (or the game's own scale, which the game brings
     /// back itself); false: this session only (an entity the save does not keep, such as most enemies, or kiln.saves is
     /// off); null when nothing was set (<see cref="Ok"/> false). Matching uses template and position, not a durable
@@ -112,7 +114,7 @@ public sealed class EntityScaleChangedEvent : KilnEvent, IEntityEvent
 
 /// <summary>A kept transform scale currently waiting for positional identity. Loaded entities have no SpawnTime;
 /// unique template/position matching is a heuristic, not proof of an incarnation. Ambiguity remains waiting until
-/// explicit reapplication or the normal three missed-session expiry.</summary>
+/// explicit reapplication.</summary>
 /// <param name="Mod">The mod that last set the scale.</param>
 /// <param name="Template">The recorded entity template, if known.</param>
 /// <param name="Position">The recorded place used for matching.</param>
@@ -125,7 +127,7 @@ public static unsafe partial class World
     /// <summary>Kept scales waiting for the calling mod (all mods in service context), on the tick thread. Use the
     /// template and position to find the intended entity and SetTransformScale to explicitly choose it. Equal absent
     /// SpawnTime values permit replay only with a current unique positional match; this is positional identity, not
-    /// proof. Ambiguity remains waiting until explicit reapplication or normal missed-session expiry.</summary>
+    /// proof. Ambiguity remains waiting until explicit reapplication.</summary>
     [TickThreadOnly]
     public static IReadOnlyList<WaitingTransformScale> GetWaitingTransformScales()
     {
@@ -163,12 +165,16 @@ public static unsafe partial class World
     [TickThreadOnly]
     [RequiresCapability(TransformScaleCapability)]
     [RequiresCapability(TrackedWritesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
     public static Task<EntityScaleResult> SetTransformScale(EntityId entity, Scale3 scale)
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.SetTransformScale", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return TransformScale.Unloaded(entity, scale);
         if (entity.IsNone) throw new ArgumentException("EntityId.None names no entity", nameof(entity));
         if (!scale.IsValid) throw new ArgumentOutOfRangeException(nameof(scale), scale, "every factor finite and above 0");
         _ = TransformScaleRowsStarted;
         var layout = TransformScale.Require();
+        if (late is not null) return TransformScale.Unloaded(entity, scale);
         var modId = ModContext.CurrentMod?.Info.Id;
         var write = WriteAt(entity, TransformScale.Component, layout.Offset, scale);
         return TransformScale.Finish(entity, scale, write, modId);
@@ -233,6 +239,10 @@ internal static class TransformScale
         if (layout is null) ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, why);
         else ServiceCaps.Report(Capability, CapabilityState.Available, CapabilityReason.None, why);
     }
+
+    /// <summary>The answer to a mod that unloaded (since 1.0): nothing was written.</summary>
+    internal static Task<EntityScaleResult> Unloaded(EntityId entity, Scale3 requested) => Task.FromResult(new EntityScaleResult(
+        entity, null, requested, null, null, WorldWriteStatus.Dropped, "the calling mod has unloaded", null, null));
 
     /// <summary>The layout, or the exception the call throws: the row is off.</summary>
     internal static Layout Require()

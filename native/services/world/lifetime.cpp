@@ -8,20 +8,28 @@
 //   - world/EntityMapEmplace, the entity map's emplace (map, result, &id): the id's incarnation ends before the call,
 //     and the record the call leaves under the id gets a new one after it. It is the only insertion into an entity map
 //     (CreateEntity's birth and the grid/delta applier's create-or-update: two direct calls).
+// And, for what a retirement was (lifetime_retired.h), spawn/DestroyEntity is observed: the call that retires an entity,
+// its mode, and whether the game's per-frame step (SimStep) made it. World objects' retirements are copied into a
+// bounded buffer that kiln.internal.world.lifetime's retired() hands to readers on the tick.
 // No observer changes anything the game does: they read the id and the result, then continue. A record or a result
 // that cannot be read forgets every incarnation (the invalidation epoch). Publishes kiln.internal.world.lifetime
 // (kiln_world_lifetime_internal.h) and the capability row world.entity_incarnation.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <string>
 
+#include "game_functions/core.g.h"
+#include "game_functions/spawn.g.h"
 #include "game_functions/world.g.h"
+#include "kiln_call_site.hpp"
 #include "kiln_world_lifetime_internal.h"
 #include "lifetime_ledger.h"
+#include "lifetime_retired.h"
 #include "services/kiln_caps.h"
 #include "world_internal.h"
 
@@ -33,6 +41,11 @@ constexpr char kFeature[] = "qualified/world.entity_incarnation";
 
 namespace retire = kiln::gate::functions::world::entityRetire;
 namespace emplace = kiln::gate::functions::world::entityMapEmplace;
+namespace destroy = kiln::gate::functions::spawn::destroyEntity;
+static_assert(lifetime::RetiredRing::kCapacity == KILN_WORLD_RETIREMENT_KEPT);
+static_assert(static_cast<uint32_t>(lifetime::Cause::Unknown) == KILN_WORLD_RETIREMENT_UNKNOWN &&
+              static_cast<uint32_t>(lifetime::Cause::Destroyed) == KILN_WORLD_RETIREMENT_DESTROYED &&
+              static_cast<uint32_t>(lifetime::Cause::Unloaded) == KILN_WORLD_RETIREMENT_UNLOADED);
 // BEFORE runs high to low, AFTER low to high. Observe the arguments after
 // other subscribers have edited them and the result before any postprocessing.
 // The core keeps Kiln's own INT32_MIN subscriptions innermost, below a tied
@@ -45,6 +58,10 @@ std::atomic<bool> g_covering{false};
 std::atomic<bool> g_observer_failed{false};
 std::atomic<bool> g_reported_live{false};
 const char* g_off = "kiln.world's lifetime ledger has not started";  // static strings only
+lifetime::RetiredRing g_retired;
+uintptr_t g_sim_step = 0;  // SimStep's entry; 0: its mode-1 destroys stay unknown
+std::atomic<bool> g_destroys_observed{false};
+std::atomic<bool> g_destroys_lost{false};  // said on the tick, not in the observer's callback
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -61,23 +78,46 @@ void observer_disabled(KilnHandle) {
 
 // Both hooks also run on the host's client and prediction workers. Birth can precede
 // the first tick, so use the engine's storage kind even before server_world() is published.
+bool storage_kind(uintptr_t storage, uint8_t* kind) {
+    if (storage && seh_copy(kind, reinterpret_cast<const void*>(storage + L.storage_kind), sizeof *kind)) return true;
+    lifetime::ledger().invalidate("an entity storage kind could not be read");
+    return false;
+}
 bool authoritative(uintptr_t storage) {
     uint8_t kind{};
-    if (!storage || !seh_copy(&kind, reinterpret_cast<const void*>(storage + L.storage_kind), sizeof kind)) {
-        lifetime::ledger().invalidate("an entity storage kind could not be read");
-        return false;
-    }
-    return kind == KILN_WORLD_SERVER;
+    return storage_kind(storage, &kind) && kind == KILN_WORLD_SERVER;
+}
+
+// The DestroyEntity calls on this thread. A retirement inside one is that call's doing.
+thread_local lifetime::DestroyFrames t_destroys;
+
+void before_destroy(const destroy::BeforeEvent& event) {
+    const bool step = event.flag1 == 1 && g_sim_step && kiln::function_start(event.caller()) == g_sim_step;
+    t_destroys.enter({reinterpret_cast<uintptr_t>(event.storage), event.entity, event.flag1, step});
+}
+void after_destroy(const destroy::AfterEvent&) { t_destroys.leave(); }
+
+void destroy_observer_disabled(KilnHandle) {
+    g_destroys_observed.store(false, std::memory_order_release);
+    g_destroys_lost.store(true, std::memory_order_release);
 }
 
 void before_retire(const retire::BeforeEvent& event) {
-    if (!g_covering.load(std::memory_order_acquire) || !authoritative(reinterpret_cast<uintptr_t>(event.storage))) return;
+    if (!g_covering.load(std::memory_order_acquire)) return;
+    const auto storage = reinterpret_cast<uintptr_t>(event.storage);
+    uint8_t kind{};
+    if (!storage_kind(storage, &kind)) return g_retired.push_lost();
+    if (kind != KILN_WORLD_SERVER) return;
     uint32_t id = 0;
     const auto record = reinterpret_cast<uintptr_t>(event.record);
-    if (event.storage && record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
-        lifetime::ledger().retiring(reinterpret_cast<uintptr_t>(event.storage), id, record);
-    else
+    if (!record || !seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) || !id) {
         lifetime::ledger().invalidate("a retired entity record could not be read");
+        return g_retired.push_lost();
+    }
+    lifetime::ledger().retiring(storage, id, record);
+    if (!(id & lifetime::kWorldObjectBit)) return;
+    const auto* call = g_destroys_observed.load(std::memory_order_acquire) ? t_destroys.retiring(storage, id) : nullptr;
+    g_retired.push(id, lifetime::classify(event.reason, call), event.reason);
 }
 
 // Keep the key that was invalidated on entry. A new value at the key address
@@ -170,10 +210,52 @@ int32_t KILN_CALL t_same(KilnEntity entity, uint32_t incarnation) {
     return incarnation != lifetime::kNone && t_current(entity, &now) == KILN_OK && now == incarnation ? 1 : 0;
 }
 uint32_t KILN_CALL t_epoch() { return g_covering.load(std::memory_order_acquire) ? lifetime::ledger().epoch() : 0; }
+KilnResult KILN_CALL t_retired(KilnWorldRetirementCursor* cursor, KilnWorldRetirement* out, uint32_t cap, uint32_t* count,
+                               uint32_t* missed) {
+    if (!cursor || !count || !missed || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    *count = *missed = 0;
+    if (lifetime_refusal()) return KILN_ERR_UNAVAILABLE;
+    lifetime::RetiredCursor at{cursor->instance, cursor->next};
+    lifetime::Retirement batch[64];
+    do {
+        uint32_t n = 0, lost = 0;
+        g_retired.read(at, batch, std::min<uint32_t>(cap - *count, static_cast<uint32_t>(std::size(batch))), &n, &lost);
+        *missed += std::min(lost, UINT32_MAX - *missed);
+        for (uint32_t i = 0; i < n; ++i)
+            out[(*count)++] = {batch[i].entity, static_cast<uint8_t>(batch[i].cause), batch[i].reason, 0};
+        if (!n) break;
+    } while (*count < cap);
+    cursor->instance = at.instance;
+    cursor->next = at.next;
+    return KILN_OK;
+}
 
 const KilnWorldLifetimeInternalApi kInternal = {
     {sizeof(KilnWorldLifetimeInternalApi), KILN_WORLD_LIFETIME_INTERNAL_VERSION}, &t_ready, &t_current, &t_same, &t_epoch,
+    &t_retired,
 };
+
+// Without DestroyEntity's calls no retirement is known to be a destroy: unloads still are, and the rest stays unknown.
+void observe_destroys() {
+    g_sim_step = kiln::gate::functions::core::simStep::address();
+    if (destroy::is_resolved()) {
+        auto entering = destroy::before(g_owner, &before_destroy, kEngineBoundary, KILN_GF_SUB_CHECKED,
+                                        "spawn/DestroyEntity", &destroy_observer_disabled);
+        auto leaving = destroy::after(g_owner, &after_destroy, kEngineBoundary, KILN_GF_SUB_CHECKED,
+                                      "spawn/DestroyEntity", &destroy_observer_disabled);
+        if (entering && leaving) {
+            (void)entering.detach();
+            (void)leaving.detach();
+            g_destroys_observed.store(true, std::memory_order_release);
+        }
+    }
+    if (!g_destroys_observed.load(std::memory_order_acquire))
+        KW_W("entity lifetime ledger: DestroyEntity could not be observed: a world object the game destroys is found by "
+             "Kiln.Saves' two-minute rule, not at once");
+    else if (!g_sim_step)
+        KW_W("entity lifetime ledger: SimStep did not resolve: a world object the per-frame step destroys is found by "
+             "Kiln.Saves' two-minute rule, not at once");
+}
 
 }  // namespace
 
@@ -222,6 +304,8 @@ void lifetime_init(bool world_events) {
     (void)retirement.detach();
     (void)opening.detach();
     (void)closing.detach();
+    g_retired.start(GetTickCount64() + 1);
+    observe_destroys();
     // A reloaded service starts its serials elsewhere than its predecessor.
     lifetime::ledger().start(1u + static_cast<uint32_t>(GetTickCount64() % 0x40000000u));
     // A hook can be disabled between registration and start(). Never let start()
@@ -267,6 +351,9 @@ void lifetime_pre() {
     // Report a permanent suspension from a drained server boundary. Reporting can
     // notify mods synchronously, so it cannot run in an engine observer or under the ledger lock.
     if (g_reported_live.load(std::memory_order_relaxed) && lifetime_suspended()) lifetime_ready();
+    if (g_destroys_lost.exchange(false, std::memory_order_acq_rel))
+        KW_W("entity lifetime ledger: the DestroyEntity observer stopped: from now on a world object the game destroys is "
+             "found by Kiln.Saves' two-minute rule, not at once");
 }
 
 void lifetime_world_stopping(const KilnWorldEvent& event) {

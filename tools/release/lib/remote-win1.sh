@@ -14,7 +14,7 @@
 # $KILN_OUT/dotnet, so the DLLs name the same PDB path a local build does (lib/pe_equiv.py compares them).
 # win1 is shared (someone games on it): the job takes a slot like /mnt/Dongus/kiln-wave/tools/win1 (KILN_WIN1_LOCKS,
 # mode file "low": every slot, Windows Idle priority, 4 MSBuild nodes; "normal": one slot, Normal priority, 8 nodes).
-# Env: KILN_OUT, KilnVersion, KILN_SDK_VERSION, KILN_GIT, SOURCE_DATE_EPOCH, KILN_RELEASE_BUILD, ContinuousIntegrationBuild
+# Env: KILN_OUT, KilnVersion, KILN_SDK_VERSION, KILN_BUILD_BETA, KILN_GIT, SOURCE_DATE_EPOCH, KILN_RELEASE_BUILD, ContinuousIntegrationBuild
 # (release.sh's) go to the build; KILN_REMOTE_HOST (default kiln-win1).
 set -euo pipefail
 [[ ${1:-} == samples && $# == 4 ]] || { echo "usage: $0 samples SRC RWORK OUTDIRS" >&2; exit 2; }
@@ -113,6 +113,7 @@ if (\$LASTEXITCODE -ne 0) { "remote-win1: extracting the upload failed"; exit 4 
 \$env:ContinuousIntegrationBuild = '$(esc "${ContinuousIntegrationBuild:-true}")'
 \$env:KilnVersion = '$(esc "$KilnVersion")'
 \$env:KILN_SDK_VERSION = '$(esc "${KILN_SDK_VERSION:-}")'
+\$env:KILN_BUILD_BETA = '$(esc "${KILN_BUILD_BETA:-}")'
 \$env:KILN_GIT = '$(esc "${KILN_GIT:-}")'
 \$env:SOURCE_DATE_EPOCH = '$(esc "$SOURCE_DATE_EPOCH")'
 \$env:KILN_RELEASE_BUILD = '$(esc "${KILN_RELEASE_BUILD:-}")'

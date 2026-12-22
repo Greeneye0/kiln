@@ -41,7 +41,7 @@ import {
 import { NONE, ownerOf, pick as pickSelected, pruneSelection, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
 import { useMods } from "../../shell/useMods";
 import { withDropin } from "../../pages/profiles/dropins";
-import { runTask, toast } from "../../ui";
+import { runTask, toast, undoAction as undoButton } from "../../ui";
 import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
 import { KIND_WORD } from "../status";
 import type { DeckAction } from "../layers";
@@ -172,12 +172,16 @@ export default function Mods() {
       const msg = switchOffCompanionMessage(leftBehind, allSharedNames);
       toast.info(t("deck.mods.switchedOff", { count: n }), [msg.detail, skipped].filter(Boolean).join(" "), {
         ms: 0,
-        actions: [{ label: t("common.undo"), onClick: undoAction }],
+        actions: [undoButton(undoAction)],
       });
       return;
     }
+    // (33.25) a notice that stays (ms 0): the Deck's bar draws no buttons, so a 20 s toast's Undo could not be reached.
+    // It opens the notice dialog instead, straight from the R2 menu the player just used: OK first, primary and focused
+    // (A or B closes it, as the menu would), the skipped mods' reason readable, and Undo last, quiet. Undo puts each mod
+    // back as it was, which switching the selection the other way cannot.
     toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), skipped,
-      { ms: 20_000, actions: [{ label: t("common.undo"), onClick: undoAction }] });
+      { ms: 0, actions: [undoButton(undoAction)] });
   };
   const selOn = bulkPlan(picked, true, mods.profile);
   const selOff = bulkPlan(picked, false, mods.profile);
@@ -274,6 +278,7 @@ export default function Mods() {
       !r.found && r.note ? r.note.text : "",
       compIssue,
       r.age && r.age !== r.note ? r.age.text : "",
+      r.beta?.text ?? "",
     ].filter(Boolean).join(" · ");
   };
 

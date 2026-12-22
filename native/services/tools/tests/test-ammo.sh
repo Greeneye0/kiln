@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by services/tools/tests/readers_test.sh)
 # Run through the shared local build limiter; no game execution.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

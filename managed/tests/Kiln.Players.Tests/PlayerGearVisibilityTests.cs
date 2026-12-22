@@ -486,6 +486,84 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         Assert.Contains("Faulted", faulted.DisplayName);
     }
 
+    // Late calls (since 1.0).
+    private static ModContext GearMod(string id) =>
+        HostAccess.CreateContext(new ModInfo(id, id, "1", Path.GetTempPath()), 78, Path.GetTempPath());
+
+    private static T As<T>(ModContext mod, Func<T> call)
+    {
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            return call();
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    [Fact]
+    public async Task A_late_call_writes_and_releases_nothing()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        await p.HideGear(Head);
+        var writes = new List<Task<PlayerGearVisibilityResult>>();
+        var releases = new List<bool>();
+        var person = new PlayerRef(p.SteamId, _roster.CharacterOf(p), EntityRef.None);
+        Kiln.TestKit.LateCalls.LateCall(GearMod("gear-late"), () =>
+        {
+            writes.Add(p.ShowGear(Head));
+            writes.Add(PlayerStates.SetGearVisibility(p, Boots, true));
+            writes.Add(PlayerStates.SetGearVisibility(p.Entity, Boots, true));
+            writes.Add(PlayerStates.SetGearVisibility(person, Boots, true));
+            releases.Add(p.ReleaseGear(Head));
+            releases.Add(PlayerStates.ReleaseGear(p.Entity, Head));
+        }, () => (_gear.SubmitCalls, _gear.ReleaseCalls, Saved(p)!.Hidden), Kiln.TestKit.LateCallShapes.NullUnderFlow);
+        Assert.Equal(4, writes.Count);
+        foreach (var write in writes) Assert.Equal(PlayerGearVisibilityStatus.Dropped, (await write).Status);
+        Assert.Equal([false, false], releases);
+    }
+
+    [Fact]
+    public async Task The_retired_instance_still_saves_the_players_choice()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        await p.HideGear(Head | Boots);
+        var mod = GearMod("gear-retiring");
+        mod.Retire();
+        var handlers = mod.RetiringHandlers;
+        Assert.True((await As(mod, () => p.ShowGear(Head))).Persisted);
+        Assert.Equal((uint)Boots, Saved(p)!.Hidden);
+        Assert.True(As(mod, () => p.ReleaseGear(Boots)));
+        Assert.Equal(0u, Saved(p)!.Specified & (uint)Boots);
+        Assert.Equal(handlers, mod.RetiringHandlers);
+    }
+
+    [Fact]
+    public async Task The_retired_instance_gives_way_to_a_newer_one()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        await p.HideGear(Head);
+        var old = GearMod("gear-reloaded");
+        old.Retire();
+        var next = GearMod("gear-reloaded");
+        Assert.Equal(PlayerGearVisibilityStatus.Dropped, (await As(old, () => p.ShowGear(Head))).Status);
+        Assert.False(As(old, () => p.ReleaseGear(Head)));
+        Assert.Equal((uint)Head, Saved(p)!.Hidden);
+        // the refusals a live call gets still come first
+        Assert.Throws<ArgumentOutOfRangeException>(() => As(old, () => p.ReleaseGear(PlayerGearSlots.None)));
+        GC.KeepAlive(next);
+    }
+
+    [Fact]
+    public void A_write_after_the_unload_keeps_nothing_of_the_mod()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _gear.DeferResult = true;  // the game has not answered yet
+        var left = Kiln.TestKit.LateCalls.FromModCode(() => GearMod("gear-kept"), typeof(LateGearCode), nameof(LateGearCode.Call),
+            Kiln.TestKit.LateCallShapes.All, p);
+        Assert.True(Kiln.TestKit.LateCalls.Collected(left));
+    }
+
     private static readonly PlayerGearSlots Head = PlayerGearSlots.Helmet;
     private static readonly PlayerGearSlots Boots = PlayerGearSlots.Feet;
     private const string Service = PlayerGearVisibilityRuntime.PersistService;
@@ -1110,5 +1188,14 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             var req = Assert.Single(m.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false).Cast<RequiresCapabilityAttribute>());
             Assert.Equal(PlayerStates.GearVisibilityCapability, req.Name);
         }
+    }
+}
+
+internal static class LateGearCode
+{
+    public static void Call(Player player)
+    {
+        _ = player.HideGear(PlayerGearSlots.Feet);
+        _ = player.ReleaseGear(PlayerGearSlots.Feet);
     }
 }

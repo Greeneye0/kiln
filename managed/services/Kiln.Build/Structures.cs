@@ -7,6 +7,7 @@
 // Placing runs as the pack's mod: Build.PlaceOnce under "structure:<name>" (so the record is the mod's, in WorldData),
 // or a paste when the rule repeats. The rules and decisions are StructureCore.cs. Usage: docs/kiln/services/build.md.
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -40,6 +41,8 @@ public enum StructureRefusal
     /// <summary>The paste was refused or failed (a base, a zone, tiles that did not load, a <see cref="BuildEditingEvent"/>
     /// handler, props that could not be placed): <see cref="StructureResult.Reason"/> says which.</summary>
     PasteFailed = 6,
+    /// <summary>The calling mod has unloaded or is unloading; nothing changed. Since 1.0.</summary>
+    Revoked = 7,
 }
 
 /// <summary>Where and how to place a data-pack structure (<see cref="Build.PlaceStructure"/>,
@@ -169,6 +172,9 @@ public sealed class StructureResult : IKilnResult
     internal static StructureResult Unknown(string id, string reason) =>
         new(id, string.IsNullOrWhiteSpace(id) ? "(no id)" : id, StructureRefusal.UnknownStructure, false, false, null, null, reason);
 
+    internal static StructureResult Unloaded(string? id) => new(id ?? "", string.IsNullOrWhiteSpace(id) ? "(no id)" : id,
+        StructureRefusal.Revoked, false, false, null, null, "the calling mod has unloaded");
+
     /// <summary>The structure's id (<c>&lt;mod&gt;:&lt;name&gt;</c>), as asked for.</summary>
     public string Id { get; }
 
@@ -231,39 +237,52 @@ public static partial class Build
     /// its mod: once per world (its mod's PlaceOnce record <c>structure:&lt;name&gt;</c>) unless its rule repeats. Does not
     /// wait for the world: before it runs the result is <see cref="StructureRefusal.WorldNotRunning"/>. Since
     /// 0.2.0-dev.32.16.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) places nothing: <see cref="StructureRefusal.Revoked"/>. Since
+    /// 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     [RequiresCapability("build.structures")]
     public static Task<StructureResult> PlaceStructure(string id, PlaceStructureOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.PlaceStructure", Assembly.GetCallingAssembly(), out var caller))
+            return Task.FromResult(StructureResult.Unloaded(id));
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         BuildStructures.Require("Build.PlaceStructure");
+        if (ModContext.LateCall("Build.PlaceStructure", caller)) return Task.FromResult(StructureResult.Unloaded(id));
         return BuildStructures.Runner.Place(id.Trim(), options);
     }
 
     /// <summary>Raises the structure event <paramref name="name"/> (ignoring case): places every data-pack structure whose
     /// rule says <c>"place": "event"</c> with that <c>"event"</c>, in pack order, as <see cref="PlaceStructure"/> would.
     /// An event no structure waits for places nothing (an empty list). Since 0.2.0-dev.32.16.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) places nothing: an empty list. Since 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     [RequiresCapability("build.structures")]
     public static Task<IReadOnlyList<StructureResult>> RaiseStructureEvent(string name, PlaceStructureOptions? options = null)
     {
+        static Task<IReadOnlyList<StructureResult>> Nothing() => Task.FromResult<IReadOnlyList<StructureResult>>([]);
+        if (!ModContext.TryCallerOrRetired("Build.RaiseStructureEvent", Assembly.GetCallingAssembly(), out var caller)) return Nothing();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         BuildStructures.Require("Build.RaiseStructureEvent");
+        if (ModContext.LateCall("Build.RaiseStructureEvent", caller)) return Nothing();
         return BuildStructures.Runner.Raise(name, options);
     }
 
     /// <summary>Forgets the once-per-world record of the data-pack structure <paramref name="id"/> in this world (its mod's
     /// <see cref="ForgetPlaced"/>): it is placed again when next asked for, and a <c>"once"</c> structure at the next start.
     /// Does not undo the edit. False for an unknown id, no record, or no running world. Since 0.2.0-dev.32.16.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) forgets nothing: false. Since 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     [RequiresCapability("build.structures")]
     public static bool ForgetStructure(string id)
     {
+        if (!ModContext.TryCallerOrRetired("Build.ForgetStructure", Assembly.GetCallingAssembly(), out var caller)) return false;
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         BuildStructures.Require("Build.ForgetStructure");
+        // It drops the pack mod's record, not the caller's: a dead caller would have the live pack place it twice.
+        if (ModContext.LateCall("Build.ForgetStructure", caller)) return false;
         return BuildStructures.Runner.Forget(id.Trim());
     }
 
@@ -352,6 +371,7 @@ internal static class BuildStructures
         if (!Capabilities.Is("kiln.gamedata")) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         try
         {
             if (!Content.GameDataAvailable) return;

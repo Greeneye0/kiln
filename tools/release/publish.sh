@@ -21,7 +21,12 @@
 # --dry-run: checks the folder and prints every remote command instead of running it (no ssh, rsync, gh or curl).
 # A test build (release.sh --beta N): only the beta channel moves: downloads/<version>-beta.<n>/, updates/beta/ on
 #   frostdev.io, the draft v<version>-beta.<n> published as a pre-release (never "latest"), the updates-beta pointer
-#   (created when missing). Never the dev or stable manifests, updates-dev, Nexus Mods (--nexus is refused) or sdk/.
+#   (created when missing). Never the dev or stable manifests, updates-dev or Nexus Mods (--nexus is refused). sdk/
+#   stays out without --sdk-site. With it (a test build of a release, X.Y.Z), the whole sdk/ goes up under
+#   downloads/<version>-beta.<n>/ only, after lib/beta_sdk.py: every package is <version>-beta.<n>, no packed file
+#   holds a word of the private list (KILN_PRIVATE_WORDS, outside the repository; missing: refused), and the server
+#   holds no other SDK under this number (a rerun of the same files goes on; a fix is beta <n+1>). /kiln/api/, the
+#   hosted MCP server's data, the roadmap and the site stay as they are (releasing.md, "A test build's SDK").
 # 1. Checks the folder: built from a commit (README.txt says so; a test build of the working tree is refused before
 #    anything else), SHA256SUMS, the updater signatures against the launcher's built-in key in tauri.conf.json.
 #    The draft must hold both files of the runtime the launchers download (runtime/kiln-runtime-*.tar.zst and .zip), whole.
@@ -40,8 +45,8 @@
 # 4. The roadmap (a release, never a test build; releasing.md "The roadmap"): once the GitHub release is published,
 #    tools/release/roadmap.py ship moves the version to the released ones in tools/release/roadmap/roadmap.json (its date:
 #    the GitHub publish time in New York); publish.sh prints the command that commits it, then roadmap.py deploy updates
-#    and deploys the frostdev.io checkout in KILN_SITE_DIR (default ~/Work/frostdev.io). A roadmap failure never fails or
-#    undoes the release: a loud warning names the retry, and the exit status is the release's.
+#    and deploys the site checkout in KILN_SITE_DIR (default ~/Work/frostdev.io; another site: lib/site-env.sh). A roadmap
+#    failure never fails or undoes the release: a loud warning names the retry, and the exit status is the release's.
 # 2b. The hosted MCP server (a release, never a test build): sdk/kiln-mcp-data-<version>.zip into $KILN_RELEASE_DIR/mcp/,
 #    and its current.zip link moves forward (latest_mcp below; docs/kiln/modding/mcp.md, tools/mcp-host). Afterwards
 #    (or after GitHub/Nexus/Docker in a resumed run that skipped frostdev.io), check_mcp_health (lib/mcp_health.py) reads
@@ -80,9 +85,11 @@ r() { if ((dry)); then printf 'would run:'; printf ' %q' "$@"; echo; else "$@"; 
 # what stays out of downloads/<version>/: sums_skip (a grep -E alternative of SHA256SUMS paths) and rsync_skip
 publish_filter() {
   sums_skip='nexus|updates' rsync_skip=(--exclude updates/ --exclude /nexus/ --exclude /SHA256SUMS)
-  if [[ $channel == beta ]]; then
+  if [[ $channel == beta ]] && ((beta_sdk)); then
+    echo "a test build: sdk/ goes up under downloads/$name/ only; /kiln/api/, the MCP data and the roadmap stay"
+  elif [[ $channel == beta ]]; then
     sums_skip+='|sdk' rsync_skip+=(--exclude /sdk/)
-    echo "a test build: sdk/ stays out (its packages carry the release's version)"
+    echo "a test build: sdk/ stays out; --sdk-site publishes it under downloads/$name/sdk/"
   elif ((sdk_site)); then
     echo "sdk/feed/ and sdk/api/ go up too (--sdk-site): the NuGet feed and the API reference become public"
   else
@@ -106,6 +113,15 @@ if [[ -n $beta ]]; then
 fi
 tag=v$name
 remote=${KILN_RELEASE_DIR:-/opt/frostdev-downloads/kiln}
+
+# KILN_SITE_DIR, KILN_SITE_ORIGIN, KILN_SITE_LIVE_HOST, KILN_SITE_LIVE_LINK: the environment, else
+# ~/.config/kiln-release/site.env. A wrong site stops here, before anything is public (a test build never touches the
+# site's pages: its live revision does not matter)
+source "$here/lib/site-env.sh"
+load_site_env
+site_check=("$here/roadmap.py")
+if [[ $channel != beta ]] && ((!dry)); then site_check+=(--live); fi
+check_site_env "${site_check[@]}"
 
 echo "== checking $dir ($name, $channel)"
 python3 "$here/lib/release.py" sums "$dir" --check
@@ -137,6 +153,28 @@ else
     fi
   done
 fi
+
+# a test build's SDK (--sdk-site): checked here, before anything is uploaded (lib/beta_sdk.py)
+beta_sdk=0
+if [[ $channel == beta ]] && ((sdk_site)); then
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "a test build of $version packs its SDK with the release's own version: it never goes up (leave out --sdk-site)" >&2; exit 2; }
+  [[ -d $dir/sdk ]] || { echo "no sdk/ in $dir: leave out --sdk-site" >&2; exit 2; }
+  python3 -I "$here/lib/beta_sdk.py" versions "$dir" --name "$name" || { rc=$?; echo "nothing was uploaded (--sdk-site)" >&2; exit "$rc"; }
+  python3 -I "$here/lib/beta_sdk.py" words "$dir" --repo "$repo_dir" || { rc=$?; echo "nothing was uploaded (--sdk-site)" >&2; exit "$rc"; }
+  beta_sdk=1
+fi
+# one number is never two SDKs: what the server holds under downloads/<name>/sdk/ must be this folder's (a run that
+# stopped goes on), else nothing is uploaded. The listing ends END-OF-LIST: a cut connection is not an empty folder
+beta_sdk_once() {
+  local d=$remote/downloads/$name/sdk listing rc=0
+  if ((dry)); then echo "would check: $host:$d/ is not there, or holds these files only"; return 0; fi
+  listing=$(mktemp)
+  ssh "$host" "$(printf 'd=%q; if [ -e "$d" ] || [ -L "$d" ]; then cd "$d" && find -L . -type f -exec sha256sum {} + || exit 1; fi; echo END-OF-LIST' "$d")" >"$listing" ||
+    { rm -f "$listing"; echo "cannot read $host:$d/, so nobody knows what is under $name: nothing was uploaded" >&2; exit 1; }
+  python3 -I "$here/lib/beta_sdk.py" same "$dir/sdk" --listing "$listing" --name "$name" || rc=$?
+  rm -f "$listing"
+  ((rc == 0)) || { echo "nothing was uploaded" >&2; exit "$rc"; }
+}
 
 # the channels this folder moves: a test build only beta; a release its own, dev for a stable one (unless
 # --no-dev-channel), and beta unless --no-beta-channel or the beta channel names a newer test build already
@@ -285,7 +323,7 @@ release_notes_url() {
   if [[ $slug =~ ^[0-9]+\.[0-9]+\.[0-9]+-(.+)$ ]]; then
     slug=${BASH_REMATCH[1]}
   fi
-  printf 'https://frostdev.io/kiln/announcements/%s\n' "${slug//./-}"
+  printf '%s/announcements/%s\n' "${KILN_SITE_ORIGIN:-https://frostdev.io/kiln}" "${slug//./-}"
 }
 
 update_status_feed() {
@@ -370,10 +408,11 @@ runtime_served() { # address tries
 
 echo "== frostdev.io ($host:$remote)"
 if ask "Upload $name to $host:$remote/downloads/$name?"; then
+  if ((beta_sdk)); then beta_sdk_once; fi
   r ssh "$host" mkdir -p "$remote/downloads"
   # The download folder excludes Nexus builds and update manifests (published separately), and without --sdk-site the
   # NuGet feed and the API reference (publish_filter: the same paths out of the rsync and out of the SHA256SUMS); a
-  # test build's sdk/ never goes up (its packages carry the release's version)
+  # test build's whole sdk/ stays out without it
   publish_filter
   grep -Ev "^[0-9a-f]+  ($sums_skip)/" "$dir/SHA256SUMS" >"$sums"
   r rsync -a --chmod=D755,F644 "${rsync_skip[@]}" "$dir/" "$host:$remote/downloads/$name/"
@@ -433,19 +472,27 @@ if [[ $channel != beta ]] && ((gh_published && !mcp_health_checked)); then
   check_mcp_health
 fi
 
-# 4. the roadmap: the version as released on frostdev.io/kiln/roadmap. Its failure is a warning, never the release's
+# 4. the roadmap: the version as released on the site's roadmap page. Its failure is a warning, never the release's
 roadmap_warning=""
 if [[ $channel != beta ]]; then
-  echo "== Roadmap (frostdev.io/kiln/roadmap)"
+  site_pages=${KILN_SITE_ORIGIN:-https://frostdev.io/kiln}
+  echo "== Roadmap (${site_pages#https://}/roadmap)"
   site_dir=${KILN_SITE_DIR:-$HOME/Work/frostdev.io}
   roadmap=(python3 -I "$here/roadmap.py")
   roadmap_file=tools/release/roadmap/roadmap.json
   deploy_args=(deploy "$site_dir" --version "$version")
   ((yes && !dry)) && deploy_args+=(--yes)
   commit_cmd="git -C $(printf %q "$repo_dir") commit -m $(printf %q "Kiln roadmap: $version released") -- $roadmap_file"
+  # by hand, roadmap.py reads only the environment: the retry names another site itself
+  site_vars=""
+  if [[ -v KILN_SITE_ORIGIN ]]; then
+    printf -v site_vars 'KILN_SITE_ORIGIN=%q KILN_SITE_LIVE_HOST=%q KILN_SITE_LIVE_LINK=%q ' "$KILN_SITE_ORIGIN" "$KILN_SITE_LIVE_HOST" "$KILN_SITE_LIVE_LINK"
+  fi
+  deploy_cmd="${site_vars}python3 -I $(printf %q "$here/roadmap.py") $(printf '%q ' "${deploy_args[@]}")"
+  deploy_cmd=${deploy_cmd% }
   retry="  python3 -I $(printf %q "$here/roadmap.py") ship $version   (add --date YYYY-MM-DD if GitHub has no publish date)
   $commit_cmd
-  python3 -I $(printf %q "$here/roadmap.py") ${deploy_args[*]}"
+  $deploy_cmd"
   if ((dry)); then
     "${roadmap[@]}" check "$version" || echo "WARNING: the roadmap check failed (above): the real run would not update the roadmap" >&2
     r "${roadmap[@]}" ship "$version"
@@ -463,7 +510,7 @@ $retry"
       echo "  $commit_cmd"
     fi
     "${roadmap[@]}" "${deploy_args[@]}" || roadmap_warning="roadmap.py deploy failed or was declined (above). The source is shipped; to retry the site:
-  python3 -I $(printf %q "$here/roadmap.py") ${deploy_args[*]}"
+  $deploy_cmd"
   fi
   # said now as well as at the end: a later step (Nexus Mods) may stop the script first
   if [[ -n $roadmap_warning ]]; then echo "WARNING: ROADMAP NOT UPDATED: $roadmap_warning" >&2; fi
@@ -508,7 +555,7 @@ if [[ -n ${mcp_warning:-} ]]; then
   printf '\n== Hosted MCP server version check\n%s\n' "$mcp_warning" >&2
 fi
 if [[ -n $roadmap_warning ]]; then
-  printf '\n%s\nWARNING: ROADMAP NOT UPDATED. The release %s itself is published; only frostdev.io/kiln/roadmap is behind.\n%s\n%s\n' \
-    "$(printf '!%.0s' {1..100})" "$name" "$roadmap_warning" "$(printf '!%.0s' {1..100})" >&2
+  printf '\n%s\nWARNING: ROADMAP NOT UPDATED. The release %s itself is published; only %s/roadmap is behind.\n%s\n%s\n' \
+    "$(printf '!%.0s' {1..100})" "$name" "${site_pages#https://}" "$roadmap_warning" "$(printf '!%.0s' {1..100})" >&2
 fi
 exit 0

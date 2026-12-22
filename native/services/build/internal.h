@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../gameplay/include/kiln_zone_box.h"
 #include "kept_chunks.h"
 #include "kiln_api.h"
 #include "services/kiln_build.h"
@@ -75,7 +76,7 @@ extern Stats S;
 // other services (on_ready; may be null)
 extern const KilnSpawnApi* g_spawn;
 extern const KilnWorldApi* g_world;
-extern const KilnGameplayApi* g_gameplay;
+extern const KilnZoneBoxApi* g_zone_box;  // kiln.gameplay's box check; null = RespectZones edits are refused
 
 uintptr_t server_world();
 bool tick_thread();
@@ -115,7 +116,9 @@ inline int32_t cell_of(const VoxelWorld& v, int axis, double m) {
 inline double cell_lo(const VoxelWorld& v, int axis, int32_t c) { return v.origin[axis] + c * v.cell; }
 
 // checks shared by voxel and prop edits (policy.cpp)
-uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);  // 0 = allowed
+// RespectZones (policy.cpp): the zone that denies `action` to `actor` somewhere in the box (touching it is not inside),
+// 0 = allowed, ~0u = it cannot be checked (detail set).
+uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar);
 // The first of `boxes` ({lo, hi} metres) that touches a player base, reading the base list once (write_blocks);
 // boxes.size() when none does. An unreadable base list refuses as touches_base does: 0 (detail set).

@@ -5584,6 +5584,9 @@
       "addonNeedsTip": "Une extension pour {name} : ses fichiers vont dans le dossier de ce mod, elle ne fait donc rien tant que {name} n'est pas aussi activé dans ce profil.",
       "changed": "Modifié sur le disque",
       "changedTip": "Ses fichiers ont été modifiés dans son dossier depuis leur import par Kiln. Utilisez les fichiers modifiés pour les charger, avec le nom et les infos qu'ils donnent maintenant.",
+      "betaBuilt": "Créé avec {version} bêta {n} ; recompilez-le pour {target}",
+      "betaBuiltNewer": "Créé avec {version} bêta {n}, plus récent que ce Kiln (bêta {game}) : mettez Kiln à jour",
+      "betaBuiltTip": "Créé avec une version de test de Kiln. L'API des mods peut changer d'une version de test à l'autre.",
       "olderGame": "Créé avant la mise à jour du jeu",
       "olderGameLikely": "Sans doute créé avant la mise à jour du jeu",
       "olderGameTip": "Créé avant la mise à jour actuelle du jeu. Il risque de ne pas fonctionner tant que son auteur ne l'a pas mis à jour.",
@@ -6017,7 +6020,8 @@
         "one": "{count} notification fermée",
         "other": "{count} notifications fermées"
       },
-      "closeAllCount": "Tout fermer ({count})"
+      "closeAllCount": "Tout fermer ({count})",
+      "earlierButton": "{button} : {title}"
     }
   },
   "api": {
@@ -8824,6 +8828,8 @@
         "standaloneEml": "{writer} a modifié {file} au dernier lancement sans conserver la paire de sauvegardes propres de Kiln. Vérifier les fichiers dans Steam tant que {writerFile} reste dans le dossier du jeu reproduira cet écart au lancement suivant. Continuez d'utiliser {writerFile} sans répéter la vérification Steam, ou déplacez {writerFile} hors du dossier du jeu avant de vérifier une fois dans Steam pour Kiln.",
         "verifyLoopTitle": "Steam a déjà vérifié les fichiers du jeu, mais quelque chose les modifie à chaque lancement",
         "verifyLoop": "La vérification des fichiers par Steam a déjà eu lieu pour ce jeu, mais les données ont de nouveau changé. Un autre chargeur de mods ou un autre outil les réécrit à chaque lancement du jeu : une nouvelle vérification dans Steam n'y changera rien.",
+        "verifyLoopWaitingTitle": "Kiln a demandé à Steam de vérifier les fichiers du jeu, mais ils ont de nouveau changé depuis",
+        "verifyLoopWaiting": "Kiln a demandé à Steam de vérifier les fichiers du jeu le {verifyAt} et n'a pas encore vu cette vérification se terminer, mais les données ont changé depuis. Si un autre chargeur de mods ou un autre outil les réécrit à chaque lancement du jeu, une nouvelle vérification dans Steam n'y changera rien.",
         "verifyLoopLoaders": "Kiln a trouvé {staleBackupLoaders} et l'ancienne sauvegarde {staleBackupFiles} : sortez l'ancienne sauvegarde du dossier du jeu, et sortez aussi ces chargeurs ou désactivez-les, avant de vérifier à nouveau."
       },
       "outside-loader": {
@@ -8928,7 +8934,10 @@
         "placed": "Éléments à placer : {placed}.",
         "items": "Objets qui se trouvaient peut-être dans ses coffres : {items}.",
         "copied": "Kiln a copié le monde d'avant cela dans {folder}.",
-        "notCopied": "Kiln n'a pas pu copier le monde avant : {why}."
+        "notCopied": "Kiln n'a pas pu copier le monde avant : {why}.",
+        "keptTitle": "Un mod manque : ce qu'il a placé reste sous forme d'objets ordinaires",
+        "keptText": "Il manque à ce démarrage un mod dont des objets sont placés dans un monde. Rien n'est perdu : ils restent là comme des objets ordinaires du jeu, avec leur contenu, jusqu'au retour du mod. Entre-temps, les verrous et les règles propres au mod ne s'appliquent pas.",
+        "kept": "Conservés comme objets ordinaires : {kept}."
       },
       "voxel-store": {
         "title": "Le monde dépasse la mémoire de construction vanilla",
@@ -8975,7 +8984,8 @@
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
         "notCopied": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",
-        "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln."
+        "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",
+        "kept": "Réinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nRelancez via Kiln."
       },
       "voxel-store": "Fermez les applications gourmandes en mémoire (navigateurs, autres jeux) avant de charger de grands mondes afin que Kiln dispose de suffisamment de RAM libre.\nSi vous avez défini un plafond manuel, ouvrez {config} et augmentez {setting} (ou définissez-le sur 0 pour utiliser automatiquement la RAM disponible).",
       "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."
@@ -9598,5 +9608,216 @@
   },
   "kwDeck": {
     "readOnly": "Votre rôle peut les consulter mais pas les modifier."
+  },
+  "modInstall": {
+    "update": "Passer en {version}",
+    "newUpload": "Prendre le nouveau fichier",
+    "newUploadOf": "{version}, remise en ligne",
+    "updateButton": "Mettre à jour",
+    "updateCount": {
+      "one": "Mettre à jour {count} mod",
+      "other": "Mettre à jour {count} mods"
+    },
+    "updateAll": "Tout mettre à jour ({count})",
+    "whatsNew": "Nouveautés",
+    "checking": "Vérification…",
+    "updating": "Mise à jour…",
+    "waiting": "Prêt. S'installe quand vous fermez le jeu.",
+    "openPage": "Ouvrir la page",
+    "checkAgain": "Vérifier à nouveau",
+    "tryAgain": "Réessayer",
+    "updateKiln": "Mettre Kiln à jour",
+    "updateKilnThenMod": "Mettre Kiln à jour, puis le mod",
+    "noKilnYet": "Aucun Kiln capable de le lancer n'est encore sorti.",
+    "updatesWith": "Mis à jour avec {pack}",
+    "manageMyself": "Le gérer moi-même",
+    "letPack": "Laisser {pack} le gérer",
+    "goBack": "Revenir à {version}",
+    "staysOn": "Reste en {version}",
+    "news": {
+      "one": "{count} mod a été mis à jour.",
+      "other": "{count} mods ont été mis à jour."
+    },
+    "failedTitle": "La mise à jour n'a pas été installée",
+    "why": {
+      "notChecked": "Impossible de vérifier {name}. Vérifiez à nouveau.",
+      "sourceMoved": "{name} indique désormais une autre source de mise à jour. Confirmez-la dans le menu du mod, puis vérifiez à nouveau.",
+      "notNewer": "{name} n'a pas de version plus récente.",
+      "noChecksum": "Kiln ne peut pas vérifier le téléchargement de {name}. Récupérez-le sur sa page.",
+      "needsNewerKiln": "{name} {version} demande un Kiln plus récent.",
+      "notPremium": "Nexus Mods demande Premium pour télécharger {name} ici. Récupérez-le sur sa page.",
+      "pinned": "{name} vient d'un modpack et se met à jour avec lui.",
+      "stays": "Vous avez choisi de rester sur cette version de {name}.",
+      "undone": "Vous avez quitté {name} {version}. Cette version reste dans la liste des versions du mod.",
+      "unavailable": "{name} ne peut pas être mis à jour ici."
+    },
+    "short": {
+      "notChecked": "Vérification impossible",
+      "notNewer": "Pas de version plus récente",
+      "noChecksum": "Kiln ne peut pas vérifier son téléchargement",
+      "needsNewerKiln": "Demande un Kiln plus récent",
+      "notPremium": "Nexus Mods demande Premium pour cela",
+      "pinned": "Apporté par un modpack",
+      "stays": "Vous restez sur cette version",
+      "undone": "Vous avez quitté cette version",
+      "unavailable": "Impossible à mettre à jour ici"
+    },
+    "ask": {
+      "unknownFit": "Kiln ne peut pas savoir si {name} {version} convient à votre jeu.",
+      "shared": "Le serveur et les joueurs ont besoin de la même version de {name}.",
+      "dataTooBig": "{name} a plus de 64 Mo de données : Kiln n'en fait pas de copie. Vous pourrez revenir à l'ancienne version, mais pas aux anciennes données.",
+      "together": "Ceux-ci se mettent à jour ensemble.",
+      "running": "Le jeu est lancé. Le téléchargement commence maintenant et la mise à jour s'installe quand vous fermez le jeu.",
+      "serverProfile": "Ce profil appartient à un serveur. Le serveur a peut-être besoin des versions que vous avez.",
+      "keepsNone": "Les paramètres ne gardent aucune version précédente : vous ne pourrez pas revenir en arrière.",
+      "brings": "{name} a aussi besoin de {others}. L'ajouter également ?",
+      "authors": "{name} indique désormais d'autres auteurs : {candidate}. Votre copie est de {installed}.",
+      "authorsUnknown": "Kiln ne peut pas savoir qui a fait cette version de {name}.",
+      "notInstalled": "Cette version de {name} vient d'un pack Crucible que vous n'avez pas.",
+      "canGoBack": "Si ça ne marche pas, vous pourrez revenir à {from}."
+    },
+    "window": {
+      "title": "Mettre à jour",
+      "titleOne": "Mettre à jour {name}",
+      "titleAll": "Tout mettre à jour",
+      "titleResult": "Mises à jour",
+      "planning": "Recherche de ce qui changerait…",
+      "working": "Téléchargement et vérification…",
+      "nothing": "Il n'y a rien à mettre à jour.",
+      "notUpdating": "Non mis à jour",
+      "include": "Mettre à jour {name}",
+      "fits": "Convient à votre Kiln",
+      "size": "{size} à télécharger",
+      "published": "Sortie : {date}",
+      "fromPack": "Du pack Crucible {pack}",
+      "changes": "Lire les changements",
+      "unknown": {
+        "one": "Kiln ne peut pas savoir si {count} de ces mods convient à votre jeu.",
+        "other": "Kiln ne peut pas savoir si {count} de ces mods conviennent à votre jeu."
+      },
+      "unknownBack": "Si l'un d'eux ne marche pas, vous pourrez revenir à votre version actuelle.",
+      "leaveOut": "Les laisser de côté",
+      "notes": "Nouveautés de {version}",
+      "background": "Continuer en arrière-plan",
+      "canceling": "Annulation…",
+      "canceled": "Annulé. Rien n'a été modifié.",
+      "notCheckedMany": {
+        "one": "Impossible de vérifier {count} mod. Vérifiez à nouveau.",
+        "other": "Impossible de vérifier {count} mods. Vérifiez à nouveau."
+      },
+      "pinnedMany": {
+        "one": "{count} mod vient d'un modpack et se met à jour avec lui.",
+        "other": "{count} mods viennent d'un modpack et se mettent à jour avec lui."
+      }
+    },
+    "result": {
+      "done": {
+        "one": "{count} mod mis à jour",
+        "other": "{count} mods mis à jour"
+      },
+      "failed": {
+        "one": "{count} non mis à jour",
+        "other": "{count} non mis à jour"
+      },
+      "addAndUpdate": "Ajouter et mettre à jour",
+      "notNow": "Pas maintenant",
+      "updateAnyway": "Mettre à jour quand même"
+    },
+    "fail": {
+      "network": "Le téléchargement s'est interrompu.",
+      "hashMismatch": "Le fichier téléchargé n'est pas celui que sa page annonce, donc rien n'a changé.",
+      "refused": "Kiln ne l'a pas installé, donc rien n'a changé.",
+      "needsKiln": "Il demande un Kiln plus récent.",
+      "unsupported": "Kiln ne peut pas utiliser ce fichier.",
+      "changed": "Vos mods ont changé entre-temps.",
+      "gone": "Le profil ou la nouvelle version n'existe plus.",
+      "disk": "Kiln n'a pas pu écrire ses fichiers. Vérifiez que le disque n'est pas plein.",
+      "canceled": "Vous avez annulé.",
+      "unknown": "Il n'a pas été installé.",
+      "stops": "{other} ne marcherait plus, donc rien n'a changé."
+    },
+    "wait": {
+      "prefix": "Pas mis à jour tout seul : {why}",
+      "serverBound": "Ce profil appartient à un serveur.",
+      "serverElsewhere": "Le serveur tourne sur un autre ordinateur.",
+      "packBrings": "Un modpack apporte ce mod.",
+      "packCopy": "C'est une copie tirée d'un pack Crucible.",
+      "fromNexus": "Les mises à jour de Nexus Mods attendent que vous appuyiez sur Mettre à jour.",
+      "gameOpen": "Il attend que le jeu soit fermé.",
+      "busy": "Kiln est occupé à autre chose.",
+      "notChecked": "La dernière recherche de mises à jour n'a pas abouti.",
+      "sameVersion": "La même version a été remise en ligne.",
+      "notCompatible": "Kiln ne peut pas savoir s'il convient.",
+      "otherSource": "Kiln ne peut pas savoir s'il vient du même endroit que votre copie.",
+      "otherOwner": "Sa page de téléchargement appartient maintenant à un autre compte.",
+      "otherAuthor": "Kiln ne peut pas savoir s'il est des mêmes auteurs.",
+      "bringsAnother": "Cela changerait aussi un autre mod.",
+      "sharedWithServer": "Le serveur et les joueurs ont besoin de la même version.",
+      "dataTooBig": "Ses données sont trop grosses pour être copiées.",
+      "noWayBack": "Les paramètres ne gardent aucune version à laquelle revenir.",
+      "noDate": "Sa source ne donne pas de date de sortie.",
+      "futureDate": "Sa date de sortie est dans le futur.",
+      "wrongClock": "L'horloge de votre ordinateur semble fausse.",
+      "tooNew": "Il s'installe tout seul un jour après sa sortie.",
+      "groupWaits": "Il se met à jour avec {other}, qui attend."
+    },
+    "choice": {
+      "label": "Mises à jour de ce mod",
+      "automatic": "Automatiques",
+      "ask": "Me demander",
+      "stay": "Rester en {version}",
+      "mainOff": "Les mises à jour automatiques sont désactivées.",
+      "turnOn": "Les activer"
+    },
+    "toast": {
+      "updatedOne": "{name} est maintenant en {version}",
+      "updatedMany": {
+        "one": "{count} mod mis à jour",
+        "other": "{count} mods mis à jour"
+      },
+      "wentBack": "{name} est de nouveau en {version}",
+      "wentBackMany": "Tout est redevenu comme avant",
+      "removed": "{name} a de nouveau été retiré",
+      "canceled": "Annulé. Rien ne change quand vous fermez le jeu.",
+      "notWaiting": "La mise à jour n'attendait plus.",
+      "afterClose": "Mis à jour après la fermeture du jeu : {names}",
+      "notApplied": "{names} n'a pas été mis à jour",
+      "notAppliedAll": "Les mises à jour en attente n'ont pas été installées",
+      "atStart": "À propos de votre dernière mise à jour",
+      "needsAnswer": "Une mise à jour attend votre réponse",
+      "show": "Afficher",
+      "found": "La liste montre ce que vous pouvez mettre à jour. Rien n'a encore été téléchargé."
+    },
+    "undo": {
+      "title": "Revenir en arrière",
+      "action": "Revenir en arrière",
+      "failed": "Impossible de revenir en arrière",
+      "no": "Cette mise à jour ne peut plus être annulée.",
+      "backTo": "{name} revient à {version}.",
+      "asBefore": "{name} revient à son état d'avant.",
+      "settingsGone": "La copie de ses réglages a été nettoyée : les réglages restent tels quels.",
+      "dataOf": "Données de {name}",
+      "keepData": "Garder les données d'aujourd'hui",
+      "oldData": "Utiliser les données d'avant",
+      "alsoFor": "Cela les change aussi pour {profiles}.",
+      "noCopy": "Il n'y a pas de copie de ses données d'avant : celles d'aujourd'hui restent.",
+      "leaves": "Retiré à nouveau, car la mise à jour l'avait ajouté : {names}"
+    },
+    "history": {
+      "open": "Ce qui a changé",
+      "title": "Ce qui a changé",
+      "empty": "Aucune mise à jour pour l'instant.",
+      "added": "{name} ajouté",
+      "undone": "Annulée"
+    },
+    "settings": {
+      "automatic": "Mettre les mods à jour tout seuls",
+      "automaticHint": "Kiln vérifie une fois par jour et met à jour les mods que vous réglez sur Automatiques dans leurs détails. Une nouvelle version attend d'abord un jour.",
+      "shared": "Aussi les mods dont le serveur et ses joueurs ont besoin dans la même version",
+      "sharedHint": "Laissez désactivé, sauf si vous savez que votre serveur accepte une autre version.",
+      "newer": "Un Kiln Launcher plus récent a enregistré ces choix : les mises à jour automatiques sont désactivées.",
+      "unreadable": "Kiln ne peut pas lire les choix enregistrés : les mises à jour automatiques sont désactivées. En changer un les enregistre à nouveau.",
+      "notSaved": "Le choix n'a pas été enregistré"
+    }
   }
 }

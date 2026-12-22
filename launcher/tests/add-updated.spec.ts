@@ -25,8 +25,24 @@ test("a newer file of a mod in the profile says Updated with both versions; Undo
   const t = toastWith(page, "Updated More Hotbars: 2.1.0 → 2.2.0");
   await expect(t).toBeVisible({ timeout: 8000 });
   await expect(page.locator(".k-toast").filter({ hasText: "Added More Hotbars" })).toHaveCount(0);
+  // (33.25, HTR: Library → Add → a newer zip of Shaper) Undo is never the only button: a plain OK first, Undo quiet after
+  const buttons = t.locator(".k-toast-actions button");
+  await expect(buttons).toHaveText(["OK", "Undo"]);
+  await expect(buttons.first()).toHaveClass(/\bk-btn-primary\b/);
+  await expect(buttons.last()).toHaveClass(/\bk-btn-ghost\b/);
+  await expect(buttons.last()).not.toHaveClass(/\bk-btn-primary\b/);
   await t.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".k-toast").filter({ hasText: "Undone" })).toBeVisible({ timeout: 5000 });
+});
+
+test("OK closes the Updated notice and leaves the update in place", async ({ page }) => {
+  await desktop(page);
+  await drop(page, "more-hotbars-2.2.0.zip");
+  const t = toastWith(page, "Updated More Hotbars: 2.1.0 → 2.2.0");
+  await expect(t).toBeVisible({ timeout: 8000 });
+  await t.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(t).toHaveCount(0);
+  await expect(page.locator(".k-toast").filter({ hasText: "Undone" })).toHaveCount(0);
 });
 
 test("a new mod says Added; the same version again says what it said before", async ({ page }) => {

@@ -184,7 +184,7 @@
 - `WrapResult(bool Ok, string? Reason, TWrap? Wrap)`
 - `Ok { get; init; } -> bool` — True when the wrap was made.
 - `Reason { get; init; } -> string?` — Why not: another mod replaces the program (named), the program is not in that world, native SET is loaded.
-- `Wrap { get; init; } -> TWrap?` — The wrap; null when not `Ok`.
+- `Wrap { get; init; } -> TWrap?` — The wrap; null when not `Ok`, except for a call of a mod that has unloaded (since 1.0): a wrap that does nothing.
 
 ## WrapStage `0.2.4` — Where a stage runs relative to the game's update.
 enum: Before, Replace, After

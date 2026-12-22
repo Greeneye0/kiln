@@ -1237,7 +1237,9 @@ struct Item {
 }
 
 /// Every folder and file of `entries` below `root`, folders before what is in them. A link or a special file stops it
-/// (named); `nexus/*.lock` files and the hash cache (`state/file-hashes.json`) are left out.
+/// (named); the lock files of the data folder's folders (`nexus/instance.lock`, `crucible/instance.lock`, ...: an empty
+/// `*.lock` directly in one of [`df::LOCK_FOLDERS`], [`df::is_subdir_lock`], never read: kiln#381) and the hash cache
+/// (`state/file-hashes.json`) are left out.
 fn walk_source(root: &Path, entries: &[String], style: PathStyle, out: &mut Vec<Item>) -> Result<()> {
     fn go(root: &Path, names: &mut Vec<String>, style: PathStyle, out: &mut Vec<Item>) -> Result<()> {
         let path = names.iter().fold(root.to_path_buf(), |p, n| p.join(n));
@@ -1260,7 +1262,7 @@ fn walk_source(root: &Path, entries: &[String], style: PathStyle, out: &mut Vec<
             ));
         }
         if m.is_file() {
-            let lock = df::is_subdir_lock(names, style);
+            let lock = df::is_subdir_lock(names, m.len(), style);
             let cache = names.len() == 2 && style.same_name(&names[0], df::HASH_CACHE[0]) && style.same_name(&names[1], df::HASH_CACHE[1]);
             if !(lock || cache) {
                 out.push(Item { names: names.clone(), dir: false });
@@ -1688,7 +1690,10 @@ fn stopped(step: Step) -> Error {
 /// A move never copies into, replaces or removes anything in the target that it did not make: an entry the target
 /// keeps for itself (its state or settings folder, [`crate::data_folder::own_entries`]) is not copied and stays in the
 /// old folder; a file or folder already there fails the move (`conflict`). `state/file-hashes.json` (a cache keyed by
-/// absolute paths) is never copied.
+/// absolute paths) is never copied, and lock files never are (`quick.lock` and the others at the top,
+/// [`df::TOP_LOCKS`], the save backups' lock folder, and below the top the empty `*.lock` files directly in the
+/// launcher's lock folders, `crucible/instance.lock` and the others of [`df::is_subdir_lock`], some of which a running
+/// launcher holds): never read either, the new place's owner makes its own.
 ///
 /// A cancel, an error, a full disk or a file that cannot be read before the commit: what the move made in the target
 /// is removed (also the file a failed copy step had just made), the journal too, and the old place is as it was and in
@@ -2369,11 +2374,12 @@ fn save_result(default: &Path, journal: &mut Journal, c: &Cleanup, state: &str) 
 /// Removes the old copy of a committed move, file by file, by the file record: an old file goes only when its sha256
 /// is the record's (for a rewritten file, the old one's) and the file in the new place has the record's sha256, or the
 /// one the move itself wrote there after the commit ([`Journal::rewritten_after`]); it is removed as the file that was
-/// proved (`remove_old_file`). Then the hash cache
-/// (`state/file-hashes.json`, by its exact name, not in a `state` the old root keeps for itself), the lock files
-/// (`quick.lock`, `data-folder.lock`, `nexus/*.lock`, the save backups' lock folder `save-locks/`), the old markers, the
-/// folders that are empty, and the old root itself when it is empty and is not the default root. Entries the launcher
-/// does not know, and entries the target kept for itself ([`Journal::skipped`]), are never removed. A cancel (between two
+/// proved (`remove_old_file`). Then the hash cache (`state/file-hashes.json`, by its exact name, not in a `state` the
+/// old root keeps for itself), the lock files (at the top [`df::TOP_LOCKS`]; in the launcher's lock folders of the
+/// entries it knows those of [`df::is_subdir_lock`], `nexus/instance.lock` and the others, by name and size and never
+/// read; the save backups' lock folder `save-locks/`), the old markers, the folders that are empty, and the old root
+/// itself when it is empty and is not the default root. Entries the launcher does not know, and entries the target kept
+/// for itself ([`Journal::skipped`]), are never removed. A cancel (between two
 /// files) stops it; the next call goes on, and a call when nothing is left removes what a running move could not (its own
 /// lock files, the empty old root). Without proof (no committed move, the folder in use is not `to`, the marker's id or the record's differs, no
 /// record) nothing is removed and the result says where the old folder is. Nor while a known game's profile names a
@@ -2461,8 +2467,10 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         }
     }
     // what is left of the launcher's own entries: the hash cache (by its exact name, never in a `state` the old root
-    // keeps for itself), lock files (`quick.lock`, `data-folder.lock`, `nexus/*.lock`), the old markers, then empty
-    // folders. One that cannot be removed is kept, with the OS error (the next call tries again).
+    // keeps for itself), lock files (`df::TOP_LOCKS` at the top, those of its lock folders: `nexus/instance.lock`,
+    // `state/render-startup.lock`, ... by `df::is_subdir_lock`; removed by name and size, never read: this launcher may
+    // still hold them until its restart), the old markers, then empty folders. One that cannot be removed
+    // is kept, with the OS error (the next call tries again).
     let st = PathStyle::of(env);
     let is = |a: &str, b: &str| st.same_name(a, b);
     let file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
@@ -2486,19 +2494,28 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         }
     }
     let recorded: BTreeSet<PathBuf> = record.files.iter().filter_map(|f| below(&from, &f.path)).collect();
-    for e in journal.entries.iter().filter(|e| e.known) {
-        let p = from.join(&e.name);
-        if (is(&e.name, "nexus") || is(&e.name, "updates")) && no_link_on_the_way(&from, &p) {
-            for l in std::fs::read_dir(&p).into_iter().flatten().flatten() {
-                if l.file_name().to_string_lossy().to_lowercase().ends_with(".lock") && file(&l.path()) {
-                    remove(&l.path(), &mut c);
-                }
+    // the launcher's lock folders in the entries the move knows (one it does not know stays whole): their empty
+    // `*.lock` files (`df::is_subdir_lock`), told by name and size as the move told them
+    for f in df::LOCK_FOLDERS {
+        let Some(e) = journal.entries.iter().find(|e| e.known && is(&e.name, f[0])) else { continue };
+        let dir = f[1..].iter().fold(from.join(&e.name), |p, n| p.join(n));
+        if !no_link_on_the_way(&from, &dir) {
+            continue;
+        }
+        for l in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let mut names: Vec<String> = std::iter::once(e.name.clone()).chain(f[1..].iter().map(|n| n.to_string())).collect();
+            names.push(l.file_name().to_string_lossy().into_owned());
+            if std::fs::symlink_metadata(l.path()).is_ok_and(|m| m.is_file() && df::is_subdir_lock(&names, m.len(), st)) {
+                remove(&l.path(), &mut c);
             }
         }
+    }
+    for e in journal.entries.iter().filter(|e| e.known) {
+        let p = from.join(&e.name);
         remove_empty_dirs(&p, &to_root.join(&e.name), &mut c.kept);
         report_unrecorded(&p, &recorded, &mut c.kept);
     }
-    for name in ["quick.lock", "library-usage.lock", df::LOCK, MARKER, MOVE_MARKER] {
+    for name in df::TOP_LOCKS.into_iter().chain([MARKER, MOVE_MARKER]) {
         let p = from.join(name);
         if file(&p) {
             remove(&p, &mut c);
@@ -2760,7 +2777,10 @@ pub mod partial_reason {
     pub const SPECIAL: &str = "it is not a plain file or folder";
     /// A top-level entry the journal does not list.
     pub const NOT_COPIED: &str = "the move copied nothing by this name";
-    /// A file the move never copies (`nexus/*.lock`, `state/file-hashes.json`).
+    /// A file the move never copies: the hash cache `state/file-hashes.json`, and a file with bytes in it where the old
+    /// folder has a lock file below the top (`nexus/instance.lock`, `crucible/instance.lock`, ...: an empty `*.lock`
+    /// directly in one of the launcher's lock folders, `data_folder::is_subdir_lock`). An older move's copy (kiln#381)
+    /// goes: one file with the old folder's (a hard link), or empty as the old folder's is.
     pub const NEVER_COPIED: &str = "the move never copies this file";
     /// An empty folder the old folder does not have.
     pub const NO_SUCH_FOLDER: &str = "the old folder has no such folder, so Kiln cannot tell that the move made it";
@@ -3003,12 +3023,12 @@ impl Recovery<'_> {
     /// What would prove the file at `t` (decided without reading it): a plain file at the same path in the old folder
     /// (no link on the way) with the same size and sha256, the same file under two names (a hard link; one file reached
     /// twice stays), for `servers/<id>.json` what the move writes from the old folder's file; or the beginning of the
-    /// old folder's file (a file the interrupted copy cut off; never a server record, which is written whole).
+    /// old folder's file (a file the interrupted copy cut off; never a server record, which is written whole). Where the
+    /// old folder has a lock file of [`df::is_subdir_lock`] (empty, by its size) and this is not one file with it (an
+    /// older move's copy, kiln#381): only when this one is empty too (the old one is never read). The hash cache never.
     fn plan(&self, names: &[String], t: &Path, tm: &std::fs::Metadata, src_dir: bool) -> ProofPlan {
         let stays = |why: &str| ProofPlan::Stays(why.into());
-        let never = df::is_subdir_lock(names, self.style)
-            || (names.len() == 2 && self.style.same_name(&names[0], df::HASH_CACHE[0]) && self.style.same_name(&names[1], df::HASH_CACHE[1]));
-        if never {
+        if names.len() == 2 && self.style.same_name(&names[0], df::HASH_CACHE[0]) && self.style.same_name(&names[1], df::HASH_CACHE[1]) {
             return stays(partial_reason::NEVER_COPIED);
         }
         if !src_dir {
@@ -3026,6 +3046,14 @@ impl Recovery<'_> {
             Identity::OneFile => return stays(guard_reason::ONE_FILE),
             Identity::Unknown => return stays(guard_reason::UNKNOWN),
             Identity::Different => {}
+        }
+        // a lock file of the launcher's (`df::is_subdir_lock`, the old folder's file told by its name and size) is never
+        // copied, but a move before 0.2.0-dev.33.25 copied them (kiln#381). The launcher's lock files are empty: one that
+        // is empty here too is that copy, proved by the old one's size and by reading this one. The old folder's is
+        // never read (Windows refuses reading a file another handle has locked, os error 33, and the running launcher
+        // holds some). One with bytes here is not that copy: it stays.
+        if df::is_subdir_lock(names, sm.len(), self.style) {
+            return if tm.len() == 0 { ProofPlan::Expect(Expect::Bytes(Vec::new()), false) } else { stays(partial_reason::NEVER_COPIED) };
         }
         // servers/<id>.json: the move wrote it with backupDir rewritten from the old root to the new one
         let server_record = names.len() == 2 && names[0] == "servers" && names[1].ends_with(".json");

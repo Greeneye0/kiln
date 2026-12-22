@@ -32,7 +32,9 @@ bool bridges_enabled();
 bool shadow_to_native_blocked();
 // Computes the login repair plan for `unlocked` using the player's current shadow levels when bridges are enabled.
 // Returns false when no native graph is published yet (caller falls back to native-only repair).
-bool repair_plan_for(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out);
+// kiln#395: unseen_learned as repair::plan_combined's.
+bool repair_plan_for(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out,
+                     bool unseen_learned = true);
 bool repair_plan_for_entity(uint32_t world, KilnEntity e, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out);
 // The game's join check of `unlocked` should wait briefly for Kiln.Skills to load carried `gameShadow` data when the save
 // holds native nodes that a shadow bridge in this tree could connect (and the player's shadow table doesn't connect them yet).

@@ -289,9 +289,14 @@ public sealed class HudLayoutStoreTests : IDisposable
     public void Worker_saves_an_accepted_edit_before_unload()
     {
         var key = new HudPanelKey("mod", "a/b😀");
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        bool Refused() { lock (backend.Logs) return backend.Logs.Any(l => l.Contains("will retry saving HUD layouts", StringComparison.Ordinal)); }
         HudLayouts.Debounce = TimeSpan.Zero;
         HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [key] = Layout });
-        Assert.True(SpinWait.SpinUntil(() => File.Exists(FilePath), TimeSpan.FromSeconds(5)));
+        // The worker is a timer on a pool thread, which a loaded machine can give more than 5 s late. It saves, or says that
+        // the replace was refused (Windows holds a new file now and then) and leaves the edit for the next flush.
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(FilePath) || Refused(), TimeSpan.FromSeconds(60)), "the worker saved nothing");
+        if (Refused()) HudLayouts.Flush();  // as at unload; not after a save, which must hold the edit by itself (Restart waits for its end)
         Restart();
         Assert.Equal(Layout, HudLayouts.Read(key));
         Assert.Single(Directory.GetFiles(_root));

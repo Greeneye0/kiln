@@ -153,14 +153,24 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     std::vector<std::array<KilnVec3, 2>> boxes;
     for (size_t i = 0; i < ready; ++i)
         if (dirty[i]) to_commit.push_back(i), boxes.push_back(changed[i]);
-    if ((w->flags & KILN_BUILD_F_RESPECT_ZONES) && !to_commit.empty())
-        for (size_t j = 0; j < to_commit.size(); ++j)
-            if (const uint32_t zone = zone_denies_box(w->actor, boxes[j][0], boxes[j][1], zone_action)) {
-                r.flags = KILN_BUILD_R_ZONE;
-                r.zone = zone;
-                r.at = static_cast<uint32_t>(to_commit[j]);
-                return finish(KILN_ERR_REVOKED);
-            }
+    if ((w->flags & KILN_BUILD_F_RESPECT_ZONES) && !to_commit.empty()) {
+        // the box round all of them first: an edit away from every zone asks once, not once a block
+        KilnVec3 lo = boxes[0][0], hi = boxes[0][1];
+        for (const auto& b : boxes) {
+            lo = {std::min(lo.x, b[0].x), std::min(lo.y, b[0].y), std::min(lo.z, b[0].z)};
+            hi = {std::max(hi.x, b[1].x), std::max(hi.y, b[1].y), std::max(hi.z, b[1].z)};
+        }
+        if (zone_denies_box(w->actor, lo, hi, zone_action)) {
+            for (size_t j = 0; j < to_commit.size(); ++j)
+                if (const uint32_t zone = zone_denies_box(w->actor, boxes[j][0], boxes[j][1], zone_action)) {
+                    r.flags = KILN_BUILD_R_ZONE;
+                    r.zone = zone;
+                    r.at = static_cast<uint32_t>(to_commit[j]);
+                    return finish(KILN_ERR_REVOKED);
+                }
+            set_detail("");  // the box round them all may have been too intricate to check; no block was
+        }
+    }
     if (!(w->flags & KILN_BUILD_F_IN_BASES) && !to_commit.empty()) {
         KilnEntity altar = 0;
         const size_t j = first_touching_base(boxes, &altar);

@@ -6,7 +6,9 @@ out of the storage's entity map. This pins, on each listed build:
   - both points and the captured result offset (sigdb/symbols/server.d/entity-lifetime.json);
   - the call census: every direct call to the retirement routine (5) and to the emplace (2), and the slot claimer the
     emplace uses (3 callers: the emplace, its unreferenced twin, the rehash copy);
-  - that damaging either point, or the result capture, turns the feature off (no partial ledger).
+  - that damaging either point, or the result capture, turns the feature off (no partial ledger);
+  - on each qualified build, every call that reaches DestroyEntity and the mode it passes, and that SimStep makes
+    exactly one mode-1 call (what tells a destroyed world object from an unloaded or swept one).
 It never runs a binary: it reads the files. KILN_LIFETIME_SERVER_EXE / KILN_LIFETIME_CLIENT_EXE name them; without one
 the check of that side is skipped. The exact 27234833 and 27410447 clients have static grants for hosted server worlds.
     python3 -I native/services/world/tests/entity_lifetime_sigdb_test.py
@@ -63,6 +65,38 @@ BUILDS = {
 }
 
 
+# sha256 -> {call rva: the mode it passes to DestroyEntity}, forwarders followed. kiln.world reads mode 2 as unloaded,
+# mode 0 as destroyed, and mode 1 as destroyed only from SimStep: every sweep of the whole world (teardown and scene
+# swap, session reset, savegame load, replaced entity, orphan cleanup) must stay a mode-1 call outside SimStep.
+DESTROYS = {
+    "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": {
+        0x60EBB0: "1", 0x60EEF0: "1", 0x61123B: "1", 0x6293C0: "1", 0x639D83: "1", 0x640C42: "1", 0x640D52: "1",
+        0x67B9B2: "0 or 2", 0x6C33ED: "0", 0x6CC142: "2", 0x6CCC9F: "1", 0x7B7868: "0", 0x7BC7BD: "0",
+        0x7BD64F: "0", 0x7CA672: "0",
+    },
+    "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": {
+        0x60EAE0: "1", 0x60EE20: "1", 0x61116B: "1", 0x6292F0: "1", 0x639CB3: "1", 0x640B72: "1", 0x640C82: "1",
+        0x67B9E2: "0 or 2", 0x6C362D: "0", 0x6CC382: "2", 0x6CCEDF: "1", 0x7B7C88: "0", 0x7BCBDD: "0",
+        0x7BDA6F: "0", 0x7CAA92: "0",
+    },
+    "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": {
+        0x60EB40: "1", 0x60EE80: "1", 0x6111CB: "1", 0x629350: "1", 0x639D13: "1", 0x640BD2: "1", 0x640CE2: "1",
+        0x67BA42: "0 or 2", 0x6C368D: "0", 0x6CC3E2: "2", 0x6CCF3F: "1", 0x7B7CE8: "0", 0x7BCC3D: "0",
+        0x7BDACF: "0", 0x7CAAF2: "0",
+    },
+    "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": {
+        0x975C70: "1", 0x975FB0: "1", 0x9782FB: "1", 0x990480: "1", 0x9A0E43: "1", 0x9A7D02: "1", 0x9A7E12: "1",
+        0x9E2B12: "0 or 2", 0xA29D9D: "0", 0xA32AF2: "2", 0xA3364F: "1", 0xE725F8: "0", 0xE7747D: "0",
+        0xE7830F: "0", 0xE84B32: "0",
+    },
+    "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": {
+        0x975D40: "1", 0x976080: "1", 0x9783CB: "1", 0x990550: "1", 0x9A0F13: "1", 0x9A7DD2: "1", 0x9A7EE2: "1",
+        0x9E2BE2: "0 or 2", 0xA29E6D: "0", 0xA32BC2: "2", 0xA3371F: "1", 0xE726C8: "0", 0xE7754D: "0",
+        0xE783DF: "0", 0xE84C02: "0",
+    },
+}
+
+
 def calls_to(image, target):
     """RVAs of every E8 rel32 call in .text that lands on `target` (the call instruction's address)."""
     text, va = image.text, image.text_va
@@ -84,6 +118,54 @@ def jumps_to(image, target):
             out.append(va + at)
         at = text.find(b"\xe9", at + 1)
     return out
+
+
+def function_start(image, rva):
+    """The entry of the function holding `rva`: its .pdata row, chained rows followed to the primary one (what
+    kiln::function_start does at run time)."""
+    base, size = image.sections[".pdata"]
+    rows = [struct.unpack_from("<III", image.img, at) for at in range(base, base + size - 11, 12)]
+    for begin, end, unwind in rows:
+        if begin <= rva < end:
+            while image.img[unwind] >> 3 & 4:  # UNW_FLAG_CHAININFO: the parent's row follows the codes
+                codes = image.img[unwind + 2]
+                begin, _, unwind = struct.unpack_from("<III", image.img, unwind + 4 + (codes + 1 & ~1) * 2)
+            return begin
+    return None
+
+
+# The instructions that set DestroyEntity's mode (r8b) in front of a call, on every listed build.
+MODES = {
+    bytes.fromhex("4533c0"): "0",  # xor r8d, r8d
+    bytes.fromhex("41b001"): "1",  # mov r8b, 1
+    bytes.fromhex("41b002"): "2",  # mov r8b, 2
+    bytes.fromhex("41b101450fb6c1"): "1",  # mov r9b, 1; movzx r8d, r9b
+    bytes.fromhex("440f42c3"): "0 or 2",  # mov r8d, 2; ... cmovb r8d, ebx (ebx 0): the received destroy message
+}
+# Two forwarders keep their caller's r8: `add rcx, imm32; xor r9d, r9d; jmp DestroyEntity` and, in front of that,
+# `mov rcx, [rcx + 8]; jmp forwarder`.
+FORWARDERS = (bytes.fromhex("4533c9"), bytes.fromhex("488b4908"))
+
+
+def destroy_sites(image, destroy):
+    """Every direct call that reaches DestroyEntity, itself or through its forwarders: {call rva: mode}."""
+    sites, targets = {}, [destroy]
+    while targets:
+        target = targets.pop()
+        for site in jumps_to(image, target):
+            before = image.img[site - 7:site]
+            if before.endswith(FORWARDERS[0]):
+                targets.append(site - 10)
+            elif before.endswith(FORWARDERS[1]):
+                targets.append(site - 4)
+            else:
+                sites[site] = "jmp"
+        for site in calls_to(image, target):
+            window = image.img[site - 40:site]
+            found = max(((window.rfind(code) + len(code), mode) for code, mode in MODES.items() if code in window),
+                        default=(0, "?"))
+            sites[site] = found[1]
+    return sites
 
 
 def resolve(image, side):
@@ -206,6 +288,12 @@ class Builds(unittest.TestCase):
         self.assertEqual(emplace, symbols[EMPLACE]["rva"])
         for name, value in PINS.items():
             self.assertEqual(value, constants[name]["value"], name)
+        # who destroys, and with which mode (lifetime_retired.h): one mode-1 call is SimStep's destroy list
+        if digest in DESTROYS:
+            sites = destroy_sites(image, symbols["spawn/DestroyEntity"]["rva"])
+            self.assertEqual(DESTROYS[digest], sites, {hex(a): m for a, m in sites.items()})
+            sim = symbols["SimStep"]["rva"]
+            self.assertEqual(["1"], [m for a, m in sites.items() if function_start(image, a) == sim])
         # the census: every direct call (and no tail jump) to each point
         found_retire, found_emplace = calls_to(image, retire), calls_to(image, emplace)
         if retire_calls is not None:

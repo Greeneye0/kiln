@@ -2600,6 +2600,8 @@ Kiln.UiWindowOptions.Height.get -> float
 Kiln.UiWindowOptions.Height.init -> void
 Kiln.UiWindowOptions.Interactive.get -> bool
 Kiln.UiWindowOptions.Interactive.init -> void
+Kiln.UiWindowOptions.Movable.get -> bool
+Kiln.UiWindowOptions.Movable.init -> void
 Kiln.UiWindowOptions.PlacementId.get -> string?
 Kiln.UiWindowOptions.PlacementId.init -> void
 Kiln.UiWindowOptions.Position.get -> (float X, float Y)?
@@ -2608,6 +2610,8 @@ Kiln.UiWindowOptions.RememberPivot.get -> (float X, float Y)?
 Kiln.UiWindowOptions.RememberPivot.init -> void
 Kiln.UiWindowOptions.RememberPlacement.get -> bool
 Kiln.UiWindowOptions.RememberPlacement.init -> void
+Kiln.UiWindowOptions.Resizable.get -> bool
+Kiln.UiWindowOptions.Resizable.init -> void
 Kiln.UiWindowOptions.StartOpen.get -> bool
 Kiln.UiWindowOptions.StartOpen.init -> void
 Kiln.UiWindowOptions.Style.get -> Kiln.UiStyle

@@ -3,6 +3,8 @@
 // player, relevant, for as long as the mod holds a lease. Wrapper for kiln.world.area
 // (native/core/abi/services/kiln_world_area.h; docs/kiln/services/world.md "Keeping a far area"). The sites are Town
 // Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT).
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
@@ -231,9 +233,12 @@ public static unsafe partial class World
     /// <exception cref="KilnUnavailableException"><c>world.keep_area</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("world.keep_area")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // the caller of a mod's await is the calling assembly's (1.0)
     public static KeepAreaResult KeepAreaLoaded(WorldPosition center, double radius, int? playerSlot = null, TimeSpan? duration = null)
     {
         const string api = "World.KeepAreaLoaded";
+        var unloaded = new KeepAreaResult(false, "the calling mod has unloaded", null);
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return unloaded;
         Services.RequireTickThread(api);
         if (!InRange(center.X) || !InRange(center.Y) || !InRange(center.Z))
             throw new ArgumentException($"{api}: centre {center} is not finite or is out of the world's range", nameof(center));
@@ -243,7 +248,9 @@ public static unsafe partial class World
         var seconds = KeepAreaSeconds(duration, api);
         var t = AreaNative.T;
         if (t == null || !KeepAreaAvailable) throw ServiceCaps.Unavailable(KeepAreaCapability);
-        var owner = Services.CallerOwner;
+        if (ModContext.LateCall(api, mod)) return unloaded;
+        // the mod's, so it goes at its unload, also from its own await (1.0)
+        var owner = mod?.Owner is { } o && o != 0 ? o : Services.CallerOwner;
         var request = new AreaNative.Request
         {
             Size = (uint)sizeof(AreaNative.Request), PlayerSlot = playerSlot is { } s ? (uint)s : AreaNative.NoPlayer,

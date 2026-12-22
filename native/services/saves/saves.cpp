@@ -20,6 +20,9 @@
 #include "new_world.h"
 #include "io_stats.h"
 #include "world_save_identity.h"
+#include "loading_window.h"
+#include "saves_loading_internal.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
 #include <shlobj.h>
 
@@ -77,6 +80,7 @@ struct SavesSubs {
     gf::Subscription write_before;
     gf::Subscription write_after;
     gf::Subscription load_observe;
+    gf::Subscription load_before;
 };
 SavesSubs& subs() {
     static auto* s = new SavesSubs;
@@ -369,6 +373,17 @@ std::atomic<uint64_t> g_step{0};
 std::atomic<uint32_t> g_pending_reason{0};
 std::atomic<int64_t> g_pending_since_ms{0};
 std::atomic<bool> g_loaded{false};
+// The window of the load being read (KILN_SAVE_EVENT_LOADING, loading_window.h) and what was last seen of it, so one load
+// raises the event once. g_load_seen: g_mu.
+ksaves::LoadingWindow g_loading;
+struct LoadSeen {
+    uintptr_t inst = 0;
+    uint8_t guid[16]{};
+    uint32_t revision = 0;
+};
+LoadSeen g_load_seen;
+std::atomic<uint32_t> g_pre_thread{0};     // the thread Kiln's Pre runs on in this world (0: no step yet)
+std::atomic<bool> g_threads_logged{false};  // which thread the load step runs on, said once
 
 std::atomic<KilnSavesPumpFn> g_pump{nullptr};
 std::atomic<uint32_t> g_pump_every{0};
@@ -673,7 +688,13 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     const auto out = reinterpret_cast<uintptr_t>(ev.out);
     const auto inst = reinterpret_cast<uintptr_t>(ev.instance);
     uint8_t code = 0xFF;
-    if (!rd(out, &code) || code != 0 || g_loaded.exchange(true)) return;
+    if (!rd(out, &code)) return;
+    if (code > 1) {  // 1: still loading, 0: done, else the load failed: a retry announces its load again
+        std::lock_guard lk(g_mu);
+        g_load_seen = {};
+        return;
+    }
+    if (code != 0 || g_loaded.exchange(true)) return;
     g_inst.store(inst);
     uint8_t valid = 0;
     uint16_t slot = 0;
@@ -723,6 +744,94 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
          have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
          GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)");
+}
+
+// ---- what a load needs before the game reads it (KILN_SAVE_EVENT_LOADING; docs/re/saves.md) ----
+struct LoadHeader {
+    uint8_t guid[16]{};
+    uint32_t revision = 0, unix_s = 0;
+    uint16_t slot = 0;
+};
+
+// True once per load, at the first call of the load step that knows which save it reads: the Save2System's result byte
+// says ok and the world file on disk carries the same GUID and revision. A new world has no file, and memory not yet read
+// holds zeros or an earlier world's identity, which the slot's file does not match.
+bool new_load_header(uintptr_t inst, LoadHeader* out) {
+    const uintptr_t save2 = save2_of(inst);
+    uint8_t result = 0xFF;
+    uint16_t s2slot = 0;
+    if (!save2 || !rd(save2 + static_cast<uintptr_t>(O.s2_result), &result) || result != 0 ||
+        !read_save2(save2, out->guid, &out->revision, &s2slot) || zero16(out->guid))
+        return false;
+    {
+        std::lock_guard lk(g_mu);
+        if (g_load_seen.inst == inst && g_load_seen.revision == out->revision && !std::memcmp(g_load_seen.guid, out->guid, 16))
+            return false;
+        g_load_seen.inst = inst;
+        g_load_seen.revision = out->revision;
+        std::memcpy(g_load_seen.guid, out->guid, 16);
+    }
+    uint8_t valid = 0;
+    if (!rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid) || !valid ||
+        !rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &out->slot) || !out->slot)
+        out->slot = s2slot;
+    const std::filesystem::path file = world_file_for(out->slot, out->guid, out->revision, true);
+    Header h;
+    if (file.empty() || !read_header(file, &h) || !kiln::saves::matches_world(h, out->guid, out->revision)) return false;
+    out->unix_s = h.unix_s;
+    return true;
+}
+
+// Queues LOADING and holds the load step while its handler runs: here when this is the tick thread, else at most
+// kLoadingWait for the tick thread's Pre. It never waits for its own thread. After this returns the window is closed.
+void announce_load(uintptr_t inst) {
+    LoadHeader h;
+    if (!new_load_header(inst, &h)) return;
+    uint64_t seq;
+    {
+        std::lock_guard lk(g_mu);
+        KilnSaveEvent ev{};
+        ev.kind = KILN_SAVE_EVENT_LOADING;
+        ev.flags = KILN_SAVE_EVENT_HAS_GUID;
+        std::memcpy(ev.world_guid, h.guid, 16);
+        ev.revision = h.revision;
+        ev.world_unix = h.unix_s;
+        ev.slot = h.slot;
+        seq = push_event(ev);
+        g_loading.open(seq);  // before anyone can read the event
+    }
+    const bool tick = g_api->on_tick_thread();
+    const uint32_t self = GetCurrentThreadId(), pre = g_pre_thread.load();
+    if (!g_threads_logged.exchange(true))
+        logf(KILN_LOG_INFO, "saves: the load step knows its save (revision %u) on thread %lu; Kiln's Pre runs on thread %lu%s",
+             h.revision, static_cast<unsigned long>(self), static_cast<unsigned long>(pre),
+             tick ? " (the same: handled before the game reads on)"
+                  : (pre && pre != self ? " (another thread: the load step waits for it, at most 2 s)" : " (not known yet)"));
+    const bool pumped = g_pump.load() != nullptr;
+    std::chrono::milliseconds wait{0};
+    if (pumped && tick) {
+        if (!g_in_pump) {
+            if (!tl_in_pre) wait_world_jobs();  // as for SAVING: the handler may change the world's definitions
+            call_pump(KILN_SAVE_EVENT_LOADING);
+        }
+    } else if (pumped && pre && pre != self) {
+        wait = ksaves::kLoadingWait;
+    }
+    const auto end = g_loading.close(wait);
+    if (pumped && end != ksaves::LoadingWindow::End::Done)
+        logf(KILN_LOG_WARN, "saves: no stand-ins for this load (revision %u): %s; placed things of a missing mod are handled as "
+             "without them: the world is copied first, and the log names them", h.revision,
+             end == ksaves::LoadingWindow::End::Unfinished ? "Kiln.Saves did not finish in time"
+                                                          : "Kiln.Saves did not take it before the game read on");
+}
+
+// Before the original load call, which runs once with its own arguments whatever happens here: nothing thrown leaves.
+void on_load_before(gf::saves::loadSavegameStep::BeforeEvent& ev) {
+    try {
+        announce_load(reinterpret_cast<uintptr_t>(ev.instance));
+    } catch (...) {
+        logf(KILN_LOG_ERROR, "saves: announcing the load failed; no stand-ins for this load");
+    }
 }
 
 // ---- staged restore (Saves.RestoreOnNextStart -> kiln/backups/restore.json) ----
@@ -842,6 +951,7 @@ void issue_pending() {  // tick thread, Pre
 
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     g_step.store(t->step);
+    g_pre_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     {
         std::lock_guard lk(g_mu);
         g_st.step = t->step;
@@ -912,7 +1022,9 @@ void drop_world(const char* why) {
         g_current_save_seq = 0;
         g_current_reason = 0;
         g_snapshot_stage.clear();
+        g_load_seen = {};
     }
+    g_pre_thread.store(0);
     g_loaded.store(false);
     g_inst.store(0);
     g_save2.store(0);
@@ -1044,13 +1156,26 @@ size_t KILN_CALL saves_tick_section(char* out, size_t cap, void*) {  // once a m
     }
 }
 
-// The Gate's two Kiln-internal tables for Kiln's managed services (0.2.0-dev.32): resolved through this service's KilnApi
-// (Kiln's own services may resolve kiln.internal.* names; the managed host may not) and handed over by name, these two
-// only; and this service's own kiln.internal.saves.io (saves-io), for Kiln.Saves' writer.
+// kiln.internal.saves.loading (saves_loading_internal.h): Kiln.Saves takes the load's event and says when it is done.
+int32_t KILN_CALL t_loading_begin(uint64_t seq) { return g_loading.begin(seq) ? 1 : 0; }
+void KILN_CALL t_loading_done(uint64_t seq) { g_loading.done(seq); }
+const KilnSavesLoadingInternalApi kLoadingTable = {{sizeof(KilnSavesLoadingInternalApi), KILN_SAVES_LOADING_INTERNAL_VERSION},
+                                                   sizeof(KilnSavesLoadingInternalApi), 0, &t_loading_begin, &t_loading_done};
+
+// Kiln-internal tables for Kiln's managed services, handed over by name (Kiln's own services may resolve kiln.internal.*
+// names; the managed host may not): the Gate's two (0.2.0-dev.32), resolved through this service's KilnApi; this
+// service's own kiln.internal.saves.io (saves-io) and .loading, for Kiln.Saves; and kiln.world's
+// kiln.internal.world.lifetime, whose retired() tells Kiln.Saves why a world object left. No other name.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
     const std::string_view n = name.ptr ? std::string_view(name.ptr, name.len) : std::string_view();
     if (n == KILN_SAVES_IO_INTERNAL_SERVICE) return min_version <= KILN_SAVES_IO_INTERNAL_VERSION ? &kIoTable : nullptr;
+    if (n == KILN_SAVES_LOADING_INTERNAL_SERVICE)
+        return min_version <= KILN_SAVES_LOADING_INTERNAL_VERSION ? &kLoadingTable : nullptr;
+    if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) {  // asked for each time: kiln.world publishes it, when it runs
+        const void* t = g_api ? g_api->service(KilnStr{n.data(), n.size()}, KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr;
+        return t && static_cast<const KilnServiceHeader*>(t)->version >= min_version ? t : nullptr;
+    }
     std::atomic<const void*>* slot = n == KILN_GATE_RECORDS_SERVICE ? &records : n == KILN_GATE_NET_SERVICE ? &net : nullptr;
     if (!slot) return nullptr;
     const void* t = slot->load(std::memory_order_acquire);
@@ -1150,6 +1275,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                  static_cast<unsigned long long>(load ? load - g_base : 0));
             g_can_load = false;
         }
+    }
+    if (g_can_load && g_can_write) {  // the save's identity is read through the world write's offsets
+        s.load_before = gf::saves::loadSavegameStep::before(owner, &on_load_before, 0, 0, "saves/LoadSavegameStep.before");
+        if (!s.load_before)
+            logf(KILN_LOG_WARN, "saves: the load step's Pre hook failed: no stand-ins for placed things on this build");
     }
     if (g_can_request) {
         s.request_after = gf::saves::requestServerSave::after(owner, &on_request_after, 0, 0, "saves/RequestServerSave.after");

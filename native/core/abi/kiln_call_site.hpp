@@ -66,6 +66,25 @@ private:
     std::atomic<uintptr_t> seen_[2][N] = {};
 };
 
+// The start of the function a return address belongs to: its runtime-function entry, following chained unwind info to
+// the primary (MSVC splits large functions into chunks). 0 without unwind data. A lookup in the module's unwind tables:
+// no allocation and none of Kiln's locks. Only Windows has the game's unwind data; a host test stands in for it.
+#ifdef _WIN32
+inline uintptr_t function_start(uintptr_t ret) noexcept {
+    DWORD64 base = 0;
+    auto* rf = RtlLookupFunctionEntry(ret, &base, nullptr);
+    for (int i = 0; rf && i < 8; ++i) {
+        const auto* ui = reinterpret_cast<const uint8_t*>(base + rf->UnwindData);
+        if (!((ui[0] >> 3) & UNW_FLAG_CHAININFO)) return base + rf->BeginAddress;
+        const uint8_t codes = ui[2];
+        rf = reinterpret_cast<PRUNTIME_FUNCTION>(const_cast<uint8_t*>(ui) + 4 + ((codes + 1) & ~1) * 2);
+    }
+    return 0;
+}
+#else
+uintptr_t function_start(uintptr_t ret) noexcept;
+#endif
+
 // The target of a direct call (E8 rel32) whose 5 bytes are `call` and which returns to ret; 0 when it is not one.
 inline uintptr_t call_target(const uint8_t call[5], uintptr_t ret) {
     if (call[0] != 0xe8) return 0;

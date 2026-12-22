@@ -98,3 +98,96 @@ them in kiln.tasks `AFTER_STEP` bodies, as the API documents.
   the argument that no such insertion exists on this build.
 - The hooks use the storage kind to ignore client and prediction records. Consumers look up incarnations
   only in the server world's storage (`storage_of(server world)`).
+
+## Area unload
+
+Static reading (2026-12-21), dedicated server Steam build 27410843 (SHA-256 `8fbc801bcbe6645c…`) and client 27410447.
+Addresses are RVAs. This section is about which entities leave the game because nobody is near them; Kiln.Saves uses it to
+keep their data (`managed/services/Kiln.Saves/Entities.cs`, `Gone`).
+
+- `DestroyEntity` (server 0x642570, client 0x9a9770) takes a mode. Mode 2 is the unload. Two places pass it: the scene
+  cell unload loop (server 0x6cc3e2 in 0x6cc2a0, called by the cell loader 0x6cba40; client 0xa32bc2 in 0xa32a80, loader
+  0xa32220), and the processor of the server's messages that a joined game runs (server image 0x67ba42, client 0x9e2be2).
+  Every other caller passes 0 or 1.
+- The loader builds the id of each entity it creates from a scene cell as
+  `(((cell | 0xfffff800) << 2 | generation) << 18) | index`, so bit 31 is set. Entities created in play (placed, built,
+  spawned) take the storage's counter. `DestroyEntity` itself tells the two apart by that bit: on server storage, with any
+  mode but 2, it takes cell (`id >> 20 & 0x7ff`) and index (`id & 0x3ffff`) out of an id with bit 31 set and marks that
+  placement as destroyed (bitmap at cell +0x38), so the loader leaves it out next time.
+- `index` is the placement's index in the cell's static data (20 bytes each; server loader 0x6cc630), the same at every
+  load. `generation` is the low two bits of the cell's byte +2, which goes up at **every** load of an unloaded cell (server
+  0x5fd9d9), and also when an unload that was interrupted ends (0x6cc432). So an object comes back under another id, and
+  `id & ~0xc0000` names the object for as long as the server runs.
+- The loader runs on server storage only (byte +8 is 0), dedicated and hosted alike.
+- The distances are from a cell's corners, x and z only. A cell loads when one is within 242 m of a streaming point and
+  unloads when all four are over 258 m from every one (the squares are at server 0x131f278 and 0x131f27c, client 0x1dc0694
+  and 0x1dc0698). Streaming points are up to 16 players and the hot points ([world.md](world.md), "Keeping a far area").
+  With none of them every cell unloads.
+- A player's point (server 0x662f30) is the entity's `PlayerFocus` when it has one, else its `CurrentTransform`, alive or
+  dead. In the building fly mode the focus goes with the spark and the body stays behind ([rules.md](rules.md)), so the
+  area round the body can unload.
+- Loads and unloads share 128 placements a server step, for all cells together. An unload that has begun runs to its end
+  also when a player is back, and the cell loads again after it. So an object can leave with a player standing beside it.
+- The destroyed marks are part of the cell's saved state (written at an unload and for the savegame, 0x6a2810;
+  `CreateEntity` reads them back, 0x68e290), so they outlast a restart. A cell that has been unloaded for 1,800 s of steps
+  loses that state (0x68dd20, from the cell update 0x6cba40): it is put back as its data has it, and its destroyed
+  placements load again. Nothing else found clears a single mark (new world data, or a new number of entries in a cell,
+  clears a whole cell's). So a destroyed placement is not back for half an hour at least.
+
+What Kiln.Saves makes of it (`Entities.cs`, `Hear` and `CheckAway`; `LoadedAreas.cs`): kiln.world says why each world
+object left (next section). Where it cannot, an object that left is looked for under its four ids and counts as destroyed
+when a player has kept the cells around its place within 242 m of a corner for 120 samples, one a second, without a break
+and without the object. 120 of them are at least 3,000 server steps, or 384,000 placements.
+
+Not verified: no hosted-world run; no run watched one particular object unload and return.
+
+### Inside a base
+
+Static reading (2026-12-22), dedicated server 27410843; not seen in a game. A world object that stands in a player's base
+does not leave with its area, and after a restart it is no longer a world object:
+
+- 0x6cc630 runs at the end of a cell's load and when the set of boxes changes. For each placement whose place is in a box
+  (0x670440) it sets the cell's bitmap +0x70 and the record's flag 4 (+0x34). It destroys nothing. The program at 0xd6ea0
+  keeps the same flag up to date for other entities.
+- The unload loop (0x6cc2a0) skips placements under +0x70, so the object stays, under the id it has.
+- The loader (0x6719d0) asks the same question first and marks such a placement in +0x58 without creating it.
+- The world save picks ordinary entities by place: the savers called from 0x730a40 (0x6e7ad0, 0x6e8690 and their siblings)
+  keep an entity whose `CurrentTransform` is in one of the bases' boxes (0x70a8c0), and none that was read looks at bit 31
+  of its id. Fits [building.md](building.md): a rack inside a base came back after a restart, one on open ground did not.
+- The savegame's entities are created with the storage's counter, so this object comes back under a plain id, exactly on
+  its place and without a `SpawnTime`.
+
+So a saved record's number of the world object (`"world"`) must not keep the record from a loaded entity of the template
+exactly on the place (`Entities.cs`, `Itself`).
+
+## Destroyed or only unloaded
+
+Static reading (2026-12-22) of every qualified build: dedicated server 27054986, 27235125 and 27410843, client 27234833 and
+27410447. `DestroyEntity` passes its mode on to the retirement routine as `reason`, so the reason says which of the two it
+was only together with the caller: every sweep of the world also uses mode 1. The census
+(`tests/entity_lifetime_sigdb_test.py`) pins, on each listed build, every call that reaches `DestroyEntity` and the mode it
+passes: exactly one mode-1 call is inside `SimStep` (the per-frame destroy list; on server 27410843 `SimStep` is at
+0x6cccd0), every sweep of the whole world is a mode-1 call outside it, and mode 0 comes only from destroys of single
+entities.
+
+What makes "destroyed" safe to act on is not who called but what `DestroyEntity` does: with any mode but 2 it marks the
+placement in the cell's saved state, so the loader leaves the object out until the whole cell is put back (above). Nothing
+that is destroyed this way comes back as the same object before that. What fills `SimStep`'s list was not found: its
+address goes to the step's programs in the first word of the step's context (0x6ccfe9), and no code adds to it by offset.
+The two mode-0 calls in the savegame load (0x7bcc3d, 0x7bdacf) remove an entity they have just created, under a plain id.
+
+| `DestroyEntity` caller (server 27410843) | Mode | kiln.world says |
+|---|---|---|
+| command queue and gameplay handlers (0x6c3460, the thunk 0x642220 and its forwarder) | 0 | destroyed |
+| the received destroy message (0x67b3b0), its first and second group of ids | 0, 2 | destroyed, unloaded |
+| `SimStep`'s destroy list | 1 | destroyed |
+| cell unload loop (0x6cc2a0) | 2 | unloaded |
+| sweeps: world teardown and scene data swap (0x611130), session reset (0x640a90), savegame load (0x639160), a replaced entity (`CreateEntity`), orphan cleanup | 1 | unknown |
+| the retirement routine called without `DestroyEntity`: deserializer (4), teardown (1), delta applier (1) | | unknown |
+
+kiln.world (`lifetime.cpp`, `lifetime_retired.h`) observes `spawn/DestroyEntity` around the retirement routine: a
+retirement belongs to the innermost call on its thread for the same storage and id. A mode-1 call counts as the destroy
+list when its return address is in `SimStep` (found through the unwind tables), so a call another module redirected, or
+Kiln's own removals, stay unknown. Each world object retired on the server goes into a buffer of 8,192 (one atomic word
+each; no lock, no allocation), which `kiln.internal.world.lifetime`'s `retired()` hands to readers with a count of what they
+missed. Nothing is concluded from unknown or missed retirements. Not run in a game yet.

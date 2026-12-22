@@ -371,7 +371,7 @@
       "evidence": [
         "native/services/world/wraps.cpp:516",
         "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:184-196"
+        "managed/services/Kiln.Systems/Systems.cs:191-203"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."
@@ -554,7 +554,7 @@
         "sigdb/symbols/server.d/world.json:588",
         "native/services/world/world.cpp:122",
         "native/services/world/world.cpp:186",
-        "native/services/queries/queries.cpp:315"
+        "native/services/queries/queries.cpp:342"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."
@@ -1247,15 +1247,15 @@
             "keen::WorldTransform.scale",
             "keen::ecs::CurrentTransform@size"
           ],
-          "at": "managed/services/Kiln.World/TransformScale.cs:173"
+          "at": "managed/services/Kiln.World/TransformScale.cs:179"
         }
       ],
       "api": [
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs:181-242",
-        "managed/services/Kiln.World/TransformScale.cs:247-271"
+        "managed/services/Kiln.World/TransformScale.cs:187-248",
+        "managed/services/Kiln.World/TransformScale.cs:257-281"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."
@@ -1409,7 +1409,7 @@
       ],
       "evidence": [
         "native/services/world/area.cpp:280-306",
-        "managed/services/Kiln.World/KeepArea.cs:184-229",
+        "managed/services/Kiln.World/KeepArea.cs:186-231",
         "managed/services/Kiln.World/WorldRows.cs:36-39"
       ],
       "confidence": "checked",
@@ -1621,12 +1621,22 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:73"
+          "at": "native/services/world/lifetime.cpp:105"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:95"
+          "at": "native/services/world/lifetime.cpp:135"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp:242"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp:244"
         }
       ],
       "api": [
@@ -1634,20 +1644,22 @@
         "KilnWorldLifetimeInternalApi.current",
         "KilnWorldLifetimeInternalApi.same",
         "KilnWorldLifetimeInternalApi.epoch",
+        "KilnWorldLifetimeInternalApi.retired",
         "KilnObjectRef.generation",
         "OwnedEntityEngine.EntityIncarnation"
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:120-139",
-        "native/services/world/lifetime.cpp:195-236",
-        "native/services/world/lifetime.cpp:243-250",
+        "native/services/world/lifetime.cpp:160-179",
+        "native/services/world/lifetime.cpp:277-318",
+        "native/services/world/lifetime.cpp:327-334",
         "native/services/world/lifetime_ledger.h:1",
+        "native/services/world/lifetime_retired.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
       ],
       "confidence": "checked",
-      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986, 27235125 and 27410843, hosted 27234833 and 27410447). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
+      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986, 27235125 and 27410843, hosted 27234833 and 27410447). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Since 1.0 it also observes spawn/DestroyEntity (no change to what the game does) to tell a world object the game destroyed from one its area unloaded; SimStep's destroy list is told by the call's return address, and without it, or without the observers, such a retirement stays unknown. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
     },
     "kiln.internal.world.lifetime": {
       "kind": "service",
@@ -1666,15 +1678,16 @@
         "KilnWorldLifetimeInternalApi.ready",
         "KilnWorldLifetimeInternalApi.current",
         "KilnWorldLifetimeInternalApi.same",
-        "KilnWorldLifetimeInternalApi.epoch"
+        "KilnWorldLifetimeInternalApi.epoch",
+        "KilnWorldLifetimeInternalApi.retired"
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:149-176",
-        "native/services/world/lifetime.cpp:238-241"
+        "native/services/world/lifetime.cpp:189-216",
+        "native/services/world/lifetime.cpp:322-325"
       ],
       "confidence": "checked",
-      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
+      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). retired() hands Kiln.Saves (through kiln.saves' gate table) the world objects the server retired and why, with a count of what a reader missed. Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
     }
   }
 }

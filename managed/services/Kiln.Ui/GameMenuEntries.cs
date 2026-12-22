@@ -32,11 +32,15 @@ internal sealed class MenuSettings
              "entry is also on Kiln's Mods page under \"Menu entries\".")]
     public ModMenuEntries ModEntries { get; set; } = ModMenuEntries.Auto;
 
+    [EarlierComment("Kiln's line in the main menu's footer, above the game's build number: Kiln's mark, \"Kiln <version> - <N> " +
+                    "Mods Loaded\". It takes the place of XHL-Core's \"All mods loaded\" line. Off: the game's footer as it was.")]
     [Comment("Kiln's line in the main menu's footer, above the game's build number: Kiln's mark, \"Kiln <version> - <N> " +
              "Mods Loaded\". It takes the place of XHL-Core's \"All mods loaded\" line. Off: the game's footer as it was. " +
              "Also off while \"Show Kiln in the game's menus and notices\" (Settings > Kiln) is off.")]
     public bool MainMenuFooter { get; set; } = true;
 
+    [EarlierComment("What's new after mod updates: when a mod you have updates and its manifest has notes for the new version, the " +
+                    "main menu shows them once. Off: never shown (each mod's notes stay on its Mods page).")]
     [Comment("What's new after mod updates: when a mod you have updates and its manifest has notes for the new version, the " +
              "main menu shows them once. Off: never shown (each mod's notes stay on its Mods page). Also hidden while " +
              "\"Show Kiln in the game's menus and notices\" (Settings > Kiln) is off; those updates wait for the first start with it on.")]

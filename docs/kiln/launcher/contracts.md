@@ -183,8 +183,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `library-usage.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
-  entry holding Kiln's state or settings folder):
+  record, the lock files at the top (`quick.lock`, `data-folder.lock` and the others below), the save backups' lock
+  folder `save-locks/`, and in the default root the entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
   default root never gets the subfolder: with anything else in it (also launcher entries only, such as `settings.json`
@@ -194,13 +194,32 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
-  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
+- **Lock files** at the top of a data folder are, by their names (`data_folder::TOP_LOCKS`), `quick.lock`,
+  `library-usage.lock`, `data-folder.lock`, `.studio-settings.lock` (the modpack studio's settings) and the web panel's
+  `web-panel-origins.json.lock` and `web-panel-settings.json.lock`. Below the top (0.2.0-dev.33.25,
+  `data_folder::is_subdir_lock`) they are the empty `*.lock` files directly in one of the launcher's lock folders
+  (`data_folder::LOCK_FOLDERS`): `nexus/` (`instance.lock`, held by the launcher that takes nxm:// links for its whole
+  session, and the catalog's state locks), `crucible/` (`instance.lock`, held by the launcher that takes kiln:// links
+  for its whole session), `cooktools/` (the cook tools' unpack, `<copy id>.lock`), `updates/` (`.lock`), `state/`
+  (`render-startup.lock`, held by the Linux launcher for its whole session; `start-times.lock`), `installs/`
+  (`<installId>.notices-seen.lock`), `library/` (`kiln-kept.lock`) and `doctor/servers/` (`<server id>.lock`, while the
+  Doctor repairs that server). Every lock file the launcher makes is empty. Any other `*.lock` is an entry or a file the
+  launcher does not know: one with bytes in it, one a level deeper (`nexus/downloads/`, a mod's in
+  `library/<kind>/<id>/`), and one in any other folder (a mod's in `profiles/<id>/data/` or `config/`). (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
   is lock files too while it holds only empty regular files (anything else in it makes it an entry the launcher does not
-  know). Lock files are never copied; the old copy's removal removes them, `save-locks/` with its files, and a default
-  root keeping them is still empty (a move back there is not refused for them).
+  know). Lock files are never copied, and a move never reads them (0.2.0-dev.33.25, kiln#381: Windows refuses reading a
+  file another handle has locked, os error 33, and every move there failed on `crucible/instance.lock`); the new place's
+  launcher makes its own after the restart. Those held for a moment are held by a task (a move is refused while one
+  runs) or by a call a move waits for or refuses (`.studio-settings.lock`, the web panel's); they are left out all the
+  same. The old copy's removal removes them by name and size, never read, `save-locks/` with its files, and a default
+  root keeping the ones at the top is still empty (a move back there is not refused for them).
+- **What the launcher knows** at the top of a data folder is `data_folder::KNOWN_ENTRIES`: every entry the launcher and
+  the `kiln` CLI make there. A move takes these along and removes the old copy. Anything else is copied and also stays
+  in the old place. Since 1.0 the list also has `community*.json`, `crucible/`, `doctor/`, `publish/`, `studio/`,
+  `cooktools/`, `snapshots/`, `mod-file-inbox/`, `mod-links.json`, the web panel's two files and `cache/`, which a move
+  before left behind as well.
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for
@@ -346,7 +365,12 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder (still the folder in use, and complete) proves the move made. A plain file below one of the journal's entries
   goes when the old folder has a plain file at the same path with the same size and sha256, or when it is the same file
   (a hard link: two names of one file, not read), or, for `servers/<id>.json`, when it is byte for byte what the move
-  writes from the old folder's file (`backupDir` rewritten). One file cut off by the interrupted copy goes too: a file
+  writes from the old folder's file (`backupDir` rewritten). Where the old folder has a lock file below the top
+  (`data_folder::is_subdir_lock`: `crucible/instance.lock` and the others, told by name and size; a move before
+  0.2.0-dev.33.25 copied them, kiln#381), the target's file goes when it is the same file (a hard link), or when it is
+  empty too: proved by the old file's size and by reading the target's file, never the old folder's, which the running
+  launcher may hold locked.
+  One file cut off by the interrupted copy goes too: a file
   shorter than the old folder's file at the same path whose every byte equals the old file's at that offset (an empty
   one too), never `servers/<id>.json` (written whole), at most one per move: it is remembered in the journal's result
   before it goes, so a cancelled and resumed recovery, or one after a crash, gets no second one, and a second such file
@@ -362,8 +386,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   "it differs from the file in the old folder (added, changed or replaced after the move stopped, or the old folder's
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
-  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (`nexus/*.lock`, the
-  hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (the hash cache, and a
+  file with bytes in it where the old folder has a lock file below the top). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
   the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its
@@ -1756,8 +1780,17 @@ or emits `kiln://update`; its UI calls none of these commands.
 | vendor | `vendor_license` | componentId | `LicenseText {component, vendor, name, text (the bundled text in full), sha256, from, agreed}`; nothing is fetched |
 | vendor | `vendor_download` | gameId, componentId, licenseSha256: string \| null | `TaskId` -> `DownloadReport {receipt, folder, fetched, kept, replaced, warnings}`. `licenseSha256`: the hash of the licence text the dialog showed, on the vendor's first download of that text; it is recorded before anything is fetched. Refused (before the task) for a server, a component not pinned, without the agreement (`consent_required`), while the game runs (dev.29.18: no preview needed) |
 | vendor | `vendor_remove` | gameId, componentId | `RemoveReport {removed: string[] (folders, relative to the game), freed (bytes), kept: string[] (what stayed, one sentence each)}`; refused while the game runs |
-| updates | `updates_check` | request?: `{offline?, refresh?, automatic?, providers?, source?}`; `providers`: the providers asked (`"github"`, `"nexus"`, `"crucible"`; absent: all), the others answer from what is remembered with no request; `source`: `{action: "map", kind, id, spec, confirm?}` (spec: the manifest's `updates` shape), `{action: "confirm", kind, id}` or `{action: "unmap", kind, id}` | `CheckReport {format, checkedAt, offline, mods: ModUpdateStatus[]}` (dev.28; the document of `kiln updates check --json`, [../modding/updates.md](../modding/updates.md)); also emitted as `kiln://mod-updates`. The source change is applied first: a mapping to another place than the mod is checked against is `conflict` without `confirm`, a spec the manifest's rules refuse is `invalid_argument`. `offline`: no request to any provider. Nothing is downloaded, installed or switched |
+| updates | `updates_check` | request?: `{offline?, refresh?, automatic?, providers?, mods?, source?}`; `providers`: the providers asked (`"github"`, `"nexus"`, `"crucible"`; absent: all), the others answer from what is remembered with no request; `mods`: the same for mods, `<kind>/<id>` ("Check again" beside a mod sends it with `refresh`); `source`: `{action: "map", kind, id, spec, confirm?}` (spec: the manifest's `updates` shape), `{action: "confirm", kind, id}` or `{action: "unmap", kind, id}` | `CheckReport {format, checkedAt, offline, mods: ModUpdateStatus[]}` (dev.28; the document of `kiln updates check --json`, [../modding/updates.md](../modding/updates.md)); also emitted as `kiln://mod-updates`. The source change is applied first: a mapping to another place than the mod is checked against is `conflict` without `confirm`, a spec the manifest's rules refuse is `invalid_argument`. `offline`: no request to any provider. Nothing is downloaded, installed or switched |
 | updates | `updates_crucible_install` | request: `{kind, id, versionId, sha256, acceptAuthors?}` (the Crucible candidate a status names: `source.crucible.versionId`, `candidateIdentity.artifactSha256`) | `TaskId`; result `{from, libraryRef, imported, downloaded, authorsChanged}` (0.2.0-dev.32.37). Reads the pack version's signed index again, downloads the archive (size and sha256 checked) and imports it into the Library (kdh1 checked); no profile change. `refused`: the mod has a source of its own, or the version is not newer; `not_found`: the index no longer names that archive; `conflict` with `detail: {installed, candidate, reason}` (author lists; `reason` `authors`, `unknown` or `not-installed`) unless `acceptAuthors` is set, whenever the candidate is not from a pack the player installed (decided here, never from the request) or either author list is unknown or they differ (manifest authors are self-declared, so only an installed pack with matching authors skips the second yes); `unsupported`: Crucible off |
+| updates | `mod_updates_rows` | gameId?, profile | what the mod list may offer, from the last check and without asking any source: `{offered, blocked, packs, goBack, queued, waiting, choices, trouble, updates, news}`. A `blocked` entry that names a mod API carries `kiln`: `"game"`, `"launcher"` or null (where a Kiln that runs it can be had) |
+| updates | `mod_updates_plan` | gameId?, profile, mods?: `<kind>/<id>[]`, confirmed: `<kind>/<id>[]` | `Plan` (what Update would do); asks each new version's source, writes nothing. A mod's `notes`: what its author wrote about the version, as plain text of at most 20,000 characters |
+| updates | `mod_updates_update` | gameId?, plan, groups? | `TaskId`; result `{outcomes: Outcome[], asks: (Ready & {brings})[]}`. Downloads, checks and switches each group on its own: one that fails, or a cancel, is that group's `failed` outcome (`mods`: the keys of its mods, to plan them again) and never hides what went in. A group whose download would change a mod no chosen group of the plan shows is not switched and comes back in `asks`, with those mods in `brings` (`<kind>/<id>[]`). A `failed` outcome that is a question (`conflict` with `error.detail.reason`) names the one mod it is about in `error.detail.mod`: a yes goes into the next plan's `confirmed` for that mod alone |
+| updates | `mod_updates_switch` | gameId?, ready | `Outcome`: the player's yes to an entry of `asks` |
+| updates | `mod_updates_apply_queued` | gameId | `Outcome[]`: what waited for the game goes in (Play's first step; also by itself when the game closes and at the launcher's start, told through `mod_updates_news`) |
+| updates | `mod_updates_cancel` | profile, group | `boolean`: whether something was still waiting |
+| updates | `mod_updates_history` / `mod_updates_undo_preview` / `mod_updates_undo` | profile / history / gameId?, history, dataFromBefore: `<kind>/<id>[]` | the profile's updates, newest first; what going back would do (`leaves`: the names of mods the update had added, which go again); going back (`game_running` while the game runs) |
+| updates | `mod_updates_settings` / `mod_updates_set` | none / change: `{what: "automatic" \| "sharedToo", on}` or `{what: "mod", kind, id, choice}` | the choices (`automatic` off by default; per mod `automatic`, `ask`, `stay`) |
+| updates | `mod_updates_told` / `mod_updates_manage` / `mod_updates_auto` / `mod_updates_news` | ids / profile, kind, id, on / gameId?, profile / none | the news line was seen; a modpack's mod taken over or given back; the pass after the daily check (`TaskId`); what happened without a click and was not told yet, each once: `{notes: string[] (the launcher's start), applied: Outcome[] (what waited for the game)}`; the event `kiln://mod-updates-news` (no payload) says there is something new. A build without the self-update (Nexus Mods) has no `mod_updates_*` command |
 `ImportReport {imported: LibraryRef[], existing: LibraryRef[], skipped: {path, reason}[], notes: {path, text}[], names:
 {"<kind>/<id>": string}}`, `AddReport {import: ImportReport, profileId, profileName, created (My mods made now), added:
 AddedMod[], already: AddedMod[], changes: ProfileChange[], applied (profile.json written now), running (the game runs:
@@ -2030,6 +2063,7 @@ Emitted with `app.emit(name, payload)`; `launcher/src/api/commands.ts` exports `
 | `kiln://datapack-link` | `{count}` (a data pack is waiting for review in `datapack_links`) |
 | `kiln://mod-link` | `{count}` (a `kiln://mod` link is waiting for review in `mod_links`; the window comes to the front) |
 | `kiln://mod-updates` | `CheckReport` (the result of every `updates_check`, also the daily one) |
+| `kiln://mod-updates-news` | none: `mod_updates_news` has something new, such as updates that waited for the game and went in (or could not) after it closed |
 | `kiln://community` | `{kind: 'changed'\|'reply', post?, title?, url?, by?}` (the Discord features: something the Community page shows changed, or Kiln support replied to a post; [discord.md](discord.md)) |
 | `kiln://activation` | `{gameId}` (a profile was written again without `profile_activate`: after `profile_save`, `profile_revert` or `chain_set_late`, a change of `profile.json` outside the launcher, the watcher's start-up pass, `profile_ensure_default`; its `Activation` waits until the window takes it with `activation_notices`, which the launcher also calls once its listener is up) |
 | `kiln://tray` | `{kind: 'open'\|'play'\|'check'\|'hidden'\|'shown', target?: 'update'\|'mods'\|'start'\|'build'}` (0.2.0-dev.32.9; a tray menu item or a notification's click, after the window came forward: `open` the page a notification's `target` is said on (none: as it was), `play` Play as its button does, `check` Check for updates; `hidden` / `shown`: the window went into the tray or came back (the update countdown waits while hidden; WebView2 is not told); app.md "Tray and desktop notifications") |

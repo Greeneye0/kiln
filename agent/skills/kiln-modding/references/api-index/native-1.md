@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.71): part 1 of 4
+# Native ABI rows (mod API 0.2.72): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -467,7 +467,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_component_changes.h `KilnComponentChangesApiV1.watched` @136 `0.2.4`
 
 ## services/kiln_content.h — service `kiln.content`
-### KilnContentApi — 344 bytes
+### KilnContentApi — 360 bytes
 - kiln_content.h `KilnContentApi.status` @8 — any thread
 - kiln_content.h `KilnContentApi.count` @16 — Registries. count() is 0 until ready. find: debug name (exact, then case-insensitive), "0x1234abcd" /...
 - kiln_content.h `KilnContentApi.entry_at` @24
@@ -510,6 +510,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.game_item_text` @320 `0.2.63` — Stock text overrides.
 - kiln_content.h `KilnContentApi.export_game_texts` @328 `0.2.63` — Content sync.
 - kiln_content.h `KilnContentApi.replace_game_texts` @336 `0.2.63`
+- kiln_content.h `KilnContentApi.item_definition_version` @344 `upcoming` — item_definition_version: whether an item has a definition here, and how old a copy of it may be. item_id...
+- kiln_content.h `KilnContentApi.item_definitions` @352 `upcoming` — item_definitions: what item_definition_version tells of, for names and icons, with the same promise: it...
 
 ## services/kiln_creature_control.h — service `kiln.creature_control`
 ### KilnCreatureControlApi — 152 bytes

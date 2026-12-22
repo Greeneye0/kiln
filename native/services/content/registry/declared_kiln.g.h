@@ -497,11 +497,11 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
-  "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): Kiln's own (its Creative preset is server:creative on a server, since Kiln writes rules/creative.json when it starts; kiln:creative only before that), those mods define (<mod>:<preset>) and the server's files (server:<name>). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
+  "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): the server's files (server:<name>), those mods define (<mod>:<preset>) and Kiln's built-in ones. Kiln writes its Creative preset as rules/creative.json at start, so on a server it is server:creative, and a data pack edits it there (kiln:creative names no preset). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
   "ids": {
     "game": "(none)",
     "mod": "<mod>:<preset>",
-    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+    "rule": "server:creative for Kiln's Creative preset (Kiln writes its file at start), kiln:<name> for a built-in preset with no file, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
   },
   "entry": {
     "add": false,
@@ -741,8 +741,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from an)KILN"
-R"KILN(y rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's bu)KILN"
+R"KILN(ild has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {

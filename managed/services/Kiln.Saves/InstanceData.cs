@@ -524,7 +524,7 @@ public sealed class ParkedInstance<T> where T : class
     /// <summary>Why it is not on an item, in words.</summary>
     public string Reason { get; }
 
-    /// <summary>Sessions in which its holder or its item was not found.</summary>
+    /// <summary>Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.</summary>
     public int SessionsMissed { get; }
 
     /// <summary>A copy of the value; null when it does not read as <typeparamref name="T"/>.</summary>

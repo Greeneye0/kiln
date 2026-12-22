@@ -5,7 +5,10 @@
 //
 // Entity ids: as in Kiln.Audio. On a client joined to a remote server the ids aren't proven to match, so PlayOn sends the entity's id AND
 // its position: the client attaches to its entity of that id only when it stands within 10 m of the position (KILN_VFX_VERIFY), else plays at
-// the position. Not for joiners: data routes (entities, sequences, buffs) are what reach them (docs/kiln/services/vfx.md).
+// the position. A play is sent once, to those there at the time, and not to joiners: data routes (entities, sequences, buffs) are what reach
+// them (docs/kiln/services/vfx.md). The exception since 1.0 is an effect with ground decals, which stays on the ground: the server keeps who
+// got it and sends it, with its `age`, to Kiln players who come into range later (Resend). One on an entity it sends again now and then: a
+// client may get the entity after the effect, and loses both when the entity goes out of its sight.
 using System.Numerics;
 
 namespace Kiln;
@@ -29,11 +32,103 @@ internal static class VfxRelay
     internal sealed record ParamMsg(uint Token, VfxParam Param);
     internal sealed record MoveMsg(uint Token, WorldPosition At, Quaternion? Rotation);
 
+    // ---- ground decals: who is there to get them (since 1.0) ----
+
+    /// <summary>A Kiln client the server can send to: its connection (a reconnect is another one) and where its player is, null when it
+    /// is not known.</summary>
+    internal readonly record struct Viewer(object Peer, WorldPosition? At);
+
+    /// <summary>Who gets a decal effect again: the play's radius (0: the default, negative: everyone), and when each connection is due the
+    /// next send of it (never, for one that stays where it was played).</summary>
+    private sealed class Audience(float radius, bool follows)
+    {
+        private readonly Dictionary<object, double> _next = [];
+        public float Radius { get; } = radius;
+        public double? GoneSince;  // since when its entity has not been there
+
+        public void Sent(object peer) =>
+            _next[peer] = !follows ? double.PositiveInfinity : Now + (_next.ContainsKey(peer) ? FollowSeconds : FollowSoonSeconds);
+
+        public bool Has(object peer) => _next.ContainsKey(peer);
+        public bool Due(object peer) => !_next.TryGetValue(peer, out var at) || at <= Now;
+
+        public void Keep(HashSet<object> connected)
+        {
+            foreach (var p in _next.Keys.Where(p => !connected.Contains(p)).ToList()) _next.Remove(p);
+        }
+    }
+
+    /// <summary>The hosting client's own player among the viewers: it is sent nothing, its copy is <see cref="HostLocal"/>'s.</summary>
+    private static readonly object HostPeer = new();
+
+    /// <summary>When a client that has an effect on an entity is sent it again, in seconds: soon after the play (an entity spawned with its
+    /// effect gets to the client after it), then at this pace. A client whose copy follows the entity drops it. And how long the
+    /// server looks for an entity that is not there.</summary>
+    internal const double FollowSoonSeconds = 1, FollowSeconds = 5, GoneSeconds = 60;
+
+    /// <summary>How often the server looks for players who lack a running decal effect, in ticks, and how many it sends one of them at a
+    /// time, what the player lacks first, nearest first: the rest follow at the next look.</summary>
+    internal const int ResendEveryTicks = 30, ResendPerPeer = 32;
+
+    /// <summary>A looping block played without a lifetime ends on a client after its kill time, which kiln-vfxcook makes 10 s or more.</summary>
+    internal const double LoopKillSeconds = 10;
+
+    private const double MaxAge = 1_000_000;  // KX_MAX_AGE
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, double> DecalLengths = new();
+    private static readonly HashSet<uint> Running = [];  // server: the relayed effects with decals that players may still lack, under Lock
+    private static int _ticks;
+
+    // The server's view of its clients, the send to one of them, and where an entity is: tests replace the three.
+    internal static Func<List<Viewer>> Viewers = ServerViewers;
+    internal static Func<Viewer, PlayMsg, bool> SendPlay = static (v, m) => _channel is { } ch && ch.SendTo((NetPeer)v.Peer, m);
+    internal static Func<EntityId, WorldPosition?> EntityAt = PositionOf;
+
+    /// <summary>Kiln.Blocks: the VFX block <paramref name="vfx"/> draws ground decals and runs <paramref name="seconds"/> (null: it has
+    /// none).</summary>
+    internal static void NoteDecals(Guid vfx, double? seconds)
+    {
+        if (seconds is { } s) DecalLengths[vfx] = s;
+        else DecalLengths.TryRemove(vfx, out _);
+    }
+
+    internal static double? DecalLength(Guid vfx) => DecalLengths.TryGetValue(vfx, out var s) ? s : null;
+
+    private static WorldPosition? PositionOf(EntityId entity)
+    {
+        try
+        {
+            return World.Position(entity);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // Every Ready Kiln client with this channel; the host's own player, which plays the server's VFX itself, as HostPeer.
+    private static List<Viewer> ServerViewers()
+    {
+        List<Viewer> all = [];
+        if (_channel is null) return all;
+        var host = Client.IsHosting ? Client.LocalPlayer : EntityId.None;
+        if (!host.IsNone && VfxCore.LocalAvailable) all.Add(new Viewer(HostPeer, EntityAt(host)));
+        foreach (var p in Network.Peers)
+        {
+            if (p.State != NetPeerState.Ready || !p.HasChannel(ChannelName) || (!host.IsNone && p.Player == host)) continue;
+            all.Add(new Viewer(p, p.Player.IsNone ? null : EntityAt(p.Player)));
+        }
+        return all;
+    }
+
+    private static bool InRange(Viewer v, WorldPosition at, float radius) =>
+        radius < 0 || (v.At is { } p && p.DistanceTo(at) <= (radius > 0 ? radius : DefaultRadius));
+
     private static readonly object Lock = new();
     private static NetChannel? _channel;
     private static uint _nextToken;
     private static readonly Dictionary<uint, VfxHandle> HostLocal = new();   // server token -> the host's own VFX
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
+    private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
     private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet, Info and State read of a relayed effect (since 1.0)
     private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed loops, StopsPerTick a tick
@@ -67,6 +162,11 @@ internal static class VfxRelay
         public Offset Offset;
         public long LifetimeNs;
         public double? StoppedAt;  // Stop or its mod's unload; null while only its lifetime can end it
+        public Guid Vfx;
+        public double Started;
+        public float Age0;          // the `age` the play gave, as the modules read it
+        public bool Kiln;           // a Kiln VFX: it has `age`
+        public Audience? Again;     // an effect with decals, while it can still be sent to who lacks it
 
         /// <summary>When it ended as the server knows it, or null while it plays.</summary>
         public double? EndedAt(double now) => StoppedAt ?? (Ends is { } end && end <= now ? end : null);
@@ -77,11 +177,11 @@ internal static class VfxRelay
     internal const double KeepEndedSeconds = 60;
 
     /// <summary>How many relayed effects the server keeps at least for TryGet, the newest: no client tells the server an effect
-    /// ended, and a play's lifetime can be as long as a mod likes, so this bounds its memory. It matches the 1024 live effects a
+    /// ended, and a play's lifetime can be as long as a mod likes, so this bounds its memory. It matches the 16,384 live effects a
     /// client's kiln.vfx holds. Past twice as many, what ran out goes first, then the oldest beyond it of any kind (TryGet false;
     /// a Set or Stop of one still goes to every client). So the record never holds more than twice this, and the prune runs at
     /// most once per this many plays.</summary>
-    internal const int KeepNewest = 1024;
+    internal const int KeepNewest = 16384;
 
     /// <summary>The most names one relayed effect's record keeps: a VFX has at most 32 parameters kiln.vfx reads. Past it, the name
     /// set longest ago is forgotten.</summary>
@@ -129,7 +229,11 @@ internal static class VfxRelay
             try
             {
                 _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
-                _tick ??= ServiceTick.Add("kiln vfx relay", static (in TickInfo _) => Flush());
+                _tick ??= ServiceTick.Add("kiln vfx relay", static (in TickInfo _) =>
+                {
+                    Flush();
+                    if (++_ticks % ResendEveryTicks == 0) Resend();
+                });
                 _stopping ??= WatchStop();
             }
             catch (Exception e)
@@ -240,17 +344,20 @@ internal static class VfxRelay
         var m = new PlayMsg(kind, vfx, at, rotation ?? Quaternion.Identity, scale, entity, (byte)slot, offset.Local, offset.World,
             offset.Rotation ?? Quaternion.Identity, lifetimeNs, token, ps);
         var n = 0;
+        var again = kind != KindFor && DecalLengths.ContainsKey(vfx);  // a decal effect is sent peer by peer, noting who got it
         if (_channel is { } ch)
         {
             Services.RequireTickThread("Vfx (server relay)");
             n = kind == KindFor ? (ch.SendTo(player, m) ? 1 : 0)
+                : again ? 0
                 : radius < 0 ? ch.SendToAll(m)
                 : ch.SendNear(at, radius > 0 ? radius : DefaultRadius, m);
             Interlocked.Add(ref _sent, n);
         }
         if (lifetimeNs < 0)
             lock (Lock) Loops[token] = owner;
-        Remember(token, owner, lifetimeNs, ps, kind, at, rotation, scale, entity, slot, offset);
+        Remember(token, owner, lifetimeNs, ps, kind, at, rotation, scale, entity, slot, offset, vfx, radius);
+        if (again) n = SendFirst(token, m);
         // a hosting client plays the server's VFX itself, at once; the copy the channel sends its own player is dropped on arrival (FromOwnServer)
         if (Client.IsHosting && VfxCore.LocalAvailable && (kind != KindFor || player == Client.LocalPlayer))
         {
@@ -262,11 +369,39 @@ internal static class VfxRelay
         return new VfxHandle(token);
     }
 
+    // onlyOnEntity: nothing plays when a PlayOn's entity is not here, instead of the effect at the position
     private static VfxHandle PlayHere(byte kind, Guid vfx, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
-        long lifetimeNs, VfxParams? parameters) =>
+        long lifetimeNs, VfxParams? parameters, bool onlyOnEntity = false) =>
         kind == KindOn
-            ? VfxCore.PlayLocal(vfx, VfxNative.On | VfxNative.At | VfxNative.Verify, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, VerifyRadius)
+            ? VfxCore.PlayLocal(vfx, VfxNative.On | VfxNative.Verify | (onlyOnEntity ? 0 : VfxNative.At), at, rotation, scale, entity, slot, offset, lifetimeNs,
+                parameters, VerifyRadius)
             : VfxCore.PlayLocal(vfx, VfxNative.At, at, rotation, scale, EntityId.None, Slot.Root, default, lifetimeNs, parameters);
+
+    private static VfxHandle PlayHere(PlayMsg m, bool onlyOnEntity)
+    {
+        VfxParams? ps = null;
+        if (m.Params.Count > 0)
+        {
+            ps = new VfxParams();
+            ps.Items.AddRange(m.Params);
+        }
+        // The wire byte is a stable Kiln id. PlayLocal resolves its name on this client, or refuses it.
+        return PlayHere(m.Kind, m.Vfx, m.At, m.Rotation, m.Scale, m.Entity, (Slot)m.Slot, new Offset(m.Local, m.World, m.OffsetRotation), m.LifetimeNs, ps,
+            onlyOnEntity);
+    }
+
+    // An effect on an entity that the server sent again (Resend). A copy that follows the entity, or has yet to start, stays. One that was
+    // left at the position, as the entity was not here when it started, would stay behind: it goes. The next copy starts on the entity or not
+    // at all, and the server's next send tries again.
+    private static VfxHandle PlayAgain(PlayMsg m, VfxHandle had)
+    {
+        if (!had.IsNone && Vfx.IsPlaying(had))
+        {
+            if (Vfx.Info(had) is not { State: VfxState.Playing, Attached: false }) return had;
+            Vfx.Stop(had, immediate: true);
+        }
+        return PlayHere(m, onlyOnEntity: true);
+    }
 
     // Stop, Set and Move: off the tick thread with the relay open they throw before anything changes (as Kiln.Audio's Stop and
     // the screen relay's): the host's own copy stays as the clients have it, and an unload still stops the loop on them.
@@ -297,6 +432,16 @@ internal static class VfxRelay
     public static void Set(VfxHandle h, VfxParam param)
     {
         var ch = SendsFrom("Vfx.Set (server relay)");
+        if (VfxCore.IsAge(param))
+        {
+            bool kiln;
+            lock (Lock) kiln = Tokens.TryGetValue(h.Value, out var r) && r.Kiln && Plays(r);
+            if (kiln)
+            {
+                VfxCore.RefuseAge();
+                return;
+            }
+        }
         VfxHandle local;
         lock (Lock) HostLocal.TryGetValue(h.Value, out local);
         if (!local.IsNone) VfxCore.SetLocal(local, param);
@@ -312,12 +457,15 @@ internal static class VfxRelay
     // have, and so does the loop Play noted for that unload. Retire marks the mod gone before it takes Lock, so one of the two always
     // sees the other.
     internal static void Remember(uint token, ModContext? owner, long lifetimeNs, IReadOnlyList<VfxParam> values, byte kind, WorldPosition at,
-        Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset)
+        Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset, Guid vfx = default, float radius = 0)
     {
+        var age = StartAge(values);
+        var decals = DecalLengths.TryGetValue(vfx, out var length);
         double? ends = lifetimeNs switch
         {
             < 0 => null,
-            0 => Now + OneShotSeconds,
+            // a decal effect's own length is known, and what its `age` says it has lived comes off it
+            0 => Now + (decals ? Math.Max(length - age, 0) : OneShotSeconds),
             _ => Now + lifetimeNs / 1e9,
         };
         lock (Lock)
@@ -325,7 +473,13 @@ internal static class VfxRelay
             var s = new Sent_(owner, ends, ++_seq, Lifecycle.ServerSession)
             {
                 Kind = kind, At = at, Rotation = rotation, Scale = scale, Entity = entity, Slot = slot, Offset = offset, LifetimeNs = lifetimeNs,
+                Vfx = vfx, Started = Now, Age0 = age, Kiln = VfxLayouts.IsKilns(vfx),
             };
+            if (decals && kind != KindFor)
+            {
+                s.Again = new Audience(radius, follows: kind == KindOn);
+                Running.Add(token);
+            }
             foreach (var v in values) Note(s, v);
             Tokens[token] = s;
             if (owner is { Gone: true })
@@ -335,6 +489,119 @@ internal static class VfxRelay
             }
             if (Tokens.Count > 2 * KeepNewest) PruneTokens();
         }
+    }
+
+    // The `age` among a play's values, held as the modules hold it (kPlayAge).
+    private static float StartAge(IReadOnlyList<VfxParam> values)
+    {
+        foreach (var v in values.Reverse())
+            if (VfxCore.IsAge(v) && v.Data.Length == 4)
+            {
+                var a = BitConverter.ToSingle(v.Data);
+                return float.IsFinite(a) && a > 0 ? (float)Math.Min(a, MaxAge) : 0;
+            }
+        return 0;
+    }
+
+    // Under Lock: how far into its life a relayed effect is.
+    private static float AgeOf(Sent_ s) => (float)Math.Min(s.Age0 + Math.Max(Now - s.Started, 0), MaxAge);
+
+    // The play of a decal effect, to each client in range, noting who got it. The host has its own copy from the play (Play).
+    private static int SendFirst(uint token, PlayMsg m)
+    {
+        Audience? audience;
+        lock (Lock) audience = Tokens.TryGetValue(token, out var s) ? s.Again : null;
+        if (audience is null) return 0;
+        var n = 0;
+        foreach (var v in Viewers())
+        {
+            var host = v.Peer == HostPeer;
+            if (!host && (!InRange(v, m.At, audience.Radius) || !SendPlay(v, m))) continue;
+            lock (Lock) audience.Sent(v.Peer);
+            if (!host) n++;
+        }
+        Interlocked.Add(ref _sent, n);
+        return n;
+    }
+
+    /// <summary>The server's look for players who lack a running decal effect (tick thread, every <see cref="ResendEveryTicks"/> ticks):
+    /// each gets the play as it is now (the last values and position, its <c>age</c>, what is left of a given lifetime), nearest first,
+    /// at most <see cref="ResendPerPeer"/> a look. An effect on an entity goes again to those who have it, every <see cref="FollowSeconds"/>.
+    /// Nothing while no decal effect runs.</summary>
+    internal static void Resend()
+    {
+        List<(uint Token, Sent_ Sent, Audience Audience)> running = [];
+        lock (Lock)
+        {
+            if (Running.Count == 0) return;
+            foreach (var token in Running.ToList())
+                if (Tokens.TryGetValue(token, out var s) && Plays(s) && s.Again is { } audience && s.Owner is not { Alive: false })
+                    running.Add((token, s, audience));
+                else
+                    Running.Remove(token);
+        }
+        var viewers = Viewers();
+        var connected = viewers.Select(v => v.Peer).ToHashSet();
+        lock (Lock)
+            foreach (var r in running) r.Audience.Keep(connected);
+        if (viewers.Count == 0) return;
+        // where each is now: an effect on an entity is where the entity is, and goes with it
+        var places = running.OrderBy(r => r.Sent.Seq)
+            .Select(r => (r.Token, r.Sent, r.Audience, At: r.Sent.Kind == KindOn ? EntityAt(r.Sent.Entity) : r.Sent.At)).ToList();
+        lock (Lock)
+            foreach (var r in places)
+                if (r.At is not null) r.Audience.GoneSince = null;
+                else if (Now - (r.Audience.GoneSince ??= Now) >= GoneSeconds) Running.Remove(r.Token);
+        places.RemoveAll(r => r.At is null);
+        foreach (var v in viewers)
+        {
+            List<(uint Token, PlayMsg Message, Audience Audience)> due = [];
+            lock (Lock)
+                foreach (var r in places.Where(r => r.Audience.Due(v.Peer) && InRange(v, r.At!.Value, r.Audience.Radius))
+                             .OrderBy(r => r.Audience.Has(v.Peer)).ThenBy(r => v.At is { } p ? p.DistanceTo(r.At!.Value) : 0))
+                {
+                    if (PlayNow(r.Token, r.Sent, r.At!.Value) is { } m) due.Add((r.Token, m, r.Audience));
+                    if (due.Count == ResendPerPeer) break;
+                }
+            foreach (var (_, m, audience) in due)
+            {
+                if (v.Peer == HostPeer) HostAgain(m);
+                else if (SendPlay(v, m)) Interlocked.Increment(ref _sent);
+                else continue;
+                lock (Lock) audience.Sent(v.Peer);
+            }
+        }
+    }
+
+    // The host's own copy of an effect on an entity. One on the ground plays from the start, wherever the host's player is.
+    private static void HostAgain(PlayMsg m)
+    {
+        if (m.Kind != KindOn) return;
+        VfxHandle had;
+        ModContext? owner;
+        lock (Lock)
+        {
+            HostLocal.TryGetValue(m.Token, out had);
+            owner = Tokens.TryGetValue(m.Token, out var s) ? s.Owner : null;
+        }
+        // still its mod's: it ends when the mod unloads
+        ModInvoke.Run(owner, () =>
+        {
+            var h = PlayAgain(m, had);
+            if (!h.IsNone)
+                lock (Lock) HostLocal[m.Token] = h;
+        }, "a decal effect on the host");
+    }
+
+    // Under Lock: the play as it stands now, or null when nothing is left of a given lifetime.
+    private static PlayMsg? PlayNow(uint token, Sent_ s, WorldPosition at)
+    {
+        var lifetime = s.LifetimeNs;
+        if (lifetime > 0 && (lifetime -= (long)(Math.Max(Now - s.Started, 0) * 1e9)) <= 0) return null;
+        List<VfxParam> values = [VfxParam.Of("age", AgeOf(s))];
+        values.AddRange(s.Values.Where(p => !VfxCore.IsAge(p)).Take(15));  // a play carries 16
+        return new PlayMsg(s.Kind, s.Vfx, at, s.Rotation ?? Quaternion.Identity, s.Scale, s.Entity, (byte)s.Slot, s.Offset.Local, s.Offset.World,
+            s.Offset.Rotation ?? Quaternion.Identity, lifetime, token, values);
     }
 
     // Under Lock: the last value per name, the newest last; the name set longest ago goes past KeepNames.
@@ -379,6 +646,7 @@ internal static class VfxRelay
         if (s.EndedAt(now) is null) s.StoppedAt = now;
         s.Values.Clear();
         s.Owner = null;
+        s.Again = null;
     }
 
     // Under Lock: the record, unless it ended more than KeepEndedSeconds ago (then it goes).
@@ -435,7 +703,11 @@ internal static class VfxRelay
     /// <summary>Tests: forgets every relayed effect's record, as a new process.</summary>
     internal static void ForgetRecords()
     {
-        lock (Lock) Tokens.Clear();
+        lock (Lock)
+        {
+            Tokens.Clear();
+            Running.Clear();
+        }
     }
 
     /// <summary>Server: the last value given under <paramref name="hash"/> to a relayed effect, while the server can know it
@@ -445,6 +717,9 @@ internal static class VfxRelay
         lock (Lock)
         {
             if (!Tokens.TryGetValue(token, out var s) || !Plays(s)) return false;
+            // `age` of a Kiln VFX is the age it has now, whether or not the play gave one
+            var asked = new VfxParam(hash, type, []);
+            if (s.Kiln && VfxCore.IsAge(asked) && into.Length == 4) return BitConverter.TryWriteBytes(into, AgeOf(s));
             var v = s.Values.FindLast(p => p.Hash == hash);
             if (v.Data is null || v.Type != type || v.Data.Length != into.Length) return false;
             v.Data.CopyTo(into);
@@ -481,7 +756,8 @@ internal static class VfxRelay
         return local.IsNone ? VfxMoveResult.Unavailable : here;
     }
 
-    /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them. A host's own copies stop at once;
+    /// <summary>A mod unloads: its loops on clients stop too, as nothing else would ever end them, and its effects with decals that still
+    /// run, which can last as long as their block says. A host's own copies stop at once;
     /// the clients' stops go out from the next server tick (<see cref="Flush"/>), at most <see cref="StopsPerTick"/> a tick. When
     /// the server stops (or a hosted world ends) no tick follows: on the tick thread they go out at once, with any still waiting
     /// (as Kiln.Audio's). Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
@@ -492,7 +768,10 @@ internal static class VfxRelay
             var locals = new List<VfxHandle>();
             lock (Lock)
             {
-                foreach (var t in Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).ToList())
+                // a decal effect ends by itself, but its block may say in a day: those that still run are stopped as the loops are
+                var decals = Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod) && DecalLengths.ContainsKey(kv.Value.Vfx) && Plays(kv.Value))
+                    .Select(kv => kv.Key).ToList();
+                foreach (var t in Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).Union(decals).ToList())
                 {
                     Loops.Remove(t);
                     if (HostLocal.Remove(t, out var local)) locals.Add(local);
@@ -565,21 +844,30 @@ internal static class VfxRelay
         return true;
     }
 
+    /// <summary>Tests: a play as it arrives from the server, and the local effect it stands for.</summary>
+    internal static VfxHandle Deliver(PlayMsg m)
+    {
+        OnPlay(m, default!);
+        lock (Lock) return Received.TryGetValue(m.Token, out var h) ? h : VfxHandle.None;
+    }
+
     private static void OnPlay(PlayMsg m, NetContext ctx)
     {
         Interlocked.Increment(ref _received);
-        VfxParams? ps = null;
-        if (m.Params.Count > 0)
-        {
-            ps = new VfxParams();
-            ps.Items.AddRange(m.Params);
-        }
-        // The wire byte is a stable Kiln id. PlayLocal resolves its name on this client, or refuses it.
-        var slot = (Slot)m.Slot;
-        var h = PlayHere(m.Kind, m.Vfx, m.At, m.Rotation, m.Scale, m.Entity, slot, new Offset(m.Local, m.World, m.OffsetRotation), m.LifetimeNs, ps);
+        VfxHandle had, h;
+        lock (Lock) Received.TryGetValue(m.Token, out had);
+        // An effect with decals that has run for a while: the server sent it again. The one on an entity must follow it.
+        if (m.Kind == KindOn && DecalLength(m.Vfx) is not null && StartAge(m.Params) > 0) h = PlayAgain(m, had);
+        else if (!had.IsNone && Vfx.IsPlaying(had)) return;  // it plays here already
+        else h = PlayHere(m, onlyOnEntity: false);
+        if (!h.IsNone && h == had) return;
         lock (Lock)
         {
-            if (Received.Count > 1024) Prune();
+            if (Received.Count > _pruneReceived)
+            {
+                Prune();
+                _pruneReceived = Math.Max(1024, 2 * Received.Count);   // thousands running: don't look at each of them for every message
+            }
             if (!h.IsNone) Received[m.Token] = h;
         }
         VfxLog.Debug($"server VFX {KindName(m.Kind)} {m.Vfx} -> {h}");

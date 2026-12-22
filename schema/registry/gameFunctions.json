@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -25246,6 +25246,38 @@
       ],
       "returns": "void",
       "notes": "Before-hook empties the game's set of failed wakes when it holds more than the game's 100-entry retry array, at most once a second; returns at once otherwise."
+    },
+    {
+      "id": "render.allocateBindlessRange",
+      "displayName": "Allocate Bindless Range",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/AllocateBindlessRange",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.model_overlay",
+      "doc": "Takes a range of slots in the graphics device's bindless texture table, for the device's life; it locks the allocator itself. Returns the first slot in the low 32 bits and the count in the high 32 (0 when the table has no room) (native/services/ui/overlay_store.cpp).",
+      "params": [
+        {
+          "name": "device",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "flag",
+          "type": "u8",
+          "reg": "dl"
+        },
+        {
+          "name": "count",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "u64"
     }
   ]
 }

@@ -124,7 +124,8 @@ with it. What the block says replaces those parts.
   VFX, `Charges = 0` and moves need an animation Kiln knows (`fast-bolt`, `lob`): a game spell's own cast is not retimed.
 - Its tooltip rows stay, each following its config (the mana cost row follows `ManaCost`); a bonus adds its row.
 - The Shroud Beam and Shroud Meteor show a Time in the Shroud row of -240 s (the item's `bonus.shroudTime`); as on every game
-  spell, no program applies it to the player ([bonuses](#bonuses)). A fire or ice copy shows that row unless it says otherwise:
+  spell, no program applies it to the player ([bonuses](#bonuses)), unless the spell has a game `Bonus` of its own, which starts
+  that program. A fire or ice copy shows that row unless it says otherwise:
   the registry field `items.bonus.shroudTime` set to 0 removes it.
 
 ```json
@@ -301,7 +302,8 @@ Nothing is spent, and the staff stays aiming as for a cast the game refuses. `Sp
 
 A spell item carries no VFX of its own: the projectile's VFX is its template's, the cast's are its sequence's notifier events,
 and the hit's are its explosion's. `ProjectileBlock.Vfx`, `CastBlock.Vfx` and an effect's `Vfx` set them; tint, size and other
-VFX parameters are the VFX API's ([vfx.md](vfx.md)), not the spell item's.
+VFX parameters are the VFX API's ([vfx.md](vfx.md)), not the spell item's. A held cast's `CastBlock.Vfx` is its charge-up
+([held spells](blocks.md#held-spells-channel)).
 
 ## Events
 
@@ -354,3 +356,6 @@ cast from its own copy, so a vanilla client of a server that edits a game spell'
   another game spell, keep another spell's delivery, or have an eternal twin (a twin starts from a game eternal) yet. Its
   charge time is the channel motion's (`CastAnimation.Channel with { ChargeSeconds = ... }`). For a held beam, give a
   `BeamBlock` delivery and leave those out; for a spell like a game spell, leave `Cast.Channel` out.
+- A held cast's own charge-up (`cast.vfx`) and `shroudFatigue: false` (since 1.0.0) are checked in the data they make, not yet
+  seen in a client or on a live server. A look of your own in C# (`ProjectileLook`) charges up on a copy of the Shroud Beam's
+  object.

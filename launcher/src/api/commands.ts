@@ -2335,7 +2335,8 @@ export interface UpdateStatus {
   page: string;
   phase: UpdatePhase;
   checked: string | null;
-  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null } | null;
+  /** api: the mod API version of that release, when its manifest says it. */
+  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null; api?: string | null } | null;
   /** Sources that failed in the last check or download, also when the next one then worked. */
   failures: UpdateFailure[];
   progress: { received: number; total: number | null; source: string } | null;
@@ -3990,6 +3991,20 @@ export const COMMANDS = [
   "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report",
   "updates_check",
   "updates_crucible_install",
+  "mod_updates_rows",
+  "mod_updates_plan",
+  "mod_updates_update", "mod_updates_switch",
+  "mod_updates_apply_queued",
+  "mod_updates_cancel",
+  "mod_updates_history",
+  "mod_updates_undo_preview",
+  "mod_updates_undo",
+  "mod_updates_settings",
+  "mod_updates_set",
+  "mod_updates_told",
+  "mod_updates_manage",
+  "mod_updates_auto",
+  "mod_updates_news",
   "app_desktop_set",
   "app_locales",
   "app_sandbox_set",
@@ -4032,6 +4047,8 @@ export interface KilnEvents {
   "kiln://nxm": { count: number };
   /** The result of a mod update check (updates_check; api/updates.ts). */
   "kiln://mod-updates": import("./updates").CheckReport;
+  /** Something happened to a mod update without a click: `mod_updates_news` has it (../modInstall). */
+  "kiln://mod-updates-news": null;
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's

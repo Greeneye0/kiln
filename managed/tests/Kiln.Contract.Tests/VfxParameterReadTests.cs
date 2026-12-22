@@ -50,6 +50,25 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         return VfxNative.Ok;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetParam(uint h, uint hash, uint type, void* data, nuint size) =>
+        hash == VfxParam.Fnv1a("age") && type == VfxLayouts.TypeFloat ? VfxNative.InvalidArgument : VfxNative.Ok;  // as kiln.vfx on a running effect
+
+    [Fact]
+    public void Setting_age_on_a_running_effect_says_to_give_it_at_the_start()
+    {
+        Reader()->Move.Budget.V1.SetParam = &FakeSetParam;
+        var h = new VfxHandle(Local);
+        Vfx.Set(h, "brightness", 2f);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("give it at the start"));
+        Vfx.Set(h, "age", 3f);
+        Vfx.Set(h, "age", 4f);
+        var said = Backend.Lines.Where(l => l.Contains("give it at the start")).ToList();
+        Assert.Single(said);  // once per mod
+        Assert.Contains("writer", said[0]);
+        Assert.Contains("\"age\"", said[0]);
+    }
+
     public VfxParameterReadTests()
     {
         Values.Clear();

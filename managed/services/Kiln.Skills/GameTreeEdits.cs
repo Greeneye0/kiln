@@ -26,8 +26,8 @@ public readonly record struct GameNodeRef(string Value)
     public uint? Id => GameTree.ParseHex(Value) is var h && h != 0 ? h
         : Guid.TryParse(Value, out var g) ? GameNodeDefinition.Fnv(g.ToByteArray()) : null;
 
-    /// <summary>The name players see for the node, never null or empty: the game's text of its name, else one made from the
-    /// reference.</summary>
+    /// <summary>The name players see for the node, never null or empty: the game's text of its name, else the text a mod gave it,
+    /// else one made from the reference.</summary>
     public string DisplayName => DisplayNames.SkillNode(Id ?? 0, Value).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
@@ -179,7 +179,8 @@ public sealed class GameNodeEdit
 public sealed record GameNodeEditInfo(uint Node, string Owner, string Source, string State, string? Error, IReadOnlyList<string> Notes,
     bool Hidden)
 {
-    /// <summary>The name players see for the node, never null or empty: the game's text of its name, else one made from its id.</summary>
+    /// <summary>The name players see for the node, never null or empty: the game's text of its name, else the text a mod gave it (an
+    /// edit's once Kiln serves the tree with it), else one made from its id.</summary>
     public string DisplayName => DisplayNames.SkillNode(Node).Name;
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
     public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Node).Source;

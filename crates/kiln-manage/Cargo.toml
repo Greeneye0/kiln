@@ -40,6 +40,9 @@ control-client = ["control", "admin", "dep:rustls", "dep:tungstenite"]
 runtime-pack = ["zip", "dep:zstd", "dep:tar"]
 runtime-fetch = ["runtime-pack", "http"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
+# mod-updates: updating an installed mod in the launcher (updates::apply, before, history). Not in `full`: the Nexus Mods
+# build must not have it, so only the launcher's `self-update` turns it on.
+mod-updates = ["zip", "http"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
 sfi-scan = ["dep:sfi-package", "dep:sfi-policy"]
@@ -103,6 +106,16 @@ sfi-policy = { path = "../sfi/sfi-policy", optional = true }
 [[example]]
 name = "runtime-pack"
 required-features = ["runtime-pack"]
+
+# updating installed mods over a fake GitHub and a fake Nexus Mods
+[[test]]
+name = "updates_apply"
+required-features = ["mod-updates"]
+
+# the copy of settings and data before an update, and Undo
+[[test]]
+name = "updates_undo"
+required-features = ["mod-updates"]
 
 # the paired runtime's download, pack and pin, over a transport inside the test
 [[test]]

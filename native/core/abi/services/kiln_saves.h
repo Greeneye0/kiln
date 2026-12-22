@@ -18,8 +18,8 @@
  * Threads
  *  - status, request, next_event, path, stage_progress: any thread.
  *  - The pump (set_pump) runs on the tick thread: synchronously inside the game's save request for SAVING (after
- *    Kiln waited for the world's jobs, so game state may be read like in Post), else at the start of a step (Pre) when
- *    events are queued. SNAPSHOT runs in Post after world jobs finish. A faulting pump is removed (logged).
+ *    Kiln waited for the world's jobs, so game state may be read like in Post) and, the same way, inside the game's load
+ *    step for LOADING when that step is on the tick thread, else at the start of a step (Pre) when events are queued. SNAPSHOT runs in Post after world jobs finish. A faulting pump is removed (logged).
  *
  * Revisions: the u32 at world file +0x1C, +1 for each successful write. SAVING carries the revision the save will get
  * (current + 1); a failed write leaves the revision unchanged, so the next save carries the same number again. */
@@ -50,6 +50,9 @@ enum {
     KILN_SAVE_EVENT_FAILED = 3,  /* the write failed (result = the game's error byte) or a request timed out */
     KILN_SAVE_EVENT_LOADED = 4,  /* the server finished loading the world save (or started a new world) */
     KILN_SAVE_EVENT_SNAPSHOT = 5, /* appended v1: first safe Post after the request, before the pending ECS snapshot; same target revision */
+    KILN_SAVE_EVENT_LOADING = 6,  /* appended v1: the game's load knows its save (GUID, revision, header time) and has made none of
+                                     its placed things yet; once per load, from the load step. For Kiln's managed services (the
+                                     stand-ins of a missing mod): the load waits for them through kiln.internal.saves.loading */
 };
 
 /* KilnSaveEvent.flags */
@@ -176,7 +179,10 @@ typedef struct KilnSavesApi {
      * pointer: Kiln-internal, checked with its layout_size. The managed host's KilnApi resolves no kiln.internal.* name;
      * kiln.saves, a Kiln service of the same build, can, and hands these two over; and, since saves-io (the patch after
      * 0.2.0-dev.32.11), its own "kiln.internal.saves.io" (Kiln.Saves' writer reports its disk time for the server's
-     * tick-stats; native/services/saves/saves_io_internal.h). No other name. NULL: another name, no such table in this
+     * tick-stats; native/services/saves/saves_io_internal.h); and "kiln.internal.saves.loading" (the window in which a load
+     * can still get stand-ins, KILN_SAVE_EVENT_LOADING; native/services/saves/saves_loading_internal.h); and kiln.world's
+     * "kiln.internal.world.lifetime" (Kiln.Saves asks why a world object left: destroyed, or its area unloaded;
+     * native/services/world/kiln_world_lifetime_internal.h). No other name. NULL: another name, no such table in this
      * core, or its version is below min_version. Any thread. Plugins: not for you. */
     const void*(KILN_CALL* gate_table)(KilnStr name, uint32_t min_version);
 } KilnSavesApi;

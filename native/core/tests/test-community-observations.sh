@@ -5,7 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../build}/core-tests
 mkdir -p "$out"
-cxx=${CXX:-$(command -v clang++ || command -v g++)}
+# clang, not the runners' CXX=g++: with g++ 16, ThreadSanitizer reports a race across a std::latch that waits inside libstdc++
+cxx=${KILN_CLANGXX:-clang++}
 for mode in address,undefined thread; do
     echo "== community observation test ($mode)"
     "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize="$mode" -fno-sanitize-recover=undefined \

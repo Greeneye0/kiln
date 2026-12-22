@@ -15,5 +15,6 @@
     <ProjectReference Include="../../services/Kiln.Systems/Kiln.Systems.csproj" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.World/Kiln.World.csproj" />
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

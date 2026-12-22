@@ -46,6 +46,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [prop-geometry-and-attachments.md](prop-geometry-and-attachments.md) | Find props by their model box and list a creature's rigid attachments (since 0.2.0-dev.33.3) |
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |
+| [character-overlay.md](character-overlay.md) | A mod's own image over a whole character, body, armour and everything worn: blood, mud, ash, snow, coming in by strength (since 1.0); `mods/samples/OverlaySample` |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
 | [model-presentation.md](model-presentation.md) | Model particles (since 0.2.0-dev.33.3): a game model as a VFX particle that spins, drifts and circles |
 | [impact.md](impact.md) | Impact programs: tools/impact (dis/asm/lint/clone/cook), Kiln natives, packaging into kiln.assets |
@@ -137,6 +138,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `LightsOut` | tracked world writes: `/lights off` puts out every lantern, torch and candle with `World.Update<Ecs.ServerToggleState>`, and a restart keeps them out; the build fills `"writes"` |
 | `Claims` | kiln.gameplay: protected areas where only their owners build, dig, open containers, loot or craft |
 | `Schematics` | kiln.build: `/build` admin commands (selection, capture, paste with rotation, shapes, props, undo) and outposts placed once per world |
+| `OverlaySample` | Character overlays (since 1.0): a hit leaves blood on a player, `/overlay mud`, `ash` or `clean`; its images are made by `make_overlays.py` |
 | `RulesSample` | Kiln.Rules: `/flight` for 60 s of the building fly mode, no stamina drain inside bases, a half-cost building weekend from a config switch |
 | `NetSample` | Kiln.Network: F9 on a client pings the server over `netsample:main`; the server answers and announces Kiln clients |
 | `ReplWatch` | The network inspector (`Kiln.Replication`, since 0.2.0-dev.31): `/replwatch` watches the chest nearest to you with `Replication.Watch` and logs, per player, the size of its Inventory component as sent and its used slots when they change; `Local` and `Fake` peers; `/replwatch stop` and the unload dispose the watch ([services/replication.md](../services/replication.md)) |

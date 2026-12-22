@@ -36,6 +36,8 @@ test("the list has a side filter: All, Server, Both, Client and Unknown, each wi
 test("Server, Both and Client each keep only the mods that run there; All brings every mod back", async ({ page }) => {
   await desktop(page);
   await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  // (the game folder is read a moment after the Library: its mods are part of the count)
+  await expect(row(page, "Hoarder's Helper")).toBeVisible();
   const all = await list(page).getByRole("listitem").count();
 
   await chip(page, "Server").click();

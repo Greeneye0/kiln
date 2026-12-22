@@ -40,7 +40,7 @@ namespace DocSnippets.docs_services_taming_2
     {
         public async Task Run()
         {
-#line 367 "docs/kiln/services/taming.md"
+#line 376 "docs/kiln/services/taming.md"
 NativeTaming.Hook("my-mod:fox", new NativeTamingHook
 {
     Progress = e => Log.Info($"{e.By} petted {e.Creature}: {e.After}/{e.Required}"),
@@ -60,7 +60,7 @@ namespace DocSnippets.docs_services_taming_3
     }
     public sealed partial class Snippet : Mod
     {
-#line 400 "docs/kiln/services/taming.md"
+#line 409 "docs/kiln/services/taming.md"
 // "Farm animals produce 2 % faster per survivor", per base (Bases is Kiln.Blocks'). A new cycle shows as a time left that
 // went up since your last look: divide it by your factor once, and keep what you wrote so you never divide twice.
 readonly Dictionary<EntityId, TimeSpan> lastLeft = new();
@@ -91,7 +91,7 @@ namespace DocSnippets.docs_services_taming_4
         public async Task Run()
         {
             if (!AnimalProduce.Available || !Animals.CanRead) return;
-#line 425 "docs/kiln/services/taming.md"
+#line 434 "docs/kiln/services/taming.md"
 // why does this goat give no milk?
 if (AnimalProduce.Read(goat) is { Paused: true })
     Log.Info($"unhappy: {Animals.Find(goat)?.Needs}");   // Kiln.Creatures: Shelter, Sleep, Food

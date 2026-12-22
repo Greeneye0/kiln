@@ -20,7 +20,7 @@
  *  - owner_id(owner, buf, cap, out_len): the id copied into buf, NUL-terminated, cut at cap - 1 bytes; *out_len (may be
  *    NULL) = the id's length without the NUL. KILN_OK; KILN_ERR_BUFFER_TOO_SMALL (cap < *out_len + 1); KILN_ERR_REVOKED
  *    (the owner is not alive: revoked, or never made); KILN_ERR_INVALID_ARGUMENT (owner 0, the core; buf NULL with cap > 0).
- * v3 (1.0, appended at offset 32): whether Kiln.Host made an owner through its own KilnApi (a managed mod's
+ * v3 (appended at offset 32): whether Kiln.Host made an owner through its own KilnApi (a managed mod's
  * "mod:<manifest id>" owner, or the host's own). kiln.world resolves the table with min_version 3: Kiln.Api binds a mod's
  * kiln.programs.json declaration with the mod's owner, and only such a binding follows each world's type order; a native
  * plugin's binding keeps name order and the raw-layout guard (services/world/programs.cpp native_name_order).

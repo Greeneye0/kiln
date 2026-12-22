@@ -78,7 +78,8 @@ int main() {
     static_assert(offsetof(KilnGamedataApi, definitions) == 128);
     static_assert(offsetof(KilnGamedataApi, buff_budget) == 136 && offsetof(KilnGamedataApi, buff_registration) == 152);
     static_assert(offsetof(KilnContentApi, game_item_text) == 320);  // v4 through replace_offer_texts
-    static_assert(sizeof(KilnContentApi) == 344);
+    static_assert(offsetof(KilnContentApi, item_definition_version) == 344 && offsetof(KilnContentApi, item_definitions) == 352 &&
+                  sizeof(KilnContentApi) == 360);
     static_assert(offsetof(KilnContentApi, text_language) == 288 && offsetof(KilnContentApi, item_name) == 296 &&
                   offsetof(KilnContentApi, own_text) == 304 && offsetof(KilnContentApi, replace_offer_texts) == 312);
     static_assert(offsetof(KilnContentApi, pack_mod_reloaded) == 280);

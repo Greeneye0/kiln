@@ -262,7 +262,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) {
-        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns);
+        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_has_decals);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
         // kiln.internal.vfx.surface (kiln_vfx_surface_internal.h): this start's transparent materials' hooks for kiln.ui, and the row
         // vfx.surface_transparent. The name is spelled out for the manifest check (native/core/tests/service_manifests_test.py reads only

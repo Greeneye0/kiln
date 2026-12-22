@@ -239,11 +239,18 @@ public sealed class BuildPatchSet
         }
     }
 
+    /// <summary>Throws as <see cref="ClaimJob"/> would, and claims nothing.</summary>
+    internal void CheckJobClaim()
+    {
+        lock (_lock)
+            if (_byJob || _byCalls) throw new InvalidOperationException("this set is already being applied; make a new set for another job");
+    }
+
     internal void ClaimJob()
     {
         lock (_lock)
         {
-            if (_byJob || _byCalls) throw new InvalidOperationException("this set is already being applied; make a new set for another job");
+            CheckJobClaim();
             _byJob = true;
             SealLocked();
         }
@@ -399,7 +406,7 @@ public sealed class BuildPatchProgress
     /// null.</summary>
     public string Reason => Refusal switch
     {
-        BuildRefusal.Zone when _zone == uint.MaxValue => "a protection zone denied the edit or zone checks are unavailable",
+        BuildRefusal.Zone when _zone == uint.MaxValue => "the protection zones there could not be checked",
         BuildRefusal.Zone => $"a protection zone denies the edit (zone {_zone})",
         BuildRefusal.Base when _zone == 0 => "the player-base mapping is unavailable or unreadable",
         BuildRefusal.Base => $"a block touches a player base (altar {_zone})",

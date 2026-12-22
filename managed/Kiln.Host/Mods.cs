@@ -202,7 +202,8 @@ internal sealed class LoadedMod
     public DateTime? LastFault;
     public string? LastFaultMessage;
 
-    /// <summary>Set when a fault showed that this runtime lacks a Kiln member the mod uses (<see cref="NewerRuntime"/>): what to say.</summary>
+    /// <summary>Set when a fault showed that this runtime lacks a Kiln member the mod uses, or a missing or changed one in a mod
+    /// built with another beta (<see cref="NewerRuntime.Reason"/>): what to say.</summary>
     public string? NeedsNewerRuntime;
     public string Id => Manifest.Id;
 
@@ -604,9 +605,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 LogLifecycle(m, LogLevel.Error, $"mod {c} not loaded: {reason}");
                 continue;
             }
-            if (m.BuiltWith is { } built && _options.KilnBuild is { } runtime && built.IsNewerThan(runtime))
-                LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} was built against Kiln {built.Version}, newer than this runtime ({runtime.Version}): " +
-                                         "if it fails, update Kiln on the launcher's Runtime page");
+            if (m.BuiltWith is { } built && _options.KilnBuild is { } runtime)
+            {
+                // built with another beta: said, never refused (KilnBuild.BetaNote)
+                if (built.BetaNote(runtime) is { } beta)
+                    LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} was {beta}");
+                else if (built.IsNewerThan(runtime))
+                    LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} was built against Kiln {built.Version}, newer than this runtime ({runtime.Version}): " +
+                                             "if it fails, update Kiln on the launcher's Runtime page");
+            }
             SetRecord(c, ModState.Pending, null);
             PublishSnapshot(writeFile: false);  // a mod's OnLoad sees the mods loaded before it in Mods.All
             var sw = Stopwatch.StartNew();
@@ -854,6 +861,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         uint gameplayRequested = 0;
         var alc = new ModLoadContext(manifest.Id, directory, dependencies.Count > 0 ? name => ResolveExport(dependencies, name) : null,
             loaded: assembly => {
+                if (GameplayBuildDemand.UsesOverlays(assembly)) GameplayBuildDemand.DemandOverlays(_host);
                 var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
                 if (demand!=0) {
                     gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
@@ -937,9 +945,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 error = $"mod {manifest.Id} {manifest.Version}: library construction failed. Check the entry type and its compatible bindings.";
                 LogLibraryDiagnostic(LogLevel.Error, error);
             }
-            else if (NewerRuntime.MissingKilnMember(e) is { } member)
+            else if (NewerRuntime.Reason(manifest.Id, e, RuntimeName, manifest.BuiltWith, _options.KilnBuild) is { } reason)
             {
-                error = NewerRuntime.Explain(manifest.Id, member, RuntimeName, manifest.BuiltWith);
+                error = reason;
                 _host.Log(LogLevel.Error, $"{error} ({e.GetType().Name}: {e.Message})");
             }
             else
@@ -2210,11 +2218,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         LogLifecycle(mod, LogLevel.Error, alreadyLogged
             ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
             : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
-        // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it): said once, plainly.
-        if (mod.NeedsNewerRuntime == null && NewerRuntime.MissingKilnMember(e) is { } member)
+        // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it), or a missing or
+        // changed one in a mod built with another beta: said once, plainly.
+        if (mod.NeedsNewerRuntime == null &&
+            NewerRuntime.Reason(mod.Id, e, RuntimeName, mod.Manifest.BuiltWith, _options.KilnBuild) is { } reason)
         {
-            mod.NeedsNewerRuntime = NewerRuntime.Explain(mod.Id, member, RuntimeName, mod.Manifest.BuiltWith);
-            LogLifecycle(mod, LogLevel.Error, mod.NeedsNewerRuntime);
+            mod.NeedsNewerRuntime = reason;
+            LogLifecycle(mod, LogLevel.Error, reason);
         }
         if (recent >= policy.Limit && !mod.Disabled) Disable(mod, where, e);
     }

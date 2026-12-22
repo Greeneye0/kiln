@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Run through the project's build limiter. No game execution; binaries go in the caller's scratch directory.
 set -euo pipefail
-out=${1:?usage: test-terrain-carve.sh output-directory}
+# with no argument (a native runner job) the output goes under $KILN_OUT
+out=${1:-${KILN_OUT:?usage: test-terrain-carve.sh OUTPUT_DIRECTORY, or set KILN_OUT}/tools-terrain-carve}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$out"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -I "$root/core/abi" \

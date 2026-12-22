@@ -91,10 +91,23 @@ frames, not pieces. A fault in any piece ends that frame's pieces and turns canv
 no area (a cap strip cut away by the parent clip or the screen edge) is skipped. The canvas is `DRAWN` when any piece
 submitted terrain. A mod that wants a smooth rim draws its own frame over the edge, half a strip wide or more.
 
-The cost, estimated (not measured in a game yet): the scissor cuts each draw's pixels to its piece, so the pixels drawn
-add up to the circle's area, less than the rectangle's; the rest is paid per piece: the game's map draw setup and its
-draw calls, up to 25 times a frame instead of once. A small canvas takes fewer pieces (5 for one up to about 27 units
-across, 13 for 60 units).
+The cost: the scissor cuts each draw's pixels to its piece, so the pixels drawn add up to the circle's area, less than
+the rectangle's; the rest is paid per piece: the game's map draw setup and its draw calls, up to 25 times a frame instead
+of once. A small canvas takes fewer pieces (5 for one up to about 27 units across, 13 for 60 units). Measured in a game
+(1.0's client pass: a world the client hosts, 3840x2160, the GPU the limit at about 88 frames a second, 12-15 s of
+frames a row), that per-piece cost did not show:
+
+| Canvases | GPU frames a second | Time between client steps, p95 / p99 / longest (ms) |
+|---|---|---|
+| none (three runs) | 87.6-88.4 | 23.2-23.4 / 23.6-23.9 / 24.6-26.8 |
+| 1 rectangle, 250 units | 87.7 | 23.45 / 23.93 / 24.20 |
+| 1 round, 250 units (25 map draws) | 87.3 | 23.53 / 23.96 / 26.79 |
+| 7 rectangles, 200 units | 87.8 | 23.30 / 23.86 / 25.74 |
+| 7 round, 200 units (175 map draws) | 87.3 | 23.47 / 23.92 / 25.14 |
+| 10 rectangles | 87.1 | 23.64 / 24.09 / 26.53 |
+| 20 rectangles | 86.0 | 23.96 / 24.37 / 27.23 |
+
+The client kept 60 steps a second in every row.
 
 ### Where and when it draws
 

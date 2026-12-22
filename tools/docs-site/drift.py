@@ -393,12 +393,19 @@ def check_names(root, model, files):
 
 
 def release_tuple(text):
-    """0.2.0-dev.30.3 -> (30, 3, 0); None for a release this cannot order."""
-    m = re.search(r"-dev\.(\d+(?:\.\d+)*)$", text)
+    """A release in semver order: 0.2.0-dev.30.3 -> (0, 2, 0, 0, 30, 3, 0), 1.0.0 -> (1, 0, 0, 1, 0, 0, 0) (after every
+    1.0.0-dev.N); None for a release this cannot order."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?(?:-dev\.(\d+(?:\.\d+)*))?", text)
     if not m:
         return None
-    nums = [int(x) for x in m.group(1).split(".")][:3]
-    return tuple(nums + [0] * (3 - len(nums)))
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+    if not m.group(4):
+        return core + (1, 0, 0, 0)
+    nums = [int(x) for x in m.group(4).split(".")][:3]
+    return core + (0,) + tuple(nums + [0] * (3 - len(nums)))
+
+
+UPCOMING = (10 ** 6, 0, 0, 0, 0, 0, 0)                               # after every release the ledger knows
 
 
 def api_tuple(text):
@@ -442,7 +449,7 @@ class Ledger:
             # claim cannot be judged (a newer overload of an old name must not make it look new)
             if cur is None or (r, a) < cur[:2] or ((r, a) == cur[:2] and cur[2] and not inexact):
                 self.first[key] = (r, a, inexact)
-        self.last_release = max((r for r, _, _ in self.releases), default=(0, 0, 0))
+        self.last_release = max((r for r, _, _ in self.releases), default=(0,) * 7)
         self.upcoming = api_tuple(model.api_version)
         self.shipped_lines = set(rows)
         for state, asm, line, e in model.entries:
@@ -450,7 +457,7 @@ class Ledger:
                 continue
             key = self.key(e)
             if key is not None and key not in self.first:
-                self.first[key] = ((10 ** 6, 0, 0), self.upcoming, False)   # after every release the ledger knows
+                self.first[key] = (UPCOMING, self.upcoming, False)
 
     @staticmethod
     def key(e):
@@ -475,14 +482,28 @@ class Ledger:
 
 
 def fmt(t):
-    """(30, 3, 0) -> 30.3, (29, 0, 0) -> 29."""
-    nums = list(t)
+    """A release_tuple as a release name: 0.2.0-dev.30.3, 0.2.0-dev.29, 1.0.0."""
+    core, stable, nums = ".".join(str(x) for x in t[:3]), t[3], list(t[4:])
     while len(nums) > 1 and nums[-1] == 0:
         nums.pop()
-    return ".".join(str(x) for x in nums)
+    return core if stable else f"{core}-dev." + ".".join(str(x) for x in nums)
 
 
-MARK_RE = re.compile(r"(?:since\s+)?0\.2\.0-dev\.(\d+)(?:\.(\d+))?|\bdev\.(\d+)(?:\.(\d+))?\+|\bmod API (0\.2\.\d+)")
+def short(build):
+    """A build as versions.md names it: the 0.2.0 train's builds without their X.Y.Z (dev.33.24), every later one in full."""
+    return build.removeprefix("0.2.0-") if build.startswith("0.2.0-dev.") else build
+
+
+def full(build):
+    return "0.2.0-" + build if build.startswith("dev.") else build
+
+
+# 0.2.0-dev.30.3 and 1.0.0-dev.3 anywhere; dev.30.3+ (the 0.2.0 train's short form); from 1.0 on a plain release only as
+# "since 1.0", "since Kiln 1.2.0" or "Kiln 1.2.0+" (a bare 1.2.0 is as often a mod's or a file format's version)
+MARK_RE = re.compile(r"(?<![\w.-])(\d+\.\d+\.\d+-dev\.\d+(?:\.\d+)*)|\bdev\.(\d+(?:\.\d+)?)\+"
+                     r"|\bsince (?:Kiln )?([1-9]\d*\.\d+(?:\.\d+)?)(?![\w-]|\.\d)|\bKiln ([1-9]\d*\.\d+(?:\.\d+)?)\+"
+                     r"|\bmod API (\d+\.\d+\.\d+)")
+BUILD = r"(?<![\w.-])(?:\d+\.\d+\.\d+(?:-dev\.\d+(?:\.\d+)*)?|dev\.\d+(?:\.\d+)*)"   # a build in versions.md's cells
 
 
 def marks(line):
@@ -492,9 +513,8 @@ def marks(line):
         if m.group(5):
             out.append((m.start(), ("api", api_tuple(m.group(5)))))
         else:
-            n = int(m.group(1) or m.group(3))
-            k = int(m.group(2) or m.group(4) or 0)
-            out.append((m.start(), ("build", (n, k, 0))))
+            name = m.group(1) or (f"0.2.0-dev.{m.group(2)}" if m.group(2) else m.group(3) or m.group(4))
+            out.append((m.start(), ("build", release_tuple(name))))
     return out
 
 
@@ -526,19 +546,19 @@ def check_versions(root, model, files):
                         if v is None or v[2]:
                             continue
                         first_release, first_api, _ = v
-                        upcoming = first_release[0] >= 10 ** 6
+                        upcoming = first_release == UPCOMING
                         wrong = []
                         for _, (kind, claim) in before + after:
                             if kind == "build":
                                 bad = claim <= ledger.last_release if upcoming else claim < first_release
-                                label = f"dev.{fmt(claim)}"
+                                label = short(fmt(claim))
                             else:
                                 bad = claim < first_api
                                 label = "mod API " + ".".join(str(x) for x in claim)
                             wrong.append(label if bad else None)
                         if wrong and all(wrong):
-                            first = (f"a release after 0.2.0-dev.{fmt(ledger.last_release)}" if upcoming
-                                     else f"0.2.0-dev.{fmt(first_release)} (mod API {'.'.join(str(x) for x in first_api)})")
+                            first = (f"a release after {fmt(ledger.last_release)}" if upcoming
+                                     else f"{fmt(first_release)} (mod API {'.'.join(str(x) for x in first_api)})")
                             name = ".".join(parts[:2])
                             out.append(Finding("versions", rel(root, f), n, name,
                                                f"`{name}` is claimed from {' / '.join(wrong)}, but first appears in {first}"))
@@ -558,7 +578,7 @@ def versions_rows(text):
     """[(line, build cell, mod API, MDK cell)] of references/versions.md's table."""
     out = []
     for n, c in table_rows(text):
-        if len(c) >= 3 and re.fullmatch(r"0\.2\.\d+", c[1]):
+        if len(c) >= 3 and re.fullmatch(r"\d+\.\d+\.\d+", c[1]):
             out.append((n, c[0], c[1], c[2]))
     return out
 
@@ -587,9 +607,9 @@ def check_facts(root, model):
                            f"(Kiln.Mods.ApiVersion): add the build that carries it"))
         mdk, builds = None, set()
     else:
-        builds = {b for r in cur_rows for b in re.findall(r"dev\.\d+(?:\.\d+)*", r[1])}
-        m = re.search(r"dev\.\d+(?:\.\d+)*", cur_rows[-1][3])
-        mdk = m.group(0) if m else None
+        builds = {short(b) for r in cur_rows for b in re.findall(BUILD, r[1])}
+        m = re.search(BUILD, cur_rows[-1][3])
+        mdk = full(m.group(0)) if m else None
     have = {r[2] for r in rows}
     ledger = root / ai.LEDGER
     if ledger.is_file() and rows:
@@ -605,18 +625,19 @@ def check_facts(root, model):
     for f in fact_files(root):
         frel = rel(root, f)
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-            for m in re.finditer(r"Kiln\.(?:Sdk|Api|Api\.Ref|TestKit|Templates)/(0\.2\.0-dev\.[\d.]+)", line):
-                if mdk and m.group(1) != "0.2.0-" + mdk:
-                    out.append(Finding("facts", frel, n, m.group(1), f"pins the SDK {m.group(1)}, the current one is 0.2.0-{mdk}"))
+            # a test build's SDK (1.0.0-beta.N, how to use one) is no pin of the release
+            for m in re.finditer(r"Kiln\.(?:Sdk|Api|Api\.Ref|TestKit|Templates)/(\d+\.\d+\.\d+(?:-dev\.\d+(?:\.\d+)*)?)(?!\d|-beta\.)", line):
+                if mdk and m.group(1) != mdk:
+                    out.append(Finding("facts", frel, n, m.group(1), f"pins the SDK {m.group(1)}, the current one is {mdk}"))
             if re.search(r"this release|current (?:build|release|MDK)|latest", line, re.I):
-                for m in re.finditer(r"0\.2\.0-dev\.[\d.]*\d", line):
-                    if mdk and m.group(0) != "0.2.0-" + mdk:
-                        out.append(Finding("facts", frel, n, m.group(0), f"names {m.group(0)} as the current build, it is 0.2.0-{mdk}"))
-                for m in re.finditer(r"mod API (0\.2\.\d+)", line):
+                for m in re.finditer(r"\d+\.\d+\.\d+-dev\.[\d.]*\d|(?<=\bKiln )[1-9]\d*\.\d+\.\d+(?![\w.+-])|(?<=`)[1-9]\d*\.\d+\.\d+(?=` for this release)", line):
+                    if mdk and m.group(0) != mdk:
+                        out.append(Finding("facts", frel, n, m.group(0), f"names {m.group(0)} as the current build, it is {mdk}"))
+                for m in re.finditer(r"mod API (\d+\.\d+\.\d+)", line):
                     if m.group(1) != cur_api:
                         out.append(Finding("facts", frel, n, m.group(1), f"names mod API {m.group(1)} as the current one, it is {cur_api}"))
-            for m in re.finditer(r"\((0\.2\.\d+) (?:on|for) (dev\.\d+(?:\.\d+)*)\)", line):
-                if m.group(1) != cur_api or (builds and m.group(2) not in builds):
+            for m in re.finditer(r"\((\d+\.\d+\.\d+) (?:on|for) (dev\.\d+(?:\.\d+)*|\d+\.\d+\.\d+(?:-dev\.\d+(?:\.\d+)*)?)\)", line):
+                if m.group(1) != cur_api or (builds and short(m.group(2)) not in builds):
                     out.append(Finding("facts", frel, n, m.group(0), f"{m.group(0)}: the current mod API is {cur_api}"
                                        f"{' (' + ', '.join(sorted(builds)) + ')' if builds else ''}"))
     return out

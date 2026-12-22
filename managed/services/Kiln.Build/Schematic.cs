@@ -550,7 +550,9 @@ public sealed class Schematic
     }
 
     /// <summary>Pastes with the low corner at a cell (no rotation is applied here: rotate first with
-    /// <see cref="Rotated"/>).</summary>
+    /// <see cref="Rotated"/>). With <see cref="BuildFlags.RespectZones"/> every prop is asked about before anything is
+    /// written: one a zone refuses, or one that cannot be checked, refuses the whole paste
+    /// (<see cref="PasteResult.Cells"/> says why). Since 1.0 (before, the cells and the other props were written).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public async Task<PasteResult> PasteAt(CellPos corner, PasteOptions? options = null)
@@ -560,6 +562,16 @@ public sealed class Schematic
         var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Transaction = o.Transaction, Label = o.Label ?? $"paste {Name}".Trim() };
         if (!await Build.Load(box, o.LoadTimeout)) return new PasteResult(box, Build.NotLoaded(box), 0, 0, 0, 0, []);
         if (!Build.Editing(BuildEditKind.Paste, box, bo)) return new PasteResult(box, Build.Canceled(box), 0, 0, 0, 0, []);
+        var corner0 = Build.CornerOf(corner);
+        WorldPosition At(SchematicProp p) => new(corner0.X + p.Offset.X, corner0.Y + p.Offset.Y, corner0.Z + p.Offset.Z);
+        // The cells are one native write, checked before it commits. The props are placed one at a time after it, so with
+        // RespectZones each is asked about first: a refused paste writes nothing.
+        if (o.Props && (bo.Flags & BuildFlags.RespectZones) != 0 && Build.ZoneOfProps(bo.Actor, Props.Select(At)) is var zone and not 0)
+        {
+            var refused = new BuildResult(0, 0, false, false, box, 0, BuildRefusal.Zone, zone);
+            Build.Finish(BuildEditKind.Paste, box, bo, refused, null);
+            return new PasteResult(box, refused, 0, 0, 0, 0, []);
+        }
         var entry = o.Journal ? Kiln.Journal.Begin(BuildEditKind.Paste, bo) : null;
         bool[]? mask = null;
         if (o.Mode == PasteMode.Merge)
@@ -584,14 +596,12 @@ public sealed class Schematic
                         JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
                     }
                 }
-            var corner0 = Build.CornerOf(corner);
             foreach (var p in Props)
             {
-                var pos = new WorldPosition(corner0.X + p.Offset.X, corner0.Y + p.Offset.Y, corner0.Z + p.Offset.Z);
                 try
                 {
                     var tmp = new JournalEntry(BuildEditKind.Paste, "");
-                    var id = Build.PlacePropCore(p.Template, null, pos, p.Rotation, p.ItemId, bo, tmp);
+                    var id = Build.PlacePropCore(p.Template, null, At(p), p.Rotation, p.ItemId, bo, tmp);
                     if (id.IsNone)
                     {
                         failed++;

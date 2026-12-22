@@ -21,7 +21,7 @@
       "writes": [
         {
           "what": "simulated water through the internal Queries water writes; save regions through Build.Keep; sampled volume history through K2",
-          "at": "managed/services/Kiln.Build/WaterWorld.cs:94"
+          "at": "managed/services/Kiln.Build/WaterWorld.cs:88"
         }
       ],
       "api": [
@@ -35,8 +35,8 @@
       "evidence": [
         "managed/services/Kiln.Build/Water.cs:12-17",
         "managed/services/Kiln.Build/Water.cs:172-180",
-        "managed/services/Kiln.Build/WaterWorld.cs:91-109",
-        "managed/services/Kiln.Build/Journal.cs:434-500"
+        "managed/services/Kiln.Build/WaterWorld.cs:85-103",
+        "managed/services/Kiln.Build/Journal.cs:482-548"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.17. Requested base/zone/persistence rules are checked per operation, and again before every undo, redo or rollback water write. WaterBehaviour is read from reflected data by name. No managed game offsets, material-id tables or new native hook. Runtime behavior remains unverified in a game."
@@ -83,7 +83,7 @@
       "writes": [
         {
           "what": "prepared whole commit blocks through kiln.build's write_blocks: per block the cells read, set (compare-and-write per cell), committed once with the same store commit build.write uses, and read back",
-          "at": "native/services/build/write_blocks.cpp:194"
+          "at": "native/services/build/write_blocks.cpp:204"
         }
       ],
       "api": [
@@ -93,8 +93,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:69-71",
-        "managed/services/Kiln.Build/Patches.cs:529-538",
-        "managed/services/Kiln.Build/Patches.cs:709",
+        "managed/services/Kiln.Build/Patches.cs:536-545",
+        "managed/services/Kiln.Build/Patches.cs:716",
         "native/services/build/build.cpp:304-312"
       ],
       "confidence": "checked",
@@ -365,7 +365,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -513,7 +513,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -828,11 +828,11 @@
       "writes": [
         {
           "what": "a data pack's schematic pasted as its mod: voxel cells and building props through Build.PlaceOnce / Schematic.Paste (journaled, BuildEditingEvent first); the game-side write paths and their layouts are kiln.build's (build.write, build.items, build.persist)",
-          "at": "managed/services/Kiln.Build/Structures.cs:446"
+          "at": "managed/services/Kiln.Build/Structures.cs:466"
         },
         {
           "what": "the once-per-world record in the pack's mod's WorldData (kiln.saves), through Build.PlaceOnce and Build.ForgetPlaced",
-          "at": "managed/services/Kiln.Build/Structures.cs:446"
+          "at": "managed/services/Kiln.Build/Structures.cs:466"
         }
       ],
       "api": [
@@ -843,11 +843,11 @@
         "Build.ForgetStructure"
       ],
       "evidence": [
-        "managed/services/Kiln.Build/Structures.cs:206-213",
-        "managed/services/Kiln.Build/Structures.cs:296-314",
-        "managed/services/Kiln.Build/Structures.cs:350-360",
-        "managed/services/Kiln.Build/Structures.cs:420-447",
-        "managed/services/Kiln.Content/GameData.cs:106"
+        "managed/services/Kiln.Build/Structures.cs:212-219",
+        "managed/services/Kiln.Build/Structures.cs:315-333",
+        "managed/services/Kiln.Build/Structures.cs:369-379",
+        "managed/services/Kiln.Build/Structures.cs:440-467",
+        "managed/services/Kiln.Content/GameData.cs:107"
       ],
       "confidence": "checked",
       "note": "managed only (since 0.2.0-dev.32.16): the \"structures\" pack section comes through kiln.gamedata's section dispatch (Content.RegisterSection); every game write goes through kiln.build's own API, so the proof of the write paths lives on build.write / build.items / build.persist; kiln.spawn (Spawn.WorldRunning) is read when present to wait for a running world, not required. Adds no sigdb name."
@@ -1400,16 +1400,16 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/voxel.cpp:417"
+          "at": "native/services/build/voxel.cpp:426"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:706-715",
         "native/services/build/voxel.cpp:244-411",
-        "native/services/build/voxel.cpp:414-422",
-        "native/services/build/voxel.cpp:417-419"
+        "native/services/build/voxel.cpp:423-431",
+        "native/services/build/voxel.cpp:426-428"
       ],
       "confidence": "checked",
       "note": "store.layer and store.lock are resolved but not used by the write; build/StoreCommit is reached inside VoxelWrite, not called"
@@ -1441,12 +1441,12 @@
           "literals": [
             "native/services/build/policy.cpp:8 entry {i64 min[3], i64 max[3], BaseId, u32 entity, ...} min/max at +0/+0x18"
           ],
-          "at": "native/services/build/voxel.cpp:337"
+          "at": "native/services/build/voxel.cpp:346"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:720-723",
-        "native/services/build/policy.cpp:23-48"
+        "native/services/build/policy.cpp:25-50"
       ],
       "confidence": "checked",
       "note": "BuildZoneSystem singleton by name; build/BuildZoneAppend (declared) is not called"
@@ -1520,9 +1520,9 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/voxel.cpp:417"
+          "at": "native/services/build/voxel.cpp:426"
         },
         {
           "what": "places props: SpawnWrapper with the building helper's components (CurrentTransform, DisableRandomLootOnDestroy, UsedItem); removal through kiln.spawn",
@@ -1570,7 +1570,7 @@
       ],
       "evidence": [
         "native/services/build/build.cpp:615-644",
-        "native/services/build/build.cpp:763-784",
+        "native/services/build/build.cpp:766-787",
         "native/services/build/props.cpp:548-659",
         "native/core/abi/services/kiln_build.h:48"
       ],
@@ -1595,7 +1595,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:246"
+          "at": "managed/services/Kiln.Build/Journal.cs:260"
         }
       ],
       "api": [
@@ -1605,8 +1605,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:61-62",
-        "managed/services/Kiln.Build/Jobs.cs:367",
-        "managed/services/Kiln.Build/Journal.cs:246"
+        "managed/services/Kiln.Build/Jobs.cs:394",
+        "managed/services/Kiln.Build/Journal.cs:260"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
@@ -1629,7 +1629,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:246"
+          "at": "managed/services/Kiln.Build/Journal.cs:260"
         }
       ],
       "api": [
@@ -1641,8 +1641,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:61-62",
-        "managed/services/Kiln.Build/Jobs.cs:367",
-        "managed/services/Kiln.Build/Journal.cs:246"
+        "managed/services/Kiln.Build/Jobs.cs:394",
+        "managed/services/Kiln.Build/Journal.cs:260"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values. Since 0.2.0-dev.32.18 the same row covers a job's own pace (BuildOptions.CellsPerTick/MillisecondsPerTick) and BuildJob.Hold: managed scheduling only, nothing a game build can turn off."

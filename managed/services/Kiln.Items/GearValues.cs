@@ -20,6 +20,9 @@ public enum GearValuesStatus
 
     /// <summary>8192 items have a scale already in this world: nothing changed.</summary>
     Full = 2,
+
+    /// <summary>The calling mod has unloaded or is unloading; nothing changed. Since 1.0.</summary>
+    Revoked = 3,
 }
 
 /// <summary>One item's values beyond its game components (<see cref="Items.ValuesOf"/>).</summary>
@@ -113,8 +116,11 @@ public static unsafe partial class Items
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Caps.GearPower)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static GearValuesResult SetPower(ItemInstanceRef item, double scale) =>
-        SetScale(item, ItemsNative.ScalePower, scale, Caps.GearPower, "Items.SetPower");
+        ModContext.TryCallerOrRetired("Items.SetPower", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? SetScale(mod, item, ItemsNative.ScalePower, scale, Caps.GearPower, "Items.SetPower")
+            : LateScale(item);
 
     /// <summary>
     /// Multiplies the armour one worn item adds to its wearer (its type's armour at its level and that of its unlocked
@@ -131,8 +137,11 @@ public static unsafe partial class Items
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Caps.GearArmor)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static GearValuesResult SetArmor(ItemInstanceRef item, double scale) =>
-        SetScale(item, ItemsNative.ScaleArmor, scale, Caps.GearArmor, "Items.SetArmor");
+        ModContext.TryCallerOrRetired("Items.SetArmor", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? SetScale(mod, item, ItemsNative.ScaleArmor, scale, Caps.GearArmor, "Items.SetArmor")
+            : LateScale(item);
 
     /// <summary>One item's power and armour multipliers and the values Kiln keeps for it through loads; null when the
     /// item is gone or the ref is stale. An item nobody changed reads 1, 1, null, null.</summary>
@@ -165,12 +174,22 @@ public static unsafe partial class Items
         return new GearValues(item, power, armor, kept?.BaseLevel, kept?.DurabilityMax, kept is not null && GearKeep.Keeper is not null);
     }
 
-    private static GearValuesResult SetScale(ItemInstanceRef item, uint which, double scale, string row, string api)
+    private static GearValuesResult LateScale(ItemInstanceRef item) => new(GearValuesStatus.Revoked, item, 1, 1, false, Unloaded);
+
+    // A scale Kiln keeps through loads is part of a player's item: the unloading instance's own call writes it, as 33.23 did,
+    // unless a newer instance of the mod runs (its items are that one's now).
+    private static GearValuesResult SetScale(ModContext? mod, ItemInstanceRef item, uint which, double scale, string row, string api)
     {
         Services.RequireTickThread(api);
         if (!double.IsFinite(scale) || scale < MinScale || scale > MaxScale)
             throw new ArgumentOutOfRangeException(nameof(scale), scale, $"a multiplier is {MinScale} to {MaxScale}");
         var stamp = StampOf(item, nameof(item));
+        if (mod is { Alive: false } && ModContext.Replaced(mod))
+        {
+            RequireScales(row);
+            ModContext.LateCall(api, mod);
+            return LateScale(item);
+        }
         var rc = ApplyScale(item, stamp, which, (float)scale, row, api, out var after);
         if (rc == GearValuesStatus.Done)
         {
@@ -185,10 +204,7 @@ public static unsafe partial class Items
     internal static GearValuesStatus ApplyScale(ItemInstanceRef item, uint stamp, uint which, float scale, string row, string api, out (double Power, double Armor) after)
     {
         after = (1, 1);
-        var t = V8Scales;
-        if (t == null)
-            throw new KilnUnavailableException(row, T == null ? "kiln.items is not loaded" : "this kiln.items has no per-instance values (update Kiln)");
-        if (!Can(row)) throw new KilnUnavailableException(row, Capabilities.Get(row).ReasonText);
+        var t = RequireScales(row);
         ItemsNative.GearScale s = default;
         s.Size = (uint)sizeof(ItemsNative.GearScale);
         s.Flags = which;
@@ -218,6 +234,16 @@ public static unsafe partial class Items
             default:
                 throw new KilnUnavailableException(row, ScaleDetail(t) is { Length: > 0 } d ? d : $"kiln.items refused it (error {rc})");
         }
+    }
+
+    // What a scale write needs here (throws as ApplyScale's callers document).
+    private static ItemsNative.TableV8* RequireScales(string row)
+    {
+        var t = V8Scales;
+        if (t == null)
+            throw new KilnUnavailableException(row, T == null ? "kiln.items is not loaded" : "this kiln.items has no per-instance values (update Kiln)");
+        if (!Can(row)) throw new KilnUnavailableException(row, Capabilities.Get(row).ReasonText);
+        return t;
     }
 
     // ---- the keeper's side (Kiln.Blocks' GearKeepRuntime) ----

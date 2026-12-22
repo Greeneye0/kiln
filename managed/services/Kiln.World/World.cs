@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -225,8 +227,15 @@ public static unsafe partial class World
     /// what replaces it depends on what the value is: see <see cref="WriteRaw{T}"/>.</summary>
     [Obsolete("Use World.Write, World.Update, World.WriteField or World.WriteAt: this raw store skips the game's write tracking, so the save and players may never see the change. For an input the game neither saves nor sends, use World.WriteRaw.")]
     [TickThreadOnly]
-    public static bool TryWrite<T>(EntityId entity, string component, int offset, T value) where T : unmanaged =>
-        WriteRaw(entity, component, offset, value);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
+    public static bool TryWrite<T>(EntityId entity, string component, int offset, T value) where T : unmanaged
+    {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.TryWrite", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return false;
+        if (late is null) return WriteRaw(entity, component, offset, value);
+        Tick("World.WriteRaw");
+        return false;
+    }
 
     /// <summary>Copies <paramref name="value"/> into the entity's component at <paramref name="offset"/> at once, as a raw
     /// store: the game's write tracking is not told, so the save skips the change on an entity it has already written
@@ -236,9 +245,13 @@ public static unsafe partial class World
     /// the entity has no such component or the value doesn't fit. Layouts depend on the game build. Since 0.2.0-dev.27
     /// (the same store as <c>TryWrite</c> before it).</summary>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool WriteRaw<T>(EntityId entity, string component, int offset, T value) where T : unmanaged
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("World.WriteRaw", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return false;
         var t = Tick("World.WriteRaw");
+        if (late is not null) return false;
         uint size = 0;
         var p = entity.IsNone ? null : t->Component(entity.Value, ComponentHash(component), &size);
         if (p == null || offset < 0 || (uint)offset + (uint)sizeof(T) > size) return false;

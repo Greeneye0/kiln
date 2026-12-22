@@ -62,22 +62,58 @@ fn a_mod_built_for_the_last_zero_api_resolves_on_a_simulated_api_1_0_launcher() 
     ];
     let r = on("1.0.0", &mods);
     assert_eq!(r.order, ["built-early", "built-last", "core-any", "future-range"]);
-    assert_eq!(why(&r, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API 1.0.0"));
-    assert_eq!(why(&r, "caret"), format!("needs Kiln API ^{z}; this Kiln provides API 1.0.0"));
-    assert_eq!(why(&r, "pinned"), format!("needs Kiln API ={z}; this Kiln provides API 1.0.0"));
-    assert_eq!(why(&r, "before-one"), format!("needs Kiln API >={z} <1; this Kiln provides API 1.0.0"));
+    assert_eq!(why(&r, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API 1.0.0{NEWER}"));
+    assert_eq!(why(&r, "caret"), format!("needs Kiln API ^{z}; this Kiln provides API 1.0.0{NEWER}"));
+    assert_eq!(why(&r, "pinned"), format!("needs Kiln API ={z}; this Kiln provides API 1.0.0{NEWER}"));
+    assert_eq!(why(&r, "before-one"), format!("needs Kiln API >={z} <1; this Kiln provides API 1.0.0{NEWER}"));
     assert_eq!(why(&r, "core-old"), "needs Kiln ^0.2; this is Kiln 1.0.0");
 
     // on this build's own API: the same-major reading, as before
     let here = on(&z.to_string(), &mods[..5]);
     assert_eq!(here.order, ["built-early", "built-last", "caret"]);
-    assert_eq!(why(&here, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API {z}"));
-    assert_eq!(why(&here, "future-range"), format!("needs Kiln API >={next}; this Kiln provides API {z}"));
+    assert_eq!(why(&here, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API {z}{UPDATE}"));
+    assert_eq!(why(&here, "future-range"), format!("needs Kiln API >={next}; this Kiln provides API {z}{UPDATE}"));
 
     // never on 2.x, and not on a 1.x pre-release; build metadata does not count
     assert!(on("2.0.0", &mods[..1]).order.is_empty());
     assert!(on("1.1.0-beta.1", &mods[..1]).order.is_empty());
     assert_eq!(on("1.4.2+ci.7", &mods[..1]).order, ["built-last"]);
+}
+
+const NEWER: &str = ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json";
+const UPDATE: &str = ". Update Kiln";
+
+fn says_what_to_do(runtime: &str, cases: &[(&str, &str)]) {
+    let mods: Vec<Candidate> = cases.iter().enumerate().map(|(i, (api, _))| module(&format!("m{i}"), api, "")).collect();
+    let r = on(runtime, &mods);
+    let got: Vec<String> = (0..cases.len()).map(|i| why(&r, &format!("m{i}")).to_string()).collect();
+    let want: Vec<String> = cases.iter().map(|(api, advice)| format!("needs Kiln API {api}; this Kiln provides API {runtime}{advice}")).collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_refusal_on_a_simulated_api_1_x_launcher_says_what_to_do() {
+    says_what_to_do("1.0.0", &[
+        // the range ends before this Kiln
+        ("^0.2", NEWER), ("~0.2", NEWER), (">=0.2 <1", NEWER), ("=0.2.69", NEWER), ("0.x", NEWER), ("0.99", NEWER),
+        // a later API than this Kiln has
+        ("^1.1", UPDATE), (">=1.1", UPDATE), ("2.0", UPDATE),
+        // neither: a gap in the range, or a 1.x range this Kiln is past
+        ("~0.2 || ^2", ""),
+    ]);
+    says_what_to_do("1.2.0", &[("~1.0", ""), ("=1.1.0", ""), ("^0.2 || ~1.0", "")]);
+    // "apiVersion": "0.2" would not load on these, so nobody is told to write it
+    says_what_to_do("1.1.0-beta.1", &[("0.2", ""), ("^0.2", "")]);
+    says_what_to_do("2.0.0", &[("0.2", ""), ("^0.2", "")]);
+}
+
+#[test]
+fn a_refusal_on_a_0_x_launcher_says_what_to_do() {
+    says_what_to_do("0.2.72", &[
+        ("~0.1", NEWER), ("=0.2.69", NEWER), (">=0.1 <0.2", NEWER),
+        ("0.2.73", UPDATE), (">=0.2.73", UPDATE), ("^1.0", UPDATE),
+        ("~0.1 || ^1", ""),
+    ]);
 }
 
 #[test]

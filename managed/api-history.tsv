@@ -49372,6 +49372,8 @@ managed	Kiln.Ui	Kiln.UiWindowOptions.Height.get -> float	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Height.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Interactive.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Interactive.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiWindowOptions.Movable.get -> bool	0.2.0-dev.33.25	0.2.72
+managed	Kiln.Ui	Kiln.UiWindowOptions.Movable.init -> void	0.2.0-dev.33.25	0.2.72
 managed	Kiln.Ui	Kiln.UiWindowOptions.PlacementId.get -> string?	0.2.0-dev.31.11	0.2.20
 managed	Kiln.Ui	Kiln.UiWindowOptions.PlacementId.init -> void	0.2.0-dev.31.11	0.2.20
 managed	Kiln.Ui	Kiln.UiWindowOptions.Position.get -> (float X, float Y)?	<=0.2.0-dev.26	<=0.2.1
@@ -49380,6 +49382,8 @@ managed	Kiln.Ui	Kiln.UiWindowOptions.RememberPivot.get -> (float X, float Y)?	0.
 managed	Kiln.Ui	Kiln.UiWindowOptions.RememberPivot.init -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.UiWindowOptions.RememberPlacement.get -> bool	0.2.0-dev.31.11	0.2.20
 managed	Kiln.Ui	Kiln.UiWindowOptions.RememberPlacement.init -> void	0.2.0-dev.31.11	0.2.20
+managed	Kiln.Ui	Kiln.UiWindowOptions.Resizable.get -> bool	0.2.0-dev.33.25	0.2.72
+managed	Kiln.Ui	Kiln.UiWindowOptions.Resizable.init -> void	0.2.0-dev.33.25	0.2.72
 managed	Kiln.Ui	Kiln.UiWindowOptions.StartOpen.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.StartOpen.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Style.get -> Kiln.UiStyle	0.2.0-dev.29.16	0.2.8

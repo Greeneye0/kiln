@@ -514,6 +514,10 @@ fixed. Nothing else changes:
 - The `kiln` dependency, `features`, `side`, the other dependencies, `incompatible`, a library binding and the Gate
   generation are checked as before: a mod with `"kiln": "^0.2"` still needs a 0.2 Kiln.
 
+The refusal says what to do. When the range ends before the running Kiln, the line reads `needs Kiln API ^0.2; this
+Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with "apiVersion": "0.2" in
+kiln.mod.json`. When the mod needs a later API than the running Kiln has, it ends in `Update Kiln`.
+
 A mod that wrote a range ending before 1.0 is the one that needs a new version for Kiln 1.x. A bare floor and an open
 `kiln` range are enough, with no rebuild of the code:
 

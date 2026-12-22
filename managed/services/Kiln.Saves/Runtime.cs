@@ -7,7 +7,7 @@ namespace Kiln;
 /// <summary>Kiln.Saves' engine room: the native pump, event dispatch, pending requests.</summary>
 /// <remarks>Started by the module initializer (any first use of this assembly: a mod subscribing to one of its events,
 /// or calling one of its classes), so mods that only use <c>[Subscribe]</c> need nothing else.</remarks>
-internal static unsafe class SavesRuntime
+internal static unsafe partial class SavesRuntime
 {
     private const uint PumpEverySteps = 25;  // ~1 s: EntityData's destroy checks and re-matching
     private static readonly object Gate = new();
@@ -97,6 +97,8 @@ internal static unsafe class SavesRuntime
             try
             {
                 Events.On<ServerStoppingEvent>(OnServerStopping, EventPriority.Lowest);
+                // an entity Kiln itself destroys is gone for good, also a world object with no player near
+                Events.On<EntityDestroyedEvent>(e => Store.Entities.Destroyed(e.Entity), EventPriority.Lowest);
             }
             finally
             {
@@ -242,6 +244,7 @@ internal static unsafe class SavesRuntime
         _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
         _savingRevision = 0;
         _loadedEventDeferred = null;
+        _loading = null;
         lock (Gate)
         {
             Requests.Clear();
@@ -407,7 +410,8 @@ internal static unsafe class SavesRuntime
     {
         try
         {
-            Pump();
+            if (kind == SavesNative.EvLoading) PumpLoading();
+            else Pump();
         }
         catch (Exception e)
         {
@@ -430,6 +434,7 @@ internal static unsafe class SavesRuntime
         try
         {
             DrainEvents();
+            HandleLoading();  // a LOADING that waited for the previous world's close
             if (Store.LoadDeferred && Store.RetryLoad()) LoadedAfterAll();
             Store.Entities.Tick();
             Store.Entities.HandOverServiceValues();
@@ -491,6 +496,7 @@ internal static unsafe class SavesRuntime
             return;
         switch (ev.Kind)
         {
+            case SavesNative.EvLoading: QueueLoading(ev, id); break;
             case SavesNative.EvSaving:
             {
                 _savingSeq = ev.Seq;
@@ -511,7 +517,7 @@ internal static unsafe class SavesRuntime
                     Events.Post(new WorldSavingEvent(reason, ev.Revision, Store.WorldId ?? id, WorldFile, sync, ev.Step));
                 CharacterSync.OnWorldSaving(reason);
                 CarriedSync.OnWorldSaving();
-                Store.Stage(ev.Revision, reason, late: false);
+                Store.Stage(ev.Revision, reason, late: false, queued: !sync);
                 break;
             }
             case SavesNative.EvSnapshot:
@@ -565,6 +571,7 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvLoaded:
             {
+                _loading = null;  // the game has read the save
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;

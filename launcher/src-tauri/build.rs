@@ -50,6 +50,22 @@ fn bake_channel() {
     println!("cargo:rustc-env=KILN_LAUNCHER_BUILD_BETA={beta}");
 }
 
+/// `STABLE_RELEASED` of the page (launcher/src/api/channel.ts) as `KILN_STABLE_RELEASED`, so the backend's one-time move of
+/// the stored channel (src/channel_move.rs) flips with the same line.
+fn bake_stable_released() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/api/channel.ts");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let value = text.lines()
+        .find_map(|l| l.strip_prefix("export const STABLE_RELEASED"))
+        .and_then(|rest| rest.split_once('='))
+        .map(|(_, v)| v.trim().trim_end_matches(';'));
+    match value {
+        Some(v @ ("true" | "false")) => println!("cargo:rustc-env=KILN_STABLE_RELEASED={v}"),
+        other => panic!("{}: no `export const STABLE_RELEASED = true|false;` line (found {other:?})", path.display()),
+    }
+}
+
 /// The pin of the runtime this launcher downloads (feature `runtime-fetch`): `KILN_LAUNCHER_RUNTIME_PIN` is the path of
 /// the release's `kiln-runtime-pin.json` (tools/release, kiln_manage::runtime_pack), baked as it is for src/pair.rs. It
 /// must be this very build's: the same Kiln version, and the same test build. Without it the launcher has no runtime of
@@ -109,6 +125,7 @@ fn main() {
         panic!("The Nexus Tauri config requires --no-default-features and no self-update feature");
     }
     bake_channel();
+    bake_stable_released();
     bake_runtime_pin(&config);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // KILN_GIT names the commit when there is no .git (a release builds from a `git archive` export)

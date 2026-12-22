@@ -36,14 +36,15 @@ internal static class BootLowering
 
     static BootLowering() => BootGeneration.Activated = Activate;
 
-    /// <summary>One author's staged definitions -> the collectors' documents. Request: {"id", "clients", "dir", "staged": [{"kind", "key",
-    /// "json"}]}. Answer: {"ok", "reason"?, "docs": {"assets": [...], "content": [...], "skills": [...]}, "definitions": ["kind/key"],
+    /// <summary>One author's staged definitions -> the collectors' documents. Request: {"id", "clients", "dir", "builtFor", "staged":
+    /// [{"kind", "key", "json"}]}. Answer: {"ok", "reason"?, "docs": {"assets": [...], "content": [...], "skills": [...]}, "definitions": ["kind/key"],
     /// "issues": [{"kind", "key", "code", "reason"}]}. A definition that does not compile refuses the author (ok false, its reason).</summary>
     internal static string LowerOwner(string request)
     {
         var req = JsonNode.Parse(request)!.AsObject();
         var id = (string)req["id"]!;
-        var mod = new ModBlocks(id, 0) { ManifestClients = (string?)req["clients"], BootDirectory = (string?)req["dir"] };
+        var mod = new ModBlocks(id, 0) { ManifestClients = (string?)req["clients"], BootDirectory = (string?)req["dir"],
+            BootBuiltFor = Version.TryParse((string?)req["builtFor"], out var builtFor) ? builtFor : null };
         var shadow = DataFileNames(mod.BootDirectory);
         _dataFiles = shadow;
         var sink = new BootSink();

@@ -37,6 +37,11 @@
         }
       ]
     },
+    "blood_pool": {
+      // a splash, and a decal on the ground that stays for 12 seconds and fades over the last 4
+      "particles": [ { "burst": 16, "lifetime": [0.3, 0.6], "speed": [1, 2.5], "spread": { "cone": 70 }, "gravity": -9, "size": { "linear": [0.08, 0.02] }, "color": "#7a0c0c" } ],
+      "decals": [ { "texture": "vfx/pool.png", "size": 1.6, "lifetime": 12, "fadeIn": 0.3, "fadeOut": 4, "rotation": [0, 360], "roughness": 0.2 } ]
+    },
     "ember_charge": {
       "particles": [ { "burst": 8, "lifetime": 0.3, "speed": [0.2, 0.6], "spread": "sphere", "size": { "linear": [0.08, 0] }, "color": "#ffd080", "texture": "vfx/spark.png", "blend": "additive" } ]
     },

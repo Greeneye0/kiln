@@ -14,7 +14,8 @@ case "$mode" in
   tsan) sanitizer=thread ;;
   *) printf 'expected asan or tsan\n' >&2; exit 2 ;;
 esac
-"${CXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
+# clang, not the runners' CXX=g++: g++ lacks <sanitizer/allocator_interface.h> on hz1 and makes an error of an enum and an integer in one "? :"
+"${KILN_CLANGXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
   -fsanitize="$sanitizer" -fno-sanitize-recover=all \
   -I"$here/../abi" -I"$here/../src" "$here/client_building_input_test.cpp" "$here/../src/services/client_building_input.cpp" \
   -o "$out/client_building_input_test-$mode"

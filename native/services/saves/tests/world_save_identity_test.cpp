@@ -17,6 +17,7 @@ struct { uintptr_t inst_slot_valid = 2; } O;
 std::atomic<bool> g_loaded{};
 std::atomic<uintptr_t> g_inst{}, g_save2{};
 std::mutex g_mu;
+struct LoadSeen {} g_load_seen;
 KilnSavesStatus g_st{};
 KilnSaveEvent loaded{};
 bool g_client = true;

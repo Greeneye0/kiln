@@ -9,7 +9,7 @@ internal static unsafe class SavesNative
     public const string Service = "kiln.saves";
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, BufferTooSmall = 5;
 
-    public const uint EvSaving = 1, EvWritten = 2, EvFailed = 3, EvLoaded = 4, EvSnapshot = 5;
+    public const uint EvSaving = 1, EvWritten = 2, EvFailed = 3, EvLoaded = 4, EvSnapshot = 5, EvLoading = 6;
     public const uint FlagSync = 1, FlagHasGuid = 2, FlagNewWorld = 4, FlagTimeout = 8;
     public const uint CanRequest = 1, CanWrite = 2, CanLoad = 4, CanReason = 8;
     public const uint ClientHosted = 16;  // KILN_SAVES_CLIENT_HOSTED: a game client's own world (Steam cloud / local slot)
@@ -98,17 +98,20 @@ internal static unsafe class SavesNative
     /// <summary>The Gate's multiplayer table (kiln.internal.gate.net, gate_net_abi.h) for Kiln.Network.</summary>
     public const string GateNet = "kiln.internal.gate.net";
 
-    /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services, or its own
-    /// kiln.internal.saves.io (<see cref="SavesIoNative"/>; kiln_saves.h gate_table), or null: an older kiln.saves, or a
-    /// core without it.</summary>
-    public static void* GateTable(string name, uint minVersion)
+    /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services, its own
+    /// kiln.internal.saves.io (<see cref="SavesIoNative"/>) or kiln.internal.saves.loading (<see cref="SavesLoadingNative"/>),
+    /// or kiln.world's kiln.internal.world.lifetime (<see cref="WorldRetirementsNative"/>; kiln_saves.h gate_table), or null:
+    /// an older kiln.saves, or a core without it.</summary>
+    public static void* GateTable(string name, uint minVersion) => GateTable(System.Text.Encoding.UTF8.GetBytes(name), minVersion);
+
+    /// <summary>As <see cref="GateTable(string, uint)"/>, for a caller on the tick: a name it keeps as UTF-8.</summary>
+    public static void* GateTable(ReadOnlySpan<byte> name, uint minVersion)
     {
         var t = T;
         if (t == null || t->Header.Size < (uint)sizeof(TableV3)) return null;
         var fn = ((TableV3*)t)->GateTable;
         if (fn == null) return null;
-        var bytes = System.Text.Encoding.UTF8.GetBytes(name);
-        fixed (byte* p = bytes) return fn(new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, minVersion);
+        fixed (byte* p = name) return fn(new NativeStr { Ptr = p, Len = (nuint)name.Length }, minVersion);
     }
 
     private static Table* _table;

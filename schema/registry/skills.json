@@ -11,7 +11,7 @@
     "game": "game:skill_<node id>",
     "mod": "<mod id>:<name>",
     "rule": "A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. A node a mod adds is <mod id>:<name>, its 32-bit node id FNV-1a of its GUID.",
-    "names": "The game's text of the node's name, else one made from its id (game:skill_4475e8dd is \"Skill 4475e8dd\"); a node a mod adds has a name made from its id."
+    "names": "The game's text of the node's name, else the text a mod gave it (a node a mod adds, or one a GameTree.Edit renamed), else one made from its id (game:skill_4475e8dd is \"Skill 4475e8dd\")."
   },
   "traits": {
     "active": "unlocks an ability (kind active)",

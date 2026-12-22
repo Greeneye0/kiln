@@ -25,4 +25,8 @@
     <!-- the late-call check of Kiln 1.0 (SavesLateCallTests) -->
     <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- worlds whose data 0.2.0-dev.33.26 saved (WorldFrom3326Tests) -->
+    <None Update="Fixtures/worlds-33.26.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

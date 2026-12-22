@@ -122,7 +122,13 @@ public sealed class VfxAbi2Tests
         Assert.Equal(BitConverter.SingleToUInt32Bits(1f), w[1]);
         Assert.Equal(BitConverter.SingleToUInt32Bits(3f), w[3]);
         Assert.Equal(0x4e4c494bu, w[15]);
-        Assert.Equal(["color", "size", "speed", "brightness", "count"], VfxParameterBlock.Names);
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "age"], VfxParameterBlock.Names);
+        Assert.Equal(0u, w[5]);  // age: 0, the effect starts at its beginning
+        // since 1.0: age is seconds into its life, not a factor, so it is not held to 16
+        var late = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 90f }, (f, why) => new Exception(f + why));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(90f), late[5]);
+        var e = Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, why) => new Exception($"{f}: {why}")));
+        Assert.Equal("age: takes a number of seconds from 0 to 1000000: how far into its life the effect starts", e.Message);
     }
     [Theory]
     [InlineData(float.NaN)]

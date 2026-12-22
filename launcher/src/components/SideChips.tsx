@@ -1,6 +1,7 @@
 // The side filter's chips (docs/kiln/launcher/app.md, "Filter"): where the mods run, as manifests say it (server, both,
 // client), with how many each one holds. The main list (pages/mods/MainList.tsx) and the server page's Library pane
 // (pages/servers/ServerModsPanes.tsx) show them; the Deck's Mods screen has its own pad-friendly row (deck/screens/Mods.tsx).
+import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { ROW_SIDES, type RowSide, type SideChoice } from "../shell/mods";
 import { Segmented } from "../ui";
@@ -22,7 +23,7 @@ export function sideChoices(present: readonly RowSide[], hosted = false): SideCh
 /** The count a chip shows, from the counts of each side. */
 export const choiceCount = (c: SideChoice, n: Record<RowSide, number>) => (c === "hosted" ? n.server + n.both : n[c]);
 
-export function SideChips({ present, counts, total, value, onChange, hosted = false, className }: {
+export function SideChips({ present, counts, total, value, onChange, hosted = false, className, end }: {
   /** The sides the whole list has (not only what the other filters leave): the chips show while there are two or more. */
   present: readonly RowSide[];
   /** How many of what the other filters leave run on each side. */
@@ -34,6 +35,8 @@ export function SideChips({ present, counts, total, value, onChange, hosted = fa
   /** Offer "Server + Both" (the server page: what a dedicated server loads). */
   hosted?: boolean;
   className?: string;
+  /** What stands at the row's far end (the Play screen's Update all, in Classic). */
+  end?: ReactNode;
 }) {
   const t = useT();
   if (present.length < 2) return null;
@@ -46,6 +49,7 @@ export function SideChips({ present, counts, total, value, onChange, hosted = fa
           { id: "all", label: <>{t("mods.list.sideAll")}{" "}{n(total)}</>, title: t("mods.list.sideAllTip") },
           ...sideChoices(present, hosted).map((x) => ({ id: x, label: <>{t(SIDE_WORD[x])}{" "}{n(choiceCount(x, counts))}</>, title: t(SIDE_TIP[x]) })),
         ]} />
+      {end}
     </div>
   );
 }
