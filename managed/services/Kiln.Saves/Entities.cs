@@ -18,19 +18,20 @@ namespace Kiln;
 /// A destroyed entity loses its attachments within a second. An object that is part of the world itself (bit 31 of its
 /// id) also leaves the game when its area unloads: its attachments wait for that very object (<see cref="Gone"/>).
 /// kiln.world says why such an object left (<see cref="Hear"/>): destroyed, and they are saved and matched no more, though
-/// its old id still reads them for a moment (<see cref="Bury"/>); unloaded, and they wait however long a player stays. When
+/// outside strict scopes its old id still reads them for a moment (<see cref="Bury"/>); unloaded, and they wait however long
+/// a player stays. When
 /// it cannot say (world teardown, a buffer that ran over, no ledger on this build) they go once a player has kept the area
 /// loaded for two minutes without the object (<see cref="CheckAway"/>).
 /// An attachment that waits after a restart is never dropped for that: the sessions it was not found in are counted, it is
 /// looked for during the whole session (all at once for 10 minutes after a load, then a few templates a second), and only a
 /// mod, an admin (/instances), the per-mod cap, another entity made on its place or the game destroying the object it
 /// belongs to removes it. It cannot match while its template's persistence flags are unknown. A record saved on a world
-/// object also says which one ("world", its id without the generation bits): that object, or one exactly on its place,
-/// takes it, and nothing else of its kind does until its area has been loaded without it (<see cref="MayTake"/>).
+/// object also says which one ("world", its id without the generation bits): that object, or a loaded one exactly on its
+/// place, takes it, and nothing else of its kind does until its area has been loaded without it (<see cref="MayTake"/>).
 /// Opted-in strict scopes are separate: exactly one candidate in the radius, then equal optional SpawnTime values.
 /// Loaded entities normally have no SpawnTime; when both values are absent, use also checks template and positional
 /// uniqueness at the recorded place. This is positional identity, not proof of an incarnation. Ambiguity stays waiting
-/// until explicit attachment. Destroyed/replaced live records are dropped.</remarks>
+/// until explicit attachment. Destroyed/replaced live records are dropped, and read by nothing from then on.</remarks>
 internal sealed class EntityTable(bool strict = false, EntityTable? parent = null)
 {
     private const string AmbiguousReason = "two entities of this kind are within reach of the recorded place: Kiln cannot tell which one was scaled; mod must re-apply";
@@ -278,7 +279,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     private readonly Dictionary<uint, Rec> _live = new();
     private readonly List<Rec> _unresolved = [];  // saved records whose entity has not been found, matched by place
     private readonly Dictionary<uint, Rec> _away = new();  // by placement: records of world objects that left this session
-    private readonly Dictionary<uint, Rec> _destroyed = new();  // by exact id: of objects just destroyed (Bury)
+    private readonly Dictionary<uint, Rec> _destroyed = new();  // by exact id: of objects just destroyed (Bury); never strict
     private readonly LoadedAreas _areas = new();
     private int _awayTurn;  // where the next turn of looking for them starts
     private readonly List<Rec> _serviceClaims = [];  // matched records with a Kiln service's values, for the next pump
@@ -653,7 +654,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     private static WorldPosition SavedAt(Rec r) => new(r.X, r.Y, r.Z);
 
     /// <summary>Whether the entity can be the one a saved record was on. A record of a world object is that object's (its
-    /// number, within reach of the place), or a world object's exactly on the place (a game update may renumber them);
+    /// number, within reach of the place), or a loaded one's exactly on the place (<see cref="Itself"/>);
     /// anything else takes it only once the object has had its chance to load (<see cref="ObjectMissing"/>). From the third
     /// missed session on (<see cref="LoadedOnlyAfter"/>) not one made in this session (it has a SpawnTime; entities loaded
     /// from a save normally have none), and a static one only at exactly the saved place, where a save brings it back: one
@@ -666,9 +667,13 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         return entity.Generation is null && (Micrometres(u, entity) <= ExactMicrometres || (u.Template is { } g && SpawnLink.IsMobile(g)));
     }
 
-    /// <summary>Whether the entity is the world object a record was saved on, or one the game may have renumbered it to.</summary>
+    /// <summary>Whether the entity is the world object a record was saved on: by its number, or exactly on its place and not
+    /// made in this session. A game update may renumber the objects. And one that stands inside a player's base is saved with
+    /// the game's ordinary entities, while its cell leaves the place empty at the next load: it comes back under a plain id
+    /// (docs/re/entity-lifetime.md, "Inside a base"), so that must not keep its data from it.</summary>
     private static bool Itself(Rec u, SpawnLink.Ent entity) =>
-        Names(u, entity) || (IsWorldObject(entity.Entity.Value) && Micrometres(u, entity) <= ExactMicrometres);
+        Names(u, entity) ||
+        ((IsWorldObject(entity.Entity.Value) || entity.Generation is null) && Micrometres(u, entity) <= ExactMicrometres);
 
     /// <summary>Whether the world object a saved record names has had its chance to load: a player has kept its area loaded
     /// for as long as a missing object takes to count as destroyed, and it has not come.</summary>
@@ -827,12 +832,14 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
 
     /// <summary>The record of an object the game destroyed. It has left the live and waiting records: never saved, matched
     /// or given to another entity. Its old id, all bits, still reads and writes it for <see cref="ReadAfterDestroy"/>, or
-    /// until Kiln's own destroyed handler takes it (<see cref="Destroyed"/>).</summary>
+    /// until Kiln's own destroyed handler takes it (<see cref="Destroyed"/>). Not in a strict scope: there a record answers
+    /// for its live entity only, as before 1.0.</summary>
     private void Bury(Rec r, uint id)
     {
         r.Entity = id;
-        r.Until = Root.Clock() + ReadAfterDestroy;
         Dropped(r, "the game destroyed it");
+        if (strict) return;
+        r.Until = Root.Clock() + ReadAfterDestroy;
         _destroyed[id] = r;
     }
 
@@ -1245,7 +1252,6 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         HearThisStep(e);
         if (_live.TryGetValue(e.Value, out var live) && Answers(live, SpawnLink.Inspect(e))) return live;
         Hear();
-        if (Buried(e) is { } was) return was;
         if (_live.TryGetValue(e.Value, out live))
             return SameGeneration(live, e) ? live : null;
         NoticeReload(e);

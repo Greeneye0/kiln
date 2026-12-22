@@ -287,7 +287,34 @@ public sealed class EntityRetirementTests
     }
 
     [Fact]
-    public void AStrictScopeReadsItByItsOldIdTheSameWay()
+    public void AStrictScopeReadsNothingOfADestroyedObject()
+    {
+        // As 0.2.0-dev.33.26: only an ordinary scope still reads it by its old id for a moment.
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        var time = new Time(t);
+        var strict = t.Strict("strict-mod");
+        strict.Attach(chest).ByMod["strict-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "1" } };
+        Give(t, chest, "3");
+        feed.Say(chest.Value, RetirementCause.Destroyed);
+        TestWorld.World.Remove(chest.Value);
+        time.Step++;
+        Assert.Null(strict.FindOrMatch(chest));
+        Assert.Null(strict.Find(chest));
+        Assert.Null(strict.FindForRemoval(chest));
+        Assert.Empty(strict.LiveRecs);
+        Assert.Throws<ArgumentException>(() => strict.Attach(chest));
+        Assert.Empty(Saved(t, "strict-mod"));
+        Assert.Equal("3", Value(t, chest));
+        time.Step++;
+        Place(chest.Value, Chest);
+        feed.Born.Add(chest.Value);
+        Assert.Null(strict.FindOrMatch(chest));
+        Assert.Null(strict.Find(chest));
+    }
+
+    [Fact]
+    public void AStrictScopeReadsNothingWhenTheDestroyedObjectStillAnswers()
     {
         var chest = Place(World | 100, Chest);
         var (t, feed) = Table();
@@ -295,17 +322,10 @@ public sealed class EntityRetirementTests
         var strict = t.Strict("strict-mod");
         strict.Attach(chest).ByMod["strict-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "1" } };
         feed.Say(chest.Value, RetirementCause.Destroyed);
-        TestWorld.World.Remove(chest.Value);
         time.Step++;
-        Assert.Equal("1", strict.FindOrMatch(chest)?.ByMod["strict-mod"]["cfg"].Json);
-        Assert.NotNull(strict.Find(chest));
-        Assert.Single(strict.LiveRecs);
-        Assert.Empty(Saved(t, "strict-mod"));
-        time.Step++;
-        Place(chest.Value, Chest);
-        feed.Born.Add(chest.Value);
         Assert.Null(strict.FindOrMatch(chest));
-        Assert.Null(strict.Find(chest));
+        Assert.Null(strict.FindForRemoval(chest));
+        Assert.Empty(Saved(t, "strict-mod"));
     }
 
     [Fact]
@@ -614,12 +634,52 @@ public sealed class EntityRetirementTests
     public void AnExplicitAttachToALookAlikeStartsItsOwnRecord()
     {
         var (t, _) = Load(Bundle("a-mod", (Chest, 42, World | 100, "7")));
-        var built = Place(2001, Chest, 42);
+        var built = Place(2001, Chest, 42, generation: 5);  // made in this session
         Give(t, built, "9");
         Assert.Equal((1, 1), Counts(t));
         var own = Place(World | 100, Chest, 42);
         Assert.Equal("7", Value(t, own));
         Assert.Equal("9", Value(t, built));
+    }
+
+    // The game saves a world object that stands inside a player's base with its ordinary entities, and its cell leaves the
+    // place empty at the next load: the object is back under a plain id, exactly on its place, without a SpawnTime.
+
+    [Fact]
+    public void AnObjectInsideABaseComesBackUnderAPlainId()
+    {
+        var chest = Place(World | 100, Chest);
+        var (before, _) = Table();
+        Give(before, chest, "7");
+        var (t, _) = Restart(before);
+        TestWorld.World.Clear();
+        var again = Place(1025, Chest);
+        Assert.Equal("7", Value(t, again));  // the first read, before any player is near
+        Assert.Equal((1, 0), Counts(t));
+        Assert.False(Saved(t).Single().ContainsKey("world"));
+    }
+
+    [Fact]
+    public void AnObjectInsideABaseIsMatchedByThePassAndByAWrite()
+    {
+        var (t, _) = Load(Bundle("a-mod", (Chest, 42, World | 100, "7"), (Chest, 90, World | 101, "8")));
+        var one = Place(1025, Chest);
+        Place(1026, Chest, 42.2);  // something else of its kind beside it
+        var two = Place(1027, Chest, 90);
+        Assert.Equal("8", t.Attach(two).ByMod["a-mod"]["cfg"].Json);
+        Pass(t, 1);
+        Assert.Equal((2, 0), Counts(t));
+        Assert.Equal("7", Value(t, one));
+        Assert.Null(Value(t, new EntityId(1026)));
+    }
+
+    [Fact]
+    public void AStrictScopeFindsAnObjectInsideABaseAtOnce()
+    {
+        var json = $$$"""{"strict":true,"entities":[{"template":"{{{Chest}}}","pos":[42,0,0],"world":{{{World | 100}}},"keys":{"cfg":7}}]}""";
+        var (t, _) = Load(("strict-mod", System.Text.Encoding.UTF8.GetBytes(json)));
+        var again = Place(1025, Chest);
+        Assert.NotNull(t.Strict("strict-mod").FindOrMatch(again));
     }
 
     [Fact]
@@ -663,14 +723,18 @@ public sealed class EntityRetirementTests
     [InlineData(12)]
     public void RandomWorldsNeverLoseOrMixUpData(int seed)
     {
-        // World chests 0.3 m apart, built look-alikes among them (never given data), players who come and go, the game
-        // unloading (heard, or missed) and destroying (heard), world teardowns and restarts. No read ever gives another
+        // World chests 0.3 m apart, some inside a base (after a restart they are there from the start, under plain ids), built
+        // look-alikes among them (never given data), players who come and go, the game unloading (heard, or missed) and
+        // destroying (heard), world teardowns and restarts. No read ever gives another
         // entity's value; what was destroyed is gone at once; everything else has its own value back at the end.
         var rng = new Random(seed);
         const int Count = 12;
         var own = Enumerable.Range(0, Count).Select(i => World | (uint)(100 + i)).ToArray();
         var at = Enumerable.Range(0, Count).Select(i => 42 + i * 0.3).ToArray();
-        var lookAlikes = Enumerable.Range(0, Count).Where(_ => rng.NextDouble() < 0.4).Select(i => ((uint)(2000 + i), at[i] + (rng.NextDouble() < 0.5 ? 0 : 0.15))).ToArray();
+        var lookAlikes = Enumerable.Range(0, Count).Where(_ => rng.NextDouble() < 0.4).Select(i => ((uint)(2000 + i), at[i] + (rng.NextDouble() < 0.5 ? 0.05 : 0.15))).ToArray();
+        var based = Enumerable.Range(0, Count).Where(_ => rng.NextDouble() < 0.3).ToHashSet();
+        var restarted = false;
+        bool Plain(int i) => restarted && based.Contains(i);
         var alive = Enumerable.Range(0, Count).ToHashSet();
         var loads = 0u;
         var loaded = false;
@@ -681,7 +745,9 @@ public sealed class EntityRetirementTests
         void Look()
         {
             foreach (var (id, x) in lookAlikes) Place(id, Chest, x);
+            foreach (var i in alive.Where(Plain)) Place((uint)(3000 + i), Chest, at[i]);
         }
+        EntityId Now(int i) => new(Plain(i) ? (uint)(3000 + i) : Reloaded(own[i], loads));
         void Come()
         {
             near = true;
@@ -689,7 +755,7 @@ public sealed class EntityRetirementTests
             if (loaded) return;
             loaded = true;
             loads++;
-            foreach (var i in alive) Place(Reloaded(own[i], loads), Chest, at[i]);
+            foreach (var i in alive.Where(i => !Plain(i))) Place(Reloaded(own[i], loads), Chest, at[i]);
         }
         void Leave(bool heard)
         {
@@ -697,7 +763,7 @@ public sealed class EntityRetirementTests
             Stand();
             if (!loaded) return;
             loaded = false;
-            foreach (var i in alive)
+            foreach (var i in alive.Where(i => !Plain(i)))
             {
                 var id = Reloaded(own[i], loads);
                 if (heard) feed.Say(id, RetirementCause.Unloaded);
@@ -718,9 +784,9 @@ public sealed class EntityRetirementTests
             else if (what == 2 && loaded && alive.Count > 0 && rng.NextDouble() < 0.5)
             {
                 var i = alive.ElementAt(rng.Next(alive.Count));
-                var id = Reloaded(own[i], loads);
+                var id = Now(i).Value;
                 Later(t);  // loaded for a while: its record is on it
-                feed.Say(id, RetirementCause.Destroyed);
+                if (!Plain(i)) feed.Say(id, RetirementCause.Destroyed);
                 TestWorld.World.Remove(id);
                 alive.Remove(i);
                 Later(t);
@@ -729,18 +795,20 @@ public sealed class EntityRetirementTests
             else if (what == 3)
             {
                 if (loaded)
-                    foreach (var i in alive) feed.Say(Reloaded(own[i], loads), RetirementCause.Unknown);  // teardown
-                TestWorld.World.Clear();
+                    foreach (var i in alive.Where(i => !Plain(i))) feed.Say(Reloaded(own[i], loads), RetirementCause.Unknown);  // teardown
+                foreach (var id in TestWorld.World.Keys.Where(id => (id & World) != 0).ToList()) TestWorld.World.Remove(id);
                 (loaded, near) = (false, false);
                 Later(t);
-                (t, feed) = Restart(t);
+                (t, feed) = Restart(t);  // the last save is made before the rest of the world goes
+                TestWorld.World.Clear();
+                restarted = true;
                 Stand();
                 Look();
             }
             else if (what == 4 && loaded && alive.Count > 0)
             {
                 var i = alive.ElementAt(rng.Next(alive.Count));
-                var value = Value(t, new EntityId(Reloaded(own[i], loads)));
+                var value = Value(t, Now(i));
                 Assert.True(value is null || value == i.ToString(), $"seed {seed} step {step}: chest {i} read {value}");
             }
             else if (what == 5 && lookAlikes.Length > 0)
@@ -760,7 +828,7 @@ public sealed class EntityRetirementTests
         for (var s = 0; s < 8; s++) Later(t);
         foreach (var i in Enumerable.Range(0, Count))
         {
-            if (alive.Contains(i)) Assert.Equal(i.ToString(), Value(t, new EntityId(Reloaded(own[i], loads))));
+            if (alive.Contains(i)) Assert.Equal(i.ToString(), Value(t, Now(i)));
         }
         foreach (var (id, _) in lookAlikes) Assert.Null(Value(t, new EntityId(id)));
         Assert.Equal((alive.Count, 0), Counts(t));
