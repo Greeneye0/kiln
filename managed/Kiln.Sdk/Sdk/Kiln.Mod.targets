@@ -234,8 +234,8 @@
     <KilnPrograms AssemblyPath="$(TargetPath)" ProgramsPath="$(OutDir)kiln.programs.json" SourcePath="$(MSBuildProjectDirectory)/kiln.programs.json" />
   </Target>
 
-  <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle shader (.spv) that
-       is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
+  <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle's or a transparent
+       material's shader (.spv) that is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
        at. It stays a warning with MSBuildTreatWarningsAsErrors or -warnaserror: such a mod built before this check existed. -->
   <PropertyGroup>
     <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);KILN045</MSBuildWarningsNotAsErrors>

@@ -10,7 +10,8 @@ namespace Kiln.Sdk;
 /// module file"); the build copies <c>shaders/**/*.spv</c> by itself, but not a module elsewhere, nor any for a mod whose own
 /// KilnModFolders leaves shaders/ out. Looks in <see cref="ModFolder"/>, not the project: that is what is deployed and packed.
 /// Letter case is no reason to warn: the game finds the file under Windows and under Wine whatever its case.
-/// A warning, never a stop: Kiln draws its own particle instead.
+/// A block of the "materials" section names a surface hook, which another command builds and nothing copies by itself.
+/// A warning, never a stop: Kiln draws its own particle instead, and a transparent material keeps the game's grid pattern.
 /// </summary>
 public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
 {
@@ -42,11 +43,13 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
 
     private void Check(string file, string name)
     {
-        var shaders = new List<string>();
+        var shaders = new List<(string Path, bool Surface)>();
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(file), Options);
-            Shaders(doc.RootElement, shaders);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+            foreach (var section in doc.RootElement.EnumerateObject())
+                if (section.Name != "comment") Shaders(section.Value, section.Name == "materials", shaders);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -54,16 +57,16 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
         }
         var source = Path.Combine(ProjectDirectory, name);
         if (!File.Exists(source)) source = file;
-        foreach (var shader in shaders.Distinct(StringComparer.Ordinal))
-            if (Problem(shader) is { } why)
+        foreach (var (shader, surface) in shaders.Distinct())
+            if (Problem(shader, surface) is { } why)
                 Log.LogWarning(null, "KILN045", null, source, 0, 0, 0, 0, $"{name} names the shader \"{shader}\", {why}");
     }
 
     // every "shader" that names a compiled module, wherever a block has one ("comment" is nobody's)
-    private static void Shaders(JsonElement e, List<string> into)
+    private static void Shaders(JsonElement e, bool surface, List<(string Path, bool Surface)> into)
     {
         if (e.ValueKind == JsonValueKind.Array)
-            foreach (var x in e.EnumerateArray()) Shaders(x, into);
+            foreach (var x in e.EnumerateArray()) Shaders(x, surface, into);
         if (e.ValueKind != JsonValueKind.Object) return;
         foreach (var p in e.EnumerateObject())
         {
@@ -72,23 +75,25 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
             {
                 var value = p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("file", out var f) ? f : p.Value;
                 if (value.ValueKind == JsonValueKind.String && value.GetString() is { } path && path.EndsWith(".spv", StringComparison.OrdinalIgnoreCase))
-                    into.Add(path);
+                    into.Add((path, surface));
             }
-            Shaders(p.Value, into);
+            Shaders(p.Value, surface, into);
         }
     }
 
-    private string? Problem(string shader)
+    private string? Problem(string shader, bool surface)
     {
-        // as Kiln.Blocks' VfxCompiler refuses it
+        // an effect: as Kiln.Blocks' VfxCompiler refuses it; a material: the cook never reads such a file, and serves the material without it
         if (shader.StartsWith('/') || shader.StartsWith('\\') || shader.Contains("..", StringComparison.Ordinal) || shader.Contains(':'))
-            return "which is not a path inside the mod folder: Kiln refuses the effect. Put the module in the mod's folder and name it relative to that folder, without \"..\".";
+            return $"which is not a path inside the mod folder: {(surface ? Grid : "Kiln refuses the effect")}. Put the module in the mod's folder and name it relative to that folder, without \"..\".";
         if (Find(ModFolder, shader) is not null) return null;
-        return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): Kiln draws its own particle instead. " +
+        return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): {(surface ? Grid : "Kiln draws its own particle instead")}. " +
             (Find(ProjectDirectory, shader) is { } own
                 ? $"The project has it, but the build does not copy it: add <None Update=\"{own}\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project file."
-                : "Build it with `kiln-vfxcook shader build --mod <project folder>`, then build the mod again (docs/kiln/modding/shaders.md).");
+                : $"Build it with `kiln-vfxcook {(surface ? "surface" : "shader")} build --mod <project folder>`, then build the mod again (docs/kiln/modding/{(surface ? "materials" : "shaders")}.md).");
     }
+
+    private const string Grid = "the material shows the game's grid pattern in its tint instead";
 
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
 

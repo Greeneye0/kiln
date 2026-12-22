@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// KILN045: a block file of the mod folder names a particle shader that does not ship with the mod. The KilnShaderFiles task
+// KILN045: a block file of the mod folder names a particle's or a transparent material's shader that does not ship with the mod. The KilnShaderFiles task
 // runs through Kiln.Mod.targets' own target on a stub project, out of process. Always a warning, never an error.
 using System.Text.Json;
 using Xunit;
@@ -69,6 +69,53 @@ public sealed class ShaderFilesTaskTests : IDisposable
         var output = Build();
         Assert.Contains("KILN045", output);
         Assert.Contains("<None Update=\"shaders/build/swirl.spv\" CopyToOutputDirectory=\"PreserveNewest\" />", output);
+    }
+
+    private const string Veil = """{ "materials": { "veil": { "kind": "transparent", "shader": "surfaces/build/veil.spv" } } }""";
+
+    [Fact]
+    public void A_transparent_materials_missing_shader_names_the_surface_command()
+    {
+        Write(ModFolder, "blocks/materials.json", Veil);
+        var output = Build();
+        Assert.Contains("warning KILN045: blocks/materials.json names the shader \"surfaces/build/veil.spv\", which is not in the mod folder", output);
+        Assert.Contains("the game's grid pattern in its tint", output);
+        Assert.Contains("kiln-vfxcook surface build --mod", output);
+        Assert.Contains("docs/kiln/modding/materials.md", output);
+        Assert.DoesNotContain("shader build", output);
+        Assert.DoesNotContain("particle", output);
+    }
+
+    [Fact]
+    public void A_transparent_materials_shader_the_build_did_not_copy_names_the_line_to_add()
+    {
+        Write(ModFolder, "blocks/materials.json", Veil);
+        Write(_project, "surfaces/build/veil.spv", "module");
+        Assert.Contains("<None Update=\"surfaces/build/veil.spv\" CopyToOutputDirectory=\"PreserveNewest\" />", Build());
+        Write(ModFolder, "surfaces/build/veil.spv", "module");
+        Assert.DoesNotContain("KILN045", Build());
+    }
+
+    [Fact]
+    public void A_transparent_materials_path_outside_the_mod_folder_does_not_say_the_effect_is_refused()
+    {
+        Write(ModFolder, "blocks/materials.json", Veil.Replace("surfaces/", "../"));
+        var output = Build();
+        Assert.Contains("which is not a path inside the mod folder: the material shows the game's grid pattern", output);
+        Assert.DoesNotContain("refuses the effect", output);
+    }
+
+    [Fact]
+    public void An_effect_and_a_material_in_one_file_each_get_their_own_command()
+    {
+        // an effect may be called "materials": what counts is the section
+        Write(ModFolder, "blocks/all.json", """
+            { "vfx": { "materials": { "particles": [ { "shader": "both.spv" } ] } },
+              "materials": { "veil": { "kind": "transparent", "shader": "both.spv" } } }
+            """);
+        var output = Build();
+        Assert.Contains("kiln-vfxcook shader build", output);
+        Assert.Contains("kiln-vfxcook surface build", output);
     }
 
     [Fact]
