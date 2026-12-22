@@ -843,6 +843,9 @@ var burst = Blocks.Define("frost_burst", new VfxBlock
 ```
 Every field is in [the builder's guide](../services/vfx-cook.md#the-definition). PNGs go in the mod's `vfx/` folder.
 
+Since 1.0 a block can also lay **ground decals** (`Decals`): the mod's own image flat on the ground, with a size, a lifetime and a fade
+([effects guide](vfx.md#decals-an-image-on-the-ground)).
+
 **A block in a data file is there from the first start. One from code is there from the next**, because the game lists its VFX once, before mod code runs. Built with Kiln.Sdk, a mod has its code's VFX at the first start too: the build bakes them into `blocks/generated/<mod>.json` ([baked.md](baked.md)). Until then what names it shows nothing, `handle.Status` says `Pending`, and the log and a toast say so. The definition is kept in `kiln/data/vfx/pending/<mod>/` and built at the next start. That file stays until deleted, even if the mod stops defining the block.
 
 Attach one with a `Vfx` field. It takes what `Define` returned or a block's name, `"other-mod:name"`, or `"game:<name>"` for one of the game's (`VfxRef.Game(...)` in C#). A game name is a template that carries the VFX, a sequence that plays it, or a GUID. Kiln picks the route:
@@ -855,7 +858,7 @@ Attach one with a `Vfx` field. It takes what `Define` returned or a block's name
 | `AreaBlock.Vfx` | The same | Where the area is, once. Its size is the VFX's own: it does not follow `Radius` |
 | `StatusBlock.Vfx` | A holder attachment for a looping `VfxBlock`, the buff's `whileApplied` entry for game effects and one-shots | On whoever has it, in place of the look's |
 | An `OnApply` effect's `Vfx` | The buff's `onCreate` entry, when it has no `Chance` and is on the target | When the status starts. Any other runs as an effect |
-| `Vfx.PlayAt(burst, position)` from code | A play. On a server, a relay on `kiln:vfx` | Kiln clients near it. A joiner does not see it |
+| `Vfx.PlayAt(burst, position)` from code | A play. On a server, a relay on `kiln:vfx` | Kiln clients near it. A joiner does not see it, unless the block has [ground decals](../services/vfx.md#how-long-an-effect-runs) |
 
 The game replicates the data routes to players in range, including joiners. A dedicated server carries the references and each client draws its own copy.
 

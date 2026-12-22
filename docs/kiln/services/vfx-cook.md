@@ -82,7 +82,7 @@ Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 4,096, needed), `nor
 normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`). Each decal is one
 entry with `kiln_decal`. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
 
-- **The module.** `kiln_decal.hlsl` appends one `keen::RenderDecalInstanceData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
+- **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
   The angle of a `rotation` range comes from the instance's position and the block's seed, not from the particle's random seed, so every client draws the same one.
 - **The images** are cooked as a material's maps are (mips, BC, the cache, streamed). Albedo: BC7 sRGB with rgb multiplied by alpha in linear light before the mips. Normal: BC5; without one, a flat
