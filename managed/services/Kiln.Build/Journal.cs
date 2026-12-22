@@ -157,13 +157,14 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
 
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
     // undo of an intermediate value written later by somebody else (A->B->C, now B must not be reverted to A).
-    public void AddCells(CellBox box, Voxel[] before, Voxel[] after) => AddCells(box, before, after, _composeChangesOnly);
+    // Returns the box round the cells it changes; null when it changes none.
+    public CellBox? AddCells(CellBox box, Voxel[] before, Voxel[] after) => AddCells(box, before, after, _composeChangesOnly);
 
-    private void AddCells(CellBox box, Voxel[] before, Voxel[] after, bool changesOnly)
+    private CellBox? AddCells(CellBox box, Voxel[] before, Voxel[] after, bool changesOnly)
     {
         if (!Literal) Compose(box, before, changesOnly ? after : null);
         Cells.Add((box, before, after));
-        BoundCells(box, before, after);
+        return BoundCells(box, before, after);
     }
 
     private void Compose(CellBox box, Voxel[] before, Voxel[]? after)
@@ -266,7 +267,7 @@ internal static class Journal
         var partly = Redos.Where(e => e.Owner == owner && e.Reversal is { Stopped: true }).ToList();
         Redos.RemoveAll(e => e.Owner == owner);
         foreach (var e in partly)
-            if (e.Reversal!.Partial() is { } done) Entries.Add(Named(e, done));
+            if (e.Reversal!.Partial() is { } done) { e.Reversal.Recorded = true; Entries.Add(Named(e, done)); }
         Revisions[owner] = Revision(owner) + 1;
     }
     public static long Commit(JournalEntry e, string label)
@@ -369,6 +370,7 @@ internal static class Journal
         reversal.Stopped = true;
         if (reversal.IsRedo && !Redos.Contains(reversal.Entry) && reversal.Partial() is { } done)
         {
+            reversal.Recorded = true;  // once
             Entries.Add(Named(reversal.Entry, done));
             Trim(done.Owner);
         }
@@ -534,10 +536,20 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 var written = (Voxel[])now.Clone();
                 for (var k = 0; k < count; k++)
                     if (mask[k]) written[k] = before[k];
-                Inverse.AddCells(box, now, written);
+                var (reached, cellsReached) = (_run.Box, _run.CellsBox);
+                if (Inverse.AddCells(box, now, written) is { } changing)
+                {
+                    _run.Reached(changing);
+                    _run.CellsBox = cellsReached is { } c0 ? BoxSet.Join(c0, changing) : changing;
+                }
                 var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, null);
-                if (!r.Changed) Inverse.DropCells();
-                else if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked
+                if (!r.Changed) { Inverse.DropCells(); (_run.Box, _run.CellsBox) = (reached, cellsReached); }
+                else
+                {
+                    _run.Cells += r.CellsChanged; _run.Blocks += r.BlocksWritten; _run.Milliseconds += r.Milliseconds;
+                    _run.Verified &= r.Verified; _run.Kept |= r.Kept;
+                    if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked
+                }
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
                 for (var k = 0; r.Changed && k < count; k++)
@@ -752,23 +764,28 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                     inverse = _waterInverse;
                     Reversed(patch, inverse, cell, credit, now, desired);
                 }
+                var reached = _run.Box;
+                if (desired > 0) _run.Reached(box);
                 var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
                     ? Kiln.Water.Writes.Remove(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2)
                     : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
                 if (result.Item1 is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Item2 == 0)
                 {
                     if (inverse is not null) Reversed(patch, inverse, cell, credit, now, 0);
+                    _run.Box = reached;
                     WaitingForWater = true; return 0;
                 }
                 if (_cut && inverse is not null && credit < 0 && result is (WaterStatus.Ok, 0) && _asked < AsksPerCell
                     && _askedInAll < AsksInAll && Open(Kiln.Water.World.Read(box)[0]))
                 {
                     Reversed(patch, inverse, cell, credit, now, 0);
+                    _run.Box = reached;
                     _asked++; _askedInAll++;
                     _settle = 1; WaitingToSettle = true; return 0;
                 }
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 if (inverse is not null) Reversed(patch, inverse, cell, credit, now, changed);
+                if (changed == 0) _run.Box = reached;
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
                 else (credit < 0 ? _toPour : _toDraw).Add(patch, cell, amount - changed);
@@ -993,7 +1010,7 @@ public static partial class Build
         var origin = Caller;
         var mod = ModContext.CurrentMod;
         var lifetime = mod ?? caller;  // (an await with no mod on its thread: the mod whose code asks)
-        var run = new HistoryRun(_history, mod, cleanup: lifetime?.Unloading == true) { Gate = gate };
+        var run = new HistoryRun(_history, mod, cleanup: lifetime?.Unloading == true) { Gate = gate, Session = session, Origin = origin };
         if (gate is not null) gate.Mod = lifetime;
         if (lifetime is not null && !lifetime.TryOnRetiring(run.Retired)) return null;
         try
@@ -1031,6 +1048,7 @@ public static partial class Build
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             var reversal = run.Reversal = e.Reversal = next;
             run.Took = ++reversal.Turn; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
+            reversal.BeginRun();
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
             var waterSteps = 0;
@@ -1067,7 +1085,9 @@ public static partial class Build
                         // for the gives); this bound only stops a give whose answer never comes.
                         if (DateTime.UtcNow - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
+                        else if (run.Cleanup) await new HistoryWait(run);
                         else await ItemsTick(run);
+                        if (run.Gone) return null;
                         continue;
                     }
                     if (reversal.WaitingToSettle)
@@ -1083,8 +1103,8 @@ public static partial class Build
                     {
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
-                        await WaterTick(run);
-                        if (run.Overtaken) return null;  // the run that got the turn went on with it
+                        if (run.Cleanup) await new HistoryWait(run); else await WaterTick(run);
+                        if (run.Gone) return null;  // the next run goes on with it
                         started = pace?.Start() ?? 0;
                         continue;
                     }
@@ -1111,28 +1131,19 @@ public static partial class Build
                 else if (++waterSteps >= WaterStepsPerTick && !reversal.Done)
                 {
                     waterSteps = 0;
-                    await WaterTick(run);
-                    if (run.Overtaken) return null;
+                    if (run.Cleanup) await new HistoryWait(run); else await WaterTick(run);
+                    if (run.Gone) return null;
                     started = pace?.Start() ?? 0;
                 }
             }
             if (!reversal.Recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); reversal.Recorded = true; }
-            var result = reversal.Result;
-            var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
-            // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an
-            // earlier undo or redo put back is listed as that prop). Before 0.2.0-dev.32.18 an undo listed none put back
-            // and the ids its entry had placed, whether or not they were removed.
-            if (Events.HasSubscribers<BuildEditEvent>())
-                Events.Post(new BuildEditEvent(kind, JournalEntry.Around(reversal.Inverse.Boxes) ?? default, EntityId.None, origin,
-                    (redo ? "redo " : "undo ") + e.Label, null, reversal.Inverse.Placed.ToList(), reversal.Inverse.RemovedIds,
-                    0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)) { ReversedId = e.Id });
-            return result;
+            return reversal.Result;
         }
         finally
         {
+            // Whether it finished or stopped: history, then the run's event, then the next turn (HistoryEvents.cs).
             if (lifetime is not null) lifetime.Retiring -= run.Retired;
-            if (run.Reversal is { } left && !run.Overtaken) Journal.Stopped(left);  // (nothing once recorded)
-            run.Queue.Release(run);
+            Leave(run);
         }
     }
 
@@ -1148,8 +1159,10 @@ public static partial class Build
     // A water step's wait, as before 0.2.0-dev.32.18: the starting mod's scheduler, else Kiln's service tick. A mod's
     // scheduler drops the continuation when the mod unloads; the run then gives up its turn (HistoryRun.Retired), so if it
     // ever comes back it queues for the turn again rather than interleave with the run that has it.
+    // (An undo asked from a mod's OnUnload is its cleanup and has to finish: since 1.0 that one waits on Kiln's pump.)
     private static async Task WaterTick(HistoryRun run)
     {
+        run.Away = true;
         run.ModWait = run.Mod is not null;
         var previous = ModAttribution.Capture();
         previous.SwitchTo(run.Mod);
@@ -1157,7 +1170,8 @@ public static partial class Build
         try { tick = Kiln.Water.World.NextTick(); }
         finally { previous.Restore(); }
         await tick;
-        run.ModWait = false;
+        run.Away = run.ModWait = false;
+        if (run.Left) return;
         // (an ended queue: the caller's next check fails the run)
         if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
     }
@@ -1170,9 +1184,11 @@ public static partial class Build
     // under it) queues for the turn again before it goes on.
     private static async Task ItemsTick(HistoryRun run)
     {
+        run.Away = true;
         run.ModWait = run.Mod is not null;
         await JournalItems.IO.NextTick();
-        run.ModWait = false;
+        run.Away = run.ModWait = false;
+        if (run.Left) return;
         // (an ended queue: the caller's next check fails the run)
         if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
     }
@@ -1196,7 +1212,11 @@ public static partial class Build
     {
         var ended = _history;
         _history = new();
-        foreach (var (run, resume) in ended.End())
+        // One that waits elsewhere (water, a container's items) comes back in another session or never: it ends here.
+        var away = ended.Holder is { Away: true } holder ? holder : null;
+        var parked = ended.End();
+        if (away is not null) Leave(away);
+        foreach (var (run, resume) in parked)
         {
             var previous = ModAttribution.Capture();
             previous.SwitchTo(run.Mod);
@@ -1212,8 +1232,18 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool clean
     internal readonly HistoryQueue Queue = queue;
     // The mod that started it, while loaded: its steps run as that mod (null: as Kiln).
     internal ModContext? Mod = mod;
+    // Asked from its mod's OnUnload.
+    internal bool Cleanup => cleanup;
+    internal long Session;
+    internal string Origin = "";  // the caller, for its event
+    // It waits for another tick than the pump's (WaterTick, ItemsTick): a server stop does not resume it.
+    internal bool Away;
     // It waits on that mod's scheduler (WaterTick) or in its context (ItemsTick), which drop the continuation when it unloads.
     internal bool ModWait;
+    // It has ended: history has what it did and its event is out (Build.Leave). Should its continuation come back
+    // after all, it answers null, or as every run of an ended queue.
+    internal bool Left;
+    internal bool Gone => Overtaken || Left && !Queue.Ended;
     internal Action? Resume;  // parked while it waits for its turn
     internal JournalReversal? Reversal;  // what it writes; null until it starts
     internal int Took;  // the turn of that reversal it took (JournalReversal.Turn)
@@ -1235,9 +1265,7 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool clean
             else Dropped = true;
         }
         // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
-        if (!ModWait) return;
-        if (Reversal is { } begun && !Overtaken) Journal.Stopped(begun);
-        Queue.Release(this);
+        if (ModWait) Build.Leave(this);
     }
 }
 
@@ -1249,6 +1277,7 @@ internal sealed class HistoryQueue
     private HistoryRun? _holder;
     internal bool Ended { get; private set; }
 
+    internal HistoryRun? Holder => _holder;
     internal bool Holds(HistoryRun run) => ReferenceEquals(_holder, run);
 
     internal bool TryEnter(HistoryRun run)

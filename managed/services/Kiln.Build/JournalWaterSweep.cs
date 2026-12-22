@@ -327,6 +327,7 @@ internal sealed partial class JournalReversal
         {
             if (moved > 0)
             {
+                _run.Reached(cells);
                 Note(run, units, surface, s.Pour, moved);
                 s.Left.Take(moved);
                 s.Moved += moved;

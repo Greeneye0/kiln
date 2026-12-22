@@ -23,15 +23,21 @@ internal sealed partial class JournalEntry
 
     private void BoundCell(CellPos c) => Bound(new(c.X, c.Y, c.Z, 1, 1, 1));
 
-    private void BoundCells(CellBox box, Voxel[] before, Voxel[] after)
+    private CellBox? BoundCells(CellBox box, Voxel[] before, Voxel[] after)
     {
-        if (HistoryPart.Round(box, box, i => before[i] != after[i]) is { } changed) Bound(changed);
+        var changed = HistoryPart.Round(box, box, i => before[i] != after[i]);
+        if (changed is { } cells) Bound(cells);
+        return changed;
     }
+
+    // The cell a placed prop went to; null when neither the placement nor its state says.
+    internal CellPos? PlacedCell(EntityId id) =>
+        _placedAt is not null && _placedAt.TryGetValue(id, out var cell) ? cell
+        : PlacedState.TryGetValue(id, out var p) ? Build.CellOf(p.Position) : null;
 
     private void BoundPlaced(EntityId id)
     {
-        if (_placedAt is not null && _placedAt.TryGetValue(id, out var cell)) BoundCell(cell);
-        else if (PlacedState.TryGetValue(id, out var p)) BoundCell(Build.CellOf(p.Position));
+        if (PlacedCell(id) is { } cell) BoundCell(cell);
     }
 
     // The column of cells a water patch changes.

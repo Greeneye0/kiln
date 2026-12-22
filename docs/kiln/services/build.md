@@ -572,7 +572,7 @@ which asks about the exact parts.
 `BuildJobSettings.CellsPerTick` cells a tick, in whole engine blocks (as [jobs](#sliced-jobs-since-020-dev3216) do), so
 a large entry no longer stalls the server tick in which it is undone. An entry that fits in one tick's cells still
 finishes in the call, as before; a larger one finishes over the next ticks, and the returned task completes then (its
-`BuildEditEvent` is posted once, after the last step). Each undo or redo has this pace of its own, beside the jobs'
+`BuildEditEvent` is posted once, after the last step; since 1.0 also when it stops partway, see [Events](#events)). Each undo or redo has this pace of its own, beside the jobs'
 shared budget, and the tick-rate pause of jobs does not pause it. Water steps keep their own pace (128 water steps a
 tick), as before.
 
@@ -596,7 +596,8 @@ replace the pace for one call, with the meaning and the checks they have in `Bui
   timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".
 - **Unload and stop.** A mod's undo/redo that is under way or queued still finishes after the mod unloads (it runs no
   mod code); one waiting on water through that mod's scheduler, or for the items of a container it put back (it is in
-  `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server stop fails
+  `RedoHistory` by then, and the gives go on), gives its turn to the next call. One asked from `OnUnload` finishes, its
+  water too (since 1.0; before, it stopped at the first tick its water needed). A server stop fails
   every queued or unfinished one ("the server world ended"), so none runs in a later session.
 
 #### Asking zones and bases before an undo (since 1.0)
@@ -896,6 +897,16 @@ For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props i
 `PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
 under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed no props put back and the ids its entry had
 placed, also those of props it did not remove).
+
+**An undo or redo that stops partway tells what it wrote (since 1.0).** Each run that wrote something posts one
+`BuildEditEvent`: one that finished, and one that stopped (a refused zone or base, a cancellation, a timeout or another
+failure, its mod unloading, the server stopping). `Box`, `Result` (its `CellsChanged`), `PropsPlaced` and `PropsRemoved` are
+what that run wrote, so the events of an entry's runs add up to the whole; the `UndoResult` counts all runs together. A
+run that stopped before it wrote anything posts none. To tell the two apart, look for `ReversedId` when the event comes:
+after a stop the entry is still where it was (`History()` for an undo, `RedoHistory()` for a redo), after the end it has
+left that list. `Result` is set when cells changed and `Changed` is true for every such run that wrote something (before,
+`Result` was always null, and an undo of cells alone read as not changed). A canceled job posts nothing for its rollback:
+each slice it wrote had its own event, and the rollback takes them back.
 
 Since 1.0 such an event names the history entry it reversed in `ReversedId` (0 for every other kind; `JournalId` stays 0,
 so "not 0" still means a new entry), and its `Box` is the box round everything the reversal wrote, cells, water and props.
