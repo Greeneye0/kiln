@@ -210,21 +210,27 @@ data (objects are serialized when the mod unloads and read into the new instance
   count them. For about a second (until Kiln's next check) the old id, exactly as it was, still reads them, and
   `EntityData.Entities` still lists it, so a mod can hand back what a chest held: in an `EntityDestroyedEvent` handler or
   on its next tick. Kiln's own handler for that event runs last (`EventPriority.Lowest`) and ends it sooner. A write by
-  the old id is read back in that second and never saved. The game brings a destroyed world object back only after its
-  area had nobody in it for 30 minutes, and Kiln gives it nothing of the old one. Unloaded: they wait however long a player stays nearby, also for an object
-  a mod had moved out of its area before attaching data. When Kiln cannot tell (the world shutting down, a scene data swap,
-  a savegame load, the retirement buffer running over, a build without the ledger) the rule of 0.2.0-dev.33.26 decides,
-  and nothing is ever taken for destroyed because Kiln did not hear of it.
+  the old id is read back in that second and never saved. What Kiln's own services keep on an object (a scale, a loot
+  chest's policy) is not read by the old id at all once Kiln has heard of the destroy. The game brings a destroyed world
+  object back only when it fills the area again (next point but one), and Kiln gives it nothing of the old one. Unloaded:
+  they wait however long a player stays nearby, also for an object a mod had moved out of its area before attaching data.
+  When Kiln cannot tell (the world shutting down, a scene data swap, a savegame load, the retirement buffer running over,
+  a build without the ledger) the rule of 0.2.0-dev.33.26 decides, and nothing is ever taken for destroyed because Kiln
+  did not hear of it.
 - **The 0.2.0-dev.33.26 rule** (where the game did not say): a missing world object counts as destroyed once a player has
   kept its area loaded for two minutes and it is still missing. The two minutes are for an unload that had already begun
   when the player came back: the game finishes it, then loads the area again. Until then, and for as long as nobody is
   there, its attachments wait and nothing else gets them. What counts is where the game streams the world for a player,
-  which in the building fly mode is the spark, not the body. The game fills an area again that had nobody in it for 30
-  minutes: an object that comes back then has its data if Kiln had not found it destroyed before, else it starts without.
-  Kiln's own removals (`Spawn.Destroy`, `CleanupTracked`) take the attachments after the mods' own destroyed handlers,
-  as before.
-  What was placed, built or spawned in play does not leave with its area, so when it goes it was destroyed and its
-  attachments are dropped.
+  which in the building fly mode is the spark, not the body. Kiln's own removals (`Spawn.Destroy`, `CleanupTracked`) take
+  the attachments after the mods' own destroyed handlers, as before. What was placed, built or spawned in play does not
+  leave with its area, so when it goes it was destroyed and its attachments are dropped.
+- **An area the game fills again keeps your marks.** The game resets an area about 30 minutes after the last player left
+  it: by its code chests are full again and destroyed objects stand again. An object nobody destroyed is still the same
+  object to Kiln, so it keeps its attachments: a "looted" mark a mod left on a chest is still on the full chest. A
+  destroyed one starts without. (Read from the code; a refilled chest with a mark was not tried in a game.) Kiln has no
+  event for this. A mod can compare its mark with what the game shows (a chest marked as looted that holds items again),
+  or save a time with the mark and renew it while the object is in the game: when it was not renewed for 30 minutes, or
+  the server was restarted since, the area may have been filled again.
 - **Cap:** 10,000 waiting records per mod, a guard against endless growth. Over it the ones that waited longest go,
   with one warning in kiln.log per mod and world. An entity that is in the game never counts.
 - **Admin:** `/instances entities [mod] [page]` lists the waiting records (mod, entity, place, keys, and since when it was
@@ -233,10 +239,12 @@ data (objects are serialized when the mod unloads and read into the new instance
   and rules as for item records. Nothing is asked before a discard, and it cannot be undone except by going back to an
   earlier save.
 - **After a restart** a record saved on a world object waits for that object: the one with its number, within reach of the
-  saved place, or one exactly there (a game update may renumber objects). Something else of the same template within 0.5 m
-  (creatures: 16 m), built or spawned, does not take it while the object's area has not been loaded; once a player has kept
-  the area loaded for two minutes without the object, the rules below apply to it like to any other record. The number
-  alone never decides. A record saved by an earlier Kiln has none, and is matched by place as before.
+  saved place, or one that was loaded and stands exactly there: a game update may renumber objects, and the game appears
+  to save the objects inside a player's base as ordinary entities, which come back without that number (read from the
+  game's code, not seen in a game yet). Something else of the same template within 0.5 m (creatures: 16 m), built or
+  spawned, does not take it while the object's area has not been loaded; once a player has kept the area loaded for two
+  minutes without the object, the rules below apply to it like to any other record. The number alone never decides. A
+  record saved by an earlier Kiln has none, and is matched by place as before.
 - **What position cannot tell:** when an object was destroyed while Kiln was not running, another of the same template put
   on its spot (within 0.5 m) takes the data. So a mod that spawns its own prop at every start has its data back, also
   after one or two sessions without it. From the third missed session on a record never goes to an entity spawned or

@@ -139,9 +139,26 @@ object left (next section). Where it cannot, an object that left is looked for u
 when a player has kept the cells around its place within 242 m of a corner for 120 samples, one a second, without a break
 and without the object. 120 of them are at least 3,000 server steps, or 384,000 placements.
 
-Not verified: whether a player's base keeps the world objects inside it loaded (both the loader and the unload skip
-placements under a second and third bitmap of the cell, +0x70 and +0x58, which looks like it); no hosted-world run; no run
-watched one particular object unload and return.
+Not verified: no hosted-world run; no run watched one particular object unload and return.
+
+### Inside a base
+
+Static reading (2026-12-22), dedicated server 27410843; not seen in a game. A world object that stands in a player's base
+does not leave with its area, and after a restart it is no longer a world object:
+
+- 0x6cc630 runs at the end of a cell's load and when the set of boxes changes. For each placement whose place is in a box
+  (0x670440) it sets the cell's bitmap +0x70 and the record's flag 4 (+0x34). It destroys nothing. The program at 0xd6ea0
+  keeps the same flag up to date for other entities.
+- The unload loop (0x6cc2a0) skips placements under +0x70, so the object stays, under the id it has.
+- The loader (0x6719d0) asks the same question first and marks such a placement in +0x58 without creating it.
+- The world save picks ordinary entities by place: the savers called from 0x730a40 (0x6e7ad0, 0x6e8690 and their siblings)
+  keep an entity whose `CurrentTransform` is in one of the bases' boxes (0x70a8c0), and none that was read looks at bit 31
+  of its id. Fits [building.md](building.md): a rack inside a base came back after a restart, one on open ground did not.
+- The savegame's entities are created with the storage's counter, so this object comes back under a plain id, exactly on
+  its place and without a `SpawnTime`.
+
+So a saved record's number of the world object (`"world"`) must not keep the record from a loaded entity of the template
+exactly on the place (`Entities.cs`, `Itself`).
 
 ## Destroyed or only unloaded
 
@@ -152,6 +169,12 @@ was only together with the caller: every sweep of the world also uses mode 1. Th
 passes: exactly one mode-1 call is inside `SimStep` (the per-frame destroy list; on server 27410843 `SimStep` is at
 0x6cccd0), every sweep of the whole world is a mode-1 call outside it, and mode 0 comes only from destroys of single
 entities.
+
+What makes "destroyed" safe to act on is not who called but what `DestroyEntity` does: with any mode but 2 it marks the
+placement in the cell's saved state, so the loader leaves the object out until the whole cell is put back (above). Nothing
+that is destroyed this way comes back as the same object before that. What fills `SimStep`'s list was not found: its
+address goes to the step's programs in the first word of the step's context (0x6ccfe9), and no code adds to it by offset.
+The two mode-0 calls in the savegame load (0x7bcc3d, 0x7bdacf) remove an entity they have just created, under a plain id.
 
 | `DestroyEntity` caller (server 27410843) | Mode | kiln.world says |
 |---|---|---|
