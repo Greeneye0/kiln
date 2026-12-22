@@ -60,6 +60,7 @@ public static class CreatureAdminCommands
                 ModContext.CurrentMod = null;
                 try
                 {
+                    using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                     Registration = Register();
                     Chat.EnsureSubscribedFor("creature");
                     _generation = gen;
