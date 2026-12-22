@@ -23,6 +23,15 @@ public sealed class CommentAttribute(string text) : Attribute
     public string Text { get; } = text;
 }
 
+/// <summary>What <see cref="CommentAttribute"/> said on this entry of one of Kiln's own configs in an earlier release, as it
+/// was: a file that still holds it gets the current text instead of keeping it as an admin's comment (also where there is no
+/// schema snapshot to tell by).</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
+internal sealed class EarlierCommentAttribute(string text) : Attribute
+{
+    public string Text { get; } = text;
+}
+
 /// <summary>Allowed range of a number (config entry, command argument). Config values outside are clamped with a
 /// warning; command arguments outside are refused. For <see cref="TimeSpan"/> the bounds are seconds. A side marked
 /// soft (<see cref="SoftMin"/>, <see cref="SoftMax"/>) only ends the config slider: values past it are allowed.</summary>

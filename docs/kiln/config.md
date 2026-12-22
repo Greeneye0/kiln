@@ -198,7 +198,8 @@ public sealed class MapPreviewSettings
 
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,
-"Requires a restart", "Synced to clients"). On every load Kiln keeps the user's values, clamps out-of-range numbers
+"Requires a restart", "Synced to clients"). Comments an admin adds stay at the key they stand at, on every load and
+write; Kiln's own are written anew. (A line Kiln cannot tell from an admin's is kept.) On every load Kiln keeps the user's values, clamps out-of-range numbers
 (warning in kiln.log, file corrected; a value past a soft side is in range), replaces unusable values with the default (warning), adds missing entries,
 keeps unknown keys (marked "Unknown key"), and rewrites the file in canonical form only when that changes it. A file
 that is not valid JSON is left alone and the previous values stay (`LastError`). Restoring the last accepted text

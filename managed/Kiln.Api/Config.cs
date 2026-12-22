@@ -517,12 +517,13 @@ public abstract class ConfigFile
     /// <summary>Writes the snapshot atomically unless the file already holds the same schema (its
     /// <c>schemaHash</c>, a sha256 of everything but <c>written</c>): a reload with an unchanged config class leaves
     /// it alone; a changed class or mod version rewrites it.</summary>
-    internal bool WriteSnapshot()
+    internal bool WriteSnapshot() => WriteSnapshot(SnapshotPath);
+
+    private bool WriteSnapshot(string file)
     {
         var snap = SchemaSnapshot();
         var hash = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             Encoding.UTF8.GetBytes(snap.ToJsonString(ConfigSchema.JsonText))));
-        var file = SnapshotPath;
         try
         {
             if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject old &&
@@ -788,8 +789,12 @@ public abstract class ConfigFile
             // These values now reflect the edit. A successful rewrite replaces this text with the
             // canonical one, but even if it fails, restoring the previous file must undo the edit.
             _lastText = text;
-            var canonical = Generate();
-            if (write && canonical != text) Write(canonical);
+            if (write)
+            {
+                var canonical = Generate(text);
+                if (canonical != text) Write(canonical);
+                else WriteWorldRecord();
+            }
             LoadedAt = DateTime.UtcNow;
             if (!initial)
             {
@@ -831,18 +836,74 @@ public abstract class ConfigFile
                 missing++;
     }
 
-    private string Generate()
+    // The file's text from the running schema and values. `source`: the text it replaces (null: none), whose comments of an
+    // admin's stay where they stand (ConfigComments.cs).
+    private string Generate(string? source)
     {
+        var comments = source is null ? null : ConfigCommentFile.Parse(source);
+        var kiln = new ConfigKilnLines(AddEarlierLines);
+        ConfigSchema.AddLines(kiln, _nodes);
+        var (before, gap, after) = kiln.SplitHeader(comments?.Head ?? []);
         var sb = new StringBuilder();
+        ConfigComment.Write(sb, "", before);
+        if (gap) sb.Append('\n');
         sb.Append(PerWorld
             ? $"// {Id}: config of mod \"{ModId}\" for the world {WorldId}, written by Kiln from the mod's schema. Every world has its own.\n"
             : $"// {Id}: {Kind.ToString().ToLowerInvariant()} config of mod \"{ModId}\", written by Kiln from the mod's schema.\n");
-        sb.Append("// Edit and save while the server runs: Kiln reloads it. Entries marked \"Requires a restart\" apply after the\n");
-        sb.Append("// mod reloads. Values outside a range are clamped; keys the mod does not know are kept.\n");
-        sb.Append("{\n");
-        ConfigSchema.WriteSection(sb, _nodes, ValueObject, 1, (node, _) => _file.GetValueOrDefault(node.Path), _unknown, "");
-        sb.Append("}\n");
+        sb.Append("// ").Append(ConfigKilnLines.Edit1).Append('\n');
+        sb.Append("// ").Append(ConfigKilnLines.Edit2).Append('\n');
+        ConfigComment.Write(sb, "", after);
+        sb.Append('{');
+        ConfigComment.Trail(sb, comments?.Root.Open);
+        sb.Append('\n');
+        ConfigSchema.WriteSection(sb, _nodes, ValueObject, 1, (node, _) => _file.GetValueOrDefault(node.Path), _unknown, "",
+            comments?.Root, kiln);
+        sb.Append('}');
+        ConfigComment.Trail(sb, comments?.Close);
+        sb.Append('\n');
+        ConfigComment.Write(sb, "", comments?.Foot ?? []);
         return sb.ToString();
+    }
+
+    // What an earlier schema wrote above this file's keys (a mod's update rewords them), from the schema snapshot of the
+    // start before; a world's file has no snapshot for the launcher, so Kiln keeps one of its own beside it.
+    private string RecordPath => PerWorld ? System.IO.Path.ChangeExtension(SnapshotPath, ".written.json") : SnapshotPath;
+
+    private void AddEarlierLines(ConfigKilnLines kiln)
+    {
+        try
+        {
+            if (File.Exists(RecordPath) && JsonNode.Parse(File.ReadAllText(RecordPath)) is JsonObject record)
+                ConfigSchema.AddSnapshotLines(kiln, record);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
+                                      or ArgumentException or FormatException or NullReferenceException)
+        {
+            // unreadable: an earlier comment stays in the file as an admin's would
+        }
+    }
+
+    private void WriteWorldRecord()
+    {
+        if (PerWorld && FilePath.Length > 0) WriteSnapshot(RecordPath);
+    }
+
+    // The text a write replaces: the file as it is (an admin may have written since the last read), else the last good one.
+    private string? CurrentText()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var text = File.ReadAllText(FilePath);
+                using var doc = JsonDocument.Parse(text, ConfigSchema.ReadOptions);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object) return text;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+        return _lastText;
     }
 
     // Reading a config never fails because its file cannot be rewritten: the load paths log and go on.
@@ -863,12 +924,12 @@ public abstract class ConfigFile
     {
         error = "";
         if (FilePath.Length == 0) return true;  // per-world, no world open
-        text ??= Generate();
         var tmp = FilePath + ".tmp";
         var clock = WriteClock;
         var start = Quiet ? 0L : (clock is null ? Stopwatch.GetTimestamp() : clock());
         try
         {
+            text ??= Generate(CurrentText());
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             File.Move(tmp, FilePath, overwrite: true);
@@ -877,6 +938,7 @@ public abstract class ConfigFile
             Seen = new(ReadStamp(), text);
             LastWriteError = null;
             _unsaved = false;  // the file holds every value now
+            WriteWorldRecord();
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

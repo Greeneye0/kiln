@@ -33,6 +33,8 @@ internal sealed class ConfigNode
     public ConfigValueKind ElementKind { get; init; }
     public Type? ElementType { get; init; }
     public string? Comment { get; init; }
+    /// <summary>What [Comment] said in earlier Kiln versions ([EarlierComment]).</summary>
+    public string[] Earlier { get; init; } = [];
     public double? Min { get; init; }
     public double? Max { get; init; }
     /// <summary>The slider step of [Range(min, max, step)], only when it suits the entry (<see cref="ConfigSchema.SliderStep"/>).</summary>
@@ -138,6 +140,7 @@ internal static class ConfigSchema
             Action<object, object?> set = m is PropertyInfo p2 ? (o, v) => p2.SetValue(o, v) : (o, v) => ((FieldInfo)m).SetValue(o, v);
             var kind = KindOf(memberType, out var elementType, out var elementKind);
             var comment = m.GetCustomAttribute<CommentAttribute>()?.Text;
+            var earlier = m.GetCustomAttributes<EarlierCommentAttribute>().Select(a => a.Text).ToArray();
             var isSynced = synced || m.GetCustomAttribute<SyncedAttribute>() is not null;
             var isPersonal = m.GetCustomAttribute<PersonalAttribute>()?.Why ?? personal;
             if (kind == ConfigValueKind.Section)
@@ -153,7 +156,7 @@ internal static class ConfigSchema
                 }
                 var node = new ConfigNode
                 {
-                    Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Synced = isSynced,
+                    Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Earlier = earlier, Synced = isSynced,
                     Personal = isPersonal, Get = get, Set = set,
                 };
                 node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal));
@@ -176,7 +179,7 @@ internal static class ConfigSchema
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
-                Comment = comment, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
+                Comment = comment, Earlier = earlier, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
                 OptionColors = colors, OptionItems = items,
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
@@ -886,18 +889,19 @@ internal static class ConfigSchema
 
     private static string Short(string s) => s.Length > 40 ? s[..40] + "..." : s;
 
-    /// <summary>The comment lines written above an entry.</summary>
-    public static IEnumerable<string> CommentLines(ConfigNode node)
+    /// <summary>The comment lines written above an entry. <paramref name="defaultText"/>: its default as written, when the
+    /// node holds no typed one (<see cref="AddSnapshotLines"/>).</summary>
+    public static IEnumerable<string> CommentLines(ConfigNode node, string? defaultText = null)
     {
         if (node.Comment is { Length: > 0 } c)
-            foreach (var line in c.Replace("\r\n", "\n").Split('\n'))
-                yield return line.TrimEnd();
+            foreach (var line in TextLines(c))
+                yield return line;
         if (node.IsSection)
         {
             if (node.Synced) yield return "Synced to clients.";
             yield break;
         }
-        var meta = new List<string> { $"Default: {Format(node, node.Default)}" };
+        var meta = new List<string> { $"Default: {defaultText ?? Format(node, node.Default)}" };
         // a soft side: the range is where a slider runs (int and float entries; a duration or a list has a text field)
         var slider = node.Kind is ConfigValueKind.Int or ConfigValueKind.Float ? "slider; " : "";
         if (node.Min is not null || node.Max is not null)
@@ -914,10 +918,64 @@ internal static class ConfigSchema
         yield return string.Join(" | ", meta);
     }
 
+    private static IEnumerable<string> TextLines(string comment) => comment.Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd());
+
+    /// <summary>What Kiln writes above every entry and section of <paramref name="nodes"/>, and what it wrote there when
+    /// their [Comment] read differently.</summary>
+    public static void AddLines(ConfigKilnLines kiln, IReadOnlyList<ConfigNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            kiln.Add(node.Path, [.. CommentLines(node)]);
+            foreach (var earlier in node.Earlier) kiln.Add(node.Path, [.. TextLines(earlier)]);
+            AddLines(kiln, node.Children);
+        }
+    }
+
+    /// <summary>What Kiln wrote above the entries and sections of an earlier schema (<see cref="ConfigFile.SchemaSnapshot"/>).</summary>
+    public static void AddSnapshotLines(ConfigKilnLines kiln, JsonNode snapshot)
+    {
+        foreach (var e in snapshot["entries"]?.AsArray() ?? [])
+        {
+            var type = (string)e!["type"]!;
+            var list = type.StartsWith("list<", StringComparison.Ordinal);
+            var node = SnapshotNode(e, list ? ConfigValueKind.List : Enum.Parse<ConfigValueKind>(type, ignoreCase: true));
+            var value = e["default"];
+            var text = value is JsonArray items ? "[" + string.Join(", ", items.Select(Raw)) + "]" : Raw(value);
+            kiln.Add(node.Path, [.. CommentLines(node, text)]);
+        }
+        foreach (var s in snapshot["sections"]?.AsArray() ?? [])
+        {
+            var node = SnapshotNode(s!, ConfigValueKind.Section);
+            kiln.Add(node.Path, [.. CommentLines(node)]);
+        }
+
+        static string Raw(JsonNode? v) => v?.ToJsonString(JsonText) ?? "null";
+
+        static ConfigNode SnapshotNode(JsonNode e, ConfigValueKind kind) => new()
+        {
+            Key = (string)e["path"]!, Path = (string)e["path"]!, ClrType = typeof(object), Kind = kind, Comment = (string?)e["comment"],
+            Min = (double?)e["min"], Max = (double?)e["max"], SoftMin = (bool?)e["softMin"] ?? false, SoftMax = (bool?)e["softMax"] ?? false,
+            Options = e["options"] is JsonArray o ? [.. o.Select(x => (string)x!)] : [],
+            RequiresRestart = (bool?)e["requiresRestart"] ?? false, Synced = (bool?)e["synced"] ?? false,
+            Get = static _ => null, Set = static (_, _) => { },
+        };
+    }
+
+    /// <summary>Whether the list <paramref name="text"/> (with its comments) still says <paramref name="value"/>.</summary>
+    private static bool Says(ConfigNode node, string text, object? value)
+    {
+        using var doc = JsonDocument.Parse(text, ReadOptions);
+        var warnings = new List<string>();
+        return FromJson(node, doc.RootElement, out var written, warnings) && warnings.Count == 0 && ValueEquals(written, value);
+    }
+
     /// <summary>Writes a section's entries (values read from <paramref name="target"/>), then the keys the file had
-    /// that the mod does not know, kept as written.</summary>
+    /// that the mod does not know, kept as written. <paramref name="mine"/>: the file's comments of this section; the
+    /// admin's stay at their keys (<paramref name="kiln"/> tells them from Kiln's own).</summary>
     public static void WriteSection(StringBuilder sb, IReadOnlyList<ConfigNode> nodes, object target, int indent,
-        Func<ConfigNode, object, object?> valueOf, IReadOnlyDictionary<string, List<(string Key, string Raw)>> unknown, string sectionPath)
+        Func<ConfigNode, object, object?> valueOf, IReadOnlyDictionary<string, List<(string Key, string Raw)>> unknown, string sectionPath,
+        ConfigCommentSection? mine, ConfigKilnLines kiln)
     {
         var pad = new string(' ', indent * 2);
         unknown.TryGetValue(sectionPath, out var extra);
@@ -927,26 +985,60 @@ internal static class ConfigSchema
         {
             i++;
             if (i > 1) sb.Append('\n');
+            var at = mine?.Take(node.Key, StringComparison.OrdinalIgnoreCase);
+            var (before, gap, after) = kiln.Split(at?.Above ?? [], node.Path);
+            ConfigComment.Write(sb, pad, before);
+            if (gap) sb.Append('\n');
             foreach (var line in CommentLines(node)) sb.Append(pad).Append("// ").Append(line).Append('\n');
+            ConfigComment.Write(sb, pad, after);
+            var value = node.IsSection ? null : valueOf(node, target);
+            string? text = null;
+            if (at is { Inside.Count: > 0 })
+            {
+                // a list with comments stays as written while it says the same; otherwise its comments move above the key
+                if (!node.IsSection && at.Value is { } written && Says(node, written, value)) text = written;
+                else if (!node.IsSection || at.Section is null) ConfigComment.Write(sb, pad, at.Inside);
+            }
             sb.Append(pad).Append(JsonSerializer.Serialize(node.Key, JsonText)).Append(": ");
             if (node.IsSection)
             {
                 var child = node.Get(target) ?? Activator.CreateInstance(node.ClrType)!;
-                sb.Append("{\n");
-                WriteSection(sb, node.Children, child, indent + 1, valueOf, unknown, node.Path);
+                sb.Append('{');
+                ConfigComment.Trail(sb, at?.Section?.Open);
+                sb.Append('\n');
+                WriteSection(sb, node.Children, child, indent + 1, valueOf, unknown, node.Path, at?.Section, kiln);
                 sb.Append(pad).Append('}');
             }
-            else sb.Append(Format(node, valueOf(node, target)));
-            sb.Append(i < count ? ",\n" : "\n");
+            else sb.Append(text ?? Format(node, value));
+            if (i < count) sb.Append(',');
+            ConfigComment.Trail(sb, at?.After);
+            sb.Append('\n');
         }
-        if (extra is null) return;
-        foreach (var (key, raw) in extra)
+        foreach (var (key, raw) in extra ?? [])
         {
             i++;
-            sb.Append('\n').Append(pad).Append("// Unknown key: not used by the mod, kept as written.\n");
+            var path = sectionPath.Length > 0 ? sectionPath + "." + key : key;
+            var at = mine?.Take(key, StringComparison.Ordinal);
+            kiln.Add(path, ConfigKilnLines.Unknown);
+            var (before, gap, after) = kiln.Split(at?.Above ?? [], path);
+            sb.Append('\n');
+            ConfigComment.Write(sb, pad, before);
+            if (gap) sb.Append('\n');
+            sb.Append(pad).Append("// ").Append(ConfigKilnLines.Unknown).Append('\n');
+            ConfigComment.Write(sb, pad, after);
             sb.Append(pad).Append(JsonSerializer.Serialize(key, JsonText)).Append(": ").Append(raw);
-            sb.Append(i < count ? ",\n" : "\n");
+            if (i < count) sb.Append(',');
+            ConfigComment.Trail(sb, at?.After);
+            sb.Append('\n');
         }
+        if (mine is null) return;
+        // a key the file held and this write does not: its comments stay in the section
+        foreach (var gone in mine.Keys.Where(k => !k.Taken))
+        {
+            var (before, _, after) = kiln.Split(gone.Above, sectionPath.Length > 0 ? sectionPath + "." + gone.Name : gone.Name);
+            ConfigComment.Write(sb, pad, before.Concat(after).Concat(gone.Inside).Concat(gone.After).Select(c => c with { BlankBefore = false }));
+        }
+        ConfigComment.Write(sb, pad, kiln.Admins(mine.End));
     }
 }
 
