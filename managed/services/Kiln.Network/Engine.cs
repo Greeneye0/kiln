@@ -1677,11 +1677,18 @@ internal static class NetEngine
         ch.BytesIn += body.Length;
         if (body.Length > ch.MaxMessageBytes) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
         NetChannel.MessageType? mt;
-        lock (Lock) ch.ById.TryGetValue(msgId, out mt);
+        NetRawHandler? raw;
+        ModContext? rawOwner;
+        lock (Lock)  // together: a mod's unload (NetChannel.Forget) clears the raw handler and its owner at once
+        {
+            ch.ById.TryGetValue(msgId, out mt);
+            raw = ch.Raw;
+            rawOwner = ch.RawOwner;
+        }
         var ctx = new NetContext(ch, p, dir);
         if (mt is null)
         {
-            if (ch.Raw is { } raw) NetModCalls.Invoke(ch.RawOwner, () => raw(ctx, msgId, body), $"{ch.Name} raw handler");
+            if (raw is not null) NetModCalls.Invoke(rawOwner, () => raw(ctx, msgId, body), $"{ch.Name} raw handler");
             return;
         }
         if ((mt.Direction & dir) == 0 || mt.Handler is null) return;
