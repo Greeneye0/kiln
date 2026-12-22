@@ -186,7 +186,8 @@ pub fn resume(dirs: &DataDirs, exe: Option<&Path>) -> Resume {
     Resume { first_start, code, pack_waiting }
 }
 
-/// Held by the launcher that shows the window: a second process started for a link hands it over and ends.
+/// Held by the launcher of this data folder for as long as it runs: any later start that opens a window hands over to it
+/// (the launcher's instance.rs).
 pub struct Instance {
     _file: std::fs::File,
 }
@@ -208,7 +209,7 @@ pub fn acquire_instance(dirs: &DataDirs) -> Result<Option<Instance>> {
     }
 }
 
-/// What a process started for a link finds ([`find_instance`]).
+/// What a start finds that looks for the launcher that runs ([`find_instance`]).
 pub enum Found {
     /// No launcher holds the instance lock. Some: this process holds it now (keep it while the window lives); None:
     /// there is no lock file yet (no launcher with Crucible took it in this data folder), nothing was created.
@@ -217,8 +218,8 @@ pub enum Found {
     Running,
 }
 
-/// Whether a launcher runs with this data folder, without writing anything into it (a process started for a link,
-/// before the data folder's gates open): the lock file is never created, and never written. It is opened for writing
+/// Whether a launcher runs with this data folder, without writing anything into it (a start that waits for that
+/// launcher, the start's gate): the lock file is never created, and never written. It is opened for writing
 /// where it can be: a network folder (NFS) gives an exclusive lock on nothing else.
 pub fn find_instance(dirs: &DataDirs) -> Result<Found> {
     let p = instance_lock(dirs);
