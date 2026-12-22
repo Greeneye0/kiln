@@ -2,7 +2,7 @@
 //! Releases), the channels (stable, dev, beta), the version rule, and the Kiln fields of an update manifest.
 //!
 //! A manifest (`latest.json`) is Tauri's static updater format plus optional fields the updater ignores:
-//! `platforms.<target>.{sha256, size}` and a `kiln` object (`format`, `channel`, `page`, `runtime`). Formats and
+//! `platforms.<target>.{sha256, size}` and a `kiln` object (`format`, `channel`, `page`, `runtime`, `api`). Formats and
 //! the release layout: docs/kiln/launcher/releasing.md.
 
 use kiln_manage::semver::SemVersion;
@@ -283,6 +283,16 @@ pub struct KilnFields {
     pub beta: Option<u32>,
     #[serde(default)]
     pub base_release: Option<String>,
+    /// The mod API version of this release (`0.2.71`). None: unknown, because the manifest does not say it or says
+    /// something that is no version. Read leniently: an error here would turn all of `kiln` into its defaults.
+    #[serde(default, deserialize_with = "version_or_none")]
+    pub api: Option<String>,
+}
+
+/// A string that reads as a version; anything else is None, never an error.
+fn version_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().filter(|s| SemVersion::try_parse(s).is_some()).map(str::to_string))
 }
 
 /// `kiln` from a manifest; a newer `format` than 1 is read as far as it goes.
@@ -559,6 +569,24 @@ mod tests {
         let k = kiln_fields(&raw);
         assert_eq!((k.channel.as_deref(), k.beta), (Some("beta"), Some(3)));
         assert!(rel.download_url("linux-x86_64").unwrap().as_str().ends_with("/0.2.0-dev.29-beta.3/linux/kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage"));
+    }
+
+    #[test]
+    fn a_missing_or_odd_api_is_unknown_and_spoils_nothing_else() {
+        let manifest = serde_json::json!({"kiln": {"format": 1, "channel": "beta", "page": "https://frostdev.io/kiln",
+            "runtime": "0.2.0-dev+20261106.0f1ffa6", "beta": 3, "baseRelease": "0.2.0-dev.28"}});
+        let without = kiln_fields(&manifest);
+        assert_eq!((without.api.as_deref(), without.base_release.as_deref()), (None, Some("0.2.0-dev.28")));
+        let with = |api: serde_json::Value| {
+            let mut m = manifest.clone();
+            m["kiln"]["api"] = api;
+            kiln_fields(&m)
+        };
+        assert_eq!(with("0.2.71".into()), KilnFields { api: Some("0.2.71".into()), ..without.clone() });
+        for odd in [serde_json::Value::Null, 71.into(), 0.2.into(), true.into(), serde_json::json!({}), serde_json::json!(["0.2.71"]),
+            "".into(), "soon".into(), "0.2.x".into()] {
+            assert_eq!(with(odd.clone()), without, "{odd}");
+        }
     }
 
     #[test]
