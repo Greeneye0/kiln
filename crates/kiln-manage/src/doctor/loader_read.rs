@@ -22,13 +22,15 @@ pub(super) const PIECE: u64 = 1 << 20;
 
 /// Why a DLL was not looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Unread {
+pub(crate) enum Unread {
     /// The check's time was up before the whole file was read.
     OutOfTime,
     /// A link, a junction or another special file: never followed.
     Link,
     /// Over [`MAX_LOADER_DLL`].
     TooLarge(u64),
+    /// Another program wrote to it while it was read.
+    Changed,
     /// Locked or unreadable.
     Failed(std::io::ErrorKind),
 }
@@ -40,6 +42,7 @@ impl Unread {
             Unread::OutOfTime => "out of time".into(),
             Unread::Link => "a link or special file".into(),
             Unread::TooLarge(len) => format!("{len} bytes, more than the {} MiB Kiln reads here", MAX_LOADER_DLL >> 20),
+            Unread::Changed => "it changed while it was read".into(),
             Unread::Failed(kind) => format!("could not be read ({kind})"),
         }
     }
@@ -56,45 +59,67 @@ thread_local! {
 /// The classes of the files read here, while they are unchanged.
 static READ_CLASSES: LazyLock<Memo<ProxyClass>> = LazyLock::new(|| Memo::new(64));
 
-/// The class of the DLL at `path`; None when there is no such file. Past `deadline` no further piece is read.
+/// The class of the DLL at `path`; None when there is no such file. Past `deadline` nothing (more) is read.
 pub(super) fn loader_class(path: &Path, deadline: Option<Instant>) -> Result<Option<ProxyClass>, Unread> {
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(Unread::Failed(e.kind())),
-    };
-    if !meta.is_file() || crate::hash::is_reparse_point(&meta) {
-        return Err(Unread::Link);
-    }
-    if meta.len() > MAX_LOADER_DLL {
-        return Err(Unread::TooLarge(meta.len()));
-    }
-    if let Some(class) = crate::pe::known_class(path) {
+    let Some(len) = size(path)? else { return Ok(None) };
+    if let Some(class) = known(path) {
         return Ok(Some(class));
     }
-    READ_CLASSES.get(path, |p| read(p, meta.len(), deadline).map(|bytes| crate::pe::inspect_bytes(&bytes))).map(Some)
+    READ_CLASSES.get(path, |p| read(p, len, deadline).map(|bytes| crate::pe::inspect_bytes(&bytes))).map(Some)
 }
 
+/// The class of the file at `path` when the launcher or this module already read it and it is unchanged. Reads nothing.
+pub(super) fn known(path: &Path) -> Option<ProxyClass> {
+    crate::pe::known_class(path).or_else(|| READ_CLASSES.peek(path))
+}
+
+/// The whole DLL at `path` within the same limits; None when there is no such file.
+pub(crate) fn dll_bytes(path: &Path, deadline: Option<Instant>) -> Result<Option<Vec<u8>>, Unread> {
+    let Some(len) = size(path)? else { return Ok(None) };
+    read(path, len, deadline).map(Some)
+}
+
+fn size(path: &Path) -> Result<Option<u64>, Unread> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() || crate::hash::is_reparse_point(&meta) => Err(Unread::Link),
+        Ok(meta) => Ok(Some(meta.len())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Unread::Failed(e.kind())),
+    }
+}
+
+/// The file that just had `len` bytes: never more than those, and nothing of a file that changed meanwhile.
 fn read(path: &Path, len: u64, deadline: Option<Instant>) -> Result<Vec<u8>, Unread> {
+    if len > MAX_LOADER_DLL {
+        return Err(Unread::TooLarge(len));
+    }
+    let late = || deadline.is_some_and(|d| Instant::now() >= d);
+    // before the open too: a virus scanner may look through the whole file there
+    if late() {
+        return Err(Unread::OutOfTime);
+    }
     #[cfg(test)]
     READ.with_borrow_mut(|read| read.push(path.to_path_buf()));
     let failed = |e: std::io::Error| Unread::Failed(e.kind());
     let mut file = std::fs::File::open(path).map_err(failed)?;
-    // room for the file and one piece past it, so it is not moved while it is read
-    let mut bytes = Vec::with_capacity((len + PIECE) as usize);
-    // the size looked at before is what is read: once all of it is here, the time is not asked again. A file rewritten
-    // meanwhile has another key afterwards, so nothing is remembered of it
+    let state = |file: &std::fs::File| file.metadata().map(|m| (m.len(), m.modified().ok())).map_err(failed);
+    let opened = state(&file)?;
+    let mut bytes = Vec::with_capacity(len as usize);
     while (bytes.len() as u64) < len {
         #[cfg(test)]
         if !bytes.is_empty() {
             std::thread::sleep(SLOW_DISK.get());
         }
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        // once all of it is here, the time is not asked again
+        if late() {
             return Err(Unread::OutOfTime);
         }
-        if (&mut file).take(PIECE).read_to_end(&mut bytes).map_err(failed)? == 0 {
+        if (&mut file).take(PIECE.min(len - bytes.len() as u64)).read_to_end(&mut bytes).map_err(failed)? == 0 {
             break;
         }
+    }
+    if opened.0 != len || bytes.len() as u64 != len || state(&file)? != opened {
+        return Err(Unread::Changed);
     }
     Ok(bytes)
 }

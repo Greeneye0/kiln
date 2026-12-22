@@ -199,8 +199,9 @@ game-data problems. This also covers Deck Home and a modpack's Launch.
 - (0.2.0-dev.33.28) A loader DLL is told by the same markers as on the Doctor page, over the whole file: a marker
   can be anywhere in it. Files up to 64 MiB are read (EML's own `dbghelp.dll` is 20.6 MB, ShroudForge's 10.7 MB;
   before, everything over 8 MiB was passed over without a word), 1 MiB at a time, and not again while unchanged.
-  What the launcher already classified is not read at all. A bigger file, a link, a locked file, or a profile,
-  receipt (both up to 2 MiB) or chain file that cannot be read is named under `skipped`.
+  What the launcher already classified is not read at all, and counts before any file is read. A bigger file, a link, a
+  locked file, one that changes while it is read, a chain line with a full path, or a profile, receipt (both up to 2 MiB)
+  or chain file that cannot be read is named under `skipped`.
 
 The quick result has no repair token. **Fix** cancels this start and opens `/doctor?fix=<finding>&game=<id>`.
 Only a successful fresh scan of the same game can open a repair confirmation. On Deck this switches to the
@@ -219,7 +220,11 @@ without a fingerprint are never remembered. The Doctor page lists every finding 
 
 The worker has a cooperative 500 ms budget: a check usually takes some tens of milliseconds, the rest is room to
 read a large loader once from a slow disk (100 ms before 0.2.0-dev.33.28). When it runs out, what was found is
-shown: no finding is built from a part of the chain file, the receipt's file list or the mixed-component inventory.
+shown: no finding is built from a part of the chain file, the receipt's file list or the mixed-component inventory, and
+none about the data files when the EML loader that wrote them could not be read in time (what helps depends on it). Past
+the budget no further loader file is opened. What can hold the worker a little longer is a system call that hangs, the
+hash of a header (up to 16 MiB), and the launcher's own loader scan where a check needs it (ShroudForge drop-ins only, or
+a data mismatch that came back after Steam's check).
 What was not looked at is under `skipped`, `timedOut` is set, and no remembered Play anyway is forgotten. The UI
 waits at most 1 s for the command, so a slow filesystem call can finish in the background. Missing hosts, errors,
 panics, stale results and no answer in time let Play continue. The worker writes a result line to `launcher.log`,

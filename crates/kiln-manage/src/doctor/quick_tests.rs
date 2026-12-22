@@ -815,6 +815,9 @@ fn a_loader_up_to_the_cap_is_read_and_a_bigger_one_is_named_as_not_looked_at() {
             let skipped = format!("loaders: dbghelp.dll: {len} bytes, more than the 64 MiB Kiln reads here");
             assert!(q.skipped.contains(&skipped), "{:?}", q.skipped);
             assert!(line.contains(&skipped) && !line.contains("no problems"), "{line}");
+            // the launcher read it on its own: then it is known, as on the page
+            crate::pe::classify_proxy(&fx.game.join("dbghelp.dll")).unwrap();
+            assert_eq!(ids(&fx.quick()), ["outside-loader-eml"], "{name}");
         }
     }
 }
@@ -822,10 +825,12 @@ fn a_loader_up_to_the_cap_is_read_and_a_bigger_one_is_named_as_not_looked_at() {
 #[test]
 fn a_marker_at_the_very_end_or_across_two_pieces_is_found() {
     let piece = loader_read::PIECE;
-    let places = [("end", EML_LEN, None), ("border", 3 * piece, Some(piece - 5)), ("last-piece", 2 * piece + 7, Some(2 * piece - 3))];
-    for (name, len, at) in places {
+    let wide: Vec<u8> = EML_TEXT.iter().flat_map(|b| [*b, 0]).collect();
+    let places = [("end", EML_TEXT, EML_LEN, None), ("border", EML_TEXT, 3 * piece, Some(piece - 5)),
+        ("last-piece", EML_TEXT, 2 * piece + 7, Some(2 * piece - 3)), ("wide-border", &wide, 3 * piece, Some(piece - 5)), ("wide-end", &wide, 2 * piece + 7, None)];
+    for (name, text, len, at) in places {
         let fx = Fx::new(&format!("marker-{name}"));
-        big_loader(&fx, "dbghelp.dll", &[], EML_TEXT, len, at);
+        big_loader(&fx, "dbghelp.dll", &[], text, len, at);
         let class = loader_class(&fx.game.join("dbghelp.dll"), None).unwrap().unwrap();
         assert_eq!(class.kind, crate::pe::ProxyKind::Eml, "{name}");
     }
@@ -927,9 +932,6 @@ fn a_loader_is_read_once_while_it_stays_and_not_at_all_when_the_launcher_knows_i
     assert_eq!(reads(), [fx.game.join("dbghelp.dll")]);
     assert_eq!(ids(&fx.quick()), ["outside-loader-eml", "outside-loader-shroudforge"]);
     assert!(reads().is_empty(), "an unchanged file is not read again");
-    // and known classes count however little time is left for reading
-    let found = outside_loaders(&fx.game, Instant::now(), Duration::ZERO);
-    assert_eq!((found.findings.len(), found.late), (2, false), "{:?}", found.missed);
     // a changed file is read again
     big_loader(&fx, "dbghelp.dll", &[], b"no marker here", 2 * loader_read::PIECE + 1, None);
     assert_eq!(ids(&fx.quick()), ["outside-loader-shroudforge"]);
@@ -999,29 +1001,133 @@ fn a_20_mb_loader_is_told_apart_by_every_check_that_asks() {
     }
 }
 
-/// The time of a check that reads a 20 MB loader for the first time, and of the next one (`--nocapture`; REPORT.md).
 #[test]
-fn quick_check_time_with_a_20_mb_loader() {
-    let fx = Fx::new("timing-20mb");
+fn past_the_time_no_other_file_is_opened_and_a_known_loader_still_counts() {
+    let fx = Fx::new("late-known");
     fx.profile_with_eml();
-    // bytes like a real DLL's, so the marker search has near misses to pass over
-    let mut x = 0x2545_f491_4f6c_dd1du64;
-    let filler: Vec<u8> = (0..EML_LEN)
-        .map(|_| {
+    big_loader(&fx, "dbghelp.dll", &[], EML_TEXT, 3 * loader_read::PIECE, None);
+    fx.write("version.dll", &crate::pe::build_test_dll(&[], b"a small one"));
+    fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], SF_TEXT));
+    // the launcher read this one before; it comes after the slow file
+    crate::pe::classify_proxy(&fx.game.join("winmm.dll")).unwrap();
+    loader_read::READ.with_borrow_mut(Vec::clear);
+    loader_read::SLOW_DISK.set(Duration::from_secs(3));
+    let q = check(&fx.input(), Duration::from_secs(2));
+    loader_read::SLOW_DISK.set(Duration::ZERO);
+    assert_eq!(ids(&q), ["outside-loader-shroudforge"], "{}", log_line(&q));
+    assert!(q.timed_out);
+    for rest in ["loaders: dbghelp.dll: out of time", "loaders: version.dll: out of time"] {
+        assert!(q.skipped.iter().any(|s| s == rest), "{rest}: {:?}", q.skipped);
+    }
+    assert_eq!(loader_read::READ.with_borrow_mut(std::mem::take), [fx.game.join("dbghelp.dll")], "nothing is opened past the time");
+    // no time at all: not even the folder is looked into
+    let late = outside_loaders(&fx.game, Instant::now(), Duration::ZERO);
+    assert!(late.late && late.findings.is_empty());
+    assert_eq!(late.missed, [OUT_OF_TIME]);
+}
+
+/// EML's own loader wrote the data files at the last start, and its 20 MB file comes from a slow disk: the advice depends
+/// on that file, so no other advice is given, and the checks that need no such file are not held up by it.
+#[test]
+fn a_slow_writer_of_the_data_files_gives_no_wrong_advice_and_holds_up_no_other_check() {
+    let fx = Fx::new("slow-writer");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    fx.write(
+        crate::prestart::EML_JSON,
+        br#"{"format":1,"pid":6100,"phase":"aside","aside":"C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["C:\\Games\\Enshrouded\\dbghelp.dll"]}"#,
+    );
+    big_loader(&fx, "dbghelp.dll", &["MiniDumpWriteDump"], EML_TEXT, 3 * loader_read::PIECE, None);
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    fx.kiln_installed(&["dinput8.dll", "kiln/kiln-core.dll"], &["kiln/kiln-core.dll"]);
+    loader_read::SLOW_DISK.set(Duration::from_secs(3));
+    let q = check(&fx.input(), Duration::from_secs(2));
+    loader_read::SLOW_DISK.set(Duration::ZERO);
+    assert_eq!(ids(&q), ["kiln-files", "chain-missing"], "{}", log_line(&q));
+    assert!(q.timed_out && q.skipped.iter().any(|s| s == "game data: not checked (out of time)"), "{:?}", q.skipped);
+    let q = fx.quick();
+    let data = q.findings.iter().find(|f| f.id == "game-data-not-steam").expect("with time it is found");
+    assert_eq!(data.args["reason"], "standaloneEml");
+}
+
+#[test]
+fn a_replaced_dinput8_is_certain_while_the_other_dlls_come_from_a_slow_disk() {
+    let fx = Fx::new("slow-inventory");
+    fx.kiln_installed(&["dinput8.dll"], &[]);
+    fx.write("dinput8.dll", &crate::pe::build_test_dll(&["DirectInput8Create"], b"an editor"));
+    big_loader(&fx, "xinput1_4.dll", &["XInputGetState"], b"its pair", 3 * loader_read::PIECE, None);
+    loader_read::SLOW_DISK.set(Duration::from_secs(3));
+    let q = check(&fx.input(), Duration::from_secs(2));
+    loader_read::SLOW_DISK.set(Duration::ZERO);
+    assert_eq!(ids(&q), ["kiln-files"], "{}", log_line(&q));
+    assert!(q.findings[0].args.contains_key("proxy") && !q.findings[0].args.contains_key("mixedPaired"));
+    assert!(q.timed_out && q.skipped.iter().any(|s| s == "Kiln's files: mixed components: not checked (out of time)"), "{:?}", q.skipped);
+}
+
+#[test]
+fn a_file_that_grows_while_it_is_read_is_named_and_read_no_further_than_its_first_size() {
+    let fx = Fx::new("growing");
+    fx.profile_with_eml();
+    big_loader(&fx, "dbghelp.dll", &[], EML_TEXT, 3 * loader_read::PIECE, None);
+    let path = fx.game.join("dbghelp.dll");
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let read = std::thread::scope(|s| {
+        s.spawn(|| {
+            use std::io::Write;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                // opened and closed each time: Windows then tells everyone the new size
+                std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(&[0; 4096]).unwrap();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        loader_read::SLOW_DISK.set(Duration::from_millis(500));
+        let read = loader_class(&path, None);
+        loader_read::SLOW_DISK.set(Duration::ZERO);
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        read
+    });
+    assert_eq!(read, Err(Unread::Changed));
+    // at rest it is what it is
+    assert_eq!(loader_class(&path, None).unwrap().unwrap().kind, crate::pe::ProxyKind::Eml);
+}
+
+#[test]
+fn chain_lines_the_check_does_not_follow_are_named() {
+    let fx = Fx::new("chain-named");
+    fx.write("kiln/chain.ini", b"[chain]\nZ:\\elsewhere\\a.dll\n");
+    let named = |q: &Quick, what: &str| q.skipped.iter().any(|s| s.starts_with(what)) && !log_line(q).contains("no problems");
+    let q = fx.quick();
+    assert!(q.findings.is_empty() && named(&q, "chain.ini: 1 full path(s)"), "{:?}", q.skipped);
+    let many: String = (0..=crate::chain::MAX_ENTRIES).map(|i| format!("chain\\{i}.dll\n")).collect();
+    fx.write("kiln/chain.ini", format!("[chain]\n{many}").as_bytes());
+    let q = fx.quick();
+    assert!(q.findings.is_empty() && named(&q, "chain.ini: more lines than Kiln reads"), "{:?}", q.skipped);
+}
+
+/// The time of a check that reads a 20 MB loader, and one at the cap, for the first time, and of the next one
+/// (`--release --nocapture`; REPORT.md, REVIEW.md).
+#[test]
+fn quick_check_time_with_a_big_loader() {
+    for len in [EML_LEN, MAX_LOADER_DLL] {
+        let fx = Fx::new(&format!("timing-{len}"));
+        fx.profile_with_eml();
+        // bytes like a real DLL's, so the marker search has near misses to pass over
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut dll = crate::pe::build_test_dll(&["MiniDumpWriteDump"], EML_TEXT);
+        dll.extend((dll.len() as u64..len).map(|_| {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
             (x >> 24) as u8
-        })
-        .collect();
-    let mut dll = crate::pe::build_test_dll(&["MiniDumpWriteDump"], EML_TEXT);
-    let body = EML_LEN as usize - dll.len();
-    dll.extend_from_slice(&filler[..body]);
-    fx.write("dbghelp.dll", &dll);
-    let first = fx.quick();
-    let again = fx.quick();
-    eprintln!("quick check with a 20 MB loader: first {} ms, then {} ms", first.ms, again.ms);
-    for q in [first, again] {
-        assert_eq!(ids(&q), ["outside-loader-eml"]);
+        }));
+        fx.write("dbghelp.dll", &dll);
+        let first = fx.quick();
+        let again = fx.quick();
+        eprintln!("quick check with a loader of {len} bytes: first {} ms, then {} ms", first.ms, again.ms);
+        for q in [first, again] {
+            assert_eq!(ids(&q), ["outside-loader-eml"]);
+        }
     }
 }

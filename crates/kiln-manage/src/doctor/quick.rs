@@ -6,12 +6,13 @@
 //!
 //! Only cheap checks run here:
 //! - the game's data files against Steam's record by size. For possible mixed builds [`super::game_data`]
-//!   also checks the backup header (at most 16 MiB). Only a mismatch with Steam's file list now counts: a
-//!   missing list, a Steam record that is missing, other or busy, and an earlier start's failure show nothing here;
+//!   also checks the backup header (at most 16 MiB), and on a mismatch the EML loader the last start named. Only a
+//!   mismatch with Steam's file list now counts: a missing list, a Steam record that is missing, other or busy, and an
+//!   earlier start's failure show nothing here;
 //! - `kiln/chain.ini` lines to DLLs that are gone ([`super::check_chain_missing`]);
 //! - Kiln's own files are there and `dinput8.dll` is Kiln's ([`kiln_files_present`]: file presence and the proxy's
 //!   class, no hashing; the page's check also hashes them);
-//! - last, because it reads the biggest files: another loader's own loader next to the game on Windows
+//! - last, because it reads the most: another loader's own loader next to the game on Windows
 //!   ([`outside_loaders`]; under Wine/Proton that depends on the last start, which only the Doctor page reports). What a
 //!   DLL is comes from [`super::loader_read`]: EML's own is 20 MB.
 //!
@@ -79,7 +80,13 @@ impl Seen {
 
     fn out_of_time(&mut self) {
         self.late = true;
-        self.missed.push("not checked (out of time)".into());
+        self.missed.push(OUT_OF_TIME.into());
+    }
+
+    fn cut_short() -> Seen {
+        let mut seen = Seen::default();
+        seen.out_of_time();
+        seen
     }
 }
 
@@ -107,22 +114,27 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         return out;
     }
     let windows = install.platform == Platform::Windows;
+    // the steps that may read a loader's whole file come after those that do not
     let steps: Vec<Step<'_>> = vec![
+        ("chain.ini", Box::new(|| Ok(local_chain_missing(game, t0, budget)))),
+        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget)))),
         ("game data", Box::new(move || match steam {
-            Ok(false) => game_data(input, false, None).map(|(f, _)| Seen { findings: f.into_iter().collect(), ..Seen::default() }),
+            Ok(false) => match game_data(input, false, None, t0.checked_add(budget)) {
+                Ok((f, _)) => Ok(Seen { findings: f.into_iter().collect(), ..Seen::default() }),
+                Err(why) if why == OUT_OF_TIME => Ok(Seen::cut_short()),
+                Err(why) => Err(why),
+            },
             Ok(true) => Err("Steam is updating or checking the game's files: the data files were not compared.".into()),
             Err(why) => Err(why),
         })),
-        ("chain.ini", Box::new(|| Ok(local_chain_missing(game, t0, budget)))),
-        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget)))),
-        // last: the biggest files. Under Wine/Proton whether another loader loads is known only from the last start:
+        // last: it reads the most files. Under Wine/Proton whether another loader loads is known only from the last start:
         // the Doctor page says that, not the check before Play
         ("loaders", Box::new(move || Ok(if windows { outside_loaders(game, t0, budget) } else { Seen::default() }))),
     ];
     for (name, step) in steps {
         if t0.elapsed() >= budget {
             out.timed_out = true;
-            out.skipped.push(format!("{name}: not checked (out of time)"));
+            out.skipped.push(format!("{name}: {OUT_OF_TIME}"));
             continue;
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)) {
@@ -203,31 +215,52 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
         Ok(None) => {}
         Err(e) => seen.missed.push(format!("{}: {}", crate::paths::game::CHAIN, e.message)),
     }
-    let deadline = start.checked_add(budget);
+    let out_of_time = || start.elapsed() >= budget;
+    // what is known already comes first: a slow file cannot hide it
+    let mut loaders = Vec::new();
+    let mut unread = Vec::new();
+    for (at, (name, chained)) in names.into_iter().enumerate() {
+        // every name is a look into the folder, which a dead network drive may answer only after many seconds
+        if out_of_time() {
+            seen.out_of_time();
+            break;
+        }
+        match game_file(game, &name) {
+            Ok(Some(path)) => match loader_read::known(&path) {
+                Some(class) => loaders.push((at, name, chained, class)),
+                None => unread.push((at, name, chained, path)),
+            },
+            Ok(None) => {}
+            Err(e) => seen.missed.push(format!("{name}: {}", e.message)),
+        }
+    }
+    for (at, name, chained, path) in unread {
+        // past the time not even its size is asked for
+        let class = if out_of_time() { Err(Unread::OutOfTime) } else { loader_read::loader_class(&path, start.checked_add(budget)) };
+        match class {
+            Ok(Some(class)) => loaders.push((at, name, chained, class)),
+            Ok(None) => {}
+            Err(why) => seen.unread(&name, why),
+        }
+    }
+    loaders.sort_by_key(|(at, ..)| *at);
     let sf_dropins = std::cell::OnceCell::new();
-    for (name, chained) in names {
-        let path = match game_file(game, &name) {
-            Ok(Some(path)) => path,
-            Ok(None) => continue,
-            Err(e) => {
-                seen.missed.push(format!("{name}: {}", e.message));
-                continue;
-            }
-        };
-        // past the time, a file whose class is already known still counts; no other is read
-        let class = match loader_read::loader_class(&path, deadline) {
-            Ok(Some(class)) if class.modified.is_none() => class,
-            Ok(_) => continue,
-            Err(why) => {
-                seen.unread(&name, why);
-                continue;
-            }
-        };
+    for (_, name, chained, class) in loaders {
+        if class.modified.is_some() {
+            continue;
+        }
         let Some(engine) = crate::engines::Engine::of_proxy(class.kind).filter(|e| hosted_engine(*e)) else { continue };
         // the page's gate ([`super::loader_counts`]), over the kinds that engine's loader runs (ShroudForge's runs EML too)
         let kinds: Vec<ModKind> = ModKind::ALL.into_iter()
             .filter(|k| k.engine() == Some(engine) || (engine == crate::engines::Engine::ShroudForge && *k == ModKind::Eml))
             .collect();
+        // with drop-ins only, the gate looks at every loader file once more
+        let by_dropins = engine == crate::engines::Engine::ShroudForge && view.dropins_shroudforge
+            && !kinds.iter().any(|k| view.enabled(*k).next().is_some());
+        if by_dropins && sf_dropins.get().is_none() && out_of_time() {
+            seen.unread(&name, Unread::OutOfTime);
+            continue;
+        }
         if !loader_counts(game, &view, engine, &kinds, &sf_dropins) {
             continue;
         }
@@ -268,6 +301,7 @@ fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Seen {
     let mut missing_files = Vec::<String>::new();
     for entry in ini.chain.iter().chain(&ini.late) {
         if entry.status == crate::chain::EntryStatus::Refused {
+            seen.missed.push("more lines than Kiln reads, so missing DLLs were not looked for".into());
             return seen;
         }
         // the finding counts every missing line: part of the file gives none
@@ -278,6 +312,10 @@ fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Seen {
         if entry.relative && missing(game, &entry.path) && !missing_files.iter().any(|m| m.eq_ignore_ascii_case(&entry.path)) {
             missing_files.push(entry.path.clone());
         }
+    }
+    let absolute = ini.chain.iter().chain(&ini.late).filter(|e| !e.relative).count();
+    if absolute > 0 {
+        seen.missed.push(format!("{absolute} full path(s): only looked at on the Doctor page"));
     }
     seen.findings.extend(chain_missing_finding(&bytes, missing_files));
     seen
