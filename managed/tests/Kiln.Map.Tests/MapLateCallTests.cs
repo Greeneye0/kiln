@@ -117,7 +117,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
             try { LateCalls.LateCall(mod, call, State, refused: name == "MapGameMenu.Opening" ? LateCalls.IsUnloadingRefusal : null); }
             catch (LateCallException e) { kept.Add($"{name}: {e.Message}"); }
         }
-        Assert.Empty(kept);
+        Assert.True(kept.Count == 0, string.Join("\n", kept));
         Assert.DoesNotContain("layer gone False", answers);
         Assert.DoesNotContain(answers, a => a.EndsWith(" None", StringComparison.Ordinal));  // no request answered "ok"
     }
@@ -140,7 +140,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         Check("MapActions.Offer", () => MapActions.Offer("go", new MapOffer("Go")), refused: KeptUnloading);
         Check("MapActions.OfferProvider", () => MapActions.OfferProvider("go", _ => null), refused: KeptUnloading);
         Check("MapActions.SetMenuTrigger", () => MapActions.SetMenuTrigger(MapTrigger.RightClick), refused: KeptUnloading);
-        Assert.Empty(kept);
+        Assert.True(kept.Count == 0, string.Join("\n", kept));
         Assert.DoesNotContain(true, added);
     }
 
@@ -167,7 +167,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
             }
             catch (LateCallException e) { kept.Add($"{name}: {e.Message}"); }
         }
-        Assert.Empty(kept);
+        Assert.True(kept.Count == 0, string.Join("\n", kept));
     }
 
     [Theory]

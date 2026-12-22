@@ -4,6 +4,8 @@
 // it is suppressed, else the broadcast. Players whose client runs Kiln receive them through the built-in receiver, also
 // without this mod; vanilla players get nothing and are counted as refused. Session only: a server world's markers end
 // with it, a player's own layer with its connection.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -42,6 +44,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Changed"/>
     /// <seealso cref="Sent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Send(EntityId player, MarkerSpec marker)
     {
         ArgumentNullException.ThrowIfNull(marker);
@@ -51,7 +54,7 @@ public static unsafe partial class Markers
         Services.RequireTickThread("Markers.Send");
         if (marker.Follow is { IsDisposed: true }) throw new ArgumentException("the marker's Follow lease was disposed", nameof(marker));
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(Send), out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, nameof(Send), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
         var key = Encoding.UTF8.GetBytes(marker.Id);
         var text = Encoding.UTF8.GetBytes(marker.Text);
         MarkersNative.Result r = default;
@@ -105,7 +108,8 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
-    public static MarkerResult Unsend(EntityId player, string id) => Keyed(player, id, nameof(Unsend));
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    public static MarkerResult Unsend(EntityId player, string id) => Keyed(player, id, nameof(Unsend), Assembly.GetCallingAssembly());
 
     /// <summary>Hides the calling mod's marker <paramref name="id"/> from one player without removing it for anyone else:
     /// the player's layer holds a suppression (the broadcast one stays stored). <see cref="Unsend"/> or
@@ -123,10 +127,11 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult SuppressSent(EntityId player, string id)
     {
         if (player.IsNone) throw new ArgumentException("SuppressSent hides a marker from one player; to remove a broadcast marker use Unsend(EntityId.None, id)", nameof(player));
-        return Keyed(player, id, nameof(SuppressSent));
+        return Keyed(player, id, nameof(SuppressSent), Assembly.GetCallingAssembly());
     }
 
     /// <summary>Removes the calling mod's sent markers: of one player's layer (the broadcast shows again for them), or with
@@ -143,25 +148,26 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult ClearSent(EntityId player = default)
     {
         MarkersCaps.Require(MarkersCaps.Send);
         Services.RequireTickThread("Markers.ClearSent");
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(ClearSent), out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, nameof(ClearSent), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
         MarkersNative.Result r = default;
         r.Size = (uint)sizeof(MarkersNative.Result);
         var rc = t->ClearSent(owner, player.Value, &r);
         return Answer(rc, &r, MarkersCaps.Send, nameof(player));
     }
 
-    private static MarkerResult Keyed(EntityId player, string id, string api)
+    private static MarkerResult Keyed(EntityId player, string id, string api, Assembly calling)
     {
         ArgumentNullException.ThrowIfNull(id);
         MarkersCaps.Require(MarkersCaps.Send);
         Services.RequireTickThread("Markers." + api);
         var t = MarkersNative.T;
-        if (!Bind(t, api, out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, api, calling, out var owner, out var refusal)) return refusal!;
         var key = Encoding.UTF8.GetBytes(id);
         MarkersNative.Result r = default;
         r.Size = (uint)sizeof(MarkersNative.Result);

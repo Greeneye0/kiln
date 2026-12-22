@@ -186,11 +186,10 @@ Kiln.Items/Upgrades.cs	2	0	1
 Kiln.Map/MapGround.cs	1	0	0
 Kiln.Map/MapMenuModel.cs	0	2	0
 Kiln.Map/MapRuntime.cs	1	0	0
-Kiln.Markers/Anchors.cs	3	1	1
+Kiln.Markers/Anchors.cs	0	1	0
 Kiln.Markers/Bridge.cs	1	0	0
-Kiln.Markers/Events.cs	1	2	1
+Kiln.Markers/Events.cs	0	2	0
 Kiln.Markers/Json.cs	1	0	0
-Kiln.Markers/Markers.cs	1	0	1
 Kiln.ModValues/ModValues.cs	1	0	0
 Kiln.ModValues/NativeBackend.cs	1	0	0
 Kiln.ModValues/Service.cs	1	0	0

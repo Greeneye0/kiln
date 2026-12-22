@@ -3,6 +3,8 @@
 // (tickets posted to the client world's quiet phase), the server's synchronous capture, the bounded per-mod registry the
 // JSON anchor form looks leases up in, and the nameplate convenience. kiln.markers holds the incarnations and the rules;
 // this wrapper binds the mod, posts, maps answers by the error rule and keeps the managed objects honest.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -96,17 +98,23 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.client</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [ClientOnly, AnyThread, RequiresCapability("markers.anchors.client")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerAnchorResult> CaptureAnchorAsync(EntityId entity, CancellationToken cancel = default)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.AnchorsClient);
         if (cancel.IsCancellationRequested) return Task.FromCanceled<MarkerAnchorResult>(cancel);
-        var t = MarkersNative.T;
-        if (!Bind(t, nameof(CaptureAnchorAsync), out var owner, out var refusal))
+        return Capture(Caller(nameof(CaptureAnchorAsync), Assembly.GetCallingAssembly()), entity, cancel);
+    }
+
+    // CaptureAnchorAsync for a resolved caller (null: a late call).
+    private static Task<MarkerAnchorResult> Capture(ModContext? mod, EntityId entity, CancellationToken cancel)
+    {
+        if (!Bind(MarkersNative.T, nameof(CaptureAnchorAsync), mod, out var owner, out var refusal))
             return Task.FromResult(new MarkerAnchorResult(false, refusal!.Reason, null));
         var epoch = MarkerAnchors.Epoch(WorldClient);
         if (epoch == 0) return Task.FromResult(new MarkerAnchorResult(false, "NotReady: there is no client world", null));
-        return MarkerAnchors.Start(ModContext.CurrentMod!, owner, entity, epoch, cancel);
+        return MarkerAnchors.Start(mod!, owner, entity, epoch, cancel);
     }
 
     /// <summary>Captures a lease on the current incarnation of a server-world entity, now (the tick thread, a dedicated
@@ -120,14 +128,20 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.server</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not called from a mod's code.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.anchors.server")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerAnchorResult CaptureServerAnchor(EntityId entity)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.AnchorsServer);
         Services.RequireTickThread("Markers.CaptureServerAnchor");
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(CaptureServerAnchor), out var owner, out var refusal)) return new MarkerAnchorResult(false, refusal!.Reason, null);
-        MarkerAnchors.Watch(ModContext.CurrentMod!);  // its leases leave the registry when it unloads
+        var mod = Caller(nameof(CaptureServerAnchor), Assembly.GetCallingAssembly());
+        if (!Bind(t, nameof(CaptureServerAnchor), mod, out var owner, out var refusal)) return new MarkerAnchorResult(false, refusal!.Reason, null);
+        if (!MarkerAnchors.Watch(mod!))  // its leases leave the registry when it unloads
+        {
+            ModContext.LateCall("Markers.CaptureServerAnchor", mod);
+            return new MarkerAnchorResult(false, Late.Reason, null);
+        }
         var epoch = MarkerAnchors.Epoch(WorldServer);
         if (epoch == 0) return new MarkerAnchorResult(false, "NotReady: there is no server world", null);
         MarkersNative.AnchorResult r = default;
@@ -156,6 +170,7 @@ public static unsafe partial class Markers
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.nameplates")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerResult> SetNameplate(string id, EntityId entity, string text, float height = 2)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -165,8 +180,11 @@ public static unsafe partial class Markers
         if (!float.IsFinite(height) || height < -128 || height > 128) throw new ArgumentException("height must be finite, in [-128, 128] metres", nameof(height));
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.Nameplates);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Markers.SetNameplate must be called from a mod's code");
-        return MarkerNameplates.Set(mod, CaptureAnchorAsync(entity), id, text, height);
+        if (!ModContext.TryCallerOrRetired("Markers.SetNameplate", Assembly.GetCallingAssembly(), out var mod)) return Task.FromResult(Late);
+        if (mod is null) throw new InvalidOperationException("Markers.SetNameplate must be called from a mod's code");
+        MarkersCaps.Require(MarkersCaps.AnchorsClient);
+        Usable(nameof(CaptureAnchorAsync), mod);  // the capture's own refusals of a retired instance, thrown at the call
+        return MarkerNameplates.Set(mod, Capture(mod, entity, default), id, text, height);
     }
 }
 
@@ -246,8 +264,12 @@ internal static unsafe class MarkerAnchors
                 return Task.FromResult(new MarkerAnchorResult(false, $"Full: {PendingPerMod} captures of '{mod.Info.Id}' wait for the next client step", null));
             if (Waiting.Count >= PendingTotal)
                 return Task.FromResult(new MarkerAnchorResult(false, $"Full: {PendingTotal} captures wait for the next client step", null));
+            if (!WatchLocked(mod))
+            {
+                ModContext.LateCall("Markers.CaptureAnchorAsync", mod);
+                return Task.FromResult(new MarkerAnchorResult(false, Markers.Late.Reason, null));
+            }
             Waiting.Add(ticket);
-            WatchLocked(mod);
             _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => CheckEpochs(), null, TimerPeriod, TimerPeriod));  // made in a mod's call: not its flow
         }
         if (cancel.CanBeCanceled)
@@ -261,14 +283,18 @@ internal static unsafe class MarkerAnchors
         return ticket.Done.Task;
     }
 
-    internal static void Watch(ModContext mod)
+    // False: the mod went since the caller check (no cleanup would run for what it captured).
+    internal static bool Watch(ModContext mod)
     {
-        lock (Lock) WatchLocked(mod);
+        lock (Lock) return WatchLocked(mod);
     }
 
-    private static void WatchLocked(ModContext mod)
+    private static bool WatchLocked(ModContext mod)
     {
-        if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     private static void Remove(Ticket ticket)
