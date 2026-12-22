@@ -20,6 +20,7 @@
 #include "../game.h"
 
 static int g_drop_warnings = 0, g_drop_lines = 0;  // start_params' "dropped at the start" lines: warnings, and all of them
+static int g_gone_warnings = 0;                    // plays that failed as their entity is not there, at a level a player sees
 
 namespace kvx {
 void vlog(int level, const char* fmt, ...) {
@@ -32,6 +33,7 @@ void vlog(int level, const char* fmt, ...) {
         ++g_drop_lines;
         if (level == KILN_LOG_WARN) ++g_drop_warnings;
     }
+    if (level != KILN_LOG_DEBUG && std::strstr(buf, "the entity is gone")) ++g_gone_warnings;
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
 }
 uint32_t thread_id() { return 7; }
@@ -828,6 +830,105 @@ static void test_resend(const uint8_t known2[16]) {
     ticks(1);
 }
 
+static float age_now(uint32_t instance) {
+    uint32_t b[16] = {};
+    return sim_instance_block(instance, b) ? block_float(b, 20) : -1.f;
+}
+static bool close_to(float a, float b) { return std::fabs(a - b) < 0.3f; }  // the clock runs on while the test does
+
+// Ground decals (1.0). An effect with them starts without an end time (past the cull distance the game destroys an instance that has one,
+// and only parks one that has none), the queue ends it, and `age`, the seconds into its life, is kept current so that an instance that
+// comes back from parking goes on where it was. kiln-vfxcook's VFX (the third of the sim) has `age`; the first two do not.
+static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16], const uint8_t built[16]) {
+    const uint32_t kFloat = 0x90b5085du, age = fnv("age");
+    const int64_t s = 1'000'000'000;
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g) -> int64_t { return g[15] == 3 ? 5'000'000'000 : 0; },
+                         [](const uint8_t* g) { return g[15] == 3; });
+    float f = -1;
+    uint32_t blk[16] = {};
+    auto play = [&](const uint8_t g[16], int64_t life, const float* given) {
+        auto p = at(g, life);
+        const KilnVfx h = core_play(1, &p);
+        if (given) core_set_param(h, age, kFloat, given, 4);
+        ticks(1);
+        return h;
+    };
+
+    const KilnVfx a = play(built, 0, nullptr);
+    check(core_state(a) == KILN_VFX_PLAYING && !sim_last_start_timing().has, "decals: the game is given no end time");
+    check(info(a).lifetime_ns == 5 * s, "decals: info still says how long the effect runs");
+    sim_advance(48 * s / 10);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING, "decals: still playing just before its length");
+    sim_advance(3 * s / 10);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_STOPPED && info(a).reason == KILN_VFX_END_FINISHED, "decals: Kiln ends it at its length, as finished");
+
+    // a plain effect keeps the game's end time
+    const KilnVfx plain = play(known, 0, nullptr);
+    check(sim_last_start_timing().has && sim_last_start_timing().ns == info(plain).lifetime_ns, "decals: an effect without them keeps its end time");
+    core_stop(plain, 1);
+
+    const float three = 3.f, six = 6.f, two = 2.f;
+    const KilnVfx late = play(built, 0, &three);
+    check(core_state(late) == KILN_VFX_PLAYING && sim_instance_block(info(late).instance, blk) && close_to(block_float(blk, 20), 3.f),
+          "decals: a start with an age puts it in the start block");
+    sim_advance(18 * s / 10);
+    ticks(1);
+    check(core_state(late) == KILN_VFX_PLAYING, "decals: ...and it runs for what is left");
+    sim_advance(3 * s / 10);
+    ticks(1);
+    check(core_state(late) == KILN_VFX_STOPPED && info(late).reason == KILN_VFX_END_FINISHED, "decals: ...then ends");
+
+    const KilnVfx over = play(built, 0, &six);
+    check(core_state(over) == KILN_VFX_STOPPED && info(over).reason == KILN_VFX_END_FINISHED && info(over).fx_handle == 0,
+          "decals: a start past its end finishes at once, without the game");
+
+    const KilnVfx given = play(built, s, &two);
+    check(core_state(given) == KILN_VFX_PLAYING && !sim_last_start_timing().has, "decals: a lifetime the caller gave: no end time either");
+    sim_advance(11 * s / 10);
+    ticks(1);
+    check(core_state(given) == KILN_VFX_STOPPED, "decals: ...and Kiln ends it after that lifetime, whatever the age");
+
+    // the refresh, and what reads back
+    const KilnVfx loop = play(built, -1, nullptr);
+    const uint32_t inst = info(loop).instance;
+    check(core_state(loop) == KILN_VFX_PLAYING && !sim_last_start_timing().has && age_now(inst) == 0.f, "age: a fresh effect starts at 0");
+    sim_advance(s);
+    ticks(1);
+    check(close_to(age_now(inst), 1.f), "age: the instance's block follows the time since the start");
+    check(core_get_param(loop, age, kFloat, &f, 4) == KILN_OK && close_to(f, 1.f), "age: get_param answers it");
+    check(core_get_block(loop, blk) == KILN_OK && close_to(block_float(blk, 20), 1.f), "age: get_block holds it");
+    const float nine = 9.f;
+    check(core_set_param(loop, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: it cannot be set on a running effect");
+    sim_advance(2 * s);
+    sim_renew_instances();
+    ticks(1);
+    check(info(loop).instance != inst && close_to(age_now(info(loop).instance), 3.f), "age: a new instance gets the age it has now, at once");
+    core_stop(loop, 1);
+    ticks(1);
+    check(core_get_param(loop, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_state(loop) == KILN_VFX_STOPPED, "age: an ended effect has none");
+
+    // a Kiln VFX without decals: the age reads the same, nothing is sent to the game
+    core_set_build_hooks(nullptr, nullptr, nullptr);
+    const float four = 4.f;
+    const KilnVfx other = play(built, -1, &four);
+    const uint64_t sent = sim_params_applied();
+    sim_advance(2 * s);
+    ticks(1);
+    check(core_get_param(other, age, kFloat, &f, 4) == KILN_OK && close_to(f, 6.f), "age: any Kiln effect answers start age plus the time since");
+    check(sim_params_applied() == sent && close_to(age_now(info(other).instance), 4.f), "age: without decals nothing is sent");
+    check(core_set_param(other, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: and it cannot be set either");
+    core_stop(other, 1);
+
+    // a game VFX is not Kiln's: an `age` of its own would be left alone
+    const KilnVfx game = play(known2, -1, nullptr);
+    check(core_get_param(game, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_set_param(game, age, kFloat, &nine, 4) == KILN_OK,
+          "age: a VFX without Kiln's block is untouched");
+    core_stop(game, 1);
+    ticks(1);
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
@@ -1087,6 +1188,7 @@ int main(int argc, char** argv) {
     // A persistent status can only play on the actual holder. A later snapshot gets another chance.
     KilnVfxPlay aura = verify;
     aura.flags = KILN_VFX_ON | KILN_VFX_VERIFY;
+    const int gone_warnings = g_gone_warnings;
     const KilnVfx absent = core_play(1, &aura);
     aura.entity = kSimEntity;
     const KilnVfx elsewhere = core_play(1, &aura);
@@ -1096,6 +1198,7 @@ int main(int argc, char** argv) {
     check(info(absent).state == KILN_VFX_FAILED && !info(absent).fx_handle, "status: no entity, no stationary effect");
     check(info(elsewhere).state == KILN_VFX_FAILED && !info(elsewhere).fx_handle, "status: a mismatched entity cannot leave a stationary effect");
     check((info(present).flags & KILN_VFX_INFO_ATTACHED) && info(present).state == KILN_VFX_PLAYING, "status: attach when the holder arrives");
+    check(g_gone_warnings == gone_warnings, "an entity that is not here yet is tried again: no warning in the log for it");
     core_stop(absent, 1);
     core_stop(elsewhere, 1);
     core_stop(present, 1);
@@ -1235,11 +1338,11 @@ int main(int argc, char** argv) {
     // ---- too many ----
     auto p21 = at(known, -1);
     std::vector<KilnVfx> flood;
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 17000; ++i) {  // footprints and blood add up: room for thousands, and a bound on a mod that never stops
         const KilnVfx h = core_play(10, &p21);
         if (h) flood.push_back(h);
     }
-    check(flood.size() == 1024, "the 1,025th live handle is refused");
+    check(flood.size() == 16384, "the 16,385th live handle is refused");
     core_stop_owner(10, 1);
     ticks(30);
     check(status().live == 0, "the flood stops");
@@ -1316,6 +1419,9 @@ int main(int argc, char** argv) {
     test_drop_lines_bounded(known2);
     test_info_given(known);
     test_resend(known2);
+    uint8_t built[16];
+    sim_known_guid(2, built);
+    test_decal_effects(known, known2, built);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -32,9 +32,11 @@ internal static partial class Compiler
         CheckVfx(ctx, v);
         var mod = ctx.Mod.Id;
         var guid = BlockIds.Derive(mod, "vfx", v.Was ?? name);
-        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's five for it (WithVfxParameters, VfxCarried)
+        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's six for it (WithVfxParameters, VfxCarried)
         var definition = VfxDefinition(v);
         var (seconds, loops) = VfxTiming.Of(v);
+        // the relay sends a running effect with decals to players who come later (VfxRelay.Resend)
+        VfxRelay.NoteDecals(guid, v.Decals is { Count: > 0 } ? loops ? VfxRelay.LoopKillSeconds : seconds : null);
         low.Json["vfx"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
         low.Json["loops"] = loops;
@@ -229,8 +231,10 @@ internal static partial class Compiler
             if (c != null && (t!.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit))) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
         }
         var particles = v.Particles ?? [];
-        if (particles.Count == 0 && v.Light == null) Fail("particles", "nothing to draw: give it particles or a light");
-        if (particles.Count * 2 + (v.Light != null ? 1 : 0) > 55) Fail("particles", $"too many: {particles.Count * 2 + (v.Light != null ? 1 : 0)} particle entries (two for each block, one for a light), at most 55");
+        var decals = v.Decals ?? [];
+        if (particles.Count == 0 && v.Light == null && decals.Count == 0) Fail("particles", "nothing to draw: give it particles, a light or decals");
+        var entries = particles.Count * 2 + (v.Light != null ? 1 : 0) + decals.Count;
+        if (entries > 55) Fail("particles", $"too many: {entries} particle entries (two for each block, one for a light, one for a decal), at most 55");
         if (v.CullDistance is { } cull && (cull.Min <= 0 || cull.Max <= 0 || cull.Min > cull.Max)) Fail("cullDistance", "must be above 0, near before far");
         for (var i = 0; i < particles.Count; i++)
         {
@@ -291,6 +295,48 @@ internal static partial class Compiler
             Between("light.flicker", light.Flicker, 0, 1);
             Between("light.fog", light.Fog, 0, 1);
         }
+        for (var i = 0; i < decals.Count; i++) CheckDecal($"decals[{i}]", decals[i], Fail, Between, Colour);
+    }
+
+    // A decal's rules (cook/define.cpp parse_decal, the same words).
+    private static void CheckDecal(string at, DecalBlock? d, Action<string, string> fail, Action<string, double?, double, double> between, Action<string, string?> colour)
+    {
+        if (d == null) { fail(at, "expected a decal, got null"); return; }
+        void Image(string field, VfxTexture? image)
+        {
+            if (image is not { } t) return;
+            var file = t.File ?? "";
+            if (file.Length == 0 || file[0] is '/' or '\\' || file.Contains(':') || file.Contains('\0') || file.Split(['/', '\\']).Contains("..", StringComparer.Ordinal))
+                fail($"{at}.{field}", "must be relative, inside the mod's folder");
+            else if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                fail($"{at}.{field}", $"\"{file}\" is not a PNG in your mod");
+        }
+        void Metres(string field, float? x)
+        {
+            if (x is { } n && (!float.IsFinite(n) || n <= 0 || n > VfxHuge)) fail($"{at}.{field}", "must be above 0");
+        }
+        void Finite(string field, float x)
+        {
+            if (!float.IsFinite(x) || MathF.Abs(x) > VfxHuge) fail($"{at}.{field}", "numbers must be finite and within -1000000..1000000");
+        }
+        if (d.Texture == null) fail($"{at}.texture", "a decal needs an image: a PNG with alpha in your mod");
+        Image("texture", d.Texture);
+        Image("normal", d.Normal);
+        colour($"{at}.color", d.Color);
+        Metres("size", d.Size);
+        Metres("length", d.Length);
+        Metres("depth", d.Depth);
+        between($"{at}.alpha", d.Alpha, 0, 1);
+        between($"{at}.lifetime", d.Lifetime, 0, 86400);
+        between($"{at}.fadeIn", d.FadeIn, 0, 86400);
+        between($"{at}.fadeOut", d.FadeOut, 0, 86400);
+        between($"{at}.roughness", d.Roughness, 0, 1);
+        between($"{at}.metallic", d.Metallic, 0, 1);
+        between($"{at}.maxSlope", d.MaxSlope, 5, 180);
+        if (d.Rotation is { } turn) { Finite("rotation", turn.Min); Finite("rotation", turn.Max); }
+        if (d.Offset is { } offset) { Finite("offset", offset.X); Finite("offset", offset.Y); Finite("offset", offset.Z); }
+        if (d.Surfaces is { } surfaces && (surfaces == 0 || (surfaces & ~DecalSurfaces.All) != 0))
+            fail($"{at}.surfaces", "name at least one surface, and only the ones DecalSurfaces has");
     }
 
     private const float VfxHuge = 1e6f;

@@ -7,6 +7,7 @@ namespace VfxSample;
 /// <summary>
 /// The effects are in blocks/vfx.json, read when the game starts. Each one is on a key, played 4 m ahead:
 /// <list type="bullet">
+/// <item>Ctrl+F5, <c>blood_pool</c>: a splash and a decal on the ground, from the mod's own image.</item>
 /// <item>Ctrl+F6, <c>ember_burst</c>: sparks and smoke of the mod's own, two particle blocks and a light.</item>
 /// <item>Ctrl+F7, <c>warm_glow</c>: a light and nothing else.</item>
 /// <item>Ctrl+F8, one of the game's by name: a template that carries it. Nothing of it is in this mod.</item>
@@ -45,6 +46,8 @@ public sealed class VfxSampleMod : Mod
         });
 
         if (!Client.Available || !Client.IsClient) return;
+        // a decal lies on what is under it: play it at the feet's height, not the chest's
+        KeyBindings.Register("vfx-sample.pool", "Ctrl+F5", () => PlayAhead(VfxId.Named(Context, "blood_pool"), height: 0), "A splash and a decal on the ground");
         KeyBindings.Register("vfx-sample.burst", "Ctrl+F6", () => PlayAhead(burst), "Sparks and smoke, a block from data");
         KeyBindings.Register("vfx-sample.glow", "Ctrl+F7", () => PlayAhead(glow), "A light, a block from data");
         KeyBindings.Register("vfx-sample.game", "Ctrl+F8", () => PlayAhead(VfxId.Game(GameFireball)), "One of the game's VFX, by name");
@@ -56,10 +59,10 @@ public sealed class VfxSampleMod : Mod
     }
 
     // A key arrives on the main thread; where the player stands is read on the world's thread. Vfx takes it from any thread.
-    private void PlayAhead(VfxId vfx, VfxParams? parameters = null) => Context.Scheduler.Post(() =>
+    private void PlayAhead(VfxId vfx, VfxParams? parameters = null, double height = 1.0) => Context.Scheduler.Post(() =>
     {
         if (World.Transform(Client.LocalPlayer) is not { } t) return;
         var ahead = Vector3.Transform(new Vector3(0, 0, 4), t.Rotation);
-        Vfx.PlayAt(vfx, new WorldPosition(t.Position.X + ahead.X, t.Position.Y + 1.0, t.Position.Z + ahead.Z), parameters: parameters);
+        Vfx.PlayAt(vfx, new WorldPosition(t.Position.X + ahead.X, t.Position.Y + height, t.Position.Z + ahead.Z), parameters: parameters);
     });
 }

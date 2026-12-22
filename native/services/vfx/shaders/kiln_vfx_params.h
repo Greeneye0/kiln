@@ -181,6 +181,30 @@
 #define KL_S_RESERVED      28
 #define KL_STATE_SIZE      32
 
+// ---- kiln_decal: a root entry with no child. One ground decal in the game's decal list (since 1.0). --------------------
+#define KD_VERSION          0   // u32 KILN_VFX_ABI
+#define KD_FLAGS            4   // u32 0
+#define KD_MATERIAL         8   // patch point (VfxDecalPatchPoint, 4 bytes): u32 decal material index. 0 = not loaded, draws nothing
+#define KD_LIFETIME        12   // f32 seconds, the fade out included. 0 = until the instance stops
+#define KD_FADE_IN         16   // f32 seconds
+#define KD_FADE_OUT        20   // f32 seconds, at the end of the lifetime or after the instance stops
+#define KD_HALF            24   // f32[3] metres: half the width (the image's right), half the length (its top), and the reach above and below
+#define KD_COLOR           36   // f32[4] linear RGB tint, then alpha 0..1
+#define KD_NORMAL_FADE     52   // f32 ForwardDecalData.normalFade: how steep a surface may be before the decal is gone
+#define KD_OFFSET          56   // f32[3] metres, in the instance's space
+#define KD_YAW_MIN         68   // f32 radians about the surface normal
+#define KD_YAW_MAX         72   // f32
+#define KD_SEED            76   // u32 a hash of the block and the decal's index: with the place, it picks the yaw
+#define KD_BLOCK_SIZE      80
+
+// State of a kiln_decal entry (stateSizeInBytes = KD_STATE_SIZE).
+#define KD_S_AGE           20   // f32
+#define KD_S_STOP_AGE      24   // f32 age when the instance stopped, or a negative value
+#define KD_S_YAW           28   // f32 radians, picked on the first tick
+#define KD_STATE_SIZE      32
+
+#define KD_RECORD_STRIDE  112   // keen::ForwardDecalData (binding 35, docs/re/vfx.md 3.9)
+
 // ---- Per-play parameters (VfxCombinedEffectParameters.user, 64 bytes). Every Kiln VFX describes the same ones, so a play, a template,
 // a sequence or a buff can set them by name (Vfx.Set, VfxParams, VfxRef.Parameters). They multiply what the block says. ---------------
 #define KX_BASE            64   // offset of the user block in VfxCombinedEffectParameters (layout 0x12e19673)
@@ -189,9 +213,11 @@
 #define KX_SPEED            8   // f32: particle start speed
 #define KX_BRIGHTNESS      12   // f32: particle colour and light brightness
 #define KX_COUNT           16   // f32: burst and rate
+#define KX_AGE             20   // f32: seconds into its life the effect starts (age): read on a particle's first tick. 0 by default
 #define KX_MAGIC           60   // u32 KX_MAGIC_VALUE in Kiln's defaults. A block without it (a start that passed none) reads as all defaults
 #define KX_MAGIC_VALUE  0x4e4c494bu  // "KILN"
 #define KX_MAX_FACTOR      16.0 // a factor is clamped to 0..this; not finite reads as 1
+#define KX_MAX_AGE    1000000.0 // age is clamped to 0..this; not finite reads as 0
 
 // ---- Limits the modules enforce, whatever the data says: a shared GPU buffer can't afford a bad effect. -----------------
 #define KILN_VFX_MAX_SPAWNS_PER_TICK 64    // a tick's spawn loop runs at most this many times

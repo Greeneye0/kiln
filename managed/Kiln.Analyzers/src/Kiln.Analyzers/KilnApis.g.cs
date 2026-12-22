@@ -1189,6 +1189,7 @@ internal static partial class KilnApis
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Numerics.Vector3)", // Vfx.Set(VfxHandle, string, Vector3): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Single)", // Vfx.Set(VfxHandle, string, float): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Stop(Kiln.VfxHandle,System.Boolean)", // Vfx.Stop(VfxHandle, bool): via VfxRelay.Stop(VfxHandle, bool)
+        "M:Kiln.VfxTestSeams.LoopbackPlay(System.Guid,Kiln.WorldPosition,System.Single,Kiln.EntityId,Kiln.Slot,Kiln.Offset,System.Int64,Kiln.VfxParams)", // VfxTestSeams.LoopbackPlay(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?): via VfxRelay.Loopback(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?)
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
         "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
         "M:Kiln.Villager.HoldAtWith(Kiln.WorldPosition,System.TimeSpan,Kiln.VillagerHoldOptions)", // Villager.HoldAtWith(WorldPosition, TimeSpan, VillagerHoldOptions): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)

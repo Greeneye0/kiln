@@ -8,6 +8,7 @@ and the limits the modules can't enforce.
 """
 import re
 import struct
+import uuid
 
 PIPELINE_CATEGORY = 2603049049
 MESH_CATEGORY = 2543730610
@@ -141,12 +142,17 @@ def _check_kiln(v):
         pos = start + count
     if pos != n:
         bad.append(f"the blocks end at {pos} of {n} bytes")
-    for arr in ("meshes", "images"):
+    for arr in ("meshes", "images", "decals"):
         for k, pp in enumerate(v[arr]):
             r = pp["patchPoint"]["resourceDataRange"]
             if not any(s <= r["start"] and r["start"] + r["count"] <= s + c for s, c in ranges):
                 bad.append(f"{arr}[{k}]: {r} is outside every block")
-    for arr in ("springs", "models", "decals", "lightFilters", "sounds", "curves", "effectJointCollections"):
+    # a decal's index goes into the material slot of a decal block (KD_MATERIAL and KD_BLOCK_SIZE in kiln_vfx_params.h), nowhere else
+    slots = {s + 8 for s, c in ranges if c == 80}
+    for k, pp in enumerate(v["decals"]):
+        if pp["patchPoint"]["resourceDataRange"]["start"] not in slots or not uuid.UUID(pp["decal"]).int:
+            bad.append(f"decals[{k}]: {pp} is no decal block's material")
+    for arr in ("springs", "models", "lightFilters", "sounds", "curves", "effectJointCollections"):
         if v[arr]:
             bad.append(f"{arr} is not empty")
     legacy = versions == {1}
@@ -159,7 +165,7 @@ def _check_kiln(v):
     # The per-play parameters every Kiln VFX describes (KX_* in native/services/vfx/shaders/kiln_vfx_params.h), and their defaults.
     fnv = lambda s: __import__("functools").reduce(lambda h, b: ((h ^ b) * 0x01000193) & 0xFFFFFFFF, s.encode(), 0x811C9DC5)
     want = [(fnv("color"), 0x53039620, 0, 4), (fnv("size"), 0x90B5085D, 4, 4), (fnv("speed"), 0x90B5085D, 8, 4),
-            (fnv("brightness"), 0x90B5085D, 12, 4), (fnv("count"), 0x90B5085D, 16, 4)]
+            (fnv("brightness"), 0x90B5085D, 12, 4), (fnv("count"), 0x90B5085D, 16, 4), (fnv("age"), 0x90B5085D, 20, 4)]
     def _val(x):
         return x["value"] if isinstance(x, dict) else x
     got = [(_val(p["nameHash"]), _val(p["typeId"]), p["dataRange"]["start"], p["dataRange"]["count"]) for p in v["parameters"]]

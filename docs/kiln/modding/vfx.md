@@ -1,4 +1,4 @@
-# Effects: particles, lights and the game's VFX
+# Effects: particles, lights, decals and the game's VFX
 
 Write an effect from nothing, in `blocks/*.json` or in C#, and attach it to whatever starts it. No compiler, no game data, no GUIDs. Or use one of the game's by name.
 
@@ -69,7 +69,12 @@ streaks.
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block
-serves a blue frost and a red ember, a small and a large burst:
+serves a blue frost and a red ember, a small and a large burst.
+
+A sixth, `age` (since 1.0), is not a factor: it is in seconds, 0 by default, and starts the effect that far into its life. An effect with
+`age` 2 is as faded as it would be two seconds in, a burst that has happened is not repeated, and a decal that had a 10 s lifetime goes after 8
+more. Give it with the play: on a running effect `Vfx.Set(handle, "age", …)` changes nothing and says so in the log, and
+`Vfx.TryGet(handle, "age", out float seconds)` reads how far into its life the effect is now.
 ```jsonc
 "statuses": { "glowing": { "name": "Glowing", "seconds": 6, "vfx": { "name": "warm_glow", "parameters": { "color": "#80c0ff", "brightness": 1.5 } } } }
 ```
@@ -78,7 +83,7 @@ Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
 ```
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
-component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the five is an error that names
+component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the six is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).
 
 ### Model particles
@@ -98,6 +103,47 @@ A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 2048. Wit
 
 `"flipbook": { "columns": 2, "rows": 2 }` plays a grid of frames, once over a particle's life, or at `fps`. The PNG has to divide evenly into the grid.
 
+## Decals: an image on the ground
+A blood pool, a scorch mark, a ring under a boss: a flat PNG of your own that the game projects onto whatever lies under the effect. Every player with Kiln near it sees it, and so does a player who comes later while it lasts. Since 1.0; capability `vfx.decals`.
+```jsonc
+{ "format": 1,
+  "vfx": {
+    "blood_pool": { "decals": [ {
+      "texture": "vfx/pool.png", "size": 1.6, "lifetime": 12, "fadeOut": 4, "rotation": [0, 360], "roughness": 0.2 } ] } } }
+```
+The same in C#:
+```csharp
+var pool = Blocks.Define("blood_pool", new VfxBlock
+{
+    Decals = [new() { Texture = "vfx/pool.png", Size = 1.6f, Lifetime = 12f, FadeOut = 4f, Rotation = (0f, 360f), Roughness = 0.2f }],
+});
+Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
+```
+
+| Field | Means | Default |
+|---|---|---|
+| `texture` | a PNG with alpha, power of two on both sides, 4 to 4,096. Needed | |
+| `normal` | a normal map: red points right, green to the image's top | flat |
+| `color`, `alpha` | a tint and a factor on the image's alpha | white, 1 |
+| `size`, `length` | metres across and from bottom to top | 1, `size` |
+| `depth` | metres the decal reaches above and below its plane, so it still lies on uneven ground | half the longer side, at least 0.25 |
+| `lifetime`, `fadeIn`, `fadeOut` | seconds; `lifetime` includes `fadeOut`, and 0 means as long as the effect | 0, 0, 0 |
+| `rotation` | degrees about the surface's normal, a number or `[min, max]`; the angle is picked from the place the decal starts at, so every player sees the same one for a `PlayAt`. A decal that follows an entity (`PlayOn`) can lie at another angle on each player's screen | 0 |
+| `offset` | `[x, y, z]` in the effect's space | 0 |
+| `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
+| `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
+| `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
+
+- **Which way it lies.** The image lies flat, its top along the effect's forward (+z) and its right along +x, not mirrored. Turn the effect (`Vfx.PlayAt` takes a rotation) to put it on a wall.
+- **`Vfx.PlayOn` makes it follow the entity** (a ring under a player). A pool that should stay where someone fell takes `Vfx.PlayAt` at their position.
+- **Per play:** `color`, `size` and `brightness` apply as to particles; `size` and the effect's scale multiply width, length and depth. `age` starts the effect that many seconds into its life.
+- **How long.** With a `lifetime` the pool is gone after it, however long the rest of the effect lasts. Without one it lasts as long as the effect: a splash of particles ends in a second or two, and takes a pool without a lifetime with it, so give the pool one.
+- **Stopping.** `Vfx.Stop` fades it over `fadeOut`.
+- **Several.** Each play is a decal of its own, and they blend. The newest is on top, above the game's own.
+- **One block may hold several decals**, and particles and a light beside them: the splash and the pool in one effect.
+- **Images.** Blocks that differ only in `color` share the image. About 1.4 MB of video memory for a 1,024 px image, 0.35 MB for 512 px, streamed as textures are.
+- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why.
+
 ## Attach it
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
 ```jsonc
@@ -105,7 +151,7 @@ A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks
   "effects": { "boom": { "vfx": "frost_burst", "damage": { "ice": 10 } } },
   "statuses": { "chilled": { "name": "Chilled", "seconds": 8, "vfx": { "name": "frost_aura", "slot": "chest" } } } }
 ```
-From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before.
+From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before (an [effect with decals](#decals-an-image-on-the-ground) is the exception).
 
 ## The game's VFX
 Write `"game:<name>"`, or `VfxRef.Game("<name>")` and `VfxId.Game("<name>")` in C#. VFX have no names of their own, so the name is a template that carries it or a sequence that plays it. Nothing from the game goes into your mod, and vanilla VFX need no `clients: "mod"`.
@@ -142,7 +188,8 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | Meshes | 1,024 | 638 | 386 |
 | Mesh memory | 17,825,792 B | 17,567,564 B | about 240 KB |
 | Sounds in VFX | 16 | 6 | 10 |
-| Entries in one VFX | 55 | | 2 per particle block, 1 for a light |
+| Entries in one VFX | 55 | | 2 per particle block, 1 for a light, 1 for a decal |
+| Decals on screen | 1,024 | the game's own count | the renderer draws no more |
 | Particles alive in one block | 4,096 | | |
 
 `kiln lint --profile <profile>` counts a whole mod list. The VS Code hover on a block's name shows what your mod uses.
@@ -173,7 +220,7 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
+A VFX block's own sound, fog, custom meshes, named parameters of your own (the six above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
 
 ## Read it back

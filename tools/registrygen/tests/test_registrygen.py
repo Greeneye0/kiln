@@ -40,6 +40,20 @@ MINI = {
 }
 
 
+def said(reg):
+    """What a registry's schema says of its state: (version, stability, experimentalId)."""
+    return reg.doc["version"], reg.doc["stability"], reg.doc.get("experimentalId")
+
+
+def pin(reg, version, experimental="KILNX031"):
+    """What `said` must be: the 0.x version the test was written for while the registry is experimental; graduated (from the
+    1.x API on every registry is), a stable version of 1.0.0 or later without an experimental id. Its fields are the test's."""
+    if reg.doc["stability"] == "experimental":
+        return version, "experimental", experimental
+    assert int(reg.doc["version"].split(".")[0]) >= 1, f"{reg.doc['registry']}: stable but {reg.doc['version']}"
+    return reg.doc["version"], "stable", None
+
+
 def migration(tree, frm, to, ids=None, fields=None, name="things"):
     mig = tree.root / "schema" / "registry" / "migrations"
     mig.mkdir(exist_ok=True)
@@ -113,7 +127,9 @@ class SchemaChecks(unittest.TestCase):
         fields = dg.leaf_rows(doc)
         lint = json.loads(dg.render_lint(schemas))["registries"]["kiln:playerRules"]
         native = dg.render_native(schemas)
-        self.assertEqual(doc["version"], "0.1.6", "0.1.6 has not shipped: the three ride it")
+        # 0.1.6 has not shipped: the three ride it (1.0.0 or later once the registry is stable)
+        if doc.get("stability") != "stable":
+            self.assertEqual(doc["version"], "0.1.6")
         flight = fields["characterFlight"]
         self.assertEqual((flight["type"], flight["values"], flight["ops"]), ("enum", ["off", "unlimited", "buildingArea"], "set"))
         takeoff = fields["characterFlightTakeoff"]
@@ -1119,12 +1135,11 @@ class Repository(unittest.TestCase):
         # dev.32.2 (reg-abilities): abilities 0.1.2 (each event of a kind as a list: releases ... impulses, added fields); abil-range:
         # abilities 0.1.3 (timing.* and length up to the keen::Time range: a wider range); attr-gear R4: abilities 0.1.4 (a release's
         # chance, count, consume and skill references: added fields)
-        self.assertEqual({n: r.version for n, r in m.registries.items()
-                          if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
-                                   "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.5", "drops": "0.1.0", "items": "0.1.11", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
-                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.4", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
-                          "lootRules": "0.1.0", "randomLoot": "0.1.0"})
+        for name, version in ({"balance": "0.1.5", "drops": "0.1.0", "items": "0.1.11", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                               "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.4", "world": "0.1.0", "difficulty": "0.1.1",
+                               "limits": "0.1.0", "lootRules": "0.1.0", "randomLoot": "0.1.0"}).items():
+            with self.subTest(name):
+                self.assertEqual(said(m.registries[name]), pin(m.registries[name], version))
 
     def test_dev32_r3c_storage_and_skill_values(self):
         """dev.32 R3c: storage (crafting stock live since 0.2.0-dev.32.3, area deposits at once, water read-only), experimental
@@ -1134,7 +1149,7 @@ class Repository(unittest.TestCase):
         review-loot: no loot.disabled (the open fill never reads the game's flag)."""
         m = rg.load(REPO)
         st = m.registries["storage"]
-        self.assertEqual(st.version, "0.1.2")
+        self.assertEqual(said(st), pin(st, "0.1.2"))
         rows = {r.path: r for r in st.rows}
         self.assertEqual({p: (r.applies, r.spec.get("readOnly", False), r.spec.get("joinedClient")) for p, r in rows.items()},
                          {"craftingStock": ("now", False, "now"), "areaDeposit": ("now", False, "now"), "water": ("restart", True, "serverOnly"),
@@ -1164,8 +1179,7 @@ class Repository(unittest.TestCase):
             # loot-registry: creatures 0.1.3 adds the read-only loot.slotsCap (the container's slot count)
             # (G11: creatures' sight members, perks.damage's traced read time; G7: tameable and favoriteBait writable, read only ->
             # writable is additive)
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]),
-                             ({"creatures": "0.1.3", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
+            self.assertEqual(said(r), pin(r, {"creatures": "0.1.3", "perks": "0.1.1"}.get(name, "0.1.0")))
             # dev.32 round 3 (G6): creatures and perks take entry add (kiln.gamedata clones), arsenals none
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (name != "arsenals", False))
             self.assertEqual(bool(r.doc["entry"].get("addDoc")), name != "arsenals")
@@ -1200,7 +1214,7 @@ class Repository(unittest.TestCase):
             r = m.registries[name]
             # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
             # length, magnitude and tick interval, R2d's raw map
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
+            self.assertEqual((*said(r), r.doc["raw"]), (*pin(r, version), "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (True, False))  # G6: kiln.gamedata clones
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertLessEqual({"length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake",
@@ -1289,10 +1303,11 @@ class Repository(unittest.TestCase):
         for p in scalars:
             f = rows[p]
             self.assertEqual((f.kind, f.spec["min"], f.spec["max"], f.spec["unit"], f.ops), ("time", 0, tmax, "s", "number"), p)
-        self.assertEqual(r.version, "0.1.4")  # attr-gear R4's added release members since
+        self.assertEqual(said(r), pin(r, "0.1.4"))  # attr-gear R4's added release members since
         lock = rg.read_lock(REPO)["registries"]["abilities"]
-        self.assertEqual(lock["version"], "0.1.4")
-        self.assertEqual(lock["history"][-2:], [{"version": "0.1.3"}, {"version": "0.1.4"}])  # neither a breaking step
+        self.assertEqual(lock["version"], r.version)
+        steps = [h["version"] for h in lock["history"]]
+        self.assertEqual(lock["history"][steps.index("0.1.3"):][:2], [{"version": "0.1.3"}, {"version": "0.1.4"}])  # neither a breaking step
         for p in scalars:
             self.assertEqual((lock["fields"][p]["min"], lock["fields"][p]["max"]), (0, tmax), p)
         add, brk = rg.contract_change({"kind": "time", "min": 0, "max": 600}, {"kind": "time", "min": 0, "max": tmax})
@@ -1305,7 +1320,7 @@ class Repository(unittest.TestCase):
         m = rg.load(REPO)
         r = m.registries["impacts"]
         # impacts 0.1.1 (dev.32 J1c): radius and gravity
-        self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "allowed"))
+        self.assertEqual((*said(r), r.doc["raw"]), (*pin(r, "0.1.1"), "allowed"))
         # G6: entry add (kiln.gamedata template clones), never remove
         self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"], bool(r.doc["entry"].get("addDoc")), bool(r.doc["entry"].get("removeDoc"))),
                          (True, False, True, True))
@@ -1330,7 +1345,7 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.11")
+        self.assertEqual(said(m.registries["items"]), pin(m.registries["items"], "0.1.11"))
 
     def test_round3_g11_registries_and_fields(self):
         """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
@@ -1342,8 +1357,8 @@ class Repository(unittest.TestCase):
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         for reg in ("materials", "terrainMaterials"):
             r = m.registries[reg]
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["entry"]["add"], r.doc["entry"]["remove"], r.doc["raw"]),
-                             ("0.1.0", "experimental", "KILNX031", False, False, "refused"))
+            self.assertEqual((*said(r), r.doc["entry"]["add"], r.doc["entry"]["remove"], r.doc["raw"]),
+                             (*pin(r, "0.1.0"), False, False, "refused"))
             self.assertEqual(sorted(f.path for f in r.rows), ["blocksPerLoot", "breaks", "hardness", "health", "loot"])
             for f in ("hardness", "health", "breaks", "blocksPerLoot"):
                 self.assertEqual((rows[f"{reg}.{f}"].applies, rows[f"{reg}.{f}"].read_only, rows[f"{reg}.{f}"].spec["joinedClient"]),
@@ -1373,7 +1388,7 @@ class Repository(unittest.TestCase):
         self.assertIn("the game's own enemies go up to 360", cone["doc"])
         # the spawns registry: the natural spawners (templates with a RandomSpawner), every field now, server-only, experimental 0.1.0
         sp = m.registries["spawns"]
-        self.assertEqual((sp.version, sp.doc["experimentalId"], sp.doc["entry"]["add"], sp.doc["entry"]["remove"]), ("0.1.0", "KILNX031", False, False))
+        self.assertEqual((*said(sp), sp.doc["entry"]["add"], sp.doc["entry"]["remove"]), (*pin(sp, "0.1.0"), False, False))
         self.assertEqual(sorted(f.path for f in sp.rows), ["amount.max", "amount.min", "despawnRange", "maxAlive", "range.max", "range.min", "respawn",
                                                            "timeout.initial", "timeout.max", "timeout.min"])
         self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
@@ -1386,7 +1401,8 @@ class Repository(unittest.TestCase):
         items fields apply now; the balance ones go through the boot back-end (restart) with their read time traced."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
-        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.11", "0.1.5"))  # balance 0.1.5: reward families
+        for name, version in (("items", "0.1.11"), ("balance", "0.1.5")):  # balance 0.1.5: reward families
+            self.assertEqual(said(m.registries[name]), pin(m.registries[name], version))
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         glider = ("acceleration", "dragForward", "dragSideways", "dragVertical", "yawSpeed", "pitchSpeed", "rollSpeed")
         for k in glider:
@@ -1420,7 +1436,7 @@ class Repository(unittest.TestCase):
         and the data section's schema and the registries' pages say so."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
-        self.assertEqual(m.registries["items"].version, "0.1.11")
+        self.assertEqual(said(m.registries["items"]), pin(m.registries["items"], "0.1.11"))
         ammo = {f.path: f for f in m.registries["items"].rows}["ammunition"]
         self.assertEqual((ammo.kind, ammo.read_only, ammo.applies, ammo.spec["values"], ammo.spec["typeName"]),
                          ("enum", True, "now", ["none", "arrow", "spell", "fishingBait"], "RegistryAmmunition"))
@@ -1470,8 +1486,7 @@ class Repository(unittest.TestCase):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries["difficultyPresets"]
-        self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"]),
-                         ("DifficultyPreset", "0.1.0", "experimental", "KILNX031"))
+        self.assertEqual((reg.type_name, *said(reg)), ("DifficultyPreset", *pin(reg, "0.1.0")))
         self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
         self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
         self.assertIn("Default, Relaxed, Hard and Survival", reg.doc["ids"]["names"])
@@ -1615,8 +1630,8 @@ class Repository(unittest.TestCase):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         mv = m.registries["movement"]
-        self.assertEqual((mv.version, mv.doc["stability"], mv.doc["experimentalId"], mv.doc["entry"]["add"], mv.doc["entry"]["remove"],
-                          mv.doc["typeName"]), ("0.1.0", "experimental", "KILNX031", False, False, "Movement"))
+        self.assertEqual((*said(mv), mv.doc["entry"]["add"], mv.doc["entry"]["remove"], mv.doc["typeName"]),
+                         (*pin(mv, "0.1.0"), False, False, "Movement"))
         self.assertTrue(mv.doc["ids"].get("names"))
         rows = {f.path: f for f in mv.rows}
         self.assertEqual(sorted(rows), ["discoveryRange", "fallDamage.lethal", "fallDamage.start", "slide.downhillAcceleration",
@@ -1651,8 +1666,7 @@ class Repository(unittest.TestCase):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries[name]
-        self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"], reg.doc.get("side")),
-                         (type_name, version, "experimental", "KILNX031", "client"))
+        self.assertEqual((reg.type_name, *said(reg), reg.doc.get("side")), (type_name, *pin(reg, version), "client"))
         self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
         self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
         for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
@@ -1706,7 +1720,7 @@ class Repository(unittest.TestCase):
         # 0.2.0 (0.2.0-dev.33.17): every list holds at most 32 steps, the menu's own limit (its copy cannot grow past 32 and the game
         # closes to the desktop, docs/re/world-settings.md); a narrower contract, so a breaking step, with an empty migration
         self.assertEqual({n: r.spec.get("maxItems") for n, r in rows.items()}, {n: 32 for n in options})
-        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"], [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}])
+        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"][:2], [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}])
         mig = json.loads((REPO / "schema" / "registry" / "migrations" / "difficultyUi-0.1.0-0.2.0.json").read_text(encoding="utf-8"))
         self.assertEqual((mig["ids"], mig["fields"]), ({}, {}))
         self.assertIn("1 to 32 steps", reg.doc["doc"])

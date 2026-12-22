@@ -229,7 +229,8 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
     if (!made) return fail("madeFor " + hex8(r.made_for) + " is no listed layout");
     std::set<std::pair<uint32_t, uint32_t>> used, declared;
     const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
+    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
+                                &starter_module(Module::Decal), &hooked})
         for (const auto& sb : module_bindings(m->data, m->size)) used.insert(sb);
     for (const auto& [number, set] : made->sets)
         for (const auto& [name, slot] : set.slots) declared.emplace(number, slot.binding);
@@ -272,6 +273,22 @@ struct Committed {
 const Committed& committed() {
     static const Committed c;
     return c;
+}
+
+// The set-1 bindings only the decal module uses: a change to one of them turns off decals, never the particles.
+const std::set<uint32_t>& decal_only_bindings() {
+    static const std::set<uint32_t> only = [] {
+        std::set<std::pair<uint32_t, uint32_t>> others;
+        const ModuleInfo& hooked = linkable_sprite();
+        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
+            for (const auto& sb : module_bindings(m->data, m->size)) others.insert(sb);
+        std::set<uint32_t> out;
+        const ModuleInfo& decal = starter_module(Module::Decal);
+        for (const auto& sb : module_bindings(decal.data, decal.size))
+            if (sb.first == 1 && !others.count(sb)) out.insert(sb.second);
+        return out;
+    }();
+    return only;
 }
 }  // namespace
 
@@ -357,16 +374,22 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
         const auto target = layout.sets.find(number);
         for (const auto& [name, from] : set.slots) {
             const std::string where = "set " + std::to_string(number) + " binding " + std::to_string(from.binding) + " (" + name + ")";
-            if (target == layout.sets.end() || target->second.layout != set.layout || !target->second.slots.count(name)) {
-                *why = "layout " + hex8(layout.hash) + " does not hold " + where + " on the same descriptor-set layout";
-                return false;
+            std::string bad;
+            if (target == layout.sets.end() || target->second.layout != set.layout || !target->second.slots.count(name))
+                bad = "layout " + hex8(layout.hash) + " does not hold " + where + " on the same descriptor-set layout";
+            else if (const BindingSlot& to = target->second.slots.at(name);
+                     to.type != from.type || to.stride != from.stride || (number != 1 && to.binding != from.binding))
+                bad = "layout " + hex8(layout.hash) + " changed " + where + ": only set-1 binding numbers can be remapped";
+            declared.emplace(number, from.binding);
+            if (!bad.empty()) {
+                if (number != 1 || !decal_only_bindings().count(from.binding)) {
+                    *why = bad;
+                    return false;
+                }
+                if (s.decals_off.empty()) s.decals_off = bad;
+                continue;
             }
             const BindingSlot& to = target->second.slots.at(name);
-            if (to.type != from.type || to.stride != from.stride || (number != 1 && to.binding != from.binding)) {
-                *why = "layout " + hex8(layout.hash) + " changed " + where + ": only set-1 binding numbers can be remapped";
-                return false;
-            }
-            declared.emplace(number, from.binding);
             if (number == 1) {
                 s.slots.insert(from.binding);
                 if (to.binding != from.binding) s.moves[from.binding] = to.binding;
@@ -375,20 +398,28 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
     }
     // Every descriptor of every module served must have a contract, not just the set-1 bindings that can be moved.
     const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
+    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
+                                &starter_module(Module::Decal), &hooked})
         for (const auto& [set, binding] : module_bindings(m->data, m->size))
             if (!declared.count({set, binding})) {
                 *why = std::string(m->name) + " binds set " + std::to_string(set) + " binding " + std::to_string(binding) + ", which is no slot of bindings.json";
                 return false;
             }
     if (!s.moves.empty())
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
+            if (m == Module::Decal && !s.decals_off.empty()) continue;  // not served
             const int i = static_cast<int>(m);
             const ModuleInfo& c = starter_module(m);
             s.code[i].assign(c.data, c.data + c.size);
             std::string w;
             if (!move_bindings(&s.code[i], s.moves, s.slots, &w) || !(w = check_module(s.code[i].data(), s.code[i].size())).empty()) {
-                *why = std::string(c.name) + ": " + w;
+                w = std::string(c.name) + ": " + w;
+                if (m == Module::Decal) {  // decals alone
+                    s.decals_off = w;
+                    s.code[i].clear();
+                    continue;
+                }
+                *why = w;
                 return false;
             }
             s.hash[i] = content_hash(s.code[i].data(), s.code[i].size());
@@ -428,28 +459,37 @@ BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, 
         c.why = "layout " + h + " has " + std::to_string(c.count) + " bindings, Kiln's list says " + std::to_string(c.layout->count);
         return c;
     }
+    // the decal slots by name, as made for: judged alone
+    std::set<std::string> decal_slots;
+    if (const BindingLayout* made = all.find(all.made_for))
+        if (const auto it = made->sets.find(1); it != made->sets.end())
+            for (const auto& [name, s] : it->second.slots)
+                if (decal_only_bindings().count(s.binding)) decal_slots.insert(name);
     for (const auto& [number, set] : c.layout->sets) {
         const auto served = built->sets.find(number);
         const auto actual = lists.find(number);
         for (const auto& [name, s] : set.slots) {
             const std::string where = "set " + std::to_string(number) + " binding " + std::to_string(s.binding) + " (" + name + ")";
+            std::string bad;
             if (served == built->sets.end() || served->second.layout != set.layout || !served->second.slots.count(name) ||
-                !(served->second.slots.at(name) == s)) {
-                c.why = where + " of this game's layout " + h + " differs from the modules built for " + hex8(built->hash) + " at start";
-                return c;
+                !(served->second.slots.at(name) == s))
+                bad = where + " of this game's layout " + h + " differs from the modules built for " + hex8(built->hash) + " at start";
+            else if (actual == lists.end())
+                bad = where + ": " + set.layout + "'s binding list could not be read from vfx/vfx.gpc";
+            else if (const auto& list = actual->second;
+                     s.binding >= list.size() || list[s.binding].name != name || list[s.binding].type != s.type || list[s.binding].stride != s.stride)
+                bad = where + " of layout " + h + " does not match the number, name, type and stride in bindings.json";
+            if (bad.empty()) continue;
+            if (number == 1 && decal_slots.count(name)) {
+                if (c.decals_why.empty()) c.decals_why = bad;
+                continue;
             }
-            if (actual == lists.end()) {
-                c.why = where + ": " + set.layout + "'s binding list could not be read from vfx/vfx.gpc";
-                return c;
-            }
-            const auto& list = actual->second;
-            if (s.binding >= list.size() || list[s.binding].name != name || list[s.binding].type != s.type || list[s.binding].stride != s.stride) {
-                c.why = where + " of layout " + h + " does not match the number, name, type and stride in bindings.json";
-                return c;
-            }
+            c.why = bad;
+            return c;
         }
     }
     c.ok = true;
+    c.decals_ok = c.decals_why.empty();
     return c;
 }
 
