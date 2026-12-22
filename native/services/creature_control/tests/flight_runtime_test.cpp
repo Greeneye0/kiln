@@ -3551,6 +3551,12 @@ void test_world_edge() {
         CHECK(step({90, 0, 0}).x == 90);
         h.bounds_known = true;
         CHECK(step({90, 0, 0}).x == 0);
+        // The game deletes nothing above the top: a climbing body isn't held back there.
+        for (const double y : {499.9, 520.0}) {
+            body.position = {500, y, 500};
+            const auto up = step({0, 30, 0});
+            CHECK(up.x == 0 && up.y == 30 && up.z == 0);
+        }
     }
     // The modes' own speed, too.
     for (const bool momentum : {false, true}) {
