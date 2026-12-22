@@ -25,6 +25,6 @@
     "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1},
     "native/services/world/rider_carry_settings.h:33-63": "inline Carry carry",
     "native/services/world/rider_recovery.cpp:279-297": "void report_admission(const Frame",
-    "native/services/world/tests/rider_recovery_test.cpp:556-668": "static void player_service_path"
+    "native/services/world/tests/rider_recovery_test.cpp:557-669": "static void player_service_path"
   }
 }
