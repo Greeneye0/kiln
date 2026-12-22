@@ -21,8 +21,8 @@ internal static class UiActions
     /// <summary>Runs an action. Never throws: what goes wrong is a toast and a log line.</summary>
     public static void Run(ActionPlan plan, string mod, string source, UiLifetime? lifetime = null, UiWindowState? state = null)
     {
-        if (lifetime != null) lifetime.Run(() => RunCore(plan, mod, source, lifetime, state));
-        else RunCore(plan, mod, source, null, state);
+        if (lifetime != null && !lifetime.IsAlive()) return;
+        RunCore(plan, mod, source, lifetime, state);
     }
 
     private static void RunCore(ActionPlan plan, string mod, string source, UiLifetime? lifetime, UiWindowState? state)
@@ -79,6 +79,7 @@ internal static class UiActions
 
     private static void Enqueue(Action job, UiLifetime? lifetime)
     {
+        if (lifetime != null && !lifetime.IsAlive()) return;
         lock (Gate)
         {
             if (Jobs.Count < MaxJobs)
@@ -99,8 +100,7 @@ internal static class UiActions
             lock (Gate) if (!Jobs.TryDequeue(out job!)) return;
             try
             {
-                if (job.Lifetime != null) job.Lifetime.Run(job.Run);
-                else job.Run();
+                if (job.Lifetime == null || job.Lifetime.IsAlive()) job.Run();
             }
             catch (Exception e) when (e is not OutOfMemoryException) { BlocksBridge.Log(LogLevel.Warn, $"blocks: ui: {e.Message}"); }
         }
@@ -164,8 +164,7 @@ internal static class UiEdits
             if (!e.Immediate && now - e.At < RestMs) continue;
             try
             {
-                if (e.Lifetime != null) e.Lifetime.Run(() => Write(e));
-                else Write(e);
+                if (e.Lifetime == null || e.Lifetime.IsAlive()) Write(e);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

@@ -220,6 +220,7 @@ internal sealed class WindowRuntime : IDisposable
     private readonly Dictionary<string, (UiImage? Image, string? Problem, Action Release)> _images = new(StringComparer.Ordinal);
     private UiDemandRegistration? _demand;
     private long _demandRetryAt;
+    private List<ActionPlan>? _clicked;
 
     private sealed class Widget
     {
@@ -252,6 +253,7 @@ internal sealed class WindowRuntime : IDisposable
 
     public bool IsOpen => _surface is { IsOpen: true };
 
+    internal bool IsAlive => _lifetime.IsAlive();
     internal void WhenRetired(Action cleanup) => _lifetime.WhenRetired(cleanup);
     internal void WhenAlive(Action run) => _lifetime.Run(run);
 
@@ -351,7 +353,23 @@ internal sealed class WindowRuntime : IDisposable
     // ---- frames (render thread) ----
 
     /// <summary>One frame: refresh when it is time, then the visible rows as widgets.</summary>
-    public void Draw(IUiCanvas c) => _lifetime.Run((Window: this, Canvas: c), static state => state.Window.DrawCore(state.Canvas));
+    public void Draw(IUiCanvas c)
+    {
+        List<ActionPlan>? clicked = null;
+        _lifetime.Run(() =>
+        {
+            _clicked = null;
+            try
+            {
+                DrawCore(c);
+                clicked = _clicked;
+            }
+            finally { _clicked = null; }
+        });
+        if (clicked != null)
+            foreach (var action in clicked)
+                UiActions.Run(action, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+    }
 
     private void DrawCore(IUiCanvas c)
     {
@@ -465,7 +483,7 @@ internal sealed class WindowRuntime : IDisposable
                 c.Separator(v.Text.Length > 0 ? v.Text : null);
                 break;
             case "button":
-                if (c.Button(v.Label)) UiActions.Run(p.Does!, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+                if (c.Button(v.Label)) (_clicked ??= []).Add(p.Does!);
                 break;
             case "input":
                 DrawInput(c, v, scope);
@@ -481,7 +499,7 @@ internal sealed class WindowRuntime : IDisposable
                 break;
             case "image":
                 if (v.Image != null && c.Image(v.Image, p.Width > 0 ? p.Width : v.Image.Width, p.Height > 0 ? p.Height : v.Image.Height) && p.Does != null)
-                    UiActions.Run(p.Does, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+                    (_clicked ??= []).Add(p.Does);
                 break;
         }
     }
