@@ -88,12 +88,12 @@ public static partial class Registries
     /// };
     /// </code></example>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod's code that calls it
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod's code that calls it
     [Experimental("KILNX031")]
     public static IReadOnlyList<RegistryFieldOutcome> Outcomes() => OutcomesFor(Backend.Current, OutcomesCaller(Assembly.GetCallingAssembly()));
 
     /// <summary><see cref="Outcomes"/> through a given backend (tests: never the process-wide one).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     internal static IReadOnlyList<RegistryFieldOutcome> OutcomesThrough(IKilnBackend backend) => OutcomesFor(backend, OutcomesCaller(Assembly.GetCallingAssembly()));
 
     // review of jace-b1: the mod context is the tick thread's alone (ModContext.CurrentMod); off it, the calling code's own load

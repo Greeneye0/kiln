@@ -41,7 +41,7 @@ public static partial class Items
     /// </code></example>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<GiveOrDropResult> GiveOrDrop(EntityId target, ItemId item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None) =>
         ModContext.TryCallerOrRetired("Items.GiveOrDrop", System.Reflection.Assembly.GetCallingAssembly(), out var mod)

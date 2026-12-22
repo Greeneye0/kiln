@@ -146,7 +146,7 @@ public static partial class Build
     /// Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) opens
     /// nothing: every Build call made with the returned transaction's options answers "canceled". Since 1.0.</remarks>
-    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuildTransaction BeginTransaction(BuildOptions? options = null)
     {
         if (!ModContext.TryCallerOrRetired("Build.BeginTransaction", Assembly.GetCallingAssembly(), out var mod))

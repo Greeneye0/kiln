@@ -44,7 +44,7 @@ public static unsafe partial class ActorAnimations
     /// that is no 32-bit id above 0.</exception>
     /// <exception cref="InvalidOperationException">A mod's own name from code no mod owns.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static uint GraphInputId(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);

@@ -418,7 +418,7 @@ public static unsafe partial class Content
     /// on one resource"). Since 1.0 the section goes when the mod that registered it unloads (its packs wait for the next
     /// registration), and a call of a mod that has unloaded registers nothing.
     /// </summary>
-    [RequiresCapability("kiln.gamedata"), MethodImpl(MethodImplOptions.NoInlining)]
+    [RequiresCapability("kiln.gamedata"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void RegisterSection(string name, Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -449,7 +449,7 @@ public static unsafe partial class Content
 
     /// <summary>Removes a section registered with <see cref="RegisterSection"/>. Since 1.0 a call of a mod that has unloaded
     /// removes nothing and answers false.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool UnregisterSection(string name)
     {
         ArgumentNullException.ThrowIfNull(name);

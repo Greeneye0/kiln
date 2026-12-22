@@ -235,7 +235,7 @@ public static unsafe partial class Combat
     [TickThreadOnly]
     [ServerOnly]
     [RequiresCapability("combat.release")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnRelease(ReleaseHandler handler, int priority = 0)
     {
         var calling = Assembly.GetCallingAssembly();

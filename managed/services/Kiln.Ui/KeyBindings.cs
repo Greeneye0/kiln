@@ -606,7 +606,7 @@ public static partial class KeyBindings
     /// registered from the mod's own thread, a timer or after an await (since 1.0; before, such a binding was Kiln's). A late call
     /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) registers nothing: the binding it gets
     /// is not in <see cref="All"/> and never fires (since 1.0).</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly
     public static KeyBinding Register(string id, string defaultKey, Action? onPress, string? description = null,
         string? category = null) => RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, KeyChord.Parse(defaultKey), null, onPress, description, category);
 

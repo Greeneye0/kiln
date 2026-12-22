@@ -97,7 +97,7 @@ public static unsafe class SpellEvents
     /// <exception cref="KilnUnavailableException">The start and ready link is off on this build (<see cref="Status"/>
     /// says why).</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnCastStart(SpellCastStartHandler handler, int priority = 0) =>
         Add("SpellEvents.OnCastStart", Starts, handler, priority, EnsurePhases, CheckPhases, Assembly.GetCallingAssembly());
 
@@ -105,7 +105,7 @@ public static unsafe class SpellEvents
     /// <see cref="SpellCastReadyEvent"/>).</summary>
     /// <exception cref="KilnUnavailableException">The start and ready link is off on this build.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnCastReady(SpellCastReadyHandler handler, int priority = 0) =>
         Add("SpellEvents.OnCastReady", Readies, handler, priority, EnsurePhases, CheckPhases, Assembly.GetCallingAssembly());
 
@@ -113,7 +113,7 @@ public static unsafe class SpellEvents
     /// <see cref="SpellCastEvent"/>). Spell handlers run after every <c>Combat.OnRelease</c> handler.</summary>
     /// <exception cref="KilnUnavailableException">Neither release link is on on this build.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnCast(SpellCastHandler handler, int priority = 0) =>
         Add("SpellEvents.OnCast", Casts, handler, priority, EnsureReleases, CheckReleases, Assembly.GetCallingAssembly());
 
@@ -129,7 +129,7 @@ public static unsafe class SpellEvents
     /// cancelled on every part).</param>
     /// <exception cref="KilnUnavailableException">kiln.abilities' native attachments are off.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnImpact(SpellImpactHandler handler, int priority = 0, bool eachPart = false) =>
         Add("SpellEvents.OnImpact", Impacts, handler, priority, EnsureImpacts, CheckImpacts, Assembly.GetCallingAssembly(), eachPart);
 

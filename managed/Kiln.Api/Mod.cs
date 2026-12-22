@@ -311,13 +311,15 @@ public sealed class ModContext
     /// reached through a service's shared helper, several frames below the mod's call) the mod this logical thread descends
     /// from (<see cref="ModAttribution.FlowedCaller"/>: a thread, a timer, a <c>Task.Run</c> or an await the mod started in
     /// a Kiln callback; a library's code on such a thread is the library's). On the tick thread, where Kiln sets <see cref="CurrentMod"/> around every entry into a mod, only the
-    /// delegate's mod and the calling code's own load context count, never the flow: Kiln's own code there clears
-    /// <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a mod's entry (its own
-    /// channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
+    /// delegate's mod and the calling code's own (<see cref="ModAttribution.CodeOf"/>) count, never the flow under a Kiln frame:
+    /// Kiln's own code there clears <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a
+    /// mod's entry (its own channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
     /// (<see cref="LateCall"/>, logged once): the member does nothing. True with null: Kiln's own call (none of these names a
     /// mod, or the calling code and the delegate are a Kiln service's: <see cref="IsKilnsOwn"/>, asked first). A member that passes
-    /// <paramref name="calling"/> is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c> and takes
-    /// <c>Assembly.GetCallingAssembly()</c> itself, so the assembly is its caller's. Any thread.</summary>
+    /// <paramref name="calling"/> is
+    /// <c>[MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]</c> (the second keeps its caller's
+    /// frame in optimized code) and takes <c>Assembly.GetCallingAssembly()</c> itself, so the assembly is its caller's. Any
+    /// thread.</summary>
     /// <param name="api">The member as the log says it.</param>
     /// <param name="calling">The assembly of the code that called the member, or null (the flow alone names the mod).</param>
     /// <param name="caller">The calling mod (set also when false).</param>
@@ -373,7 +375,7 @@ public sealed class ModContext
     private static bool TryAttributed(string api, System.Reflection.Assembly? calling, Delegate? code, out ModContext? caller, LateCallKind kind)
     {
         caller = (code is null ? null : OwnerOf(code)) ??
-                 (Backend.Current.IsTickThread ? (calling is null ? null : OwnerOfAssembly(calling))
+                 (Backend.Current.IsTickThread ? (calling is null ? null : ModAttribution.CodeOf(calling))
                      : calling is null ? ModAttribution.FlowedCaller : ModAttribution.Calling(api, calling));
         return !LateCall(api, caller, kind);
     }
@@ -382,15 +384,16 @@ public sealed class ModContext
     /// <c>Network.HandshakeProperty</c>, <c>Sound.ReplacementOf</c>, <c>OwnedEntityRecords.Body</c> and the named-code reads
     /// (<c>Blocks.FindBrain</c>, <c>EmfLua.FindExport</c>, ...). The mod whose callback runs on this thread
     /// (<see cref="TryCaller"/>), else the mod whose load context holds <paramref name="calling"/> (its own thread or task,
-    /// where no mod is on the thread: <see cref="OwnerOfAssembly"/>). False for a late call from either (<see cref="LateCall"/>, logged once): the read
+    /// where no mod is on the thread: <see cref="ModAttribution.CodeOf"/>). False for a late call from either (<see cref="LateCall"/>, logged once): the read
     /// answers its "nothing" value. True with null: no mod's code (Kiln's own). The read passes
-    /// <c>Assembly.GetCallingAssembly()</c> and is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c>, so the calling
-    /// assembly is its caller's.</summary>
+    /// <c>Assembly.GetCallingAssembly()</c> and is
+    /// <c>[MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]</c>, so the calling assembly is its
+    /// caller's.</summary>
     internal static bool TryReader(string api, System.Reflection.Assembly calling, out ModContext? reader)
     {
         if (!TryCaller(api, out reader)) return false;
         if (reader is not null) return true;
-        reader = OwnerOfAssembly(calling);
+        reader = ModAttribution.CodeOf(calling);
         return !LateCall(api, reader);
     }
 

@@ -342,7 +342,7 @@ public static unsafe class ComponentChanges
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // the caller of a mod's await is the calling assembly's (1.0)
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the caller of a mod's await is the calling assembly's (1.0)
     public static ComponentWatchResult Watch(ComponentWatchRequest request)
     {
         const string api = "ComponentChanges.Watch";

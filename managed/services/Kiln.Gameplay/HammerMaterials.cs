@@ -62,7 +62,7 @@ public static unsafe class HammerMaterials
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here (kiln-gameplay is not loaded, this
     /// game build lacks the site, or the hook failed).</exception>
     [RequiresCapability(Capability)]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static HammerMaterialResult Set(EntityId player, int cellId)
     {
         const string api = "HammerMaterials.Set";
@@ -92,7 +92,7 @@ public static unsafe class HammerMaterials
 
     /// <summary>Takes away <paramref name="player"/>'s hammer material if the calling mod set it: the selected item's
     /// material is used again. False when the calling mod set none for that player (another mod's stays). Any thread.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Clear(EntityId player)
     {
         const string api = "HammerMaterials.Clear";

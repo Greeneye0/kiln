@@ -495,7 +495,7 @@ public static unsafe partial class Items
         /// nothing: a sort may put a stack into it. Dispose the rule to end it; so does the mod's unload.</summary>
         /// <exception cref="NotSupportedException">The hooks are not available on this build.</exception>
         [RequiresCapability(Caps.Transfer)]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static TransferRule Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any)
         {
             const string api = "Items.Transfers.Keep";
@@ -512,7 +512,7 @@ public static unsafe partial class Items
         /// the game sorts that inventory (as <see cref="Keep"/>); with <paramref name="owner"/> only when that entity's
         /// inventory is the source or the one sorted.</summary>
         [RequiresCapability(Caps.Transfer)]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static TransferRule KeepItem(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
         {
             const string api = "Items.Transfers.KeepItem";
@@ -529,7 +529,7 @@ public static unsafe partial class Items
         /// nothing). A sort moves nothing in or out: a deny does not stop it (<c>ContainerActionEvent</c>, Kiln.Gameplay,
         /// cancels one), and <see cref="TransferKinds.Sort"/> alone is an <see cref="ArgumentException"/>.</summary>
         [RequiresCapability(Caps.Transfer)]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static TransferRule Deny(EntityId container, TransferKinds kinds = TransferKinds.Any)
         {
             const string api = "Items.Transfers.Deny";

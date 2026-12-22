@@ -166,7 +166,7 @@ public static unsafe partial class Systems
     /// <exception cref="ArgumentException"><paramref name="program"/> is null or empty, or the world is
     /// <see cref="WorldKind.Prediction"/> while <see cref="PredictionCapability"/> is off.</exception>
     /// <exception cref="KilnUnavailableException"><c>systems.wraps</c> (or <c>systems.wraps.client</c>) is off.</exception>
-    [TickThreadOnly, RequiresCapability("systems.wraps"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("systems.wraps"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static WrapResult<ProgramWrap> Wrap(string program, WrapOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(program);
@@ -188,7 +188,7 @@ public static unsafe partial class Systems
     /// <exception cref="ArgumentException">The view has no name or no contract, or the world is
     /// <see cref="WorldKind.Prediction"/> while <see cref="PredictionCapability"/> is off.</exception>
     /// <exception cref="KilnUnavailableException"><c>systems.wraps.typed</c> (or <c>systems.wraps.client</c>) is off.</exception>
-    [TickThreadOnly, RequiresCapability("systems.wraps.typed"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("systems.wraps.typed"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static WrapResult<ProgramWrap<T>> Wrap<T>(WrapOptions? options = null) where T : IGameProgram<T>, allows ref struct
     {
         var program = T.Name;

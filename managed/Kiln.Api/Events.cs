@@ -263,7 +263,7 @@ public static class Events
     /// is off here (the cancelable decisions of 0.2.0-dev.29, such as a death that can be refused): the exception names
     /// it, and nothing was subscribed. Check <see cref="Capabilities.Is"/> first. A handler for a base class
     /// (<see cref="KilnEvent"/>, <see cref="CancelableEvent"/>) never throws this: it receives what is produced here.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that subscribes
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent
     {
@@ -285,7 +285,7 @@ public static class Events
     /// <exception cref="KilnUnavailableException"><typeparamref name="T"/> needs a capability that is off here; nothing
     /// was subscribed.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that subscribes
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventFilter filter, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent
     {
@@ -378,7 +378,7 @@ public static class Events
     /// Nothing is subscribed when one method has the wrong shape, or when one of the events needs a capability that is
     /// off here (<see cref="KilnUnavailableException"/>). Code of a mod that has unloaded subscribes nothing and gets an empty
     /// list (since 1.0).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that registers
     public static IReadOnlyList<EventSubscription> Register(object target)
     {
         ArgumentNullException.ThrowIfNull(target);

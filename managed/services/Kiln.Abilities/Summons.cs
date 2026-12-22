@@ -68,7 +68,7 @@ public static class Summons
     /// new owner and options. False when either is none, or the same entity, or the summon is a player. Tick thread. Since 1.0,
     /// also false for a mod that has unloaded: nothing is tracked.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Track(EntityId summon, EntityId owner, SummonOptions? options = null)
     {
         const string api = "Summons.Track";

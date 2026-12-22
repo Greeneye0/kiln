@@ -44,7 +44,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Changed"/>
     /// <seealso cref="Sent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Send(EntityId player, MarkerSpec marker)
     {
         ArgumentNullException.ThrowIfNull(marker);
@@ -108,7 +108,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Unsend(EntityId player, string id) => Keyed(player, id, nameof(Unsend), Assembly.GetCallingAssembly());
 
     /// <summary>Hides the calling mod's marker <paramref name="id"/> from one player without removing it for anyone else:
@@ -127,7 +127,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult SuppressSent(EntityId player, string id)
     {
         if (player.IsNone) throw new ArgumentException("SuppressSent hides a marker from one player; to remove a broadcast marker use Unsend(EntityId.None, id)", nameof(player));
@@ -148,7 +148,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Sent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult ClearSent(EntityId player = default)
     {
         MarkersCaps.Require(MarkersCaps.Send);

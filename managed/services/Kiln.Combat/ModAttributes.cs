@@ -238,7 +238,7 @@ public sealed class ModAttribute
     /// <exception cref="InvalidOperationException">Not on the server, or kiln.combat.modattr is not there (the message says
     /// why), or 4096 entities already hold values.</exception>
     [ServerOnly, TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public double Add(EntityId entity, double delta, ModAttributeSlot slot = ModAttributeSlot.Adder) =>
         ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpAdd, delta, nameof(Add), Assembly.GetCallingAssembly());
 
@@ -246,7 +246,7 @@ public sealed class ModAttribute
     /// <see cref="Add"/>. Returns the slot's value after. A mod that has unloaded changes nothing (both, since 1.0): the
     /// value is answered as it is.</summary>
     [ServerOnly, TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public double Set(EntityId entity, double value, ModAttributeSlot slot = ModAttributeSlot.Base) =>
         ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpSet, value, nameof(Set), Assembly.GetCallingAssembly());
 
@@ -364,7 +364,7 @@ public static partial class Attributes
     /// another mod attribute (or one of the game's) already has one of its ids.</exception>
     /// <exception cref="InvalidOperationException">256 mod attributes are defined already.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ModAttribute Define(string name, ModAttributeOptions? options = null) =>
         ModAttributeRegistry.Define(name, options ?? new ModAttributeOptions(), Assembly.GetCallingAssembly());
 

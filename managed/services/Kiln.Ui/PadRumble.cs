@@ -163,7 +163,7 @@ public static unsafe class PadRumble
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or
     /// <see cref="ActiveController"/>; <paramref name="duration"/> is negative; a strength is not a number.</exception>
     /// <exception cref="ArgumentException"><paramref name="fade"/> with a zero <paramref name="duration"/>.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static RumbleHandle Play(int controller, float low, float high, TimeSpan duration, bool fade = false)
     {
         if (controller != ActiveController)
@@ -213,7 +213,7 @@ public static unsafe class PadRumble
 
     /// <summary>Ends every effect the calling mod plays; how many. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
     /// ends nothing, not even Kiln's own effects, and answers 0 (since 1.0). Any thread.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;

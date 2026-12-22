@@ -56,7 +56,7 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.shelter")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable Shelter(EntityId player)
     {
         Used();

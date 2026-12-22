@@ -157,7 +157,7 @@ public static class LibraryGameAdapter
     /// <param name="declinedReturn">Fallback native return value written when a game-originated call is deliberately declined (<see cref="LibraryStatus.Rejected"/>) before the original ran.</param>
     /// <returns>An attach result whose <see cref="LibraryGameAttachResult{TRequest, TReply}.Adapter"/> is also cleaned up automatically on mod unload.</returns>
     [AdvancedApi, AnyThread, RequiresCapability(HooksCaps.Typed)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static LibraryGameAttachResult<TRequest, TReply> Attach<TRequest, TReply>(
         ModLibraries libraries,
         LibraryGameFunction<TRequest, TReply> key,
@@ -190,7 +190,7 @@ public static class LibraryGameAdapter
     /// <param name="directOriginal">Provider-owned original callback invoked for direct consumer <c>TryCall</c> calls.
     /// Required when the contract includes <c>call</c> mode; may be null for hook-only contracts.</param>
     /// <returns>An owner-bound bridge whose lifetime also closes automatically on mod unload.</returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static LibraryGameBridge<TRequest, TReply> Create<TRequest, TReply>(
         ModLibraries libraries,
         LibraryGameFunction<TRequest, TReply> key,

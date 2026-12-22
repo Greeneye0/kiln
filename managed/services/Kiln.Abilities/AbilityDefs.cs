@@ -631,7 +631,7 @@ public static partial class Abilities
     /// key (Kiln clients with the mod), by chat command and by <see cref="Cast"/>; on a client it binds its key.
     /// Ends when the mod unloads, also when it was registered from the mod's own thread or after an await. A late call (your
     /// mod has unloaded) registers nothing and answers a handle that removes nothing (since 1.0).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static AbilityHandle Register(AbilityDefinition definition) => AbilityRegistry.Add(definition, Assembly.GetCallingAssembly());
 
     /// <summary>Every registered ability.</summary>

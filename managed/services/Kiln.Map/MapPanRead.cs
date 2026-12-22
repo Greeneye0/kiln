@@ -24,7 +24,7 @@ public static partial class Map
     /// <seealso cref="LimitPan"/>
     /// <seealso cref="PanBounds"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: a late call from the mod's own thread
     public static MapWorldBounds? PanLimitOf(IDisposable limit)
     {
         ArgumentNullException.ThrowIfNull(limit);

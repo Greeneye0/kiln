@@ -55,7 +55,7 @@ public static partial class OwnedEntityRecords
     /// <exception cref="InvalidOperationException">Called off the tick thread (use <c>Scheduler.Post</c>).</exception>
     /// <seealso cref="DefineBody"/>
     [ServerOnly, TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: a late call from the mod's own thread
     public static OwnedEntityBodyDefinition? Body(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -72,7 +72,7 @@ public static partial class OwnedEntityRecords
     [ServerOnly, TickThreadOnly]
     public static IReadOnlyList<OwnedEntityBodyDefinition> Bodies
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: a late call from the mod's own thread
         get
         {
             if (!BodyReader("OwnedEntityRecords.Bodies", Assembly.GetCallingAssembly(), out var mod)) return [];

@@ -549,7 +549,7 @@ public static class Network
     /// thread, it opened the channel as Kiln's own, which nothing closed). A channel a mod opens from its own thread, a timer or
     /// after an await is that mod's since 1.0; another mod that opens the same name and version that way, or Kiln, still gets the
     /// same channel, and it closes when the last of them unloads.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly tells Kiln's own services
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly tells Kiln's own services
     public static NetChannel Channel(string name, string version = "1", bool required = true, int maxMessageBytes = 0) =>
         NetEngine.Open(name, version, required, maxMessageBytes, System.Reflection.Assembly.GetCallingAssembly());
 
@@ -655,7 +655,7 @@ public static class Network
     /// or an await that resumes after the unload) sets nothing (since 1.0; before, with no mod on the thread, its provider
     /// was kept as Kiln's own and ran in every handshake after the unload).</summary>
     /// <seealso cref="HandshakeProperty"/>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
     public static void SetHandshakeProperty(string key, Func<string> provider) =>
         NetEngine.SetProperty(key, provider, System.Reflection.Assembly.GetCallingAssembly());
 
@@ -683,7 +683,7 @@ public static class Network
     /// bool mine = Network.HandshakeProperty("mymod:hash")?.Mine == true;
     /// </code></example>
     [AnyThread]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (Mine)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that reads (Mine)
     public static HandshakePropertyInfo? HandshakeProperty(string key)
     {
         ArgumentNullException.ThrowIfNull(key);

@@ -263,7 +263,7 @@ public abstract class ConfigFile
     /// from the mod's own thread is the mod's too, and code of a mod that has unloaded adds nothing (since 1.0).</summary>
     public event Action<ConfigChangedEvent>? Changed
     {
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that adds it
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that adds it
         add
         {
             if (value is null) return;
@@ -1352,7 +1352,7 @@ public static partial class Config
     /// </remarks>
     /// <param name="kind">Common, Server or Client: picks the file name.</param>
     /// <param name="name">For a second config of the same kind: becomes part of the file name.</param>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that registers
     public static ModConfig<T> Register<T>(ConfigKind kind = ConfigKind.Common, string? name = null) where T : class, new()
     {
         var caller = System.Reflection.Assembly.GetCallingAssembly();
@@ -1406,16 +1406,17 @@ public static partial class Config
     // makes, so in a mod's own code the two agree. A callback the framework runs does not switch it: a CancellationToken
     // callback or a continuation run inline, of mod A's, run inside mod B's OnBoot or tick, still finds B named there. Its
     // Register is A's: the calling code's load context says so (ModContext.OwnerOfAssembly, the first answer of
-    // ModAttribution.Calling). Register takes its caller itself ([MethodImpl(NoInlining)], Assembly.GetCallingAssembly).
-    // ModAttribution.Calling's later answers (the nearest mod frame above a framework frame, the flowed mod) are for a thread
-    // where Kiln names no mod; here it always names one, or says on purpose that none runs (ConfigLocks: Kiln's own config).
+    // ModAttribution.Calling). Register takes its caller itself (Assembly.GetCallingAssembly) and keeps that caller's frame
+    // (System.Security.DynamicSecurityMethod). ModAttribution.Calling's later answers (the nearest mod frame above a framework
+    // frame, the flowed mod) are for a thread where Kiln names no mod; here it always names one, or says on purpose that none
+    // runs (ConfigLocks: Kiln's own config).
 
     /// <summary>Which mod a registration belongs to: the mod whose code called Register, when that code is a mod's own (in
     /// its load context, bound by Kiln.Host) and not <paramref name="running"/>, the mod Kiln runs on this thread. For any
-    /// other caller (Kiln's own code, the framework's: a lambda whose last call is Register can lose its frame to a tail call;
-    /// a mod's code Kiln never bound) <paramref name="running"/>, as before and as every other API does. An assembly the
-    /// calling mod exports (kiln.mod.json <c>exports</c>) is an API its dependents call directly, sharing its code without a
-    /// Kiln entry of the provider's: code there registers for the mod that runs, as it always has.</summary>
+    /// other caller (Kiln's own code, the framework's: Register itself handed over as a delegate; a mod's code Kiln never bound)
+    /// <paramref name="running"/>, as before and as every other API does. An assembly the calling mod exports (kiln.mod.json
+    /// <c>exports</c>) is an API its dependents call directly, sharing its code without a Kiln entry of the provider's: code
+    /// there registers for the mod that runs, as it always has.</summary>
     private static ModContext? Registrant(System.Reflection.Assembly caller, ModContext? running)
     {
         if (ModContext.OwnerOfAssembly(caller) is not { } code || ReferenceEquals(code, running)) return running;

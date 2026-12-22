@@ -296,7 +296,7 @@ public static class Overrides
     /// <param name="target">What is claimed.</param>
     /// <param name="apply">Makes the change.</param>
     /// <param name="restore">Undoes it. Runs when <see cref="Release"/> or <see cref="RestoreAll"/> is called, or when the mod unloads (on the thread that unloads it).</param>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that claims
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that claims
     public static OverrideResult Claim(string target, Action apply, Action restore)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
@@ -345,7 +345,7 @@ public static class Overrides
     }
 
     /// <summary>Gives back this mod's claim on <paramref name="target"/> (runs its restore). False when this mod does not hold it.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that gives it back
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that gives it back
     public static bool Release(string target)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
@@ -364,7 +364,7 @@ public static class Overrides
     /// <summary>Gives back every claim this mod holds, newest first: resource fields get what the game had, and each
     /// <see cref="Claim"/>'s restore runs. Returns how many claims were given back. The unload does this by itself. Inside a
     /// <see cref="Claim"/>'s apply or restore the fields can stay, as <see cref="Claim"/> says (logged).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that gives them back
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that gives them back
     public static int RestoreAll() =>
         TryWho("Overrides.RestoreAll", ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null, null, null, out var who)
             ? ReleaseHeldBy(who, unloading: false) : 0;
