@@ -528,7 +528,7 @@ class PublishShMcpCheck(unittest.TestCase):
         roadmap.write_text(
             "#!/usr/bin/env python3\n"
             "import os, sys\n"
-            "if os.environ.get('STUB_FAIL_ROADMAP') == '1':\n"
+            "if os.environ.get('STUB_FAIL_ROADMAP') == '1' and sys.argv[1] != 'where':\n"
             "    print('stub roadmap failure', file=sys.stderr)\n"
             "    sys.exit(1)\n"
             "sys.exit(0)\n"
@@ -541,7 +541,8 @@ class PublishShMcpCheck(unittest.TestCase):
         conf.write_text(json.dumps({"plugins": {"updater": {"pubkey": self.key.pub}}}))
 
         git_env = dict(
-            os.environ,
+            {k: v for k, v in os.environ.items() if not k.startswith("KILN_SITE_")},
+            KILN_SITE_ENV="/dev/null",  # not the site settings of whoever runs this
             GIT_AUTHOR_NAME="t",
             GIT_AUTHOR_EMAIL="t@example.invalid",
             GIT_COMMITTER_NAME="t",
@@ -703,6 +704,7 @@ esac
         stdin_text=None,
         fail_mcp_move=False,
         fail_roadmap=False,
+        site_env=None,
     ):
         if self.cmd_log.exists():
             self.cmd_log.unlink()
@@ -715,6 +717,7 @@ esac
         env["KILN_MCP_HEALTH_URL"] = health_url
         env["KILN_MCP_HEALTH_TIMEOUT"] = str(timeout)
         env["KILN_SITE_DIR"] = str(self.tmp / "site")
+        env.update(site_env or {})
         r = subprocess.run(
             ["bash", str(self.repo / "tools/release/publish.sh"), str(release_dir), "--host", "example-host", *extra_args],
             cwd=self.repo,
@@ -731,6 +734,35 @@ esac
         srv = LocalHealthServer(handler_fn)
         self.addCleanup(srv.close)
         return srv
+
+    def test_a_wrong_site_stops_a_real_run_before_anything_is_public(self):
+        d = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)
+        shutil.copy2(HERE / "roadmap.py", self.repo / "tools/release/roadmap.py")
+        site = self.tmp / "other site"
+        for rel, text in (("src/lib/kilnRoadmap.ts", ""), ("src/pages/roadmap.astro", ""),
+                          ("astro.config.mjs", "export default {\n  site: 'https://site.example',\n};\n")):
+            (site / rel).parent.mkdir(parents=True, exist_ok=True)
+            (site / rel).write_text(text)
+        whole = {"KILN_SITE_DIR": str(site), "KILN_SITE_ORIGIN": "https://site.example", "KILN_SITE_LIVE_HOST": "web1",
+                 "KILN_SITE_LIVE_LINK": "/srv/site/current"}
+        for bad, why in (
+            ({"KILN_SITE_DIR": str(self.tmp)}, "not a site checkout"),
+            ({"KILN_SITE_DIR": str(site)}, "is a checkout of site.example, but the links would go to frostdev.io"),
+            ({"KILN_SITE_DIR": ""}, "set but empty"),
+            ({**whole, "KILN_SITE_ORIGIN": "http://site.example"}, "not an https address"),
+            ({**whole, "KILN_SITE_ORIGIN": "https://frostdev.io/kiln"}, "is a checkout of site.example"),
+            ({"KILN_SITE_ORIGIN": "https://site.example"}, "go together"),
+        ):
+            with self.subTest(why=why):
+                r = self.run_publish(d, health_url="http://127.0.0.1:9/", extra_args=("--yes",), site_env=bad)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn(why, r.stderr)
+                self.assertFalse(self.cmd_log.exists(), "no ssh, rsync, gh or curl ran")
+        # the whole set, but a live link that answers nothing: that one read is all that ran
+        r = self.run_publish(d, health_url="http://127.0.0.1:9/", extra_args=("--yes",), site_env=whole)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("cannot read the live revision", r.stderr)
+        self.assertEqual(self.cmd_log.read_text().splitlines(), ["ssh -o BatchMode=yes web1 readlink /srv/site/current"])
 
     def test_matching_and_newer_programs_succeed_without_warning(self):
         d335 = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)

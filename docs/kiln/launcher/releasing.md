@@ -725,6 +725,21 @@ Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, m
 4. **Test builds** never touch the roadmap. The page has no "in beta" field: the next minor patch's `note` says it in
    words when wanted, edited by hand.
 
+**Which site.** With nothing set, all of this works on frostdev.io. `KILN_SITE_DIR` alone names another checkout of it. To
+publish to another site, set all four, in the environment or in `~/.config/kiln-release/site.env`
+(`tools/release/lib/site-env.sh` has the rules):
+
+    KILN_SITE_DIR=~/Work/example-site              # its checkout (or the site's folder in a larger repository)
+    KILN_SITE_ORIGIN=https://site.example          # its Kiln pages: ORIGIN/roadmap, ORIGIN/announcements/<release>
+    KILN_SITE_LIVE_HOST=web1                       # its server, as ssh knows it
+    KILN_SITE_LIVE_LINK=/srv/site/current          # its live link there
+
+`release.sh` and `publish.sh` stop before they do anything when the set is incomplete, a value is empty or malformed, or the
+checkout is not that site's; `publish.sh` also when the site's live revision can't be read or is a preview build. Downloads,
+update feeds, the API reference and the hosted MCP server stay where they are. By hand: `python3 -I
+tools/release/roadmap.py where CHECKOUT --live` checks the same and changes nothing; roadmap.py reads the environment only,
+not site.env.
+
 Tests: `python3 -I tools/release/test_roadmap.py` (offline; git, ssh, npm and curl stubbed).
 
 ### The API history ledger
