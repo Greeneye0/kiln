@@ -315,7 +315,7 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 - `Box { get; init; } -> CellBox` — The cells that were asked for.
 - `Chunks { get; init; } -> long` — The 16 m chunks released.
 - `DisplayName { get; } -> string` — The kept terrain that was asked about; never null or empty.
-- `Ok { get; } -> bool` — It was not refused.
+- `Ok { get; } -> bool` — It was not refused: the chunks were released, or it was a dry run.
 - `Reason { get; } -> string?` — Why nothing was released, in words; null when `BuildReleaseResult.Ok`.
 - `Refusal { get; init; } -> BuildRefusal` — Why nothing was released; `BuildRefusal.None` when it was not refused.
 - `Zone { get; init; } -> uint` — The denying zone (`BuildRefusal.Zone`); `UInt32.MaxValue` when the zones could not be checked.
