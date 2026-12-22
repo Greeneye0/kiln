@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt kiln record (the entries a mod hands to wheel_open_tree, read item_size apart; no game memory)
 // kiln.ui: the radial wheel (wheel_open / wheel_open_tree / wheel_close / wheel_active in native/core/abi/services/kiln_ui.h).
 //  - One wheel at a time. While it is open it counts as a capture (capturing() in ui.h): the game gets no mouse or key
 //    presses (releases still reach it), the cursor is free, and the pointer steers the highlight.
@@ -406,9 +407,11 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
     try {
         w = std::make_shared<Wheel>();
         std::vector<int32_t> parents;
-        const char* items = reinterpret_cast<const char*>(def->items);  // item_size apart: a newer caller's items are larger
+        const KilnUiWheelItem* item = def->items;
         for (uint32_t i = 0; i < def->count; ++i) {
-            const KilnUiWheelItem& it = *reinterpret_cast<const KilnUiWheelItem*>(items + size_t{i} * def->item_size);
+            const KilnUiWheelItem it = *item;
+            // item_size on, not sizeof: the entries of a caller with a later header are larger
+            item = reinterpret_cast<const KilnUiWheelItem*>(reinterpret_cast<const char*>(item) + def->item_size);
             if ((it.label.len && !it.label.ptr) || it.flags != 0) return KILN_ERR_INVALID_ARGUMENT;
             w->items.push_back(copied(it.label, kwheel::kMaxLabelBytes));
             parents.push_back(it.parent);
