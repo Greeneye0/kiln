@@ -187,6 +187,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `faction` | string |  |  |
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
+| `flight` | object |  | How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
 | `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres. min 0 max 200 |
