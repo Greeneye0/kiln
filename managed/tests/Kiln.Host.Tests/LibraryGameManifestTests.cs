@@ -29,7 +29,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
     private const string ClientBannerSha256 =
         "de0148ecab4d63832f92c3367e5b4ed9f31d0b2bb7015410a4d2917c57571b68";
 
-    private static string OrchardProviderJson(
+    internal static string OrchardProviderJson(
         string apiVersion = "0.2.64",
         string side = "server",
         string role = "authority",
@@ -73,7 +73,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
             """;
     }
 
-    private static string OrchardConsumerJson(
+    internal static string OrchardConsumerJson(
         string id = "picker",
         string apiVersion = "0.2.64",
         string range = "^1.0",
@@ -669,7 +669,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
     }
 
     [Fact]
-    public unsafe void ProviderOnlyKilnHooksEligibilityAndShippedSigdbWorkWhileConsumersAreRefused()
+    public unsafe void GameFunctionProvidersNeedTheVerifiedHooksServiceWhileOtherLibrariesUseItLikeAnyMod()
     {
         var hostVersion = typeof(LibraryInstallation).Assembly.GetName().Version!;
         var apiVersion = typeof(Mod).Assembly.GetName().Version!;
@@ -777,11 +777,11 @@ public sealed class LibraryGameManifestTests : ModsFixture
         // Duplicate Kiln.Hooks reference or non-host flags/token/culture MUST be rejected!
         var dupHooks = BuildManagedModAssembly("Orchard", "OrchardMod", providerManifest,
             extraRefs: [("Kiln.Hooks", hostVersion, 0, null, null), ("Kiln.Hooks", hostVersion, 0, null, null)]);
-        Assert.Contains("Kiln.Hooks requires a single host reference and a provided gameFunction",
+        Assert.Contains("Kiln.Hooks requires a single host reference",
             ModCandidate.Read(WriteKiln("orchard-dup-hooks.kiln", providerJson, ("Orchard.dll", dupHooks))).Error);
         var signedHooks = BuildManagedModAssembly("Orchard", "OrchardMod", providerManifest,
             extraRefs: [("Kiln.Hooks", hostVersion, 0, null, [1, 2, 3, 4, 5, 6, 7, 8])]);
-        Assert.Contains("Kiln.Hooks requires a single host reference and a provided gameFunction",
+        Assert.Contains("Kiln.Hooks requires a single host reference",
             ModCandidate.Read(WriteKiln("orchard-token-hooks.kiln", providerJson, ("Orchard.dll", signedHooks))).Error);
 
         // Bundling Kiln.Hooks.dll inside the provider .kiln is still rejected with AmbiguousExport.
@@ -790,21 +790,23 @@ public sealed class LibraryGameManifestTests : ModsFixture
             ("Kiln.Hooks.dll", validHooksBytes));
         Assert.Contains("AmbiguousExport", ModCandidate.Read(bundledHooksKiln).Error);
 
-        // Consumer referencing Kiln.Hooks MUST be rejected!
+        // A consumer and a provider without a gameFunction use Kiln.Hooks like any mod: no adapter, so no exact version.
         var consumerJson = OrchardConsumerJson();
         var consumerManifest = Manifest.Parse(consumerJson);
         var consumerWithHooks = BuildManagedModAssembly("Picker", "PickerMod", consumerManifest,
             extraRefs: [("Kiln.Hooks", hostVersion, 0, null, null)]);
-        var consumerKiln = WriteKiln("picker-hooks-bad.kiln", consumerJson, ("Picker.dll", consumerWithHooks));
-        Assert.Contains("Kiln.Hooks requires a single host reference and a provided gameFunction", ModCandidate.Read(consumerKiln).Error);
+        var consumer = ModCandidate.Read(WriteKiln("picker-hooks.kiln", consumerJson, ("Picker.dll", consumerWithHooks)));
+        Assert.Null(consumer.Error);
+        Assert.Null(consumer.LibraryImage!.HooksVersion);
+        Assert.Equal(["Kiln.Hooks"], consumer.LibraryImage.Services);
 
-        // Non-gameFunction (call-only) provider referencing Kiln.Hooks MUST be rejected!
         var callProviderJson = Fixture("market").Replace("=0.2.63-libraries.1", LibraryManifest.LocalApi);
         var callProviderManifest = Manifest.Parse(callProviderJson);
         var callWithHooks = BuildManagedModAssembly("Market", "MarketMod", callProviderManifest,
             extraRefs: [("Kiln.Hooks", hostVersion, 0, null, null)]);
-        var callKiln = WriteKiln("market-hooks-bad.kiln", callProviderJson, ("Market.dll", callWithHooks));
-        Assert.Contains("Kiln.Hooks requires a single host reference and a provided gameFunction", ModCandidate.Read(callKiln).Error);
+        var call = ModCandidate.Read(WriteKiln("market-hooks.kiln", callProviderJson, ("Market.dll", callWithHooks)));
+        Assert.Null(call.Error);
+        Assert.Null(call.LibraryImage!.HooksVersion);
     }
 
     private static byte[] EmitSyntheticHooksPe(Version version, Version apiVersion,
@@ -909,7 +911,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
         return path;
     }
 
-    private static byte[] BuildManagedModAssembly(string assemblyName, string typeName, Manifest manifest,
+    internal static byte[] BuildManagedModAssembly(string assemblyName, string typeName, Manifest manifest,
         params (string Name, Version Version, AssemblyFlags Flags, string? Culture, byte[]? PublicKeyOrToken)[] extraRefs)
     {
         var metadata = new MetadataBuilder();

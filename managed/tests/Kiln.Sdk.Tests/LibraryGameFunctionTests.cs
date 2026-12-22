@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Kiln.SdkTests;
 
-public sealed class LibraryGameFunctionTests : IDisposable
+public sealed partial class LibraryGameFunctionTests : IDisposable
 {
     private const string OrchardCanonical =
         """{"effect":"mutation","id":"orchard:api.harvest","input":"u32","kind":"gameFunction","major":1,"modes":["after","before","call","cancel","edit","observe","override"],"output":"u32","role":"authority","scope":"world","thread":"serverTick","units":"fruit"}""";
@@ -590,7 +590,7 @@ public sealed class LibraryGameFunctionTests : IDisposable
     }
 
     [Fact]
-    public void ProviderReferencingKilnHooksAndShippingSigdbPassesWhileConsumerReferencingHooksFails()
+    public void ProviderReferencingKilnHooksAndShippingSigdbPassesAndSoDoesAConsumerReferencingHooks()
     {
         var hooksDll = Path.Combine(AppContext.BaseDirectory, "Kiln.Hooks.dll");
         Assert.True(File.Exists(hooksDll));
@@ -621,7 +621,8 @@ public sealed class LibraryGameFunctionTests : IDisposable
         var stage = Path.Combine(provDir, "stage");
         Directory.CreateDirectory(Path.Combine(stage, "sigdb"));
         File.WriteAllText(Path.Combine(stage, "sigdb", "server.json"), """{"format":1,"side":"server","sigs":{}}""");
-        RunManifestAndPackCheck(provDir, "orchard", orchardDll, expectSuccess: true);
+        // A provided gameFunction could use Kiln.Hooks before 33.27 too: no newer Kiln to ask for.
+        Assert.DoesNotContain("KILN044", RunManifestAndPackCheck(provDir, "orchard", orchardDll, expectSuccess: true));
 
         var kilnPath = PackKiln(stage, Path.Combine(_dir, "orchard-hooks-1.0.0.kiln"));
         using (var zip = ZipFile.OpenRead(kilnPath))
@@ -650,7 +651,7 @@ public sealed class LibraryGameFunctionTests : IDisposable
             Assert.True(JsonNode.Parse(ok.Output)!["accepted"]!.GetValue<bool>());
         }
 
-        // 2. Consumer referencing Kiln.Hooks MUST FAIL KilnManifest (KILN042)!
+        // 2. A consumer uses Kiln.Hooks like any mod since 33.27, and is told to ask for that Kiln.
         var consDir = Path.Combine(_dir, "hooks-cons");
         (code, output) = Generate(OrchardConsumerJson(), "picker", Path.Combine(provDir, "orchard.contract.json"), subDir: "hooks-cons");
         Assert.True(code == 0, output);
@@ -672,9 +673,9 @@ public sealed class LibraryGameFunctionTests : IDisposable
         Assert.True(code == 0, output);
         var pickerDll = Path.Combine(consDir, "bin", "Debug", "net10.0", "Picker.dll");
         Assert.Contains("Kiln.Hooks", AssemblyReferencesOf(pickerDll));
-        var failOut = RunManifestAndPackCheck(consDir, "picker", pickerDll, expectSuccess: false);
-        Assert.Contains("KILN042", failOut);
-        Assert.Contains("Kiln.Hooks requires a single host reference and a provided gameFunction", failOut);
+        var consumer = RunManifestAndPackCheck(consDir, "picker", pickerDll, expectSuccess: true);
+        Assert.Contains("KILN044", consumer);
+        Assert.Contains("uses Kiln.Hooks.", consumer);
     }
 
     private static string[] AssemblyReferencesOf(string dllPath)

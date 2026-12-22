@@ -56,6 +56,8 @@
     <KilnSample Include="../LibraryFixtures/MarketNext/MarketNext.csproj" />
     <KilnSample Include="../LibraryFixtures/ChangedQuote/ChangedQuote.csproj" />
     <KilnSample Include="../LibraryFixtures/EntrySelection/EntrySelection.csproj" />
+    <KilnSample Include="../LibraryFixtures/EffectLibrary/EffectLibrary.csproj" />
+    <KilnSample Include="../LibraryFixtures/EffectUser/EffectUser.csproj" />
     <ProjectReference Include="@(KilnSample)" ReferenceOutputAssembly="false" />
     <!-- Kiln.Admin's staged updates (update_* ops), as it is, and the path rules it shares with native/core/src/staged.cpp. -->
     <Compile Include="../../../mods/Kiln.Admin/Staging.cs" Link="AdminStaging.cs" />

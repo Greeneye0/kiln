@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Shared package check for the mod SDK and loader. Only metadata from the selected package is read.
-// Revision 1 is portable. A CLR integration belongs in a separate, required adapter, not in a base DLL.
+// Revision 1 is portable: Kiln's own service assemblies are open to it as to every mod (KilnServiceAssemblies), another mod's
+// assembly is not. A CLR integration with another mod belongs in a separate, required adapter, not in a base DLL.
 using System.Buffers;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -15,8 +16,16 @@ internal sealed partial class LibraryImage
     private readonly byte[] _bytes;
     private readonly string _name;
     public string Hash { get; }
+    // Set only when the entry needs the exact service the host verified: a query about an applied block, or a provided
+    // gameFunction. Any other use of Kiln.Blocks or Kiln.Hooks is an ordinary service reference.
     internal Version? BlocksVersion { get; private init; }
     internal Version? HooksVersion { get; private init; }
+    /// <summary>Every Kiln service assembly the entry refers to (<see cref="KilnServiceAssemblies"/>), never by version.</summary>
+    internal IReadOnlyList<string> Services { get; private init; } = [];
+    /// <summary>Those of <see cref="Services"/> that a Kiln before <see cref="KilnServiceAssemblies.FirstKilnForContracts"/>
+    /// refuses in a mod with a contract.</summary>
+    internal IEnumerable<string> NewServices => Services.Where(s =>
+        !(s == "Kiln.Blocks" && BlocksVersion is not null) && !(s == "Kiln.Hooks" && HooksVersion is not null));
     internal LibraryFunctionMap? Functions { get; private set; }
     internal Dictionary<string, string> Registries { get; } = new(StringComparer.Ordinal);
 
@@ -178,30 +187,33 @@ internal sealed partial class LibraryImage
             // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
             Version? blocks = null;
             Version? hooks = null;
+            var services = new List<string>();
             foreach (var handle in metadata.AssemblyReferences)
             {
                 var reference = metadata.GetAssemblyReference(handle);
                 var dependency = metadata.GetString(reference.Name);
                 if (dependency == "Kiln.Api" || Platform(dependency, metadata.GetBlobBytes(reference.PublicKeyOrToken))) continue;
-                if (dependency == "Kiln.Blocks")
+                if (KilnServiceAssemblies.Contains(dependency))
                 {
-                    if (blocks is not null || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil ||
-                        manifest.Clients == ManifestClients.None || !manifest.Libraries!.Uses.Values.Any(IsProductQuery))
-                        throw Bad(manifest, "Kiln.Blocks requires a single host reference, clients kiln or mod and an imported authority i32 query.");
-                    blocks = reference.Version;
+                    if (services.Contains(dependency) || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil)
+                        throw Bad(manifest, $"{dependency} requires a single host reference. Reference it through KilnServices.");
+                    services.Add(dependency);
+                    if (dependency == "Kiln.Blocks" && AsksProductQuery(metadata))
+                    {
+                        if (manifest.Clients == ManifestClients.None || !manifest.Libraries!.Uses.Values.Any(IsProductQuery))
+                            throw Bad(manifest, "Blocks.Query and PlanQuery require clients kiln or mod and an imported authority i32 query.");
+                        blocks = reference.Version;
+                    }
+                    if (dependency == "Kiln.Hooks" && manifest.Libraries!.Provides.Values.Any(m => m.Kind == "gameFunction"))
+                        hooks = reference.Version;
                     continue;
                 }
-                if (dependency == "Kiln.Hooks")
-                {
-                    if (hooks is not null || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil ||
-                        !manifest.Libraries!.Provides.Values.Any(m => m.Kind == "gameFunction"))
-                        throw Bad(manifest, "Kiln.Hooks requires a single host reference and a provided gameFunction.");
-                    hooks = reference.Version;
-                    continue;
-                }
-                throw Bad(manifest, $"portable binding 1 cannot reference CLR assembly {dependency}. Use generated keys or a separate required adapter.");
+                throw Bad(manifest, $"portable binding 1 cannot reference CLR assembly {dependency}. " +
+                    (dependency.StartsWith("Kiln.", StringComparison.Ordinal)
+                        ? "This Kiln offers mods no service of that name. If the mod was built with a newer Kiln, update Kiln."
+                        : "Use generated keys or a separate required adapter."));
             }
-            return new(manifest.EntryAssembly, bytes) { BlocksVersion = blocks, HooksVersion = hooks };
+            return new(manifest.EntryAssembly, bytes) { BlocksVersion = blocks, HooksVersion = hooks, Services = services };
         }
         catch (Exception e) when (e is BadImageFormatException or InvalidOperationException or ArgumentException or OverflowException)
         {
@@ -317,6 +329,25 @@ internal sealed partial class LibraryImage
         return metadata.StringComparer.Equals(root.Namespace, "Kiln") && metadata.StringComparer.Equals(root.Name, "Mod")
             && (!requireApi || root.ResolutionScope.Kind == HandleKind.AssemblyReference &&
                 metadata.StringComparer.Equals(metadata.GetAssemblyReference((AssemblyReferenceHandle)root.ResolutionScope).Name, "Kiln.Api"));
+    }
+
+    // Blocks.Query and BlockCompileContext.PlanQuery carry a library call through an applied block. They only answer on the
+    // service the host verified against this game build, so their users still need exactly that one.
+    private static bool AsksProductQuery(MetadataReader metadata)
+    {
+        foreach (var handle in metadata.MemberReferences)
+        {
+            var member = metadata.GetMemberReference(handle);
+            if (member.Parent.Kind != HandleKind.TypeReference) continue;
+            var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference || !metadata.StringComparer.Equals(type.Namespace, "Kiln") ||
+                !metadata.StringComparer.Equals(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name, "Kiln.Blocks"))
+                continue;
+            if (metadata.StringComparer.Equals(type.Name, "Blocks") && metadata.StringComparer.Equals(member.Name, "Query") ||
+                metadata.StringComparer.Equals(type.Name, "BlockCompileContext") && metadata.StringComparer.Equals(member.Name, "PlanQuery"))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsProductQuery(LibraryMember member)

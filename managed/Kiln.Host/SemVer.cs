@@ -244,6 +244,23 @@ internal sealed class VersionRange
 
     public override string ToString() => Text;
 
+    /// <summary>Whether a <c>kiln</c> dependency with this range still lets a Kiln older than <paramref name="first"/> run the mod
+    /// (<see cref="SatisfiesKiln"/>). Each alternative starts at one of its own bounds, just above one, or at the lowest build of a
+    /// release, so those are the versions to try.</summary>
+    public bool AdmitsKilnBefore(SemVersion first)
+    {
+        var starts = new List<SemVersion> { new SemVersion(0, 0, 0).Lowest, first.Release.Lowest };
+        foreach (var set in _sets)
+            foreach (var c in set)
+            {
+                var v = c.Version;
+                starts.Add(v);
+                starts.Add(v.Release.Lowest);
+                starts.Add(v.IsPrerelease ? new SemVersion(v.Major, v.Minor, v.Patch, [.. v.Pre, "0"]) : new SemVersion(v.Major, v.Minor, v.Patch + 1).Lowest);
+            }
+        return starts.Exists(v => v < first && SatisfiesKiln(v));
+    }
+
     private static bool ParseComparators(string part, List<Comparator> set, out string error)
     {
         error = "";

@@ -11,7 +11,8 @@ namespace Kiln.Sdk;
 /// Writes <see cref="Output"/> (obj/kiln.mod.json): generated from the project's properties and items, or, when the
 /// project has its own <see cref="Source"/> kiln.mod.json, that file after validation. Either way the result is
 /// parsed with the loader's own <c>Manifest.Parse</c>, so a manifest that builds is one Kiln accepts.
-/// Errors: KILN001 invalid manifest, KILN002 entry assembly mismatch. Warnings: KILN003.
+/// Errors: KILN001 invalid manifest, KILN002 entry assembly mismatch, KILN042 a library contract the assembly does not match.
+/// Warnings: KILN003, KILN044 (a contract that needs a newer Kiln than the manifest asks for).
 /// Both get <c>"kilnBuild"</c>: the Kiln build of the Kiln.Api the mod compiled against (<see cref="KilnApiPath"/>), so Kiln.Host and
 /// the launcher can say when a game's runtime is older than the mod, and its mod API version (<c>"api"</c>, Kiln.Api's
 /// <c>Mods.ApiVersion</c>). Both get <c>"gate": 1</c> (the Gate, 0.2.0-dev.32 round 3, DESIGN 3.3): a mod built with this SDK is
@@ -144,7 +145,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         }
         if (manifest.Libraries is not null)
         {
-            try { LibraryImage.VerifyEntry(manifest, File.ReadAllBytes(AssemblyPath), TestProvider); }
+            try { WarnOlderKiln(manifest, LibraryImage.VerifyEntry(manifest, File.ReadAllBytes(AssemblyPath), TestProvider)); }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
             {
                 Log.LogError(null, "KILN042", null, Source, 0, 0, 0, 0, e.Message);
@@ -167,6 +168,21 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (!File.Exists(Output) || File.ReadAllText(Output) != json) File.WriteAllText(Output, json);
         Log.LogMessage(MessageImportance.Low, $"kiln.mod.json: {manifest.Id} {manifest.Version} ({(own ? "validated" : "generated")})");
         return true;
+    }
+
+    // A Kiln before 0.2.0-dev.33.27 refuses a mod with a contract that uses these services. Its kiln minimum has to say so, or a
+    // player with an older Kiln gets a mod that never loads. Written for kiln.mod.json: a mod with a contract has its own.
+    private void WarnOlderKiln(Manifest manifest, LibraryImage image)
+    {
+        const string first = KilnServiceAssemblies.FirstKilnForContracts;
+        var services = image.NewServices.ToList();
+        if (services.Count == 0 || TestProvider) return;
+        var kiln = manifest.Dependencies.FirstOrDefault(d => d is { Id: Manifest.KilnId, Optional: false });
+        if (kiln is not null && !kiln.Range.AdmitsKilnBefore(SemVersion.Parse(first))) return;
+        Log.LogWarning(null, "KILN044", null, Source, 0, 0, 0, 0,
+            $"{manifest.Id} has a libraries contract and uses {string.Join(", ", services)}. Kiln before {first} refuses to load such a mod" +
+            (kiln is null ? "" : $", and \"kiln\": \"{kiln.RangeText}\" still allows one") +
+            $". Set this in \"dependencies\" in kiln.mod.json: \"kiln\": \">={first}\"");
     }
 
     // What keeps the icon file from showing: missing, or not a PNG (the size and the rest are kiln lint's KL506).
