@@ -120,6 +120,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         if (!holder.Name.StartsWith("<>c__DisplayClass", StringComparison.Ordinal) || !seen.Add(holder)) return null;
         foreach (var field in holder.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
+            if (field.Name.StartsWith("<>9__", StringComparison.Ordinal)) continue;  // where the compiler keeps the closure's own lambda once made
             if (field.FieldType.IsGenericParameter || field.FieldType == typeof(object) || typeof(Delegate).IsAssignableFrom(field.FieldType))
                 return $"{field.FieldType.Name} {field.Name}";
             if (Holds(field.FieldType, seen) is { } inner) return inner;
@@ -209,6 +210,10 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         internal static void Lambda() => Events.On<ServerStoppingEvent>(static _ => { }, EventPriority.Low);
         internal static void Captures(string text) => Events.On<ServerStoppingEvent>(_ => GC.KeepAlive(text));
         internal static void Wraps(Action other) => Events.On<ServerStoppingEvent>(_ => other());
+        internal static void Repeats(string text)
+        {
+            for (var i = 0; i < 2; i++) Events.On<ServerStoppingEvent>(_ => GC.KeepAlive(text));
+        }
         internal static void PassedOn(Action<ServerStoppingEvent> handler) => Events.On(handler);
         internal static void Frameworks(List<KilnEvent> list) => Events.On<KilnEvent>(list.Add);
     }
@@ -218,6 +223,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
     [InlineData(nameof(Shapes.Lambda), "Lambda", null)]
     [InlineData(nameof(Shapes.Captures), "Captures", null)]
     [InlineData(nameof(Shapes.Wraps), "Wraps", "Action other")]
+    [InlineData(nameof(Shapes.Repeats), "Repeats", null)]
     [InlineData(nameof(Shapes.PassedOn), null, null)]
     [InlineData(nameof(Shapes.Frameworks), "Add", null)]
     public void The_reader_tells_the_shapes_apart(string shape, string? handler, string? held)
