@@ -2779,7 +2779,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, writes) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, retriggers) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 456);
+    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 512);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, status) == 8);
@@ -2838,6 +2838,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, control_target) == 432);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, rules_job_handler_get) == 440);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, rules_job_handlers) == 448);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_input_hold) == 456);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_input_set) == 464);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_input_release) == 472);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_input_hold_state) == 480);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_input_get) == 488);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_state_get) == 496);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, graph_of) == 504);
     assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnEventEntityKey, entity) == 0);

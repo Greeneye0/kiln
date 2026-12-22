@@ -58,6 +58,9 @@ pub const KILN_CREATURE_T_SAVED: i32 = 4;
 pub const KILN_CREATURE_T_WEAKSPOT: i32 = 32;
 pub const KILN_CREATURE_VILLAGER: i32 = 4;
 pub const KILN_CREATURE_WILDLIFE: i32 = 2;
+pub const KILN_GRAPH_INPUT_APPLIED: i32 = 1;
+pub const KILN_GRAPH_INPUT_NO_PLACE: i32 = 2;
+pub const KILN_GRAPH_INPUT_WAITING: i32 = 0;
 pub const KILN_NPC_CMD_GOTO: i32 = 1;
 pub const KILN_NPC_CMD_RESET: i32 = 0;
 pub const KILN_NPC_DECISION_EAT: u32 = 6;
@@ -443,4 +446,11 @@ pub struct KilnCreaturesApi {
     pub control_target: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureControlTarget) -> KilnResult>,
     pub rules_job_handler_get: Option<unsafe extern "C" fn(u32, *mut KilnRuleJobHandlerInfo) -> KilnResult>,
     pub rules_job_handlers: Option<unsafe extern "C" fn(*mut KilnRuleJobHandlerInfo, u32, *mut u32) -> KilnResult>,
+    pub graph_input_hold: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, f32, i32, *mut u64, *mut KilnStr) -> KilnResult>,
+    pub graph_input_set: Option<unsafe extern "C" fn(KilnOwner, u64, f32) -> KilnResult>,
+    pub graph_input_release: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub graph_input_hold_state: Option<unsafe extern "C" fn(KilnOwner, u64, *mut u32) -> KilnResult>,
+    pub graph_input_get: Option<unsafe extern "C" fn(KilnEntity, u32, *mut f32) -> KilnResult>,
+    pub graph_state_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
+    pub graph_of: Option<unsafe extern "C" fn(KilnEntity, *mut KilnGuid) -> KilnResult>,
 }
