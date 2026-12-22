@@ -12,13 +12,15 @@ import { applyRuntimeGreeneye, runtimeGreeneyeAction, type RuntimeGreeneyeAction
 import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
 import { featureRead } from "../shell/partialMode";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
-import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
+import { ANTIVIRUS_DOCS, fewPaths, fileProblems, halfInstalled } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
+import { DownloadSize, useRuntimeDownload } from "../shell/runtimeDownload";
+import { useOldRuntimes } from "../shell/oldRuntimesDialog";
 import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
 import { rich, t, useT } from "../i18n";
 import {
   Banner, Button, Card, ConfirmDanger, DropZone, EmptyState, Modal, Page, PageHeader, Skeleton, Table,
-  TaskProgress, Toggle, errorText, fmtAgo, toast, useTasks, type Column,
+  TaskProgress, Toggle, errorText, fmtAgo, fmtBytes, toast, useTasks, type Column,
 } from "../ui";
 
 export default function RuntimePage() {
@@ -39,6 +41,8 @@ export default function RuntimePage() {
   const [pick, setPick] = useState<{ bundle: RuntimeBundle; mode: "install" | "parts" } | null>(null);
   const [confirmGreeneye, setConfirmGreeneye] = useState(false);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
+  useRuntimeDownload();
+  const oldRuntimes = useOldRuntimes();
   const { clear } = useRuntimeChanges.getState();
   const busy = change?.state === "running";
 
@@ -88,10 +92,12 @@ export default function RuntimePage() {
     else if (rt.receipt && rt.upgradeAvailable) { const b = bundles.data.find((x) => x.version === rt.upgradeAvailable); if (b) setPick({ bundle: b, mode: "install" }); }
   }, [wantInstall, rt, bundles.data, setParams]);
 
-  if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} /></Page>;
+  if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} actions={oldRuntimes ?? undefined} /></Page>;
   const st = rt;
   const running = !!status.data?.running;
   const newest = bundles.data?.[0];
+  // the launcher's own runtime, while it is not downloaded: the way for a PC without internet
+  const pending = bundles.data?.find((b) => b.pending)?.pending;
   // default parts of the installed bundle that are not in the game (an update that kept an old list skipped them)
   const missing = st?.missingParts ?? [];
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
@@ -115,6 +121,7 @@ export default function RuntimePage() {
       <span className="k-row" style={{ gap: "2px 10px", flexWrap: "nowrap" }}>
         <span className="k-mono k-ellipsis" style={{ fontSize: 15.5 }} title={b.version}>{b.version}</span>
         {b.version === current && <span className="k-pill k-tone-gold">{t("runtime.installed")}</span>}
+        {b.pending && <span className="k-pill k-tone-idle" style={{ flex: "none" }} data-testid="runtime-pending">{t("runtime.download.pill", { size: fmtBytes(b.pending.size) })}</span>}
       </span>
     ) },
     { key: "c", header: t("runtime.built"), width: "100px", render: (b) => <span style={{ fontSize: 16, color: "#d0beac" }}>{fmtAgo(b.created)}</span> },
@@ -123,8 +130,9 @@ export default function RuntimePage() {
       // (33.17) no action until the game's Kiln is read: without it every bundle would say Install (HTR, Play's card)
       if (!st) return null;
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
-      // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
-      const damaged = files.missing.length > 0 || files.changed.length > 0;
+      // Installing the same bundle restores missing or changed files, keeping changed copies in backups; and a Kiln an
+      // install left half installed (files the receipt does not list may be the other version's)
+      const damaged = files.missing.length > 0 || files.changed.length > 0 || !!st.halfInstalled;
       const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
       const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
@@ -183,6 +191,13 @@ export default function RuntimePage() {
         <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
       )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
       {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
+      {/* an install stopped and could not put every file back, or the launcher closed meanwhile: Play refuses every start
+          with Kiln until one goes through. Said here unless the change below says it already */}
+      {st?.halfInstalled && change?.state !== "running" && !(change?.state === "failed" && halfInstalled(change.error)) && (
+        <Banner tone="err" title={t("runtime.repair")} actions={!st.repairBlocked && installedBundle && (
+          <Button ref={files.missing.length === 0 && files.changed.length === 0 ? repairButton : undefined} size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
+        )}><span data-testid="runtime-half-status">{t("shell.runtimeHalf")}</span></Banner>
+      )}
       {st?.installed && coreStep(st, null).differs && (
         <Banner tone="warn" title={t("runtime.versionsDiffer")} actions={!st.repairBlocked && installedBundle && (
           <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.repair")}</Button>
@@ -223,10 +238,17 @@ export default function RuntimePage() {
         </Card>
       )}
 
-      <Card title={t("runtime.bundles")} sub={t("runtime.bundleCount", { count: bundles.data?.length ?? 0 })}>
+      <Card title={t("runtime.bundles")} sub={t("runtime.bundleCount", { count: bundles.data?.length ?? 0 })} actions={oldRuntimes}>
         {bundles.isLoading ? <Skeleton /> : bundles.error ? <EmptyState title={t("runtime.bundlesUnreadable")} hint={errorText(bundles.error)} /> : (
           <Table aria-label={t("runtime.bundlesLabel")} columns={cols} rows={bundles.data ?? []} rowKey={(b) => b.version} rowHeight={50}
             empty={<EmptyState title={t("runtime.noBundles")} />} />
+        )}
+        {pending && (
+          <p className="k-hint" style={{ margin: 0 }} data-testid="runtime-by-hand">
+            {rich("runtime.download.byHand", { size: fmtBytes(pending.zipSize), file: (
+              <button type="button" className="k-link" title={pending.zipUrl} data-menu-link={pending.zipUrl} onClick={() => void api.appOpenUrl(pending.zipUrl).catch((e) => toast.error(e))}>{pending.zipName}</button>
+            ) })}
+          </p>
         )}
         <DropZone variant="row" onPaths={(p) => p.forEach((x) => importB.mutate(x))} title={t("runtime.addBundle")} hint={importB.isPending ? t("runtime.readingBundle") : "kiln-runtime-<version>.zip"} pick={{ filters: [{ name: t("runtime.bundleFilter"), extensions: ["zip"] }], kind: "runtimeBundle" }} />
       </Card>
@@ -404,6 +426,7 @@ function InstallModal({ pick, side, receipt, disabled, onClose, onInstall }: {
           {t(mode === "parts" ? "runtime.applyParts" : "common.install")}
         </Button></>}>
       <span className="k-mono k-muted">{bundle.version}</span>
+      <DownloadSize bundle={bundle} />
       {mode === "parts" ? (
         <p className="k-hint" style={{ margin: 0 }}>{t("runtime.changePartsHint")}</p>
       ) : (

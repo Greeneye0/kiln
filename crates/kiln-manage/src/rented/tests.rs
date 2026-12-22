@@ -369,6 +369,27 @@ fn a_kiln_update_that_breaks_off_is_put_back_whole_at_the_next_connection_the_lo
 }
 
 #[test]
+fn a_rented_servers_plan_takes_only_the_runtime_its_caller_checked() {
+    let (f, t, layout, dirs, v2) = kiln_host(false);
+    let two = crate::bundle::find(&dirs, &v2).unwrap();
+    let checked = crate::bundle::read(&two.file).unwrap();
+    let plan = |file: &Path| super::kiln::plan_file("gtx", layout.clone(), &mut session(&f), file, Some(&checked), &mut NoProgress);
+    assert_eq!(plan(&two.file).unwrap().title, plan(&two.file).unwrap().title);
+    // the same version with other files took its place
+    let twin = t.path().join("twin");
+    std::fs::create_dir_all(&twin).unwrap();
+    let other = crate::paths::DataDirs::at(twin.join("data"));
+    assert_eq!(bundle(&other, &twin, "b", b"core three"), v2);
+    let e = plan(&crate::bundle::find(&other, &v2).unwrap().file).unwrap_err();
+    assert_eq!((e.code, e.detail.unwrap()[crate::bundle::SAID]["why"].as_str()), (ErrorCode::HashMismatch, Some("changed")));
+    // the checked file itself overwritten by that other one (an import or a download meanwhile): same name, same version
+    std::fs::copy(crate::bundle::find(&other, &v2).unwrap().file, &two.file).unwrap();
+    assert_eq!(crate::bundle::find(&dirs, &v2).unwrap().file, two.file);
+    let e = plan(&two.file).unwrap_err();
+    assert_eq!((e.code, e.detail.unwrap()[crate::bundle::SAID]["why"].as_str()), (ErrorCode::HashMismatch, Some("changed")));
+}
+
+#[test]
 fn a_finished_kiln_install_stays_in_when_its_cleanup_breaks_off() {
     let (f, _t, layout, dirs, v2) = kiln_host(false);
     let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();

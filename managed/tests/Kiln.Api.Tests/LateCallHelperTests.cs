@@ -217,7 +217,7 @@ public sealed class LateCallHelperTests : KilnTest
 
     // A reload of a retired mod: the same id and side, running. What Kiln.Saves asks before a retired instance's late save.
     [Fact]
-    public void Replaced_is_true_only_while_another_instance_of_the_same_mod_runs()
+    public void Replaced_is_true_while_a_later_instance_of_the_same_mod_runs_and_once_it_ran()
     {
         var old = NewMod("reloaded-lamp");
         old.Retire();
@@ -233,7 +233,8 @@ public sealed class LateCallHelperTests : KilnTest
         Assert.True(ModContext.Replaced(old));
         Assert.False(ModContext.Replaced(next));  // itself does not count
         next.Retire();
-        Assert.False(ModContext.Replaced(old));
+        Assert.True(ModContext.Replaced(old));    // what the later one saved still wins
+        Assert.False(ModContext.Replaced(next));  // the last one to run
         other.Retire();
     }
 

@@ -164,7 +164,7 @@ public static unsafe partial class Ui
         {
             ArgumentNullException.ThrowIfNull(draw);
             // a late call: no panel, neither Kiln's own nor one a gone mod's code would draw
-            if (!ModContext.TryCaller("Ui.Crafting.AddPanel", out var owner)) return UiModCalls.Nothing();
+            if (!ModContext.TryCaller("Ui.Crafting.AddPanel", null, out var owner, draw)) return UiModCalls.Nothing();
             UiEngine.EnsureStarted();
             UiModCalls.Watch(owner);
             var p = new Panel(title, draw, options ?? new CraftingPanelOptions(), owner);
@@ -285,7 +285,7 @@ public static unsafe partial class Ui
             ArgumentNullException.ThrowIfNull(recipes);
             // a late call adds nothing, not even as Kiln's own (whose additions no unload takes back)
             var api = tab ? "Ui.Crafting.AddTab" : into is not null ? "Ui.Crafting.AddSubcategoryTo" : "Ui.Crafting.AddSubcategory";
-            if (!ModContext.TryCaller(api, out var owner)) return null;
+            if (!UiModCalls.TryOwner(api, out var owner)) return null;
             var t = UiNative.Craft;
             if (t == null) return null;
             var ids = recipes.Distinct().ToArray();

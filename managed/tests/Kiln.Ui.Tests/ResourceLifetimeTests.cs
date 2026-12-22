@@ -25,7 +25,7 @@ public class ResourceLifetimeTests
         var mod = NewMod();
         mod.Retire();
         var image = new UiImage { Handle = 1, Owner = mod };
-        Assert.Throws<InvalidOperationException>(() => UiEngine.TrackImage(image));
+        As(mod, () => Assert.Throws<InvalidOperationException>(() => UiEngine.TrackImage(image)));
         Assert.Equal(0ul, image.Handle);
     }
 

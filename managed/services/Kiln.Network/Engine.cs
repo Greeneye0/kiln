@@ -42,7 +42,22 @@ internal static class NetEngine
             List<NetChannel> gone;
             lock (Lock)
             {
-                gone = Open_.Where(c => ReferenceEquals(c.Owner, mod)).ToList();
+                gone = [];
+                foreach (var c in Open_)
+                {
+                    if (ReferenceEquals(c.Owner, mod))
+                    {
+                        // one that other mods share goes on as the next one's (Open)
+                        var next = c.Sharers.Find(m => !m.Gone && !ReferenceEquals(m, mod));
+                        if (next is null)
+                        {
+                            gone.Add(c);
+                            continue;
+                        }
+                        c.Owner = next;
+                    }
+                    c.Forget(mod);
+                }
                 foreach (var k in Properties.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Properties.Remove(k);
                 ReplaySyncRequests.Remove(mod);  // its replay sync request goes with it (review-j3c)
             }
@@ -157,18 +172,29 @@ internal static class NetEngine
     private static NetChannel LateChannel(ModContext? owner, string name, string version, bool required, int maxMessageBytes, bool log = false)
     {
         if (log) ModContext.LateCall("Network.Channel", owner);
-        if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
+        // the retired instance's own call; never on a thread of the mod's that was still inside the call when it unloaded
+        if (owner is { Alive: false } && !ModContext.FiledAsKilns(owner)) throw new ObjectDisposedException(owner.Info.Id);
         var limit = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
         return new NetChannel(name, version, required, null, limit) { Closed = true };
     }
 
-    public static NetChannel Open(string name, string version, bool required, int maxMessageBytes)
+    /// <param name="name">The channel's name.</param>
+    /// <param name="version">Its version.</param>
+    /// <param name="required">A client lacking it counts as lacking the mod.</param>
+    /// <param name="maxMessageBytes">The most bytes of one message (0: the config's).</param>
+    /// <param name="calling">The code that opens it: a Kiln service's own channel is Kiln's whatever mod's thread the service
+    /// starts on (<see cref="ModContext.IsKilnsOwn"/>). It names no mod: a channel opened off the tick is the mod's whose
+    /// thread it is, as on the tick, also when a library's code opens it.</param>
+    public static NetChannel Open(string name, string version, bool required, int maxMessageBytes, System.Reflection.Assembly? calling = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         if (name.Length > 128 || version.Length > 64) throw new ArgumentException("channel name or version too long");
         // A late call (code of a mod that already unloaded): see LateChannel
-        if (!NetModCalls.TryCaller("Network.Channel", out var owner)) return LateChannel(owner, name, version, required, maxMessageBytes);
+        ModContext? owner = null;
+        if (!ModContext.IsKilnsOwn(calling) && !NetModCalls.TryCaller("Network.Channel", out owner))
+            return LateChannel(owner, name, version, required, maxMessageBytes);
+        var filedAsKilns = ModContext.FiledAsKilns(owner);
         OpenRaceForTests?.Invoke(owner);
         EnsureStarted();
         // it went gone since (logged once): as a late call
@@ -180,11 +206,21 @@ internal static class NetEngine
             var existing = Open_.FirstOrDefault(c => c.Name == name);
             if (existing != null)
             {
-                if (ReferenceEquals(existing.Owner, owner) && existing.Version == version) return existing;
+                if (existing.Version == version && ReferenceEquals(existing.Owner, owner)) return existing;
+                // Kiln's own calls and the ones 33.x filed as Kiln's (a live mod's, with no mod on the thread) were one owner
+                // there and got the same channel: they still do (on the mod's own thread an exception nobody catches ends the
+                // game). It closes with the last mod that shares it, never when Kiln opened it too.
+                if (existing.Version == version && (owner is null || filedAsKilns) && (existing.Owner is null || existing.FiledAsKilns))
+                {
+                    var sharer = owner is null ? existing.Owner : owner;
+                    if (sharer is not null && !existing.Sharers.Contains(sharer)) existing.Sharers.Add(sharer);
+                    if (owner is null) existing.Owner = null;
+                    return existing;
+                }
                 throw new InvalidOperationException($"channel {name} is already open (by {existing.Owner?.Info.Id ?? "kiln"}, v{existing.Version})");
             }
             var limit = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
-            ch = new NetChannel(name, version, required, owner, limit) { ServerId = _nextChannelId++ };
+            ch = new NetChannel(name, version, required, owner, limit) { ServerId = _nextChannelId++, FiledAsKilns = filedAsKilns };
             Open_.Add(ch);
         }
         Log(LogLevel.Info, $"channel {name} v{version} open (id {ch.ServerId}, {owner?.Info.Id ?? "kiln"})");
@@ -1644,7 +1680,7 @@ internal static class NetEngine
         var ctx = new NetContext(ch, p, dir);
         if (mt is null)
         {
-            if (ch.Raw is { } raw) NetModCalls.Invoke(ch.Owner, () => raw(ctx, msgId, body), $"{ch.Name} raw handler");
+            if (ch.Raw is { } raw) NetModCalls.Invoke(ch.RawOwner, () => raw(ctx, msgId, body), $"{ch.Name} raw handler");
             return;
         }
         if ((mt.Direction & dir) == 0 || mt.Handler is null) return;
@@ -1659,7 +1695,7 @@ internal static class NetEngine
             if (ch.DecodeErrors <= 5) Log(LogLevel.Warn, $"{ch.Name}: cannot decode {mt.Type.Name} from {p.Name}: {e.Message}");
             return;
         }
-        NetModCalls.Invoke(ch.Owner, () => mt.Handler(message, ctx), $"{ch.Name} {mt.Type.Name} handler");
+        NetModCalls.Invoke(mt.Owner, () => mt.Handler(message, ctx), $"{ch.Name} {mt.Type.Name} handler");
     }
 
     private static void ExpirePartial(NetPeer p, DateTime now)

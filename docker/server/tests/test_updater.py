@@ -161,6 +161,169 @@ class UpdaterTests(unittest.TestCase):
             )
             self.assertEqual(plan_offline.game_update_action, "offline_skip")
 
+    def test_a_half_installed_kiln_is_installed_again(self) -> None:
+        """An install stopped in the server folder and could not put every file back, or the container stopped while it
+        ran (kiln/.install.changing names the receipt as it was, kiln_manage::install::half_refusal): `kilnctl run`
+        refuses to start that folder, so the update cycle installs Kiln again even when the version is already the
+        target's. A receipt written since is an install that went through."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = make_env_for_root(root)
+            server_dir = root / "server"
+            state_dir = root / "state"
+            bundle = make_runtime_zip(root / "runtime.zip", "0.2.0-dev.32.33", ["11111111"])
+            (server_dir / "enshrouded_server.exe").write_bytes(b"MZ")
+            (server_dir / "dinput8.dll").write_bytes(b"stub")
+            (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+            (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+            (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+            receipt = server_dir / "kiln" / ".install.json"
+            receipt.write_text(json.dumps({"runtime": {"version": "0.2.0-dev.32.33"}}))
+            mark = server_dir / "kiln" / ".install.changing"
+
+            def plan():
+                return updater.evaluate_update_plan(server_dir, state_dir, "11111111", "0.2.0-dev.32.33", "dev.32.33", bundle, None, env)
+
+            self.assertFalse(plan().kiln_needs_update, "the same version, nothing stopped")
+            # the install began over this receipt and did not end
+            mark.write_text(json.dumps({"receipt": hashlib.sha256(receipt.read_bytes()).hexdigest()}))
+            half = plan()
+            self.assertTrue(half.kiln_needs_update, "a half-installed Kiln of the target's version")
+            self.assertTrue(any("partly installed" in n for n in half.notes), half.notes)
+            # a first install that stopped (no receipt then), and a mark nobody can read
+            mark.write_text(json.dumps({"receipt": None}))
+            receipt.unlink()
+            self.assertTrue(plan().kiln_needs_update)
+            receipt.write_text(json.dumps({"runtime": {"version": "0.2.0-dev.32.33"}}))
+            mark.write_text("{")
+            self.assertTrue(plan().kiln_needs_update)
+            # an install went through since: the receipt it wrote is another
+            mark.write_text(json.dumps({"receipt": "0" * 64}))
+            self.assertFalse(plan().kiln_needs_update)
+            self.assertEqual(updater.kiln_half_installed(server_dir), False)
+
+    def test_a_bundle_is_found_by_its_whole_version(self) -> None:
+        """find_local_bundle matched a version by substring and fell back to the first name in reverse name order:
+        0.2.0-dev.33.2 found the 33.22 bundle, and without a version 33.9 came before 33.22."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            state_dir = root / "state"
+            bundles = state_dir / "kiln" / "bundles"
+            for v in ("0.2.0-dev.33.22", "0.2.0-dev.33.9", "0.2.0-dev.33.2"):
+                make_runtime_zip(bundles / f"kiln-runtime-{v}.zip", v, ["11111111"])
+
+            def find(version: str | None, **kw: object) -> str | None:
+                found = updater.find_local_bundle(version, state_dir, baked_dir=root / "baked", **kw)
+                return found.name if found else None
+
+            self.assertEqual(find("0.2.0-dev.33.2"), "kiln-runtime-0.2.0-dev.33.2.zip")
+            self.assertEqual(find("0.2.0-dev.33.22+beta.1"), "kiln-runtime-0.2.0-dev.33.22.zip")
+            self.assertIsNone(find("0.2.0-dev.33.3", allow_fallback=False))
+            self.assertEqual(find(None), "kiln-runtime-0.2.0-dev.33.22.zip", "the newest version, not the last name")
+
+    def _half_installed(self, root: Path, versions: tuple[str, ...]) -> tuple[dict[str, str], Path, Path]:
+        """A server folder whose install of Kiln stopped over a 0.2.0-dev.33.22 receipt, with these bundles staged."""
+        env = make_env_for_root(root)
+        server_dir = root / "server"
+        state_dir = root / "state"
+        (server_dir / "enshrouded_server.exe").write_bytes(b"MZ")
+        (server_dir / "dinput8.dll").write_bytes(b"dll")
+        (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+        (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+        (server_dir / "savegame").mkdir(parents=True, exist_ok=True)
+        (server_dir / "savegame" / "world.dat").write_bytes(b"save")
+        (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+        receipt = server_dir / "kiln" / ".install.json"
+        receipt.write_text(json.dumps({"runtime": {"version": "0.2.0-dev.33.22"}}))
+        (server_dir / "kiln" / ".install.changing").write_text(
+            json.dumps({"receipt": hashlib.sha256(receipt.read_bytes()).hexdigest()}))
+        for v in versions:
+            make_runtime_zip(state_dir / "kiln" / "bundles" / f"kiln-runtime-{v}.zip", v, ["11111111"])
+        kctl = state_dir / "kiln" / "bin" / "kilnctl"
+        kctl.parent.mkdir(parents=True, exist_ok=True)
+        kctl.write_text("#!/bin/sh\nexit 0\n")
+        kctl.chmod(0o755)
+        return env, server_dir, state_dir
+
+    def test_offline_a_half_installed_kiln_is_installed_again_at_its_own_version(self) -> None:
+        """No release to go by (the feed cannot be reached): a half-installed Kiln was installed again from the first
+        bundle in reverse name order, 33.9 over a world that ran 33.22. It goes back to the receipt's version (what the
+        launcher's Repair installs), else a newer one, never an older one; with no receipt, the newest version."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env, server_dir, state_dir = self._half_installed(root, ("0.2.0-dev.33.9", "0.2.0-dev.33.22", "0.2.0-dev.33.2"))
+            bundles = state_dir / "kiln" / "bundles"
+            deployed: list[str] = []
+
+            def run() -> updater.UpdatePlan:
+                deployed.clear()
+                with mock.patch.object(updater, "resolve_target_kiln_release", return_value=(None, None)), \
+                     mock.patch.object(updater, "fetch_packs_index", return_value=None), \
+                     mock.patch.object(updater, "query_remote_steam_buildid", return_value=None), \
+                     mock.patch.object(updater, "deploy_kiln_bundle",
+                                       side_effect=lambda **kw: deployed.append(Path(str(kw["bundle_path"])).name)), \
+                     mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None):
+                    return updater.apply_coordinated_update(environ=env)
+
+            self.assertTrue(run().kiln_needs_update)
+            self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.22.zip"])
+            # only older versions at hand: nothing is installed (kilnctl run keeps refusing and says how to install)
+            (bundles / "kiln-runtime-0.2.0-dev.33.22.zip").unlink()
+            run()
+            self.assertEqual(deployed, [])
+            make_runtime_zip(bundles / "kiln-runtime-0.2.0-dev.33.23.zip", "0.2.0-dev.33.23", ["11111111"])
+            run()
+            self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.23.zip"])
+            # a first install that stopped (no receipt then): the newest version
+            (server_dir / "kiln" / ".install.json").unlink()
+            (server_dir / "kiln" / ".install.changing").write_text(json.dumps({"receipt": None}))
+            (bundles / "kiln-runtime-0.2.0-dev.33.23.zip").unlink()
+            run()
+            self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.9.zip"])
+            self.assertEqual((server_dir / "savegame" / "world.dat").read_bytes(), b"save")
+
+    def test_a_half_installed_kiln_newer_than_the_release_is_not_replaced_by_the_older_release(self) -> None:
+        """The channel's release is older than the half-installed Kiln (a newer one installed from elsewhere, or another
+        channel): the reinstall a half-installed Kiln forces took the older release over a world that ran the newer one.
+        It goes back to its own version; a pinned KILN_VERSION stays the user's choice."""
+        for pinned in (False, True):
+            with self.subTest(pinned=pinned), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env, _server, _state = self._half_installed(root, ("0.2.0-dev.33.21", "0.2.0-dev.33.22"))
+                if pinned:
+                    env["KILN_VERSION"] = "0.2.0-dev.33.21"
+                deployed: list[str] = []
+                with mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.21", "0.2.0-dev.33.21")), \
+                     mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=RuntimeError("no download here")), \
+                     mock.patch.object(updater, "fetch_packs_index", return_value=None), \
+                     mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                     mock.patch.object(updater, "deploy_kiln_bundle",
+                                       side_effect=lambda **kw: deployed.append(Path(str(kw["bundle_path"])).name)), \
+                     mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None):
+                    updater.apply_coordinated_update(environ=env)
+                self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.21.zip" if pinned else "kiln-runtime-0.2.0-dev.33.22.zip"])
+
+    def test_a_repair_alone_installs_the_same_version_without_the_feed_or_steam(self) -> None:
+        """UPDATE_ON_START=false (the manager's repair_only): the versions stay. Kiln is installed again at the receipt's
+        version from the bundles at hand; the feed, the packs index and Steam are not asked and the game is not updated."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env, server_dir, _state = self._half_installed(root, ("0.2.0-dev.33.9", "0.2.0-dev.33.22", "0.2.0-dev.33.23"))
+            deployed: list[str] = []
+            asked = AssertionError("asked the network in a repair")
+            with mock.patch.object(updater, "resolve_target_kiln_release", side_effect=asked), \
+                 mock.patch.object(updater, "fetch_packs_index", side_effect=asked), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", side_effect=asked), \
+                 mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=asked), \
+                 mock.patch.object(updater, "run_steamcmd_app_update", side_effect=asked), \
+                 mock.patch.object(updater, "deploy_kiln_bundle",
+                                   side_effect=lambda **kw: deployed.append(Path(str(kw["bundle_path"])).name)), \
+                 mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None):
+                plan = updater.apply_coordinated_update(environ=env, repair_only=True)
+            self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.22.zip"])
+            self.assertEqual(plan.game_update_action, "offline_skip")
+            self.assertEqual((server_dir / "savegame" / "world.dat").read_bytes(), b"save")
+
     def test_apply_coordinated_update_holds_game_and_deploys_kiln_only(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

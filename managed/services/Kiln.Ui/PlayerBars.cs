@@ -411,7 +411,7 @@ internal static unsafe class PlayerBarsRuntime
         }
         var rc = t->SetTickSpacing(UiValueBridge.OwnerOf(mod), (uint)bar, spacing);
         if (rc == PlayerBarsNative.Ok) return;
-        if (rc == PlayerBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == PlayerBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         if (rc == PlayerBarsNative.Unavailable)
             throw new KilnUnavailableException(Ui.PlayerBars.Capability, Capabilities.Why(Ui.PlayerBars.Capability) is { Length: > 0 } w
                 ? w : "kiln.ui.playerbars is not ready");
@@ -425,7 +425,7 @@ internal static unsafe class PlayerBarsRuntime
         var t = PlayerBarsNative.T;
         if (t == null) return;
         if (t->ClearTickSpacing(UiValueBridge.OwnerOf(mod), (uint)bar) == PlayerBarsNative.Revoked)
-            throw new InvalidOperationException("mod is unloading");
+            UiModCalls.Refuse(mod, "mod is unloading");
     }
 
     internal static float? GetTickSpacing(PlayerBar bar)
@@ -446,7 +446,7 @@ internal static unsafe class PlayerBarsRuntime
             throw new KilnUnavailableException(Ui.PlayerBars.CueCapability, Capabilities.Why(Ui.PlayerBars.CueCapability) is { Length: > 0 } w
                 ? w : "the HUD's focus-full event is not measured on this game build");
         var rc = PlayerBarsNative.T!->FocusFullCue(UiValueBridge.OwnerOf(mod));
-        if (rc == PlayerBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == PlayerBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         if (rc != PlayerBarsNative.Ok)
             throw new KilnUnavailableException(Ui.PlayerBars.CueCapability, "kiln.ui.playerbars refused the cue");
     }

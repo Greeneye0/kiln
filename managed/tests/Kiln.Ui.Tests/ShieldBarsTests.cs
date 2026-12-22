@@ -77,7 +77,9 @@ public sealed unsafe class ShieldBarsTests : IDisposable
     {
         var mod = HostAccess.CreateContext(new ModInfo("shield-test", "Shield", "1.0.0", Path.GetTempPath()), 42, Path.GetTempPath());
         mod.Retire(); // after Set's first alive check, before the write
-        Assert.Throws<InvalidOperationException>(() => ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, 42, 1, 0));
+        ModContext.CurrentMod = mod;
+        try { Assert.Throws<InvalidOperationException>(() => ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, 42, 1, 0)); }
+        finally { ModContext.CurrentMod = null; }
         Assert.False(ShieldBarsRuntime.TryShown(42, out _, out _));
     }
 

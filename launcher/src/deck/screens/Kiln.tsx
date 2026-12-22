@@ -5,10 +5,11 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import * as api from "../../api/commands";
 import { qk, useGame, useGameStatus, useRuntimeChanges } from "../../api/hooks";
-import { useTasks } from "../../ui";
+import { toast, useTasks } from "../../ui";
 import { useKilnInstall } from "../../shell/firstRun";
 import { installBundle, isOlder, runRuntimeChange } from "../../shell/runtimeChange";
 import { blockedLine } from "../../shell/RuntimeFailure";
+import { halfInstalled } from "../../shell/runtimeFiles";
 import { InstallDialog } from "../dialogs";
 import { switchUi } from "../mode";
 import { DeckButton, Dialog, HoldButton, Screen, Word } from "../ui";
@@ -40,6 +41,7 @@ export default function Kiln() {
   const blocked = !status.data || running || updating || busy;
   const bundle = k.bundles.find((b) => b.version === current);
   const closeRepair = () => setParams({}, { replace: true });
+  const why = blockedLine(change?.error, game?.platform);
 
   let say: string;
   if (!game) say = t("deck.shared.noGame");
@@ -56,7 +58,11 @@ export default function Kiln() {
             <p className="deck-line" data-testid="deck-kiln-task"><Word tone="ember">{change?.what}</Word> <span className="deck-dim">{task?.message ?? t("deck.shared.starting")}</span>
               {task?.progress != null && <span className="deck-bar" aria-hidden><i style={{ width: `${Math.round(task.progress * 100)}%` }} /></span>}</p>
           )}
-          {!busy && change?.state === "failed" && <p className="deck-line"><Word tone="err">{t("deck.shared.whatFailed", { what: change.what })}</Word> <span className="deck-dim">{blockedLine(change.error, game?.platform) ?? change.error?.message}</span></p>}
+          {/* while it downloads the runtime nothing is in the game yet */}
+          {busy && task?.stage === "runtime_download" && (
+            <DeckButton id="cancel-download" onClick={() => void api.taskCancel(task.id).catch((e) => toast.error(e))}>{t("common.cancel")}</DeckButton>
+          )}
+          {!busy && change?.state === "failed" && <p className="deck-line"><Word tone="err">{t("deck.shared.whatFailed", { what: change.what })}</Word> <span className="deck-dim">{[why, (!why || halfInstalled(change.error)) && change.error?.message].filter(Boolean).join(" ")}</span></p>}
           {!busy && change?.state === "done" && <p className="deck-line"><Word tone="ok">{t("deck.kiln.whatDone", { what: change.what })}</Word></p>}
           {running && <p className="deck-line"><Word tone="warn">{t("deck.shared.closeGameFirst")}</Word></p>}
           {updating && <p className="deck-line"><Word tone="warn">{t("deck.shared.steamUpdating")}</Word></p>}
@@ -85,8 +91,8 @@ export default function Kiln() {
       )}
       {wantRepair && fresh.error && <p className="deck-note">{api.toKilnError(fresh.error).message}</p>}
       {!game && <DeckButton id="go-home" onClick={() => nav("/deck")}>{t("deck.shared.home")}</DeckButton>}
-      {wantRepair && game && rt && rt.modified.length > 0 && (rt.repairBlocked ? <p className="deck-note">{rt.repairBlocked}</p>
-        : !bundle ? !k.loading && <><p className="deck-note">{t("runtime.filesMissingNoBundle", { count: rt.modified.length, version: current ?? "" })}</p>
+      {wantRepair && game && rt && (rt.modified.length > 0 || rt.halfInstalled) && (rt.repairBlocked ? <p className="deck-note">{rt.repairBlocked}</p>
+        : !bundle ? !k.loading && <><p className="deck-note">{rt.modified.length > 0 ? t("runtime.filesMissingNoBundle", { count: rt.modified.length, version: current ?? "" }) : t("shell.runtimeHalf")}</p>
           <DeckButton onClick={() => nav(`/runtime?${params}`)}>{t("deck.shared.desktopUi")}</DeckButton></>
         : !fresh.isFetching && !blocked && rt.proxy?.kind !== "shroudforge" && <Dialog name="repair" title={t("runtime.repair")} onClose={closeRepair} buttons={<>
           <DeckButton onClick={closeRepair}>{t("common.cancel")}</DeckButton>

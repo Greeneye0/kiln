@@ -61,13 +61,17 @@ export function runtimeToApply(status: GameStatus | undefined, shipped: string |
 /** One automatic install per update and game (a second runtime never follows by itself). */
 export const applyKey = (to: string, gameId: string) => `${to}|${gameId}`;
 
-/** Why it is not put in yet: the game's status has not loaded, the game runs, Steam is updating it. */
-export type ApplyWait = "loading" | "running" | "steam" | null;
-export function applyWait(status: GameStatus | undefined): ApplyWait {
+/** Why it is not put in yet: the game's status has not loaded, the game runs, Steam is updating it, or the runtime is
+ *  not downloaded (`pending`; null: the bundle list has not loaded). The launcher downloads it by itself, also
+ *  while the game runs (src-tauri pair.rs `start`), so Play is not held for that long; when that fails, Update game
+ *  does both. */
+export type ApplyWait = "loading" | "running" | "steam" | "download" | null;
+export function applyWait(status: GameStatus | undefined, pending: boolean | null = false): ApplyWait {
   if (!status) return "loading";
   if (status.running) return "running";
   if (status.steamUpdating) return "steam";
-  return null;
+  if (pending === null) return "loading";
+  return pending ? "download" : null;
 }
 
 /** The keys the automatic install already tried (applyKey), in this session: shell/UpdateNotice.tsx's install by itself

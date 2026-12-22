@@ -1142,6 +1142,7 @@ fn fallback_install_state(install: &GameInstall) -> crate::install::InstallState
         missing_parts: Vec::new(),
         switch_back: None,
         core_version: None,
+        half_installed: crate::install::half_refusal(&install.path).is_some(),
     }
 }
 

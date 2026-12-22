@@ -1,4 +1,5 @@
-"""Fail-closed decision for both published beta pointers. No network or shell calls."""
+"""Fail-closed decision for both published beta pointers, and for any channel when publish.sh goes on after a stop. No
+network or shell calls."""
 import argparse
 import json
 from pathlib import Path
@@ -34,6 +35,17 @@ def decide(target, live, force=False, disabled=False):
     return True, 'Both beta pointers are no newer than the release.'
 
 
+def again(target, live, channel):
+    """publish.sh runs again for a release that is published already: 0 move `channel` to it, 1 leave it (a newer build is
+    there by now), 2 nobody knows. `live`: the channel's manifest on frostdev.io and on GitHub; '' for one that is not there."""
+    if not valid_version(target) or not all(v == '' or valid_version(v) for v in live):
+        return 2, f"the {channel} channel's manifests name no version that can be compared ({', '.join(str(v) for v in live)})"
+    newer = [v for v in live if v and build_order(v, target) > 0]
+    if newer:
+        return 1, f'The {channel} channel stays: it offers {newer[0]} by now, newer than {target}.'
+    return 0, f'the {channel} channel moves to {target}'
+
+
 def read_manifest(path):
     try:
         return json.loads(Path(path).read_text())['version']
@@ -47,7 +59,13 @@ def main():
     p.add_argument('frostdev')
     p.add_argument('github')
     p.add_argument('--force', action='store_true')
+    p.add_argument('--again', metavar='CHANNEL')
     a = p.parse_args()
+    if a.again:
+        # no file: the host has no manifest there (a 404); an empty or broken one is one nobody can read
+        code, reason = again(a.target, ['' if not Path(f).exists() else read_manifest(f) for f in (a.frostdev, a.github)], a.again)
+        print(reason)
+        return code
     move, reason = decide(a.target, [read_manifest(a.frostdev), read_manifest(a.github)], force=a.force)
     print(reason)
     return 0 if move else 1

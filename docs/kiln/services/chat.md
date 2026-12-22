@@ -387,7 +387,9 @@ Commands.Register("time", ctx =>
   `Players` admin flags); without one, when their user group has `canKickBan`.
 - Ownership: commands, handlers and the admin check belong to the mod that registered them and are dropped when it
   unloads (hot reload included: `reload-test chat-test 5` -> 0 leaked contexts). Names are case-insensitive; another
-  mod's name throws, the same mod registering again replaces it. `Register` returns a disposable registration.
+  mod's name throws, the same mod registering again replaces it. `Register` returns a disposable registration. A call from a
+  mod's own thread, a timer or the rest of an `await` also replaces a command that Kiln, or another call of that kind,
+  registered, as before 1.0 (Kiln counted them all as its own then). A name a mod registered on the tick thread still throws.
 - Kiln's shared commands: a service's command tree that mods ask for (`CreatureAdminCommands.Register()`,
   `BuildCommands.Register()`) belongs to Kiln (owner `kiln`, node `kiln.command.<name>`). It is added once, however
   many mods ask, stays while one of their registrations is held, and goes when the last one is disposed or its mod

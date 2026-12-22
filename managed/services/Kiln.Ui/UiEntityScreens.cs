@@ -485,7 +485,8 @@ internal static unsafe class UiEntityScreens
                 case NotFound when nav != 0:  // the session ended (its ENDED event is coming or came)
                     throw new InvalidOperationException("the navigation session has ended");
                 case Revoked:
-                    throw new InvalidOperationException("the mod is unloading");
+                    UiModCalls.Refuse(mod);
+                    return Task.FromResult(Unloaded(target, screen));
                 default:
                     throw new InvalidOperationException($"Ui.OpenEntityScreen: kiln.ui.entityscreens refused the request ({rc})");
             }

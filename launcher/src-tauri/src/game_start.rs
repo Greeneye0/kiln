@@ -183,7 +183,8 @@ mod tests {
 
     /// The bytes literals of a piece of Python source (`b"…"`, `b'…'`, `rb"…"`, triple-quoted too), in order, read as a
     /// tokenizer would: comments and other strings (`"rb"`, docstrings, f-strings) are passed over, never taken for one.
-    fn python_bytes_literals(src: &str) -> Vec<&str> {
+    /// With each: whether it is a raw one (`rb`), which is how release.py writes its patterns.
+    fn python_bytes_literals(src: &str) -> Vec<(bool, &str)> {
         let s = src.as_bytes();
         let (mut out, mut i) = (Vec::new(), 0);
         while i < s.len() {
@@ -218,7 +219,7 @@ mod tests {
                 }
             }
             if bytes {
-                out.push(&src[i + open..j]);
+                out.push((prefix.contains('r'), &src[i + open..j]));
             }
             i = j + open;
         }
@@ -228,7 +229,23 @@ mod tests {
     #[test]
     fn the_python_reader_takes_only_bytes_literals() {
         let src = "X = [(\"a\", b\"one\"), rb'two'] # b\"not\"\nopen(f, \"rb\")\n\"\"\"doc b\"no\" \"\"\"\ny = B\"thr\\\"ee\"\n";
-        assert_eq!(python_bytes_literals(src), ["one", "two", "thr\\\"ee"]);
+        assert_eq!(python_bytes_literals(src), [(false, "one"), (true, "two"), (false, "thr\\\"ee")]);
+    }
+
+    /// The text every match of a release.py pattern begins with: up to its first character class, `\.` read as the dot it
+    /// is. None when that would not be all plain text (another escape, a group, a choice, a repeat), or is nothing.
+    fn pattern_start(pattern: &str) -> Option<String> {
+        let start = pattern.split('[').next()?.replace("\\.", "\0");
+        (!start.is_empty() && !start.contains(['\\', '.', '(', ')', '|', '*', '+', '?', '{', '^', '$', '\n'])).then(|| start.replace('\0', "."))
+    }
+
+    #[test]
+    fn a_pattern_is_compared_by_the_text_it_begins_with() {
+        assert_eq!(pattern_start(r"a\.com/b/v").as_deref(), Some("a.com/b/v"));
+        assert_eq!(pattern_start(r"kiln-[0-9]*\.zst").as_deref(), Some("kiln-"));
+        for no in ["", "[a]b", "a|b", "ab?", "a.b", r"a\db", "(ab)"] {
+            assert_eq!(pattern_start(no), None, "{no}");
+        }
     }
 
     /// The Nexus build's release check (tools/release/lib/release.py `updater --absent`) fails on any of the self-update's
@@ -240,18 +257,21 @@ mod tests {
         let from = py.find("UPDATE_FEEDS = [").expect("UPDATE_FEEDS in release.py");
         let to = from + py[from..].find("def updater_scan").expect("updater_scan in release.py");
         // the distribution markers are what the scan wants present, not absent
-        let needles: Vec<&str> =
-            python_bytes_literals(&py[from..to]).into_iter().filter(|n| !n.starts_with("KILN-LAUNCHER-DISTRIBUTION")).collect();
-        for n in &needles {
-            // an escape would be compared as its source text here: a needle that needs one has to be read another way
-            assert!(!n.is_empty() && !n.contains('\\') && !n.contains('\n'), "release.py needle {n:?} cannot be compared as written");
-        }
-        for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|"] {
-            assert!(needles.contains(&want), "release.py lost the needle {want}: {needles:?}");
+        let needles: Vec<String> = python_bytes_literals(&py[from..to])
+            .into_iter()
+            .filter(|(_, n)| !n.starts_with("KILN-LAUNCHER-DISTRIBUTION"))
+            .map(|(raw, n)| {
+                // an escape would be compared as its source text here: a needle that needs one has to be read another way
+                let text = if raw { pattern_start(n) } else { (!n.is_empty() && !n.contains(['\\', '\n'])).then(|| n.to_string()) };
+                text.unwrap_or_else(|| panic!("release.py needle {n:?} cannot be compared as written"))
+            })
+            .collect();
+        for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|", "github.com/frostdev-ops/kiln/releases/download/v"] {
+            assert!(needles.iter().any(|n| n == want), "release.py lost the needle {want}: {needles:?}");
         }
         for text in [URL.to_string(), url("dev"), AGENT.to_string(), HOST.to_string()] {
             for n in &needles {
-                assert!(!text.contains(n), "{text:?} holds the Nexus release check's needle {n:?}");
+                assert!(!text.contains(n.as_str()), "{text:?} holds the Nexus release check's needle {n:?}");
             }
         }
         // and the stats' launcher rule (frostdev.io stats/kiln-downloads.mjs: /kiln|tauri/i) sees it as the launcher

@@ -69,6 +69,9 @@ QuestProgress? p = Quests.Progress(q.FullId, who);        // p.StepId, p.Counter
 Quests.Signal("mymod.bell", who, 1);                      // custom objectives
 await Quests.Advance(q.FullId, who, "turnin");            // finishes the step; a deliver objective takes its items now
 ```
+A quest, quest NPC or dialogue defined from a mod's own thread, a timer or the rest of an `await` has its plain id as its
+`FullId` (`x`), with no mod in front. That is the id it had before 1.0, and players' progress is saved under it. Since 1.0
+it is the mod's all the same and goes when the mod unloads. Define in `OnLoad` to get `<your mod>:x`.
 
 | Member | Threads | Notes |
 |---|---|---|

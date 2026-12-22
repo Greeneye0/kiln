@@ -97,8 +97,10 @@ public static unsafe partial class Ui
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(actions);
         // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): no row, not even Kiln's own
-        if (!UiModCalls.TryCaller("Ui.AddSettingsActions", out var owner)) return UiModCalls.Nothing();
+        // no mod on the thread: the callbacks' mod, then the mod whose thread it is
+        if (!UiModCalls.TryThreadsMod("Ui.AddSettingsActions", out var owner)) return UiModCalls.Nothing();
         owner ??= SettingsActions.OwnerOf(actions);
+        if (owner is null && !UiModCalls.TryCaller("Ui.AddSettingsActions", out owner)) return UiModCalls.Nothing();
         if (UiModCalls.Late("Ui.AddSettingsActions", owner)) return UiModCalls.Nothing();
         return SettingsActions.Add(modId, actions, owner);
     }

@@ -83,6 +83,26 @@ public sealed class CreatureControlRetiredTests
         Assert.Single(kiln.FindLogs("control-retired: CreatureControl.Acquire was called after the mod unloaded, so it did nothing"));
     }
 
+    // Acquire tracks the mod (WatchRetirement): a late one that got that far kept the instance for the process.
+    [Fact]
+    public void A_late_Acquire_keeps_nothing_of_the_mod()
+    {
+        var kiln = new KilnHarness();
+        using var cleanup = kiln;
+        kiln.Boot();
+        kiln.Step(2);
+        var body = new EntityRef(kiln.Entities.Create(new WorldPosition(10, 0, 10)), 0);
+        Assert.True(LateCalls.Collected(kiln.Run(() => LateCalls.FromModCode(
+            () => HostAccess.CreateContext(new ModInfo("control-keeps", "Control keeps", "1", ""), Backend.Current.OwnerCreate("control-keeps"), ""),
+            typeof(ControlModCode), nameof(ControlModCode.Acquire), LateCallShapes.OnTick | LateCallShapes.NullUnderFlow, body))));
+    }
+
+    /// <summary>Run as a gone mod's code, from a copy of this assembly in its load context.</summary>
+    private static class ControlModCode
+    {
+        internal static void Acquire(EntityRef body) => CreatureControl.Acquire(body, ControlRole.PetFollow, new ControlRequestId(5));
+    }
+
     [Fact]
     public void A_live_mod_off_the_tick_still_gets_the_tick_refusal_and_a_boot_author_after_OnBoot_gets_nothing()
     {

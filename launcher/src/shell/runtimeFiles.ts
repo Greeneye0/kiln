@@ -62,6 +62,22 @@ export function blockedFile(e: Pick<KilnError, "detail"> | null | undefined): Bl
   return typeof path === "string" && path !== "" && typeof osError === "number" ? { path, osError } : null;
 }
 
+/** The install could not finish and could not put everything back either (kiln_manage::install::half_installed,
+ *  `detail.halfInstalled`): the game has neither the Kiln it had nor the new one whole, and must not start with it. */
+export function halfInstalled(e: Pick<KilnError, "detail"> | null | undefined): boolean {
+  const d = e?.detail;
+  return !!d && typeof d === "object" && !Array.isArray(d) && (d as { halfInstalled?: unknown }).halfInstalled === true;
+}
+
+/** `e` said as a half-installed Kiln (`detail.halfInstalled`), the way kiln_manage::install::half_installed says it: an
+ *  install that failed or was canceled over a game an earlier one left half installed leaves it so (undone, it is as it
+ *  was), also when the failure came before the install changed anything (a refused file, the download). */
+export function asHalfInstalled(e: KilnError): KilnError {
+  if (halfInstalled(e)) return e;
+  const d = e.detail;
+  return { ...e, detail: d && typeof d === "object" && !Array.isArray(d) ? { ...(d as object), halfInstalled: true } : d == null ? { halfInstalled: true } : { halfInstalled: true, detail: d } };
+}
+
 /** The part a failed install offers to leave out (kiln_manage::install::offer_without, `detail.withoutPart`): every file
  *  Windows or an antivirus refused, or that was gone when read back, belongs to it (GreenEye support). Null otherwise. */
 export function withoutPart(e: Pick<KilnError, "detail"> | null | undefined): string | null {

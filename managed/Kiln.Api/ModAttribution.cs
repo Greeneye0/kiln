@@ -358,6 +358,23 @@ internal static class ModAttribution
         return null;
     }
 
+    /// <summary>The assembly is one of Kiln's own services (<c>Kiln.Network</c>, <c>Kiln.Audio</c>, ...), so a call its code
+    /// makes with no mod on the thread is Kiln's own, whatever mod this logical thread descends from. False for Kiln.Api:
+    /// its task runner and dispatchers stand between a mod and a member when the JIT drops the mod's frame, so such a call is
+    /// the flow's mod's (<see cref="Calling"/>). False for what only shares Kiln's load context and stands in for a mod (the
+    /// tests and the in-process harness).</summary>
+    internal static bool IsKilnService(Assembly assembly) =>
+        KindOf(assembly) == AssemblyKind.Kiln && ReferenceEquals(Services.GetValue(assembly, static a =>
+            a != typeof(ModAttribution).Assembly && a.GetName().Name is { } name && name.StartsWith("Kiln.", StringComparison.Ordinal) &&
+            name != "Kiln.TestKit" && !name.EndsWith(".Tests", StringComparison.Ordinal) ? KilnMark : OtherMark), KilnMark);
+
+    /// <summary><see cref="IsKilnService(Assembly)"/> for a delegate handed over: a service's own method or a lambda that
+    /// captures nothing. False for a closure, which may hold a mod's delegate.</summary>
+    internal static bool IsKilnService(Delegate code) =>
+        IsKilnService(code.Method.Module.Assembly) && code.Target?.GetType().Name.StartsWith("<>c__DisplayClass", StringComparison.Ordinal) != true;
+
+    private static readonly ConditionalWeakTable<Assembly, object> Services = new();
+
     private enum AssemblyKind { Other, Framework, Kiln }
 
     private static readonly object FrameworkMark = new(), KilnMark = new(), OtherMark = new();

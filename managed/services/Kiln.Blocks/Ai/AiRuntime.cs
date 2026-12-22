@@ -29,6 +29,9 @@ internal static class AiRuntime
     private static readonly AiLimits Limits = new();
     private static readonly Dictionary<string, ModContext?> FilterContexts = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> FilterMods = new(StringComparer.Ordinal);
+    // The plain name of a filter a live mod registered with no mod on the thread (its own thread, a timer, an await), to its
+    // key "mod:name": 0.2.0-dev.33 kept such a filter under the plain name, which data files of every mod could give.
+    private static readonly Dictionary<string, string> PlainNames = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, ModInfo?> Instances = new(StringComparer.Ordinal);
     private static ulong _step;
     private static readonly HashSet<string> LifetimeWarnings = new(StringComparer.Ordinal);
@@ -321,7 +324,8 @@ internal static class AiRuntime
         // an await), the mod whose code the filter is, else the mod of the calling code (1.0, decision 3). Never Kiln's
         // ("kiln") for a live mod's filter: filed so, the mod's unload took Kiln's own filters with it, and its own stayed. A
         // late call (code of a mod that already unloaded; a boot author's after OnBoot) registers nothing, before any check.
-        if (!ModContext.TryCallerOrRetired("Blocks.SenseFilter", calling, out var context, filter)) return;
+        if (!ModContext.TryCallerOrRetired("Blocks.SenseFilter", out var onThread) ||
+            !ModContext.TryCallerOrRetired("Blocks.SenseFilter", calling, out var context, filter)) return;
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(filter);
         // the unloading instance's own call (Kiln running its code as it unloads): 0.2.0-dev.33.23's argument checks, then nothing
@@ -336,11 +340,21 @@ internal static class AiRuntime
             Filters[key] = filter;
             FilterContexts[key] = context;
             FilterMods[key] = mod;
+            // the plain name is the last registration's that had it in 0.2.0-dev.33: Kiln's own, or one with no mod on the thread
+            if (context is null) PlainNames.Remove(name);
+            else if (onThread is null && key != name) PlainNames[name] = key;
         }
         ObserveUnload(mod, filter, context?.Info);
     }
 
-    private static string FilterKey(string mod, string name) => !name.Contains(':') && Filters.ContainsKey($"{mod}:{name}") ? $"{mod}:{name}" : name;
+    // The key a data file of mod means by name: the mod's own filter; else the one that has the plain name (PlainNames, else
+    // the name as kept). Under Gate.
+    private static string FilterKey(string mod, string name)
+    {
+        if (name.Contains(':')) return name;
+        if ($"{mod}:{name}" is var own && Filters.ContainsKey(own)) return own;
+        return PlainNames.TryGetValue(name, out var key) && Filters.ContainsKey(key) ? key : name;
+    }
 
     internal static Func<NpcView, EntityId, bool>? FindFilter(string mod, string name)
     {
@@ -434,6 +448,7 @@ internal static class AiRuntime
                 Filters.Remove(name);
                 FilterContexts.Remove(name);
                 FilterMods.Remove(name);
+                foreach (var plain in PlainNames.Where(x => x.Value == name).Select(x => x.Key).ToList()) PlainNames.Remove(plain);
             }
             Limits.Release(mod);
             LifetimeWarnings.Remove(mod);

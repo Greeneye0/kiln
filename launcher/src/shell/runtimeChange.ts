@@ -8,6 +8,7 @@ import { invalidateGame, qk, useRuntimeChanges, type RuntimeChange } from "../ap
 import { installNote, runTask, toast, useToasts } from "../ui";
 import { notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
+import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { GREENEYE_DLL, GREENEYE_PART, partsWithout } from "./parts";
 import { confirmRollbackVoxelSafety } from "./sfiWarnings";
 import { compareKilnVersions } from "./voxelGuard";
@@ -39,6 +40,9 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
     toast.info(t("shell.runtimeChange.alreadyRunning"));
     return false;
   }
+  // an earlier try that left the game half installed: a try that does not go through leaves it so
+  const earlier = useRuntimeChanges.getState().last[gid];
+  const wasHalf = earlier?.state === "failed" && halfInstalled(earlier.error);
   const base: RuntimeChange = { what, version, taskId: null, state: "running", error: null, at: Date.now() };
   put(gid, base);
   let ok = false;
@@ -71,19 +75,33 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
     }
     ok = true;
   } catch (e) {
-    const err = api.toKilnError(e);
-    if (err.code !== "canceled") toast.error(err, blockedLine(err, game.platform) ?? undefined);
-    put(gid, { ...(useRuntimeChanges.getState().last[gid] ?? base), state: "failed", error: err });
+    const got = api.toKilnError(e);
+    const err = wasHalf ? asHalfInstalled(got) : got;
+    // the player's Cancel is no failure to show: the game is as it was. Half installed, that stays said (Play refuses)
+    if (err.code === "canceled" && wasHalf) put(gid, earlier!);
+    else if (err.code === "canceled" && halfInstalled(err)) put(gid, { ...base, state: "failed", error: err });
+    else if (err.code === "canceled") useRuntimeChanges.getState().clear(gid);
+    else {
+      toast.error(err, blockedLine(err, game.platform) ?? undefined);
+      put(gid, { ...(useRuntimeChanges.getState().last[gid] ?? base), state: "failed", error: err });
+    }
   }
   invalidateGame(qc, gid);
+  // the launcher's own runtime may have been downloaded for it, or a part of it
+  qc.invalidateQueries({ queryKey: qk.runtimeList });
   qc.invalidateQueries({ queryKey: ["engine_status", gid] });
   qc.invalidateQueries({ queryKey: ["doctor_scan", gid] });
   return ok;
 }
 
-/** A refused Play whose proxy was replaced by EMF or UAL: keep the reason, with a shortcut to Runtime's Repair. */
+/** A refused Play whose proxy was replaced by EMF or UAL, or whose Kiln an install left half installed: keep the reason,
+ *  with a shortcut to Runtime's Repair. */
 export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
   const k = api.toKilnError(e);
+  if (k.code === "refused" && halfInstalled(k)) {
+    useToasts.getState().push({ kind: "err", title: t("shell.play.halfInstalled"), actions: [{ label: t("runtime.repair"), onClick: open }] });
+    return true;
+  }
   const d = k.detail as { ualOverProxy?: unknown; emfOverProxy?: unknown; repairBlocked?: unknown } | null | undefined;
   if (k.code !== "refused" || (d?.ualOverProxy !== true && d?.emfOverProxy !== true) || d?.repairBlocked === true) return false;
   useToasts.getState().push({ kind: "err", title: d?.emfOverProxy === true ? t("shell.notices.emfLoaderReplacedKiln") : k.message, actions: [{ label: t("runtime.repair"), onClick: open }] });

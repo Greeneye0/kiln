@@ -181,8 +181,8 @@ public static class CreatureVariants
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
-    // Add's checks before it registers anything (the retired instance's own Register runs them, then registers nothing): an
-    // id and a base, an id no other owner holds, a base known now or later.
+    // Add's checks before it registers anything (also the retired instance's own Register, which then registers nothing): an
+    // id and a base, an id no other owner holds, a base known now or later (not a typo).
     private static void CheckAdd(CreatureVariant v, ulong owner)
     {
         if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
@@ -194,17 +194,11 @@ public static class CreatureVariants
 
     internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
     {
-        if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
-        if (string.IsNullOrWhiteSpace(v.Base)) throw new ArgumentException($"variant {v.Id} needs a base template");
-        if (ById.TryGetValue(v.Id, out var old) && old.Owner.Native != owner.Native)
-            throw new ArgumentException($"variant id '{v.Id}' belongs to {old.Owner.Name}");
+        CheckAdd(v, owner.Native);
         var e = new Entry { Variant = v, Owner = owner, Source = source };
+        // a kiln.content clone that is not in kiln.spawn's list yet: keep it and resolve on first use
         if (!TryResolveBase(e))
-        {
-            // a kiln.content clone that is not in kiln.spawn's list yet, or a typo: keep it and resolve on first use
-            if (!IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
             Backend.Current.Log(0, LogLevel.Info, $"Kiln.Creatures: variant {v.Id}: base '{v.Base}' is not loaded yet; resolved when it appears");
-        }
         ById[v.Id] = e;
         if (v.Persist && owner.Mod is { } mod) StartPersistPump(mod);
         return e;
@@ -408,6 +402,20 @@ public static class CreatureVariants
         return errors;
     }
 
+    // Creatures.Spawn refuses this name itself, before kiln.spawn is asked for a creature: null (thrown here), a variant whose
+    // base is not loaded, a blank name or an empty GUID, or no kiln.spawn. What only kiln.spawn can tell (an unknown template)
+    // is not one: it would have to be asked. For the retired instance's own call: true sends it to that refusal, and nothing
+    // can spawn on the way; it changes nothing (TryResolveBase would keep the base it finds).
+    internal static bool RefusedBeforeSpawning(string variantOrTemplate)
+    {
+        if (EntryOf(variantOrTemplate) is { } e)
+        {
+            if (e.BaseId == Guid.Empty && Resolve(e.Variant.Base) is null) return true;
+        }
+        else if (string.IsNullOrWhiteSpace(variantOrTemplate) || (Guid.TryParse(variantOrTemplate, out var g) && g == Guid.Empty)) return true;
+        return !global::Kiln.Spawn.Available;
+    }
+
     // mod: the spawning mod (Creatures.Spawn's caller; null: Kiln's own spawn)
     internal static async Task<EntityId> SpawnVariant(Entry e, WorldPosition pos, float yaw, CreatureSpawnOptions o, ModContext? mod)
     {
@@ -533,7 +541,9 @@ public static partial class Creatures
         // instance's own call gets 33.23's tick check (on a worker, its refusal), then spawns nothing (33.23 spawned there).
         if (!ModContext.TryCallerOrRetired("Creatures.Spawn", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("Creatures.Spawn");
-        if (ModContext.LateCall("Creatures.Spawn", mod)) return Task.FromResult(EntityId.None);
+        // (a name 33.23 refused before it asked kiln.spawn goes on to that refusal: a throw, or a faulted task)
+        if (!(mod is { Alive: false } && CreatureVariants.RefusedBeforeSpawning(variantOrTemplate)) && ModContext.LateCall("Creatures.Spawn", mod))
+            return Task.FromResult(EntityId.None);
         var o = options ?? new CreatureSpawnOptions();
         if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o, mod);
         return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o, mod);

@@ -53,6 +53,14 @@ describe("the Kiln the update brought", () => {
     expect(applyWait(status({ steamUpdateQueued: true }))).toBeNull();
     expect(applyWait(status({}))).toBeNull();
   });
+  test("a runtime that is not downloaded yet is waited for, after the game and Steam", () => {
+    expect(applyWait(status({}), true)).toBe("download");
+    expect(applyWait(status({}), null)).toBe("loading"); // the bundle list has not answered
+    expect(applyWait(status({}), false)).toBeNull();
+    expect(applyWait(status({ running: true }), true)).toBe("running");
+    expect(applyWait(status({ steamUpdating: true }), true)).toBe("steam");
+    expect(applyWait(undefined, true)).toBe("loading");
+  });
 });
 
 describe("Play's Update game banner (0.2.0-dev.31.12)", () => {

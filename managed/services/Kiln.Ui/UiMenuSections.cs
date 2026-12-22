@@ -256,8 +256,10 @@ public static unsafe partial class Ui
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(section);
         // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): refused, never Kiln's own
-        if (!UiModCalls.TryCaller("Ui.AddMenuSection", out var owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        // no mod on the thread: the callbacks' mod, then the mod whose thread it is
+        if (!UiModCalls.TryThreadsMod("Ui.AddMenuSection", out var owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
         owner ??= MenuSections.OwnerOf(section);
+        if (owner is null && !UiModCalls.TryCaller("Ui.AddMenuSection", out owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
         if (UiModCalls.Late("Ui.AddMenuSection", owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
         return MenuSections.Add(modId, section, owner);
     }

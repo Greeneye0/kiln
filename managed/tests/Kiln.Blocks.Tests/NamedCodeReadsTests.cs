@@ -238,10 +238,88 @@ public sealed class NamedCodeReadsTests : IDisposable
         boot.Retire();
     }
 
+    // 0.2.0-dev.33 kept a filter registered with no mod on the thread under its plain name, so another mod's data file that
+    // gave the plain name had it. It is kept as the mod's own now, and the plain name still finds it (DECISIONS "Late calls
+    // R6: a call from a mod's own thread is the mod's now", B); the last registration of a plain name has it, as before.
+    [Fact]
+    public void ASenseFilterFromAModsOwnThreadIsStillFoundByItsPlainNameFromEveryModsData()
+    {
+        const string name = P + "plain";
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("named-code-plain-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(NamedCodeBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, _ada);
+            void AdasThread() => code.GetType(typeof(NamedCodeBareThreadReads).FullName!)!
+                .GetMethod(nameof(NamedCodeBareThreadReads.RegisterFilter))!.Invoke(null, [name]);
+            AdasThread();
+
+            var adas = AiRuntime.Filters["l9-ada:" + name];
+            Assert.Same(adas, AiRuntime.FindFilter("l9-ada", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-bo", name, out var owner));                // another mod's data file
+            Assert.Same(_ada, owner);
+            var seen = As(_bo, () => Blocks.FindSenseFilter(name))!;
+            Assert.Equal(("l9-ada:" + name, "l9-ada", false), (seen.Name, seen.Mod, seen.Mine));  // shown by its new name
+            Assert.Equal(["l9-ada:" + name], As(_bo, () => Blocks.SenseFilters).Select(f => f.Name).Where(n => n.Contains(name, StringComparison.Ordinal)));
+
+            Func<NpcView, EntityId, bool> bos = (_, _) => false, kilns = (_, _) => true;
+            As(_bo, () => Blocks.SenseFilter(name, bos));                                         // on the tick: its own only
+            Assert.Same(bos, AiRuntime.FindFilter("l9-bo", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-other", name));
+
+            As(null, () => Blocks.SenseFilter(name, kilns));                                      // the last one has the plain name
+            Assert.Same(kilns, AiRuntime.FindFilter("l9-other", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-ada", name));
+            AdasThread();
+            Assert.Same(AiRuntime.Filters["l9-ada:" + name], AiRuntime.FindFilter("l9-other", name));
+
+            _ada.Retire();
+            AiRuntime.Retire("l9-ada");                                                            // its unload takes both names
+            Assert.Null(AiRuntime.FindFilter("l9-other", "l9-ada:" + name));
+            Assert.Same(kilns, AiRuntime.FindFilter("l9-other", name));
+        }
+        finally { alc.Unload(); }
+    }
+
+    // Brain, Target and AttackPicker from a mod's own thread are the mod's (1.0, decision 3): the name is as given, so data
+    // finds it as before, and its unload takes it. A gone mod's late call replaced the next load's code with its own for good;
+    // the unloading instance's own call gets 33.23's argument checks, then names nothing.
+    [Fact]
+    public void NamedCodeFromAModsOwnThreadIsTheModsAndAGoneModsCallNamesNothing()
+    {
+        const string name = P + "thread-brain";
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("named-code-brain-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(NamedCodeBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, _ada);
+            code.GetType(typeof(NamedCodeBareThreadReads).FullName!)!.GetMethod(nameof(NamedCodeBareThreadReads.RegisterNamed))!.Invoke(null, [name]);
+            Assert.Equal((name, "l9-ada", false), As(_bo, () => Blocks.FindBrain(name)) is { } b ? (b.Name, b.Mod, b.Mine) : default);
+            Assert.True(As(_ada, () => Blocks.FindTarget(name))!.Mine);
+            Assert.True(As(_ada, () => Blocks.FindAttackPicker(name))!.Mine);
+            _ada.Retire();
+            Assert.False(NpcRuntime.Brains.ContainsKey(name) || NpcRuntime.Targets.ContainsKey(name) || NpcRuntime.AttackPicks.ContainsKey(name));
+        }
+        finally { alc.Unload(); }
+
+        Func<NpcBrain> bos = () => null!;
+        As(_bo, () => Blocks.Brain(name, bos));
+        var gone = NewLoad("l9-gone", "Gone", 9706);
+        LateCalls.LateCall(gone, () =>
+        {
+            Blocks.Brain(name, () => null!);
+            Blocks.Target(name, _ => EntityId.None);
+            Blocks.AttackPicker(name, _ => null);
+        }, () => (ReferenceEquals(bos, NpcRuntime.Brains[name]), NpcRuntime.Targets.Count, NpcRuntime.AttackPicks.Count));
+        Assert.True(As(_bo, () => Blocks.FindBrain(name))!.Mine);
+        Assert.Throws<ArgumentException>(() => As(gone, () => Blocks.Brain(" ", bos)));
+        Assert.Throws<ArgumentNullException>(() => As(gone, () => Blocks.Target(name, null!)));
+    }
+
     [Fact]
     public void TheReadsAreAnyThreadAndNotInlined()
     {
-        foreach (var name in new[] { "FindBrain", "get_Brains", "FindTarget", "get_Targets", "FindAttackPicker", "get_AttackPickers" })
+        foreach (var name in new[] { "Brain", "Target", "AttackPicker", "FindBrain", "get_Brains", "FindTarget", "get_Targets", "FindAttackPicker", "get_AttackPickers" })
             Assert.True(typeof(NpcBlocksApi).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoInlining), name);
         foreach (var name in new[] { "FindSenseFilter", "get_SenseFilters" })
             Assert.True(typeof(AiRulesApi).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoInlining), name);
@@ -276,6 +354,15 @@ public static class NamedCodeBareThreadReads
     public static object? RegisterFilter(string name) => OnBareThread<object?>(() =>
     {
         Blocks.SenseFilter(name, (_, _) => true);
+        return null;
+    });
+
+    /// <summary>Registers a brain, a target picker and an attack picker named <paramref name="name"/> the same way.</summary>
+    public static object? RegisterNamed(string name) => OnBareThread<object?>(() =>
+    {
+        Blocks.Brain(name, () => null!);
+        Blocks.Target(name, _ => EntityId.None);
+        Blocks.AttackPicker(name, _ => null);
         return null;
     });
 

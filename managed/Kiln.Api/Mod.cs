@@ -295,7 +295,7 @@ public sealed class ModContext
     /// <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a mod's entry (its own
     /// channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
     /// (<see cref="LateCall"/>, logged once): the member does nothing. True with null: Kiln's own call (none of these names a
-    /// mod). A member that passes
+    /// mod, or the calling code and the delegate are a Kiln service's: <see cref="IsKilnsOwn"/>, asked first). A member that passes
     /// <paramref name="calling"/> is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c> and takes
     /// <c>Assembly.GetCallingAssembly()</c> itself, so the assembly is its caller's. Any thread.</summary>
     /// <param name="api">The member as the log says it.</param>
@@ -304,8 +304,12 @@ public sealed class ModContext
     /// <param name="code">A delegate the call hands over, whose mod comes before the calling code's; null when none.</param>
     /// <param name="kind">How the log line reads (<see cref="LateCall"/>).</param>
     internal static bool TryCaller(string api, System.Reflection.Assembly? calling, out ModContext? caller, Delegate? code = null,
-        LateCallKind kind = LateCallKind.DidNothing) =>
-        TryCaller(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind));
+        LateCallKind kind = LateCallKind.DidNothing)
+    {
+        caller = null;
+        return IsKilnsOwn(calling, code) ||
+               (TryCaller(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind)));
+    }
 
     /// <summary><see cref="TryCallerOrRetired(string, out ModContext?, LateCallKind)"/> with the attribution of
     /// <see cref="TryCaller(string, System.Reflection.Assembly?, out ModContext?, Delegate?, LateCallKind)"/>: the retired
@@ -313,8 +317,30 @@ public sealed class ModContext
     /// refusal; with no mod on the thread a live mod's call is that mod's, and a gone mod's is late (false, logged once).
     /// Any thread.</summary>
     internal static bool TryCallerOrRetired(string api, System.Reflection.Assembly? calling, out ModContext? caller,
-        Delegate? code = null, LateCallKind kind = LateCallKind.DidNothing) =>
-        TryCallerOrRetired(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind));
+        Delegate? code = null, LateCallKind kind = LateCallKind.DidNothing)
+    {
+        caller = null;
+        return IsKilnsOwn(calling, code) ||
+               (TryCallerOrRetired(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind)));
+    }
+
+    /// <summary>With no mod on the thread, a call one of Kiln's services makes for itself: the calling code
+    /// (<paramref name="calling"/>) and the delegate it hands over (<paramref name="code"/>), as far as given, are a service's
+    /// (<see cref="ModAttribution.IsKilnService(System.Reflection.Assembly)"/>). A service starts at its first use, with
+    /// <see cref="CurrentMod"/> cleared but often with the flow of the mod that used it: a live mod's own thread, or the rest
+    /// of a gone mod's Kiln task. What it opens and subscribes then is Kiln's, as in 0.2.0-dev.33.23: not that mod's, whose
+    /// unload would take it from everyone, and not a late call, whose inert answer the service would keep for the process.
+    /// Any thread.</summary>
+    internal static bool IsKilnsOwn(System.Reflection.Assembly? calling, Delegate? code = null) =>
+        CurrentMod is null && (calling is not null || code is not null) &&
+        (code is null || ModAttribution.IsKilnService(code)) && (calling is null || ModAttribution.IsKilnService(calling));
+
+    /// <summary>33.x filed this call as Kiln's own ("kiln"): <paramref name="caller"/> is a mod, but none runs on the thread,
+    /// so its flow, its code or its callback named it (<see cref="TryCaller(string, out ModContext?, LateCallKind)"/>). Since
+    /// 1.0 the call is the mod's. For a member that keeps something a 33.x game saved or another mod names under the caller's
+    /// id, or that refuses what another owner holds: it looks under "kiln" too, and does not throw where 33.x did not. Ask
+    /// right after the caller, on the calling thread. Any thread.</summary>
+    internal static bool FiledAsKilns(ModContext? caller) => caller is not null && CurrentMod is null;
 
     // No mod on the thread and no late flow (TryCaller passed with null): whose code is it?
     private static bool TryAttributed(string api, System.Reflection.Assembly? calling, Delegate? code, out ModContext? caller, LateCallKind kind)
@@ -351,22 +377,31 @@ public sealed class ModContext
         lock (LiveGate) LiveByInfo.AddOrUpdate(mod.Info, new WeakReference<ModContext>(mod));
     }
 
+    // The newest instance of each mod that has retired (the order of their making): an older one is replaced for good, also
+    // when no instance runs. Under LiveGate; holds no context.
+    private static readonly Dictionary<(string Id, ModSide Side), long> NewestRetired = [];
+    private static long _made;
+    private readonly long _order = Interlocked.Increment(ref _made);
+
     internal static ModContext? FindLive(ModInfo info)
     {
         lock (LiveGate)
             return LiveByInfo.TryGetValue(info, out var weak) && weak.TryGetTarget(out var mod) && mod.Alive ? mod : null;
     }
 
-    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs: a reload of it. What the retired
-    /// instance still saves then gives way to what that one saves (Kiln.Saves). A boot author's context whose OnBoot returned
-    /// runs nothing and does not count. Any thread.</summary>
+    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs, or ran since this one retired: a reload
+    /// of it. What the retired instance still saves then gives way to what that one saves or saved (Kiln.Saves). A boot author's
+    /// context whose OnBoot returned runs nothing and does not count. Any thread.</summary>
     internal static bool Replaced(ModContext mod)
     {
         lock (LiveGate)
+        {
+            if (NewestRetired.TryGetValue((mod.Info.Id, mod.Info.Side), out var newest) && newest > mod._order) return true;
             foreach (var (info, weak) in LiveByInfo)
                 if (info.Side == mod.Info.Side && string.Equals(info.Id, mod.Info.Id, StringComparison.Ordinal) &&
                     weak.TryGetTarget(out var other) && !other.Gone && !ReferenceEquals(other, mod))
                     return true;
+        }
         return false;
     }
 
@@ -637,6 +672,8 @@ public sealed class ModContext
             if (!Alive) return;
             _alive = false;
             if (LiveByInfo.TryGetValue(Info, out var weak) && weak.TryGetTarget(out var current) && ReferenceEquals(current, this)) LiveByInfo.Remove(Info);
+            // (a boot author's context after its OnBoot ran nothing since: it replaces none)
+            if (!BootEnded && _order > NewestRetired.GetValueOrDefault((Info.Id, Info.Side))) NewestRetired[(Info.Id, Info.Side)] = _order;
         }
         // (1) of TryRegister's ordering: whoever adds after this fence sees the mod gone, and whoever added before it is seen
         // by the cleanups below.

@@ -170,8 +170,10 @@ internal sealed class UiPlacer
         if (id != null) UiPlacements.EnsureLoaded();  // on the creating thread, never the render thread's first frame
     }
 
+    /// <param name="filedAsKilns">33.x kept this mod's window or screen under "kiln" (<see cref="ModContext.FiledAsKilns"/>):
+    /// what the player's file has there is this one's when it has none of its own (<see cref="UiPlacements.GoOnFromKilns"/>).</param>
     public static UiPlacer For(ModContext? owner, bool remember, string? placementId, Func<string> title, bool window,
-        (float X, float Y)? rememberPivot = null)
+        (float X, float Y)? rememberPivot = null, bool filedAsKilns = false)
     {
         string? id = null;
         if (remember)
@@ -180,7 +182,9 @@ internal sealed class UiPlacer
             if (string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("RememberPlacement needs a PlacementId or a title to remember the placement under", nameof(placementId));
         }
-        return new UiPlacer(owner?.Info.Id ?? "kiln", id, window, rememberPivot);
+        var placer = new UiPlacer(owner?.Info.Id ?? "kiln", id, window, rememberPivot);
+        if (filedAsKilns && owner is not null && id is not null) UiPlacements.GoOnFromKilns(owner.Info.Id, window, id);
+        return placer;
     }
 
     /// <summary>A pivot option is two fractions of the window, 0 to 1 each (<see cref="UiWindowOptions.FirstUsePivot"/>,
@@ -563,6 +567,10 @@ internal static class UiPlacements
     {
         /// <summary>The window's point (<c>PivotX</c>, <c>PivotY</c>) at (<c>X</c>, <c>Y</c>); null: only the centre is known.</summary>
         public (float X, float Y, float PivotX, float PivotY)? Anchor { get; init; }
+
+        /// <summary>33.x kept this window or screen under "kiln", and that entry is still in the file (<see cref="GoOnFromKilns"/>):
+        /// clearing the mod's placements clears it too, or the cleared place would be back at the next start.</summary>
+        public bool AlsoKilns { get; init; }
     }
 
     private static readonly object Lock = new();
@@ -617,11 +625,28 @@ internal static class UiPlacements
         }
     }
 
+    /// <summary>A live mod's screen or window made with no mod on the thread (its own thread, a timer, the rest of an await)
+    /// goes on from where the player left it on 33.x, which remembered it under "kiln": the mod's own entry wins, else it starts
+    /// as a copy of that one. The old entry stays in the file, so 33.x still finds it. Kiln's own remembered windows and
+    /// screens (ids that start with "kiln-" or "kiln.") are never taken over. Nothing is written until something changes.
+    /// Any thread.</summary>
+    public static void GoOnFromKilns(string mod, bool window, string id)
+    {
+        if (id.StartsWith("kiln-", StringComparison.Ordinal) || id.StartsWith("kiln.", StringComparison.Ordinal)) return;
+        lock (Lock)
+        {
+            LoadLocked();
+            if (!_entries.TryGetValue(("kiln", window, id), out var old)) return;
+            _entries[(mod, window, id)] = (_entries.TryGetValue((mod, window, id), out var own) ? own : old) with { AlsoKilns = true };
+        }
+    }
+
     public static void Put(string mod, bool window, string id, Entry entry)
     {
         lock (Lock)
         {
             LoadLocked();
+            if (_entries.TryGetValue((mod, window, id), out var was) && was.AlsoKilns) entry = entry with { AlsoKilns = true };
             _entries[(mod, window, id)] = entry;
             _dirty = true;
             if (_scheduled) return;
@@ -663,7 +688,8 @@ internal static class UiPlacements
             foreach (var k in _entries.Keys)
                 if (string.Equals(k.Mod, mod, StringComparison.Ordinal)) gone.Add(k);
             if (gone.Count == 0) return;  // nothing remembered: no write
-            foreach (var k in gone) _entries.Remove(k);
+            foreach (var k in gone)
+                if (_entries.Remove(k, out var e) && e.AlsoKilns) _entries.Remove(("kiln", k.Window, k.Id));
             _dirty = true;
             if (_scheduled) return;
             _scheduled = true;
@@ -797,7 +823,7 @@ internal static class UiPlacements
             Num(a, "x") is { } ax && Num(a, "y") is { } ay && Num(a, "pivotX") is { } px && Num(a, "pivotY") is { } py &&
             px is >= 0 and <= 1 && py is >= 0 and <= 1)
             anchor = (ax, ay, px, py);
-        return new Entry(x, y, w, h) { Anchor = anchor };
+        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True };
     }
 
     private static void Corrupt(string path, string why)
@@ -841,6 +867,7 @@ internal static class UiPlacements
                                 ["pivotX"] = a.PivotX,
                                 ["pivotY"] = a.PivotY,
                             };
+                        if (e.AlsoKilns) o["alsoUnderKiln"] = true;
                         ids[k.Id] = o;
                     }
                     if (ids.Count > 0) m[kind] = ids;
@@ -851,7 +878,8 @@ internal static class UiPlacements
             {
                 ["comment"] = "Kiln: where the player left mods' screens and windows that remember their placement (RememberPlacement). " +
                               "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1; anchor (optional): the point " +
-                              "pivotX, pivotY of the window (fractions of it) at x, y. Delete an entry, or the file, to forget it.",
+                              "pivotX, pivotY of the window (fractions of it) at x, y; alsoUnderKiln: an older Kiln kept it under " +
+                              "\"kiln\", and that entry is still there for it. Delete an entry, or the file, to forget it.",
                 ["version"] = FormatVersion,
                 ["mods"] = mods,
             };

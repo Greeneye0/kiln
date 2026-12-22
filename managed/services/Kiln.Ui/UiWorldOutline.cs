@@ -399,7 +399,7 @@ public static partial class Ui
         public static void ClearOutlines()
         {
             // a late call clears nothing: Kiln's own outlines (no mod) are not its
-            if (ModContext.TryCaller("Ui.World.ClearOutlines", out var mod)) WorldOutlines.ClearOf(mod, OutlineReason.Removed);
+            if (UiModCalls.TryOwner("Ui.World.ClearOutlines", out var mod)) WorldOutlines.ClearOf(mod, OutlineReason.Removed);
         }
     }
 }
@@ -429,11 +429,7 @@ internal static unsafe class WorldOutlines
         // a late call (code of an unloaded mod, or no mod under its flow): no outline, not even as Kiln's own. The handle
         // it gets has ended as the outlines of an unloading mod end.
         if (!UiModCalls.TryCaller("Ui.World.Outline", out var mod))
-        {
-            var none = new WorldOutline(0, entity, options, mod);
-            none.End(OutlineReason.ModUnloaded);
-            return none;
-        }
+            return OfUnloadedMod(entity, options, mod);
         UiModCalls.RequireAlive(mod);
         RenderNative.Outline o = new()
         {
@@ -448,6 +444,7 @@ internal static unsafe class WorldOutlines
         };
         ulong h = 0;
         var rc = t->AddOutline(UiValueBridge.OwnerOf(mod), entity.Value, &o, &h);
+        if (rc == UiValuesNative.Revoked && ModContext.FiledAsKilns(mod)) return OfUnloadedMod(entity, options, mod);
         if (rc != UiValuesNative.Ok || h == 0)
             throw rc switch
             {
@@ -465,6 +462,13 @@ internal static unsafe class WorldOutlines
         if (options.ThroughWalls) ThroughWalls.Started();
         if (!Watch(mod) || mod is { Gone: true }) Remove(outline, OutlineReason.ModUnloaded);  // it unloaded in between
         return outline;
+    }
+
+    private static WorldOutline OfUnloadedMod(EntityId entity, OutlineOptions options, ModContext? mod)
+    {
+        var none = new WorldOutline(0, entity, options, mod);
+        none.End(OutlineReason.ModUnloaded);
+        return none;
     }
 
     private static string Detail() => RenderNative.ReadOutlineStatus() is { } s ? RenderNative.DetailOf(s) : "";

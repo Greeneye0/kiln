@@ -80,6 +80,51 @@ internal static class LateCalls
     internal static void LateCall(ModContext mod, Action action, LateCallShapes shapes = LateCallShapes.All, Func<Exception, bool>? refused = null) =>
         LateCall(mod, action, static () => 0, shapes, refused);
 
+    // ---- does a late call keep the mod? ----
+
+    /// <summary>Runs the static method <paramref name="method"/> of <paramref name="code"/> as a mod's own code that calls
+    /// Kiln after the mod retired: from a second copy of its assembly, in a collectible load context that is the mod's, in
+    /// each of <paramref name="shapes"/> (<see cref="LateCall{T}"/>). Then nothing here holds the mod any more, and its load
+    /// context is unloading: <see cref="Collected"/> says whether Kiln still holds something of it (a delegate it kept, the
+    /// instance in a tracker).</summary>
+    /// <param name="load">Makes the mod's instance.</param>
+    /// <param name="code">A class whose static method makes the call with delegates of its own.</param>
+    /// <param name="method">The method (public or not); its arguments are <paramref name="args"/>, of types the test and
+    /// the copy share (Kiln's and the runtime's, never the test assembly's own).</param>
+    /// <param name="shapes">The shapes to run.</param>
+    /// <param name="args">The method's arguments.</param>
+    /// <returns>The mod's load context and its instance, held weakly.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static WeakReference[] FromModCode(Func<ModContext> load, Type code, string method, LateCallShapes shapes = LateCallShapes.All,
+        params object?[] args)
+    {
+        var mod = load();
+        var context = new System.Runtime.Loader.AssemblyLoadContext("late call of " + mod.Info.Id, isCollectible: true);
+        try
+        {
+            var copy = context.LoadFromAssemblyPath(code.Assembly.Location);
+            ModContext.Remember(copy, mod);
+            var call = copy.GetType(code.FullName!, throwOnError: true)!.GetMethod(method,
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new LateCallException($"{code.Name} has no static method {method}");
+            LateCall(mod, () => call.Invoke(null, System.Reflection.BindingFlags.DoNotWrapExceptions, null, args, null), shapes, static _ => false);
+        }
+        finally { context.Unload(); }
+        return [new WeakReference(context), new WeakReference(mod)];
+    }
+
+    /// <summary>Whether everything <see cref="FromModCode"/> gave is collected: no late call left a reference to it.</summary>
+    internal static bool Collected(WeakReference[] left)
+    {
+        for (var i = 0; i < 20 && Array.Exists(left, w => w.IsAlive); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        return !Array.Exists(left, w => w.IsAlive);
+    }
+
     /// <summary>The refusal a late call may still throw by default: an <see cref="InvalidOperationException"/> that says the
     /// mod has unloaded (the wording of 1.0's kept throws). Nothing else passes: not a tick-thread refusal (a member whose late
     /// check comes after its tick check throws one from a worker shape, which is what a late test must catch), and not the

@@ -351,7 +351,9 @@ public sealed unsafe class WindowIdTests : IDisposable
         var mod = Mod("busyhands");
         mod.Retire();
         var before = UiWindowIds.LiveCount;
-        Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(new UiWindow("late", _ => { }, new UiWindowOptions(), mod)));
+        ModContext.CurrentMod = mod;  // the retired instance's own call (from the mod's own thread it runs on: UiAttributionTests)
+        try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(new UiWindow("late", _ => { }, new UiWindowOptions(), mod))); }
+        finally { ModContext.CurrentMod = null; }
         Assert.Equal(before, UiWindowIds.LiveCount);
     }
 

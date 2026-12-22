@@ -458,7 +458,11 @@ public static partial class Render
             var b = options.ToNative();
             int rc;
             fixed (WorldFace* p = faces) rc = table->FacesCreate(UiModCalls.OwnerId(owner), &b, p, (uint)faces.Length, &handle);
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(owner);
+                return WorldFaceBatch.OfUnloadedMod(options, name);
+            }
             if (rc == 1) throw new ArgumentException("a face has a value that is not finite or lies beyond 65,536 m of the origin", nameof(faces));
             if (rc != 0 || handle == 0)
             {

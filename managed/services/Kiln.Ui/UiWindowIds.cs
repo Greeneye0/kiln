@@ -8,6 +8,12 @@
 using System.Globalization;
 using System.Text;
 
+//
+// A window a live mod makes off the tick thread (its own thread, a timer, the rest of an await) is that mod's since 1.0;
+// 0.2.0-dev.33 filed it as Kiln's, so what the player's imgui.ini holds for it is under "###kiln.w.kiln.". AcquireOffTick
+// keeps such a window on that id while the file has it and has nothing under the mod's own: its place, its size and its
+// tables' sort and column widths (keyed by a hash of the window's id, so they cannot be moved to another) are as the
+// player left them. A window the file does not know gets the mod's id.
 namespace Kiln;
 
 /// <summary>Makes the ImGui id of a <see cref="UiWindow"/> from its owner and its key (its
@@ -48,6 +54,18 @@ internal static class UiWindowIds
         }
     }
 
+    /// <summary><see cref="Acquire"/> for a window a live mod made with no mod on the thread
+    /// (<see cref="ModContext.FiledAsKilns"/>): the id 0.2.0-dev.33 gave it (Kiln's, numbered as then) when the player's
+    /// imgui.ini has that one and not the mod's own, else the mod's own. <c>Other</c> is the one not used: it is held as long
+    /// as the window lives (<see cref="Release"/> both), so the numbers of several windows with one name stay the same.
+    /// Reads the file at its first use. Any thread.</summary>
+    internal static (string Id, string Other) AcquireOffTick(string mod, string key)
+    {
+        var own = Acquire(mod, key);
+        var old = Acquire("kiln", key);
+        return SavedWindows.Has(old) && !SavedWindows.Has(own) ? (old, own) : (own, old);
+    }
+
     /// <summary>Gives <paramref name="id"/> back (the window was removed): the next window of the same name takes it, with
     /// the place and size it saved. Releasing an id twice, or one that was never acquired, does nothing.</summary>
     internal static void Release(string id)
@@ -65,6 +83,7 @@ internal static class UiWindowIds
     internal static void ResetForTests()
     {
         lock (Lock) Live.Clear();
+        SavedWindows.Forget();
     }
 
     /// <summary>The id before any "~n": "###kiln.w." + the mod + "." + the key, each cut to letters, digits and "-_." and
@@ -98,5 +117,58 @@ internal static class UiWindowIds
             h *= prime;
         }
         return ((h ^ (h >> 48)) & 0xFFFFFFFFFFFFUL).ToString("x12", CultureInfo.InvariantCulture);
+    }
+}
+
+/// <summary>Which windows the player's imgui.ini (<c>kiln/data/kiln.ui/imgui.ini</c>) held when this game started: kiln.ui
+/// reads it once and writes it on its own thread, and keeps the sections of windows nothing draws.</summary>
+internal static class SavedWindows
+{
+    private static HashSet<string>? _ids;
+
+    /// <summary>The file has a section for the window <paramref name="id"/> ("###kiln.w..."). Any thread but the render thread's
+    /// (the first call reads the file).</summary>
+    internal static bool Has(string id) => (Volatile.Read(ref _ids) ?? Load()).Contains(id);
+
+    /// <summary>The next <see cref="Has"/> reads the file again (tests).</summary>
+    internal static void Forget() => Volatile.Write(ref _ids, null);
+
+    private static HashSet<string> Load()
+    {
+        var path = Path.Combine(KilnPaths.Root, "data", "kiln.ui", "imgui.ini");
+        string text;
+        try
+        {
+            // kiln.ui may be replacing the file on its thread: never hold it back
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(file);
+            text = reader.ReadToEnd();
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            text = "";  // no game started here yet: nothing saved
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // not kept: the next window reads it again
+            UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (a window a mod opens from its own thread may not be where the player left it)");
+            return [];
+        }
+        var ids = Parse(text);
+        return Interlocked.CompareExchange(ref _ids, ids, null) ?? ids;
+    }
+
+    /// <summary>The window ids of an imgui.ini: its <c>[Window][id]</c> sections.</summary>
+    internal static HashSet<string> Parse(string ini)
+    {
+        const string start = "[Window][";
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in ini.AsSpan().EnumerateLines())
+        {
+            var l = line.TrimEnd();
+            if (l.StartsWith(start, StringComparison.Ordinal) && l.EndsWith("]", StringComparison.Ordinal))
+                ids.Add(l[start.Length..^1].ToString());
+        }
+        return ids;
     }
 }

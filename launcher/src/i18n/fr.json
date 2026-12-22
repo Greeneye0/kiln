@@ -4083,6 +4083,58 @@
     "addBundle": "Ajouter un paquet de runtime",
     "readingBundle": "Lecture du paquet…",
     "bundleFilter": "Runtime Kiln",
+    "download": {
+      "pill": "Non téléchargé ({size})",
+      "size": "{size} à télécharger",
+      "left": "Encore {left} sur {size} à télécharger",
+      "again": "Le fichier présent sur ce PC n'est pas le bon : il est téléchargé à nouveau.",
+      "byHand": "Pas d'internet sur ce PC ? Récupérez {file} ({size}) sur un autre et ajoutez-le ici.",
+      "error": {
+        "offline": "Kiln {kiln} n'a pas pu être téléchargé : les serveurs de téléchargement sont injoignables. Rien n'a été installé. Vérifiez la connexion internet de ce PC, puis réessayez. Si un antivirus ou un pare-feu bloque le téléchargement, la page Runtime indique le fichier à récupérer à la main.",
+        "stopped": "Le téléchargement de Kiln {kiln} s'est arrêté car la connexion a été perdue. Réessayez : il reprend là où il s'est arrêté.",
+        "unavailable": "Kiln {kiln} ne peut pas être téléchargé pour le moment. Rien n'a été installé. Réessayez plus tard, ou récupérez {file} vous-même et ajoutez-le sur la page Runtime.",
+        "full": "Il n'y a pas assez de place pour télécharger Kiln {kiln} : le disque du dossier de données de Kiln a {free} libres et il en faut {need}. Libérez de l'espace, puis réessayez.",
+        "unwritable": "Kiln n'a pas pu enregistrer le téléchargement dans {folder}. Vérifiez que le disque a de la place et qu'aucun antivirus ne bloque ce dossier, puis réessayez. Rien n'a été installé.",
+        "gone": "Un fichier téléchargé a disparu de {folder}. Un antivirus l'a peut-être supprimé : ajoutez une exclusion pour ce dossier, puis réessayez. Rien n'a été installé.",
+        "inTheWay": "{path} gêne le téléchargement. Déplacez-le ailleurs, puis réessayez.",
+        "wrongFile": "{name} n'est pas le Kiln {kiln} qui va avec ce lanceur. Le fichier est peut-être endommagé ou incomplet. Récupérez à nouveau {file} ici : {url}",
+        "changed": "Le fichier de Kiln {kiln} a changé pendant l'installation. Rien n'a été installé. Réessayez."
+      }
+    },
+    "old": {
+      "button": "Supprimer les anciens runtimes",
+      "buttonSize": "Supprimer les anciens runtimes ({size})",
+      "about": "Kiln ne peut pas distinguer un runtime laissé par un ancien lanceur d'un runtime ajouté à la main.",
+      "again": "Un runtime supprimé peut être téléchargé ou ajouté de nouveau.",
+      "againNexus": "Un runtime supprimé peut être ajouté de nouveau.",
+      "unread": "Kiln ne peut pas lire quel runtime est utilisé ici : {names}. Rien de ce qui pourrait en faire partie n'est proposé.",
+      "list": "Runtimes qui peuvent être supprimés",
+      "recent": "Un des deux plus récents, utile pour revenir en arrière",
+      "setAside": "Une ancienne copie que Kiln n'utilise plus",
+      "none": "Il n'y a rien à supprimer.",
+      "stay": "Ceux-ci restent",
+      "why": {
+        "launcher": "Appartient à ce lanceur",
+        "used": "Utilisé par {names}",
+        "installing": "En cours d'installation",
+        "unknown": "Peut-être utilisé par {names}"
+      },
+      "remove": {
+        "one": "Supprimer {count} runtime ({size})",
+        "other": "Supprimer {count} runtimes ({size})"
+      },
+      "removeNone": "Supprimer",
+      "removed": {
+        "one": "{count} runtime supprimé, {size} libérés",
+        "other": "{count} runtimes supprimés, {size} libérés"
+      },
+      "notAll": "Tout n'a pas été supprimé",
+      "freed": "{size} libérés.",
+      "failed": "{file} n'a pas pu être supprimé. Un antivirus ou un autre programme l'a peut-être ouvert.",
+      "changed": "{file} n'est plus le fichier de la liste.",
+      "gone": "{file} n'était déjà plus là.",
+      "kept": "{file} reste. {reason}."
+    },
     "uninstallAsk": "Désinstaller Kiln ?",
     "uninstallFiles": "Les fichiers non modifiés de Kiln quittent le dossier du jeu et les fichiers qu'il a remplacés reviennent, comme le dinput8.dll d'origine, sauf si un fichier d'un autre chargeur a pris son nom entre-temps : celui-ci reste, et le résultat indique où est l'original. Les copies de mods non modifiées qu'il a placées hors de kiln/ partent aussi ; celles qui ont été modifiées restent et sont listées. kiln/ (configurations, données, journaux) reste.",
     "uninstallEml": "Les archives du jeu modifiées par EML le restent. Pour annuler cela, désactivez d'abord les mods EML et lancez le jeu une fois via Kiln ; cela ne restaure que les archives écrites par le plugin EML de Kiln et non modifiées depuis. Les archives modifiées par un autre chargeur restent telles quelles.",
@@ -5230,6 +5282,7 @@
       "switchBackDetail": "Ce jeu avait Kiln {from} de la bêta ; celui de la version publiée va avec ce lanceur.",
       "profileNotReady": "Le jeu n’a pas démarré. Vérifiez votre profil dans les paramètres et réessayez. {reason}",
       "switchBackFailed": "Kiln {to} n'a pas pu être installé : le jeu se lance avec Kiln {from} de la bêta",
+      "halfInstalled": "Le jeu n'a pas démarré : Kiln n'est installé qu'en partie. Réparez Kiln, puis relancez le jeu",
       "directly": "Lancé directement.",
       "partsAdding": "Ajout du composant {parts} de Kiln avant le lancement du jeu",
       "partsAdded": "Composant {parts} de Kiln ajouté",
@@ -5710,6 +5763,7 @@
         "other": "{files} ont disparu du dossier du lanceur. Un antivirus les a peut-être mis en quarantaine. Restaurez-les depuis la quarantaine et ajoutez une exclusion, ou réinstallez le lanceur."
       }
     },
+    "runtimeHalf": "Kiln n'est installé qu'en partie dans ce jeu. Installez-le ou réparez-le à nouveau avant de jouer.",
     "runtimeBlocked": {
       "file": "Windows n'a pas laissé Kiln écrire {file}.",
       "why": "Un antivirus ou un autre programme le bloque peut-être.",
@@ -5793,7 +5847,8 @@
       "updatedTo": "Mis à jour vers {build}",
       "switchBack": "Ce jeu a Kiln {from} de la version de test ; ceci installe Kiln {to}.",
       "closeGame": "Fermez d'abord le jeu",
-      "updateGame": "Mettre à jour le jeu"
+      "updateGame": "Mettre à jour le jeu",
+      "afterDownload": "Kiln {version} est en cours de téléchargement. Il sera ensuite installé dans le jeu."
     },
     "useMods": {
       "notLoadedNow": "{name} n'est plus le profil chargé",

@@ -209,7 +209,8 @@ public static partial class Ui
     /// <see cref="UiWindowOptions.PlacementId"/> (else the title it was made with): a handle to dock your windows to
     /// (<see cref="UiWindow.DockTo"/>) or read whether it is open and where it is; null when that mod is not loaded or has no
     /// such window now (or its window does not accept docks). A window that does not accept docks is never found. Your own
-    /// mod's windows too. Any thread.</summary>
+    /// mod's windows too. A window a mod made from its own thread, a timer or after an await is that mod's since 1.0; "kiln",
+    /// which it was filed under before, still finds it, and the handle has the mod's id. Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.31.16, mod API 0.2.23 (GitHub issue 149).</remarks>
     /// <exception cref="ArgumentException">An empty or blank mod id or placement id.</exception>
     [AnyThread]
@@ -217,7 +218,10 @@ public static partial class Ui
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentException.ThrowIfNullOrWhiteSpace(placementId);
-        return UiEngine.FindDockable(modId, placementId) != null ? new UiWindowHandle(modId, placementId) : null;
+        // a mod's window made with no mod on the thread was "kiln"'s for other mods on 33.x: still found by that name, and
+        // the handle carries the mod's own
+        var w = UiEngine.FindDockable(modId, placementId) ?? (modId == "kiln" ? UiEngine.FindDockableFiledAsKilns(placementId) : null);
+        return w is null ? null : new UiWindowHandle(w.OwnerId, w.DockKey);
     }
 }
 
