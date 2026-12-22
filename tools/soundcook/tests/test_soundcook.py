@@ -12,6 +12,8 @@ recipe cooks with its override.
     python3 -m unittest discover -s tools/soundcook/tests -v
 The native helper is built on first use (tools/soundcook/native/build.sh, needs cc); its tests skip without it.
 """
+import contextlib
+import io
 import json
 import math
 import os
@@ -33,10 +35,11 @@ sys.path.insert(0, str(TOOL / "samples"))
 sys.path.insert(0, str(TOOL.parent / "kfc"))
 sys.path.insert(0, str(TOOL.parent / "kfc" / "tests"))
 
+import soundcook  # noqa: E402
 import tones  # noqa: E402
 from kfc import sound as S  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
-from sndcook import pcm as P, recipe, res as R  # noqa: E402
+from sndcook import gamesounds as GS, pcm as P, recipe, res as R  # noqa: E402
 from sndcook.native import Native, NativeError  # noqa: E402
 
 NATIVE = Native.find(log=lambda m: None)
@@ -539,6 +542,107 @@ class OverrideTests(unittest.TestCase):
         self.addCleanup(g.close)
         with self.assertRaises(recipe.RecipeError):
             recipe.run(self.path, g, NATIVE, log=lambda m: None)
+
+
+class GoneSoundTests(unittest.TestCase):
+    """A game sound an update took away is left out of its cue with a warning; any other missing take fails."""
+    GONE, GONE2 = "bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
+    TYPO = "aaaaaaaa-0000-4000-8000-00000000000f"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.game_dir = base / "game"
+        self.game_dir.mkdir()
+        self.snd = _synthetic_game(self.game_dir)[0]
+        self.root = base / "mod"
+        real = GS.FILE
+        self.addCleanup(setattr, GS, "FILE", real)
+        GS.FILE = base / "game-sounds.bin"   # an earlier build's sounds too: GONE and GONE2
+        GS.FILE.write_bytes(b"".join(sorted(map(GS.key, (self.snd, self.GONE, self.GONE2)))))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cook(self, cues, inputs=None, extra=()):
+        steps = [{"op": "sound", "name": "chime", "src": "../audio/chime.wav", "channels": "mono"}, *extra]
+        steps += [{"op": "cue", "name": n, **c} for n, c in cues.items()]
+        path = _mod(self.root, steps, {"inputs": inputs or {}})
+        g = recipe.Game(self.game_dir)
+        self.addCleanup(g.close)
+        r = recipe.run(path, g, NATIVE, update_manifest=True, log=lambda m: None)
+        return path, r, {o["name"]: o for s in r["steps"] for o in s["outputs"] if o["kind"] == "cue"}
+
+    def takes(self, name):
+        data = (self.root / "assets" / "cooked" / "sound" / f"{name}.cue.bin").read_bytes()
+        c = R.decode(R.load_bundled(), R.CUE, data)
+        return [e["value"]["sound"] for e in c["entries"]], c["avoidRepeatingLastX"], data
+
+    def test_a_gone_game_sound_is_left_out_with_a_warning(self):
+        chime = str(uuid.uuid5(uuid.UUID(NS), "sound:chime"))
+        cues = {"mix": {"sounds": [self.snd, self.GONE, "chime"], "avoidRepeatingLastX": 2},
+                "one": {"sounds": [self.GONE, self.GONE2, self.snd]},
+                "by_input": {"sounds": ["@old", "chime"]}}
+        inputs = {"old": {"guid": self.GONE2, "type": R.SOUND}}
+        _, r, out = self.cook(cues, inputs)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:3000])
+        self.assertEqual(self.takes("mix")[:2], ([self.snd, chime], 1))
+        self.assertEqual(self.takes("one")[:2], ([self.snd], 0))      # never below 0
+        self.assertEqual(self.takes("by_input")[0], [chime])
+        self.assertEqual(out["mix"]["warnings"],
+                         [f"this game build no longer has 1 of the game's sounds the cue names; it plays without: {self.GONE}"])
+        self.assertIn(f"2 of the game's sounds the cue names; it plays without: {self.GONE}, {self.GONE2}",
+                      out["one"]["warnings"][0])
+        first = [self.takes(n)[2] for n in cues]
+        self.cook(cues, inputs)
+        self.assertEqual([self.takes(n)[2] for n in cues], first)     # the same build, the same bytes
+
+    def test_the_warning_is_in_the_cooks_output(self):
+        path, _, _ = self.cook({"mix": {"sounds": [self.GONE, "chime"]}})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = soundcook.main(["--game", str(self.game_dir), "--no-native", "recipe", str(path), "--update-manifest"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn(f"  warning: this game build no longer has 1 of the game's sounds the cue names; it plays without: "
+                      f"{self.GONE}", out.getvalue())
+
+    def test_what_is_not_a_game_sound_still_fails(self):
+        own = str(uuid.uuid5(uuid.UUID(NS), "sound:not_cooked"))     # a sound of the mod's own that is missing
+        for label, bad in (("typo", self.TYPO), ("the mod's own", own)):
+            with self.subTest(label):
+                _, r, out = self.cook({"c": {"sounds": [self.snd, self.GONE, bad]}})
+                self.assertFalse(r["ok"])
+                self.assertFalse(out["c"]["checks"]["takes_exist"])
+                self.assertIn(f"not a sound of the game or of this recipe (a mistyped GUID?): {bad}", out["c"]["warnings"])
+                self.assertEqual(self.takes("c")[0], [self.snd, bad])
+        with self.subTest("a name"), self.assertRaisesRegex(recipe.RecipeError, "not a sound of this recipe"):
+            self.cook({"c": {"sounds": ["chmie"]}})
+
+    def test_no_take_left_still_fails(self):
+        _, r, out = self.cook({"c": {"sounds": [self.GONE, self.GONE2]}})
+        self.assertFalse(r["ok"])
+        self.assertFalse(out["c"]["checks"]["takes_exist"])
+        self.assertIn(f"none of the cue's takes left: {self.GONE}, {self.GONE2}", out["c"]["warnings"][0])
+
+    def test_other_missing_inputs_still_stop_the_cook(self):
+        old = {"old": {"guid": self.GONE, "type": R.SOUND}}
+        with self.assertRaisesRegex(recipe.RecipeError, "is not in"):
+            self.cook({"c": {"sounds": ["@typo", "chime"]}}, {"typo": {"guid": self.TYPO, "type": R.SOUND}})
+        with self.assertRaisesRegex(recipe.RecipeError, "is not in"):   # a step's own guid, not a take
+            self.cook({}, old, extra=[{"op": "sound", "name": "swap", "src": "../audio/t1.wav", "guid": "@old",
+                                       "mode": "override"}])
+
+    def test_the_list_only_grows_and_ships(self):
+        path = Path(self.tmp.name) / "list.bin"
+        path.write_bytes(GS.key(self.GONE))
+        self.assertEqual(GS.add(self.game_dir, path), (1, 1, 2))
+        self.assertEqual(GS.add(self.game_dir, path), (1, 0, 2))
+        self.assertEqual(GS.load(path), {GS.key(self.GONE), GS.key(self.snd)})
+        shipped = (TOOL / "types" / "game-sounds.bin").read_bytes()
+        keys = [shipped[i:i + GS.SIZE] for i in range(0, len(shipped), GS.SIZE)]
+        self.assertEqual(len(shipped) % GS.SIZE, 0)
+        self.assertGreater(len(keys), 16000)
+        self.assertEqual(keys, sorted(set(keys)))
 
 
 @unittest.skipUnless(HAVE_CLIENT, "no client folder copy: set KILN_TEST_GAME")
