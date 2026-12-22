@@ -3053,6 +3053,30 @@ void test_running_on_slopes() {
     }
 }
 
+// Flown with velocity orders that end with the landing, it sinks by itself like one that never had any.
+void test_running_down_a_slope_after_orders() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3221);
+    body.position = {0, 2, 0};
+    body.velocity = {12, 0, 0};
+    body.collider_ground_distance = 2;
+    const auto a = flying(h, 3221, h.momentum_profile(20, 8, 20, 24, 2, 90));
+    plane(h, 30, 0);
+    CHECK(h.fly(a, {12, -1, 0}) == KILN_FLIGHT_ACCEPTED);
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    const auto step = [&] {
+        h.tick();
+        return h.invoke_store(true, 3221).velocity;
+    };
+    CHECK(step().y == -1);  // the last order still counts for its step
+    for (int i = 0; i < 3; ++i) {
+        const auto v = step();
+        CHECK(v.x == 12 && std::abs(v.y + 3 + 12 * std::tan(30 * kPi / 180)) < 0.05);
+    }
+}
+
 // land starts from a fresh yes; cancel_landing and a broken-off landing fly on.
 void test_checked_landing() {
     Harness h;
@@ -4272,6 +4296,7 @@ int main() {
     test_landing_natural_ground();
     test_landing_on_natural_ground();
     test_running_on_slopes();
+    test_running_down_a_slope_after_orders();
     test_attitude_written_with_orders();
     test_attitude_input();
     test_attitude_levelled();

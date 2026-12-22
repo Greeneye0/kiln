@@ -795,6 +795,7 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     land.was_y = p.y;
     land.was_dt = placed ? dt : 0;
     land.fall = 0;
+    const bool ordered = f.velocity_order && current_ground_command(f.command_step, step);
     if (f.ground == KILN_FLIGHT_GROUND_FOUND && placed) {
         if (f.height <= kRunCheckHeight) {
             Look ahead{};
@@ -810,7 +811,7 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
         // Without an order it sinks towards the ground ahead: downhill the fall of the ground over a metre is added,
         // or it would never touch.
         const double speed = std::hypot(actual.x, actual.z), under = p.y - f.height;
-        if (!f.velocity_order && speed > 0.5) {
+        if (!ordered && speed > 0.5) {
             const KilnVec3 metre{p.x + actual.x / speed, p.y, p.z + actual.z / speed};
             KilnVec3 ground{};
             if (ray_down(f.owner, metre, p.y + 1, under - 2, &ground) == KILN_LANDING_OK && ground.y < under)
@@ -819,7 +820,6 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     }
     float distance = 0;
     const bool near = collider_distance(entity, &distance) && distance <= kRunSkim;
-    const bool ordered = f.velocity_order && current_ground_command(f.command_step, step);
     if (!near) land.skim = 0;
     else if (!ordered || carried) ++land.skim;
     return {{}, near && (distance <= kRunContact || land.skim >= kRunSkimSteps)};
