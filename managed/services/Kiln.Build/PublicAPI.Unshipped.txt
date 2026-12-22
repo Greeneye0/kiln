@@ -1,2 +1,4 @@
 #nullable enable
 Kiln.StructureRefusal.Revoked = 7 -> Kiln.StructureRefusal
+Kiln.BuildJobResult.CellsChanged.get -> long
+Kiln.BuildJobResult.CellsChanged.init -> void

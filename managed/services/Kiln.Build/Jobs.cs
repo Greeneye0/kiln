@@ -68,6 +68,10 @@ public sealed record BuildJobResult(bool Succeeded, bool Canceled, bool Rollback
     public bool NotUndoable { get; init; }
     /// <summary>Why <see cref="NotUndoable"/> is set; empty otherwise. Never null. Since 0.2.0-dev.32.16.</summary>
     public string NotUndoableReason { get; init; } = "";
+    /// <summary>How much the job wrote before it ended: <see cref="BuildJobProgress.CellsChanged"/> at that point (a
+    /// throwing partial native write is not counted). A job that did not succeed put them back when
+    /// <see cref="RollbackComplete"/>; otherwise some may remain, and <see cref="JournalId"/> undoes them. Since 1.0.</summary>
+    public long CellsChanged { get; init; }
     /// <summary>Never-null outcome name.</summary>
     public string DisplayName => Succeeded ? "Completed" : Canceled ? "Canceled" : "Failed";
 }
@@ -222,7 +226,8 @@ public sealed partial class BuildJob
         _edit = null;
         _reason = "server stopped before the build job could finish; no old-world writes will run in another session";
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(false, true, complete, 0, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
+        _completed.TrySetResult(new(false, true, complete, 0, _reason)
+            { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable, CellsChanged = _changed });
     }
     // split: budget is the whole per-tick budget, so a block bigger than it may go in parts (CellSlabs). Since
     // 0.2.0-dev.32.18 a visit uses all of the budget it is given: more slices follow while it lasts, of whole blocks only
@@ -355,7 +360,8 @@ public sealed partial class BuildJob
         if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
         _edit = null;
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
+        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason)
+            { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable, CellsChanged = _changed });
     }
 }
 

@@ -123,6 +123,10 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   three or more round zones, one of them a sphere, that meet with a few millimetres to spare have come to that. Where
   kiln.gameplay's table is missing, block edits and water are refused, and `PlanSite` and `ApplySite` report the
   conflict `Unavailable`; nothing is written.
+- **A refusal and what is already written (since 1.0).** A single edit is checked whole before it writes. A paste asks
+  about every one of its props before anything is written, so one refused prop (or one that cannot be checked) refuses
+  the whole paste. A paced edit (a job, a water fill or clear) can be refused after part of it is written: its result
+  says how much (`BuildJobResult.CellsChanged` with `RollbackComplete`; `WaterResult.CellsAdded` and `CellsRemoved`).
 
 ## Surface previews (since 0.2.0-dev.32.16)
 
@@ -670,7 +674,8 @@ rollback rather than being lost when the native error is thrown.
 
 `job.Progress` is an immutable snapshot for the queued transform (`TotalCells`, `CellsProcessed`, `CellsChanged`, `State`, `Reason`),
 `job.Cancel()` requests rollback, and `await job.Completed` returns `BuildJobResult`. Completed does not fault:
-`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId` and `Reason` describe the outcome. Cancellation and rollback
+`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId`, `Reason` and, since 1.0, `CellsChanged` (how much was written
+before it ended) describe the outcome. Cancellation and rollback
 are over subsequent ticks, not synchronous. Later changes are left alone during rollback too. Failed/incomplete
 rollback retains a history entry for the remaining edit (subject to the configured owner depth). Mod unload cancels
 a job and releases its kernel; the service continues rollback without invoking unloaded mod code. A server stop
