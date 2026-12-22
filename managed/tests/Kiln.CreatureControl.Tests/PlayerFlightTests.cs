@@ -31,6 +31,7 @@ public sealed unsafe class PlayerFlightTests
         public uint NextDriveResult = (uint)FlightResult.Accepted;
         public CreatureControlNative.FlightReadingReply NextReading;
         public CreatureControlNative.LandingCheckReply NextCheck;
+        public int ReadRc = CreatureControlNative.Ok;
         public uint? PreResult, PreTakeOff;  // what read_flight found in the caller's struct
         public int Total => TakeOffCalls + DriveCalls + ReadCalls + CheckCalls + LandCalls + CancelCalls;
     }
@@ -65,7 +66,7 @@ public sealed unsafe class PlayerFlightTests
         _stub.PreResult = r->Result;
         _stub.PreTakeOff = r->TakeOff;
         *r = _stub.NextReading;
-        return CreatureControlNative.Ok;
+        return _stub.ReadRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -424,6 +425,40 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(FlightResult.Accepted, kiln.Run(() => CreatureControl.DriveFlightVelocity(Authority, order)));
         Assert.Equal(tilted, Sent(_stub.LastVelocity));
     });
+
+    [Fact]
+    public void A_steps_own_reading_costs_no_garbage_and_never_throws() => OnStub(kiln =>
+    {
+        _stub.NextReading = new() { Phase = (uint)FlightPhase.Airborne, Step = 7, Ground = 1, Height = 3, Flags = 2 };
+        var (first, garbage, failed) = kiln.Run(() =>
+        {
+            var one = CreatureControl.FlightOf(5, Authority);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++) one = CreatureControl.FlightOf(5, Authority);
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            _stub.ReadRc = 4;
+            return (one, bytes, CreatureControl.FlightOf(5, Authority));
+        });
+        Assert.Equal((FlightPhase.Airborne, 7ul, 3f), (first.Phase, first.Step, first.Height));
+        Assert.True(CreatureControl.InFlight(first));
+        Assert.Equal(0, garbage);
+        Assert.Equal(default, failed);
+    });
+
+    [Theory]
+    [InlineData(FlightPhase.TakingOff, FlightResult.Accepted, 1ul, true)]
+    [InlineData(FlightPhase.Airborne, FlightResult.Accepted, 1ul, true)]
+    [InlineData(FlightPhase.Airborne, FlightResult.LandingAborted, 1ul, true)]
+    [InlineData(FlightPhase.Landing, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Falling, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Airborne, FlightResult.NotStarted, 1ul, false)]  // the engine flies it by itself
+    [InlineData(FlightPhase.Grounded, FlightResult.NotStarted, 1ul, false)]
+    [InlineData(FlightPhase.TimedOut, FlightResult.NotReady, 1ul, false)]
+    [InlineData(FlightPhase.LostAuthority, FlightResult.NoAuthority, 1ul, false)]
+    [InlineData(FlightPhase.Airborne, FlightResult.Accepted, 0ul, false)]    // nothing read
+    public void A_flight_of_Kilns_is_under_way_only_between_its_take_off_and_its_touch_down(FlightPhase phase, FlightResult result,
+        ulong step, bool under) =>
+        Assert.Equal(under, CreatureControl.InFlight(new FlightReading { Phase = phase, Result = result, Step = step }));
 
     [Fact]
     public void A_reading_leaves_out_what_the_flags_and_the_height_do_not_say() => OnStub(kiln =>

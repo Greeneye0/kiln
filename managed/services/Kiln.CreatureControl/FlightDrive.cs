@@ -323,6 +323,24 @@ public static unsafe partial class CreatureControl
         return ConvertReading(in reply);
     }
 
+    // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
+    // lease's own owner, without garbage, and never a throw. Default (step 0) where nothing can be read: a ride on the ground
+    // needs no flight service. Tick thread.
+    internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority)
+    {
+        var table = PlayerFlight(Entry.ReadFlight);
+        if (table == null || table->ReadFlight == null || owner == 0) return UnavailableReading();
+        var key = FlightKey(authority);
+        var reply = EmptyReading();
+        return table->ReadFlight(owner, &key, &reply) == CreatureControlNative.Ok ? ConvertReading(in reply) : default;
+    }
+
+    // A flight of Kiln's is under way: taken off and not down again. The engine flying a body by itself (a stock flyer) is
+    // none: the reading says NotStarted there.
+    internal static bool InFlight(in FlightReading reading) =>
+        reading.Step != 0 && reading.Result != FlightResult.NotStarted &&
+        reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling;
+
     /// <summary>Whether a landing right below would be accepted, and why not. Since 1.0.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>

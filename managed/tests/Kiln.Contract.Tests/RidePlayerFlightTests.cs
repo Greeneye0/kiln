@@ -29,12 +29,19 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         public readonly List<uint> EndAs = [];
         public ulong Lease = 100;
         public bool Released, LeaseLost, HoldLost;
+        public ulong Transition = 5;
+        public bool LeaseWaits;             // another lease still has the body
 
         public bool Flight;                 // a flight record exists on the lease
         public FlightPhase Phase;
         public ulong Step = 10;
         public float Clearance = 5;
         public uint InspectResult;          // FlightResult of inspect_flight with a flight
+        public bool EngineFlies;            // the engine flies the body by itself: no flight of Kiln's
+        public FlightResult Refusal;        // the service reads nothing: gone (Unavailable), or it no longer lets the lease (NoAuthority)
+        public bool ReadFails;              // read_flight answers an error
+        public LandingRefusal Below = LandingRefusal.None;  // what the reading says about the ground below
+        public bool TouchingDown;           // the engine owns the touchdown: a landing can't be broken off any more
         public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads;
         public Vector3 Move, Velocity;
         public CreatureControlNative.GroundCommand Ground;
@@ -279,18 +286,18 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
 
     private static void Lease(CreatureControlNative.State* state, ulong lease)
     {
-        var active = !S.Released && !S.LeaseLost;
+        var active = !S.Released && !S.LeaseLost && !S.LeaseWaits;
         *state = new CreatureControlNative.State
         {
             Size = (uint)sizeof(CreatureControlNative.State),
-            LeaseState = (uint)(active ? ControlLeaseState.Active : ControlLeaseState.Released),
+            LeaseState = (uint)(active ? ControlLeaseState.Active : S.LeaseWaits ? ControlLeaseState.Pending : ControlLeaseState.Released),
             RequestedRole = (uint)ControlRole.Ridden,
             EffectiveRole = (uint)ControlRole.Ridden,
             Body = new CreatureControlNative.BodyKey { WorldEpoch = 99, BodyGeneration = 7, Entity = Body },
             Lease = lease,
             WinningLease = active ? lease : 0,
             RequestId = 1,
-            TransitionSequence = 5,
+            TransitionSequence = S.Transition,
         };
     }
 
@@ -372,12 +379,15 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         return 0;
     }
 
-    // inspect_flight as the native service answers: no record says LostAuthority with NotStarted; Falling says LostAuthority.
+    // inspect_flight as the native service answers: no record says LostAuthority with NotStarted; Falling and a lost flight say
+    // LostAuthority with NoAuthority.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Inspect(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
     {
-        if (!S.Flight) State(state, FlightPhase.LostAuthority, (uint)FlightResult.NotStarted);
-        else if (S.Phase == FlightPhase.Falling) State(state, FlightPhase.LostAuthority, (uint)FlightResult.Accepted);
+        if (S.Refusal != 0) State(state, FlightPhase.LostAuthority, (uint)S.Refusal);
+        else if (!S.Flight) State(state, FlightPhase.LostAuthority, (uint)FlightResult.NotStarted);
+        else if (S.Phase is FlightPhase.Falling or FlightPhase.LostAuthority)
+            State(state, FlightPhase.LostAuthority, (uint)FlightResult.NoAuthority);
         else State(state, S.Phase, S.InspectResult);
         return 0;
     }
@@ -421,16 +431,36 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     private static int ReadFlight(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightReadingReply* reply)
     {
         S.Reads++;
+        if (S.ReadFails) return 5;
+        if (S.Refusal != 0)
+        {
+            *reply = new CreatureControlNative.FlightReadingReply
+            {
+                Size = (uint)sizeof(CreatureControlNative.FlightReadingReply), Phase = (uint)FlightPhase.LostAuthority,
+                Result = (uint)S.Refusal, TakeOff = (uint)S.Refusal, Height = -1,
+                Landing = new()
+                {
+                    Refusal = (uint)(S.Refusal == FlightResult.NoAuthority ? LandingRefusal.NoAuthority : LandingRefusal.Unavailable),
+                },
+            };
+            return 0;
+        }
+        var phase = S.Flight ? S.Phase : S.EngineFlies ? FlightPhase.Airborne : FlightPhase.Grounded;
         *reply = new CreatureControlNative.FlightReadingReply
         {
             Size = (uint)sizeof(CreatureControlNative.FlightReadingReply),
-            Phase = (uint)(S.Flight ? S.Phase : FlightPhase.Grounded),
-            Result = (uint)FlightResult.Accepted,
-            TakeOff = (uint)FlightResult.Accepted,
+            Phase = (uint)phase,
+            Result = (uint)(!S.Flight || phase == FlightPhase.Grounded ? FlightResult.NotStarted
+                : phase is FlightPhase.TakingOff or FlightPhase.Airborne ? FlightResult.Accepted
+                : phase == FlightPhase.LostAuthority ? FlightResult.NoAuthority : FlightResult.NotReady),
+            TakeOff = (uint)(phase == FlightPhase.Grounded || !S.Flight ? FlightResult.Accepted : FlightResult.NotReady),
             Step = ++S.Step,
             Height = S.Clearance,
             Ground = (uint)FlightGround.Ground,
-            Landing = new() { Refusal = (uint)LandingRefusal.None, Step = S.Step },
+            Landing = new()
+            {
+                Refusal = (uint)(phase == FlightPhase.Airborne ? S.Below : LandingRefusal.NotFlying), Step = S.Step,
+            },
         };
         return 0;
     }
@@ -463,7 +493,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     private static int CancelLanding(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
     {
         S.Cancels++;
-        if (S.Phase == FlightPhase.Landing) S.Phase = FlightPhase.Airborne;
+        if (S.Phase == FlightPhase.Landing && !S.TouchingDown) S.Phase = FlightPhase.Airborne;
         State(state, S.Phase, (uint)FlightResult.Accepted);
         return 0;
     }
@@ -630,8 +660,9 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
 
     public override void Dispose()
     {
-        S.Pending = null;
-        S.Veto = false;
+        // Whatever a test left in the way: the seat table is one for all tests, so no ride may outlive its own.
+        Confirm();
+        (S.Veto, S.HoldLost, S.LeaseWaits, S.ReadFails, S.Refusal) = (false, false, false, false, default);
         HostAccess.Current = Mod;
         foreach (var id in _boarded) RideSeats.EndAs(id, RideExit.LetGo);
         Step(3);
@@ -849,6 +880,32 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     }
 
     [Fact]
+    public void AMoveBackWhileTheFirstIsOnItsWayIsStillAMove()
+    {
+        var id = Ride();
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(id, Front).Status);
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(id, Saddle).Status);
+        Assert.Equal((Saddle, (AttachmentOffset?)Saddle), (Now(id).Offset, Now(id).MovingTo));  // Front is under way, then back
+        Confirm();
+        Step();
+        Assert.Equal((Front, (AttachmentOffset?)Saddle), (Now(id).Offset, Now(id).MovingTo));
+        Confirm();
+        Step();
+        Assert.Equal((Saddle, (AttachmentOffset?)null, 2), (Now(id).Offset, Now(id).MovingTo, S.Updates));
+    }
+
+    [Fact]
+    public void TheOffsetIsTheRelationsAlsoWhenTheModMovedItsRiderThroughTheAttachment()
+    {
+        var id = Ride();
+        S.Offset = Back;
+        Step();
+        Assert.Equal((Back, (AttachmentOffset?)null), (Now(id).Offset, Now(id).MovingTo));
+        Assert.Equal(new RideMove(RideMoveStatus.There, RideReason.None, Back), RideSeats.Move(id, Back));
+        Assert.Equal(new RideMove(RideMoveStatus.Moving, RideReason.None, Back), RideSeats.Move(id, Saddle));
+    }
+
+    [Fact]
     public void AMoveThatFailsLeavesTheRiderWhereTheyAre()
     {
         var id = Ride();
@@ -986,6 +1043,36 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     }
 
     [Fact]
+    public void ATakeOffOnceTheEngineSetsTheCreatureDownIsNotReadyAndTheEndGoesOn()
+    {
+        var id = Ride();
+        Fly(id);
+        Assert.Equal(RideReason.Voluntary, RideSeats.End(id).Reason);
+        S.TouchingDown = true;
+        var late = RideSeats.TakeOff(id);
+        Assert.Equal((FlightResult.NotReady, FlightPhase.Landing), (late.Result, late.Phase));
+        Assert.Equal(RideReason.Voluntary, Now(id).Reason);
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (Now(id).Status, Now(id).Reason));
+    }
+
+    [Fact]
+    public void TheSnapshotHasThePhaseOfTheModsOwnCallAtOnce()
+    {
+        var id = Ride();
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        Assert.Equal(FlightPhase.TakingOff, Now(id).FlightPhase);
+        S.Phase = FlightPhase.Airborne;
+        Step();
+        Assert.True(RideSeats.Land(id).Ok);
+        Assert.Equal(FlightPhase.Landing, Now(id).FlightPhase);
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        Assert.Equal(FlightPhase.Airborne, Now(id).FlightPhase);
+        Assert.Equal(FlightPhase.Landing, RideSeats.End(id).FlightPhase);
+    }
+
+    [Fact]
     public void ABrokenOffLandingAndAKnockDownKeepTheRide()
     {
         var id = Ride();
@@ -1063,6 +1150,110 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         Assert.Equal((RideStatus.Ended, RideReason.Unavailable), (Now(next).Status, Now(next).Reason));
     }
 
+    [Theory]
+    [InlineData(FlightResult.Unavailable, RideReason.Unavailable)]
+    [InlineData(FlightResult.NoAuthority, RideReason.AuthorityLost)]
+    public void AFlightThatCanNoLongerBeReadEndsTheRideInTheAir(FlightResult refusal, RideReason reason)
+    {
+        var id = Ride();
+        Fly(id);
+        var ground = S.GroundDrives;
+        S.Refusal = refusal;  // read_flight and inspect_flight both answer without a step
+        Step(3);
+        Assert.Equal((RideStatus.Ended, reason), (Now(id).Status, Now(id).Reason));
+        Assert.Equal((ground, 1, 0), (S.GroundDrives, S.Releases, S.OldLands));
+    }
+
+    [Fact]
+    public void AReadingThatFailsOnceDoesNotEndAFlight()
+    {
+        var id = Ride();
+        Fly(id);
+        var (ground, drives) = (S.GroundDrives, S.Drives);
+        S.ReadFails = true;  // inspect_flight still knows the flight
+        Step(2);
+        Assert.Equal((RideStatus.Active, FlightPhase.Airborne), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((ground, drives + 2), (S.GroundDrives, S.Drives));
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((RideStatus.Active, ground + 1), (Now(id).Status, S.GroundDrives));
+    }
+
+    [Fact]
+    public void ALostFlightEndsTheRideInsteadOfWalkingInTheAir()
+    {
+        var id = Ride();
+        Fly(id);
+        var ground = S.GroundDrives;
+        S.Phase = FlightPhase.LostAuthority;  // the reading has its step
+        Step(3);
+        Assert.Equal((RideStatus.Ended, RideReason.AuthorityLost), (Now(id).Status, Now(id).Reason));
+        Assert.Equal((ground, 1), (S.GroundDrives, S.Releases));
+    }
+
+    [Fact]
+    public void ANewLeaseTransitionEndsTheRideAlsoWhenTheCreatureTookOffInTheSameStep()
+    {
+        var id = Ride();
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        S.Transition++;
+        Step(3);
+        Assert.Equal((RideStatus.Ended, RideReason.AuthorityLost), (Now(id).Status, Now(id).Reason));
+    }
+
+    [Theory]
+    [InlineData(LandingRefusal.NoGround)]
+    [InlineData(LandingRefusal.NotLoaded)]
+    [InlineData(LandingRefusal.Uneven)]
+    [InlineData(LandingRefusal.Blocked)]
+    [InlineData(LandingRefusal.Water)]
+    public void EndOverABadPlaceSaysSoAtOnceAndTheRideGoesOn(LandingRefusal below)
+    {
+        var id = Ride();
+        Fly(id);
+        S.Below = below;
+        var stays = RideSeats.End(id);
+        Assert.Equal((RideStatus.Active, RideReason.ProtectionUnavailable, 0), (stays.Status, stays.Reason, S.OldLands));
+        Assert.Equal(below, RideSeats.ReadFlight(id).Landing.Refusal);
+        var drives = S.Drives;
+        Step();
+        Assert.Equal((RideStatus.Active, RideReason.None, drives + 1), (Now(id).Status, Now(id).Reason, S.Drives));
+
+        S.Below = LandingRefusal.Pending;  // not looked yet: Kiln tries
+        Assert.Equal((RideReason.Voluntary, 1), (RideSeats.End(id).Reason, S.OldLands));
+    }
+
+    // ---- a ride without a flight call: as in 33.26 ----
+
+    [Fact]
+    public void ACreatureTheEngineFliesIsRiddenAsBefore()
+    {
+        var id = Ride();
+        S.EngineFlies = true;  // a stock flyer: no flight of Kiln's on the lease
+        var ground = S.GroundDrives;
+        Step(3);
+        Assert.Equal((RideStatus.Active, ground + 3), (Now(id).Status, S.GroundDrives));
+        Assert.Equal((0, 0), (S.Drives, S.Starts));
+        Assert.Equal(FlightPhase.Airborne, Now(id).FlightPhase);
+        var ended = RideSeats.End(id);  // gets off in place, no landing first
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary, 1, 0), (ended.Status, ended.Reason, S.Ends, S.OldLands));
+    }
+
+    [Theory]
+    [InlineData(FlightResult.Unavailable, false)]
+    [InlineData(FlightResult.NoAuthority, false)]  // the switch playerFlight is off
+    [InlineData(default(FlightResult), true)]
+    public void AGroundRideDoesNotNeedAFlightReading(FlightResult refusal, bool fails)
+    {
+        var id = Ride();
+        (S.Refusal, S.ReadFails) = (refusal, fails);
+        var ground = S.GroundDrives;
+        Step(3);
+        Assert.Equal((RideStatus.Active, ground + 3, FlightPhase.Grounded), (Now(id).Status, S.GroundDrives, Now(id).FlightPhase));
+        var ended = RideSeats.End(id);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary, 1), (ended.Status, ended.Reason, S.Ends));
+    }
+
     // ---- a flying seat ----
 
     [Fact]
@@ -1093,8 +1284,29 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     {
         var id = Ride();
         var reading = RideSeats.ReadFlight(id);
-        Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.Accepted, (FlightResult?)FlightResult.Accepted),
+        Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.NotStarted, (FlightResult?)FlightResult.Accepted),
             (reading.Phase, reading.Result, reading.TakeOff));
+    }
+
+    [Fact]
+    public void AReadingSaysWhyThereIsNone()
+    {
+        var boarding = RideSeats.Board(Seat(), new EntityId(Rider));
+        _boarded.Add(boarding.Id);
+        S.LeaseWaits = true;
+        var early = RideSeats.ReadFlight(boarding.Id);  // the lease isn't the ride's yet: nothing was read
+        Assert.Equal(((FlightResult?)null, (FlightResult?)null, LandingRefusal.Pending, 0ul),
+            (early.Result, early.TakeOff, early.Landing.Refusal, early.Step));
+
+        S.LeaseWaits = false;
+        Step();
+        S.Attachment = AttachmentStatus.Active;
+        Step();
+        S.Refusal = FlightResult.NoAuthority;  // what the service answers for a rider's lease with playerFlight off
+        Backend.Features.Remove(RideSeats.FlightRiddenCapability);
+        var off = RideSeats.ReadFlight(boarding.Id);
+        Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.Unavailable, (FlightResult?)FlightResult.Unavailable, LandingRefusal.Unavailable),
+            (off.Phase, off.Result, off.TakeOff, off.Landing.Refusal));
     }
 
     [Fact]
@@ -1149,6 +1361,11 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
 
         (S.Flight, S.Phase) = (false, FlightPhase.Grounded);
         Tick();
+        Tick();
+        Assert.NotEqual(air, gaits.Reason);
+        Assert.NotNull(gaits.MeasuredSpeed);
+
+        S.EngineFlies = true;  // no flight of Kiln's: the driver goes on, as in 33.26
         Tick();
         Assert.NotEqual(air, gaits.Reason);
         Assert.NotNull(gaits.MeasuredSpeed);

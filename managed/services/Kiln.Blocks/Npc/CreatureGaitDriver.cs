@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>Selects authored ground animation gaits using motion measured while a mod holds the body. While the body is in
-/// the air (since 1.0) the driver waits, and goes on after the touch-down.</summary>
+/// <summary>Selects authored ground animation gaits using motion measured while a mod holds the body. While the body is on a
+/// flight of Kiln's, from the take-off to the touch-down (since 1.0), the driver waits, and goes on by itself after it.</summary>
 [ServerOnly]
 public sealed class CreatureGaitDriver
 {
@@ -63,7 +63,7 @@ public sealed class CreatureGaitDriver
             Invalidate("Ground control ended.");
             return;
         }
-        if (InTheAir(control))
+        if (CreatureControl.InFlight(CreatureControl.FlightOf(_owner.Owner, control)))
         {
             Invalidate("The creature is in the air.");
             return;
@@ -119,14 +119,6 @@ public sealed class CreatureGaitDriver
         RequestedState = state;
         Reason = null;
     }
-
-    // A flight of the lease, whoever started it. An answer that says nothing (Step 0: no table) is not the air.
-    private static bool InTheAir(ControlLeaseSnapshot control) =>
-        CreatureControl.ReadFlight(control) is
-        {
-            Step: not 0,
-            Phase: FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling,
-        };
 
     /// <summary>Releases the animation request and forgets the speed history. Call before a teleport.</summary>
     [TickThreadOnly]

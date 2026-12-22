@@ -51,7 +51,7 @@ internal interface IRideBinding
     RideDrive DriveMode { get => RideDrive.Seat; set { } }
     FlightState TakeOff(FlightTakeOff takeOff) => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
     LandingCheck Land(FlightLanding landing) => new() { Refusal = LandingRefusal.Unavailable };
-    FlightReading ReadFlight() => RideSeatCoordinator.NoReading;
+    FlightReading ReadFlight() => CreatureControl.NoAuthorityReading();
 }
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
@@ -147,13 +147,6 @@ internal sealed class RideSeatCoordinator
 
     internal static FlightState NoFlight => new(FlightPhase.LostAuthority, FlightResult.NoAuthority, 0, default, null);
     internal static LandingCheck NoLanding => new() { Refusal = LandingRefusal.NoAuthority };
-    internal static FlightReading NoReading => new()
-    {
-        Phase = FlightPhase.LostAuthority,
-        Result = FlightResult.NoAuthority,
-        TakeOff = FlightResult.NoAuthority,
-        Landing = NoLanding,
-    };
 
     // The calling mod's ride that is boarding or active.
     private Entry? Riding(RideSessionId id, ulong owner) =>
@@ -166,7 +159,7 @@ internal sealed class RideSeatCoordinator
         if (entry.Status != RideStatus.Active) return new(FlightPhase.Grounded, FlightResult.NotReady, 0, default, null);
         var state = entry.Binding.TakeOff(takeOff);
         // The newest order wins: a take-off breaks off a landing, and an end that only waited to get off.
-        if (state.Result == FlightResult.Accepted && state.Phase != FlightPhase.Landing)
+        if (state.Result == FlightResult.Accepted)
         {
             if (entry.LandingPending)
             {
@@ -185,7 +178,7 @@ internal sealed class RideSeatCoordinator
     }
 
     internal FlightReading ReadFlight(RideSessionId id, ulong owner) =>
-        Riding(id, owner) is { } entry ? entry.Binding.ReadFlight() : NoReading;
+        Riding(id, owner) is { } entry ? entry.Binding.ReadFlight() : CreatureControl.NoAuthorityReading();
 
     internal RideSnapshot SetDrive(RideSessionId id, ulong owner, RideDrive drive)
     {
@@ -236,13 +229,14 @@ internal sealed class RideSeatCoordinator
         return RideReason.None;
     }
 
-    // Each step: the place on its way is confirmed once the relation carries it, or given up; then the newest is sent.
+    // Each step: the relation says where the rider is, also when the mod moved them through its attachment handle. The place
+    // on its way is confirmed once the relation carries it, or given up; then the newest is sent.
     private static void Follow(Entry entry, AttachmentSnapshot current)
     {
+        entry.Offset = current.Relation.Offset;
         if (entry.Sent is { } sent)
         {
-            if (current.Relation.Offset == sent) entry.Offset = sent;
-            else if (++entry.SentSteps < MoveSteps) return;
+            if (entry.Offset != sent && ++entry.SentSteps < MoveSteps) return;
             entry.Sent = null;
             if (entry.Wanted == sent) entry.Wanted = null;
         }
@@ -583,7 +577,8 @@ internal sealed class RideSeatCoordinator
         {
             Lease = Lease is not null ? Binding.ControlLease : default,
             Offset = Offset,
-            MovingTo = (Wanted ?? Sent) is { } to && to != Offset ? to : null,
+            // The newest place asked for. Back to where the rider still is counts too while another place is on its way.
+            MovingTo = Sent is null && Wanted == Offset ? null : Wanted ?? Sent,
             Drive = Binding.DriveMode,
             FlightPhase = Binding.Phase,
         };

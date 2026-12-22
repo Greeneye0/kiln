@@ -221,7 +221,8 @@ public static class RideSeats
         LiveCaller("RideSeats.Inspect", out var gone, cleanup: true) is { } owner ? Seats.Inspect(id, owner.Owner) : Late(gone, default);
 
     /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
-    /// the drop (up to five seconds). No landing site is required. An attachment watch can veto the request.
+    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 1.0) the creature
+    /// lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
     /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
     /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
@@ -232,7 +233,8 @@ public static class RideSeats
     // answers a refusal. ----
 
     /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
-    /// runs, breaks it off and flies on. Since 1.0.</summary>
+    /// runs, breaks it off and flies on; <see cref="FlightResult.NotReady"/> once the engine sets the creature down. In the
+    /// air it changes nothing. Since 1.0.</summary>
     [RequiresCapability(FlightRiddenCapability)]
     public static FlightState TakeOff(RideSessionId ride) => TakeOffRide(ride, default);
 
@@ -243,6 +245,8 @@ public static class RideSeats
 
     /// <summary>Lands right below and rides on. The rider stays seated. The answer says why not; then the creature flies on
     /// under control. Since 1.0.</summary>
+    /// <remarks>A landing that has begun can still be broken off, by a player who walks onto the place for example:
+    /// <see cref="FlightPhaseChangedEvent"/> says so, with the reason.</remarks>
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
 
@@ -251,10 +255,12 @@ public static class RideSeats
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
 
     /// <summary>Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here. Also valid on
-    /// the ground. Since 1.0.</summary>
+    /// the ground. While the ride is still boarding nothing was read yet: <see cref="FlightReading.Result"/> is null. Where
+    /// players can't fly it is <see cref="FlightResult.Unavailable"/>, and
+    /// <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since 1.0.</summary>
     public static FlightReading ReadFlight(RideSessionId ride) =>
         LiveCaller("RideSeats.ReadFlight", out _, cleanup: true) is { } owner
-            ? Seats.ReadFlight(ride, owner.Owner) : RideSeatCoordinator.NoReading;
+            ? Seats.ReadFlight(ride, owner.Owner) : CreatureControl.NoAuthorityReading();
 
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
     /// 1.0.</summary>
@@ -272,6 +278,9 @@ public static class RideSeats
     }
 
     /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 1.0.</summary>
+    /// <remarks><see cref="RideExit.Normal"/> in the air lands first. Over water, a forest or a slope the creature can't: the
+    /// answer is then Active with a reason, the ride goes on, and <c>ReadFlight(ride).Landing.Refusal</c> says what is in the
+    /// way. Offer the player <see cref="RideExit.SafeFall"/> at that moment, or they are stuck in the saddle.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideExit"/>.</exception>
     public static RideSnapshot EndAs(RideSessionId ride, RideExit how)
     {
@@ -642,7 +651,7 @@ public static class RideSeats
             _admitted = admitted;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _drive = seat.Drive;
-            _api = new LiveRideFlightApi(AsOwner, AsOwner, AsOwner);
+            _api = new LiveRideFlightApi(owner.Owner, AsOwner, AsOwner);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
                 _flight = new RideSeatFlightController(seat.Body.Id, flight, _api, _hasCapturedHeading ? _steering.Heading : null);
@@ -771,17 +780,22 @@ public static class RideSeats
         {
             if (CurrentAuthority() is not { CanDrive: true } authority || authority.TransitionSequence == 0)
                 return RideReason.AuthorityLost;
-            // The seat follows the flight of its own lease, whoever started it.
+            if (_seat.Flight is null)
+            {
+                if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
+                else if (authority.TransitionSequence != _groundTransitionSequence) return RideReason.AuthorityLost;
+            }
+            // The seat follows the flight of its own lease, whoever started it. A ride that never flew needs no reading.
             var reading = _api.ReadFlight(authority);
-            if (_seat.Flight is not null || InTheAir(authority, reading)) return Fly(authority, reading, seconds);
+            var lost = RideReason.None;
+            if (_seat.Flight is not null || InTheAir(authority, reading, out lost)) return Fly(authority, reading, seconds);
+            if (lost != RideReason.None) return lost;
             _phase = reading.Step != 0 ? reading.Phase : FlightPhase.Grounded;
             if (_flight is { } landed)
             {
                 _flight = null;
                 ResumeGround(landed.Heading);
             }
-            if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
-            else if (authority.TransitionSequence != _groundTransitionSequence) return RideReason.AuthorityLost;
             if (!_headingInitialized && CaptureBodyHeading())
             {
                 _hasCapturedHeading = true;
@@ -834,11 +848,24 @@ public static class RideSeats
             };
         }
 
-        // In the air, as the reading says; without one, only a flight already followed is asked itself.
-        private bool InTheAir(ControlLeaseSnapshot authority, in FlightReading reading) =>
-            reading.Step != 0
-                ? reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling
-                : _flight is not null && Flying(_api.InspectFlight(authority));
+        // A ground seat's creature is on a flight of Kiln's. `lost`: it was on one and nobody can steer it any more. Ending the
+        // ride then lets the rider down safely; the ground steering would leave them up there on a creature that doesn't move.
+        private bool InTheAir(ControlLeaseSnapshot authority, in FlightReading reading, out RideReason lost)
+        {
+            lost = RideReason.None;
+            if (CreatureControl.InFlight(reading)) return true;
+            if (reading.Step != 0)
+            {
+                if (reading.Phase == FlightPhase.LostAuthority) lost = RideReason.AuthorityLost;
+                return false;
+            }
+            if (_flight is null) return false;
+            // Nothing read in this step: the flight followed so far is asked itself.
+            var state = _api.InspectFlight(authority);
+            if (state.Result == FlightResult.NoAuthority) lost = RideReason.AuthorityLost;
+            else if (state.Result == FlightResult.Unavailable) lost = RideReason.Unavailable;
+            return lost == RideReason.None && Flying(state);
+        }
 
         private static bool Flying(FlightState state) =>
             state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing;
@@ -882,7 +909,7 @@ public static class RideSeats
             {
                 // A flight that started in this very step is not in the reading yet: ask the flight itself too.
                 if (authority is not { CanDrive: true } flying ||
-                    !(InTheAir(flying, reading) || Flying(_api.InspectFlight(flying))))
+                    !(CreatureControl.InFlight(reading) || Flying(_api.InspectFlight(flying))))
                 {
                     reason = RideReason.None;
                     return VoluntaryLandingStart.ReadyToDetach;
@@ -894,7 +921,9 @@ public static class RideSeats
                 reason = RideReason.OwnerUnloaded;
                 return VoluntaryLandingStart.Fatal;
             }
-            return _flight!.BeginVoluntaryLanding(authority, out reason, reading);
+            var start = _flight!.BeginVoluntaryLanding(authority, out reason, reading);
+            if (start == VoluntaryLandingStart.InProgress) _phase = FlightPhase.Landing;
+            return start;
         }
 
         public VoluntaryLandingStep StepLanding(double seconds, out RideReason reason)
@@ -921,26 +950,31 @@ public static class RideSeats
             if (!Capabilities.Is(FlightRiddenCapability))
                 return new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
             if (CurrentAuthority() is not { CanDrive: true } authority) return RideSeatCoordinator.NoFlight;
-            // While a landing runs, a take-off breaks it off and the creature flies on.
-            return AsOwner(() => CreatureControl.ReadFlight(authority) is { Step: not 0, Phase: FlightPhase.Landing }
-                ? CreatureControl.CancelLanding(authority)
-                : CreatureControl.TakeOff(authority, takeOff));
+            // While a landing runs, a take-off breaks it off and the creature flies on. NotReady once the engine sets it down.
+            var landing = _api.ReadFlight(authority) is { Step: not 0, Phase: FlightPhase.Landing };
+            var state = AsOwner(() => landing ? CreatureControl.CancelLanding(authority) : CreatureControl.TakeOff(authority, takeOff));
+            if (state.Result == FlightResult.Accepted) _phase = state.Phase;  // the snapshot says it in this very step
+            return state;
         }
 
         public LandingCheck Land(FlightLanding landing)
         {
             if (!Capabilities.Is(LandingCapability)) return new() { Refusal = LandingRefusal.Unavailable };
             if (CurrentAuthority() is not { CanDrive: true } authority) return RideSeatCoordinator.NoLanding;
-            return AsOwner(() => CreatureControl.Land(authority, landing));
+            var check = AsOwner(() => CreatureControl.Land(authority, landing));
+            if (check.Ok) _phase = FlightPhase.Landing;
+            return check;
         }
 
         public FlightReading ReadFlight()
         {
-            if (CurrentAuthority() is not { CanDrive: true } authority) return RideSeatCoordinator.NoReading;
+            if (CurrentAuthority() is not { CanDrive: true } authority)
+                return Authority == RideAuthority.Waiting ? default : CreatureControl.NoAuthorityReading();  // boarding: nothing read yet
             var reading = _api.ReadFlight(authority);
-            // No take-off from a ride without the ridden row.
-            return reading.TakeOff == FlightResult.Accepted && !Capabilities.Is(FlightRiddenCapability)
-                ? reading with { TakeOff = FlightResult.Unavailable } : reading;
+            if (Capabilities.Is(FlightRiddenCapability)) return reading;
+            // No rider flies here. The service refuses a rider's lease then, but the ride is the mod's own: say why, not "not yours".
+            if (reading is { Step: 0, Result: FlightResult.NoAuthority }) return CreatureControl.UnavailableReading();
+            return reading.TakeOff == FlightResult.Accepted ? reading with { TakeOff = FlightResult.Unavailable } : reading;
         }
 
         private ControlLeaseSnapshot? CurrentAuthority()

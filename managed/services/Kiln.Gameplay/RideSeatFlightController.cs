@@ -22,8 +22,8 @@ internal interface IRideFlightApi
     FlightReading ReadFlight(ControlLeaseSnapshot authority) => default;
 }
 
-internal sealed class LiveRideFlightApi(Func<Func<FlightState>, FlightState> asOwnerState,
-    Func<Func<FlightResult>, FlightResult> asOwnerResult, Func<Func<FlightReading>, FlightReading> asOwnerReading) : IRideFlightApi
+internal sealed class LiveRideFlightApi(ulong owner, Func<Func<FlightState>, FlightState> asOwnerState,
+    Func<Func<FlightResult>, FlightResult> asOwnerResult) : IRideFlightApi
 {
     public bool LandingAvailable => Capabilities.Is("creature_control.flight.landing");
 
@@ -51,8 +51,8 @@ internal sealed class LiveRideFlightApi(Func<Func<FlightState>, FlightState> asO
     public FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site) =>
         asOwnerState(() => CreatureControl.LandFlight(authority, site));
 
-    public FlightReading ReadFlight(ControlLeaseSnapshot authority) =>
-        asOwnerReading(() => CreatureControl.ReadFlight(authority));
+    // every step of every ride: no closure, no garbage
+    public FlightReading ReadFlight(ControlLeaseSnapshot authority) => CreatureControl.FlightOf(owner, authority);
 }
 
 /// <summary>Maps fresh player move, camera look, and climb/descend controls onto world-space flight directions.</summary>
@@ -369,6 +369,14 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStart.Refused;
         }
 
+        // Kiln has looked at the ground below and it is no place to land: say so now. A landing would only hover over it until
+        // it gave up, with no word to the mod. Not looked yet (Pending): try.
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Airborne && BadPlace(reading.Landing.Refusal))
+        {
+            reason = RideReason.ProtectionUnavailable;
+            return VoluntaryLandingStart.Refused;
+        }
+
         if (_api.BodyPosition(_bodyId) is not { } pos || !TryLandingSite(pos, state.ClearanceMetres, out var site))
         {
             reason = RideReason.ProtectionUnavailable;
@@ -536,6 +544,10 @@ internal sealed class RideSeatFlightController
         else if (double.IsFinite(seconds) && seconds > 0) _unreadyTime += seconds;
         return _unreadyTime > UnreadySeconds ? RideReason.TimedOut : RideReason.None;
     }
+
+    // A refusal that is about the place, also one a later Kiln adds.
+    private static bool BadPlace(LandingRefusal refusal) => refusal is not (LandingRefusal.None or LandingRefusal.Pending or
+        LandingRefusal.NotFlying or LandingRefusal.Unavailable or LandingRefusal.NoAuthority);
 
     private static bool OnGround(FlightState state) =>
         state.Phase is FlightPhase.Grounded or FlightPhase.TimedOut || state.Result == FlightResult.NotStarted;
