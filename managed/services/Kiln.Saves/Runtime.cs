@@ -97,6 +97,8 @@ internal static unsafe class SavesRuntime
             try
             {
                 Events.On<ServerStoppingEvent>(OnServerStopping, EventPriority.Lowest);
+                // an entity Kiln itself destroys is gone for good, also a world object with no player near
+                Events.On<EntityDestroyedEvent>(e => Store.Entities.Destroyed(e.Entity), EventPriority.Lowest);
             }
             finally
             {

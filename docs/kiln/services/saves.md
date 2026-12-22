@@ -66,7 +66,7 @@ public sealed class Bank : Mod
 | `WorldData.Get<T>(key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys` / `Loaded` | per world, per calling mod. `Get` creates `new T()`. JSON via System.Text.Json (public properties and fields) |
 | `PlayerData.Get<T>(steamId, key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys(steamId)` / `Players` | per world, per Steam id, per mod; the player need not be online. All characters of the account share it: for character progress use `CharacterData` |
 | `CharacterData.Get<T>(key or entity, k)`, `CharacterData.Carried.*` | per character, per mod: this world's record of the character, and what goes with it to other worlds. [character-data.md](character-data.md) |
-| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: dropped within 1 s); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back |
+| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: dropped within 1 s); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back. A record can wait for a long time (a world object loads only while a player is near) |
 | `InstanceData.Key<T>(name, options)` → `InstanceKey<T>` | declares a key of the calling mod, once (a static field of the mod's class, or `OnLoad`); the same name again returns the same key, another type or other options throw `ArgumentException`. `InstanceKeyOptions { Persist = World / Carried / Session, Items, Sync = None / Holder / Nearby, NearbyRadius }` (`Sync` since dev.27: [which players get the value on their game](#on-players-games-dev27)). Declaring needs no capability, and since dev.27 works on a game client too. [Instance data](#instance-data-values-that-stay-with-one-item) |
 | `item.Get(key)` / `TryGet(key, out v)` / `Has(key)` / `Set(key, v)` / `Remove(key)` on an `ItemInstanceRef` | the value on that one item; `Get` gives a live object (create with `new T()`), saved with the world. `[ServerOnly]`, `[TickThreadOnly]` |
 | `InstanceData.All(key)` / `Parked(key)` | every item of this session with the key, with its value; the saved records that are not on an item now (`Waiting` or `SetAside`, with the reason and `RecordId`; the values are copies) |
@@ -189,14 +189,50 @@ data (objects are serialized when the mod unloads and read into the new instance
   Player join/save inventories are not read while no instance key is declared and no holder has saved records; a key
   first declared mid-visit cannot rely on inventory states from before it was declared.
 - Entities: attachments are stored with the entity's template and position at the save and given back to the loaded
-  entity of that template there (props within 0.5 m; creatures and NPCs within 16 m, nearest unclaimed), retried for
-  10 minutes after a load (entities stream in), kept for 3 sessions if never matched. This needs a known, saved
-  template with `CurrentTransform`. DoNotSave templates (most enemies, loot pickups), inventory item entities,
-  and unknown templates: session only. An inventory item's default position is not a persistent identity;
+  entity of that template there (props within 0.5 m; creatures and NPCs within 16 m, nearest unclaimed). This needs a
+  known, saved template with `CurrentTransform`. DoNotSave templates (most enemies, loot pickups), inventory item
+  entities, and unknown templates: session only. An inventory item's default position is not a persistent identity;
   old item attachments are never matched to a different sword after a restart.
+- **An attachment without its entity waits** (since 0.2.0-dev.33.26; before, it was dropped after 3 sessions). The
+  sessions it was not found in are counted; a session that had its entity, also after the first 10 minutes, sets the
+  count back to 0. Kiln looks for it all session: every 5 s for the first 10 minutes after a load, after that for a
+  few templates in turn (256 records a second on average), and at once when a mod reads or writes the entity. It goes only
+  when its entity is destroyed (or replaced, below), when an admin discards it (`/instances discard`), or over the cap.
+- **Area unload** (since 0.2.0-dev.33.26; before, the data went with the entity). An object of the world's own data (a
+  world chest, a door, a world prop) leaves the game once its area unloads: its 256 m cell, when every corner is over
+  258 m from every player. Its attachments go back to waiting and return with it, in the same session or a later one. In
+  the same session Kiln knows the object by its id, so look-alikes beside it, a creature that wandered and an object a mod
+  moved all get their own data back.
+- **A world object that was destroyed** looks the same to Kiln at first. Its attachments go at once when Kiln destroys it
+  (`Spawn.Destroy`, `CleanupTracked`), else when a player has kept its area loaded for two minutes and it is still
+  missing. The two minutes are for an unload that had already begun when the player came back: the game finishes it, then
+  loads the area again. Until then, and for as long as nobody is there, they wait and nothing else gets them. What counts
+  is where the game streams the world for a player, which in the building fly mode is the spark, not the body.
+  The game fills an area again that had nobody in it for 30 minutes: an object that comes back then has its data if Kiln had
+  not found it missing before, else it starts without.
+  What was placed, built or spawned in play does not leave with its area, so when it goes it was destroyed and its
+  attachments are dropped.
+- **Cap:** 10,000 waiting records per mod, a guard against endless growth. Over it the ones that waited longest go,
+  with one warning in kiln.log per mod and world. An entity that is in the game never counts.
+- **Admin:** `/instances entities [mod] [page]` lists the waiting records (mod, entity, place, keys, and since when it was
+  not found, 20 to a page), `/instances discard <record>` deletes one (every mod's values on it) and
+  `/instances discard entities <mod>` all of one mod, also those of objects whose area is only not loaded now. Permission
+  and rules as for item records. Nothing is asked before a discard, and it cannot be undone except by going back to an
+  earlier save.
+- **What position cannot tell:** when an object was destroyed while Kiln was not running, another of the same template put
+  on its spot (within 0.5 m) takes the data. So a mod that spawns its own prop at every start has its data back, also
+  after one or two sessions without it. From the third missed session on a record never goes to an entity spawned or
+  placed since: only to a world object, a creature loaded with the save, or a prop loaded at exactly its place. When one is
+  made exactly there, the record goes, for the next start could not tell the two apart. After a restart Kiln no longer
+  knows that a waiting record came from a world object.
+- **Going back to an earlier Kiln:** the file format is the same. An earlier Kiln drops a record that is not found in the
+  first 10 minutes of a session when that makes three missed sessions, counting the ones already in the file; it drops a
+  world object's data when its area unloads; it gives a waiting record to an entity spawned on its place whatever it has
+  missed; and of two records of one mod on one spot it keeps one, the one in use.
 - Kiln's own services keep values on saved entities the same way, under a scope of their own that no mod id can take
   (`kiln:<service>`, bundle `entity/kiln:<service>`): Kiln.World's transform scales (`entity/kiln:world`,
-  [world.md](world.md#transform-scale)). A mod's `EntityData` never sees them.
+  [world.md](world.md#transform-scale)). A mod's `EntityData` never sees them. Their stricter matching is unchanged: with
+  two look-alikes in reach they wait until the service or an admin decides.
 
 ## Instance data: values that stay with one item
 

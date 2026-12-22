@@ -45,6 +45,7 @@
          references only Kiln.Api, so there is no cycle. -->
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <!-- EntityDestroyedEvent; brings Kiln.World, which LoadedAreas asks where the game streams the world for a player. -->
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>

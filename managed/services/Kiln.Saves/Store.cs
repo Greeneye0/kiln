@@ -575,6 +575,7 @@ internal sealed unsafe partial class WorldStore
         }
         if (scope.StartsWith("entity/", StringComparison.Ordinal))
         {
+            InstanceCommand.Ensure();  // /instances entities
             Entities.Absorb(scope["entity/".Length..], doc);
             return;
         }
