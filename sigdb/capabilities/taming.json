@@ -118,8 +118,8 @@
         "NativeTamingState.TamedBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:749-762",
-        "managed/services/Kiln.Taming/NativeTaming.cs:935-995",
+        "managed/services/Kiln.Taming/NativeTaming.cs:753-766",
+        "managed/services/Kiln.Taming/NativeTaming.cs:939-999",
         "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
       ],
       "confidence": "checked",
