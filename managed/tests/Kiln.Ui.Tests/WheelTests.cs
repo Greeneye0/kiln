@@ -50,6 +50,7 @@ internal static unsafe class FakeKilnUi
         TreeCalls++;
         if (OpenResult != 0) return OpenResult;
         if (Active) return 3;
+        if (d->Size != sizeof(UiNative.WheelTreeDef) || d->ItemSize != sizeof(UiNative.WheelItem) || d->Flags != 0 || d->Reserved != 0) return 1;
         Labels = new string[d->Count];
         Parents = new int[d->Count];
         for (var i = 0; i < d->Count; i++)
@@ -189,8 +190,11 @@ public sealed class WheelTests : IDisposable
     [Fact]
     public unsafe void TheTreeLayoutMatchesTheHeader()
     {
-        Assert.Equal(24, sizeof(UiNative.WheelItem));     // KilnUiWheelItem: label, parent, reserved
-        Assert.Equal(40, sizeof(UiNative.WheelTreeDef));  // KilnUiWheelTree: size, flags, title, items, count, hold_key
+        Assert.Equal(24, sizeof(UiNative.WheelItem));     // KilnUiWheelItem: label, parent, flags
+        Assert.Equal(48, sizeof(UiNative.WheelTreeDef));  // KilnUiWheelTree: size, flags, title, items, count, item_size, hold_key, reserved
+        UiNative.WheelTreeDef d;
+        Assert.Equal(36, (int)((byte*)&d.ItemSize - (byte*)&d));
+        Assert.Equal(40, (int)((byte*)&d.HoldKey - (byte*)&d));
         Assert.Equal(1152, sizeof(UiNative.TableSort));
         Assert.Equal(1160, sizeof(UiNative.TableWheelTree));  // wheel_open_tree at 1152
     }

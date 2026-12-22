@@ -294,6 +294,7 @@ public sealed unsafe class UiWheel : IDisposable
                     Title = titleStr,
                     Items = (UiNative.WheelItem*)Unsafe.AsPointer(ref treeItems[0]),
                     Count = (uint)treeItems.Length,
+                    ItemSize = (uint)sizeof(UiNative.WheelItem),
                     HoldKey = w.HoldKey,
                 };
                 result = openTree(UiModCalls.OwnerId(owner), &def, &OnNative, (void*)w._id, &h);

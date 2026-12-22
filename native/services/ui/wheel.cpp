@@ -397,6 +397,8 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
     if (!overlay_draws()) return KILN_ERR_UNAVAILABLE;
     if (!def || !fn || def->size < sizeof(KilnUiWheelTree) || def->flags != 0) return KILN_ERR_INVALID_ARGUMENT;
     if (def->count < 1 || def->count > static_cast<uint32_t>(INT32_MAX) || !def->items) return KILN_ERR_INVALID_ARGUMENT;
+    if (def->item_size < sizeof(KilnUiWheelItem) || def->item_size % alignof(KilnUiWheelItem) != 0 || def->reserved != 0)
+        return KILN_ERR_INVALID_ARGUMENT;
     if (!kwheel::valid_hold_key(def->hold_key)) return KILN_ERR_INVALID_ARGUMENT;
     if ((def->title.len && !def->title.ptr)) return KILN_ERR_INVALID_ARGUMENT;
     std::shared_ptr<Wheel> w;
@@ -404,9 +406,10 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
     try {
         w = std::make_shared<Wheel>();
         std::vector<int32_t> parents;
+        const char* items = reinterpret_cast<const char*>(def->items);  // item_size apart: a newer caller's items are larger
         for (uint32_t i = 0; i < def->count; ++i) {
-            const KilnUiWheelItem& it = def->items[i];
-            if ((it.label.len && !it.label.ptr) || it.reserved != 0) return KILN_ERR_INVALID_ARGUMENT;
+            const KilnUiWheelItem& it = *reinterpret_cast<const KilnUiWheelItem*>(items + size_t{i} * def->item_size);
+            if ((it.label.len && !it.label.ptr) || it.flags != 0) return KILN_ERR_INVALID_ARGUMENT;
             w->items.push_back(copied(it.label, kwheel::kMaxLabelBytes));
             parents.push_back(it.parent);
         }
