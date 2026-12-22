@@ -285,6 +285,24 @@ class PrivateWords(BetaFolder):
         r = self.words_run(d)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_name_that_is_also_ordinary_words(self):
+        """A line "=term": only with its capitals as written."""
+        d = self.beta_folder()
+        page = d / "sdk/api/index.html"
+        self.words.write_text("=Plain Desk\n")
+        page.write_text("at a plain desk, a Plain desk, PLAIN DESK; plain_desk in the API, and PlainDesk")
+        r = self.words_run(d)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for text in ("Unlike Plain Desk, this", "two Plain-Desks", "see Plain_Desk"):
+            page.write_text(text)
+            r = self.words_run(d)
+            self.assertEqual(r.returncode, 1, (text, r.stderr))
+            self.assertIn("holds the word on line 1 of the list", r.stderr)
+        self.words.write_text("= \n")
+        r = self.words_run(d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("line 1 holds no word", r.stderr)
+
     def test_the_shipped_tools_name_no_private_word(self):
         """The list is nowhere in the repository: its default is a file in the owner's settings folder."""
         src = (HERE / "lib/beta_sdk.py").read_text()

@@ -14,8 +14,9 @@
 
 The private list stays outside the repository: --words, else $KILN_PRIVATE_WORDS, else
 ~/.config/kiln-release/private-words.txt. One term a line, any case, whole words; a space or "-" in a term matches any
-run of spaces, "-" or "_", and a plural "s" matches too. "#" starts a comment line. A line "!phrase" allows that phrase:
-a term found inside it does not count. A hit is named by the list's line number, never by the word.
+run of spaces, "-" or "_", and a plural "s" matches too. "#" starts a comment line. A line "=term" matches the term only
+with its capitals as written (a name that is also ordinary words). A line "!phrase" allows that phrase: a term found
+inside it does not count. A hit is named by the list's line number, never by the word.
 
 Exit: 0 passed, 1 refused (the reasons on stderr), 2 it could not be checked.
 """
@@ -164,11 +165,14 @@ def versions(release, name):
 # ---------------------------------------------------------------- the private words
 
 
-def _pattern(term):
+def _pattern(line):
+    """A list line's term: any case, or after "=" with its capitals as written. None when it holds no word."""
+    exact = line.startswith("=")
+    term = line[1:].strip() if exact else line
     parts = [re.escape(p) for p in re.split(SEPARATOR, term) if p]
     if not parts or not any(c.isalnum() for c in term):
         return None
-    return re.compile(r"(?<![A-Za-z0-9])" + SEPARATOR.join(parts) + r"(?:'s|s)?(?![A-Za-z0-9])", re.IGNORECASE)
+    return re.compile(r"(?<![A-Za-z0-9])" + SEPARATOR.join(parts) + r"(?:'s|s)?(?![A-Za-z0-9])", 0 if exact else re.IGNORECASE)
 
 
 def load_words(path, repo):

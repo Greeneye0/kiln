@@ -1028,7 +1028,8 @@ they are; nothing goes to nuget.org, GitHub or Nexus Mods. Before anything is up
 The private list is the release owner's own file, **never in the repository**: `~/.config/kiln-release/private-words.txt`,
 or the file `KILN_PRIVATE_WORDS` names. One term a line, any case, whole words; a space or `-` in a term matches any run
 of spaces, `-` or `_`, and a plural "s" matches. `#` starts a comment; `!phrase` allows that phrase, so a term inside it
-does not count.
+does not count. `=term` matches only with the capitals as written: for a name that is also ordinary words, which the
+SDK's own pages and code may use in the ordinary sense.
 
 How a mod author uses a beta's feed and goes back: [mdk.md](../modding/mdk.md#a-test-builds-sdk).
 
