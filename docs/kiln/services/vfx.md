@@ -43,7 +43,8 @@ Vfx.Preload(Boom);                                                              
   handle is remote: it can be stopped, set and moved, and since 1.0 read back as the server sent it: `Vfx.TryGet` its parameters,
   `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
   No game instance of it exists on the server.
-  When the mod unloads, the server tells the clients to stop its effects that run until stopped. Before 1.0 a dedicated server missed
+  When the mod unloads, the server tells the clients to stop its effects that run until stopped, and those with
+  [ground decals](#how-long-an-effect-runs) that still run. Before 1.0 a dedicated server missed
   this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
   holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
   once, with any an earlier unload left waiting. A host's own copies

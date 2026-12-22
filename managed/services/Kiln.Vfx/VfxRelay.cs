@@ -761,7 +761,8 @@ internal static class VfxRelay
         return local.IsNone ? VfxMoveResult.Unavailable : here;
     }
 
-    /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them. A host's own copies stop at once;
+    /// <summary>A mod unloads: its loops on clients stop too, as nothing else would ever end them, and its effects with decals that still
+    /// run, which can last as long as their block says. A host's own copies stop at once;
     /// the clients' stops go out from the next server tick (<see cref="Flush"/>), at most <see cref="StopsPerTick"/> a tick. When
     /// the server stops (or a hosted world ends) no tick follows: on the tick thread they go out at once, with any still waiting
     /// (as Kiln.Audio's). Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
@@ -772,7 +773,10 @@ internal static class VfxRelay
             var locals = new List<VfxHandle>();
             lock (Lock)
             {
-                foreach (var t in Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).ToList())
+                // a decal effect ends by itself, but its block may say in a day: those that still run are stopped as the loops are
+                var decals = Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod) && DecalLengths.ContainsKey(kv.Value.Vfx) && Plays(kv.Value))
+                    .Select(kv => kv.Key).ToList();
+                foreach (var t in Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).Union(decals).ToList())
                 {
                     Loops.Remove(t);
                     if (HostLocal.Remove(t, out var local)) locals.Add(local);

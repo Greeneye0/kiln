@@ -169,6 +169,31 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         Assert.Empty(_sent);
     }
 
+    // A pool can lie for as long as its block says, up to a day: the unload tells the clients, as it does for a loop.
+    [Fact]
+    public void An_unload_stops_the_decal_effects_that_still_run_on_the_clients()
+    {
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        var entity = new EntityId(55);
+        _entities[entity] = Here;
+        Vfx.PlayAt(Pool, Here, lifetime: TimeSpan.FromSeconds(2));  // over by the unload
+        VfxRelay.NowOverride = 1003;
+        Vfx.PlayAt(Pool, Here);
+        VfxRelay.Play(VfxRelay.KindOn, Pool.Guid, Here, null, 1f, entity, Slot.Root, default, 600_000_000_000L, null, 0, EntityId.None);
+        Vfx.PlayFor(new EntityId(7), Pool, Here);
+        Vfx.PlayAt(Pool, Here, lifetime: Vfx.UntilStopped);  // a loop, stopped once and not twice
+        Vfx.PlayAt(Spark, Here);  // no decals: it ends by itself in seconds, as in 0.x
+        try
+        {
+            Mod.Retire();
+            Assert.Equal(4, VfxRelay.QueuedStops);
+        }
+        finally
+        {
+            while (VfxRelay.QueuedStops > 0) VfxRelay.Flush();  // the queue is static: nothing left for the next test
+        }
+    }
+
     [Fact]
     public void A_thousand_effects_reach_a_player_who_joins_a_few_at_a_time_nearest_first()
     {
