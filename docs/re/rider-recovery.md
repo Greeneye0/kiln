@@ -41,21 +41,24 @@ without fall damage. Ordinary damage still applies. The first of these ends prot
 - Kiln confirms the rider is standing. The creature just left doesn't count against that, by its generation, so another
   creature that reuses its ID still does.
 - For 15 consecutive clocks (a quarter second) the game has them on the ground, in water, climbing or on a hook. Where
-  the game's movement results can be read, `Grounded` counts only with ground contact, and contact on the flying creature
-  just left doesn't count.
-- 3600 clocks (60 seconds) have passed, even without a removal confirmation. This frees the slot; there are 16.
+  the game's movement results can be read, `Grounded` counts only with ground contact, and contact with any creature that is
+  itself in the air doesn't count, the one just left or another. Once that creature has landed, it counts again.
+- 9000 clocks (150 seconds) have passed, even without a removal confirmation. This frees the slot; there are 16. The world
+  is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
 
 The forced search and the hold have separate time limits. The hold's timer starts on release in place, or on the first
 voluntary request. Death, replacement, disconnect or world stop ends protection immediately.
 
 A forced exit while the creature is in the air is not placed: the rider falls at once, at any height, with the hold above.
 A protected fall is harmless, while a placement would hold them still and finds nothing on a steep slope. One look at the
-rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. Without an answer
-within 5 steps the rider falls. A forced exit on the ground is placed as described above, with the falling hold as its
-last resort.
+rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. The rider, the
+creature just left and its other riders don't count as something inside. Without an answer within 5 steps the rider falls.
+A step in which no query was free doesn't count towards those 5, for up to 15 more steps. A forced exit on the ground is
+placed as described above, with the falling hold as its last resort.
 
-`kiln.attachments` `end_as` chooses the exit: an ordinary end and a safe fall keep the falling hold until the rider
-stands, and letting go drops the hold with the detach, so the fall can kill.
+`kiln.attachments` `end_as` chooses the exit. An ordinary end and a safe fall keep the falling hold until the rider stands.
+A safe fall in the air takes the same look first: a rider who is stuck in something is placed. Letting go never looks and
+drops the hold with the detach, so the fall can kill.
 
 ## How Kiln checks a destination
 

@@ -46,8 +46,10 @@ dev.33.21+: players ride creatures on seats (`RideSeats`, page `docs/kiln/servic
 1.0+: they fly on them. `RideSeats.TakeOff` (from a stand, a gallop or a jump), `Land`, `ReadFlight`, `Move`, `SetDrive`
 and `EndAs(ride, RideExit)`; on any lease `CreatureControl.TakeOff`, `DriveFlightVelocity(authority, FlightVelocity)` (metres per
 second, no Kiln limits), `ReadFlight`, `CheckLanding`/`Land`/`CancelLanding`, `FlightPhaseChangedEvent`. Check
-`creature_control.flight.ridden`. When a landing isn't possible, offer `RideExit.SafeFall`, or the player is stuck in the
-saddle. A ground creature flies when its animation has `flightRoles`
+`creature_control.flight.ridden`. `Settle` lands on ground up to 45 degrees; a landing at a run asks only for ground without
+water. When neither is possible, offer `RideExit.SafeFall`, or the player is stuck in the saddle.
+`FlightVelocity.Attitude` tilts the body (safe to 80 degrees; its collider doesn't turn), `FlightReading.Attitude` is null
+when not read. The rider isn't checked against ceilings: make the collider as high as their head if that matters. A ground creature flies when its animation has `flightRoles`
 (`"looks": "mod"`: the mod picks the looks with `ActorAnimations` overrides; `ai.flight` tunes it).
 `ActorAnimations.Play` holds a body still on the ground for the whole clip. Sample `Paperwing`.
 

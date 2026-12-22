@@ -45,7 +45,9 @@ another player who falls onto the mount still pushes it. On a creature whose `pu
 The movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity
 ids to leave out: the body itself, and what the body sits on. The second is chosen just before the queries: a body with
 an `InteractionAttachmentGuest` in actor state 0x24 gets the thing it sits on, every other body none. A mount's is
-none, so its own rider is an obstacle: a dip at the take-off and a climb that is blocked.
+none, so its own rider is an obstacle. With a low seat the creature doesn't climb, and on the ground it runs backwards
+against its order. With a high seat a fast climb keeps stopping, as soon as one step is longer than the gap to the rider's
+feet.
 
 - `world/RiderContactId` (feature `world.rider_mount_ids`): the instruction where both ways of that choice meet, the id
   in `ebx`. While the creature flies (actor state flag 39) and somebody sits on it, an empty id becomes a rider's; on

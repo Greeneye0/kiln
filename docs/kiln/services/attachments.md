@@ -48,7 +48,8 @@ nearby. Since 1.0 a rider who gets off can walk in the next step, with no fall d
 while the creature is in the air protects the fall instead of placing them. See [getting off](ride-seats.md#getting-off).
 
 Native callers: since 1.0 `kiln.attachments` also has `end_as` (offset 72; the table is 80 bytes). `0` is the ordinary
-end, `1` a safe fall (no fall damage until they stand, swim or hang on something) and `2` lets go with no protection. A
+end, `1` a safe fall (no fall damage until they stand, swim or hang on something; in the air a rider who is stuck in
+something is placed) and `2` lets go with no protection. A
 watch can veto it like `end`.
 
 The generic reparent operation currently applies to prop and creature children.

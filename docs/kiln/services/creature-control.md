@@ -129,7 +129,9 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 ```
 
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
-spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Packs edit these defaults
+spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 1.0 a creature with a rider runs
+exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
+Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
@@ -212,9 +214,9 @@ if (CreatureControl.InspectFlight(authority) is { Result: FlightResult.Accepted,
 
 Since 1.0 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.Lift` is the takeoff described next.
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
-no engine clip and no waiting for an action; velocity orders count from that step on. The body must have stood on the
-ground once since it appeared. If it doesn't get into the air within a few steps, it is `Grounded` again. A second flight
-from the ground may use another mode.
+no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
+ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
+limits. A second flight from the ground may use another mode.
 
 A grounded body can request native takeoff after its current action finishes. Kiln leaves root motion in charge
 and refuses steering until the engine reaches the airborne phase and writes through the checked neutral store.
@@ -249,13 +251,32 @@ of speed, sink or height, so a mod can write its own flight model. It works in e
 ground below. Zero `look` keeps the facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
-gives it back).
+gives it back). A body that hits something keeps its order and slides along it or stays there: compare `Velocity` with
+`CommandedVelocity` in the reading. The game deletes a creature that leaves the world sideways, so Kiln stops a flying body
+1 m before the side of the world, in every flight mode; at the top it stops nothing.
 
 `ReadFlight(authority)` answers with everything about the flight and costs no query, because Kiln refreshes the readings
 itself: the phase, the measured and the commanded velocity, the height over the ground and what is below (`Unknown`,
 `Ground`, or `None` within 250 m), the mode and limits in force, whether it could land right below and why not, and
 whether it could take off here. `Result` and `TakeOff` are null until Kiln has read something. An empty or refused answer
 never says yes.
+
+#### Tilting the body
+
+`FlightVelocity.Attitude` is the body's whole rotation in the world, for the step of the order. Null flies upright, facing
+`Look`. `FlightReading.Attitude` is the rotation the body has, or null when it wasn't read.
+
+- With a rider it was measured as safe up to **80 degrees**, for a roll to the side and for the nose down: speed, height, the
+  seat and a touchdown at a run all hold. Kiln sets no limit.
+- **The collider doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the ground or a wall.
+- **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side.
+- **Kiln levels the body again by itself,** by at most 6 degrees for each 1/60 s: when an order comes without an attitude,
+  from the touchdown on, and also after the lease, the ride or the mod has ended.
+- A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
+  level.
+- For the looks, let the clips carry most of the lean and add the body's tilt in small amounts.
+
+What a player sees of it in a real game client hasn't been checked yet.
 
 `FlightPhaseChangedEvent` is posted on the server at the start of the step in which Kiln saw a phase change, for every
 lease taken through `CreatureControl` or a ride: the lease, the body, the phase before and after, and why a landing was
@@ -310,7 +331,8 @@ Check `creature_control.flight.landing`. Since 1.0 it is available on the builds
 and buildings are checked for clearance, but a shape the game hasn't registered yet isn't seen.
 
 `CheckLanding(authority)` and `CheckLanding(authority, landing)` say whether a landing right below, or at a given place
-(at most 3 m aside and 32 m down), would be accepted, and why not. `Land(authority, landing)` starts one. Both answer a
+(at most 3 m aside and 32 m down), would be accepted, and why not. `Land(authority)` and `Land(authority, landing)` start
+one. Both answer a
 `LandingCheck`: `Ok` only when `Refusal` is `None`, a `Reason` in words for a log, the surface found, `WaterChecked` and
 the step of the answer, at most half a second old. A place that was never looked at answers `Pending`; ask again a few
 steps later. `CancelLanding(authority)` breaks a landing off, and the creature flies on.
@@ -322,26 +344,31 @@ steps later. `CancelLanding(authority)` breaks a landing off, and the creature f
 | `NoGround` | no ground within reach below |
 | `NotLoaded` | the place isn't loaded, or what stands there isn't known |
 | `TooFar` | the site is more than 3 m aside or 32 m down |
-| `Uneven` | too steep, too uneven or too narrow for the creature |
-| `Blocked` | a building, a tree, a creature or a player is in the way. The flyer, its rider and what is attached to it don't count |
+| `Uneven` | the creature couldn't stand there: steeper than 45 degrees (less for one that slides earlier), or an edge or a step higher than it climbs under its feet. `Settle` only |
+| `Blocked` | a wall, a tree, a rock, a creature or a player is in the space the body needs. The flyer, its rider and what is attached to it don't count. `Settle` only |
 | `Water` | water. Where the server can't read water this check is skipped and `WaterChecked` is false |
 | `Unavailable` | landing is off here, or this creature can't land this way |
 | `NoAuthority` | no such lease, or not yours |
 
-`LandingStyle.Settle` slows the creature over the site, lowers it and sets it down. It rechecks the five support columns
-and the scale-adjusted collider envelope on the way, sends the native stop at or below 0.35 m/s when the clearance is
-within the body's release limit (0.35 to 1.0 m), and the engine owns the touchdown. Kiln reports `Grounded` once the action ends, flight
-clears and the body settles within 0.3 m horizontally of the site. `LandFlight(authority, site)` is this landing.
+`LandingStyle.Settle` slows the creature over the site, lowers it and sets it down, on meadows, hills, stairs and roofs up to
+45 degrees. It rechecks the ground under the middle and the four corners, and the space above it, on the way. It sends the
+native stop at or below 0.35 m/s when the clearance is within the body's release limit (0.35 to 1.0 m) or its collider
+touches something, and the engine owns the touchdown. Kiln reports `Grounded` once the engine has the body standing with no
+action and no flight. `LandFlight(authority, site)` is this landing.
 
 `LandingStyle.Running` has no approach: the creature keeps its way and goes over into a run when its feet reach the
 ground. Velocity orders stay in force until then; without one Kiln keeps the horizontal speed, sinks at 3 m/s, and gives
-up after five seconds without contact. Kiln checks slope, support and water one step ahead. It needs a creature whose
+up after five seconds without contact. It asks only for ground without water: Kiln looks for those one step ahead, and the
+engine moves the body with collision and decides what happens on contact. On ground too steep to stand on it slides or
+falls after the touch. It needs a creature whose
 animation leaves the `touchdown` [flight role](../modding/npc-blocks.md#flying-creatures) empty: with a touchdown
 sequence the body would stand still while it plays, so `Running` is refused as `Unavailable`.
 
 An unresolved or blocked site pauses commanded movement. Two simulation seconds without a verified site, or 30 seconds
 total approach time, aborts the request. If the body remains airborne, it returns to hover and `InspectFlight` reports
-`LandingAborted`; `ReadFlight(authority).Landing.Refusal` says why. The script can resume driving or choose a new site.
+`LandingAborted`; `FlightPhaseChangedEvent.Refusal` says why. The script can resume driving or choose a new site. When the
+place stays impossible, try a landing at a run or another place, and offer a rider
+[`SafeFall`](ride-seats.md#flying-on-a-creature-since-10).
 Releasing the lease or being preempted stops all controller writes for that transition. An unconsumed stop with no active
 action aborts after two seconds of continued flight. An unfinished touchdown times out after five seconds. Losing flight
 before a stop was sent is loss of authority. The PetFollow lease remains active for ground drive or another takeoff.
@@ -363,11 +390,13 @@ Native callers check the table size before `land_flight` (offset 144) and the 1.
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState InspectFlight(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState TakeOff(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightReading ReadFlight(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck CheckLanding(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing);
+    [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck Land(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck Land(ControlLeaseSnapshot authority, FlightLanding landing);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static FlightState CancelLanding(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static Task<ControlLeaseResult> WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5);

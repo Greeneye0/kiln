@@ -68,8 +68,8 @@ answer never says yes.
 **Taking off.** `TakeOffStyle.Lift` is the engine's own take-off: it waits for a running action and plays the creature's
 take-off clip if it has one. `TakeOffStyle.Running` goes over into flight in the middle of a stride or a jump, with the
 speed the creature has: no clip and no waiting, from a gallop, a stand or a jump. A velocity order counts from the step
-of `TakeOff` on. A new creature can take off once it has stood on the ground for a moment; until then `TakeOff` answers
-`NotReady`. If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
+of `TakeOff` on. `Lift` needs the creature on the ground and answers `NotReady` while it falls or jumps; `Running` doesn't.
+If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
 
 **Steering.** Kiln's seat steers by default: the rider's `Move` input, turned by their camera, with `Jump` to climb and
 `Sneak` to descend. A mod's own order for a step wins over the seat's. Use the lease of the ride
@@ -78,19 +78,40 @@ of `TakeOff` on. A new creature can take off once it has stood on the ground for
 `RideSeat.Drive` at boarding, makes the seat steer nothing: the creature stands on the ground and hovers in the air
 (in momentum flight it coasts and doesn't sink) until the mod orders something.
 
+**Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 1.0 the game pushed a
+creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
+up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
+
+**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it. See
+[tilting the body](creature-control.md#tilting-the-body).
+
 **Looks.** What the creature looks like in the air is picked the same way as on the ground, with
 `ActorAnimations.OverrideLocomotionStates` and `SetLocomotionStates`, when its animation says
 [`"looks": "mod"`](../modding/npc-blocks.md#flying-creatures).
 
 **Landing.** `LandingCheck.Ok` is true when the landing has begun; otherwise `Refusal` says why, and the creature flies on
 under control. Water is checked where the server can read it: `WaterChecked` is false where it can't, and the landing can
-still be possible then. A `Running` landing keeps the way and goes over into a run when the feet reach the ground; it
-needs a creature whose animation leaves the `touchdown` role empty.
+still be possible then.
 
-**When a landing isn't possible, offer `SafeFall`.** Over deep water, a forest or a slope there may be nowhere to set
-down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only that leaves its player stuck in the
-saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at the game's speed, the glider works,
-and there is no fall damage until they stand, swim or hang on something.
+- `Settle` comes down wherever the creature can stand: meadows, hills, stairs and roofs up to 45 degrees (less for a
+  creature that slides earlier). It is refused over water, on steeper ground, at the edge of a roof or a cliff, on a step
+  higher than the creature climbs, and where a wall, a tree or somebody stands in its space.
+- `Running` keeps the way and goes over into a run when the feet reach the ground. It asks only for ground without water,
+  so it also works where `Settle` is refused for the slope or the space. It needs a creature whose animation leaves the
+  `touchdown` role empty.
+
+**When a landing isn't possible, offer something else:** another place, a landing at a run, or `SafeFall`. Over the sea or
+a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only
+that leaves its player stuck in the saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at
+the game's speed, the glider works, and there is no fall damage until they stand, swim or hang on something.
+
+**Obstacles.** A creature that hits a wall or a hillside keeps its order and may stay there. Compare `Velocity` with
+`CommandedVelocity` in the reading and steer away when they differ for a while.
+
+**Ceilings.** The game moves only the creature's collider and doesn't check a seated rider against the world, on the ground
+neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. Kiln adds no check of its
+own. When it matters, make the collider as high as the rider's head: `MovementColliderConfig.height` of the creature, which
+is `size.height` of a body in a block. The creature then no longer fits under a low door on foot.
 
 ```csharp
 using System.Numerics;
@@ -124,22 +145,23 @@ looking and lands, and `/paperwing sky` carries its rider 80 m up.
 
 `RideSeats.Move(ride, offset)` moves the rider's place on the creature (since 1.0). It answers `Moving`, then `There`
 once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
-`MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself. Kiln moves a rider without
-a collision check of its own, so keep the seat out of anything the creature flies close to.
+`MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
 
 ### What happens to a rider and a creature in the air
 
 `SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on
-something (for at most a minute).
+something, for at most 150 seconds. That is longer than a fall from the top of the world. Landing on another creature that
+is itself in the air doesn't end it. A rider who is stuck inside something as they let go, such as a ceiling or a treetop,
+is placed beside it instead of falling. `LetGo` does none of this.
 The creature's lease is released in every case.
 
 | What happens | The rider | The creature | The mod sees |
 |---|---|---|---|
 | `End(ride)`, a landing is possible | lands, gets off | on the ground | `Ended`, `Voluntary` |
 | `End(ride)`, no landing possible | stays seated, flies on | flies on | `Active` with the reason; `ReadFlight(ride).Landing.Refusal` says why |
-| `EndAs(ride, RideExit.SafeFall)` | `SafeFall` | stays in the air, without a rider | `Ended`, `Voluntary` |
+| `EndAs(ride, RideExit.SafeFall)` | `SafeFall`; placed if they are stuck in something | stays in the air, without a rider | `Ended`, `Voluntary` |
 | `EndAs(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
-| The creature dies or disappears | `SafeFall` | drops, or is gone | `Ended`, `Stale` |
+| The creature dies or disappears | `SafeFall`; placed if they are stuck in something | drops, or is gone | `Ended`, `Stale` |
 | The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
 | An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |
 | Another lease takes over | `SafeFall` | belongs to the winner | `Ended`, `AuthorityLost` |
@@ -155,10 +177,15 @@ recovers (phase `Falling`); a body that got its flight data from Kiln can't be k
 or loses the server in the air isn't saved on the creature: on a dedicated server they come back at their respawn point.
 What a hosted world does on the next start hasn't been confirmed yet.
 
-The Shroud works on a rider by where they are, as on foot. The edge of the playable area, to the sides and above, is the
-game's: it warns a player and sends them home after 2.5 seconds. Don't count on the saddle to prevent that; turn round
-within that time (`Build.CheckPlacementZones` reports `OutsidePlayableArea`). Kiln sets no limit of speed or height on a
-velocity order.
+The Shroud works on a rider by where they are, as on foot. Kiln sets no limit of speed or height on a velocity order.
+
+**The sides of the world.** The game deletes a creature that leaves the world sideways, so Kiln stops a flying body 1 m
+before the edge. It slides along it at full speed, and the ride goes on. The game's own countdown of 2.5 seconds, after
+which it takes a player home, starts only past the edge itself, so a rider never sees it there.
+
+**The top is open.** The game deletes nothing above it, and Kiln stops nothing. The countdown runs there, but a seated rider
+stays seated when it ends, unhurt. Once they get off up there, the game takes them to their respawn point. A mod that
+doesn't want its riders above the top gives the flight a ceiling of its own.
 
 `FlightPhaseChangedEvent` is posted on the server for every change of phase, with why a landing was broken off.
 
@@ -211,7 +238,7 @@ water or a stone floor. It never searches for ground or moves the rider on a vol
 
 Since 1.0 a rider who has got off can walk in the next step: Kiln stops holding their velocity and only keeps their fall
 harmless. That protection ends when Kiln sees them standing, when the game has had them on the ground, in water, climbing
-or on a hook for a quarter second, or after 60 seconds. Ordinary damage still applies.
+or on a hook for a quarter second, or after 150 seconds. Ordinary damage still applies.
 
 If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
 creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases

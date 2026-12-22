@@ -127,6 +127,26 @@ only covers combat modes 5/6/14 (client-render note), not size-aware mount follo
   remains inferred (camera chapter corrects riding's stronger wording). Render pin did not steady it; size-aware
   renderer-only camera/profile was still untested. No claim of an arbitrary vanilla profile transport follows.
 
+## Flying with a rider, measured for 1.0 [lab]
+
+Dedicated server 27410843, a creature on the vukah's base with `Flying` added, a bot in the saddle.
+
+| What | Measured |
+|---|---|
+| Speed | 30, 60 and 90 m/s are flown exactly. An order of zero stops the body in one step. A step moves a body by at most 0.05 s, so below 20 steps per second everything covers less ground |
+| Take-off at a gallop (`EnterFlyingStateEvent`) | flying after one step; from 12.0 m/s evenly to the ordered 9.6 in 11 steps, no dip. One dip in a run was an obstacle on the ground: on a flat deck there was none |
+| Touchdown at 12 m/s, stop event at ground contact | never below 11.7 m/s on flat ground, ground orders count after 3 steps |
+| Natural slopes of 5, 15 and 30 degrees | from a hover the body stands 5 to 6 steps after the stop event and doesn't creep in the next second. At a run it touches down uphill, downhill and across. The feet end up to 0.19 m above the ground under the middle, where a bump carries the edge of the body |
+| Tilt | written right after `actor_rotation`, nose down 45 and 80 degrees and roll 45 come out exactly and the rider sits within 0.001 m of the turned seat. Written before the step a nose loses 6 degrees per 1/60 s; a roll stays until the body really turns |
+| Walls, hillsides | a wall 1 m thick stops the body at 90 m/s; a hillside at 90 m/s too, the body slides along it and can stay in a notch |
+| Ceilings | only the creature's collider is checked. Straight up at 30 m/s under a deck, a rider on a 1.0 m collider ended with their feet 0.46 m above its underside. With a collider of 3.4 m, up to the rider's head, they stayed 1.83 m below it, at the same speeds |
+| A fall | 25 m/s², at most 20 m/s. From 20 m it kills. Letting go gives no false `Grounded` or contact before the real ground |
+| The sides of the world | the game deletes a creature a few metres outside (last seen at 2.2 and 3.8 m; one side was flown). The player's count of 2.5 s starts at the edge itself, not at a margin before it |
+| The top (2,560 m) | nothing is deleted 240 m above it. The count runs out and a seated rider stays seated, unhurt. After letting go up there the player is at their respawn point within 2 s, unhurt |
+| Leaving in the saddle, 60 m up | back at the start place, unhurt, as when leaving on the ground |
+
+Not measured: a real client, hosted worlds, more than one rider, and slopes between 30 and 45 degrees.
+
 ## Moving decks [static] [lab]
 
 MovingPlatform collider's slot writer S `0x109340` / C `0x349ce0` copies computed transform and sets
