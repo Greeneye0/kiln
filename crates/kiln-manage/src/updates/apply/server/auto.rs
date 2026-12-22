@@ -253,7 +253,7 @@ mod tests {
         let from = LibraryRef { kind: ModKind::Kiln, id: "lamp".into(), version: "1.0.0".into(), hash: String::new() };
         let rules = |source: Source, checked: Provider| {
             let status = ModUpdateStatus::new(from.clone(), "Lamp", Some(SourceInfo { provider: checked, destination: "example/lamp".into(),
-                origin: SourceOrigin::Author, authenticated: false, spec: None, crucible: None }));
+                origin: SourceOrigin::Manifest, authenticated: false, spec: None, crucible: None }));
             let judge = Judge { dirs: &dirs, server: "t", statuses: &[status], pass: &Pass { profile: "@server.t", busy: &|| false, now: 0 },
                 choices: Choices::default(), receipts: ReceiptFile::default(), known: BTreeMap::new(), server_time: None };
             waits_for(&judge.facts(&PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: from.clone(), version: "1.1.0".into(),
