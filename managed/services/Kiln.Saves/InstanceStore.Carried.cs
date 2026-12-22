@@ -318,7 +318,7 @@ internal sealed partial class InstanceStore
             target.Place.Holder != visit.Entity || target.Fields.Item != r.Fields.Item || target.Place.FlatSlot >= PlayerStorageStore.BandBase)
             return "the item is no longer in this visit's inventory";
         if (!Events.HasSubscribers<CarriedItemsImportingEvent>()) return null;
-        var candidates = parts.SelectMany(p => p.Value.Select(k => new CarriedCandidate(live.Ref, p.Key, k.Key, k.Value.Json ?? "null"))).ToList();
+        var candidates = parts.SelectMany(p => p.Value.Select(k => new CarriedItemValue(live.Ref, p.Key, k.Key, k.Value.Json ?? "null"))).ToList();
         var ev = new CarriedItemsImportingEvent(character, live.Place.Holder, $"Carried item data of character {character.Text}", DisplayNameSource.Derived,
             offer.Revision, _owner.Carried.RecordOf(character).Ledger.LastRevision, candidates);
         if (!_claiming.Add(r)) return "this record already has a claim in progress";

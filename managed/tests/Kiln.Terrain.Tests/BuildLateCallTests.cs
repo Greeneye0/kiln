@@ -254,7 +254,7 @@ public sealed class BuildLateCallTests
         var mod = NewMod("late-structure");
         kit.Run(() => LateCalls.LateCall(mod, () =>
         {
-            Assert.Equal(StructureRefusal.Revoked, Build.PlaceStructure("late-structure:tower").Result.Refusal);
+            Assert.Equal(StructureRefusal.ModUnloaded, Build.PlaceStructure("late-structure:tower").Result.Refusal);
             Assert.Empty(Build.RaiseStructureEvent("rain").Result);
             Assert.False(Build.ForgetStructure("late-structure:tower"));
         }, World, LateCallShapes.NullUnderFlow));

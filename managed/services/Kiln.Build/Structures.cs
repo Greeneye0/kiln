@@ -42,7 +42,7 @@ public enum StructureRefusal
     /// handler, props that could not be placed): <see cref="StructureResult.Reason"/> says which.</summary>
     PasteFailed = 6,
     /// <summary>The calling mod has unloaded or is unloading; nothing changed. Since 1.0.</summary>
-    Revoked = 7,
+    ModUnloaded = 7,
 }
 
 /// <summary>Where and how to place a data-pack structure (<see cref="Build.PlaceStructure"/>,
@@ -173,7 +173,7 @@ public sealed class StructureResult : IKilnResult
         new(id, string.IsNullOrWhiteSpace(id) ? "(no id)" : id, StructureRefusal.UnknownStructure, false, false, null, null, reason);
 
     internal static StructureResult Unloaded(string? id) => new(id ?? "", string.IsNullOrWhiteSpace(id) ? "(no id)" : id,
-        StructureRefusal.Revoked, false, false, null, null, "the calling mod has unloaded");
+        StructureRefusal.ModUnloaded, false, false, null, null, "the calling mod has unloaded");
 
     /// <summary>The structure's id (<c>&lt;mod&gt;:&lt;name&gt;</c>), as asked for.</summary>
     public string Id { get; }
@@ -237,7 +237,7 @@ public static partial class Build
     /// its mod: once per world (its mod's PlaceOnce record <c>structure:&lt;name&gt;</c>) unless its rule repeats. Does not
     /// wait for the world: before it runs the result is <see cref="StructureRefusal.WorldNotRunning"/>. Since
     /// 0.2.0-dev.32.16.</summary>
-    /// <remarks>A late call (the calling mod has unloaded) places nothing: <see cref="StructureRefusal.Revoked"/>. Since
+    /// <remarks>A late call (the calling mod has unloaded) places nothing: <see cref="StructureRefusal.ModUnloaded"/>. Since
     /// 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
     [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]

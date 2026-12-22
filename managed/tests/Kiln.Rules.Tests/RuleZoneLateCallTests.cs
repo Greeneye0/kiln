@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Late calls into rule zones and altar classes (Kiln 1.0, the late-call plan): code of a mod that already unloaded (its
-// thread, a timer, an await) that still calls RuleZones.Set or Remove, or AltarClasses.Set or Remove, is answered Revoked at
+// thread, a timer, an await) that still calls RuleZones.Set or Remove, or AltarClasses.Set or Remove, is answered ModUnloaded at
 // once and changes nothing: no zone or class is set or removed for the gone mod, none as Kiln's own, and the service does
 // not start for it. What Kiln still runs of a mod as it takes it down (the retired instance on the thread) acts as in 33.23:
 // a zone is kept with the world, and a mod's own clean-up is the only thing that takes it away.
@@ -24,14 +24,14 @@ public sealed class RuleZoneLateCallTests
     };
 
     [Fact]
-    public void A_late_rule_zone_set_or_remove_is_answered_revoked_and_changes_nothing()
+    public void A_late_rule_zone_set_or_remove_is_answered_ModUnloaded_and_changes_nothing()
     {
         var results = new List<RuleZoneStatus>();
         var set = NewMod("zones-late-set");
         LateCalls.LateCall(set, () => results.Add(RuleZones.Set("arena", Zone).Status), Started, LateCallShapes.NullUnderFlow, _ => false);
         var remove = NewMod("zones-late-remove");
         LateCalls.LateCall(remove, () => results.Add(RuleZones.Remove("arena").Status), Started, LateCallShapes.NullUnderFlow, _ => false);
-        Assert.Equal(Enumerable.Repeat(RuleZoneStatus.Revoked, 2), results);
+        Assert.Equal(Enumerable.Repeat(RuleZoneStatus.ModUnloaded, 2), results);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class RuleZoneLateCallTests
     }
 
     [Fact]
-    public void A_late_altar_class_set_or_remove_is_answered_revoked_and_changes_nothing()
+    public void A_late_altar_class_set_or_remove_is_answered_ModUnloaded_and_changes_nothing()
     {
         var results = new List<AltarClassStatus>();
         var set = NewMod("altars-late-set");
@@ -62,7 +62,7 @@ public sealed class RuleZoneLateCallTests
             Started, LateCallShapes.NullUnderFlow, _ => false);
         var remove = NewMod("altars-late-remove");
         LateCalls.LateCall(remove, () => results.Add(AltarClasses.Remove(new EntityId(42)).Status), Started, LateCallShapes.NullUnderFlow, _ => false);
-        Assert.Equal(Enumerable.Repeat(AltarClassStatus.Revoked, 2), results);
+        Assert.Equal(Enumerable.Repeat(AltarClassStatus.ModUnloaded, 2), results);
     }
 
     // R3a: Rules.DefinePreset read the caller raw. The dead instance on the tick thread defined the preset and subscribed its
@@ -134,14 +134,14 @@ public sealed class RuleZoneLateCallTests
     }
 
     [Fact]
-    public void The_revoked_answers_say_why()
+    public void The_ModUnloaded_answers_say_why()
     {
-        var zone = RuleZoneRuntime.Revoked("arena");
+        var zone = RuleZoneRuntime.ModUnloaded("arena");
         Assert.False(zone.Ok);
-        Assert.Equal(("arena", RuleZoneStatus.Revoked, "the calling mod has unloaded"), (zone.Key, zone.Status, zone.Reason));
-        var altar = AltarClassRuntime.Revoked(new EntityId(42));
+        Assert.Equal(("arena", RuleZoneStatus.ModUnloaded, "the calling mod has unloaded"), (zone.Key, zone.Status, zone.Reason));
+        var altar = AltarClassRuntime.ModUnloaded(new EntityId(42));
         Assert.False(altar.Ok);
-        Assert.Equal(AltarClassStatus.Revoked, altar.Status);
+        Assert.Equal(AltarClassStatus.ModUnloaded, altar.Status);
         Assert.Equal("the calling mod has unloaded", altar.Reason);
     }
 }
@@ -205,7 +205,7 @@ public static class RuleZoneLateCallScenario
             As(mod, () => Assert.Equal(AltarClassStatus.Ok, AltarClasses.Set(Altar, new AltarClass { Name = "late" }).Status));
             Assert.Single(altars.Kept);
 
-            // the instance on a worker: 33.23's tick refusal; its own thread, no mod on it: Revoked, and nothing changes
+            // the instance on a worker: 33.23's tick refusal; its own thread, no mod on it: ModUnloaded, and nothing changes
             var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
             void Answer(Func<object> call)
             {
@@ -219,7 +219,7 @@ public static class RuleZoneLateCallScenario
                 Answer(() => AltarClasses.Set(Altar, new AltarClass()).Status);
                 Answer(() => AltarClasses.Remove(Altar).Status);
             }, () => (zones.World!.Zones.Count, altars.Kept[Altar]), LateCallShapes.DeadOnWorker | LateCallShapes.NullUnderFlow);
-            Assert.Equal(["tick", "tick", "tick", "tick", "Revoked", "Revoked", "Revoked", "Revoked"], answers);
+            Assert.Equal(["tick", "tick", "tick", "tick", "ModUnloaded", "ModUnloaded", "ModUnloaded", "ModUnloaded"], answers);
         });
     }
 
@@ -240,10 +240,10 @@ public static class RuleZoneLateCallScenario
             var kept = altars.Kept[Altar];
             void Old() => As(old, () =>
             {
-                Assert.Equal(RuleZoneStatus.Revoked, RuleZones.Set("arena", Zone with { Name = "old" }).Status);
-                Assert.Equal(RuleZoneStatus.Revoked, RuleZones.Remove("arena").Status);
-                Assert.Equal(AltarClassStatus.Revoked, AltarClasses.Set(Altar, new AltarClass { Name = "old" }).Status);
-                Assert.Equal(AltarClassStatus.Revoked, AltarClasses.Remove(Altar).Status);
+                Assert.Equal(RuleZoneStatus.ModUnloaded, RuleZones.Set("arena", Zone with { Name = "old" }).Status);
+                Assert.Equal(RuleZoneStatus.ModUnloaded, RuleZones.Remove("arena").Status);
+                Assert.Equal(AltarClassStatus.ModUnloaded, AltarClasses.Set(Altar, new AltarClass { Name = "old" }).Status);
+                Assert.Equal(AltarClassStatus.ModUnloaded, AltarClasses.Remove(Altar).Status);
                 Assert.Throws<ArgumentException>(() => RuleZones.Set("", Zone));  // 33.23's checks come first
                 Assert.Throws<ArgumentException>(() => RuleZones.Remove(""));
                 Assert.Throws<ArgumentException>(() => AltarClasses.Set(Altar, new AltarClass { Name = null! }));

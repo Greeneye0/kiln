@@ -78,15 +78,15 @@ public sealed unsafe class UiTooltipProvidersTests : IDisposable
         Assert.Equal(5, all.Count);
         Assert.Equal(all.OrderBy(p => p.Item.Value).ThenBy(p => p.Handle), all);       // item, handle
         var seven = ItemNames.Of(new ItemId(7)).Name;
-        var own = Assert.Single(all, p => p.Item == new ItemId(7) && !p.Values);
+        var own = Assert.Single(all, p => p.Item == new ItemId(7) && p.Kind == UiTooltipProviderKind.Lines);
         // the item's provider names the item as players see it (the Items.DisplayName chain), never by its id
         Assert.Equal(("l10-ada", true, false, TooltipPlace.AfterStats, lines.Handle, "Ada's Tips: item detail lines of " + seven + ", after the stats"),
             (own.Mod, own.Mine, own.Instance, own.Place, own.Handle, own.DisplayName));
-        var factor = Assert.Single(all, p => p.Item == new ItemId(7) && p.Values);
+        var factor = Assert.Single(all, p => p.Item == new ItemId(7) && p.Kind == UiTooltipProviderKind.Values);
         Assert.Equal((TooltipPlace.End, "Ada's Tips: item detail stat factor of " + seven), (factor.Place, factor.DisplayName));
         var every = Assert.Single(all, p => p.Item.Value == 0);
-        Assert.Equal(("l10-bo", false, true, false, "l10-bo: item detail lines, for the exact item"),
-            (every.Mod, every.Mine, every.Instance, every.Values, every.DisplayName));  // no name: the id
+        Assert.Equal(("l10-bo", false, true, UiTooltipProviderKind.Lines, "l10-bo: item detail lines, for the exact item"),
+            (every.Mod, every.Mine, every.Instance, every.Kind, every.DisplayName));  // no name: the id
         Assert.Equal("l10-bo: item detail stat factor of " + ItemNames.Of(new ItemId(8)).Name + ", for the exact item",
             Assert.Single(all, p => p.Item == new ItemId(8)).DisplayName);
         var kiln = Assert.Single(all, p => p.Item == new ItemId(9));
@@ -95,7 +95,7 @@ public sealed unsafe class UiTooltipProvidersTests : IDisposable
 
         Assert.True(Assert.Single(As(_bo, () => Ui.Tooltip.Providers), p => p.Item.Value == 0).Mine);  // the owner reads Mine
         Assert.Equal(2, As(_bo, () => Ui.Tooltip.ProvidersOf(new ItemId(7))).Count);                // the lines and the factor
-        Assert.Single(As(_bo, () => Ui.Tooltip.ProvidersOf()));                                      // the every-item one
+        Assert.Single(As(_bo, () => Ui.Tooltip.ProvidersOf(default)));                               // the every-item one
         Assert.Empty(As(_bo, () => Ui.Tooltip.ProvidersOf(new ItemId(10))));                         // that item has none
         Assert.Empty(As(_bo, () => Ui.Values.Providers));                                            // Ui.Values' own list is apart
     }
@@ -109,7 +109,7 @@ public sealed unsafe class UiTooltipProvidersTests : IDisposable
         Assert.Equal(3, As(_bo, () => Ui.Tooltip.Providers).Count);
 
         lines.Dispose();
-        Assert.DoesNotContain(As(_bo, () => Ui.Tooltip.Providers), p => !p.Values);
+        Assert.DoesNotContain(As(_bo, () => Ui.Tooltip.Providers), p => p.Kind == UiTooltipProviderKind.Lines);
         _ada.Retire();
         Assert.DoesNotContain(As(_bo, () => Ui.Tooltip.Providers), p => p.Mod == "l10-ada");
         Assert.Equal("l10-bo", Assert.Single(As(_bo, () => Ui.Tooltip.Providers)).Mod);
