@@ -486,6 +486,7 @@ internal sealed unsafe class BuildCursorGameHost : IBuildCursorHost
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Client.Tick += OnTick;
         }
         finally

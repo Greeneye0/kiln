@@ -2,6 +2,8 @@
 // Markers: session-only markers by key (chapter 04 §4.1, §4.5, §5). The native kiln.markers holds every record and checks
 // every rule; this wrapper binds each mod to its id as the namespace on first use, marshals the spec and maps the answer by
 // the error rule. A mod's records and bindings go when it unloads (release_owner on ModContext.Retiring).
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -70,6 +72,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Get"/>
     /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Set(MarkerSpec marker)
     {
         ArgumentNullException.ThrowIfNull(marker);
@@ -78,7 +81,7 @@ public static unsafe partial class Markers
         MarkersCaps.Require(MarkersCaps.Local);
         if (marker.Follow is { IsDisposed: true }) throw new ArgumentException("the marker's Follow lease was disposed", nameof(marker));
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(Set), out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, nameof(Set), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
         var key = Encoding.UTF8.GetBytes(marker.Id);
         var text = Encoding.UTF8.GetBytes(marker.Text);
         MarkersNative.Result r = default;
@@ -126,12 +129,13 @@ public static unsafe partial class Markers
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Remove(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
         MarkersCaps.Require(MarkersCaps.Local);
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(Remove), out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, nameof(Remove), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
         var key = Encoding.UTF8.GetBytes(id);
         MarkersNative.Result r = default;
         r.Size = (uint)sizeof(MarkersNative.Result);
@@ -149,11 +153,12 @@ public static unsafe partial class Markers
     /// <seealso cref="Get"/>
     /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Clear()
     {
         MarkersCaps.Require(MarkersCaps.Local);
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(Clear), out var owner, out var refusal)) return refusal!;
+        if (!Bind(t, nameof(Clear), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
         MarkersNative.Result r = default;
         r.Size = (uint)sizeof(MarkersNative.Result);
         var rc = t->ClearLocal(owner, &r);
@@ -187,13 +192,45 @@ public static unsafe partial class Markers
     private static readonly object BindLock = new();
     private static readonly HashSet<ModContext> Bound = new(ReferenceEqualityComparer.Instance);
 
-    private static bool Bind(MarkersNative.Table* t, string api, out ulong owner, out MarkerResult? refusal)
+    /// <summary>What a late call gets: nothing was filed.</summary>
+    internal static MarkerResult Late =>
+        new(false, "NotReady: the calling mod has unloaded (a late call), so nothing was done", false, 0, 0, 0);
+
+    // The calling mod of a member that files under it; null for a late call (code of a mod that already unloaded: its
+    // thread, a timer, an await; logged once). A live mod's own thread is that mod's (since 1.0; before, "must be called
+    // from a mod's code"). The retired instance's own call keeps "is unloading".
+    private static ModContext? Caller(string api, Assembly calling) =>
+        !ModContext.TryCallerOrRetired($"Markers.{api}", calling, out var mod) ? null : Usable(api, mod);
+
+    /// <summary>The calling mod once it is known, or null for one that went since its lookup, on a thread of its own (no mod on
+    /// it): a late call by then. The retired instance's own call throws "is unloading".</summary>
+    internal static ModContext? Usable(string api, ModContext? mod)
+    {
+        if (mod is null) throw new InvalidOperationException($"Markers.{api} must be called from a mod's code");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall($"Markers.{api}", mod);
+            return null;
+        }
+        if (mod.Owner == 0) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
+        return mod;
+    }
+
+    private static bool Bind(MarkersNative.Table* t, string api, Assembly calling, out ulong owner, out MarkerResult? refusal) =>
+        Bind(t, api, Caller(api, calling), out owner, out refusal);
+
+    // Binds the mod's namespace once a load. False with the refusal; a null mod is a late call.
+    private static bool Bind(MarkersNative.Table* t, string api, ModContext? mod, out ulong owner, out MarkerResult? refusal)
     {
         refusal = null;
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"Markers.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} is unloading");
+        owner = 0;
+        if (mod is null)
+        {
+            refusal = Late;
+            return false;
+        }
         owner = mod.Owner;
-        if (owner == 0) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
         lock (BindLock)
         {
             if (Bound.Contains(mod)) return true;
@@ -219,14 +256,21 @@ public static unsafe partial class Markers
                     false, 0, 0, 0);
                 return false;
             }
+            // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (BindLock) Bound.Remove(mod);
+                    var tt = MarkersNative.T;
+                    if (tt != null) tt->ReleaseOwner(mod.Owner);
+                }))
+            {
+                t->ReleaseOwner(mod.Owner);
+                ModContext.LateCall($"Markers.{api}", mod);
+                refusal = Late;
+                return false;
+            }
             Bound.Add(mod);
         }
-        mod.Retiring += () =>
-        {
-            lock (BindLock) Bound.Remove(mod);
-            var tt = MarkersNative.T;
-            if (tt != null) tt->ReleaseOwner(mod.Owner);
-        };
         return true;
     }
 }

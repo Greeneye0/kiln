@@ -325,6 +325,7 @@ internal static class AltarStock
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Ui.Screens.Changed += ClientChanged;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or TypeInitializationException)
@@ -361,6 +362,7 @@ internal static class AltarStock
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (on) Ui.Screens.UiTick += ClientTick;
             else Ui.Screens.UiTick -= ClientTick;
         }

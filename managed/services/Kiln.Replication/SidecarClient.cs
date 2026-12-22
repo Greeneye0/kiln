@@ -337,6 +337,7 @@ internal static unsafe class SidecarClient
         try
         {
             ModContext.CurrentMod = null;  // Kiln's own tick, not the first mod's
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Client.Tick += Frame;
         }
         catch (Exception e)

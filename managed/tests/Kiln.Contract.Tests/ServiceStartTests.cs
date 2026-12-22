@@ -113,6 +113,37 @@ internal sealed class IsolatedKiln
         }
     }
 
+    /// <summary>Runs <paramref name="call"/> as on a thread a mod started: off the tick thread, no mod current, the logical
+    /// thread descending from that mod (its flow). Returns that mod's context.</summary>
+    public object OnModsThread(Action call)
+    {
+        var mod = Type("Kiln.HostAccess").GetMethod("CreateContext", All)!.Invoke(null,
+            [Activator.CreateInstance(Type("Kiln.ModInfo"), "starter", "Starter", "1.0.0", "."), 91UL, "."])!;
+        var backend = Type("Kiln.Backend").GetProperty("Current", All)!.GetValue(null)!;
+        var tickThread = backend.GetType().GetField("TickThread")!;
+        var attribution = Type("Kiln.ModAttribution");
+        Exception? failed = null;
+        var worker = new Thread(() =>
+        {
+            var previous = attribution.GetMethod("Enter", All)!.Invoke(null, [mod]);
+            try { call(); }
+            catch (Exception e) { failed = e; }
+            finally { attribution.GetMethod("Restore", All)!.Invoke(null, [previous]); }
+        });
+        tickThread.SetValue(backend, false);
+        try
+        {
+            worker.Start();
+            worker.Join();
+        }
+        finally { tickThread.SetValue(backend, true); }
+        Assert.Null(failed);
+        return mod;
+    }
+
+    /// <summary>Unloads a mod of this copy (<see cref="OnModsThread"/>'s).</summary>
+    public void Retire(object mod) => mod.GetType().GetMethod("Retire", All)!.Invoke(mod, null);
+
     /// <summary>The type names of the events the handlers of <see cref="Subscribe"/> were given (they do nothing else).</summary>
     public static readonly List<string> Seen = [];
 
@@ -175,6 +206,22 @@ public sealed class ServiceStartTests
         kiln.Step();
         return kiln;
     });
+
+    // 1.0: a service's start can run on a thread a mod started (its flow), with no mod current. What the start registers is
+    // Kiln's: before, the built-in /creature was held by that mod and went when it unloaded.
+    [Fact]
+    public void What_a_service_start_registers_on_a_mods_own_thread_stays_when_that_mod_unloads()
+    {
+        const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        var kiln = new IsolatedKiln(["Kiln.Chat", "Kiln.Creatures"]);  // loaded, not started: no tick runs here
+        var start = kiln.Services["Kiln.Creatures"].GetType("Kiln.CreatureAdminCommands", throwOnError: true)!.GetMethod("Start", any)!;
+        var find = kiln.Services["Kiln.Chat"].GetType("Kiln.Commands", throwOnError: true)!.GetMethod("Find", any, [typeof(string)])!;
+
+        var mod = kiln.OnModsThread(() => start.Invoke(null, null));
+        Assert.NotNull(find.Invoke(null, ["creature"]));
+        kiln.Retire(mod);
+        Assert.NotNull(find.Invoke(null, ["creature"]));
+    }
 
     [Fact]
     public void Every_adopted_service_with_rows_of_its_own_starts_at_the_first_service_tick()

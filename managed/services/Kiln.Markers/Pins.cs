@@ -362,7 +362,12 @@ internal static unsafe class PinRequests
     {
         if (!ModContext.TryCallerOrRetired($"Markers.Pins.{api}", calling, out var mod)) return null;
         if (mod is null) throw new InvalidOperationException($"Markers.Pins.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} is unloading");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall($"Markers.Pins.{api}", mod);  // it went since its lookup, on a thread of its own
+            return null;
+        }
         if (mod.Owner == 0) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
         return mod;
     }

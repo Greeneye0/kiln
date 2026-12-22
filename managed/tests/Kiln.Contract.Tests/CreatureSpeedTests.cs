@@ -195,6 +195,17 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     private void As(ModContext mod) => HostAccess.Current = mod;
     private static EntityRef C(uint id) => new(new EntityId(id), 0);
 
+    // 1.0: a gone mod changes no creature from a continuation; the retired instance keeps its "is unloading" refusal
+    [Fact]
+    public void A_mod_that_unloaded_sets_no_creature_speed()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("late-speed", "late-speed", "1.0.0", "."), 81, ".");
+        HostAccess.Current = null;
+        Kiln.TestKit.LateCalls.LateCall(old, () => CreatureAttackSpeed.Set(C(Wolf), 2), () => CreatureSpeedFake.Pushed.Count,
+            refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
     [Fact]
     public void Retiring_before_the_first_new_world_tick_cannot_republish_an_old_owner()
     {

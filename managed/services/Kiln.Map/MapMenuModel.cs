@@ -51,18 +51,36 @@ internal static class MapMenuModel
         }
     }
 
-    internal static (ModContext? Mod, string Id, string Name) Caller(string api, string type = "MapMenu")
+    /// <summary>The mod a member files what it adds under, or null for a late call, which adds nothing (logged once). A live
+    /// mod's own thread, timer or await is that mod's (the code that hands over <paramref name="code"/>, its calling code,
+    /// <paramref name="calling"/>, or its flow; since 1.0, before it threw). The retired instance's own call keeps the "is
+    /// unloading" throw.</summary>
+    internal static (ModContext? Mod, string Id, string Name)? Caller(string api, System.Reflection.Assembly calling,
+        string type = "MapMenu", Delegate? code = null)
     {
         if (TestCaller is { } t) return (null, t.Id, t.Name);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{type}.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"{type}.{api}: the mod {mod.Info.Id} is unloading");
+        return ModContext.TryCallerOrRetired($"{type}.{api}", calling, out var mod, code) ? Filed($"{type}.{api}", mod) : null;
+    }
+
+    /// <summary><see cref="Caller"/> once the calling mod is known. Null too for a mod that went since its lookup, on a thread
+    /// of its own (no mod on it): a late call by then.</summary>
+    internal static (ModContext? Mod, string Id, string Name)? Filed(string member, ModContext? mod)
+    {
+        if (mod is null) throw new InvalidOperationException($"{member} must be called from a mod's code");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"{member}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall(member, mod);
+            return null;
+        }
         return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
     }
 
-    /// <summary>For a read: the calling mod's id as <see cref="Caller"/> gives it, or null where Caller would throw (no
-    /// mod's code, or the mod is unloading).</summary>
-    internal static string? CallerIdOrNull() =>
-        TestCaller is { } t ? t.Id : ModContext.CurrentMod is { Alive: true } mod ? mod.Info.Id : null;
+    /// <summary>For a read: the calling mod's id as <see cref="Caller"/> gives it, or null where Caller would not (no
+    /// mod's code, a late call, or the mod is unloading).</summary>
+    internal static string? CallerIdOrNull(System.Reflection.Assembly calling) =>
+        TestCaller is { } t ? t.Id
+        : ModContext.TryReader("MapActions.Offers", calling, out var mod) && mod is { Alive: true } ? mod.Info.Id : null;
 
     /// <summary>An entry and its whole submenu, any depth (no recursion over the mod's depth). One entry in several places
     /// is fine; an entry inside its own submenu is not (that menu has no end).</summary>
@@ -110,19 +128,25 @@ internal static class MapMenuModel
         };
         lock (Lock)
         {
+            // watched before it is added: TryOnRetiring refuses a mod that went since Caller (its cleanup would never run)
+            if (who.Mod is { } mod)
+            {
+                if (Watched.Contains(mod) ? mod.Gone : !mod.TryOnRetiring(() => RemoveOwnedBy(mod)))
+                {
+                    ModContext.LateCall(provider is null ? "MapMenu.Add" : "MapMenu.AddProvider", mod);
+                    return Late();
+                }
+                Watched.Add(mod);
+            }
             r.Seq = ++_seq;
             _all = [.. _all, r];
-        }
-        if (who.Mod is { } mod)
-        {
-            bool watch;
-            lock (Lock) watch = Watched.Add(mod);
-            if (watch) mod.Retiring += () => RemoveOwnedBy(mod);
-            if (!mod.Alive) RemoveOwnedBy(mod);
         }
         MapRuntime.EnsureClient();
         return new MapMenuRegistration(true, null) { Entry = r };
     }
+
+    /// <summary>What a late call's add answers: nothing was added, so disposing it does nothing.</summary>
+    internal static MapMenuRegistration Late() => new(false, "the calling mod has unloaded (a late call), so nothing was added");
 
     /// <summary>The server's offers (MapOfferClient): <paramref name="replace"/> go, <paramref name="add"/> come, in one
     /// swap (a menu built meanwhile sees the old set or the new one).</summary>

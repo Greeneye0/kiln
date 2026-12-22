@@ -115,6 +115,7 @@ internal static unsafe class UiEntityScreensNet
         ModContext.CurrentMod = null;  // the channel is Kiln's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (Network.Available)
             {
                 _channel = Network.Channel(ChannelName, ChannelVersion, required: false)

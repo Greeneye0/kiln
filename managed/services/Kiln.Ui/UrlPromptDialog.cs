@@ -45,6 +45,7 @@ internal static class UrlPromptDialog
             ModContext.CurrentMod = null;  // Kiln's own window
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 return _window = Ui.Window(KilnText.T("link.prompt.window") + "###kiln.link.prompt", Draw,
                     new UiWindowOptions { Interactive = true, AutoResize = true, TitleBar = false, StartOpen = false });
             }

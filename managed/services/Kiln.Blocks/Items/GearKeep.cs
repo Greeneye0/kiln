@@ -78,6 +78,7 @@ internal static class GearKeepRuntime
         ModContext.CurrentMod = null;  // Kiln's own tick, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Items.RegisterKeeper(new Keeper());
             _tick = ServiceTickAccess.Add("kiln gear values", Tick);
             if (Client.IsClient) Ui.Screens.Changed += (_, _) => RegisterTooltip();
@@ -375,6 +376,7 @@ internal static class GearKeepRuntime
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             TryRegisterTooltip(HoldsKeptValues, AddTooltip);
         }
         catch (KilnUnavailableException)

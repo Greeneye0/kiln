@@ -35,8 +35,12 @@ public static partial class Map
     /// not finite or beyond 10 000 km, or an invalid rectangle or scale.</exception>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static MapCanvas DrawCanvas(MapCanvasView view) =>
-        MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModAttribution.Calling("Map.DrawCanvas", Assembly.GetCallingAssembly()));
+    public static MapCanvas DrawCanvas(MapCanvasView view)
+    {
+        // a late call's canvas is gone already, as a retired mod's; a live mod's own thread is that mod's
+        var late = !ModContext.TryCallerOrRetired("Map.DrawCanvas", Assembly.GetCallingAssembly(), out var mod);
+        return MapCanvasRuntime.Draw(view, mod, late);
+    }
 }
 
 /// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.17,

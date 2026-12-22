@@ -5,6 +5,7 @@
 // such sound when the game sends it there; mods hear it through Audio.OnGamepadVibration, Kiln's own "Controller rumble"
 // setting through GameRumble. One native subscription (Kiln's own owner) serves every managed handler; it exists only while
 // a handler does (kiln.audio hooks the game only while someone listens). docs/kiln/services/audio.md, docs/re/pad-rumble.md.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -61,10 +62,14 @@ public static class Audio
     ///     PadRumble.Play(e.Controller, 0.5f * e.Intensity, 0.2f * e.Intensity, TimeSpan.FromMilliseconds(150), fade: true));
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose handler this is
     public static IDisposable OnGamepadVibration(Action<GamepadVibrationEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GamepadVibrations.Add(ModContext.CurrentMod, handler);
+        // a late call adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+        return ModContext.TryCaller("Audio.OnGamepadVibration", Assembly.GetCallingAssembly(), out var mod, handler)
+            ? GamepadVibrations.Add(mod, handler)
+            : GamepadVibrations.Nothing(mod);
     }
 }
 
@@ -127,18 +132,30 @@ internal static unsafe class GamepadVibrations
         var sub = new Sub(mod, handler);
         lock (Lock)
         {
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (!mod.TryOnRetiring(() => Retire(mod)))
+                {
+                    ModContext.LateCall("Audio.OnGamepadVibration", mod);
+                    sub.Removed = true;
+                    return sub;
+                }
+                Watched.Add(mod);
+            }
             _subs = [.. _subs, sub];
-            if (mod is not null && Watched.Add(mod))
-                mod.Retiring += () => Retire(mod);
         }
         if (mod is { Alive: false })
         {
-            Retire(mod);  // retirement may have taken its callback snapshot before the hook above
+            Retire(mod);  // it is being retired: its cleanup may have run already
             return sub;
         }
         Sync();
         return sub;
     }
+
+    /// <summary>What a late call gets: a handle that holds nothing (disposing it does nothing).</summary>
+    internal static Sub Nothing(ModContext? mod) => new(mod, static (_, _) => { }) { Removed = true };
 
     internal static void Remove(Sub sub)
     {

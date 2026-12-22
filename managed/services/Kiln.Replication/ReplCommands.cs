@@ -34,6 +34,7 @@ internal static class ReplCommands
         try
         {
             ModContext.CurrentMod = null;  // Kiln's own commands outlive any mod
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var stats = Commands.Literal("stats").Describe("counters per player and channel (turns them on at the first use)")
                 .Executes(c => c.Reply(StatsText()))
                 .Then(Commands.Literal("off").Describe("turns Kiln's own counters off again").Executes(c => c.Reply(StatsOff())));

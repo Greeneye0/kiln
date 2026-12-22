@@ -184,22 +184,22 @@ public static partial class InstanceData
     /// own (item ids are the server's).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <remarks>A late call (code of the mod after it unloaded: its own thread, a timer, an await) drops nothing and throws
-    /// nothing: false, the id stays parked. Code Kiln runs for the mod as it unloads gets the throws above, then drops nothing
-    /// the same way (since 1.0).</remarks>
+    /// nothing: false, the id stays parked (since 1.0). Code Kiln runs for the mod as it unloads drops it, as before, until a
+    /// reload of the mod runs.</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(InstanceStore.Capability)]
     public static bool DiscardUid(ParkedItemUid parked)
     {
         ArgumentNullException.ThrowIfNull(parked);
-        // a late call drops nothing, before the tick check: false. The retired instance's own call makes 33.23's checks,
-        // then drops nothing, logged once (R6, rule (b); the id stays parked)
+        // a late call drops nothing, before the tick check: false. The retired instance's own call makes 33.23's checks and
+        // then drops it, as there (what a mod drops in its clean-up stays dropped), unless a reload of it already runs
         if (!ModContext.TryCallerOrRetired("InstanceData.DiscardUid", out var mod)) return false;
         var store = UseUids("InstanceData.DiscardUid");
         if (parked.Record is null || parked.Entry is null)
             throw new ArgumentException("this item id is still being decided (its item was destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
         if (!store.IsUidParked(parked.Entry, parked.Record, parked.Uid.Value)) return false;
-        if (ModContext.LateCall("InstanceData.DiscardUid", mod)) return false;
+        if (mod is { Alive: false } && !WorldStore.RetiredMayWrite("InstanceData.DiscardUid", mod)) return false;
         return store.DiscardRecord(parked.Entry, parked.Record, InstanceStore.UidOwner, CallerName(mod)).Count > 0;
     }
 

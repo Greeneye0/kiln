@@ -77,6 +77,7 @@ internal static class InstanceCommand
             ModContext.CurrentMod = null;  // Kiln's command, not the calling mod's: it stays when that mod unloads
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 register.Invoke(null, [Name, handler, admin, UsageText,
                     "instance data: what is attached to items, what waits and what is set aside, per mod; put a parked record on an item, or drop it; " +
                     "entities: the entity data still waiting for its entity",

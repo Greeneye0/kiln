@@ -61,7 +61,6 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Blocks StationsCore"] = Tick,
         ["Kiln.Blocks StatusControls"] = Tick,
         ["Kiln.Chat NativeCommands"] = Start,
-        ["Kiln.Combat ActionSpeedState"] = "NOT YET: the first mod that sets an action speed owns it, as in 33.23; its start block clears the mod with the late calls of Kiln.Combat",
         ["Kiln.Combat Combat"] = "the native event batch, which runs with no mod",
         ["Kiln.Content Content"] = Tick,
         ["Kiln.Creatures HealthFloors"] = "Set clears it",

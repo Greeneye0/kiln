@@ -228,6 +228,7 @@ internal static class VfxRelay
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
                 _tick ??= ServiceTick.Add("kiln vfx relay", static (in TickInfo _) =>
                 {

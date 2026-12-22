@@ -10,6 +10,7 @@
 // attackSpeed factor that kiln.combat.speed holds (its registry_item_rates; the native table multiplies the two itself,
 // so only the mods' layer is pushed). A joined client: the view is the server's (ActionSpeedRelay), pushed to its own
 // native table, which applies it to the local player's prediction and presentation only; its own mods cannot write.
+using System.Reflection;
 namespace Kiln;
 
 internal static unsafe class ActionSpeedState
@@ -271,8 +272,9 @@ internal static unsafe class ActionSpeedState
 
     // ---- writes (server or host, tick thread) ----
 
-    public static void Write(string api, ActionKind kind, EntityId? player, double? multiplier)
+    public static void Write(string api, ActionKind kind, EntityId? player, double? multiplier, Assembly? calling = null)
     {
+        if (!Caller(api, calling, out var mod)) return;
         Refuse(api);
         var k = (int)kind;
         if (k is < 0 or >= Kinds) throw new ArgumentOutOfRangeException(nameof(kind), kind, $"ActionSpeed.{api}: not an action kind");
@@ -282,10 +284,10 @@ internal static unsafe class ActionSpeedState
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ActionSpeed.{api}: {p} is not a player entity (1 to 1023); action speed is for players in this version", nameof(player));
         Services.RequireTickThread($"ActionSpeed.{api}");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall($"ActionSpeed.{api}", mod)) return;
         lock (Gate)
         {
-            Watch(mod);
+            if (mod is not null && !Watch(mod)) return;
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var v))
             {
@@ -312,8 +314,9 @@ internal static unsafe class ActionSpeedState
     }
 
     /// <summary>A class layer value of the calling mod (multiplier null: clear it).</summary>
-    public static void WriteClass(string api, WeaponCategory category, EntityId? player, double? multiplier)
+    public static void WriteClass(string api, WeaponCategory category, EntityId? player, double? multiplier, Assembly? calling = null)
     {
+        if (!Caller(api, calling, out var mod)) return;
         Refuse(api);
         var name = category.Name;
         if (name.Length == 0) throw new ArgumentException($"ActionSpeed.{api}: a weapon class needs the game's name of it", nameof(category));
@@ -323,10 +326,10 @@ internal static unsafe class ActionSpeedState
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ActionSpeed.{api}: {p} is not a player entity (1 to 1023); action speed is for players in this version", nameof(player));
         Services.RequireTickThread($"ActionSpeed.{api}");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall($"ActionSpeed.{api}", mod)) return;
         lock (Gate)
         {
-            Watch(mod);
+            if (mod is not null && !Watch(mod)) return;
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var v))
             {
@@ -358,18 +361,19 @@ internal static unsafe class ActionSpeedState
     }
 
     /// <summary>An item factor of the calling mod (multiplier null: clear it). Since 0.2.0-dev.32.37.</summary>
-    public static void WriteItem(string api, ItemId item, double? multiplier)
+    public static void WriteItem(string api, ItemId item, double? multiplier, Assembly? calling = null)
     {
+        if (!Caller(api, calling, out var mod)) return;
         Refuse(api);
         if (item.IsNone) throw new ArgumentException($"ActionSpeed.{api}: an item factor needs an item (not ItemId.None)", nameof(item));
         if (multiplier is { } m && (!double.IsFinite(m) || m < ActionSpeed.Min || m > ActionSpeed.Max))
             throw new ArgumentOutOfRangeException(nameof(multiplier), m,
                 $"ActionSpeed.{api}: a multiplier is {ActionSpeed.Min} to {ActionSpeed.Max} (1.0 is the game's timing)");
         Services.RequireTickThread($"ActionSpeed.{api}");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall($"ActionSpeed.{api}", mod)) return;
         lock (Gate)
         {
-            Watch(mod);
+            if (mod is not null && !Watch(mod)) return;
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var v))
             {
@@ -383,11 +387,12 @@ internal static unsafe class ActionSpeedState
         Apply();
     }
 
-    public static void ClearPlayer(EntityId player)
+    public static void ClearPlayer(EntityId player, Assembly? calling = null)
     {
+        if (!Caller("Clear", calling, out var mod)) return;
         Refuse("Clear");
         Services.RequireTickThread("ActionSpeed.Clear");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall("ActionSpeed.Clear", mod)) return;
         lock (Gate)
         {
             var key = (object?)mod ?? NoMod;
@@ -399,6 +404,10 @@ internal static unsafe class ActionSpeedState
         }
         Apply();
     }
+
+    // Whose value a write is: the mod on the thread, else the mod of the calling code. False for a late call (1.0).
+    private static bool Caller(string api, Assembly? calling, out ModContext? mod) =>
+        ModContext.TryCallerOrRetired($"ActionSpeed.{api}", calling, out mod);
 
     private static void Refuse(string api)
     {
@@ -727,13 +736,13 @@ internal static unsafe class ActionSpeedState
 
     // ---- handlers, unload, departures ----
 
-    public static void AddHandler(Action<ActionSpeedChanged>? fn)
+    public static void AddHandler(Action<ActionSpeedChanged>? fn, Assembly? calling = null)
     {
         if (fn is null) return;
-        var mod = ModContext.CurrentMod;
+        if (!ModContext.TryCaller("ActionSpeed.Changed", calling, out var mod, fn)) return;
         lock (Gate)
         {
-            Watch(mod);
+            if (mod is not null && !Watch(mod)) return;
             _handlers = [.. _handlers, (fn, mod)];
         }
         ActionSpeedRelay.Start();
@@ -749,10 +758,13 @@ internal static unsafe class ActionSpeedState
         }
     }
 
-    private static void Watch(ModContext? mod)
+    // under Gate. False for a mod that has unloaded: nothing is kept for it (its cleanup would never run)
+    private static bool Watch(ModContext mod)
     {
-        if (mod is null || !Watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     /// <summary>A mod unloads: its values and handlers go.</summary>
@@ -787,9 +799,20 @@ internal static unsafe class ActionSpeedState
     {
         lock (Gate)
         {
-            _leftSub ??= Events.On<PlayerLeftEvent>(static e => Departed(e.Player.Entity.Value));
-            // a client that joins, leaves or hosts: the view that applies here changes with it
-            _tick ??= ServiceTick.Add("kiln action speed", static (in TickInfo _) => CheckSide());
+            // Kiln's own, for every mod's values: not the first setting mod's, whose unload would take them away
+            using var noModFlow = ModAttribution.WithoutModFlow();
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try
+            {
+                _leftSub ??= Events.On<PlayerLeftEvent>(static e => Departed(e.Player.Entity.Value));
+                // a client that joins, leaves or hosts: the view that applies here changes with it
+                _tick ??= ServiceTick.Add("kiln action speed", static (in TickInfo _) => CheckSide());
+            }
+            finally
+            {
+                ModContext.CurrentMod = outer;
+            }
         }
     }
 

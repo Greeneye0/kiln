@@ -5,6 +5,7 @@
 // drives, not Worst Map's features. The explored map is the player's progress, kept with the character on this client:
 // a read changes nothing, a reveal is permanent (docs/kiln/services/map.md, "The explored map").
 // Testable: MapFogCalls' overrides, MapControl.MainThreadOverride, MapRuntime.IsClientOverride.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -300,11 +301,14 @@ public static class MapFog
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="scale"/> is out of range or not finite.</exception>
     /// <exception cref="KilnUnavailableException"><c>map.fog.reveal</c> is off here.</exception>
     [AnyThread, RequiresCapability("map.fog.reveal")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable ScaleDiscoveryRange(float scale)
     {
         if (!float.IsFinite(scale) || scale < MinRangeScale || scale > MaxRangeScale)
             throw new ArgumentOutOfRangeException(nameof(scale), scale, $"{MinRangeScale} to {MaxRangeScale} (1: the game's own range)");
-        return MapFogCalls.SetRange(scale);
+        // a late call sets nothing; a live mod's own thread is that mod's, so its unload gives the range back
+        var late = !ModContext.TryCallerOrRetired("MapFog.ScaleDiscoveryRange", Assembly.GetCallingAssembly(), out var mod);
+        return MapFogCalls.SetRange(scale, mod, late);
     }
 
     private static void CheckCenter(WorldPosition center)
@@ -347,6 +351,7 @@ public static partial class Map
     /// <exception cref="KilnUnavailableException"><c>map.zoom</c> is off here.</exception>
     /// <seealso cref="ZoomSteps"/>
     [AnyThread, RequiresCapability("map.zoom")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable SetZoomSteps(params float[] scales)
     {
         ArgumentNullException.ThrowIfNull(scales);
@@ -359,7 +364,9 @@ public static partial class Map
             if (i > 0 && scales[i] <= scales[i - 1])
                 throw new ArgumentException("the scales must rise, from the widest view to the closest", nameof(scales));
         }
-        return MapFogCalls.SetZoom(scales);
+        // a late call sets nothing; a live mod's own thread is that mod's, so its unload gives the steps back
+        var late = !ModContext.TryCallerOrRetired("Map.SetZoomSteps", Assembly.GetCallingAssembly(), out var mod);
+        return MapFogCalls.SetZoom(scales, mod, late);
     }
 
     /// <summary>The calling mod's zoom steps: the scales of its newest <see cref="SetZoomSteps"/> while that call's handle
@@ -370,7 +377,12 @@ public static partial class Map
     /// Kiln.Map's own. Any thread. Since 1.0.</summary>
     /// <seealso cref="SetZoomSteps"/>
     [AnyThread]
-    public static IReadOnlyList<float>? ZoomSteps => MapFogCalls.ZoomOf(ModContext.CurrentMod);
+    public static IReadOnlyList<float>? ZoomSteps
+    {
+        // the mod whose code reads, as the one that set them (its own thread too); a late call reads none
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        get => ModContext.TryReader("Map.ZoomSteps", Assembly.GetCallingAssembly(), out var reader) ? MapFogCalls.ZoomOf(reader) : null;
+    }
 }
 
 /// <summary>kiln.map v3's fog() answer (KilnMapFog).</summary>
@@ -463,19 +475,30 @@ internal static unsafe class MapFogCalls
 
     internal static Task<MapFogRevealResult> Reveal(WorldPosition center, double radius)
     {
+        // asked first, so a late call is logged whatever it is refused for below; reveals are the main thread's
+        var late = !ModContext.TryCallerOrRetired("MapFog.Reveal", out var mod);
         if (!IsClient()) return Refuse(MapFogRefusal.NotOnClient, "the explored map is a game client's");
         if (!OnMainThread())
             return Refuse(MapFogRefusal.WrongThread, "call it on the game's main thread (a mod tick, Client.Post or a map callback)");
         var info = Info(out var why);
         if (info is null || (info.Flags & MapNative.FogRevealOn) == 0)
             return Refuse(MapFogRefusal.Unavailable, info?.Reason is { Length: > 0 } r ? r : why.Length > 0 ? why : "map.fog.reveal is off");
-        var mod = ModContext.CurrentMod;
-        if (mod is { Alive: false }) return Refuse(MapFogRefusal.Unavailable, "the mod is unloading");
+        if (late) return Refuse(MapFogRefusal.Unavailable, "the mod has unloaded");
+        if (mod is { Alive: false })
+        {
+            ModContext.LateCall("MapFog.Reveal", mod);
+            return Refuse(MapFogRefusal.Unavailable, "the mod is unloading");
+        }
         var q = new MapNative.Reveal { Size = (uint)sizeof(MapNative.Reveal), Session = info.Grid.Session, X = center.X, Z = center.Z, Radius = radius };
         var tcs = new TaskCompletionSource<MapFogRevealResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var key = Interlocked.Increment(ref _next);
         lock (Lock) Reveals[key] = (mod, tcs);
-        Watch(mod);
+        if (!Watch(mod))
+        {
+            lock (Lock) Reveals.Remove(key);
+            ModContext.LateCall("MapFog.Reveal", mod);
+            return Refuse(MapFogRefusal.Unavailable, "the mod has unloaded");
+        }
         int rc;
         ulong id;
         if (RevealOverride is { } o)
@@ -534,14 +557,18 @@ internal static unsafe class MapFogCalls
         tcs.TrySetResult(new MapFogRevealResult(r.Status == MapNative.Done ? MapFogRefusal.None : RefusalOf(r.Why), text));
     }
 
-    // a mod's unload cancels its open reveals' tasks (kiln.map drops them with the mod's owner)
-    private static void Watch(ModContext? mod)
+    // a mod's unload cancels its open reveals' tasks (kiln.map drops them with the mod's owner). False: the mod went since
+    // the caller check, so nothing is to be revealed
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
-        bool added;
-        lock (Lock) added = Watched.Add(mod);
-        if (added) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (mod is null) return true;
+        lock (Lock)
+        {
+            if (Watched.Contains(mod)) return !mod.Gone;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            Watched.Add(mod);
+        }
+        return true;
     }
 
     private static void Retire(ModContext mod)
@@ -558,12 +585,23 @@ internal static unsafe class MapFogCalls
 
     private const int RangeKind = 1, ZoomKind = 2;
 
-    internal static IDisposable SetRange(float scale)
+    /// <summary>What a late call's setting answers: disposing it does nothing.</summary>
+    private sealed class Nothing : IDisposable
+    {
+        internal static readonly Nothing Handle = new();
+
+        public void Dispose() { }
+    }
+
+    internal static IDisposable SetRange(float scale, ModContext? mod, bool late)
     {
         lock (Lock)
         {
-            var owner = Setting(RevealCap, MapNative.FogRevealOn);
-            Check(Range(owner, scale), RevealCap);
+            if (Setting("MapFog.ScaleDiscoveryRange", RevealCap, MapNative.FogRevealOn, mod, late) is not { } owner) return Nothing.Handle;
+            var rc = Range(owner, scale);
+            // the mod went between the check above and the call
+            if (rc == MapNative.Revoked && mod is { Gone: true } && ModContext.LateCall("MapFog.ScaleDiscoveryRange", mod)) return Nothing.Handle;
+            Check(rc, RevealCap);
             return Hold(owner, RangeKind, () => Range(owner, 1f));
         }
     }
@@ -575,12 +613,14 @@ internal static unsafe class MapFogCalls
         return t == null ? MapNative.Unavailable : t->FogRange(owner, scale);
     }
 
-    internal static IDisposable SetZoom(float[] scales)
+    internal static IDisposable SetZoom(float[] scales, ModContext? mod, bool late)
     {
         lock (Lock)
         {
-            var owner = Setting(ZoomCap, MapNative.FogZoomSteps);
-            Check(Zoom(owner, (float[])scales.Clone()), ZoomCap);
+            if (Setting("Map.SetZoomSteps", ZoomCap, MapNative.FogZoomSteps, mod, late) is not { } owner) return Nothing.Handle;
+            var rc = Zoom(owner, (float[])scales.Clone());
+            if (rc == MapNative.Revoked && mod is { Gone: true } && ModContext.LateCall("Map.SetZoomSteps", mod)) return Nothing.Handle;
+            Check(rc, ZoomCap);
             return Hold(owner, ZoomKind, () => Zoom(owner, []), Array.AsReadOnly((float[])scales.Clone()));
         }
     }
@@ -606,14 +646,20 @@ internal static unsafe class MapFogCalls
         fixed (float* p = scales) return t->ZoomSteps(owner, scales.Length == 0 ? null : p, (uint)scales.Length);
     }
 
-    // the owner a setting is made under, after the capability's check
-    private static ulong Setting(string cap, uint flag)
+    // the owner a setting is made under, after the capability's check; null for a late call, which sets nothing (also a mod
+    // that went since its lookup, on a thread of its own: only the retired instance's own call throws "is unloading")
+    private static ulong? Setting(string api, string cap, uint flag, ModContext? mod, bool late)
     {
         var info = Info(out var why);
         if (info is null || (info.Flags & flag) == 0)
             throw new KilnUnavailableException(cap, info?.Reason is { Length: > 0 } r ? r : why);
-        var mod = ModContext.CurrentMod;
-        if (mod is { Alive: false }) throw new KilnUnavailableException(cap, "the mod is unloading");
+        if (late) return null;
+        if (mod is { Alive: false })
+        {
+            if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(cap, "the mod is unloading");
+            ModContext.LateCall(api, mod);
+            return null;
+        }
         return OwnerOf(mod);
     }
 

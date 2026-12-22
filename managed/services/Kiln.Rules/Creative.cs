@@ -27,10 +27,15 @@ public static partial class Creative
     public static IReadOnlyList<EntityId> Players => Sets.Where(kv => kv.Value.Active).Select(kv => kv.Key).ToArray();
 
     /// <summary>Turns creative mode on or off for <paramref name="player"/>. On is refused (Ok false, with why) for a
-    /// player whose game has no Kiln with the rules channel: flight and building need it. The player is told in chat.</summary>
+    /// player whose game has no Kiln with the rules channel: flight and building need it. Since 1.0 also for a mod that has
+    /// already unloaded (its own unload code, or a thread, timer or await of it that still runs); off still works then. The
+    /// player is told in chat.</summary>
     [TickThreadOnly]
     public static CreativeResult Set(EntityId player, bool on)
     {
+        // as NoClip.Set: a late call turns nothing on and does not throw; the retired instance gets 33.23's checks below first
+        ModContext? asker = null;
+        if (on && !ModContext.TryCallerOrRetired("Creative.Set", out asker)) return Unloaded(player);
         Game.AssertTickThread();
         var name = NameOf(player);
         if (!on)
@@ -61,6 +66,7 @@ public static partial class Creative
         {
             return new(false, false, $"the creative preset is broken: {e.Message}");
         }
+        if (asker is { Alive: false } && ModContext.LateCall("Creative.Set", asker)) return Unloaded(player);
         // Kiln's rule set, whoever asked: it outlives the mod or tool that turned it on
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
@@ -93,6 +99,10 @@ public static partial class Creative
                                (now.Denied.Count > 0 ? $" (this server's rules.json denies {string.Join(", ", now.Denied)})" : "") +
                                (CreativeFlame.SwitchedOff is { } off ? $". {off}." : "") + (flame is not null ? ". " + flame : ""));
     }
+
+    // The answer to a mod that already unloaded (the players in creative mode are the tick thread's: elsewhere On is false).
+    private static CreativeResult Unloaded(EntityId player) =>
+        new(false, Game.IsTickThread && IsOn(player), $"Creative mode stays as it is for {NameOf(player)}: the mod that asked has unloaded.");
 
     /// <summary>Sets how <paramref name="player"/>'s character flies in creative mode (<see cref="PlayerRules.CharacterFlight"/>
     /// on their creative rule set). Refused unless they are in creative mode; the server's <c>rules.json</c>

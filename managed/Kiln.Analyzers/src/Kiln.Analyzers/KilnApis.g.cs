@@ -26,15 +26,15 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.GrantImmunityForAll(Kiln.BuffId)", // Abilities.GrantImmunityForAll(BuffId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.HarvestSequenceOf(Kiln.ItemId)", // Abilities.HarvestSequenceOf(ItemId): Game.AssertTickThread
-        "M:Kiln.Abilities.Impacts.AutoRelease(System.Guid,System.TimeSpan)", // Abilities.Impacts.AutoRelease(Guid, TimeSpan): via Abilities.Impacts.Track(Guid, ImpactTrackOptions?)
+        "M:Kiln.Abilities.Impacts.AutoRelease(System.Guid,System.TimeSpan)", // Abilities.Impacts.AutoRelease(Guid, TimeSpan): via Abilities.Impacts.TrackFor(string, Assembly, Guid, ImpactTrackOptions?)
         "M:Kiln.Abilities.Impacts.Get(System.UInt32)", // Abilities.Impacts.Get(uint): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.Live", // Abilities.Impacts.Live(): via Abilities.Impacts.List(uint, Guid)
         "M:Kiln.Abilities.Impacts.Live(System.Guid)", // Abilities.Impacts.Live(Guid): via Abilities.Impacts.List(uint, Guid)
         "M:Kiln.Abilities.Impacts.Orphaned", // Abilities.Impacts.Orphaned(): via Abilities.Impacts.Live()
         "M:Kiln.Abilities.Impacts.Release(Kiln.ImpactInstanceInfo)", // Abilities.Impacts.Release(ImpactInstanceInfo): via Abilities.Impacts.Release(uint)
         "M:Kiln.Abilities.Impacts.Release(System.UInt32)", // Abilities.Impacts.Release(uint): Game.AssertTickThread
-        "M:Kiln.Abilities.Impacts.Track(System.Guid,Kiln.ImpactTrackOptions)", // Abilities.Impacts.Track(Guid, ImpactTrackOptions?): Game.AssertTickThread
-        "M:Kiln.Abilities.Impacts.Track(System.String,Kiln.ImpactTrackOptions)", // Abilities.Impacts.Track(string, ImpactTrackOptions?): via Abilities.Impacts.Track(Guid, ImpactTrackOptions?)
+        "M:Kiln.Abilities.Impacts.Track(System.Guid,Kiln.ImpactTrackOptions)", // Abilities.Impacts.Track(Guid, ImpactTrackOptions?): via Abilities.Impacts.TrackFor(string, Assembly, Guid, ImpactTrackOptions?)
+        "M:Kiln.Abilities.Impacts.Track(System.String,Kiln.ImpactTrackOptions)", // Abilities.Impacts.Track(string, ImpactTrackOptions?): via Abilities.Impacts.TrackFor(string, Assembly, Guid, ImpactTrackOptions?)
         "M:Kiln.Abilities.Impacts.WatchPressure(System.Double,System.Nullable{System.Double})", // Abilities.Impacts.WatchPressure(double, double?): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.get_Pool", // Abilities.Impacts.Pool.get: Game.AssertTickThread
         "M:Kiln.Abilities.Instance(System.UInt32)", // Abilities.Instance(uint): Game.AssertTickThread
@@ -42,8 +42,8 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Natives.Attach(System.UInt32,System.String,Kiln.NativeStage,Kiln.NativeWrapHandler,System.UInt32,System.Int32)", // Abilities.Natives.Attach(uint, string, NativeStage, NativeWrapHandler, uint, int): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Register(System.String,System.Int32,Kiln.NativeHandler)", // Abilities.Natives.Register(string, int, NativeHandler): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.RegisterSync(System.String,System.Int32,Kiln.NativeSyncHandler)", // Abilities.Natives.RegisterSync(string, int, NativeSyncHandler): Game.AssertTickThread
-        "M:Kiln.Abilities.Natives.Wrap(System.String,Kiln.NativeWrapHandler,System.Int32)", // Abilities.Natives.Wrap(string, NativeWrapHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int)
-        "M:Kiln.Abilities.OnDamage(Kiln.DamageHandler,System.Int32)", // Abilities.OnDamage(DamageHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int)
+        "M:Kiln.Abilities.Natives.Wrap(System.String,Kiln.NativeWrapHandler,System.Int32)", // Abilities.Natives.Wrap(string, NativeWrapHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int, string, Assembly?, Delegate?)
+        "M:Kiln.Abilities.OnDamage(Kiln.DamageHandler,System.Int32)", // Abilities.OnDamage(DamageHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int, string, Assembly?, Delegate?)
         "M:Kiln.Abilities.OnHitDealtWhile(Kiln.BuffId,System.Action{Kiln.BuffHitDealt},Kiln.HitDealtOptions)", // Abilities.OnHitDealtWhile(BuffId, Action<BuffHitDealt>, HitDealtOptions?): Game.AssertTickThread
         "M:Kiln.Abilities.PlaySequence(Kiln.EntityId,System.Guid,Kiln.SequenceOptions)", // Abilities.PlaySequence(EntityId, Guid, SequenceOptions): via Abilities.TryPlaySequence(EntityId, Guid, SequenceOptions)
         "M:Kiln.Abilities.PlaySequence(Kiln.EntityId,System.Guid,System.Boolean)", // Abilities.PlaySequence(EntityId, Guid, bool): via Abilities.PlaySequence(EntityId, Guid, SequenceOptions)
@@ -64,19 +64,19 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.WatchBuffs(Kiln.EntityId)", // Abilities.WatchBuffs(EntityId): Game.AssertTickThread
         "M:Kiln.AbilityCast.Impact(System.String,System.Nullable{Kiln.WorldPosition},Kiln.ImpactConfigs)", // AbilityCast.Impact(string, WorldPosition?, ImpactConfigs?): via Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
         "M:Kiln.AbilityCast.PlaySequence(System.Guid,System.Boolean)", // AbilityCast.PlaySequence(Guid, bool): via Abilities.PlaySequence(EntityId, Guid, bool)
-        "M:Kiln.ActionSpeed.Clear(Kiln.EntityId)", // ActionSpeed.Clear(EntityId): via ActionSpeedState.ClearPlayer(EntityId)
-        "M:Kiln.ActionSpeed.Clear(Kiln.EntityId,Kiln.ActionKind)", // ActionSpeed.Clear(EntityId, ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
-        "M:Kiln.ActionSpeed.ClearCategory(Kiln.EntityId,Kiln.WeaponCategory)", // ActionSpeed.ClearCategory(EntityId, WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
-        "M:Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory)", // ActionSpeed.ClearCategoryDefault(WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
-        "M:Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind)", // ActionSpeed.ClearDefault(ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
-        "M:Kiln.ActionSpeed.ClearItem(Kiln.ItemId)", // ActionSpeed.ClearItem(ItemId): via ActionSpeedState.WriteItem(string, ItemId, double?)
+        "M:Kiln.ActionSpeed.Clear(Kiln.EntityId)", // ActionSpeed.Clear(EntityId): via ActionSpeedState.ClearPlayer(EntityId, Assembly?)
+        "M:Kiln.ActionSpeed.Clear(Kiln.EntityId,Kiln.ActionKind)", // ActionSpeed.Clear(EntityId, ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.ClearCategory(Kiln.EntityId,Kiln.WeaponCategory)", // ActionSpeed.ClearCategory(EntityId, WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory)", // ActionSpeed.ClearCategoryDefault(WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind)", // ActionSpeed.ClearDefault(ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.ClearItem(Kiln.ItemId)", // ActionSpeed.ClearItem(ItemId): via ActionSpeedState.WriteItem(string, ItemId, double?, Assembly?)
         "M:Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId,Kiln.ItemId)", // ActionSpeed.GameComboSpeedOf(EntityId, ItemId): via ActionSpeedCombo.Of(EntityId, ItemId)
         "M:Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId,System.Collections.Generic.IEnumerable{System.UInt32})", // ActionSpeed.GameComboSpeedWith(ItemId, IEnumerable<uint>): via ActionSpeedCombo.With(ItemId, IEnumerable<uint>)
-        "M:Kiln.ActionSpeed.Set(Kiln.EntityId,Kiln.ActionKind,System.Double)", // ActionSpeed.Set(EntityId, ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
-        "M:Kiln.ActionSpeed.SetCategory(Kiln.EntityId,Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategory(EntityId, WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
-        "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
-        "M:Kiln.ActionSpeed.SetDefault(Kiln.ActionKind,System.Double)", // ActionSpeed.SetDefault(ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
-        "M:Kiln.ActionSpeed.SetItem(Kiln.ItemId,System.Double)", // ActionSpeed.SetItem(ItemId, double): via ActionSpeedState.WriteItem(string, ItemId, double?)
+        "M:Kiln.ActionSpeed.Set(Kiln.EntityId,Kiln.ActionKind,System.Double)", // ActionSpeed.Set(EntityId, ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.SetCategory(Kiln.EntityId,Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategory(EntityId, WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.SetDefault(Kiln.ActionKind,System.Double)", // ActionSpeed.SetDefault(ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?, Assembly?)
+        "M:Kiln.ActionSpeed.SetItem(Kiln.ItemId,System.Double)", // ActionSpeed.SetItem(ItemId, double): via ActionSpeedState.WriteItem(string, ItemId, double?, Assembly?)
         "M:Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Int32)", // ActorAnimations.OverrideLocomotion(EntityId, Guid?, Guid?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId,System.Nullable{System.UInt32},System.Nullable{System.UInt32},System.Int32)", // ActorAnimations.OverrideLocomotionStates(EntityId, uint?, uint?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.LiveCaller(string)
@@ -158,15 +158,15 @@ internal static partial class KilnApis
         "M:Kiln.AttributeValues.Read(Kiln.EntityId,Kiln.AttributeId)", // AttributeValues.Read(EntityId, AttributeId): Game.AssertTickThread
         "M:Kiln.AttributeValues.ReadMany(Kiln.EntityId,System.ReadOnlySpan{Kiln.AttributeId})", // AttributeValues.ReadMany(EntityId, ReadOnlySpan<AttributeId>): via AttributeValues.ReadMany(EntityId, ReadOnlySpan<AttributeId>, Span<AttributeValue?>)
         "M:Kiln.AttributeValues.ReadMany(Kiln.EntityId,System.ReadOnlySpan{Kiln.AttributeId},System.Span{System.Nullable{Kiln.AttributeValue}})", // AttributeValues.ReadMany(EntityId, ReadOnlySpan<AttributeId>, Span<AttributeValue?>): Game.AssertTickThread
-        "M:Kiln.Attributes.Add(Kiln.EntityId,Kiln.GameAttribute,System.Int32)", // Attributes.Add(EntityId, GameAttribute, int): via Attributes.Write(string, EntityId, GameAttribute, int, bool)
-        "M:Kiln.Attributes.Add(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Add(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
+        "M:Kiln.Attributes.Add(Kiln.EntityId,Kiln.GameAttribute,System.Int32)", // Attributes.Add(EntityId, GameAttribute, int): via Attributes.Write(string, EntityId, GameAttribute, int, bool, Assembly)
+        "M:Kiln.Attributes.Add(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Add(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool, Assembly)
         "M:Kiln.Attributes.Get(Kiln.EntityId,Kiln.GameAttribute)", // Attributes.Get(EntityId, GameAttribute): via Attributes.Get(EntityId, uint)
         "M:Kiln.Attributes.Get(Kiln.EntityId,System.UInt32)", // Attributes.Get(EntityId, uint): Services.RequireTickThread
         "M:Kiln.Attributes.RestoreShroudTime(Kiln.PlayerInputSession,System.Int32,Kiln.ShroudTimeAreas)", // Attributes.RestoreShroudTime(PlayerInputSession, int, ShroudTimeAreas): Services.RequireTickThread
-        "M:Kiln.Attributes.Set(Kiln.EntityId,Kiln.GameAttribute,System.Int32)", // Attributes.Set(EntityId, GameAttribute, int): via Attributes.Write(string, EntityId, GameAttribute, int, bool)
-        "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
-        "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
-        "M:Kiln.Attributes.TrySet(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TrySet(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
+        "M:Kiln.Attributes.Set(Kiln.EntityId,Kiln.GameAttribute,System.Int32)", // Attributes.Set(EntityId, GameAttribute, int): via Attributes.Write(string, EntityId, GameAttribute, int, bool, Assembly)
+        "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool, Assembly)
+        "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, Assembly, out AttributeReading)
+        "M:Kiln.Attributes.TrySet(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TrySet(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, Assembly, out AttributeReading)
         "M:Kiln.Bans.Add(Kiln.PlayerRef,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(PlayerRef, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Add(System.UInt64,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(ulong, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Remove(System.UInt64)", // Bans.Remove(ulong): Game.AssertTickThread
@@ -305,15 +305,15 @@ internal static partial class KilnApis
         "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.DamageOfKind(Kiln.EntityId,System.Int32,Kiln.DamageType,Kiln.EntityId,Kiln.DamageOptions)", // Combat.DamageOfKind(EntityId, int, DamageType, EntityId, DamageOptions?): Services.RequireTickThread
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
-        "M:Kiln.Combat.GetMaxHealth(Kiln.EntityId)", // Combat.GetMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string)
+        "M:Kiln.Combat.GetMaxHealth(Kiln.EntityId)", // Combat.GetMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string, Assembly)
         "M:Kiln.Combat.Heal(Kiln.EntityId,System.Int32)", // Combat.Heal(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.Kill(Kiln.EntityId,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Kill(EntityId, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.OnCost(Kiln.CostHandler,System.Int32)", // Combat.OnCost(CostHandler, int): Services.RequireTickThread
         "M:Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler,System.Int32)", // Combat.OnDamageCalculated(DamageCalculationHandler, int): Services.RequireTickThread
         "M:Kiln.Combat.OnRegen(Kiln.RegenHandler,System.Int32)", // Combat.OnRegen(RegenHandler, int): Services.RequireTickThread
         "M:Kiln.Combat.OnRelease(Kiln.ReleaseHandler,System.Int32)", // Combat.OnRelease(ReleaseHandler, int): Services.RequireTickThread
-        "M:Kiln.Combat.RaiseMaxHealth(Kiln.EntityId,System.Int32)", // Combat.RaiseMaxHealth(EntityId, int): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string)
-        "M:Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId)", // Combat.ReleaseMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string)
+        "M:Kiln.Combat.RaiseMaxHealth(Kiln.EntityId,System.Int32)", // Combat.RaiseMaxHealth(EntityId, int): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string, Assembly)
+        "M:Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId)", // Combat.ReleaseMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string, Assembly)
         "M:Kiln.Combat.SetHealth(Kiln.EntityId,System.Int32)", // Combat.SetHealth(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.SetInvulnerable(Kiln.EntityId,System.Boolean)", // Combat.SetInvulnerable(EntityId, bool): Services.RequireTickThread
         "M:Kiln.Combat.Shelter(Kiln.EntityId)", // Combat.Shelter(EntityId): Services.RequireTickThread
@@ -758,8 +758,8 @@ internal static partial class KilnApis
         "M:Kiln.Markers.CaptureServerAnchor(Kiln.EntityId)", // Markers.CaptureServerAnchor(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.ClearSent(Kiln.EntityId)", // Markers.ClearSent(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.Send(Kiln.EntityId,Kiln.MarkerSpec)", // Markers.Send(EntityId, MarkerSpec): Services.RequireTickThread
-        "M:Kiln.Markers.SuppressSent(Kiln.EntityId,System.String)", // Markers.SuppressSent(EntityId, string): via Markers.Keyed(EntityId, string, string)
-        "M:Kiln.Markers.Unsend(Kiln.EntityId,System.String)", // Markers.Unsend(EntityId, string): via Markers.Keyed(EntityId, string, string)
+        "M:Kiln.Markers.SuppressSent(Kiln.EntityId,System.String)", // Markers.SuppressSent(EntityId, string): via Markers.Keyed(EntityId, string, string, Assembly)
+        "M:Kiln.Markers.Unsend(Kiln.EntityId,System.String)", // Markers.Unsend(EntityId, string): via Markers.Keyed(EntityId, string, string, Assembly)
         "M:Kiln.MarkersLab.CreateRaw(System.UInt32,System.Guid,Kiln.WorldPosition)", // MarkersLab.CreateRaw(uint, Guid, WorldPosition): Services.RequireTickThread
         "M:Kiln.Mod.WorldConfig``1(System.String)", // Mod.WorldConfig<T>(string?): Game.AssertTickThread
         "M:Kiln.ModValues.Add(Kiln.CharacterKey,Kiln.ModValueKey,System.Int64,System.Nullable{Kiln.ModValueVersion})", // ModValues.Add(CharacterKey, ModValueKey, long, ModValueVersion?): via ModValues.Change(string, CharacterKey, ModValueKey, ChangeOp, long, ModValueVersion?)
@@ -789,8 +789,8 @@ internal static partial class KilnApis
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.Network.LabStandIn(Kiln.NetPeer,Kiln.EntityId)", // Network.LabStandIn(NetPeer, EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
-        "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool)
-        "M:Kiln.NoClip.SetQuietly(Kiln.EntityId,System.Boolean)", // NoClip.SetQuietly(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool)
+        "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool, string)
+        "M:Kiln.NoClip.SetQuietly(Kiln.EntityId,System.Boolean)", // NoClip.SetQuietly(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool, string)
         "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAllAt(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAllAt(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
@@ -870,9 +870,9 @@ internal static partial class KilnApis
         "M:Kiln.PlayerData.TryGet``1(System.UInt64,System.String,``0@)", // PlayerData.TryGet<T>(ulong, string, out T?): via PlayerData.Bundle(ulong, string, bool)
         "M:Kiln.PlayerData.get_Players", // PlayerData.Players.get: via WorldStore.CallerMod(string, ModContext?)
         "M:Kiln.PlayerHostility.Clear", // PlayerHostility.Clear(): via PlayerHostility.Table(string, bool)
-        "M:Kiln.PlayerHostility.ClearGroup(Kiln.EntityId)", // PlayerHostility.ClearGroup(EntityId): via PlayerHostility.SetGroup(EntityId, int)
+        "M:Kiln.PlayerHostility.ClearGroup(Kiln.EntityId)", // PlayerHostility.ClearGroup(EntityId): via PlayerHostility.SetGroupFor(Assembly, EntityId, int)
         "M:Kiln.PlayerHostility.GroupOf(Kiln.EntityId)", // PlayerHostility.GroupOf(EntityId): Services.RequireTickThread
-        "M:Kiln.PlayerHostility.SetGroup(Kiln.EntityId,System.Int32)", // PlayerHostility.SetGroup(EntityId, int): via PlayerHostility.Table(string, bool)
+        "M:Kiln.PlayerHostility.SetGroup(Kiln.EntityId,System.Int32)", // PlayerHostility.SetGroup(EntityId, int): via PlayerHostility.SetGroupFor(Assembly, EntityId, int)
         "M:Kiln.PlayerHostility.SetHostile(System.Int32,System.Int32,System.Boolean)", // PlayerHostility.SetHostile(int, int, bool): via PlayerHostility.Table(string, bool)
         "M:Kiln.PlayerProgression.get_UnlockedNodes", // PlayerProgression.UnlockedNodes.get: via Progression.UnlockedNodes(EntityId)
         "M:Kiln.PlayerRef.Of(Kiln.EntityId)", // PlayerRef.Of(EntityId): Game.AssertTickThread
@@ -1102,10 +1102,10 @@ internal static partial class KilnApis
         "M:Kiln.Spawn.TryEntity(System.String,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.TryEntity(string, WorldPosition, float, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.TryItem(Kiln.ItemId,System.Int32,Kiln.WorldPosition,System.Int32,Kiln.SpawnOptions)", // Spawn.TryItem(ItemId, int, WorldPosition, int, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.get_EntityCount", // Spawn.EntityCount.get: via Spawn.FindCore(Guid, string?, WorldPosition?, double, int, out nuint)
-        "M:Kiln.SpellEvents.OnCast(Kiln.SpellCastHandler,System.Int32)", // SpellEvents.OnCast(SpellCastHandler, int): via SpellEvents.Add<T>(SpellEvents.HandlerList<T>, T, int, Action, bool)
-        "M:Kiln.SpellEvents.OnCastReady(Kiln.SpellCastReadyHandler,System.Int32)", // SpellEvents.OnCastReady(SpellCastReadyHandler, int): via SpellEvents.Add<T>(SpellEvents.HandlerList<T>, T, int, Action, bool)
-        "M:Kiln.SpellEvents.OnCastStart(Kiln.SpellCastStartHandler,System.Int32)", // SpellEvents.OnCastStart(SpellCastStartHandler, int): via SpellEvents.Add<T>(SpellEvents.HandlerList<T>, T, int, Action, bool)
-        "M:Kiln.SpellEvents.OnImpact(Kiln.SpellImpactHandler,System.Int32,System.Boolean)", // SpellEvents.OnImpact(SpellImpactHandler, int, bool): via SpellEvents.Add<T>(SpellEvents.HandlerList<T>, T, int, Action, bool)
+        "M:Kiln.SpellEvents.OnCast(Kiln.SpellCastHandler,System.Int32)", // SpellEvents.OnCast(SpellCastHandler, int): via SpellEvents.Add<T>(string, SpellEvents.HandlerList<T>, T, int, Action, Action, Assembly, bool)
+        "M:Kiln.SpellEvents.OnCastReady(Kiln.SpellCastReadyHandler,System.Int32)", // SpellEvents.OnCastReady(SpellCastReadyHandler, int): via SpellEvents.Add<T>(string, SpellEvents.HandlerList<T>, T, int, Action, Action, Assembly, bool)
+        "M:Kiln.SpellEvents.OnCastStart(Kiln.SpellCastStartHandler,System.Int32)", // SpellEvents.OnCastStart(SpellCastStartHandler, int): via SpellEvents.Add<T>(string, SpellEvents.HandlerList<T>, T, int, Action, Action, Assembly, bool)
+        "M:Kiln.SpellEvents.OnImpact(Kiln.SpellImpactHandler,System.Int32,System.Boolean)", // SpellEvents.OnImpact(SpellImpactHandler, int, bool): via SpellEvents.Add<T>(string, SpellEvents.HandlerList<T>, T, int, Action, Action, Assembly, bool)
         "M:Kiln.Spire.TopReachedBy(Kiln.Player)", // Spire.TopReachedBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Spire.UnlockedFor(Kiln.Player)", // Spire.UnlockedFor(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Spire.get_BeaconLit", // Spire.BeaconLit.get: via ProgressFact.Holds(EntityId)

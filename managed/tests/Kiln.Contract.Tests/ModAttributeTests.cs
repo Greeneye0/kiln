@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -173,6 +174,103 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         Assert.Equal(echo.Guid, echo.Id.Guid);
         Assert.Equal("15%", echo.Id.DisplayValue(0.15));
         Assert.False(echo.Id.IsKnown);
+    }
+
+    [Fact]
+    public void A_mod_that_unloaded_defines_no_attribute()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("late-attr", "late-attr", "1.0.0", "."), 0x9210, ".");
+        HostAccess.Current = null;
+        LateCalls.LateCall(old, () => Assert.NotNull(Attributes.Define("late-rage")),
+            () => (Attributes.Mods.Count, Attributes.FindMod("late-attr:late-rage") is not null));
+        Backend.AssertRetiredSaid(old, "Attributes.Define");
+        Assert.Empty(Attributes.Mods);
+        Assert.Empty(Calls);
+    }
+
+    // A change from code lasts as long as its entity: nothing would take a gone mod's back
+    [Fact]
+    public void A_mod_that_unloaded_changes_no_attribute_value()
+    {
+        var rage = Attributes.Define("rage");
+        var old = HostAccess.CreateContext(new ModInfo("late-write", "late-write", "1.0.0", "."), 0x9212, ".");
+        HostAccess.Current = null;
+        LateCalls.LateCall(old, () =>
+        {
+            rage.Add(new EntityId(5000), 5);
+            rage.Set(new EntityId(5000), 5);
+        }, () => Calls.Count(c => c.StartsWith("change", StringComparison.Ordinal)));
+        Backend.AssertRetiredSaid(old, "ModAttribute.Add", "ModAttribute.Set");
+        Assert.DoesNotContain(Calls, c => c.StartsWith("change", StringComparison.Ordinal));
+    }
+
+    // 0.2.0-dev.33.23 keyed a define with no mod on the thread "kiln:<name>": its saved values are under that key's ids
+    [Fact]
+    public void A_live_mods_define_with_no_mod_on_the_thread_keeps_its_saved_key_and_goes_with_the_mod()
+    {
+        var (mod, define) = OwnCode("own-attr", 0x9211);
+        var rage = define(1);
+        Assert.Equal("kiln:own-rage", rage.Key);
+        Assert.Equal(ModAttribute.MakeGuid("kiln:own-rage", 0), rage.Guid);
+        Assert.Same(rage, Attributes.FindMod("kiln:own-rage"));
+        Assert.Same(rage, Attributes.FindMod("own-attr:own-rage"));
+        mod.Retire();
+        Assert.Empty(Attributes.Mods);
+    }
+
+    // a mod, and a define by its own code (a copy of this assembly in a load context that is the mod's) with no mod on the thread
+    private static (ModContext Mod, Func<double, ModAttribute> Define) OwnCode(string id, ulong owner)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "."), owner, ".");
+        HostAccess.Current = null;
+        var context = new System.Runtime.Loader.AssemblyLoadContext(id + " code", isCollectible: true);
+        var copy = context.LoadFromAssemblyPath(typeof(OwnAttributes).Assembly.Location);
+        ModContext.Remember(copy, mod);
+        var define = copy.GetType(typeof(OwnAttributes).FullName!, throwOnError: true)!.GetMethod(nameof(OwnAttributes.Define))!;
+        return (mod, start => (ModAttribute)define.Invoke(null, [start])!);
+    }
+
+    // Both keep 33.x's key, so both name the same attribute: the last define is in force, and a mod's unload takes only its own.
+    [Fact]
+    public void Two_mods_that_define_one_kiln_key_do_not_take_it_from_each_other()
+    {
+        var (a, defineA) = OwnCode("own-a", 0x9213);
+        var (b, defineB) = OwnCode("own-b", 0x9214);
+        var first = defineA(1);
+        var second = defineB(2);
+        Assert.Equal([second], Attributes.Mods);
+        Assert.Equal(2f, Assert.Single(Defs).Default);
+
+        b.Retire();  // the mod whose define was in force
+        Assert.Equal([first], Attributes.Mods);
+        Assert.Same(first, Attributes.FindMod("kiln:own-rage"));
+        Assert.Same(first, Attributes.FindMod(first.Id));
+        Assert.Equal(1f, Assert.Single(Defs).Default);
+        a.Retire();
+        Assert.Empty(Attributes.Mods);
+
+        (a, defineA) = OwnCode("own-a", 0x9215);
+        (b, defineB) = OwnCode("own-b", 0x9216);
+        first = defineA(1);
+        second = defineB(2);
+        a.Retire();  // the mod under it
+        Assert.Equal([second], Attributes.Mods);
+        b.Retire();
+        Assert.Empty(Attributes.Mods);  // the gone mod's define does not come back
+    }
+
+    [Fact]
+    public void A_mods_define_of_a_key_Kiln_holds_goes_with_the_mod_and_Kilns_is_back()
+    {
+        HostAccess.Current = null;
+        var kilns = ModAttributeRegistry.Define("own-rage", new ModAttributeOptions { Default = 5 });
+        var (mod, define) = OwnCode("own-over", 0x9217);
+        var its = define(1);
+        Assert.Same(its, Attributes.FindMod("kiln:own-rage"));
+        mod.Retire();
+        Assert.Equal([kilns], Attributes.Mods);
+        Assert.Same(kilns, Attributes.FindMod("kiln:own-rage"));
+        Assert.Equal(5f, Assert.Single(Defs).Default);
     }
 
     [Fact]
@@ -418,4 +516,10 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         var e = Assert.Throws<InvalidOperationException>(() => a.Add(Alice, 1));
         Assert.Contains("kiln.combat.modattr is not loaded", e.Message);
     }
+}
+
+public static class OwnAttributes
+{
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ModAttribute Define(double start) => Attributes.Define("own-rage", new ModAttributeOptions { Default = start });
 }

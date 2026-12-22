@@ -45,6 +45,7 @@ internal sealed class ModChangelogScreen : IChangelogWindow
         ModContext.CurrentMod = null;  // Kiln's own screen, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _screen = Ui.Screen(KilnText.T("changelog.title") + "###kiln.changelog", Draw, new UiScreenOptions { Width = ScreenWidth, Height = ScreenHeight });
         }
         finally

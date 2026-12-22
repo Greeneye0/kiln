@@ -20,6 +20,7 @@ internal static class RefusalNotice
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Network.Rejected += OnRejected;
         }
         catch (Exception e)

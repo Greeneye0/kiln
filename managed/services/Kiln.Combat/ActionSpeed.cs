@@ -5,6 +5,8 @@
 // the state, the native table and the kiln:speed relay are ActionSpeedState.cs, ActionSpeedNative.cs and
 // ActionSpeedRelay.cs.
 using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 // ActionKind moved to Kiln.Api in 0.2.0-dev.31.30 (Kiln.Client needs it too); mods built against the preview SDK, where
 // it sat in Kiln.Combat, still find it through this forward.
@@ -96,6 +98,8 @@ public sealed record ActionSpeedStatus(bool Sequence, bool Graph, bool BowTiming
 ///     ActionSpeed.Set(player, ActionKind.Wand, 1 + haste);
 /// }
 /// </code></example>
+/// <remarks>Since 1.0, a call from a mod that has unloaded sets and clears nothing, and a handler it adds to
+/// <see cref="ActionSpeed.Changed"/> is not kept.</remarks>
 public static class ActionSpeed
 {
     /// <summary>The smallest effective multiplier.</summary>
@@ -121,13 +125,15 @@ public static class ActionSpeed
     /// <see cref="Max"/>], NaN or infinite.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetDefault(ActionKind kind, double multiplier) =>
-        ActionSpeedState.Write(nameof(SetDefault), kind, null, multiplier);
+        ActionSpeedState.Write(nameof(SetDefault), kind, null, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's default for <paramref name="kind"/>. Server or host only, tick thread.</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void ClearDefault(ActionKind kind) => ActionSpeedState.Write(nameof(ClearDefault), kind, null, null);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearDefault(ActionKind kind) => ActionSpeedState.Write(nameof(ClearDefault), kind, null, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective default multiplier of <paramref name="kind"/>: what <see cref="SetDefault"/> set, every mod's
     /// default multiplied and clamped to [<see cref="Min"/>, <see cref="Max"/>]; 1.0 when no mod set one. A player with a
@@ -144,18 +150,21 @@ public static class ActionSpeed
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity (1 to 1023).</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Set(EntityId player, ActionKind kind, double multiplier) =>
-        ActionSpeedState.Write(nameof(Set), kind, player, multiplier);
+        ActionSpeedState.Write(nameof(Set), kind, player, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's value for one player and kind (its default applies again).</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void Clear(EntityId player, ActionKind kind) => ActionSpeedState.Write(nameof(Clear), kind, player, null);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Clear(EntityId player, ActionKind kind) => ActionSpeedState.Write(nameof(Clear), kind, player, null, Assembly.GetCallingAssembly());
 
     /// <summary>Removes all of this mod's values for one player.</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void Clear(EntityId player) => ActionSpeedState.ClearPlayer(player);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Clear(EntityId player) => ActionSpeedState.ClearPlayer(player, Assembly.GetCallingAssembly());
 
     /// <summary>The effective multiplier: every mod's value multiplied, clamped to [<see cref="Min"/>, <see cref="Max"/>].
     /// Readable on any side.</summary>
@@ -191,15 +200,17 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetCategoryDefault(WeaponCategory category, double multiplier) =>
-        ActionSpeedState.WriteClass(nameof(SetCategoryDefault), category, null, multiplier);
+        ActionSpeedState.WriteClass(nameof(SetCategoryDefault), category, null, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's default for one weapon class. Server or host only, tick thread.</summary>
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearCategoryDefault(WeaponCategory category) =>
-        ActionSpeedState.WriteClass(nameof(ClearCategoryDefault), category, null, null);
+        ActionSpeedState.WriteClass(nameof(ClearCategoryDefault), category, null, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective default multiplier of one weapon class: what <see cref="SetCategoryDefault"/> set, every mod's
     /// default of that class multiplied and clamped; 1.0 for a class nobody set (or a category with no name). A player with
@@ -217,15 +228,17 @@ public static class ActionSpeed
     /// <paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetCategory(EntityId player, WeaponCategory category, double multiplier) =>
-        ActionSpeedState.WriteClass(nameof(SetCategory), category, player, multiplier);
+        ActionSpeedState.WriteClass(nameof(SetCategory), category, player, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's value for one player and weapon class (its default of that class applies again).</summary>
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearCategory(EntityId player, WeaponCategory category) =>
-        ActionSpeedState.WriteClass(nameof(ClearCategory), category, player, null);
+        ActionSpeedState.WriteClass(nameof(ClearCategory), category, player, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped. 1.0 for a
     /// class nobody set. Readable on any side (a joined client: the server's).</summary>
@@ -254,7 +267,8 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void SetItem(ItemId item, double multiplier) => ActionSpeedState.WriteItem(nameof(SetItem), item, multiplier);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetItem(ItemId item, double multiplier) => ActionSpeedState.WriteItem(nameof(SetItem), item, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's multiplier for one item. Server or host only, tick thread.</summary>
     /// <remarks>Since Kiln 0.2.0-dev.32.37 (mod API 0.2.56).</remarks>
@@ -262,7 +276,8 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void ClearItem(ItemId item) => ActionSpeedState.WriteItem(nameof(ClearItem), item, null);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearItem(ItemId item) => ActionSpeedState.WriteItem(nameof(ClearItem), item, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective factor of one item: every mod's value and the items registry's <c>attackSpeed</c> factor
     /// multiplied, clamped to [<see cref="Min"/>, <see cref="Max"/>]; 1.0 when none. Readable on any side (a joined client:
@@ -316,7 +331,8 @@ public static class ActionSpeed
     /// server's rates arrive. A handler goes when its mod unloads.</remarks>
     public static event Action<ActionSpeedChanged>? Changed
     {
-        add => ActionSpeedState.AddHandler(value);
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        add => ActionSpeedState.AddHandler(value, Assembly.GetCallingAssembly());
         remove => ActionSpeedState.RemoveHandler(value);
     }
 }

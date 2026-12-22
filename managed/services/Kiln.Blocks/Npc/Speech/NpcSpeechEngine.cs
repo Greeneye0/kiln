@@ -68,6 +68,7 @@ internal static partial class NpcSpeechEngine
         }
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
         try
         {
             Events.On<ServerStoppingEvent>(_ => WorldEnded(), EventPriority.Lowest);

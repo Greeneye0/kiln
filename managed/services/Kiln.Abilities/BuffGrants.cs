@@ -888,6 +888,7 @@ internal sealed class GameBuffGrants : IBuffGrantGame
     {
         if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {

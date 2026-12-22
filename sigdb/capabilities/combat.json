@@ -2076,7 +2076,7 @@
       ],
       "evidence": [
         "native/services/combat/costregen.cpp:407",
-        "managed/services/Kiln.Combat/CostRegen.cs:268"
+        "managed/services/Kiln.Combat/CostRegen.cs:276"
       ],
       "confidence": "checked",
       "note": "static only so far (sigdb test on server 27235125 and client 27234833); a lab run has not exercised it"
@@ -2116,7 +2116,7 @@
       ],
       "evidence": [
         "native/services/combat/costregen.cpp:405",
-        "managed/services/Kiln.Combat/CostRegen.cs:226"
+        "managed/services/Kiln.Combat/CostRegen.cs:230"
       ],
       "confidence": "checked",
       "note": "static only so far (sigdb test on server 27235125 and client 27234833); a lab run has not exercised it"

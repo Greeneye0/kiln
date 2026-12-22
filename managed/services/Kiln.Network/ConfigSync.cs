@@ -61,7 +61,11 @@ public sealed class SyncSettings
             {
                 var prev = ModContext.CurrentMod;
                 ModContext.CurrentMod = null;  // Kiln's own config, not the calling mod's
-                try { _file = Config.Find("sync") as ModConfig<SyncSettings> ?? Config.Register<SyncSettings>(ConfigKind.Common, "sync"); }
+                try
+                {
+                    using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                    _file = Config.Find("sync") as ModConfig<SyncSettings> ?? Config.Register<SyncSettings>(ConfigKind.Common, "sync");
+                }
                 finally { ModContext.CurrentMod = prev; }
                 return _file.Value;
             }

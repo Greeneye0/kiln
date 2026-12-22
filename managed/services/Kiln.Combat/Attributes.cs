@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 /// <summary>The attribute pairs <see cref="Attributes"/> handles: a current value with a minimum and a maximum that the
@@ -118,48 +120,61 @@ public static unsafe partial class Attributes
     }
 
     /// <summary>Sets the current value, clamped to the pair's [min, max]. Returns the new value. Throws when the entity
-    /// has no such attribute (see <see cref="TrySet(EntityId, GameAttribute, int, out AttributeReading)"/>).</summary>
+    /// has no such attribute (see <see cref="TrySet(EntityId, GameAttribute, int, out AttributeReading)"/>).
+    /// A mod that has unloaded writes nothing through any of the writes here (since 1.0).</summary>
     [TickThreadOnly]
-    public static int Set(EntityId entity, GameAttribute attribute, int value) => Write("Attributes.Set", entity, attribute, value, add: false).Current;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Set(EntityId entity, GameAttribute attribute, int value) =>
+        Write("Attributes.Set", entity, attribute, value, add: false, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Adds <paramref name="delta"/> (negative to spend) to the current value, clamped like Set. Returns the new
     /// value.</summary>
     [TickThreadOnly]
-    public static int Add(EntityId entity, GameAttribute attribute, int delta) => Write("Attributes.Add", entity, attribute, delta, add: true).Current;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Add(EntityId entity, GameAttribute attribute, int delta) =>
+        Write("Attributes.Add", entity, attribute, delta, add: true, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Set by the game's attribute id of a pair's current value (see <see cref="Ids"/>).</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Attributes)]
-    public static int Set(EntityId entity, uint attributeId, int value) => Write("Attributes.Set", entity, attributeId, value, add: false).Current;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Set(EntityId entity, uint attributeId, int value) =>
+        Write("Attributes.Set", entity, attributeId, value, add: false, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Add by the game's attribute id of a pair's current value.</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Attributes)]
-    public static int Add(EntityId entity, uint attributeId, int delta) => Write("Attributes.Add", entity, attributeId, delta, add: true).Current;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Add(EntityId entity, uint attributeId, int delta) =>
+        Write("Attributes.Add", entity, attributeId, delta, add: true, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Like <see cref="Set(EntityId, GameAttribute, int)"/>, false instead of throwing when the entity lacks the
     /// attribute or attributes are unavailable.</summary>
     /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
     /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool TrySet(EntityId entity, GameAttribute attribute, int value, out AttributeReading result) =>
-        TryWrite(entity, attribute, value, add: false, out result);
+        TryWrite(entity, attribute, value, add: false, Assembly.GetCallingAssembly(), out result);
 
     /// <summary>Like <see cref="Add(EntityId, GameAttribute, int)"/>, false instead of throwing when the entity lacks
     /// the attribute or attributes are unavailable.</summary>
     /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
     /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool TryAdd(EntityId entity, GameAttribute attribute, int delta, out AttributeReading result) =>
-        TryWrite(entity, attribute, delta, add: true, out result);
+        TryWrite(entity, attribute, delta, add: true, Assembly.GetCallingAssembly(), out result);
 
-    private static bool TryWrite(EntityId entity, GameAttribute attribute, int value, bool add, out AttributeReading result)
+    private static bool TryWrite(EntityId entity, GameAttribute attribute, int value, bool add, Assembly calling,
+        out AttributeReading result)
     {
         Services.RequireTickThread(add ? "Attributes.TryAdd" : "Attributes.TrySet");
         result = default;
         var t = CombatNative.V2;  // an older runtime without the attribute functions: unavailable, so false (not a throw)
         var ids = t == null ? null : Ids(attribute);
         if (ids is null) return false;
+        if (ModContext.LateFromMod(add ? "Attributes.TryAdd" : "Attributes.TrySet", calling) is not null) return false;
         var before = Before(t, entity, ids.Value.CurrentId);
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
@@ -207,17 +222,19 @@ public static unsafe partial class Attributes
         Combat.Changed(entity, "Attribute." + name, b, after.Current);
     }
 
-    private static AttributeReading Write(string api, EntityId entity, GameAttribute attribute, int value, bool add)
+    private static AttributeReading Write(string api, EntityId entity, GameAttribute attribute, int value, bool add, Assembly calling)
     {
         var ids = Ids(attribute) ?? throw new InvalidOperationException($"{api}({entity}, {attribute}): {CombatNative.DescribeAttribute(CombatNative.ErrUnavailable)}");
-        return Write(api, entity, ids.CurrentId, value, add);
+        return Write(api, entity, ids.CurrentId, value, add, calling);
     }
 
-    private static AttributeReading Write(string api, EntityId entity, uint attributeId, int value, bool add)
+    private static AttributeReading Write(string api, EntityId entity, uint attributeId, int value, bool add, Assembly calling)
     {
         Combat.Used();
         var t = CombatNative.RequireV2(api);
         Services.RequireTickThread(api);
+        // a write stays: a gone mod makes none (1.0), and gets the value as it is
+        if (ModContext.LateFromMod(api, calling) is not null) return Current(t, entity, attributeId);
         var before = Before(t, entity, attributeId);
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
@@ -226,6 +243,13 @@ public static unsafe partial class Attributes
         var reading = Reading(v);
         Posted(entity, reading, before);
         return reading;
+    }
+
+    private static AttributeReading Current(CombatNative.TableV2* t, EntityId entity, uint attributeId)
+    {
+        CombatNative.AttributeValue v = default;
+        v.Size = (uint)sizeof(CombatNative.AttributeValue);
+        return t->AttributeGet != null && t->AttributeGet(entity.Value, attributeId, &v) == CombatNative.Ok ? Reading(v) : default;
     }
 
     private static AttributeReading Reading(in CombatNative.AttributeValue v) =>

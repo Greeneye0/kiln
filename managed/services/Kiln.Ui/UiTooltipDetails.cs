@@ -281,6 +281,7 @@ internal static unsafe class UiTooltipBridge
             ModContext.CurrentMod = null;  // Kiln's window and its watch, not the caller's: they outlast its unload
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 if (_window is null && Ui.Available)
                 {
                     _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi, PlacementId = "details" });

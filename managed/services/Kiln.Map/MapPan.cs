@@ -44,8 +44,12 @@ public static partial class Map
     /// <seealso cref="PanLimitOf"/>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static IDisposable LimitPan(MapWorldBounds bounds) =>
-        MapPanRuntime.Limit(bounds, ModContext.CurrentMod ?? ModAttribution.Calling("Map.LimitPan", Assembly.GetCallingAssembly()));
+    public static IDisposable LimitPan(MapWorldBounds bounds)
+    {
+        // a late call's limit is gone already, as a retired mod's; a live mod's own thread is that mod's
+        var late = !ModContext.TryCallerOrRetired("Map.LimitPan", Assembly.GetCallingAssembly(), out var mod);
+        return MapPanRuntime.Limit(bounds, mod, late);
+    }
 }
 
 /// <summary>One pan limit (Map.LimitPan's answer).</summary>
@@ -83,7 +87,7 @@ internal sealed class MapPanLimit : IDisposable
 
 internal static unsafe class MapPanRuntime
 {
-    private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
+    private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit", "Map.LimitPan");
     private static readonly object Registrations = new();
     internal static Func<uint>? SessionOverride;
     private static uint _lastSession;
@@ -129,15 +133,15 @@ internal static unsafe class MapPanRuntime
         return true;
     }
 
-    internal static MapPanLimit Limit(MapWorldBounds bounds, ModContext? mod)
+    internal static MapPanLimit Limit(MapWorldBounds bounds, ModContext? mod, bool late)
     {
         if (!MapCanvasNative.BoundsOk(bounds))
             throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
         // No other registration may become live between observing IDLE and dropping stale wrappers.
-        lock (Registrations) return Register(bounds, mod);
+        lock (Registrations) return Register(bounds, mod, late);
     }
 
-    private static MapPanLimit Register(MapWorldBounds bounds, ModContext? mod)
+    private static MapPanLimit Register(MapWorldBounds bounds, ModContext? mod, bool late)
     {
         var limit = new MapPanLimit(mod, bounds);
         MapPanLimit Inactive(string reason)
@@ -147,6 +151,11 @@ internal static unsafe class MapPanRuntime
             return limit;
         }
 
+        if (late)  // logged already
+        {
+            limit.MarkGone();
+            return limit;
+        }
         if (mod is { Alive: false }) return Inactive("the mod unloaded");
         var t = MapCanvasNative.T5;
         if (!Available(out var why, out var active) || t == null) return Inactive(why);

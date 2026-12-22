@@ -71,6 +71,7 @@ internal static class StationMenuSync
             ModContext.CurrentMod = null;  // Kiln's own handlers
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 Network.Disconnected += _ => _leavePending = true;
                 Network.ServerReady += OnServerReady;
             }
@@ -111,6 +112,7 @@ internal static class StationMenuSync
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (want)
             {
                 _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: PartBytes + 4096)

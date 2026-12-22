@@ -42,6 +42,7 @@ internal static class StatusAuras
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             // Network.Channel caps the local endpoint only. A joined client can have a smaller receive limit.
             Network.SetHandshakeProperty(Channel, static () => ByteLimit().ToString(CultureInfo.InvariantCulture));
             _channel = Network.Channel(Channel, "1", required: false, maxMessageBytes: 2 + MaxVisible * RowBytes)

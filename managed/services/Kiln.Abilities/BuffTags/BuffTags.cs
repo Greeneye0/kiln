@@ -7,6 +7,8 @@
 // buff's GUID, the same on every game build), so after a game update a new buff is untagged unless its name matches a rule,
 // and nothing is tagged wrongly. Mods add tags in C# (BuffTags.Add), in blocks/*.json ("buffTags") and on their statuses
 // (StatusBlock.Tags).
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -177,23 +179,31 @@ public static class BuffTags
 
     /// <summary>Gives <paramref name="buff"/> the tag <paramref name="tag"/> (a game buff Kiln's table misses, a mod's own
     /// buff, a tag of the mod's own such as <c>"arcane"</c>). It holds until disposed or its mod unloads; Kiln's own tags
-    /// stay. Any thread.</summary>
+    /// stay. Any thread. Since 1.0, a call from a mod that has unloaded adds nothing: the handle it answers does
+    /// nothing.</summary>
     /// <exception cref="ArgumentException"><paramref name="buff"/> is <see cref="BuffId.None"/> or <paramref name="tag"/> is
     /// <c>default</c>.</exception>
-    public static IDisposable Add(BuffId buff, BuffTag tag) => Add(buff, tag, ModContext.CurrentMod);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IDisposable Add(BuffId buff, BuffTag tag)
+    {
+        if (!ModContext.TryCallerOrRetired("BuffTags.Add", Assembly.GetCallingAssembly(), out var mod)) return NothingHandle.Instance;
+        return Add(buff, tag, mod);
+    }
 
     internal static IDisposable Add(BuffId buff, BuffTag tag, ModContext? owner)
     {
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         if (tag.IsNone) throw new ArgumentException("no tag", nameof(tag));
         var a = new Added(buff, tag, owner);
-        if (owner is not null)
+        if (owner is null)
         {
-            a.OnRetire = () => Remove(a);
-            owner.Retiring += a.OnRetire;
+            lock (Gate) Adds.Add(a);
+            return a;
         }
-        lock (Gate) Adds.Add(a);
-        return a;
+        a.OnRetire = () => Remove(a);
+        if (owner.TryRegister(() => { lock (Gate) Adds.Add(a); }, () => Remove(a), a.OnRetire)) return a;
+        ModContext.LateCall("BuffTags.Add", owner);
+        return NothingHandle.Instance;
     }
 
     private static void Remove(Added a)

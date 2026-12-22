@@ -99,7 +99,11 @@ internal static class BaseVisits
             if (_tick is not null) return;
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own tick, not a mod's
-            try { _tick = ServiceTick.Add("kiln base visits", static (in TickInfo _) => Pump()); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                _tick = ServiceTick.Add("kiln base visits", static (in TickInfo _) => Pump());
+            }
             finally { ModContext.CurrentMod = outer; }
         }
     }

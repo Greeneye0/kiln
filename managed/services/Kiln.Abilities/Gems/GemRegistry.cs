@@ -277,7 +277,8 @@ public static partial class Gems
     /// or a C# handler run by a Kiln trigger program (<see cref="GemDefinition.Trigger"/>). Call it in <c>OnLoad</c> on
     /// every side that has the mod (a client needs the item to show it); the handler runs on the server. Removed when
     /// the mod unloads (the item stays until the server restarts). docs/kiln/services/gems-new.md.</summary>
-    /// <returns><see cref="GemHandle.Ok"/> false with a reason when the id, GUID or name is registered already.</returns>
+    /// <returns><see cref="GemHandle.Ok"/> false with a reason when the id, GUID or name is registered already, or for a late
+    /// call (the mod has unloaded: nothing is registered; since 1.0).</returns>
     /// <exception cref="ArgumentException">The definition is wrong (id, an id under another mod's id, base, levels, a
     /// program and a trigger at once, a trigger without a handler, configs with a trigger, a name kiln.content refuses).</exception>
     /// <exception cref="InvalidOperationException">Not called from mod code.</exception>
@@ -394,7 +395,10 @@ internal static class GemRegistry
     internal static GemHandle Add(GemDefinition d)
     {
         ArgumentNullException.ThrowIfNull(d);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Gems.Register must be called from mod code (OnLoad or a Kiln callback)");
+        const string api = "Gems.Register";
+        // a late call registers nothing; the retired instance's own call gets every check it had, then does nothing
+        if (!ModContext.TryCallerOrRetired(api, out var caller)) return Late(d);
+        var mod = caller ?? throw new InvalidOperationException("Gems.Register must be called from mod code (OnLoad or a Kiln callback)");
         Validate(d);
         // review: the id's mod part is the caller's: another mod could otherwise take the id, and the GUID made from it
         // (the item id saved gems keep), before the mod that owns it loads
@@ -415,6 +419,7 @@ internal static class GemRegistry
             if (ByName.TryGetValue(name, out had)) return Refused(d, guid, name, $"debug name {name} is gem {had.Def.Id}'s (by {had.Mod.Info.Id})");
             e = new Entry { Def = d, Mod = mod, Handle = new GemHandle(d, true, null, guid, name), Item = item };
         }
+        if (ModContext.LateCall(api, mod) || !Watch(mod)) return Late(d);
         Guid program;
         if (d.Trigger is { } trigger)
         {
@@ -449,7 +454,6 @@ internal static class GemRegistry
             ByItem[item] = e;
             ByName[name] = e;
         }
-        Watch(mod);
         if (d.Configs.Count > 0)
         {
             var json = ConfigsJson(name, d.Configs);
@@ -572,12 +576,21 @@ internal static class GemRegistry
         return h;
     }
 
-    private static void Watch(ModContext mod)
+    // false (nothing kept) for a mod that is gone already: its cleanup would never run
+    private static bool Watch(ModContext mod)
     {
         lock (Lock)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        {
+            if (Watched.Contains(mod)) return !mod.Gone;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            Watched.Add(mod);
+            return true;
+        }
     }
+
+    // a late call's answer (since 1.0): refused, and its Dispose does nothing
+    private static GemHandle Late(GemDefinition d) => new(d, false, "the calling mod has unloaded",
+        d.Guid ?? (d.Id is null ? Guid.Empty : GuidOf(d.Id)), d.Name ?? (d.Id is null ? "" : NameOf(d.Id)));
 
     internal static void Retire(ModContext mod)
     {
@@ -614,6 +627,7 @@ internal static class GemRegistry
         {
             if (_signals is not null) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;  // Kiln's own subscription, not the registering mod's
             try { _signals = Backend.SubscribeSignals(OnSignal); }
             finally { ModContext.CurrentMod = outer; }

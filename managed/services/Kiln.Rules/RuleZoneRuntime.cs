@@ -29,15 +29,23 @@ internal static class RuleZoneRuntime
     /// <summary>The rules now (tests, the lab); null before the first use.</summary>
     internal static RuleZoneCore? Core => _core;
 
-    /// <summary>The calling mod's id for a change or a read (Kiln's own without a mod's context); false for a late call: code of
-    /// a mod that already unloaded (its thread, a timer, an await; <see cref="ModContext.LateCall"/> logs it once), which the
-    /// caller answers with nothing (Revoked for a change, null for a read), never as Kiln.</summary>
-    internal static bool TryCallerId(string api, out string id)
-    {
-        var live = ModContext.TryCaller(api, out var mod);
-        id = mod?.Info.Id ?? RuleZoneCore.KilnOwner;
-        return live;
-    }
+    /// <summary>Tests: the rules an API call gets, without a server world.</summary>
+    internal static RuleZoneCore? CoreOverride;
+
+    /// <summary>The calling mod of a change or a read (null: Kiln's own call); false for a late call: code of a mod that already
+    /// unloaded with no mod on its thread (its own thread, a timer, an await; <see cref="ModContext.LateCall"/> logs it once),
+    /// which the caller answers with nothing (Revoked for a change, null for a read), never as Kiln. The retired instance itself
+    /// (Kiln running its code as it unloads) passes: a zone and a class are kept with the world, and nothing else takes back
+    /// what a mod's own clean-up takes back, so it acts as on 33.x (<see cref="MayChange"/>).</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCallerOrRetired(api, out mod);
+
+    /// <summary>The owner a zone or a class is kept under.</summary>
+    internal static string IdOf(ModContext? mod) => mod?.Info.Id ?? RuleZoneCore.KilnOwner;
+
+    /// <summary>False, logged once, for the retired <paramref name="mod"/> when a reload of it already runs or ran: the zones and
+    /// classes of its id are that one's now. Ask after every check 33.x made.</summary>
+    internal static bool MayChange(string api, ModContext? mod) =>
+        mod is not { Alive: false } || !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod);
 
     /// <summary>The answer to a late <see cref="RuleZones.Set"/> or <see cref="RuleZones.Remove"/>: nothing changed.</summary>
     internal static RuleZoneResult Revoked(string key) => new(key, RuleZoneStatus.Revoked, "the calling mod has unloaded");
@@ -55,6 +63,7 @@ internal static class RuleZoneRuntime
     internal static RuleZoneCore Require(string api)
     {
         Services.RequireTickThread(api);
+        if (CoreOverride is { } test) return test;
         Boot();
         var row = Report();
         if (row.State != CapabilityState.Available)

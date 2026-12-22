@@ -78,6 +78,8 @@ internal static class RulesPresets
         if (!ValidName(name)) throw new ArgumentException($"preset name '{name}' must be [A-Za-z0-9._-], at most 64", nameof(name));
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
+        // the retired instance (Kiln running the mod's code as it unloads): 33.x's checks, then nothing (its preset would stay)
+        if (ModContext.LateCall("Rules.DefinePreset", mod)) return NothingDefined;
         var handle = new Handle(name, rules);
         void Add()
         {

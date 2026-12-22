@@ -498,7 +498,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         // Nothing names the mod: no context, no mod frame, no flow. Kiln makes the canvas, ties it to no mod and logs it once.
         var log = new List<string>();
         var previous = Backend.Current;
-        Backend.Current = new LogCapture(previous, log);
+        // the call is a worker's: no thread is the tick thread here (a waited-for pool task can run on this one)
+        Backend.Current = new LogCapture(previous, log) { TickThread = -1 };
         ModAttribution.ForgetLogged();
         try
         {
@@ -525,7 +526,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     private sealed class LogCapture(IKilnBackend inner, List<string> lines) : IKilnBackend
     {
         public string Version => inner.Version;
-        public bool IsTickThread => inner.IsTickThread;
+        public int TickThread { get; init; }  // 0: whatever the inner backend says
+        public bool IsTickThread => TickThread == 0 ? inner.IsTickThread : Environment.CurrentManagedThreadId == TickThread;
         public bool HasFeature(string name) => inner.HasFeature(name);
         public void Log(ulong owner, LogLevel level, string text) { lock (lines) lines.Add(text); inner.Log(owner, level, text); }
         public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);

@@ -178,13 +178,15 @@ internal static unsafe class DamageDispatch
     internal static delegate* unmanaged[Cdecl]<DamageNative.Hit*, void*, void> Dispatcher => &Dispatch;
 
     // tick thread (Kiln's: a game client's main menu and client world too, ServerWorldLinks)
-    internal static Entry Add(DamageCalculationHandler handler, int priority, ModContext? mod)
+    internal static IDisposable Add(DamageCalculationHandler handler, int priority, ModContext? mod)
     {
         var t = DamageNative.T;
         if (t == null || t->SetDispatcher == null) throw CombatCaps.Off(DamageNative.Row, "Combat.OnDamageCalculated: " + DamageNative.Why());
+        if (ModContext.LateCall("Combat.OnDamageCalculated", mod)) return InertHandle.Instance;
         var e = new Entry { Handler = handler, Priority = priority, Order = Interlocked.Increment(ref _order), Mod = mod };
         lock (Gate)
         {
+            if (mod != null && !Watch(mod)) return InertHandle.Instance;
             if (!_nativeSet && !_linkWaiting)
             {
                 // a joined client runs no applyDamage, and a client's menu (OnLoad) and client world are not the server
@@ -206,7 +208,6 @@ internal static unsafe class DamageDispatch
             var list = new List<Entry>(_handlers) { e };
             list.Sort((a, b) => a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : a.Order.CompareTo(b.Order));
             Volatile.Write(ref _handlers, list.ToArray());
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => RemoveMod(mod);
         }
         return e;
     }
@@ -222,6 +223,15 @@ internal static unsafe class DamageDispatch
             Volatile.Write(ref _handlers, list);
             ClearNativeIfIdle();
         }
+    }
+
+    // under Gate. False for a mod that has unloaded: nothing is kept for it (its cleanup would never run)
+    private static bool Watch(ModContext mod)
+    {
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => RemoveMod(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     private static void RemoveMod(ModContext mod)

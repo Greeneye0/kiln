@@ -98,6 +98,7 @@ internal static class FlightKeys
         ModContext.CurrentMod = null;  // Kiln's, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _config = Config.Find(ConfigName + "-client") as ModConfig<FlightSettings> ??
                       Config.Register<FlightSettings>(ConfigKind.Client, ConfigName);
             var category = KilnText.T("flight.key.category");

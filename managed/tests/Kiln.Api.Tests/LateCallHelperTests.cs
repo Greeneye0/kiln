@@ -254,6 +254,21 @@ public sealed class LateCallHelperTests : KilnTest
         other.Retire();
     }
 
+    // A mod with a GameStart registry author has a second, older context of its id while the game starts (made before any mod
+    // loads, retired once the registry is ready). It is no reload: what the mod's own instance saves as it unloads is kept.
+    [Fact]
+    public void An_older_context_of_the_same_mod_that_still_runs_does_not_replace_it()
+    {
+        var author = NewMod("author-lamp");
+        ModContext.TrackLive(author);
+        var mod = NewMod("author-lamp");
+        ModContext.TrackLive(mod);
+        mod.Retire();
+        Assert.False(ModContext.Replaced(mod));
+        author.Retire();
+        Assert.False(ModContext.Replaced(mod));
+    }
+
     // ---- a proof use on a real member ----
 
     [Fact]

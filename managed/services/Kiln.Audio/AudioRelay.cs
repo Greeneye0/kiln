@@ -106,6 +106,7 @@ internal static class AudioRelay
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
                 _tick ??= ServiceTick.Add("kiln audio relay", static (in TickInfo _) => Flush());
                 _stopping ??= WatchStop();

@@ -519,6 +519,7 @@ public static partial class Abilities
     {
         if (Interlocked.Exchange(ref _closeHooked, 1) == 1) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {

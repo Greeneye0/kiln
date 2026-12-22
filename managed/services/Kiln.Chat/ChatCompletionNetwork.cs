@@ -110,6 +110,7 @@ internal static class ChatCompletionNetwork
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Network.Channel(ChannelName, "1", required: false)
                     .Register<ChatCompletionRequest>(ChatCompletionRequest.MessageId,
                         static (m, w) => ChatCompletionRequest.Encode(m, w),

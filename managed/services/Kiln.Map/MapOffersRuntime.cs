@@ -370,6 +370,12 @@ internal static class MapOfferServer
     private static readonly Dictionary<(string, string), Offer_> Offers = new();
     private static readonly Dictionary<(string, string), Provider_> Providers = new();
     private static Trigger_[] _triggers = [];
+
+    /// <summary>Tests: the offers, offer providers and menu triggers held now.</summary>
+    internal static int HeldCount
+    {
+        get { lock (Lock) return Offers.Count + Providers.Count + _triggers.Length; }
+    }
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static readonly HashSet<EntityId> Dirty = new();
     private static readonly Dictionary<EntityId, Queue<long>> Recent = new();
@@ -406,9 +412,31 @@ internal static class MapOfferServer
 
     // ---- registration (any thread) ----
 
-    internal static IDisposable AddOffer(string id, MapOffer offer)
+    // A declaration's caller, or null for a late one (a gone mod's thread, timer or await, a boot author's code after its
+    // OnBoot): it declares nothing, gets NothingDeclared and must not throw, as MapMenu.Add and MapGameMenu.Rebind.
+    private static (ModContext? Mod, string Id, string Name)? Declarer(string api, System.Reflection.Assembly calling, Delegate? code = null) =>
+        MapMenuModel.Caller(api, calling, "MapActions", code);
+
+    // What a late declaration returns: disposing it does nothing.
+    private static IDisposable NothingDeclared => new Handle(static () => { });
+
+    // under Lock, before an entry is added: false when the mod went since the caller check (no cleanup would run for it),
+    // logged as the late call it is; nothing is declared and nothing throws
+    private static bool Watch(string api, ModContext? mod)
     {
-        var who = MapMenuModel.Caller("Offer", "MapActions");
+        if (mod is null) return true;
+        if (Watched.Contains(mod) ? !mod.Gone : mod.TryOnRetiring(() => RemoveOwnedBy(mod)))
+        {
+            Watched.Add(mod);
+            return true;
+        }
+        ModContext.LateCall("MapActions." + api, mod);
+        return false;
+    }
+
+    internal static IDisposable AddOffer(string id, MapOffer offer, System.Reflection.Assembly calling)
+    {
+        if (Declarer("Offer", calling) is not { } who) return NothingDeclared;
         var nodes = Flatten(offer, null);
         var o = new Offer_
         {
@@ -418,12 +446,12 @@ internal static class MapOfferServer
         lock (Lock)
         {
             if (Offers.ContainsKey((who.Id, id))) throw new ArgumentException($"{who.Id} already offers the map action {id}", nameof(id));
+            if (!Watch("Offer", who.Mod)) return NothingDeclared;
             o.Seq = ++_seq;
             Offers[(who.Id, id)] = o;
             _ever = true;
             _gen++;
         }
-        Watch(who.Mod);
         MapRuntime.EnsureStarted();
         return new Handle(() =>
         {
@@ -465,17 +493,18 @@ internal static class MapOfferServer
     private static NamedCodeInfo? Info(Provider_ p, ModContext? reader) =>
         !p.Live || p.Owner is { Gone: true } ? null : NamedCodeInfo.Of(p.Id, p.Mod, p.Owner, reader);
 
-    internal static IDisposable AddProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> fn)
+    internal static IDisposable AddProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> fn,
+        System.Reflection.Assembly calling)
     {
-        var who = MapMenuModel.Caller("OfferProvider", "MapActions");
+        if (Declarer("OfferProvider", calling, fn) is not { } who) return NothingDeclared;
         var p = new Provider_ { Mod = who.Id, Id = id, Fn = fn, Owner = who.Mod };
         lock (Lock)
         {
             if (Providers.ContainsKey((who.Id, id))) throw new ArgumentException($"{who.Id} already has a provider for its offer {id}", nameof(id));
+            if (!Watch("OfferProvider", who.Mod)) return NothingDeclared;
             Providers[(who.Id, id)] = p;
             _gen++;  // the offer's entry says it has a provider
         }
-        Watch(who.Mod);
         MapRuntime.EnsureStarted();
         return new Handle(() =>
         {
@@ -488,20 +517,20 @@ internal static class MapOfferServer
         });
     }
 
-    internal static IDisposable AddTrigger(MapTrigger trigger)
+    internal static IDisposable AddTrigger(MapTrigger trigger, System.Reflection.Assembly calling)
     {
-        var who = MapMenuModel.Caller("SetMenuTrigger", "MapActions");
+        if (Declarer("SetMenuTrigger", calling) is not { } who) return NothingDeclared;
         var t = new Trigger_ { Trigger = trigger, Mod = who.Id, Owner = who.Mod };
         MapTrigger? before;
         lock (Lock)
         {
+            if (!Watch("SetMenuTrigger", who.Mod)) return NothingDeclared;
             before = _triggers.Length > 0 ? _triggers[^1].Trigger : null;
             _triggers = [.. _triggers, t];
             _ever = true;
             _gen++;
         }
         TriggerChanged(before, who.Id);
-        Watch(who.Mod);
         MapRuntime.EnsureStarted();
         return new Handle(() =>
         {
@@ -535,15 +564,6 @@ internal static class MapOfferServer
         {
             if (Interlocked.Exchange(ref _done, 1) == 0) dispose();
         }
-    }
-
-    private static void Watch(ModContext? mod)
-    {
-        if (mod is null) return;
-        bool watch;
-        lock (Lock) watch = Watched.Add(mod);
-        if (watch) mod.Retiring += () => RemoveOwnedBy(mod);
-        if (!mod.Alive) RemoveOwnedBy(mod);
     }
 
     private static void RemoveOwnedBy(ModContext mod)

@@ -309,6 +309,7 @@ internal static class GemSources
             _started = true;
             if (!Network.Available) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;  // Kiln's own channel, not a mod's
             try
             {
@@ -369,6 +370,7 @@ internal static class GemSources
             _playersWatched = true;
         }
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;  // Kiln's own subscription
         try
         {
@@ -766,6 +768,7 @@ internal static class GemSources
         {
             if (!GemForgeSources.TableHere || !Ui.Screens.Available && !UiScreensMayCome()) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try
             {
@@ -817,6 +820,7 @@ internal static class GemSources
             return;
         }
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {

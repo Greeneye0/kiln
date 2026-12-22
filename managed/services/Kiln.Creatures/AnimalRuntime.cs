@@ -68,6 +68,7 @@ internal static class AnimalRuntime
             ModContext.CurrentMod = null;  // the service owns the hook even if a mod asks first
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _stopping?.Dispose();
                 _stopping = Events.On<ServerStoppingEvent>(static _ => WorldEnded(), EventPriority.Monitor);
                 _tickGeneration = ServiceTick.Generation;

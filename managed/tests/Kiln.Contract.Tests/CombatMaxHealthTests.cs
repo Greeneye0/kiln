@@ -106,6 +106,18 @@ public sealed unsafe class CombatMaxHealthTests : FakeTableTest
         Assert.Equal(["release 77 5000", "get 77 5000"], Calls);
     }
 
+    // the native takes no raise and no release of owner 0; /creature's max-health and Kiln's health floors call with no mod
+    [Fact]
+    public void Kilns_own_calls_with_no_mod_are_held_under_Kilns_owner()
+    {
+        ServeTable(withMaxHealth: true);
+        HostAccess.Current = null;
+        Assert.True(Combat.RaiseMaxHealth(new EntityId(5000), 400).Ok);
+        Assert.True(Combat.ReleaseMaxHealth(new EntityId(5000)).Ok);
+        Assert.True(Combat.GetMaxHealth(new EntityId(5000)).Ok);
+        Assert.Equal([$"raise {Combat.KilnOwnOwner} 5000 400 size 32", $"release {Combat.KilnOwnOwner} 5000", "get 0 5000"], Calls);
+    }
+
     [Fact]
     public void Refusals_are_typed()
     {
@@ -128,6 +140,10 @@ public sealed unsafe class CombatMaxHealthTests : FakeTableTest
         Assert.Equal(MaxHealthRefusal.NoIdentity, ni.Refusal);
         Assert.False(ni.Ok);
         Assert.NotNull(ni.Reason);
+        (_rc, _refusal) = (6, 0);  // REVOKED: the mod unloaded during the call
+        var gone = Combat.RaiseMaxHealth(new EntityId(9), 400);
+        Assert.Equal(MaxHealthRefusal.ModUnloaded, gone.Refusal);
+        Assert.Contains("has unloaded", gone.Reason);
         (_rc, _refusal) = (4, 0);  // WRONG_THREAD (inside a world program's step): an exception, as every tick-thread member
         Assert.Throws<InvalidOperationException>(() => Combat.RaiseMaxHealth(new EntityId(9), 400));
         _rc = 0;

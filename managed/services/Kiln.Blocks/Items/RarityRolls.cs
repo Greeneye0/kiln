@@ -171,6 +171,7 @@ internal static class RarityRollRuntime
             ModContext.CurrentMod = null;  // Kiln's own tick, not the calling mod's
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _tick = ServiceTick.Add("kiln rarity rolls", Tick);
             }
             finally

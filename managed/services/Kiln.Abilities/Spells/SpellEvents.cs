@@ -4,6 +4,7 @@
 // and fixed entities) and kiln.combat.cast's SpawnImpact link; impacts from kiln.abilities' native attachments
 // (applyDamage, applyBuff, forEachCollisionInStream) inside the delivery's program; refunds through kiln.combat.cast's
 // payment link. Evidence: docs/re/abilities.md section 18; guide docs/kiln/modding/spell-events.md.
+using System.Reflection;
 using System.Collections.Frozen;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -96,22 +97,25 @@ public static unsafe class SpellEvents
     /// <exception cref="KilnUnavailableException">The start and ready link is off on this build (<see cref="Status"/>
     /// says why).</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnCastStart(SpellCastStartHandler handler, int priority = 0) =>
-        Add(Starts, handler, priority, EnsurePhases);
+        Add("SpellEvents.OnCastStart", Starts, handler, priority, EnsurePhases, CheckPhases, Assembly.GetCallingAssembly());
 
     /// <summary>Runs <paramref name="handler"/> when a staff spell is charged, before it is released (see
     /// <see cref="SpellCastReadyEvent"/>).</summary>
     /// <exception cref="KilnUnavailableException">The start and ready link is off on this build.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnCastReady(SpellCastReadyHandler handler, int priority = 0) =>
-        Add(Readies, handler, priority, EnsurePhases);
+        Add("SpellEvents.OnCastReady", Readies, handler, priority, EnsurePhases, CheckPhases, Assembly.GetCallingAssembly());
 
     /// <summary>Runs <paramref name="handler"/> for each release of a spell, before anything is spawned (see
     /// <see cref="SpellCastEvent"/>). Spell handlers run after every <c>Combat.OnRelease</c> handler.</summary>
     /// <exception cref="KilnUnavailableException">Neither release link is on on this build.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnCast(SpellCastHandler handler, int priority = 0) =>
-        Add(Casts, handler, priority, EnsureReleases);
+        Add("SpellEvents.OnCast", Casts, handler, priority, EnsureReleases, CheckReleases, Assembly.GetCallingAssembly());
 
     /// <summary>Runs <paramref name="handler"/> for each impact of a spell's delivery, before the game applies it (see
     /// <see cref="SpellImpactEvent"/>). A delivery that touches a creature and its weak spot (or another of its parts) in the
@@ -125,17 +129,34 @@ public static unsafe class SpellEvents
     /// cancelled on every part).</param>
     /// <exception cref="KilnUnavailableException">kiln.abilities' native attachments are off.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnImpact(SpellImpactHandler handler, int priority = 0, bool eachPart = false) =>
-        Add(Impacts, handler, priority, EnsureImpacts, eachPart);
+        Add("SpellEvents.OnImpact", Impacts, handler, priority, EnsureImpacts, CheckImpacts, Assembly.GetCallingAssembly(), eachPart);
 
-    private static IDisposable Add<T>(HandlerList<T> list, T handler, int priority, Action ensure, bool eachPart = false) where T : Delegate
+    // A late call keeps nothing; the retired instance's own call gets the checks it had (check: the link refusal, without
+    // setting anything), then nothing.
+    private static IDisposable Add<T>(string api, HandlerList<T> list, T handler, int priority, Action ensure, Action check,
+        Assembly calling, bool eachPart = false) where T : Delegate
     {
         ArgumentNullException.ThrowIfNull(handler);
+        if (!ModContext.TryCallerOrRetired(api, calling, out var mod, handler)) return NothingHandle.Instance;
         Services.RequireTickThread("SpellEvents");
-        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler);
+        if (mod is { Alive: false })
+            lock (Gate) check();
+        if (ModContext.LateCall(api, mod)) return NothingHandle.Instance;
         lock (Gate)
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // what the links start is Kiln's
             ensure();
+            if (mod != null && !list.Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() => RemoveMod(list, mod)))
+                {
+                    ReleaseIdle();
+                    return NothingHandle.Instance;
+                }
+                list.Watched.Add(mod);
+            }
             var e = new Entry<T>
             {
                 Handler = handler, Priority = priority, Order = Interlocked.Increment(ref _order), Mod = mod,
@@ -144,7 +165,6 @@ public static unsafe class SpellEvents
             var next = new System.Collections.Generic.List<Entry<T>>(list.Items) { e };
             next.Sort((a, b) => a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : a.Order.CompareTo(b.Order));
             Volatile.Write(ref list.Items, next.ToArray());
-            if (mod != null && list.Watched.Add(mod)) mod.Retiring += () => RemoveMod(list, mod);
             EnsureTick();
             return e;
         }
@@ -184,6 +204,27 @@ public static unsafe class SpellEvents
     // waits for a hosted server world's first step (ServerWorldLinks). What is off on this build still throws at once.
     private static bool JoinedClient => Client.Available && Client.IsRemote;
     private static bool LinksWait => JoinedClient || ServerWorldLinks.MustWait;
+
+    private static void CheckPhases()
+    {
+        if (_phasesSet || _phasesWaiting) return;
+        var t = SpellsNative.T;
+        if (t == null || t->SetPhaseDispatcher == null) throw new KilnUnavailableException(SpellsNative.RowPhases, "SpellEvents: " + SpellsNative.Why());
+    }
+
+    private static void CheckReleases()
+    {
+        if (_impactReleaseSet || _impactReleaseWaiting || _onRelease != null) return;
+        var t = SpellsNative.T;
+        if ((t == null || t->SetReleaseDispatcher == null) && !ReleaseNative.Available)
+            throw new KilnUnavailableException(SpellsNative.RowRelease, "SpellEvents.OnCast: " + SpellsNative.Why() + "; " + _releaseDetail);
+    }
+
+    private static void CheckImpacts()
+    {
+        if (_attachments == null && AbilitiesNative.V2(nameof(AbilitiesNative.TableV2.NativeDetach)) == null)
+            throw new KilnUnavailableException(AbilitiesCaps.NativesAttach, "kiln.abilities is older than 0.2.0-dev.29");
+    }
 
     private static void EnsurePhases()
     {

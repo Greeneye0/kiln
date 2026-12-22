@@ -13,6 +13,8 @@ names	ModContext.LateCall	docs/kiln/services/README.md	internal member (Mod.cs),
 names	ModContext.TryRegister	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	ModContext.TryOnRetiring	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	ModContext.RunsHere	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.Replaced	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.FiledAsKilns	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	Config.AnyChanged	docs/kiln/sync.md	internal event of Kiln.Api, described in the sync design page for maintainers
 names	ConfigFile.ApplyServerValues	docs/kiln/sync.md	internal method of Kiln.Api, described in the sync design page for maintainers
 names	UiWindow.Retitle	docs/kiln/translating-game.md	internal method of Kiln.Ui, named in the guide for Kiln's own windows (a mod cannot call it)

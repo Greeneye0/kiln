@@ -2,6 +2,8 @@
 // healing-received while an entity has a buff (since 0.2.0-dev.32.37): a source of Combat's healing-received shares
 // (Kiln.Combat/HealingReceived.cs) for any buff, the game's included. (A status block's "healing-received" modifier is not
 // one of these: it grants Kiln's healing-received attribute through the game's own apply, as perks and talents do.)
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 public static partial class Abilities
@@ -10,7 +12,8 @@ public static partial class Abilities
     /// (0.25 a quarter more, -0.5 half): one more share of <c>Combat.AddHealingReceived</c>'s sum, read from the entity's
     /// buff slots at each heal (a player, a creature, an NPC). For a buff that is not a mod's own status block, such as the
     /// game's Hemotoxin (a status block says it with <c>Stat.HealingReceived</c> in its modifies). Several buffs and
-    /// registrations add up. It holds until disposed or its mod unloads. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
+    /// registrations add up. It holds until disposed or its mod unloads. Tick thread, server. Since 0.2.0-dev.32.37. Since
+    /// 1.0, a call from a mod that has unloaded adds nothing: the handle it answers does nothing.</summary>
     /// <example><code>
     /// Abilities.AddHealingReceivedWhile(GameBuffs.Ids.Hemotoxin_5ac4f364, -0.5);   // Hemotoxin also halves heals
     /// </code></example>
@@ -20,12 +23,16 @@ public static partial class Abilities
     /// <seealso cref="Combat.HealingReceivedOf"/>
     [ServerOnly]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable AddHealingReceivedWhile(BuffId buff, double share)
     {
+        const string api = "Abilities.AddHealingReceivedWhile";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return NothingHandle.Instance;
         Game.AssertTickThread();
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         if (!double.IsFinite(share)) throw new ArgumentException($"{share} is not a number", nameof(share));
-        return BuffHealing.Add(buff, share, ModContext.CurrentMod);
+        if (ModContext.LateCall(api, mod)) return NothingHandle.Instance;
+        return BuffHealing.Add(buff, share, mod);
     }
 }
 
@@ -54,11 +61,12 @@ internal static class BuffHealing
         if (owner is not null)
         {
             e.OnRetire = () => Remove(e);
-            owner.Retiring += e.OnRetire;
+            if (!owner.TryOnRetiring(e.OnRetire)) return NothingHandle.Instance;  // it unloaded in between
         }
         lock (Gate)
         {
             Entries.Add(e);
+            using var noModFlow = ModAttribution.WithoutModFlow();  // the source is Kiln's, shared by every mod
             _provider ??= HealingReceivedRuntime.AddProvider(Sum);
         }
         return e;

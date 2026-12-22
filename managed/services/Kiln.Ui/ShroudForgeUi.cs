@@ -1435,6 +1435,7 @@ internal static class ShroudForgeMenu
             ModContext.CurrentMod = null;  // Kiln's own binding: no mod's unload removes it
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 // Do not silently steal F9 when SF explicitly has no key or a mouse/Meta binding we cannot translate.
                 var key = SdlKeys.ToKilnKey(sfKey ?? "SDL:66") ?? "None";
                 _binding = KeyBindings.Register(BindingId, key, Toggle, KilnText.T("shroudforge.binding"), "ShroudForge");
