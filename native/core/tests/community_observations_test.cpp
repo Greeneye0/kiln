@@ -3,6 +3,7 @@
 // A committed view must outlive every admitted callback even when the last alias disappears.
 #include "services/community_site.h"
 #include "services/hooks_timing.h"
+#include "latch_wait.h"
 
 #include <array>
 #include <atomic>
@@ -25,7 +26,7 @@ struct Reader {
     static void pause(void* context) {
         auto& reader = *static_cast<Reader*>(context);
         reader.captured.count_down();
-        reader.resume.wait();
+        wait_seen(reader.resume);
     }
 };
 
@@ -150,7 +151,7 @@ void paused_admission(bool fallback) {
     Reader reader;
     std::thread paused([&] { expect(m.site.dispatch(1, fallback, &reader, Reader::pause) == original,
                                     "a captured publication cannot follow a replacement"); });
-    reader.captured.wait();
+    wait_seen(reader.captured);
     a.remove();
     b.remove();
     m.site.publish();

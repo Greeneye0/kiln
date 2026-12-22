@@ -3,6 +3,7 @@
 // permission for each binding, even when both aliases refer to the same action.
 #include "services/community_site.h"
 #include "services/hooks_timing.h"
+#include "latch_wait.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -52,7 +53,7 @@ struct Block {
     static void pause(void* ctx) {
         auto& block = *static_cast<Block*>(ctx);
         block.in.count_down();
-        block.resume.wait();
+        wait_seen(block.resume);
     }
 };
 
@@ -181,7 +182,7 @@ void retire(bool captured_only, bool fallback) {
     if (!captured_only) host.block = &block;
     bool retired{};
     std::thread replace([&] {
-        block.in.wait();
+        wait_seen(block.in);
         retired = site.close(1, old.token);
         current.token = site.stage_call(1, current.lease());
         site.publish();
@@ -611,7 +612,7 @@ void pair_retire(bool unwind, bool fallback) {
     host.unwind = unwind;
     bool closed{};
     std::thread remover([&] {
-        block.in.wait();
+        wait_seen(block.in);
         closed = host.site.close(8, pair.ticket);
         host.site.publish();
         if (pair.before.released || pair.after.released || pair.before.exited || pair.after.exited ||
@@ -769,7 +770,7 @@ void tap_replace(bool fallback) {
     auto generation = site.publish();
     Block block;
     std::thread replace([&] {
-        block.in.wait();
+        wait_seen(block.in);
         if (!site.close(3, old.ticket) || !current.stage(site, 3, 0) || !site.publish() || old.releases) std::abort();
         block.resume.count_down();
     });
