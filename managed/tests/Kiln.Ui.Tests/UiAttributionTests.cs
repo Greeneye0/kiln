@@ -370,4 +370,26 @@ public sealed class UiAttributionTests : IDisposable
         Assert.True(UiModCalls.Invoke<int>(null, _ => ran++, 0, "r6 test callback"));  // and Kiln's own
         Assert.Equal(3, ran);
     }
+
+    // The frame's fault count is for callbacks that throw: a gone mod's was skipped, so it is let go of without the
+    // "threw 5 times" that would send its author looking for an exception.
+    [Fact]
+    public void A_skipped_callback_of_a_gone_mod_is_dropped_and_not_called_a_throw()
+    {
+        var boot = Mod();
+        object key = new(), other = new();
+        boot.EndBoot();
+        Assert.True(UiEngine.Fault(key, boot, "a frame handler"));
+        lock (_backend.Logs) Assert.DoesNotContain(_backend.Logs, l => l.Contains("threw 5 times", StringComparison.Ordinal));
+        var live = Mod();
+        Assert.Equal([false, false, false, false, true], Enumerable.Range(0, 5).Select(_ => UiEngine.Fault(other, live, "a frame handler")));
+        lock (_backend.Logs) Assert.Contains(_backend.Logs, l => l.Contains($"a frame handler ({live.Info.Id}) threw 5 times", StringComparison.Ordinal));
+    }
+}
+
+/// <summary>A library mod's callbacks: in the copy of this assembly loaded for a mod, their methods are that mod's code.</summary>
+public static class UiLibraryCallbacks
+{
+    public static Action<UiDraw, UiMenuPageContext> Draw() => static (_, _) => { };
+    public static Action Click() => static () => { };
 }

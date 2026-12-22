@@ -758,8 +758,11 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static bool Fault(object key, ModContext? owner, string what)
+    // True: the caller stops calling it. A callback of a gone mod (a boot author's after its OnBoot, whose registrations stay)
+    // did not throw: UiModCalls.Invoke skipped it and logged that, and it will never run again.
+    internal static bool Fault(object key, ModContext? owner, string what)
     {
+        if (owner is { Gone: true }) return true;
         lock (Lock)
         {
             Faults.TryGetValue(key, out var n);
