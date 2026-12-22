@@ -566,9 +566,8 @@ internal static unsafe class Lengths
             ? (c.Get<double>("pitch"), c.Get<double>("pitchRandomness"))
             : null;
 
-    /// <summary>1 / the cue's lowest pitch, never below 1. The game starts a take at pitch ± pitchRandomness, not below 0.01
-    /// (docs/re/audio.md 3.4). Whether its mixer plays pitch as speed is not proven: waiting this long is right either way.
-    /// </summary>
+    /// <summary>1 / the cue's lowest pitch, never below 1. The game plays a take at pitch ± pitchRandomness times its speed,
+    /// not below 0.01 (docs/re/audio.md 3.4).</summary>
     private static double Stretch(Guid cue)
     {
         try

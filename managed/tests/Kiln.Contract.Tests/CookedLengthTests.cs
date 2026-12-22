@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Audio ends a mod's cooked line at its cooked length (Lengths in Sound.cs), because the game keeps the instance, and
 // with it the lore queue, for seconds or until the world ends. On a fake kiln.audio.
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
 
-public sealed unsafe class CookedLengthTests : FakeTableTest
+public sealed unsafe class CookedLengthTests : ManagedReflectionTest
 {
     private const uint Dialogue = 2, Narration = 3;  // KILN_AUDIO_KIND_*
     private static readonly Dictionary<uint, AudioNative.Info> Sounds = [];
@@ -99,7 +100,7 @@ public sealed unsafe class CookedLengthTests : FakeTableTest
         }
     }
 
-    /// <summary>The game picks a cue's pitch from pitch ± pitchRandomness and may play it as speed, so a take can run
+    /// <summary>The game picks a cue's pitch from pitch ± pitchRandomness and plays it as speed, so a take can run
     /// 1 / lowest pitch times its length: the cut-off (sounds and the lore queue's lines) waits that long, never less than
     /// the cooked length.</summary>
     [Fact]
@@ -127,6 +128,66 @@ public sealed unsafe class CookedLengthTests : FakeTableTest
         Assert.True(SpinWait.SpinUntil(() => { lock (Sounds) return Stopped.Contains(23); }, 5000));
         Thread.Sleep(300);  // and a few more looks
         lock (Sounds) Assert.Equal("22, 23, 25", string.Join(", ", Stopped));
+    }
+
+    private const string Container = "keen::SoundContainerResource";
+    private static readonly Dictionary<Guid, byte[]> Containers = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadContainer(ResourceStore.Key* k, void* buffer, nuint cap, nuint* length)
+    {
+        byte[]? r;
+        lock (Sounds)
+            if (k->Type != TypeHash(Container) || k->Part != 0 || !Containers.TryGetValue(new Guid(new ReadOnlySpan<byte>(k->Guid, 16)), out r)) return 2;
+        *length = (nuint)r.Length;
+        if (cap < *length) return 5;
+        r.CopyTo(new Span<byte>(buffer, r.Length));
+        return 0;
+    }
+
+    /// <summary>The pitch read from the cue itself: a SoundContainerResource as kiln.assets serves it, whose pitch and
+    /// pitchRandomness are its base class's fields (the game's reflection: keen::SoundContainerShared, +16 and +20).</summary>
+    [Fact]
+    public void A_cues_pitch_is_read_from_the_resource_the_game_gets()
+    {
+        Primitive("keen::float32", 4, GameTypeKind.F32);
+        Primitive("keen::uint64", 8, GameTypeKind.U64);
+        StructType("keen::SoundContainerShared", 96, ("volume", "keen::float32", 8), ("pitch", "keen::float32", 16),
+            ("pitchRandomness", "keen::float32", 20));
+        DerivedType(Container, 112, "keen::SoundContainerShared", ("entries", "keen::uint64", 96));
+        var assets = Alloc<ResourceStore.Table>();
+        assets->Header = new ServiceHeader { Size = (uint)sizeof(ResourceStore.Table), Version = 1 };
+        assets->ResourceRead = &ReadContainer;
+        static byte[] Cue(float pitch, float randomness)
+        {
+            var b = new byte[112];
+            BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(8), 0.5f);
+            BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(16), pitch);
+            BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(20), randomness);
+            return b;
+        }
+        Guid slow = Guid.NewGuid(), plain = Guid.NewGuid(), gone = Guid.NewGuid();
+        lock (Sounds) (Containers[slow], Containers[plain]) = (Cue(0.75f, 0.05f), Cue(1f, 0f));
+
+        Assert.Null(Lengths.PitchOf(slow));  // no kiln.assets: the cooked length stands
+        Backend.Tables[ResourceStore.Name] = (nint)assets;
+        Backend.Features.Add(ResourceStore.ResourcesRow);
+        var (pitch, randomness) = Lengths.PitchOf(slow)!.Value;
+        Assert.Equal(0.75, pitch, 6);
+        Assert.Equal(0.05, randomness, 6);
+        Assert.Equal((1.0, 0.0), Lengths.PitchOf(plain));
+        Assert.Null(Lengths.PitchOf(gone));
+
+        // 10 s at 0.70 is 14.3 s, and a quarter on top 17.9 s; the plain cue and the unknown one 12.5 s
+        foreach (var (h, cue, ago) in new[] { (31u, slow, 13_000L), (32u, slow, 18_500L), (33u, plain, 13_000L), (34u, gone, 13_000L) })
+        {
+            lock (Sounds) Sounds[h] = Playing(Dialogue, ago);
+            Lengths.Track(new SoundHandle(h), 10_000, null, cue);
+        }
+        Assert.True(SpinWait.SpinUntil(() => { lock (Sounds) return Stopped.IsSupersetOf([32u, 33u, 34u]); }, 5000));
+        Thread.Sleep(300);  // and a few more looks
+        lock (Sounds) Assert.Equal("32, 33, 34", string.Join(", ", Stopped));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("pitch cannot be read"));
     }
 
     private static AudioNative.Info Playing(uint kind, long startedAgoMs) => new()
