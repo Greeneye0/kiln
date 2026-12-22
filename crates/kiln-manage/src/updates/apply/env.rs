@@ -35,7 +35,7 @@ pub(super) fn games(ctx: &Ctx, profile: &str) -> Result<Vec<Runtime>> {
         .collect())
 }
 
-/// A game of the profile that runs now, the selected one included.
+/// A game the profile is loaded on that runs now.
 pub(super) fn running(ctx: &Ctx, profile: &str) -> Result<Option<GameInstall>> {
     let running = ctx.running;
     crate::modpack::pack::running_game(ctx.dirs, profile, &mut |g| running(g))

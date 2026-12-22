@@ -3,6 +3,7 @@
 
 use super::env::{self, Runtime};
 use super::{Blocked, Ctx, Group, Plan, PlanMod, Source, Wanted, Why};
+use crate::library::LibraryRef;
 use crate::manifest::{Clients, KilnManifest, ModKind, Side, UpdatesSpec};
 use crate::net::{Client, Request};
 use crate::profile::{DataDirMode, Profile, ProfileMod};
@@ -152,8 +153,13 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     let Some(have) = profile.mods.list(r.kind).iter().find(|m| m.id == r.id) else {
         return no(Why::Unavailable, format!("{name} is not in this profile."));
     };
+    // the check speaks of the Library's newest version: this profile may still have an older one
+    let in_library = s.state == UpdateState::Current
+        && version_of(&r.version).zip(version_of(&have.version)).is_some_and(|(n, o)| n.compare(&o) == std::cmp::Ordering::Greater)
+        && s.candidate_version.as_deref().is_none_or(|c| same_version(c, &r.version) || same_version(c, &s.installed_version));
     match s.state {
         UpdateState::Available | UpdateState::NewUpload => {}
+        UpdateState::Current if in_library => {}
         UpdateState::Current => return no(Why::NotNewer, format!("{name} has no newer version.")),
         _ => return no(Why::NotChecked, again),
     }
@@ -162,10 +168,8 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     if s.stale || !fresh {
         return no(Why::NotChecked, again);
     }
-    if have.version != r.version || have.hash != r.hash {
-        return no(Why::NotChecked, format!("{name} changed since the last check. Check for updates again."));
-    }
-    let Some(version) = s.candidate_version.clone() else { return no(Why::NotChecked, again) };
+    let version = if in_library { Some(r.version.clone()) } else { s.candidate_version.clone() };
+    let Some(version) = version else { return no(Why::NotChecked, again) };
     if let (Some(new), Some(old)) = (version_of(&version), version_of(&have.version)) {
         let order = new.compare(&old);
         // a new upload of a file may keep its version number; nothing is ever downgraded
@@ -181,6 +185,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     }
     let Some(source) = &s.source else { return no(Why::Unavailable, format!("{name} has no place to update from.")) };
     let got = match source.provider {
+        _ if in_library => from_library(ctx, r),
         Provider::Github => from_github(ctx, read, s, &version),
         Provider::Nexus => from_nexus(ctx, read, s),
         Provider::Crucible => from_crucible(ctx, s),
@@ -213,7 +218,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
             kind: r.kind,
             id: r.id.clone(),
             name: name.clone(),
-            from: crate::library::LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() },
+            from: LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() },
             version,
             source: got.source,
             fit,
@@ -248,6 +253,15 @@ fn undone(read: &Read, profile: &str, s: &ModUpdateStatus, version: &str) -> boo
 }
 
 // ------------------------------------------------------------------------------------------------ sources
+
+/// The Library's entry: what it declares is read from its own manifest.
+fn from_library(ctx: &Ctx, r: &LibraryRef) -> std::result::Result<FromSource, Refusal> {
+    let folder = crate::library::path_of(ctx.dirs, r)
+        .map_err(|_| refusal(Why::Unavailable, "The newer version is no longer in the Library. Check for updates again."))?;
+    let declared = (r.kind == ModKind::Kiln).then(|| env::manifest_in(&folder)).flatten()
+        .map(|m| Declared { side: m.side, api_version: m.api_version });
+    Ok(FromSource { source: Source::Library { hash: r.hash.clone() }, published: None, size: None, declared })
+}
 
 /// One release by its id, with the date it was published.
 fn release(ctx: &Ctx, repository: &str, id: &str) -> std::result::Result<(Release, Option<String>), Refusal> {

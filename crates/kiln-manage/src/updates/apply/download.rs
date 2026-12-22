@@ -133,7 +133,7 @@ fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> {
 pub(super) fn held(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, source: &Source) -> Option<LibraryRef> {
     let sha = match source {
         Source::Github { sha256, .. } | Source::Crucible { sha256, .. } => sha256,
-        Source::Nexus { .. } => return None,
+        Source::Nexus { .. } | Source::Library { .. } => return None,
     };
     receipts.receipts.iter()
         .find(|r| r.library_ref.kind == kind && r.library_ref.id == id && r.artifact_sha256.as_deref() == Some(sha))
@@ -143,13 +143,22 @@ pub(super) fn held(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, sou
 /// What the Library holds after this mod's source was asked: the entries of its archive.
 fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let receipts = receipt::load(ctx.dirs)?;
+    let there = |r: &LibraryRef| crate::library::record(ctx.dirs, r).is_ok() && crate::library::path_of(ctx.dirs, r).is_ok_and(|p| p.exists());
     if let Some(r) = held(&receipts, m.kind, &m.id, &m.source)
-        && crate::library::record(ctx.dirs, &r).is_ok()
-        && crate::library::path_of(ctx.dirs, &r).is_ok_and(|p| p.exists())
+        && there(&r)
     {
-        return Ok(vec![r]);
+        // with whatever else came out of the same file
+        let sha = receipts.receipt(&r).and_then(|x| x.artifact_sha256.clone());
+        return Ok(receipts.receipts.iter().filter(|x| x.artifact_sha256 == sha && there(&x.library_ref)).map(|x| x.library_ref.clone()).collect());
     }
     match &m.source {
+        Source::Library { hash } => {
+            let r = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: hash.clone() };
+            if !there(&r) {
+                return Err(Error::new(ErrorCode::NotFound, format!("The newer {} is no longer in the Library. Check for updates again.", m.name)));
+            }
+            Ok(vec![r])
+        }
         Source::Github { repository, release_id, tag, asset_id, asset, size, sha256 } => {
             let file = github_file(ctx, m, repository, tag, asset, *size, sha256, progress)?;
             let refs = import(ctx.dirs, m, &file, Some(m.version.strip_prefix('v').unwrap_or(&m.version)), Some(&m.name), progress)?;

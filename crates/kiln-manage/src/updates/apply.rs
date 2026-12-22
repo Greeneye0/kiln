@@ -67,6 +67,8 @@ pub enum Source {
     /// `file_id`: the game-scoped id of the new file version; `chain_id`: the file it is a version of.
     Nexus { mod_id: String, file_id: String, chain_id: String },
     Crucible { pack_id: String, pack_name: String, version_id: String, sha256: String, size: u64 },
+    /// The Library already has the newest version (another profile was updated): nothing to download.
+    Library { hash: String },
 }
 
 /// One mod of a group.
@@ -163,8 +165,11 @@ pub struct Plan {
 }
 
 /// What would happen if these mods were updated in the profile `profile`. Nothing is written; the sources are asked for
-/// what a status does not carry. A status that is not `available` or `new-upload` from a check that succeeded within a
-/// day gives a [`Blocked`], never a group.
+/// what a status does not carry. A status that is not from a check that succeeded within a day gives a [`Blocked`],
+/// never a group.
+///
+/// A check speaks of the Library's newest version of a mod. So also pass the `current` statuses: one whose version is
+/// newer than the profile's gives a group with [`Source::Library`].
 pub fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
     planning::plan(ctx, profile, wanted, progress)
 }
