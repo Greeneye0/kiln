@@ -5924,6 +5924,7 @@
       "emfTooNew": "需要 {dep}；你的版本 {found} 太新。",
       "emfWithEmf": "它随 EMF 的发布包提供：用“添加模组”添加 EMF 的 zip。",
       "emfUpdateWithEmf": "更新的版本随 EMF 的发布包提供：用“添加模组”添加 EMF 的 zip。",
+      "emfLuaKiln": "Kiln 自带这个版本：请更新 Kiln；如果添加过 EMF 自己的 lua 模组，请将其移除。",
       "emfSwitchOn": "在此列表中启用它。",
       "emfNotLoadingTip": "原因见它自己的那一行。",
       "emfTooNewTip": "请寻找此模组的更新。",
