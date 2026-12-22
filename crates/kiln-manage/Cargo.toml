@@ -112,6 +112,11 @@ required-features = ["runtime-pack"]
 name = "updates_apply"
 required-features = ["mod-updates"]
 
+# the copy of settings and data before an update, and Undo
+[[test]]
+name = "updates_undo"
+required-features = ["mod-updates"]
+
 # the paired runtime's download, pack and pin, over a transport inside the test
 [[test]]
 name = "runtime_fetch"
