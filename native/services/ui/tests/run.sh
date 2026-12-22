@@ -150,6 +150,8 @@ bash "$here/mesh_glow_test.sh"
 bash "$here/overlay_patch_test.sh"
 # the overlay's marking: the upload tap's bytes, the reference table, the layers' book, the instance tracker (overlay_core.h)
 bash "$here/overlay_core_test.sh"
+# the marking itself (overlay.cpp) over a fake client world and renderer: which instances, when, and what a world change leaves
+bash "$here/overlay_marking_test.sh"
 # the overlay's images, table pages and bindless slots over a fake game (overlay_store_core.cpp), with TSan
 bash "$here/overlay_store_test.sh"
 # the overlay's game sites on read-only client exes (skips what it has no exe for)

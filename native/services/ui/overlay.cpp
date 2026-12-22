@@ -94,12 +94,13 @@ std::vector<mglow::DirtyMark> g_marks;
 std::unordered_map<KilnEntity, uint32_t> g_step_refs;  // this step's reference of each character asked for
 uint64_t g_step = ~uint64_t{0};
 uint64_t g_world_session = 0;
-bool g_drawing = false;  // overlays are on this step (overlay_shader_on)
+bool g_drawing = false;  // the shaders draw overlays this step (overlay_shader_offsets)
 
 std::atomic<uint32_t> g_applied_count{0};
 std::atomic<uint64_t> g_upload_count{0};
 std::atomic<bool> g_stage_fault{false};
-uint64_t g_pre_session = 0, g_pre_count = 0;
+std::atomic<uint64_t> g_pre_session{0};  // the client world the last Pre was for
+uint64_t g_pre_count = 0;
 std::mutex g_row_mu;  // the row as reported, and the refusals logged; taken after g_mu, never around it
 std::string g_row_why;
 int g_row = -1;  // the capability row as last reported: 1 available, 0 not
@@ -249,7 +250,9 @@ void begin_step(uint64_t step, uint64_t session, uintptr_t renderer, const Targe
     if (step == g_step) return;
     g_step = step;
     g_step_refs.clear();
-    g_drawing = overlay_shader_on(nullptr);  // a refused shader turns them off: every instance is unmarked
+    // Not before a shader carries the overlay: until then the tap writes no reference, and the instance would count as
+    // marked. A refused shader turns overlays off: every instance is unmarked.
+    g_drawing = overlay_shader_offsets(nullptr, nullptr);
     bool fault = false;
     g_tracker.prune_dead([&](uintptr_t r, uint32_t handle) {
         void* inst = nullptr;
@@ -358,8 +361,12 @@ void run_marking_stage(KilnGameSlice* slice, int32_t scene_slot, KilnSliceEntity
         return;
     if (g_target_count.load(std::memory_order_acquire) == 0 && g_applied_count.load(std::memory_order_relaxed) == 0) return;
     const KilnWorldApi* w = g_world.load(std::memory_order_acquire);
+    // A new world's stage can run before its first Pre, which is what drops the old world's characters: their entity ids
+    // may be this world's too (the glow's guard, mesh_glow.cpp).
+    const uint64_t session = w->game_world_session(KILN_WORLD_CLIENT);
+    if (session != g_pre_session.load(std::memory_order_acquire)) return;
     const auto targets = g_targets.load(std::memory_order_acquire);
-    SliceCtx c{slice, w, targets.get(), w->game_world_session(KILN_WORLD_CLIENT), scene_slot, 0};
+    SliceCtx c{slice, w, targets.get(), session, scene_slot, 0};
     if (targets->empty() && g_tracker.count() == 0) return;
     w->game_slice_iterate(slice, each, &c);
     if (!c.renderer) return;
@@ -571,8 +578,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     report_row(ok, why, reason);
     if (!ensure_types()) return;
     const uint64_t session = client_session();
-    if (session != g_pre_session) {
-        g_pre_session = session;
+    if (session != g_pre_session.load(std::memory_order_relaxed)) {
         g_links.clear();
         g_attached.clear();
         g_renderer.store(0, std::memory_order_release);  // the old world's references name nothing in this one
@@ -583,6 +589,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         publish_targets_locked();
         g_seen.clear();
         g_static.clear();
+        g_pre_session.store(session, std::memory_order_release);  // the stages mark from here on
     }
     g_links.purge(tick->step, mglow::kKeepSteps);
     g_attached.purge(tick->step, mglow::kKeepSteps);
