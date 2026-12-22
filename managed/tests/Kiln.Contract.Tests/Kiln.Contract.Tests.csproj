@@ -58,6 +58,8 @@
     <ProjectReference Include="../../services/Kiln.Taming/Kiln.Taming.csproj" />
     <ProjectReference Include="../../services/Kiln.Terrain/Kiln.Terrain.csproj" />
     <ProjectReference Include="../../services/Kiln.Visuals/Kiln.Visuals.csproj" />
+    <!-- EventSubscriptionSitesTests reads every assembly of Kiln's that subscribes to the bus: the host and the checks too -->
+    <ProjectReference Include="../../Kiln.Host/Kiln.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../../mods/tests/material-pools-test/PoolGround.cs" Link="Fixtures/PoolGround.cs" />

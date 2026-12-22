@@ -405,6 +405,13 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   start on first use) starts under `ModAttribution.WithoutModFlow(...)` (or `using var noModFlow =
   ModAttribution.WithoutModFlow();` for a whole start method). Otherwise it carries that mod's flow, and after that mod
   unloads every call it makes with no mod reads as late. One-shot work done for the calling mod keeps the flow.
+- **Kiln's own subscriptions.** `Events.On`, `Events.Register` and `ConfigFile.Changed` find the owner themselves: the mod
+  on the thread, the handler's mod, the calling code's mod, Kiln when a service subscribes its own method or lambda, and only
+  then what the thread descends from. So a service that clears `ModContext.CurrentMod` before it subscribes keeps its
+  handler, also when it starts on a thread of a gone mod's. What else it starts there (a channel, a worker) still needs
+  `WithoutModFlow`. A service's lambda that holds a delegate, or a handler passed on from a variable, can be a mod's:
+  `managed/tests/Kiln.Contract.Tests/EventSubscriptionSitesTests.cs` reads every such call from the compiled services and
+  fails until the new one is listed there with who answers for its owner.
 - **Tests and the ratchet.** Test a converted member with `LateCalls.LateCall(mod, action, state)`
   (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
   as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,

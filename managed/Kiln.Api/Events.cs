@@ -227,6 +227,10 @@ public sealed record EventHandlerInfo(string Event, string Owner, string Handler
 /// subscribe (the new handler sees the next post, not the current one) or unsubscribe (takes effect at once: a removed
 /// handler later in the current dispatch does not run). <see cref="On{T}(Action{T}, EventPriority, bool)"/>, <see cref="Register"/> and
 /// <c>Dispose</c> work from any thread; <see cref="HasSubscribers{T}"/> is lock-free and costs two memory reads.</para>
+/// <para>A subscription belongs to the mod whose code runs, also on a thread or timer of its own or after an <c>await</c>
+/// (since 1.0; before, a handler subscribed there counted as Kiln's and outlived the mod). Code of a mod that has unloaded
+/// subscribes nothing: it gets a subscription that is not <see cref="EventSubscription.Active"/>, without an exception, and
+/// one log line says so.</para>
 /// </remarks>
 public static class Events
 {
@@ -259,11 +263,15 @@ public static class Events
     /// is off here (the cancelable decisions of 0.2.0-dev.29, such as a death that can be refused): the exception names
     /// it, and nothing was subscribed. Check <see cref="Capabilities.Is"/> first. A handler for a base class
     /// (<see cref="KilnEvent"/>, <see cref="CancelableEvent"/>) never throws this: it receives what is produced here.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Add(typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null);
+        var calling = ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null;
+        return TryOwner(OnApi, calling, handler, out var mod)
+            ? Add(OnApi, mod, typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null)
+            : Inert(mod, typeof(T), handler, priority, receiveCanceled);
     }
 
     /// <summary>Subscribes <paramref name="handler"/> to the events of <typeparamref name="T"/> that pass
@@ -277,29 +285,67 @@ public static class Events
     /// <exception cref="KilnUnavailableException"><typeparamref name="T"/> needs a capability that is off here; nothing
     /// was subscribed.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventFilter filter, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(filter);
+        var calling = ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null;
+        if (!TryOwner(OnApi, calling, handler, out var mod)) return Inert(mod, typeof(T), handler, priority, receiveCanceled, filter);
         if (filter.Entities is { } entities)
         {
             if (!typeof(IEntityEvent).IsAssignableFrom(typeof(T)))
                 throw new ArgumentException($"{typeof(T).Name} does not say which entities it is about (it is no IEntityEvent): an entity filter cannot apply", nameof(filter));
             if (entities.Count == 0) throw new ArgumentException("an entity filter names no entity", nameof(filter));
         }
-        return Add(typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null, filter);
+        return Add(OnApi, mod, typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null, filter);
     }
 
     /// <summary>Kiln's own handler of <typeparamref name="T"/> that runs before every mod's handler, also their
     /// <see cref="EventPriority.Highest"/> ones, whenever either subscribed: for a service that changes an event for everyone
     /// (kiln.combat's healing received scales a heal before any mod sees it), so the order never depends on who subscribed
-    /// first. Subscribe it with no mod current (it is Kiln's, not the calling mod's). Since 0.2.0-dev.32.37.</summary>
+    /// first. Subscribe it with no mod current (it is Kiln's, not the calling mod's, and never a late call: no mod can call
+    /// this). Since 0.2.0-dev.32.37.</summary>
     internal static EventSubscription OnBeforeMods<T>(Action<T> handler) where T : KilnEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Add(typeof(T), handler, EventPriority.Highest, false, e => handler((T)e), null, null, beforeMods: true);
+        return Add(OnApi, ModContext.CurrentMod, typeof(T), handler, EventPriority.Highest, false, e => handler((T)e), null, null, beforeMods: true);
     }
+
+    // ---- whose a subscription is ----
+
+    private const string OnApi = "Events.On", RegisterApi = "Events.Register";
+
+    /// <summary>The mod a handler is subscribed for (<paramref name="mod"/>; null: Kiln's own), for the bus,
+    /// <see cref="ConfigFile.Changed"/> and <see cref="Overrides"/>' claims. In order: the mod whose callback runs on this thread
+    /// (<see cref="ModContext.CurrentMod"/>); the mod whose code <paramref name="handler"/> is (its unload must take it back,
+    /// whoever hands it over); the mod of the calling code; Kiln, when one of its services subscribes its own code; and last
+    /// what is known of the thread (<see cref="ModContext.TryCallerOrRetired(string, Assembly?, out ModContext?, Delegate?, LateCallKind)"/>:
+    /// the mod frame above a framework frame, the mod whose thread it is). The code comes before the thread, so on a thread
+    /// that another mod started, or left behind when it unloaded, a loaded mod still subscribes as itself, and a service that starts
+    /// at its first use there subscribes for everyone and for good. A service's closure counts as its own code here (not in
+    /// <see cref="ModContext.IsKilnsOwn"/>): one that holds a mod's delegate has to resolve the mod itself, which
+    /// EventSubscriptionSitesTests checks for every place in Kiln. False: a late call (logged once); the member does nothing.
+    /// The retired instance on the thread passes, for the member's 33.23 refusal. Any thread.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="calling">The assembly of the code that called the member (null when a mod runs on the thread).</param>
+    /// <param name="handler">The handler; null for an object's methods (then <paramref name="calling"/> is the object's).</param>
+    /// <param name="mod">Whose it is (set also when false, where it is known).</param>
+    internal static bool TryOwner(string api, Assembly? calling, Delegate? handler, out ModContext? mod)
+    {
+        if (ModContext.CurrentMod is not null) return ModContext.TryCallerOrRetired(api, out mod);
+        mod = (handler is null ? null : ModContext.OwnerOf(handler)) ?? (calling is null ? null : ModContext.OwnerOfAssembly(calling));
+        if (mod is not null) return !ModContext.LateCall(api, mod);
+        if (calling is not null && ModAttribution.IsKilnService(calling) &&
+            (handler is null || ModAttribution.IsKilnService(handler.Method.Module.Assembly))) return true;
+        return ModContext.TryCallerOrRetired(api, calling, out mod, handler);
+    }
+
+    /// <summary>What a late call gets: a subscription that was never on the bus.</summary>
+    private static EventSubscription Inert(ModContext? mod, Type type, Delegate handler, EventPriority priority, bool receiveCanceled,
+        EventFilter? filter = null) =>
+        new(type, handler, priority, receiveCanceled, mod ?? ModAttribution.FlowedMod, 0, filter) { Active = false };
 
     /// <summary>The entities the handlers of <paramref name="type"/> filter for, for a service that holds work for them
     /// (kiln.combat's hit hold): null when any handler takes every event of the type (no entity filter), else the union of
@@ -330,12 +376,18 @@ public static class Events
     /// static methods of its type; pass a <see cref="Type"/> for its static methods only). Kiln calls this for each
     /// <see cref="Mod"/> before <c>OnLoad</c>, and then also registers the mod's <c>[Command]</c> methods (Kiln.Chat).
     /// Nothing is subscribed when one method has the wrong shape, or when one of the events needs a capability that is
-    /// off here (<see cref="KilnUnavailableException"/>).</summary>
+    /// off here (<see cref="KilnUnavailableException"/>). Code of a mod that has unloaded subscribes nothing and gets an empty
+    /// list (since 1.0).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
     public static IReadOnlyList<EventSubscription> Register(object target)
     {
         ArgumentNullException.ThrowIfNull(target);
         var staticOnly = target is Type;
         var type = target as Type ?? target.GetType();
+        // With no mod on the thread the object's own mod comes first, also when Kiln hands it over.
+        var calling = ModContext.CurrentMod is not null ? null
+            : ModContext.OwnerOfAssembly(type.Assembly) is not null ? type.Assembly : Assembly.GetCallingAssembly();
+        if (!TryOwner(RegisterApi, calling, null, out var owner)) return [];
         var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly |
                     (staticOnly ? 0 : BindingFlags.Instance);
         var plan = new List<(Type Event, Delegate Handler, SubscribeAttribute Attr)>();
@@ -359,13 +411,14 @@ public static class Events
         try
         {
             foreach (var (evType, del, attr) in plan)
-                subs.Add(Add(evType, del, attr.Priority, attr.ReceiveCanceled, MakeInvoker(evType, del), target));
+                subs.Add(Add(RegisterApi, owner, evType, del, attr.Priority, attr.ReceiveCanceled, MakeInvoker(evType, del), target));
         }
         catch
         {
             foreach (var made in subs) Remove(made);  // an event that is not produced here (KilnUnavailableException)
             throw;
         }
+        if (ModContext.LateCall(RegisterApi, owner)) return subs;  // the retired instance, and nothing above refused it: no command either
         if (target is Mod mod && mod.Context is { } context)
         {
             Watch(context);
@@ -645,45 +698,50 @@ public static class Events
         return QueuedLabels.GetValue(type, static t => new PreTiming.Label("kiln queued event " + t.Name));
     }
 
-    /// <summary>Makes <paramref name="mod"/>'s unload drop its subscriptions and the bus's caches of its types.</summary>
-    internal static void Watch(ModContext mod)
+    /// <summary>Makes <paramref name="mod"/>'s unload drop its subscriptions and the bus's caches of its types. False when the
+    /// mod is gone already: its cleanup would never run, so nothing may be subscribed for it.</summary>
+    internal static bool Watch(ModContext mod)
     {
         lock (Lock)
         {
-            if (!Watched.Add(mod)) return;
-            mod.Retiring += () => RemoveAll(mod);
-            // Retire may have already taken its event snapshot before we installed the cleanup hook.
-            if (!mod.Alive) RemoveAll(mod);
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => RemoveAll(mod))) return false;
+            Watched.Add(mod);
+            return true;
         }
     }
 
-    private static EventSubscription Add(Type type, Delegate handler, EventPriority priority, bool receiveCanceled,
+    private static EventSubscription Add(string api, ModContext? mod, Type type, Delegate handler, EventPriority priority, bool receiveCanceled,
         Action<object> invoke, object? target, EventFilter? filter = null, bool beforeMods = false)
     {
         if (!typeof(KilnEvent).IsAssignableFrom(type)) throw new ArgumentException($"{type} is not a KilnEvent");
         _ = QueuedLabel(type);
-        var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-        EventSubscription sub;
-        lock (Lock)
+        EventSubscription Insert()
         {
-            // OnBeforeMods: an order below every other handler's, so it sorts first among the Highest ones (their own order kept)
-            var order = ++_order;
-            if (beforeMods) order += long.MinValue / 2;
-            sub = new EventSubscription(type, handler, priority, receiveCanceled, mod, order, filter)
+            lock (Lock)
             {
-                Invoke = invoke,
-                Target = target,
-            };
-            if (!ByType.TryGetValue(type, out var list)) ByType[type] = list = new List<EventSubscription>();
-            list.Add(sub);
-            ChangedLocked();
+                // OnBeforeMods: an order below every other handler's, so it sorts first among the Highest ones (their own order kept)
+                var order = ++_order;
+                if (beforeMods) order += long.MinValue / 2;
+                var made = new EventSubscription(type, handler, priority, receiveCanceled, mod, order, filter)
+                {
+                    Invoke = invoke,
+                    Target = target,
+                };
+                if (!ByType.TryGetValue(type, out var list)) ByType[type] = list = new List<EventSubscription>();
+                list.Add(made);
+                ChangedLocked();
+                return made;
+            }
         }
-        if (mod != null)
+        EventSubscription? sub;
+        if (mod is null) sub = Insert();
+        else if (!Watch(mod) || !mod.TryRegister(Insert, Remove, null, out sub))
         {
-            Watch(mod);
-            // The mod may have retired after the initial Alive check, even if it was already watched.
-            if (!mod.Alive) RemoveAll(mod);
+            // the mod went while its own thread subscribed: a late call by now
+            ModContext.LateCall(api, mod);
+            return Inert(mod, type, handler, priority, receiveCanceled, filter);
         }
         StartProducers(type);
         // A producer that registered for this event (EventProducers) and cannot produce it here: the subscription is
