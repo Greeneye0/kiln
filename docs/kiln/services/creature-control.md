@@ -198,6 +198,11 @@ that it can track each creature's lifetime before every server step. Since 0.2.0
 [players on creatures](ride-seats.md#flying-on-a-creature-since-020-dev3328) use `RideSeats`, which drives the lease of the ride.
 Since 0.2.0-dev.33.28 [controlled landing](#controlled-landing) is available too.
 
+`TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land`, `CancelLanding`, their types and
+`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental
+([KILNX038](../modding/analyzers.md#kilnx038)). A flight that only uses the calls from before goes on as it did: after a fall
+or a time-out it needs a fresh lease transition, where one that uses a new call recovers by itself.
+
 Scripted flight requires an active `PetFollow` lease, or the lease of a ride, on a body with the native `Flying` template
 and runtime flight state. A creature of a mod gets that data from its animation's
 [flight roles](../modding/npc-blocks.md#flying-creatures), a ground creature too (since 0.2.0-dev.33.28). Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current

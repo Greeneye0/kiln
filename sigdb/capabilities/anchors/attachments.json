@@ -18,7 +18,7 @@
     "native/services/world/attachments.cpp:338": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
     "native/services/world/attachments.cpp:340": "submitted = queue_add(context, op.child.entity, hash, &data",
     "native/services/world/attachments.cpp:406-412": "bool qualified_root_program",
-    "native/services/world/attachments.cpp:597-603": "if (!lifetime_qualified",
+    "native/services/world/attachments.cpp:646-652": "if (!lifetime_qualified",
     "native/services/world/attachments.cpp:614-635": {"text": "bool point_layout(const", "offset": 2},
     "native/services/world/attachments.cpp:757-770": "bool visual_layout(const",
     "native/services/world/attachments.cpp:793-798": "if (const char* reason",

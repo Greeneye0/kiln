@@ -48,6 +48,9 @@ the native service uses the normal player record even for a bot.
 
 ## Flying on a creature (since 0.2.0-dev.33.28)
 
+This API is new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental ([KILNX038](../modding/analyzers.md#kilnx038)): a
+project that calls it opts in with `<NoWarn>$(NoWarn);KILNX038</NoWarn>`, and it can still change.
+
 A ride keeps one seat, one control lease and one session ID from boarding to getting off. Whether the creature is on the
 ground or in the air is the flight phase of that lease, and the seat follows it. The creature needs the engine's flight
 data, which the cook adds to a ground creature when its animation has

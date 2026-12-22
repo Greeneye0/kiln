@@ -92,6 +92,8 @@ travel is scaled by the rigs' hip heights (`scale` sets it). What each field doe
 
 ### Flying creatures
 
+`looks`, `ai.flight` and flying on a ground base are new in 0.2.0-dev.33.28 and experimental: they can still change.
+
 Put `flightRoles` beside the animation's `states` in `blocks/*.json`, with the exact state names of that graph. A creature
 with them can fly. A game creature that already flies keeps its own flight data; since **0.2.0-dev.33.28** a ground creature gets the
 engine's flight component from the cook, and keeps the rest of its tuning. So `"ai": { "like": "vukah" }` with
@@ -126,9 +128,6 @@ the transition and the velocity isn't touched, so a mod can have as many looks a
 - one looping state per look, each with its own `blendIn` and **without root motion**: flap, hard flap, glide, bank left and
   right, climb, dive, brake, hover, turn left and right. **Keep the joint `root` still in every flight clip:** a clip that
   moves the body by its root can take over while it moves it, and Kiln's velocity orders don't count then;
-- or a few states that are blends over numbers of your mod, such as a turn and a climb, with
-  [blends inside blends](animations.md): bank, climb and dive then flow into each other. The mod holds the numbers with
-  [`ActorAnimations.HoldGraphInput`](animations.md#a-creatures-numbers-from-c);
 - no big lean in the clips of a creature that carries a rider: the rider's place is fixed to the body and doesn't follow the
   clip. Tilt the body instead, with [`FlightVelocity.Attitude`](../services/creature-control.md#tilting-the-body);
 - the ground states as for a ground creature;

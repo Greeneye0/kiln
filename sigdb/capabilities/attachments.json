@@ -71,7 +71,7 @@
       "evidence": [
         "docs/re/mounts.md:12-45",
         "native/services/world/attachments.cpp:406-412",
-        "native/services/world/attachments.cpp:597-603",
+        "native/services/world/attachments.cpp:646-652",
         "native/services/world/attachments.cpp:793-798"
       ],
       "confidence": "checked",

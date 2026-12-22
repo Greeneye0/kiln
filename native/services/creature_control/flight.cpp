@@ -109,7 +109,9 @@ struct Flight {
     float height = -1;
     uint64_t far_step = 0;  // the step of the last long ray that found the answer in `ground`, 0: none
     double seen_from = 0;   // the body's y when `height` was last known
-    bool answers = false;   // a call of 0.2.0-dev.33.28 has used this flight: its landing answer is kept ready
+    // A call of 0.2.0-dev.33.28 has used this flight: its landing answer is kept ready, and it follows the newer rules
+    // (a fall that ends, a retry after a time-out, the first steps in the air). Without one it goes on as in 33.27.
+    bool answers = false;
     Look below{}, chosen{};        // the landing answers: right below, and the place last asked for
     KilnVec3 chosen_at{};
     bool chosen_new = false;       // that place hasn't had its look yet
@@ -1168,7 +1170,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
             const bool known = actor_flags(a->body.entity, &state);
             const bool anew = f->phase == FlightPhase::Grounded ||
                               (f->phase == FlightPhase::TimedOut && known &&
-                               ((state & kFlying) ? q.take_off : (state & kGrounded) != 0));
+                               ((state & kFlying) ? q.take_off : (q.take_off || f->answers) && (state & kGrounded)));
             if (!anew) {
                 if (q.take_off && f->phase == FlightPhase::Landing) {
                     // "Fly on", whatever mode it names: the flight stays in its own.
@@ -1466,7 +1468,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         logf(KILN_LOG_INFO, "flight input program #%u follows creature control broker #%u", info.engine_id, broker_id);
     status(KILN_CAP_REASON_NONE, "");
     const float dt = static_cast<float>(std::min<uint32_t>(tick->clock_delta, 12)) / 60;
-    edge = world_edge();
+    edge = flights.empty() ? Edge{} : world_edge();  // only this thread adds or removes a flight
     {
         std::lock_guard lock(flights_mu);  // the loop calls kiln.queries, kiln.world reads and the broker: none calls back here
         next_box();
@@ -1486,7 +1488,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             }
             if (over(f)) {
                 // Something else may have made it fly again since: that is no body on the ground.
-                if (actor_flags(f.authority.body.entity, &flags) && (flags & kFlying)) look_down(f);
+                if (f.answers && actor_flags(f.authority.body.entity, &flags) && (flags & kFlying)) look_down(f);
                 else f.ground = KILN_FLIGHT_GROUND_UNKNOWN, f.height = -1, f.far_step = 0;
                 continue;
             }
@@ -1535,7 +1537,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             // Losing flight outside a requested touchdown is not a verified landing, even if the engine also raised its
             // grounded flag.
             if (!complete || (!flying && f.reached_air && !f.landing.active)) {
-                f.phase = complete ? FlightPhase::Falling : FlightPhase::LostAuthority;
+                f.phase = complete && f.answers ? FlightPhase::Falling : FlightPhase::LostAuthority;
                 f.velocity = {};
                 f.clearance = -1;
                 continue;
@@ -1594,7 +1596,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                     f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, f.clearance, f.coasting);
                 } else if (controlled) {
                     f.velocity = hover_velocity(actual, move, f.tuning, dt, f.clearance, f.clearance >= 0, f.coasting);
-                } else if (f.clearance >= 0) {
+                } else if (f.answers && f.clearance >= 0) {
                     f.velocity = actual;  // until the mode takes over, the body keeps what it has: no step writes a stop
                 }
             }
