@@ -95,7 +95,7 @@ namespace DocSnippets.docs_services_content_9
     {
         public async Task Run()
         {
-#line 1308 "docs/kiln/services/content.md"
+#line 1313 "docs/kiln/services/content.md"
 var tag = Texts.TagOf(nameGuid);                 // a LocaTag GUID, e.g. an item's ItemInfo name
 string? mine = Texts.Own(tag, "de");             // Kiln's own text alone: "Frostlanze", or null (the tag is the game's)
 string? any  = Texts.Of(tag, "de");              // Kiln's own text, else the game's table of that language, else English
@@ -110,7 +110,7 @@ namespace DocSnippets.docs_services_content_12
     {
         public async Task Run()
         {
-#line 1523 "docs/kiln/services/content.md"
+#line 1528 "docs/kiln/services/content.md"
 // Find-style chest filter: the group heading in the player's language, refreshed until the game's words are there.
 string Heading(ItemInfo item) => $"{Content.CategoryLabel(item.Category)} · {Content.RarityLabel(item.Rarity)}";
 var label = Content.RarityLabel(ItemRarity.Legendary, "fr-fr");
@@ -132,7 +132,7 @@ namespace DocSnippets.docs_services_content_13
     {
         public async Task Run()
         {
-#line 1583 "docs/kiln/services/content.md"
+#line 1588 "docs/kiln/services/content.md"
 // Sort a chest's stacks under the game's headings (a client; on a server ItemGroup is the category fallback).
 foreach (var stack in stacks)
     if (Items.Get(stack.Item) is { } info)
@@ -161,7 +161,7 @@ namespace DocSnippets.docs_services_content_14
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 1612 "docs/kiln/services/content.md"
+#line 1617 "docs/kiln/services/content.md"
 registry.Alter(stage =>
 {
     foreach (var item in stage.Items.Select("game:ammo_*"))
