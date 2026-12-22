@@ -80,6 +80,38 @@ pub(super) fn fit(games: &[Runtime], mut judge: impl FnMut(RunSide, &str) -> Com
     if all { Compatibility::Compatible } else { Compatibility::Unknown }
 }
 
+// ------------------------------------------------------------------------------------------------ text from outside
+
+/// The longest name shown, in characters.
+const MAX_SHOWN: usize = 100;
+/// The longest change notes a plan carries, in characters.
+const MAX_NOTES: usize = 20_000;
+
+/// A character that is not text to read: a control character, or a mark that turns the direction of the words around it.
+fn unreadable(c: char) -> bool {
+    crate::manifest::is_join_text_bad(c) || matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}')
+}
+
+fn capped(text: String, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text,
+    }
+}
+
+/// A name somebody else chose, as one line that cannot change the words around it.
+pub(in crate::updates) fn shown(name: &str) -> String {
+    let line: String = name.chars().filter(|c| !unreadable(*c)).collect();
+    capped(line.split_whitespace().collect::<Vec<_>>().join(" "), MAX_SHOWN)
+}
+
+/// What an author wrote about a version, as plain text with its line breaks. None: nothing to read.
+pub(super) fn change_notes(text: &str) -> Option<String> {
+    // (cut before it is looked at: the text may be megabytes)
+    let text: String = text.chars().take(4 * MAX_NOTES).filter(|c| *c != '\r' && !unreadable(*c)).collect();
+    Some(capped(text.trim().to_string(), MAX_NOTES)).filter(|t| !t.is_empty())
+}
+
 // ------------------------------------------------------------------------------------------------ versions and entries
 
 /// A version as updates compare it: a tag's leading `v` does not count.
@@ -101,7 +133,7 @@ pub(in crate::updates) fn in_library(dirs: &DataDirs, r: &LibraryRef) -> bool {
 }
 
 pub(in crate::updates) fn name_of(dirs: &DataDirs, r: &LibraryRef) -> String {
-    crate::library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone())
+    crate::library::record(dirs, r).ok().and_then(|x| x.name).map(|n| shown(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| r.id.clone())
 }
 
 /// A Library entry's manifest, for the kinds that have one with dependencies (a package's lies beside it).

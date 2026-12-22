@@ -64,6 +64,8 @@ pub struct UndoPreview {
     /// Why not, in a sentence.
     pub why_not: Option<String>,
     pub mods: Vec<PreviewMod>,
+    /// The names of mods the update brought along that leave the profile again.
+    pub leaves: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,7 +207,10 @@ fn sharers(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], id: &str) -> V
 pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
     let e = entry(dirs, history)?;
     let profile = profile_of(dirs, &e)?;
-    let why_not = if e.undone { Some("You already went back from this update.".to_string()) } else { back(dirs, &e, &profile).err().map(|x| x.message) };
+    let back = if e.undone { Err(Error::new(ErrorCode::Refused, "You already went back from this update.")) } else { back(dirs, &e, &profile) };
+    let leaves = back.iter().flat_map(|b| e.added.iter().filter(|a| current(&profile, a.kind, &a.id).is_some() && current(&b.after, a.kind, &a.id).is_none()))
+        .map(|a| name_of(dirs, a)).collect();
+    let why_not = back.err().map(|x| x.message);
     let games = games_of(dirs, &profile, &e);
     // a mod the update only switched on has no other version to go back to
     let mods = e.changes.iter().filter(|c| c.from != c.to).map(|c| {
@@ -224,7 +229,7 @@ pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
         PreviewMod { kind: c.kind, id: c.id.clone(), name: name_of(dirs, &c.to), from: c.from.version.clone(), to: c.to.version.clone(),
             settings: set.is_some(), data, data_also: sharers(dirs, &profile, &games, &c.id) }
     }).collect();
-    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods })
+    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods, leaves })
 }
 
 /// The update Undo takes back for "Go back to <version>" in a mod's menu: the newest one that brought the version the

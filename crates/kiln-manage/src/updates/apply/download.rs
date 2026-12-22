@@ -33,8 +33,23 @@ struct Got {
     notes: Vec<String>,
 }
 
-fn failed(group: &str, names: Vec<String>, error: Error, api: Option<String>) -> Failed {
-    Failed { group: group.to_string(), names, error, api }
+/// An error that asks the player about a mod says which one: the yes is for that mod alone.
+fn about(m: &PlanMod, mut e: Error) -> Error {
+    if let Some(detail) = e.detail.as_mut().and_then(serde_json::Value::as_object_mut)
+        && detail.contains_key("reason")
+    {
+        detail.insert("mod".into(), choice::key(m.kind, &m.id).into());
+        detail.insert("name".into(), m.name.clone().into());
+        // names somebody else chose, for a sentence
+        for key in ["installed", "candidate"] {
+            for author in detail.get_mut(key).and_then(serde_json::Value::as_array_mut).into_iter().flatten() {
+                if let Some(name) = author.as_str().map(env::shown) {
+                    *author = name.into();
+                }
+            }
+        }
+    }
+    e
 }
 
 pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Fetched> {
@@ -50,17 +65,23 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         match download_group(ctx, &profile, group, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(e) => out.failed.push(failed(&group.id, group.mods.iter().map(|m| m.name.clone()).collect(), e, None)),
+            Err(error) => out.failed.push(Failed {
+                group: group.id.clone(),
+                names: group.mods.iter().map(|m| m.name.clone()).collect(),
+                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
+                error,
+                api: None,
+            }),
         }
     }
     let games = env::games(ctx, &profile.id)?;
     for group in merged(ctx.dirs, got)? {
         canceled(progress)?;
-        let names: Vec<String> = group.mods.iter().map(|m| m.name.clone()).collect();
-        let id = group.group.clone();
+        // as downloaded: what it would have brought along is not a mod that failed
+        let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new() };
         match finish(ctx, &profile.id, &games, group) {
             Ok(ready) => out.ready.push(ready),
-            Err((error, api)) => out.failed.push(failed(&id, names, error, api)),
+            Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
         }
     }
     Ok(out)
@@ -106,8 +127,8 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
         if have.version != m.from.version || have.hash != m.from.hash {
             return Err(Error::new(ErrorCode::Conflict, format!("{} changed while the update was being looked up. Check for updates again.", m.name)));
         }
-        let refs = one(ctx, m, progress)?;
-        let new = expected(ctx.dirs, m, &refs)?;
+        let refs = one(ctx, m, progress).map_err(|e| about(m, e))?;
+        let new = expected(ctx.dirs, m, &refs).map_err(|e| about(m, e))?;
         got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on: false });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
     }
@@ -190,7 +211,7 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
 /// Room for `bytes` where `folder` is, in words.
 fn room(folder: &Path, bytes: u64) -> Result<()> {
     crate::fetch::room(folder, bytes, 64).map_err(|(free, need)| {
-        Error::new(ErrorCode::Internal, format!("Not enough free disk space: {} needed, {} free. Make room and try again.",
+        Error::new(ErrorCode::Io, format!("Not enough free disk space: {} needed, {} free. Make room and try again.",
             crate::util::human_size(need), crate::util::human_size(free)))
     })
 }
@@ -345,7 +366,7 @@ fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<
     if choice::load(dirs).choices.of(kind, id) == Choice::Stay {
         return Ok(Some("you chose to stay on it".into()));
     }
-    Ok(crate::modpack::pack::pinned_by(dirs, &profile.id, kind, id)?.map(|pack| format!("it comes from {pack}")))
+    Ok(crate::modpack::pack::Pins::of(dirs, &profile.id)?.by(kind, id).map(|pack| format!("it comes from {pack}")))
 }
 
 /// Adds what the new versions need and the profile does not have on: from the archives, the profile's switched-off mods
@@ -427,6 +448,8 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
         }
     }
     let names = mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+    // the name of another mod that would stop, for the window's own sentence
+    let mut stops = None;
     let message = match mods.iter().find(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id)) {
         Some(m) => {
             let reason = &broken.iter().find(|b| b.kind == m.kind && b.id == m.id).unwrap_or(first).reason;
@@ -436,10 +459,16 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
             let other = profile.mods.list(first.kind).iter().find(|m| m.id == first.id)
                 .map(|m| name_of(ctx.dirs, &LibraryRef { kind: first.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }))
                 .unwrap_or_else(|| first.id.clone());
-            format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason)
+            let message = format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason);
+            stops = Some(other);
+            message
         }
     };
-    Ok(Some((Error::new(ErrorCode::Refused, message), None)))
+    let mut why = Error::new(ErrorCode::Refused, message);
+    if let Some(other) = stops {
+        why = why.with_detail(serde_json::json!({ "stops": other }));
+    }
+    Ok(Some((why, None)))
 }
 
 /// The group with everything it needs, checked against the profile as it is now.

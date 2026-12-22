@@ -216,7 +216,7 @@ fn names(ready: &Ready) -> Vec<String> {
 }
 
 fn failed(ready: &Ready, error: Error, api: Option<String>) -> Outcome {
-    Outcome::Failed(Failed { group: ready.group.clone(), names: names(ready), error, api })
+    Outcome::Failed(Failed::of(ready, error, api))
 }
 
 /// What one locked attempt did; the game's profile is written after the lock is let go.
@@ -358,13 +358,19 @@ pub(super) fn switch(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Outcome> {
     Ok(activated(ctx.dirs, done, &mut NoProgress))
 }
 
+pub(super) fn switch_each(ctx: &Ctx, ready: &[Ready], progress: &mut dyn Progress) -> Vec<Outcome> {
+    ready.iter().map(|r| {
+        let outcome = super::planning::canceled(progress).and_then(|()| {
+            progress.stage("switch");
+            switch(ctx, r, true)
+        });
+        outcome.unwrap_or_else(|e| failed(r, e, None))
+    }).collect()
+}
+
 pub(super) fn update(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
     let fetched = download::fetch(ctx, plan, groups, progress)?;
-    let mut out = Vec::new();
-    for ready in &fetched.ready {
-        progress.stage("switch");
-        out.push(switch(ctx, ready, true)?);
-    }
+    let mut out = switch_each(ctx, &fetched.ready, progress);
     out.extend(fetched.failed.into_iter().map(Outcome::Failed));
     Ok(out)
 }
@@ -376,14 +382,21 @@ pub(super) fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outco
         if env::running(ctx, &ready.profile).is_ok_and(|g| g.is_some()) {
             continue;
         }
-        let done = attempt(ctx, &ready, true)?;
+        let done = match attempt(ctx, &ready, true) {
+            Ok(done) => done,
+            // the data folder: this one waits on, and what went in before it is still told
+            Err(e) => {
+                out.push(failed(&ready, e, None));
+                continue;
+            }
+        };
         let outcome = activated(ctx.dirs, done, &mut NoProgress);
         // what can never go in stops waiting; a disk that failed is tried again at the next Play
         if let Outcome::Failed(f) = &outcome
             && matches!(f.error.code, ErrorCode::Conflict | ErrorCode::Refused | ErrorCode::Unsupported | ErrorCode::NotFound)
         {
-            let _quick = crate::quick::hold(ctx.dirs)?;
-            unqueue(ctx.dirs, &ready)?;
+            // (one that cannot be taken off the list is tried, and told, again)
+            let _ = crate::quick::hold(ctx.dirs).and_then(|_quick| unqueue(ctx.dirs, &ready));
         }
         out.push(outcome);
     }

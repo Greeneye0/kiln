@@ -381,7 +381,7 @@ fn what_only_the_download_shows_stops_the_switch() {
 
     // apply's own question about authors is the same answer
     let mut asked = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![]);
-    asked.fetched.failed = vec![apply::Failed { group: "kiln/glow".into(), names: vec!["Glow".into()],
+    asked.fetched.failed = vec![apply::Failed { group: "kiln/glow".into(), names: vec!["Glow".into()], mods: vec!["kiln/glow".into()],
         error: Error::new(ErrorCode::Conflict, "other authors").with_detail(json!({"reason": "authors"})), api: None }];
     assert_eq!(rules_of(&pass(&asked, &dirs, &statuses)), [("glow", vec![Rule::OtherAuthor])]);
     // a download that broke off is not a reason to tell the player

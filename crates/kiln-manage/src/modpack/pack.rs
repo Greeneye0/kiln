@@ -1850,17 +1850,37 @@ fn managed_key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
-/// The name of the pack that brings this mod to the profile (None: no pack does, or the player manages it).
+/// What a modpack brings to one profile, read once for all of its mods. Empty: the profile is no pack's.
 #[cfg(feature = "mod-updates")]
-pub fn pinned_by(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str) -> Result<Option<String>> {
-    let Some(inst) = instance(dirs, pid)? else { return Ok(None) };
-    if inst.managed.contains(&managed_key(kind, id)) {
-        return Ok(None);
+#[derive(Debug, Clone, Default)]
+pub struct Pins {
+    pack: String,
+    /// `<kind>/<id>` of what the pack brings.
+    brought: BTreeSet<String>,
+    /// What the player takes care of ([`set_managed`]).
+    managed: BTreeSet<String>,
+}
+
+#[cfg(feature = "mod-updates")]
+impl Pins {
+    pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
+        let Some(inst) = instance(dirs, pid)? else { return Ok(Pins::default()) };
+        let (base, _) = read_base(dirs, pid)?;
+        let brought = base.mods.iter().filter(|m| !client_skips(m)).map(|m| managed_key(m.kind, &m.id))
+            .chain(base.layer.iter().map(|l| managed_key(ModKind::Kiln, &l.id))).collect();
+        Ok(Pins { pack: inst.name, brought, managed: inst.managed })
     }
-    let (base, _) = read_base(dirs, pid)?;
-    let brought = base.mods.iter().any(|m| m.kind == kind && m.id == id && !client_skips(m))
-        || (kind == ModKind::Kiln && base.layer.as_ref().is_some_and(|l| l.id == id));
-    Ok(brought.then_some(inst.name))
+
+    /// The name of the pack that brings this mod (None: no pack does, or the player manages it).
+    pub fn by(&self, kind: ModKind, id: &str) -> Option<&str> {
+        let key = managed_key(kind, id);
+        (self.brought.contains(&key) && !self.managed.contains(&key)).then_some(self.pack.as_str())
+    }
+
+    /// The name of the pack of a mod the player took over from it.
+    pub fn taken_over(&self, kind: ModKind, id: &str) -> Option<&str> {
+        self.managed.contains(&managed_key(kind, id)).then_some(self.pack.as_str())
+    }
 }
 
 /// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives

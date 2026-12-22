@@ -5,6 +5,7 @@ use super::env::{self, newer, version_of, Runtime};
 use super::{Blocked, Ctx, Group, Offer, Offers, Plan, PlanMod, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side, UpdatesSpec};
+use crate::modpack::pack::Pins;
 use crate::net::{Client, Request};
 use crate::nexus::catalog::Catalog;
 use crate::profile::{Profile, ProfileMod};
@@ -26,6 +27,8 @@ struct Read {
     now: i64,
     /// Whether the Nexus Mods account may download (asked once).
     premium: Option<std::result::Result<bool, String>>,
+    /// What a modpack brings to the profile, or why that cannot be read.
+    pins: std::result::Result<Pins, String>,
 }
 
 pub(super) fn canceled(progress: &mut dyn Progress) -> Result<()> {
@@ -43,8 +46,14 @@ fn same_version(a: &str, b: &str) -> bool {
     }
 }
 
+/// The check's answer with a name that can be shown.
+fn named(s: &ModUpdateStatus) -> ModUpdateStatus {
+    let name = Some(env::shown(&s.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| s.library_ref.id.clone());
+    ModUpdateStatus { name, ..s.clone() }
+}
+
 impl Read {
-    fn new(ctx: &Ctx) -> Result<Read> {
+    fn new(ctx: &Ctx, profile: &Profile) -> Result<Read> {
         Ok(Read {
             history: history::list(ctx.dirs)?,
             receipts: receipt::load(ctx.dirs)?,
@@ -52,6 +61,7 @@ impl Read {
             cache: cache::load(ctx.dirs),
             now: crate::util::now_unix(),
             premium: None,
+            pins: Pins::of(ctx.dirs, &profile.id).map_err(|e| e.message),
         })
     }
 }
@@ -59,17 +69,18 @@ impl Read {
 pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
     let profile = crate::profile::get(ctx.dirs, profile)?;
     let games = env::games(ctx, &profile.id)?;
-    let mut read = Read::new(ctx)?;
+    let mut read = Read::new(ctx, &profile)?;
     let mut found: Vec<(PlanMod, Vec<String>)> = Vec::new();
     let mut blocked: Vec<Blocked> = Vec::new();
     for (i, w) in wanted.iter().enumerate() {
         canceled(progress)?;
-        progress.report(Some(i as f32 / wanted.len() as f32), &format!("looking up {}", w.status.name));
-        let r = &w.status.library_ref;
+        let status = named(&w.status);
+        progress.report(Some(i as f32 / wanted.len() as f32), &format!("looking up {}", status.name));
+        let r = &status.library_ref;
         if found.iter().any(|(m, _)| m.kind == r.kind && m.id == r.id) || blocked.iter().any(|b| b.kind == r.kind && b.id == r.id) {
             continue;
         }
-        match one(ctx, &profile, &games, &mut read, &w.status)? {
+        match one(ctx, &profile, &games, &mut read, &status)? {
             Ok((mut m, needs)) => {
                 m.confirmed = w.confirmed;
                 found.push((m, needs));
@@ -126,6 +137,7 @@ fn refusal(why: Why, message: impl Into<String>) -> Refusal {
 struct FromSource {
     source: Source,
     published: Option<String>,
+    notes: Option<String>,
     size: Option<u64>,
     declared: Option<Declared>,
 }
@@ -152,7 +164,7 @@ fn blocked(s: &ModUpdateStatus, why: Why, message: String, api: Option<String>) 
 }
 
 /// The checks that need no network: the profile, the check's answer, what the player chose, and a pack.
-fn known(ctx: &Ctx, profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Result<Known, Blocked> {
+fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Result<Known, Blocked> {
     let r = &s.library_ref;
     let name = &s.name;
     let no = |why: Why, message: String| Err(blocked(s, why, message, None));
@@ -191,12 +203,12 @@ fn known(ctx: &Ctx, profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std:
     if went_back(read, profile, s, &version) {
         return no(Why::Undone, format!("You went back from {name} {version}, so it isn't offered again. You can still pick it in the mod's menu."));
     }
-    match crate::modpack::pack::pinned_by(ctx.dirs, &profile.id, r.kind, &r.id) {
+    match read.pins.as_ref().map(|pins| pins.by(r.kind, &r.id)) {
         Ok(None) => {}
         Ok(Some(pack)) => {
             return no(Why::Pinned, format!("{name} comes from {pack} and updates with it. Choose \"Manage it myself\" to update it on its own."));
         }
-        Err(e) => return no(Why::Unavailable, format!("Kiln can't read this profile's modpack, so {name} stays: {}", e.message)),
+        Err(e) => return no(Why::Unavailable, format!("Kiln can't read this profile's modpack, so {name} stays: {e}")),
     }
     if s.source.is_none() {
         return no(Why::Unavailable, format!("{name} has no place to update from."));
@@ -230,7 +242,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
        -> Result<std::result::Result<(PlanMod, Vec<String>), Blocked>> {
     let r = &s.library_ref;
     let name = &s.name;
-    let Known { version, in_library, have } = match known(ctx, profile, read, s) {
+    let Known { version, in_library, have } = match known(profile, read, s) {
         Ok(k) => k,
         Err(b) => return Ok(Err(b)),
     };
@@ -261,6 +273,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
             side,
             shared_with_server: env::shared_with_server(ctx.dirs, r),
             published: got.published,
+            notes: got.notes,
             size: got.size,
             data_too_big: before::data_too_big(ctx.dirs, profile, &games.iter().map(|g| g.game.path.clone()).collect::<Vec<_>>(), &have.id),
             confirmed: false,
@@ -282,14 +295,15 @@ fn speaks(s: &ModUpdateStatus) -> bool {
 pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> Result<Offers> {
     let profile = crate::profile::get(ctx.dirs, profile)?;
     let games = env::games(ctx, &profile.id)?;
-    let read = Read::new(ctx)?;
+    let read = Read::new(ctx, &profile)?;
     let mut out = Offers::default();
     for s in statuses {
         let r = &s.library_ref;
         if !speaks(s) || !profile.mods.list(r.kind).iter().any(|m| m.id == r.id) {
             continue;
         }
-        let checked = known(ctx, &profile, &read, s).and_then(|k| {
+        let s = &named(s);
+        let checked = known(&profile, &read, s).and_then(|k| {
             let declared = match s.source.as_ref().map(|x| x.provider) {
                 _ if k.in_library => from_library(ctx, r).map(|x| x.declared),
                 Some(Provider::Github) => github_local(&read, s, &k.version).and_then(|x| match x.identity_sha256 {
@@ -358,16 +372,16 @@ fn went_back(read: &Read, profile: &Profile, s: &ModUpdateStatus, version: &str)
 /// The Library's entry: what it declares is read from its own manifest.
 fn from_library(ctx: &Ctx, r: &LibraryRef) -> std::result::Result<FromSource, Refusal> {
     if !env::in_library(ctx.dirs, r) {
-        return Err(refusal(Why::Unavailable, "The newer version is no longer in the Library. Check for updates again."));
+        return Err(refusal(Why::NotChecked, "The newer version is no longer in the Library. Check for updates again."));
     }
     let declared = (r.kind == ModKind::Kiln).then(|| env::manifest(ctx.dirs, r)).flatten()
         .map(|m| Declared { side: m.side, api_version: m.api_version });
-    Ok(FromSource { source: Source::Library { hash: r.hash.clone() }, published: None, size: None, declared })
+    Ok(FromSource { source: Source::Library { hash: r.hash.clone() }, published: None, notes: None, size: None, declared })
 }
 
 /// One release by its id, and GitHub's own answer.
 fn release(ctx: &Ctx, repository: &str, id: &str) -> std::result::Result<(Release, serde_json::Value), Refusal> {
-    let gone = || refusal(Why::Unavailable, "The release is not on GitHub as the check saw it. Check for updates again.");
+    let gone = || refusal(Why::NotChecked, "The release is not on GitHub as the check saw it. Check for updates again.");
     let client = Client::new(github::policy(), ctx.github, &github::user_agent());
     let request = Request::get(format!("https://{}/repos/{repository}/releases/{id}", github::API_HOST))
         .header("Accept", "application/vnd.github+json")
@@ -413,17 +427,18 @@ fn no_checksum(name: &str, version: &str) -> Refusal {
     refusal(Why::NoChecksum, format!("{name} {version} comes without a checksum, so Kiln won't install it. Get it on its page."))
 }
 
-fn changed_release() -> Refusal {
-    refusal(Why::Unavailable, "The release changed since the check. Check for updates again.")
+/// The check's own answer names no release file Kiln could fetch: asking again gives the same.
+fn unusable(name: &str) -> Refusal {
+    refusal(Why::Unavailable, format!("{name} offers its new version in a way Kiln can't use. Get it on its page."))
 }
 
 fn github_local<'a>(read: &Read, s: &'a ModUpdateStatus, version: &str) -> std::result::Result<LocalRelease<'a>, Refusal> {
-    let source = s.source.as_ref().ok_or_else(changed_release)?;
+    let source = s.source.as_ref().ok_or_else(|| unusable(&s.name))?;
     let repository = match &source.spec {
         Some(UpdatesSpec::Github { repository, .. }) => repository.clone(),
         _ => source.destination.clone(),
     };
-    let identity = s.candidate_identity.as_ref().ok_or_else(changed_release)?;
+    let identity = s.candidate_identity.as_ref().ok_or_else(|| unusable(&s.name))?;
     let (Some(release_id), Some(tag), Some(asset_id), Some(asset_name)) =
         (&identity.release_id, &identity.tag, &identity.asset_id, &identity.asset_name)
     else {
@@ -432,7 +447,7 @@ fn github_local<'a>(read: &Read, s: &'a ModUpdateStatus, version: &str) -> std::
     if !crate::publish::config::is_repository(&repository) || !release_id.bytes().all(|b| b.is_ascii_digit())
         || !crate::release_binding::is_asset_name(asset_name)
     {
-        return Err(changed_release());
+        return Err(unusable(&s.name));
     }
     let declared = read.cache.entries.values()
         .filter(|e| e.destination == repository.to_ascii_lowercase() && e.mod_id == s.library_ref.id)
@@ -444,7 +459,8 @@ fn github_local<'a>(read: &Read, s: &'a ModUpdateStatus, version: &str) -> std::
 }
 
 fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> std::result::Result<FromSource, Refusal> {
-    let changed = changed_release;
+    // GitHub was asked and says something else than the check remembers: the next check knows
+    let changed = || refusal(Why::NotChecked, "The release changed since the check. Check for updates again.");
     let LocalRelease { repository, release_id, tag, asset_id, asset_name, identity_sha256, declared } = github_local(read, s, version)?;
     let (release, answer) = release(ctx, &repository, release_id)?;
     let asset = release.assets.iter().find(|a| a.id == asset_id && a.name == asset_name).ok_or_else(changed)?;
@@ -463,6 +479,7 @@ fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> st
     Ok(FromSource {
         size: Some(asset.size),
         published: out_since(&answer, asset_id),
+        notes: answer["body"].as_str().and_then(env::change_notes),
         declared,
         source: Source::Github {
             repository,
@@ -509,6 +526,7 @@ fn from_nexus(ctx: &Ctx, read: &mut Read, s: &ModUpdateStatus) -> std::result::R
         .map_err(|e| refusal(Why::NotChecked, format!("Couldn't reach Nexus Mods: {}", e.message)))?;
     Ok(FromSource {
         published: Some(version.uploaded_at).filter(|d| !d.is_empty()),
+        notes: None,
         size: None,
         declared: None,
         source: Source::Nexus { mod_id: mod_id.to_string(), file_id, chain_id: file_chain_id.clone() },
@@ -527,11 +545,12 @@ fn from_crucible(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<FromSour
         .ok_or_else(|| refusal(Why::NoChecksum, format!("{name} comes without a checksum, so Kiln won't install it.")))?;
     Ok(FromSource {
         published: None,
+        notes: None,
         size: Some(pack.size),
         declared: None,
         source: Source::Crucible {
             pack_id: pack.pack_id.clone(),
-            pack_name: pack.pack_name.clone(),
+            pack_name: env::shown(&pack.pack_name),
             version_id: pack.version_id.clone(),
             sha256,
             size: pack.size,

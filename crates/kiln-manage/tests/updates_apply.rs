@@ -10,9 +10,10 @@ use kiln_manage::net::{Response, Transport, WireRequest};
 use kiln_manage::nexus::{api, catalog::Catalog};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
-use kiln_manage::task::NoProgress;
+use kiln_manage::task::{NoProgress, Progress};
 use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Step, Wanted, Why};
 use kiln_manage::updates::auto::{self, Pass, Rule};
+use kiln_manage::updates::before;
 use kiln_manage::updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
@@ -467,7 +468,103 @@ fn a_check_that_is_old_failed_or_out_of_date_starts_nothing() {
     let rid = release_id("lamp", "1.1.0");
     hub.json.lock().unwrap().get_mut(&release_url("lamp", rid)).unwrap()["assets"][0]["id"] = json!(1);
     let plan = w.plan(&hub, &good);
-    assert_eq!(plan.blocked[0].why, Why::Unavailable, "{plan:?}");
+    assert_eq!(plan.blocked[0].why, Why::NotChecked, "another check helps: {plan:?}");
+    // or the whole release was taken back
+    hub.json.lock().unwrap().remove(&release_url("lamp", rid));
+    let plan = w.plan(&hub, &good);
+    assert_eq!(plan.blocked[0].why, Why::NotChecked, "{plan:?}");
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+}
+
+/// What the author wrote comes along as plain text, and neither it nor a name can change the words around it.
+#[test]
+fn text_from_outside_is_plain_and_has_an_end() {
+    let w = world("notes");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    let mut wanted = w.wanted(&hub, &["lamp"]);
+    let notes = |body: Value| {
+        hub.edit("lamp", "1.1.0", |r| r["body"] = body.clone());
+        w.plan(&hub, &wanted).groups[0].mods[0].notes.clone()
+    };
+    assert_eq!(notes(json!("## New\r\n- <b>brighter</b> \u{202e}sgub\u{0}\r\n")).as_deref(), Some("## New\n- <b>brighter</b> sgub"));
+    for nothing in [json!(null), json!(" \r\n\u{202e}")] {
+        assert_eq!(notes(nothing), None);
+    }
+    let long = notes(json!("é".repeat(100_000))).unwrap();
+    assert!(long.chars().count() == 20_001 && long.ends_with('…'), "{}", long.chars().count());
+
+    wanted[0].status.name = format!("La\u{202e}mp\n{}", "x".repeat(100_000));
+    let name = w.plan(&hub, &wanted).groups[0].mods[0].name.clone();
+    assert!(name.starts_with("Lamp xxx") && name.chars().count() == 101, "{name}");
+    let ctx = ctx(&w, &hub, &CLOSED);
+    assert_eq!(apply::offers(&ctx, &w.pid, &[wanted[0].status.clone()]).unwrap().offered[0].name, name);
+    wanted[0].status.name = "\u{202e} \u{200f}".into();
+    assert_eq!(w.plan(&hub, &wanted).groups[0].mods[0].name, "lamp");
+}
+
+/// An error that says nothing about a group (the data folder, the process list) must not hide what already went in.
+#[test]
+fn what_went_in_is_told_when_a_later_group_cannot_be_tried() {
+    let w = world("later-error");
+    let hub = Hub::default();
+    for id in ["anvil", "bell"] {
+        w.add(zip_of(id, "1.0.0"));
+        w.release(&hub, zip_of(id, "1.1.0"));
+    }
+    let plan = w.plan(&hub, &w.wanted(&hub, &["anvil", "bell"]));
+    let broken = |_: &GameInstall| match w.mods()[0].as_str() {
+        "anvil 1.1.0" => Err(kiln_manage::Error::new(ErrorCode::Io, "the disk is gone")),
+        _ => Ok(false),
+    };
+    let out = apply::update(&ctx(&w, &hub, &broken), &plan, None, &mut NoProgress).unwrap();
+    let (updated, failed) = told(&out);
+    assert_eq!((updated, failed[0].code), (vec!["anvil".to_string()], ErrorCode::Io));
+    let Outcome::Failed(f) = &out[1] else { panic!("{out:?}") };
+    assert_eq!((f.group.as_str(), f.names.as_slice(), f.mods.as_slice()), ("kiln/bell", &["BELL".to_string()][..], &["kiln/bell".to_string()][..]));
+    assert_eq!(w.mods(), ["anvil 1.1.0", "bell 1.0.0"]);
+
+    // and the same for what waited for the game
+    let w = world("later-error-queued");
+    let hub = Hub::default();
+    for id in ["anvil", "bell"] {
+        w.add(zip_of(id, "1.0.0"));
+        w.release(&hub, zip_of(id, "1.1.0"));
+    }
+    let plan = w.plan(&hub, &w.wanted(&hub, &["anvil", "bell"]));
+    assert_eq!(apply::update(&ctx(&w, &hub, &RUNNING), &plan, None, &mut NoProgress).unwrap().len(), 2);
+    let broken = |_: &GameInstall| match w.mods()[0].as_str() {
+        "anvil 1.1.0" => Err(kiln_manage::Error::new(ErrorCode::Io, "the disk is gone")),
+        _ => Ok(false),
+    };
+    let (updated, failed) = told(&apply::apply_queued(&ctx(&w, &hub, &broken), None).unwrap());
+    assert_eq!((updated, failed.len()), (vec!["anvil".to_string()], 1));
+    assert_eq!(apply::queued(&w.dirs).unwrap().len(), 1, "it waits for the next try");
+    let (updated, _) = told(&apply::apply_queued(&ctx(&w, &hub, &CLOSED), None).unwrap());
+    assert_eq!((updated, w.mods()), (vec!["bell".to_string()], vec!["anvil 1.1.0".to_string(), "bell 1.1.0".to_string()]));
+}
+
+/// Cancel while the groups go in: the ones before it are in and told, the others are as they were.
+#[test]
+fn cancel_between_two_groups_leaves_whole_mods_and_says_which() {
+    struct Cancel<'a>(&'a World);
+    impl Progress for Cancel<'_> {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool {
+            self.0.mods()[0] == "anvil 1.1.0"
+        }
+    }
+    let w = world("cancel");
+    let hub = Hub::default();
+    for id in ["anvil", "bell"] {
+        w.add(zip_of(id, "1.0.0"));
+        w.release(&hub, zip_of(id, "1.1.0"));
+    }
+    let plan = w.plan(&hub, &w.wanted(&hub, &["anvil", "bell"]));
+    let (updated, failed) = told(&apply::update(&ctx(&w, &hub, &CLOSED), &plan, None, &mut Cancel(&w)).unwrap());
+    assert_eq!((updated, failed[0].code), (vec!["anvil".to_string()], ErrorCode::Canceled));
+    assert_eq!(w.mods(), ["anvil 1.1.0", "bell 1.0.0"]);
 }
 
 #[test]
@@ -533,6 +630,7 @@ fn a_library_update_that_would_stop_another_mod_waits_and_names_it() {
     let (updated, failed) = told(&w.update(&hub, &plan));
     assert!(updated.is_empty());
     assert!(failed[0].code == ErrorCode::Refused && failed[0].message.contains("APP"), "{failed:?}");
+    assert_eq!(failed[0].detail, Some(json!({"stops": "APP"})));
     assert_eq!(w.mods(), ["app 1.0.0", "lib 1.0.0"]);
 }
 
@@ -550,7 +648,12 @@ fn a_new_dependency_comes_along_from_the_library() {
     let (updated, _) = told(&w.update(&hub, &plan));
     assert_eq!(updated, ["extra", "tool"]);
     assert_eq!(w.mods(), ["extra 1.0.0", "tool 1.1.0"]);
-    assert_eq!(history::list(&w.dirs).unwrap()[0].added[0].id, "extra");
+    let entry = history::list(&w.dirs).unwrap().remove(0);
+    assert_eq!(entry.added[0].id, "extra");
+    // the window can say what leaves again, and it does
+    assert_eq!(before::preview(&w.dirs, entry.id).unwrap().leaves, ["EXTRA"]);
+    before::undo(&w.dirs, Some(&w.game), &CLOSED, entry.id, &[]).unwrap();
+    assert_eq!(w.mods(), ["tool 1.0.0"]);
 }
 
 #[test]
@@ -581,6 +684,52 @@ fn other_authors_are_asked_about() {
     wanted[0].confirmed = true;
     let (updated, _) = told(&w.update(&hub, &w.plan(&hub, &wanted)));
     assert_eq!(updated, ["lamp"]);
+}
+
+/// Two mods of one group have new authors: the question names one, and a yes to it says nothing about the other.
+#[test]
+fn a_yes_is_for_the_mod_that_was_asked_about() {
+    let w = world("authors-two");
+    let hub = Hub::default();
+    w.add(zip_of("lib", "1.0.0"));
+    w.add(Zip { deps: &[("lib", ">=1.0.0")], ..zip_of("tool", "1.0.0") });
+    w.release(&hub, Zip { author: "Mallory\u{202e}", ..zip_of("lib", "1.1.0") });
+    w.release(&hub, Zip { author: "Trent", deps: &[("lib", ">=1.0.0")], ..zip_of("tool", "1.1.0") });
+    let mut wanted = w.wanted(&hub, &["lib", "tool"]);
+    let mut asked = Vec::new();
+    while let (_, failed) = told(&w.update(&hub, &w.plan(&hub, &wanted)))
+        && let Some(e) = failed.first()
+    {
+        let detail = e.detail.as_ref().unwrap();
+        assert_eq!((e.code, &detail["reason"]), (ErrorCode::Conflict, &json!("authors")));
+        assert_eq!(w.mods(), ["lib 1.0.0", "tool 1.0.0"]);
+        let key = detail["mod"].as_str().unwrap().to_string();
+        assert_eq!(detail["name"], key.trim_start_matches("kiln/").to_uppercase());
+        assert!(detail["candidate"] == json!(["mallory"]) || detail["candidate"] == json!(["trent"]), "{detail}");
+        assert!(!asked.contains(&key), "asked twice about {key}");
+        wanted.iter_mut().find(|x| format!("kiln/{}", x.status.library_ref.id) == key).unwrap().confirmed = true;
+        asked.push(key);
+    }
+    asked.sort();
+    assert_eq!((asked, w.mods()), (vec!["kiln/lib".to_string(), "kiln/tool".to_string()], vec!["lib 1.1.0".to_string(), "tool 1.1.0".to_string()]));
+}
+
+/// Two groups of the plan turn out to need each other in their new versions, and fail as one: both are named, so
+/// "Try again" takes both.
+#[test]
+fn groups_that_fail_as_one_are_all_named() {
+    let w = world("merged-fail");
+    let hub = Hub::default();
+    w.add(zip_of("lib", "1.0.0"));
+    w.add(zip_of("tool", "1.0.0"));
+    w.release(&hub, Zip { api: "0.2.50", ..zip_of("lib", "1.1.0") });
+    w.release(&hub, Zip { deps: &[("lib", ">=1.1.0")], ..zip_of("tool", "1.1.0") });
+    let plan = w.plan(&hub, &w.wanted(&hub, &["tool", "lib"]));
+    assert_eq!(plan.groups.len(), 2);
+    let out = w.update(&hub, &plan);
+    let [Outcome::Failed(f)] = out.as_slice() else { panic!("{out:?}") };
+    assert_eq!((f.names.as_slice(), f.mods.as_slice()), (&["TOOL".to_string(), "LIB".to_string()][..], &["kiln/tool".to_string(), "kiln/lib".to_string()][..]));
+    assert_eq!(w.mods(), ["lib 1.0.0", "tool 1.0.0"]);
 }
 
 #[test]
@@ -648,7 +797,8 @@ fn without_disk_room_nothing_is_downloaded() {
     let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
     let (updated, failed) = told(&fetch::with_free_space_for_tests(Some(1000), || w.update(&hub, &plan)));
     assert!(updated.is_empty());
-    assert!(failed[0].message.contains("disk space"), "{failed:?}");
+    // (`io`: the window's own sentence about the disk, in the player's language)
+    assert!(failed[0].code == ErrorCode::Io && failed[0].message.contains("disk space"), "{failed:?}");
     assert!(hub.downloads.lock().unwrap().is_empty());
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }

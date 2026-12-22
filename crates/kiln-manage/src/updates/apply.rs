@@ -92,6 +92,9 @@ pub struct PlanMod {
     pub shared_with_server: bool,
     /// Since when the source has offered this file (RFC 3339), when it says.
     pub published: Option<String>,
+    /// What its author wrote about it, as plain text (never markup), when the source says.
+    #[serde(default)]
+    pub notes: Option<String>,
     /// Bytes to download, when known before asking for them.
     pub size: Option<u64>,
     /// Its own data is over [`super::before::DATA_COPY_LIMIT`]: there will be no copy of it.
@@ -115,7 +118,7 @@ pub struct Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Why {
-    /// The check did not succeed, or is over a day old.
+    /// The check did not succeed, is over a day old, or its source answers otherwise now: checking again helps.
     NotChecked,
     /// Nothing newer is offered.
     NotNewer,
@@ -131,7 +134,7 @@ pub enum Why {
     Stays,
     /// The player went back from this version.
     Undone,
-    /// The source cannot be asked in this build, or the release is not as the check saw it.
+    /// The source cannot be asked in this build, or offers nothing Kiln can use: checking again does not help.
     Unavailable,
 }
 
@@ -249,11 +252,28 @@ pub struct Ready {
 pub struct Failed {
     pub group: String,
     pub names: Vec<String>,
-    /// The error: `conflict` with a `detail.reason` asks for [`Wanted::confirmed`]; `canceled`, `network` and the
-    /// rest as usual. `message` is a sentence a player can act on.
+    /// `<kind>/<id>` of its mods: what "Try again" plans. Groups that need each other fail as one.
+    #[serde(default)]
+    pub mods: Vec<String>,
+    /// The error: `conflict` with a `detail.reason` asks for [`Wanted::confirmed`] of the mod `detail.mod`
+    /// (`detail.name`), and only of that one; `canceled`, `network` and the rest as usual. `message` is a sentence a
+    /// player can act on.
     pub error: Error,
     /// Set when the fit is why.
     pub api: Option<String>,
+}
+
+impl Failed {
+    /// A ready group that did not go in.
+    pub fn of(ready: &Ready, error: Error, api: Option<String>) -> Failed {
+        Failed {
+            group: ready.group.clone(),
+            names: ready.mods.iter().map(|m| m.name.clone()).collect(),
+            mods: ready.mods.iter().map(|m| super::choice::key(m.kind, &m.id)).collect(),
+            error,
+            api,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -308,7 +328,13 @@ pub(super) fn switch_or_leave(ctx: &Ctx, ready: &Ready) -> Result<Outcome> {
     switching::switch(ctx, ready, false)
 }
 
-/// "Update" and "Update all": [`fetch`], then [`switch`] group by group.
+/// [`switch`] of one group after another. What already went in is never lost to a later group's error: that group comes
+/// back `Failed`, and so does every group left when the player cancels.
+pub fn switch_each(ctx: &Ctx, ready: &[Ready], progress: &mut dyn Progress) -> Vec<Outcome> {
+    switching::switch_each(ctx, ready, progress)
+}
+
+/// "Update" and "Update all": [`fetch`], then [`switch_each`].
 pub fn update(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
     switching::update(ctx, plan, groups, progress)
 }
