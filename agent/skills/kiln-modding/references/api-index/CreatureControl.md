@@ -125,6 +125,7 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `
 - `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed in m/s: any finite value above zero.
 
 ## FlightReading `upcoming` — One server step of a flight.
+- `Attitude { get; } -> Quaternion` — The rotation the body has in the world.
 - `CommandedVelocity { get; init; } -> Vector3` — The velocity Kiln gave the engine in this step.
 - `CommandStep { get; init; } -> ulong` — The server step of the last order, zero before one.
 - `Equals(FlightReading other) -> bool`
@@ -167,6 +168,7 @@ enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted,
 ## FlightVelocity `upcoming` — A flight order in metres per second, good for one server step.
 - `FlightVelocity()`
 - `FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)`
+- `Attitude { get; init; } -> Quaternion?` — The body's whole rotation in the world, pitch and roll included, or null: upright and facing `FlightVelocity.Look`.
 - `Look { get; init; } -> Vector3` — Where the creature faces in the world.
 - `MetresPerSecond { get; init; } -> Vector3` — The velocity in the world.
 
