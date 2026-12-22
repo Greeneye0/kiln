@@ -17,5 +17,9 @@
     <!-- Kiln.Pets holds its pets' leases under its own service owner (AcquireAs, CanDriveNow, ReleaseNow, QuarantineBody) -->
     <InternalsVisibleTo Include="Kiln.Pets" />
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
+    <!-- the ride seats read their creature's flight in every step (FlightOf) -->
+    <InternalsVisibleTo Include="Kiln.Gameplay" />
+    <!-- the ride calls' tests fly on a fake table (players' flight) -->
+    <InternalsVisibleTo Include="Kiln.Contract.Tests" />
   </ItemGroup>
 </Project>

@@ -407,7 +407,7 @@ enum: Seat, Mod
 ## RideExit `upcoming` — How a ride ends.
 enum: Normal, SafeFall, LetGo
 
-## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`.
+## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`: the mode and limits of every take-off the seat makes by itself.
 - `RideFlight()`
 - `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
 - `Deconstruct(out RideFlightMode Mode, out FlightProfile? Profile, out FlightMomentum? Momentum) -> void`
@@ -448,7 +448,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
-- `static End(RideSessionId ride, RideExit how) -> RideSnapshot` `upcoming` — Ends the ride in a chosen way, on the ground or in the air.
+- `static EndAs(RideSessionId ride, RideExit how) -> RideSnapshot` `upcoming` — Ends the ride in a chosen way, on the ground or in the air.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
 - `static Land(RideSessionId ride) -> LandingCheck` `upcoming` — Lands right below and rides on.
 - `static Land(RideSessionId ride, FlightLanding landing) -> LandingCheck` `upcoming` — Lands at a chosen place or at a run.
@@ -470,10 +470,10 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
 - `Drive { get; init; } -> RideDrive` `upcoming` — Who steers.
-- `FlightPhase { get; init; } -> FlightPhase` `upcoming` — Ground, take-off, air or landing.
+- `FlightPhase { get; init; } -> FlightPhase` `upcoming` — Ground, take-off, air, landing or falling.
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
 - `Lease { get; init; } -> ControlLeaseId` `upcoming` — The control lease of the ride, for `CreatureControl`.
-- `MovingTo { get; init; } -> AttachmentOffset?` `upcoming` — The place asked for with `RideSeats.Move` that is not confirmed yet, or null.
+- `MovingTo { get; init; } -> AttachmentOffset?` `upcoming` — The newest place asked for with `RideSeats.Move`, until the rider is confirmed there; else null.
 - `Offset { get; init; } -> AttachmentOffset` `upcoming` — The rider's confirmed place on the creature.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
 - `Reason { get; init; } -> RideReason` — The reason for a refusal or exit, or `RideReason.None`.

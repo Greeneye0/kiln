@@ -273,6 +273,8 @@ public sealed class ServiceStartTests
     [InlineData("combat.hold_filter", "needs kiln.combat")]
     [InlineData("abilities.buffs", "kiln.abilities is unavailable")]
     [InlineData("time.speed", "needs kiln.time")]
+    [InlineData("creature_control.flight.ridden", "needs kiln.creature_control")]
+    [InlineData("creature_control.flight.landing", "needs kiln.creature_control")]
     public void A_row_a_service_reports_itself_is_there_after_the_first_tick(string row, string because)
     {
         var (state, reason, text) = Started.Value.Row(row);

@@ -146,6 +146,73 @@ internal static unsafe class CreatureControlNative
         public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightSite*, FlightState*, int> Land;
     }
 
+    // Players' flight (1.0). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1; flags bit 0: the profile is set.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightTakeOffCommand
+    {
+        public uint Size, Style, Flags, Reserved;
+        public FlightProfile Profile;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightVelocityCommand
+    {
+        public uint Size, Flags;
+        public FlightAuthority Authority;
+        public Vector3 Velocity, Look;
+        public fixed float Attitude[4];
+    }
+
+    // flags bit 0: the site is set, else right below
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightLandingCommand
+    {
+        public uint Size, Style, Flags, Reserved;
+        public FlightSite Site;
+    }
+
+    // KILN_LANDING_CHECK_* flags
+    public const uint CheckHasSite = 1, CheckWaterNotChecked = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LandingCheckReply
+    {
+        public uint Size, Refusal, Flags, Reserved;
+        public FlightSite Site;
+        public ulong Step;
+    }
+
+    // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile are set
+    public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2;
+    public const uint VelocityHasAttitude = 1;  // FlightVelocityCommand.Flags
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightReadingReply
+    {
+        public uint Size, Phase, Result, TakeOff;
+        public ulong Step, CommandStep;
+        public Vector3 Velocity, Commanded;
+        public float Height;
+        public uint Ground, Mode, Flags;
+        public FlightProfile Profile;
+        public LandingCheckReply Landing;
+        public uint LandingBroken, Reserved;
+        public fixed float Attitude[4];  // x, y, z, w: as measured; all zero when nothing was read
+    }
+
+    /// <summary>The 200-byte table: the entries after <c>land_flight</c>. Each is checked against header.size by itself.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlayerFlightTable
+    {
+        public LandingTable Landing;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightTakeOffCommand*, FlightState*, int> TakeOff;
+        public delegate* unmanaged[Cdecl]<ulong, FlightVelocityCommand*, uint*, int> DriveVelocity;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightReadingReply*, int> ReadFlight;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightLandingCommand*, LandingCheckReply*, int> CheckLanding;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightLandingCommand*, LandingCheckReply*, int> Land;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightState*, int> CancelLanding;
+    }
+
     private static Table* _table;
     private static bool _tableOverridden;
 

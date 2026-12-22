@@ -49,7 +49,16 @@ public readonly record struct FlightTakeOff
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit
 /// of speed, sink or height.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
-public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look);
+public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)
+{
+    /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
+    /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself
+    /// when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
+    /// up to 80 degrees, for a roll and for the nose down. The collider does not turn with the body, and the rider swings out
+    /// by the height of the seat. On a game version where Kiln can't tilt a body the order counts without it:
+    /// <see cref="FlightReading.Attitude"/> says how the body really is. Since 1.0.</summary>
+    public Quaternion? Attitude { get; init; }
+}
 
 /// <summary>How a creature comes down. Since 1.0.</summary>
 public enum LandingStyle
@@ -72,7 +81,8 @@ public readonly record struct FlightLanding
     public LandingStyle Style { get; init; }
 }
 
-/// <summary>Whether a landing is possible, and if not, why. Only <see cref="None"/> is a yes. Since 1.0.</summary>
+/// <summary>Whether a landing is possible, and if not, why. Only <see cref="None"/> is a yes; a later Kiln may add other
+/// reasons, so treat a value you don't know as a no. Since 1.0.</summary>
 public enum LandingRefusal
 {
     /// <summary>Not known yet. Ask again in a few steps; Kiln is looking. Also what an empty value says.</summary>
@@ -87,9 +97,10 @@ public enum LandingRefusal
     NotLoaded = 4,
     /// <summary>The place asked for is out of reach: more than 3 m to the side or 32 m down.</summary>
     TooFar = 5,
-    /// <summary>The ground is too steep, too uneven or too narrow for the creature.</summary>
+    /// <summary>The creature couldn't stand there: steeper than it can stand on (45 degrees at most), or an edge or a high
+    /// step under it. Only a landing with a full stop is refused for this, never one at a run.</summary>
     Uneven = 6,
-    /// <summary>Something stands in the way: a building, a tree, a creature or a player.</summary>
+    /// <summary>Something stands in the space the body needs: a wall, a tree, a creature or a player.</summary>
     Blocked = 7,
     /// <summary>Water.</summary>
     Water = 8,
@@ -119,8 +130,8 @@ public readonly record struct LandingCheck : IKilnResult
         LandingRefusal.NoGround => "no ground within reach below",
         LandingRefusal.NotLoaded => "the place is not loaded, or what stands there is not known yet",
         LandingRefusal.TooFar => "the place is more than 3 m to the side or 32 m down",
-        LandingRefusal.Uneven => "the ground is too steep, too uneven or too narrow for the creature",
-        LandingRefusal.Blocked => "something stands in the way",
+        LandingRefusal.Uneven => "the creature could not stand there: too steep, or an edge or a high step under it",
+        LandingRefusal.Blocked => "something stands in the space the creature needs",
         LandingRefusal.Water => "the place is in water",
         LandingRefusal.Unavailable => "landing is not available here",
         LandingRefusal.NoAuthority => "no such ride or lease, or not the calling mod's",
@@ -129,6 +140,11 @@ public readonly record struct LandingCheck : IKilnResult
 
     /// <summary>The surface found, or null.</summary>
     public WorldPosition? Site { get; init; }
+
+    /// <summary>True when Kiln looked for water at the place. False where the host can't read water (then the rest was
+    /// checked, and <see cref="Refusal"/> can still be <see cref="LandingRefusal.None"/>), and in every answer that never
+    /// got that far, so also in an empty one.</summary>
+    public bool WaterChecked { get; init; }
 
     /// <summary>The server step the answer is from, zero before the first look. An answer is at most half a second old.</summary>
     public ulong Step { get; init; }
@@ -149,13 +165,15 @@ public enum FlightGround
 /// been looked at. Since 1.0.</summary>
 public readonly record struct FlightReading
 {
-    /// <summary>Ground, take-off, air, landing or falling.</summary>
+    /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
+    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then.</summary>
     public FlightPhase Phase { get; init; }
 
-    /// <summary>Accepted while the flight can be steered; else why not. Null: nothing read yet.</summary>
+    /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
+    /// there is none. Null: nothing read yet.</summary>
     public FlightResult? Result { get; init; }
 
-    /// <summary>The server step of this reading.</summary>
+    /// <summary>The server step of this reading, zero when nothing was read.</summary>
     public ulong Step { get; init; }
 
     /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something.</summary>
@@ -164,11 +182,17 @@ public readonly record struct FlightReading
     /// <summary>The velocity Kiln gave the engine in this step.</summary>
     public Vector3 CommandedVelocity { get; init; }
 
-    /// <summary>The server step of the last order, zero before one.</summary>
+    /// <summary>The server step of the newest order, zero before one. On a ride Kiln's seat gives an order at the start of
+    /// each step, before the mod's.</summary>
     public ulong CommandStep { get; init; }
 
-    /// <summary>True when the last order was a <see cref="FlightVelocity"/>.</summary>
+    /// <summary>True when the newest order is a <see cref="FlightVelocity"/>. On a ride that is so from the mod's own order in
+    /// a step to the end of that step: the next one starts with the seat's.</summary>
     public bool VelocityDriven { get; init; }
+
+    /// <summary>The rotation the body has in the world, or null when it wasn't read. Ready to go into
+    /// <see cref="FlightVelocity.Attitude"/>.</summary>
+    public Quaternion? Attitude { get; init; }
 
     /// <summary>What is below.</summary>
     public FlightGround Ground { get; init; }
@@ -194,7 +218,9 @@ public readonly record struct FlightReading
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which
-/// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. Since 1.0.</summary>
+/// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. The phase a
+/// creature has when its lease begins, or when the first handler subscribes, is where it starts and posts nothing. Since
+/// 1.0.</summary>
 [ServerOnly]
 public sealed class FlightPhaseChangedEvent : KilnEvent
 {

@@ -199,7 +199,7 @@ public sealed class RideSeatFlightTests
     }
 
     [Fact]
-    public void FlightConfigValidationRejectsBadModesProfilesAndNonLabRiders()
+    public void FlightConfigValidationRejectsBadModesProfilesAndUnknownRiders()
     {
         var root = new RideSeat(default, default, 3, InheritScale: true);
         Assert.Null(root.Flight);
@@ -210,14 +210,14 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(default(RideFlight), RideSeats.RiderSource.None));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight((RideFlightMode)99), RideSeats.RiderSource.Lab));
 
-        // Hover defaults and explicit valid profile require labRider.
+        // Hover defaults and explicit valid profile require an admitted rider.
         var hoverDefaults = new RideFlight(RideFlightMode.Hover);
         var hoverExplicit = new RideFlight(RideFlightMode.Hover, ValidProfile);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverDefaults));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Lab));
-        // A real player's flying seat stays refused (ridden flight is lab-only until S4).
-        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Player));
-        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Player));
+        // A player's flying seat passes since 1.0 (creature_control.flight.ridden gates it in Board).
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverExplicit));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Lab));
 
@@ -225,30 +225,39 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile, ValidMomentum), RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, null, ValidMomentum), RideSeats.RiderSource.None));
 
-        // Momentum defaults and explicit Profile+Momentum require labRider; half-specified momentum is invalid.
+        // Momentum defaults and explicit Profile+Momentum require an admitted rider; half-specified momentum is invalid.
         var momentumDefaults = new RideFlight(RideFlightMode.Momentum);
         var momentumExplicit = new RideFlight(RideFlightMode.Momentum, ValidProfile, ValidMomentum);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumDefaults));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumDefaults, RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumExplicit));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumExplicit, RideSeats.RiderSource.Lab));
-        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumExplicit, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumExplicit, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, null), RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, null, ValidMomentum), RideSeats.RiderSource.Lab));
 
-        // Out-of-range and non-finite limits fail with InvalidSeat before lab checks.
+        // Kiln sets no limit of its own (1.0): any finite positive number passes, and the ceiling may be +infinity.
+        foreach (var anyProfile in new[]
+        {
+            new FlightProfile(0.4f, 0.4f, 0.4f, 1.9f),
+            new FlightProfile(500f, 200f, 500f, 5000f),
+            new FlightProfile(6f, 4f, 20f, float.PositiveInfinity),
+        })
+            Assert.Equal(RideReason.None, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, anyProfile), RideSeats.RiderSource.Player));
+        foreach (var anyMomentum in new[] { new FlightMomentum(0.05f, 4.9f), new FlightMomentum(500f, 2000f) })
+            Assert.Equal(RideReason.None, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, anyMomentum), RideSeats.RiderSource.Player));
+
+        // Zero, negative and non-finite limits fail with InvalidSeat before the rider check.
         foreach (var badProfile in new[]
         {
-            new FlightProfile(0.4f, 4f, 20f, 24f),
-            new FlightProfile(61f, 4f, 20f, 24f),
-            new FlightProfile(6f, 0.4f, 20f, 24f),
-            new FlightProfile(6f, 21f, 20f, 24f),
-            new FlightProfile(6f, 4f, 0.4f, 24f),
-            new FlightProfile(6f, 4f, 61f, 24f),
-            new FlightProfile(6f, 4f, 20f, 1.9f),
-            new FlightProfile(6f, 4f, 20f, 201f),
+            new FlightProfile(0f, 4f, 20f, 24f),
+            new FlightProfile(-6f, 4f, 20f, 24f),
+            new FlightProfile(6f, 0f, 20f, 24f),
+            new FlightProfile(6f, 4f, 0f, 24f),
+            new FlightProfile(6f, 4f, 20f, 0f),
             new FlightProfile(float.NaN, 4f, 20f, 24f),
             new FlightProfile(6f, float.PositiveInfinity, 20f, 24f),
+            new FlightProfile(6f, 4f, 20f, float.NaN),
         })
         {
             Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, badProfile)));
@@ -257,10 +266,8 @@ public sealed class RideSeatFlightTests
 
         foreach (var badMomentum in new[]
         {
-            new FlightMomentum(0.05f, 90f),
-            new FlightMomentum(61f, 90f),
-            new FlightMomentum(2f, 4.9f),
-            new FlightMomentum(2f, 721f),
+            new FlightMomentum(0f, 90f),
+            new FlightMomentum(2f, 0f),
             new FlightMomentum(float.NaN, 90f),
             new FlightMomentum(2f, float.PositiveInfinity),
         })
@@ -1316,8 +1323,8 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
             { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6f, 4f, 20f, 24f)) };
         var defaultMomentumSeat = hoverSeat with { Flight = new RideFlight(RideFlightMode.Momentum) };
 
-        // 1. Real joined/hosted player (valid input session, no matching lab bot) is refused with ProtectionUnavailable
-        //    before Attachments.Capture or any seat/lease work.
+        // 1. Real joined/hosted player (valid input session, no matching lab bot) on a flying seat while players' flight
+        //    (creature_control.flight.ridden) is off: ProtectionUnavailable before Attachments.Capture or any seat/lease work.
         _hasSession = true;
         _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 64, Peer = 77 };
         _inputFields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump | PlayerInputFields.Sneak);
@@ -1391,6 +1398,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
 
         // 6. Matching synthetic lab bot with all flight capabilities reaches range check (OutOfRange without nearby positions).
         _bot.Player = 64;
+        Backend.Features.Add(RideSeats.FlightRiddenCapability);
         Backend.Features.Add("attachments.root");
         Backend.Features.Add("creature_control");
         Backend.Features.Add("creature_control.flight");
@@ -1400,7 +1408,12 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideReason.OutOfRange, RideSeats.Board(defaultMomentumSeat, rider).Reason);
         Assert.True(_openCalls > 0);
 
-        // 7. Dropping each required gate individually fails closed with Unavailable!
+        // 7. Dropping each required gate individually fails closed: players' flight as ProtectionUnavailable, the rest as
+        //    Unavailable.
+        Backend.Features.Remove(RideSeats.FlightRiddenCapability);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        Backend.Features.Add(RideSeats.FlightRiddenCapability);
+
         Backend.Features.Remove("creature_control");
         Assert.Equal(RideReason.Unavailable, RideSeats.Board(hoverSeat, rider).Reason);
         Backend.Features.Add("creature_control");
@@ -1436,6 +1449,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
 #pragma warning disable KILNX001
         Backend.Features.Add(RideSeats.PlayerCarryCapability);
         Backend.Features.Add(LabBots.Capability);
+        Backend.Features.Add(RideSeats.FlightRiddenCapability);
         Backend.Features.Add("attachments.root");
         Backend.Features.Add("creature_control");
         Backend.Features.Add("creature_control.flight");
@@ -1572,7 +1586,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         _hasPlayer = true;
         Assert.Equal(0, _openCalls);
 
-        // A real player's flying seat stays refused (lab bots only until S4), before capture.
+        // A player's flying seat is refused before capture while players' flight is off.
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hover, rider).Reason);
         Assert.Equal(0, _openCalls);
 

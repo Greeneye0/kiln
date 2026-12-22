@@ -30,6 +30,8 @@ Kiln.FlightVelocity.MetresPerSecond.get -> System.Numerics.Vector3
 Kiln.FlightVelocity.MetresPerSecond.init -> void
 Kiln.FlightVelocity.Look.get -> System.Numerics.Vector3
 Kiln.FlightVelocity.Look.init -> void
+Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightVelocity.Attitude.init -> void
 Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
 override Kiln.FlightVelocity.GetHashCode() -> int
 static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
@@ -71,6 +73,8 @@ Kiln.LandingCheck.Site.get -> Kiln.WorldPosition?
 Kiln.LandingCheck.Site.init -> void
 Kiln.LandingCheck.Step.get -> ulong
 Kiln.LandingCheck.Step.init -> void
+Kiln.LandingCheck.WaterChecked.get -> bool
+Kiln.LandingCheck.WaterChecked.init -> void
 Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
 override Kiln.LandingCheck.GetHashCode() -> int
 static Kiln.LandingCheck.operator !=(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool
@@ -99,6 +103,8 @@ Kiln.FlightReading.CommandStep.get -> ulong
 Kiln.FlightReading.CommandStep.init -> void
 Kiln.FlightReading.VelocityDriven.get -> bool
 Kiln.FlightReading.VelocityDriven.init -> void
+Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightReading.Attitude.init -> void
 Kiln.FlightReading.Ground.get -> Kiln.FlightGround
 Kiln.FlightReading.Ground.init -> void
 Kiln.FlightReading.Height.get -> float?
@@ -127,10 +133,12 @@ Kiln.FlightPhaseChangedEvent.After.get -> Kiln.FlightPhase
 Kiln.FlightPhaseChangedEvent.Refusal.get -> Kiln.LandingRefusal
 Kiln.FlightPhaseChangedEvent.Step.get -> ulong
 override Kiln.FlightPhaseChangedEvent.ToString() -> string!
+static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
 static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
-static Kiln.CreatureControl.DriveFlight(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
+static Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
 static Kiln.CreatureControl.ReadFlight(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightReading
 static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
 static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
 static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
 static Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState

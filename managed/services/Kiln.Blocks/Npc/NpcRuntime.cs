@@ -462,7 +462,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     }
 
     /// <summary>Starts selecting authored gaits from this body's measured speed on each authoritative server step.
-    /// Returns null when the animation declares no speed gaits. Call after the caller's ground control lease is Active.</summary>
+    /// Returns null when the animation declares no speed gaits. Call after the caller's ground control lease is Active.
+    /// While the creature is in the air the driver waits; it goes on after the touch-down (since 1.0).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public CreatureGaitDriver? StartGaits(ControlLeaseId lease, int priority = 0)
@@ -473,7 +474,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     }
 
     /// <summary>Starts selecting authored gaits for the calling mod's active ride on this creature template.
-    /// Returns null when the animation declares no speed gaits. The driver stops when the seat ends.</summary>
+    /// Returns null when the animation declares no speed gaits. The driver stops when the seat ends. While the creature is
+    /// in the air the driver waits; it goes on after the touch-down (since 1.0).</summary>
     /// <param name="ride">The active ride ID returned by <see cref="RideSeats.Board"/>.</param>
     /// <param name="priority">Animation layer priority. Higher priority requests take precedence.</param>
     /// <exception cref="ArgumentException"><paramref name="ride"/> does not identify a session.</exception>
