@@ -9775,7 +9775,8 @@
       "notAppliedAll": "Les mises à jour en attente n'ont pas été installées",
       "atStart": "À propos de votre dernière mise à jour",
       "needsAnswer": "Une mise à jour attend votre réponse",
-      "show": "Afficher"
+      "show": "Afficher",
+      "found": "La liste montre ce que vous pouvez mettre à jour. Rien n'a encore été téléchargé."
     },
     "undo": {
       "title": "Revenir en arrière",

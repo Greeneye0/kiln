@@ -10967,7 +10967,8 @@
       "notAppliedAll": "Gli aggiornamenti in attesa non sono stati installati",
       "atStart": "Sul tuo ultimo aggiornamento",
       "needsAnswer": "Un aggiornamento aspetta la tua risposta",
-      "show": "Mostra"
+      "show": "Mostra",
+      "found": "L'elenco mostra cosa puoi aggiornare. Non è stato ancora scaricato nulla."
     },
     "undo": {
       "title": "Torna indietro",

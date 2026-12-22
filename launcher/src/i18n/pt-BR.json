@@ -9612,7 +9612,8 @@
       "notAppliedAll": "As atualizações em espera não entraram",
       "atStart": "Sobre a sua última atualização",
       "needsAnswer": "Uma atualização precisa da sua resposta",
-      "show": "Mostrar"
+      "show": "Mostrar",
+      "found": "A lista mostra o que você pode atualizar. Nada foi baixado ainda."
     },
     "undo": {
       "title": "Voltar",

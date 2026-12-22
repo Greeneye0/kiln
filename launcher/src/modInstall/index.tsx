@@ -18,6 +18,9 @@ export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBefo
 /** After the daily check (shell/modUpdates.tsx). */
 export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
 
+/** Under "3 mods have an update" after a check (shell/modUpdates.tsx). */
+export const foundDetail = () => t("modInstall.toast.found");
+
 /** The settings page's search entries for the rows of [`AutoUpdateRows`]. */
 export function settingsItems(dist: Distribution | null): { id: string; label: string; hint: string; words: string[] }[] {
   if (dist !== "direct") return [];

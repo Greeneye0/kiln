@@ -199,12 +199,19 @@ test("a check that failed or is old says Couldn't check, offers no Update and ne
   await expect(row(page, "New Items").getByTestId("row-blocked")).toContainText("Couldn't check");
   await expect(updateButton(page, "New Items")).toHaveCount(0);
   await expect(list(page)).not.toContainText(/up to date/i);
+  const toast = (text: string) => page.locator(".k-toast").filter({ hasText: text });
+  // (another mod's source did answer) what is only remembered of New Items does not count
+  await expect(toast("1 mod has an update")).toBeVisible();
+  await row(page, "New Items").getByRole("button", { name: "Check again" }).click();
+  await expect(toast("The update check failed").filter({ hasText: "1 mod could not be checked." })).toBeVisible();
+  await expect(toast("No updates found")).toHaveCount(0);
   expect(await calls(page, "mod_updates_update")).toEqual([]);
 
   // back online, Check again brings the button back
   await updatesMock(page, "offline", false);
   await row(page, "New Items").getByRole("button", { name: "Check again" }).click();
   await expect(updateButton(page, "New Items")).toHaveText("Update 1.1.0");
+  await expect(toast("1 mod has an update").last()).toContainText("The list shows what you can update. Nothing was downloaded yet.");
   // it asks whatever is remembered (a failed check waits before the next one), and about this mod alone
   expect((await updatesMock(page, "calls") as unknown[]).at(-1)).toEqual({ refresh: true, mods: ["kiln/new-items"] });
   await expect(night).toContainText("Couldn't check");

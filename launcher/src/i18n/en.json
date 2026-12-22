@@ -11248,7 +11248,8 @@
       "notAppliedAll": "The waiting updates didn't go in",
       "atStart": "About your last update",
       "needsAnswer": "An update needs your answer",
-      "show": "Show"
+      "show": "Show",
+      "found": "The list shows what you can update. Nothing was downloaded yet."
     },
     "undo": {
       "title": "Go back",

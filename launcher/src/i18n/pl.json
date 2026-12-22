@@ -11507,7 +11507,8 @@
       "notAppliedAll": "Czekające aktualizacje nie weszły",
       "atStart": "O ostatniej aktualizacji",
       "needsAnswer": "Aktualizacja czeka na twoją odpowiedź",
-      "show": "Pokaż"
+      "show": "Pokaż",
+      "found": "Lista pokazuje, co możesz zaktualizować. Nic jeszcze nie pobrano."
     },
     "undo": {
       "title": "Wróć",

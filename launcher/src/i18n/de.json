@@ -9612,7 +9612,8 @@
       "notAppliedAll": "Die wartenden Updates wurden nicht eingebaut",
       "atStart": "Zu deinem letzten Update",
       "needsAnswer": "Ein Update braucht deine Antwort",
-      "show": "Anzeigen"
+      "show": "Anzeigen",
+      "found": "In der Liste siehst du, was du updaten kannst. Noch wurde nichts heruntergeladen."
     },
     "undo": {
       "title": "Zurückgehen",

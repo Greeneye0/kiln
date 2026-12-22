@@ -1,5 +1,6 @@
-// ./index.tsx for a build that installs no mod updates (Nexus Mods): the same names, doing nothing. vite.config.ts
-// puts this file in its place; the type check holds the two to the same shape.
+// ./index.tsx for a build that installs no mod updates (Nexus Mods): the same names, doing nothing, or saying what such
+// a build can do. vite.config.ts puts this file in its place; the type check holds the two to the same shape.
+import { t } from "../i18n";
 import type * as On from "./index";
 
 export const ModUpdateHost: typeof On.ModUpdateHost = () => null;
@@ -16,5 +17,6 @@ export const useAutomaticSettings: () => { data?: { choices: { automatic: boolea
 export const useModInstall: typeof On.useModInstall = () => null;
 export const beforePlay: typeof On.beforePlay = async () => {};
 export const afterDailyCheck: typeof On.afterDailyCheck = async () => {};
+export const foundDetail: typeof On.foundDetail = () => t("shell.modUpdates.foundDetail");
 export const settingsItems: typeof On.settingsItems = () => [];
 export type { ModInstall, RowMod } from "./index";

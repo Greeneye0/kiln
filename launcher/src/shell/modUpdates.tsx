@@ -15,7 +15,7 @@ import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
-import { afterDailyCheck, useAutomaticSettings } from "../modInstall";
+import { afterDailyCheck, foundDetail, useAutomaticSettings } from "../modInstall";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -89,10 +89,14 @@ export async function checkNow(qc: QueryClient, again?: string[]) {
   try {
     const all = await checkModUpdates(qc, again ? { refresh: true, mods: again } : {});
     const r = again ? { ...all, mods: all.mods.filter((m) => again.includes(`${m.libraryRef.kind}/${m.libraryRef.id}`)) } : all;
-    const n = r.mods.filter(up.hasUpdate).length;
-    const unknown = uncheckedCount(r);
-    if (n) toast.info(t("shell.modUpdates.found", { count: n }), t("shell.modUpdates.foundDetail"));
-    else toast.ok(t("shell.modUpdates.none"), unknown ? t("shell.modUpdates.unchecked", { count: unknown }) : undefined);
+    // what this check learned: an update that is only remembered, as its source did not answer now, was not checked
+    const n = r.mods.filter((m) => up.hasUpdate(m) && !m.stale).length;
+    const unknown = uncheckedCount(r) + r.mods.filter((m) => up.hasUpdate(m) && m.stale).length;
+    const unchecked = t("shell.modUpdates.unchecked", { count: unknown });
+    if (n) toast.info(t("shell.modUpdates.found", { count: n }), foundDetail());
+    // nobody answered: "No updates found" would be a guess
+    else if (unknown && unknown === r.mods.filter((m) => m.source && m.state !== "disabled").length) toast.info(t("shell.modUpdates.checkFailed"), unchecked);
+    else toast.ok(t("shell.modUpdates.none"), unknown ? unchecked : undefined);
   } catch (e) { toast.error(e, t("shell.modUpdates.checkFailed")); }
 }
 
