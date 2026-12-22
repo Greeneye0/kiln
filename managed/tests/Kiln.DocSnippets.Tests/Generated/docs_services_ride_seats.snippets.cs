@@ -19,7 +19,7 @@ private void TakeOffAtARun(RideSessionId ride, Vector3 way)
     if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return;
     var state = RideSeats.TakeOff(ride, new FlightTakeOff { Mode = FlightMode.Momentum, Style = TakeOffStyle.Running });
     if (state.Result == FlightResult.Accepted)
-        _ = CreatureControl.DriveFlight(lease, new FlightVelocity(way, way));  // counts from this step on
+        _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way));  // counts from this step on
 }
 
 private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
@@ -29,7 +29,7 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
     if (!check.Ok) _ = Chat.Tell(rider, $"Can't land here: {check.Reason}. Sneak and jump to let go.");
 }
 
-private void LetGo(RideSessionId ride) => _ = RideSeats.End(ride, RideExit.SafeFall);
+private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
 #line default
     }
 }
