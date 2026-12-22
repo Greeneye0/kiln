@@ -9,6 +9,7 @@ pub mod assets;
 pub use commands::mod_files;
 // data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
 pub mod buildpacks;
+pub mod channel_move;
 pub mod commands;
 /// The optional Discord features beside their commands: Rich Presence, the posts' refresh, reports, testers.
 pub mod community;

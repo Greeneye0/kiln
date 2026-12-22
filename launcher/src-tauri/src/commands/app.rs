@@ -87,6 +87,10 @@ pub struct LauncherSettings {
     /// dev.29 reads "beta" as absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<String>,
+    /// The first launcher with a stable release looked at the stored channel (channel_move.rs): a "dev" stored before 1.0
+    /// was its "Release". Left out while not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release_channel_moved: bool,
     /// The fire on Play (WebGL). Off: the plain Play button (Settings, Appearance).
     #[serde(default = "yes")]
     pub animated_fire: bool,
@@ -197,6 +201,7 @@ impl Default for LauncherSettings {
             back_up_saves: true,
             update_check: true,
             update_channel: None,
+            release_channel_moved: false,
             animated_fire: true,
             new_look: None,
             hearth_motion: None,
@@ -674,7 +679,9 @@ pub async fn save_settings(settings: LauncherSettings) -> Result<LauncherSetting
         let dirs = crate::state::dirs()?;
         let write = crate::state::settings_write();
         // the dialogs' folders are app_dialog_remember's: a page's settings may be older than the file's
-        settings.dialog_folders = crate::state::read_settings().map(|s| s.dialog_folders).unwrap_or_default();
+        let file = crate::state::read_settings().ok();
+        crate::channel_move::keep_moved(&mut settings, file.as_ref(), crate::channel_move::STABLE_RELEASED);
+        settings.dialog_folders = file.map(|s| s.dialog_folders).unwrap_or_default();
         kiln_manage::util::write_json_atomic(&dirs.settings(), &settings)?;
         drop(write);
         crate::supervise::apply_steamcmd(settings.steamcmd_path.as_deref());

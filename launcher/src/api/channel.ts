@@ -6,8 +6,9 @@
 import { formatLocale, t } from "../i18n";
 import type { UpdateChannel } from "./commands";
 
-/** Is there a stable release (an `X.Y.Z` without `-dev.N`)? Flip with the first one: then "stable" is the Release and
- *  the dev line becomes "Dev builds". */
+/** Is there a stable release (an `X.Y.Z` without `-dev.N`)? Flip with the first one, never in a test build: then "stable"
+ *  is the Release and the dev line becomes "Dev builds". The backend reads this line when it is built
+ *  (src-tauri/build.rs): the same launcher moves a stored "dev" to "stable" once (src-tauri/src/channel_move.rs). */
 export const STABLE_RELEASED = false;
 
 /** The channel's name in the UI. */
