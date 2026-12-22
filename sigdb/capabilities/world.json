@@ -385,7 +385,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:620",
+        "sigdb/symbols/server.d/world.json:655",
         "native/services/world/writes.cpp:587-592",
         "native/services/world/writes.cpp:472-484",
         "native/services/world/writes.cpp:885"
@@ -551,7 +551,7 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:588",
+        "sigdb/symbols/server.d/world.json:623",
         "native/services/world/world.cpp:123",
         "native/services/world/world.cpp:187",
         "native/services/queries/queries.cpp:342"
@@ -656,7 +656,7 @@
         "KilnWorldApi.component_hash"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:520",
+        "sigdb/symbols/server.d/world.json:555",
         "native/services/world/world.cpp:83",
         "native/services/world/world.cpp:121-123"
       ],
@@ -672,7 +672,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:543",
+        "sigdb/symbols/server.d/world.json:578",
         "native/services/world/world.cpp:85",
         "native/services/world/programs.cpp:1027-1038"
       ],
@@ -688,7 +688,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:534",
+        "sigdb/symbols/server.d/world.json:569",
         "native/services/world/world.cpp:84",
         "native/services/world/world.cpp:148-156"
       ],
@@ -1737,7 +1737,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:408",
         "native/services/world/rider_mount_contact.cpp:71-75",
-        "docs/re/rider-mount-contact.md:14"
+        "docs/re/rider-mount-contact.md:39"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes."
@@ -1793,7 +1793,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:421",
         "native/services/world/rider_mount_contact.cpp:83-100",
-        "docs/re/rider-mount-contact.md:14"
+        "docs/re/rider-mount-contact.md:39"
       ],
       "confidence": "checked",
       "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids."
@@ -1829,7 +1829,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:434",
         "native/services/world/rider_mount_contact.cpp:105-117",
-        "docs/re/rider-mount-contact.md:14"
+        "docs/re/rider-mount-contact.md:22-36"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed."

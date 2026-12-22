@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:324",
+          "at": "native/services/world/attachments.cpp:341",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:381-387",
-        "native/services/world/attachments.cpp:597-603",
-        "native/services/world/attachments.cpp:744-749"
+        "native/services/world/attachments.cpp:398-404",
+        "native/services/world/attachments.cpp:637-643",
+        "native/services/world/attachments.cpp:784-789"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:565-586",
+        "native/services/world/attachments.cpp:605-626",
         "native/services/world/attachment_lab_rider.h:23-65",
         "native/services/world/attachment_rider.h:107-135"
       ],
@@ -113,7 +113,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:322"
+          "at": "native/services/world/attachments.cpp:339"
         }
       ]
     },
@@ -141,7 +141,7 @@
       "writes": [
         {
           "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
-          "at": "native/services/world/attachments.cpp:128-131"
+          "at": "native/services/world/attachments.cpp:134-137"
         }
       ],
       "api": [
@@ -171,7 +171,7 @@
       },
       "api": [],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:133-137"
+        "native/core/abi/services/kiln_attachments.h:134-138"
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
@@ -225,12 +225,12 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:271"
+          "at": "native/services/world/attachments.cpp:288"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:226-254",
-        "native/services/world/attachments.cpp:708-721",
+        "native/services/world/attachments.cpp:243-271",
+        "native/services/world/attachments.cpp:748-761",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
@@ -276,7 +276,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:271"
+          "at": "native/services/world/attachments.cpp:288"
         }
       ]
     }
