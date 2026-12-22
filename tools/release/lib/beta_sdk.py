@@ -176,7 +176,8 @@ def _pattern(line):
 
 
 def load_words(path, repo):
-    """([(line number, pattern)], [allowed patterns]) from the list, which must exist, hold a term and be outside `repo`."""
+    """([(line number, pattern, _quick's look for it)], [allowed patterns]) from the list, which must exist, hold a term and
+    be outside `repo`."""
     path = Path(path).expanduser()
     if not path.is_file():
         raise Cannot(f"no list of private words at {path} (KILN_PRIVATE_WORDS, releasing.md): a test build's SDK is not "
@@ -199,10 +200,24 @@ def load_words(path, repo):
         if allow:
             allowed.append(pattern)
         else:
-            terms.append((number, pattern))
+            terms.append((number, pattern, _quick(line)))
     if not terms:
         raise Cannot(f"{path} holds no term: an empty list checks nothing")
     return terms, allowed
+
+
+def _fold(text):
+    """`text` so that a plain search finds whatever a pattern's IGNORECASE does: lower case, and the three letters that
+    IGNORECASE takes for an ASCII one where lower() does not."""
+    return text.lower().replace("i\u0307", "i").replace("\u0131", "i").replace("\u017f", "s")
+
+
+def _quick(line):
+    """Whether a folded text may hold this list line's term: true wherever its pattern matches, and much faster, since a
+    release holds hundreds of megabytes of text and IGNORECASE patterns try every letter."""
+    parts = [_fold(p) for p in re.split(SEPARATOR, line.removeprefix("=").strip()) if p]
+    together = re.compile(SEPARATOR.join(map(re.escape, parts)))
+    return lambda folded: all(p in folded for p in parts) and (len(parts) == 1 or together.search(folded) is not None)
 
 
 def _texts(data):
@@ -222,8 +237,12 @@ class Words:
         self.hits, self.seen, self.files = [], set(), 0
 
     def text(self, where, text):
+        folded = _fold(text)
+        terms = [(number, pattern) for number, pattern, quick in self.terms if quick(folded)]
+        if not terms:
+            return
         spans = [m.span() for a in self.allowed for m in a.finditer(text)]
-        for number, pattern in self.terms:
+        for number, pattern in terms:
             for m in pattern.finditer(text):
                 if not any(lo <= m.start() and m.end() <= hi for lo, hi in spans):
                     line = text.count("\n", 0, m.start()) + 1
