@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (import slot of coreclr.dll and a thread of its own, both through Win32 calls: no game memory or game function)
 // Wine only: how the .NET runtime stops a mod's computing thread for a garbage collection.
 //
 // A collection first stops every managed thread. The runtime (seen in 10.0.12 and 10.0.14) interrupts a thread that is
