@@ -235,7 +235,7 @@ Placement-helper text never appears in `AnimalInfo.DisplayName`. `Spawn.Inspect`
 | `AnimalTargetInfo` (since 0.2.0-dev.32.37) | for a placed bed or feeder (since 0.2.0-dev.33.7): the name of the item that placed it (ungated — a bed or feeder is a placed prop by definition); then the template's `DisplayName`, derived from the template name |
 | `AnimalInfo` (since 0.2.0-dev.32.37) | since 0.2.0-dev.33.19, the animal item's name, then the readable `KindName`, then "Animal" and the entity id |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, Kiln's shipped English name (since 0.2.0-dev.32.37), "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
-| `SkillNode` (and `DisplayNameIn`), `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | the game's text of the node's name tag, the mod's own text of it (a node a mod adds, or one a `GameTree.Edit` renamed), derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
+| `SkillNode` (and `DisplayNameIn`), `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | the game's text of the node's name tag, the mod's own text of it (a node a mod adds, or one a `GameTree.Edit` renamed; from the moment a world loads the changed tree), derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
 | `KnowledgeNpc`, `JournalQuest`, `Spire`, `FlameShrine`, `Boss`, `Survivor` (and `DisplayNameIn`) | the game's text of `NameTag`, derived from the debug name or id |
 | `QuestEntry` (and `DisplayNameIn`) | vanilla: as `JournalQuest`; a Kiln quest: its definition's name (Mod) |
 | `SurvivorInfo` | derived from `DebugName` (its roster read has no name tag: `KnowledgeNpc` and `Survivor` have the game's name) |

@@ -112,9 +112,10 @@ public readonly record struct SkillNode(
     int Incoming, int Outgoing, int Index, float UiX, float UiY)
 {
     /// <summary>The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its
-    /// name (in the game's text language on a game client; English from a Kiln catalog on a server), else one made from
-    /// its id ("Skill 81d8b64f").</summary>
-    /// <remarks>Any thread; never waits (the game's skill tree is read in the background the first time).</remarks>
+    /// name (in the game's text language on a game client; English from a Kiln catalog on a server), else the text a mod gave
+    /// it (a node it added or renamed), else one made from its id ("Skill 81d8b64f").</summary>
+    /// <remarks>Any thread; never waits (the game's skill tree is read in the background the first time, and again when Kiln
+    /// serves a tree mods changed).</remarks>
     public string DisplayName => DisplayNames.SkillNode(Id).Name;
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
