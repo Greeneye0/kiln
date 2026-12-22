@@ -154,8 +154,8 @@ internal static unsafe class WorldTablesEvents
                 _faultedAt=key;error="worldtables change notifications missed a change (they read again at the next one): "+e.Message;
             }
         }
+        if(pending is not null)foreach(var ev in pending)Events.Post(ev);  // what was read before the error, as before
         if(error is not null)BlocksBridge.Log(LogLevel.Error,error);
-        if(pending is not null)foreach(var ev in pending)Events.Post(ev);
     }
     private static void Observe(string name,CapacityInfo current,ref List<KilnEvent>? pending)
     {

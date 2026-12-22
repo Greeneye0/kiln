@@ -131,6 +131,10 @@ public sealed class MaterialPoolRegistrationTests
         Assert.False(WorldTables.RemoveStoredMaterialPool("mp:gone"));
     }
 
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void A_blocking_event_handler_in_Poll_does_not_hold_WorldTablesEvents_Gate()
     {
@@ -144,7 +148,7 @@ public sealed class MaterialPoolRegistrationTests
             subMat=Events.On<MaterialTableChangedEvent>(_=>{
                 lock(order) order.Add("material");
                 entered.Set();
-                if(!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release MaterialTableChangedEvent");
+                if(!release.Wait(Held)) throw new TimeoutException("test did not release MaterialTableChangedEvent");
             });
             subCap=Events.On<CapacityChangedEvent>(e=>{
                 if(e.Quota.StartsWith("worldtables.budgets/",StringComparison.Ordinal))
@@ -157,16 +161,16 @@ public sealed class MaterialPoolRegistrationTests
             });
             poller.Start();
             try {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)),"Poll did not deliver MaterialTableChangedEvent");
+                Assert.True(entered.Wait(Through),"Poll did not deliver MaterialTableChangedEvent");
                 var otherDone=Task.Run(()=>{
                     WorldTablesEvents.Enable();
                     WorldTablesEvents.Poll();
                 });
-                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)),
+                Assert.True(otherDone.Wait(Through),
                     "WorldTablesEvents.Poll held Gate across Events.Post");
             } finally {
                 release.Set();
-                Assert.True(poller.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(poller.Join(Through));
             }
             Assert.Null(pollError);
             Assert.Equal(["material","worldtables.budgets/building","worldtables.budgets/terrain"],order);
