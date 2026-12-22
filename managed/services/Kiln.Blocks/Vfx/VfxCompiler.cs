@@ -35,6 +35,8 @@ internal static partial class Compiler
         VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's five for it (WithVfxParameters, VfxCarried)
         var definition = VfxDefinition(v);
         var (seconds, loops) = VfxTiming.Of(v);
+        // the relay sends a running effect with decals to players who come later (VfxRelay.Resend)
+        VfxRelay.NoteDecals(guid, v.Decals is { Count: > 0 } ? loops ? VfxRelay.LoopKillSeconds : seconds : null);
         low.Json["vfx"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
         low.Json["loops"] = loops;

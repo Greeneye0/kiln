@@ -537,7 +537,8 @@ public sealed record VfxStatus(
 /// <see cref="PlayOn"/>, <see cref="PlayFor"/>, <see cref="Stop"/> and <see cref="Set(VfxHandle,string,float)"/> are relayed to Kiln clients
 /// on the channel <c>kiln:vfx</c> (vanilla clients see nothing new); a host's own client plays them directly. The handle is
 /// <see cref="VfxHandle.IsRemote"/>. Prefer data for what every player must see: an effect started by a replicated entity, sequence or
-/// buff also reaches joiners and vanilla clients.</para>
+/// buff also reaches joiners and vanilla clients. One relayed play reaches later players too (since 1.0): an effect of a VFX block with decals,
+/// which the server sends to a Kiln client that joins or comes in range while it lasts.</para>
 /// <para><b>How long.</b> The game has no "finished" signal. A one-shot (<c>lifetime</c> null on PlayAt) is stopped after the length of the
 /// effect: for a VFX block, its delay, duration and longest particle life; otherwise what its resource gives (the larger of its kill time and
 /// its duration + lifetime parameters, 10 s if it says nothing, 1 to 60 s). After a stop the
@@ -659,7 +660,9 @@ public static unsafe partial class Vfx
     /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
     /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
-    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 1024
+    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s; an effect of a VFX block with decals is
+    /// the exception, whose length it knows). <c>age</c> of a Kiln VFX reads the age it has now here too: what the play gave plus the
+    /// time since. The server keeps at least the 1024
     /// newest effects it relayed (2048 at most). It has no VFX: it does not know the defaults, and does not check the name
     /// against the VFX.</para>
     /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),

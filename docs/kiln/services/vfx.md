@@ -46,8 +46,8 @@ Vfx.Preload(Boom);                                                              
   holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
   once, with any an earlier unload left waiting. A host's own copies
   stop at once. A late call (code of a mod that has unloaded) relays nothing (since 1.0).
-  Vanilla clients see nothing, and a joiner doesn't see what started before. For what every player must see, start the effect from data: an entity, a
-  sequence or a buff.
+  Vanilla clients see nothing, and a joiner doesn't see what started before, except an effect with [ground decals](#how-long-an-effect-runs). For
+  what every player must see, start the effect from data: an entity, a sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
 
@@ -244,6 +244,12 @@ or after the `lifetime` the play gave. A start whose `age` is past the length en
 kiln.vfx sends its `age` to the instance about four times a second, so an instance that comes back from parking (which runs its modules from the first
 tick again) goes on at the point it has reached instead of starting over. `Vfx.TryGet(handle, "age", …)` reads that age; a `Set` of it on a running effect
 is refused.
+
+A server's `PlayAt` and `PlayOn` of such an effect also reach the players who come later. While it lasts, the server looks about once a second (every 30
+ticks) for Kiln clients within the play's `radius` that don't have it, and sends it to them: where it is now (the last `Move`, or its entity), with the
+last values given by `Set`, the `age` it has, and what is left of its `lifetime`. A client gets at most 32 a look, the nearest first, and the rest at the
+next one. Not sent later: a `PlayFor` (that one player's), and an effect that was stopped or whose mod unloaded. The server takes the length from the
+block, and counts 10 s for a looping block played without a `lifetime`.
 
 ## The guard
 `VfxResolve` aborts the process on a GUID the VFX system didn't register. Kiln checks three times:

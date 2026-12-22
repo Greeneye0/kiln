@@ -272,6 +272,9 @@ internal static class VfxLayouts
     /// <summary>A mod's VFX, by the name it was given.</summary>
     public static void NoteKiln(Guid vfx, string mod, string name) => KilnNames.TryAdd(vfx, (mod, name));
 
+    /// <summary>A mod's VFX that was noted: a Kiln VFX, with Kiln's parameters.</summary>
+    public static bool IsKilns(Guid vfx) => KilnNames.ContainsKey(vfx);
+
     public static VfxLayout? Of(Guid vfx)
     {
         if (vfx == Guid.Empty) return null;
