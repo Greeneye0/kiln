@@ -92,12 +92,15 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         has_work.store(false, std::memory_order_release);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
-    // A take-off at a run: until the engine flies, the newest order goes on, so no step is without a driver.
+    // A take-off at a run: until the engine flies, the newest order goes on, so no step is without a driver. An order to
+    // stand is none: a ride seat gives one in every step in which the mod steers, and the run would brake.
     for (const auto& [entity, prev] : applied) {
-        if (next.contains(entity) || !flight_entering(entity)) continue;
+        const auto it = next.find(entity);
+        if (it != next.end() && (it->second.command.speed || it->second.sequence != prev.sequence)) continue;
+        if (!flight_entering(entity)) continue;
         auto held = prev;
         held.jump = false;
-        next.emplace(entity, held);
+        next.insert_or_assign(entity, held);
     }
     settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
