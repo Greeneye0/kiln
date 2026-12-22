@@ -5,7 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../build}/core-tests
 mkdir -p "$out"
-# clang, not the runners' CXX=g++: with g++ 16, ThreadSanitizer reports a race across a std::latch that waits inside libstdc++
+# clang, not the runners' CXX=g++. With either, a std::latch wait that ends inside libstdc++ 16 is invisible to ThreadSanitizer,
+# so these tests wait through latch_wait.h
 cxx=${KILN_CLANGXX:-clang++}
 for mode in address,undefined thread; do
     echo "== community observation test ($mode)"

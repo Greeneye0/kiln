@@ -6,10 +6,13 @@
 #include <string>
 #include <vector>
 namespace kvx_pending {
-constexpr size_t kFiles = 2048 - 1575;
+// A bound on the reading only; the cook's budget decides what fits the running game. A stored file is one VFX or one material, so the
+// VFX slots a game leaves free are not the number: client 27410447 has room for 437 VFX and 693 materials.
+constexpr size_t kFiles = 2048;
 constexpr size_t kFileBytes = 65536; // the existing content pending reader's file bound
 constexpr size_t kEntries = kFiles * 4;
-struct Budget { size_t files=0, entries=0; uint64_t bytes=0, byte_limit=uint64_t{kFiles}*kFileBytes; std::vector<std::string> skipped; };
+constexpr uint64_t kTotalBytes = uint64_t{32} << 20;
+struct Budget { size_t files=0, entries=0; uint64_t bytes=0, byte_limit=kTotalBytes; std::vector<std::string> skipped; };
 template<class Read, class Reject>
 auto read(const std::filesystem::path& root,const std::filesystem::path& folder,Budget& budget,Read reader,Reject reject) {
     namespace fs=std::filesystem;

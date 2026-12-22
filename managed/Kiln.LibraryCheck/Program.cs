@@ -3,6 +3,7 @@
 // No mod assembly is loaded, no author is constructed, and nothing is published.
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kiln;
@@ -48,7 +49,12 @@ internal static class Program
             var request = JsonSerializer.Deserialize<Request>(bytes, Json);
             if (request is not { Format: 1, Mode: "server" or "client" or "hosted", Files.Length: <= 4096, Order: not null })
                 throw new InvalidDataException("Unsupported library check request.");
-            Check(request);
+            if (Check(request) is { } order)
+            {
+                // Built from checked mod ids only, and longer than Sanitize keeps: both orders must arrive whole.
+                Console.WriteLine(JsonSerializer.Serialize(new { format = 1, digest, accepted = false, reason = order }));
+                return 1;
+            }
             Console.WriteLine(JsonSerializer.Serialize(new { format = 1, digest, accepted = true }));
             return 0;
         }
@@ -131,7 +137,25 @@ internal static class Program
         }
     }
 
-    private static void Check(Request request)
+    // The CLI reads at most 8 KiB of the reply. Each order gets 1500 characters; a longer one is shown from the first
+    // place where the two part.
+    private const int OrderChars = 1500;
+
+    private static string ShowOrder(string[] ids, int same)
+    {
+        var from = ids.Sum(id => id.Length + 2) <= OrderChars ? 0 : same;
+        var text = new StringBuilder(from == 0 ? "" : $"(after the same first {from}) ");
+        for (var i = from; i < ids.Length; i++)
+        {
+            if (i > from && text.Length + ids[i].Length > OrderChars) return $"{text} and {ids.Length - i} more";
+            text.Append(i > from ? ", " : "").Append(ids[i]);
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Null when the selection is accepted; the refusal when the loader has the same packages in another order.
+    /// Every other refusal is an <see cref="InvalidDataException"/>.</summary>
+    private static string? Check(Request request)
     {
         var candidates = new List<ModCandidate>();
         foreach (var file in request.Files)
@@ -179,7 +203,12 @@ internal static class Program
         }
         var resolved = Resolve(env);
         if (env.ShareHostedSources) resolved = Resolve(env with { Hosting = true });
-        if (!resolved.Order.Select(c => c.Id).SequenceEqual(request.Order, StringComparer.Ordinal))
+        var loader = resolved.Order.Select(c => c.Id).ToArray();
+        if (loader.SequenceEqual(request.Order, StringComparer.Ordinal)) return null;
+        if (!loader.Order(StringComparer.Ordinal).SequenceEqual(request.Order.Order(StringComparer.Ordinal), StringComparer.Ordinal))
             throw new InvalidDataException("The loader selected different packages. Check the target role and dependencies.");
+        var same = loader.Zip(request.Order).TakeWhile(p => p.First == p.Second).Count();
+        return "The loader selected the same packages in a different order. " +
+            $"Loader order: {ShowOrder(loader, same)}. Requested order: {ShowOrder(request.Order, same)}.";
     }
 }
