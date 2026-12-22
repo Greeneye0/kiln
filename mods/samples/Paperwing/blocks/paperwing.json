@@ -129,12 +129,8 @@
       "body": "paperwing-body",
       "animation": "paperwing-mount-moves",
       "ai": {
-        "template": "Enemy_Vulture_Hover_Roaming_Coldheights",
-        "faction": "PlayerAlly",
-        "flight": {
-          "startsFlying": false,
-          "fallsWhenHit": false
-        }
+        "like": "vukah",
+        "faction": "PlayerAlly"
       }
     }
   }
