@@ -5,6 +5,7 @@ Any timeout or lost device ends the process at once with exit code 3. Nothing re
 """
 import ctypes
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -34,11 +35,16 @@ BLEND = {"Zero": 0, "One": 1, "SrcColor": 2, "InvSrcColor": 3, "SrcAlpha": 6, "I
 CMP = {"Never": 0, "Less": 1, "Equal": 2, "LessEqual": 3, "Greater": 4, "NotEqual": 5, "GreaterEqual": 6, "Always": 7}
 CULL = {"None": 0, "Front": 1, "Back": 2}
 TIMEOUT_MS = 2000
+LIBRARY = "libvfxgpu.dylib" if sys.platform == "darwin" else "libvfxgpu.so"   # what gpu/build.sh writes
 
 
 class Gpu:
     def __init__(self, name, validate=0):
-        lib = ctypes.CDLL(str(OUT / "libvfxgpu.so"))
+        try:
+            lib = ctypes.CDLL(str(OUT / LIBRARY))
+        except OSError as e:
+            print(f"the GPU runner doesn't load: {e}\nBuild it with gpu/build.sh and the same KILN_OUT.", flush=True)
+            sys.exit(4)
         lib.vg_validation_report.argtypes = [ctypes.c_char_p, ctypes.c_int]
         lib.vg_tag.argtypes = [ctypes.c_char_p]
         lib.vg_image_bc7.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint64]
@@ -55,8 +61,12 @@ class Gpu:
             print("--validate needs VK_LAYER_KHRONOS_validation, which isn't installed (vulkan-validation-layers, or the Vulkan SDK). "
                   "Install it, or run without --validate.", flush=True)
             sys.exit(4)
+        if r == -9:   # VK_ERROR_INCOMPATIBLE_DRIVER: the loader found no driver at all
+            print("no Vulkan driver found. " + ("macOS needs MoltenVK: brew install molten-vk vulkan-loader, or the Vulkan SDK with VULKAN_SDK set."
+                                                if sys.platform == "darwin" else "Install your graphics card's Vulkan driver."), flush=True)
+            sys.exit(4)
         if r:
-            self.fatal(f"vg_init {r}")
+            self.fatal(f"vg_init {r}" + (f" (no Vulkan device has {name!r} in its name)" if r == -2 else ""))
         self.info = info.value.decode()
         print("device:", self.info, flush=True)
 
@@ -90,7 +100,11 @@ class Gpu:
         spv = OUT / "gpuav_control.spv"
         src.write_text("#version 450\nlayout(local_size_x = 1) in;\nlayout(set = 0, binding = 0) buffer B { uint v[]; } b;\n"
                        "void main() { b.v[0] = b.v[16]; }\n")
-        subprocess.run(["glslc", "--target-env=vulkan1.2", "-O0", str(src), "-o", str(spv)], check=True)
+        if shutil.which("glslc"):
+            compiler = ["glslc", "--target-env=vulkan1.2", "-O0"]
+        else:   # macOS often has only this one
+            compiler = ["glslangValidator", "-V", "--target-env", "vulkan1.2"]
+        subprocess.run([*compiler, str(src), "-o", str(spv)], check=True)
         code = spv.read_bytes()
         self.lib.vg_validation_hold(1)
         layout = self.layout([[(7, 1, 0)]], 0)
@@ -186,13 +200,14 @@ def layout_from_modules(gpu, codes, push):
     sets = []
     for s in range(max(k[0] for k in used) + 1):
         top = max((k[1] for k in used if k[0] == s), default=-1)
-        # Holes are storage buffers nothing reads, kept so binding numbers stay the module's.
-        sets.append([(used.get((s, b), 7), 1, 1) for b in range(top + 1)])
+        # A hole keeps its binding number and holds no descriptor: a device may allow as few as 31 storage buffers (MoltenVK).
+        sets.append([(used.get((s, b), 7), int((s, b) in used), 1) for b in range(top + 1)])
     lid = gpu.layout(sets, push)
     for s, row in enumerate(sets):
         for b in range(len(row)):
-            gpu.ok(gpu.lib.vg_bind_buffer(lid, s, b, -1), "null buffer")
-            DERIVED.add((s, b))
+            if (s, b) in used:
+                gpu.ok(gpu.lib.vg_bind_buffer(lid, s, b, -1), "null buffer")
+                DERIVED.add((s, b))
     return lid
 
 

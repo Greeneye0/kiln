@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A small headless Vulkan runner for the VFX modules: no window, no swapchain, no game. Python drives it (test/gpu.py).
+// Linux, and macOS through MoltenVK (a portability driver without null descriptors: dummies stand in for them).
 //
 // Safety: every submit waits on a fence with a short timeout. A timeout or a lost device latches the library: every later
 // call fails at once, and the caller is expected to end the process. Nothing retries.
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -18,7 +20,8 @@ namespace {
 
 struct Buffer { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
 struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkFormat format = VK_FORMAT_UNDEFINED;
-               uint32_t w = 0, h = 0, d = 1; uint32_t bytes = 4; VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT; };
+               uint32_t w = 0, h = 0, d = 1; uint32_t bytes = 4; VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+               VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED; };   // targets only, kept by the recording functions
 struct Layout { VkPipelineLayout layout = VK_NULL_HANDLE; std::vector<VkDescriptorSetLayout> setLayouts; std::vector<VkDescriptorSet> sets;
                 std::vector<std::vector<VkDescriptorType>> types; };
 
@@ -42,6 +45,8 @@ std::vector<Layout> g_layouts;
 std::vector<VkPipeline> g_pipelines;
 VkPipelineBindPoint g_boundPoint = VK_PIPELINE_BIND_POINT_COMPUTE;
 int g_boundLayout = -1;
+bool g_nullDescriptors = true;   // false (MoltenVK): the three below stand in for "nothing bound"
+int g_noBuffer = -1, g_noSampled = -1, g_noStorage = -1;
 
 // Validation messages, one record per message id and severity.
 struct Finding { std::string severity, id, firstTag, firstText; int count = 0; };
@@ -106,6 +111,15 @@ int oneShot(void (*record)(VkCommandBuffer, void*), void* user, uint32_t timeout
     return 0;
 }
 
+#ifdef __APPLE__
+bool hasExtension(const std::vector<VkExtensionProperties>& all, const char* name)
+{
+    for (auto& e : all)
+        if (strcmp(e.extensionName, name) == 0) return true;
+    return false;
+}
+#endif
+
 void imageBarrier(VkCommandBuffer c, const Image& im, VkImageLayout from, VkImageLayout to, VkAccessFlags sa, VkAccessFlags da,
                   VkPipelineStageFlags ss, VkPipelineStageFlags ds)
 {
@@ -122,6 +136,8 @@ void imageBarrier(VkCommandBuffer c, const Image& im, VkImageLayout from, VkImag
 extern "C" {
 
 int vg_lost(void) { return g_lost; }
+int vg_buffer(uint64_t size);
+int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels);
 
 // Labels later validation messages with what the caller is doing.
 void vg_tag(const char* tag)
@@ -177,7 +193,19 @@ int vg_init(const char* name, int validate, char* info, int cap)
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;
     const char* layer = "VK_LAYER_KHRONOS_validation";
-    const char* instExts[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME};
+    std::vector<const char*> instExts;
+#ifdef __APPLE__
+    uint32_t ien = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &ien, nullptr);
+    std::vector<VkExtensionProperties> offered(ien);
+    vkEnumerateInstanceExtensionProperties(nullptr, &ien, offered.data());
+    if (hasExtension(offered, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {   // lets the loader list MoltenVK
+        instExts.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+        ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    }
+    // Fast math lets Metal drop NaN and infinity tests and reorder sums. The user's own setting still wins.
+    setenv("MVK_CONFIG_FAST_MATH_ENABLED", "0", 0);
+#endif
     VkValidationFeatureEnableEXT enables[2];
     VkValidationFeaturesEXT features{VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
     VkDebugUtilsMessengerCreateInfoEXT mi{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
@@ -206,9 +234,11 @@ int vg_init(const char* name, int validate, char* info, int cap)
         ici.pNext = &mi;
         ici.enabledLayerCount = 1;
         ici.ppEnabledLayerNames = &layer;
-        ici.enabledExtensionCount = 2;
-        ici.ppEnabledExtensionNames = instExts;
+        instExts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        instExts.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     }
+    ici.enabledExtensionCount = (uint32_t)instExts.size();
+    ici.ppEnabledExtensionNames = instExts.data();
     CHECK(vkCreateInstance(&ici, nullptr, &g_instance), "instance");
     if (validate) {
         auto create = (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(g_instance, "vkCreateDebugUtilsMessengerEXT");
@@ -239,9 +269,22 @@ int vg_init(const char* name, int validate, char* info, int cap)
         if ((qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qf[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { g_family = i; break; }
     if (g_family == UINT32_MAX) return -3;
 
+    std::vector<const char*> exts;
+#ifdef __APPLE__
+    uint32_t den = 0;
+    vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &den, nullptr);
+    std::vector<VkExtensionProperties> device(den);
+    vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &den, device.data());
+    const bool robustness2 = hasExtension(device, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+    if (hasExtension(device, "VK_KHR_portability_subset")) exts.push_back("VK_KHR_portability_subset");   // must be on if offered
+#else
+    const bool robustness2 = true;   // the game needs it: a device without it is refused below
+#endif
+    if (robustness2) exts.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+
     VkPhysicalDeviceRobustness2FeaturesEXT rb{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-    f13.pNext = &rb;
+    f13.pNext = robustness2 ? &rb : nullptr;
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     f12.pNext = &f13;
     VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
@@ -271,13 +314,12 @@ int vg_init(const char* name, int validate, char* info, int cap)
     qi.queueFamilyIndex = g_family;
     qi.queueCount = 1;
     qi.pQueuePriorities = &prio;
-    const char* exts[] = {VK_EXT_ROBUSTNESS_2_EXTENSION_NAME};
     VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     di.pNext = &f2;
     di.queueCreateInfoCount = 1;
     di.pQueueCreateInfos = &qi;
-    di.enabledExtensionCount = 1;
-    di.ppEnabledExtensionNames = exts;
+    di.enabledExtensionCount = (uint32_t)exts.size();
+    di.ppEnabledExtensionNames = exts.data();
     CHECK(vkCreateDevice(g_phys, &di, nullptr, &g_dev), "device");
     vkGetDeviceQueue(g_dev, g_family, 0, &g_queue);
 
@@ -310,6 +352,16 @@ int vg_init(const char* name, int validate, char* info, int cap)
     qp.queryCount = 2;
     CHECK(vkCreateQueryPool(g_dev, &qp, nullptr, &g_query), "query pool");
 
+    g_nullDescriptors = robustness2 && rb.nullDescriptor;
+    if (!g_nullDescriptors) {
+        // Zeroed once. A write through a dummy would stay, unlike one through a null descriptor; no VFX module makes one.
+        const uint32_t zero = 0;
+        g_noBuffer = vg_buffer(65536);
+        g_noSampled = vg_image(1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, 4, 0, &zero);
+        g_noStorage = vg_image(1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, 4, 5, nullptr);
+        if (g_noBuffer < 0 || g_noSampled < 0 || g_noStorage < 0) return -5;
+    }
+
     if (info && cap > 0) {
         VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
         VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
@@ -317,7 +369,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
         vkGetPhysicalDeviceProperties2(g_phys, &p2);
         snprintf(info, cap, "%s; api %u.%u.%u; driver 0x%x; queue family %u; subgroup size %u; robustBufferAccess %d, nullDescriptor %u, scalarBlockLayout %u; validation %d",
                  props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion),
-                 props.driverVersion, g_family, sub.subgroupSize, validate == 2 ? 0 : 1, rb.nullDescriptor, f12.scalarBlockLayout, validate);
+                 props.driverVersion, g_family, sub.subgroupSize, validate == 2 ? 0 : 1, unsigned(g_nullDescriptors), f12.scalarBlockLayout, validate);
     }
     return 0;
 }
@@ -438,12 +490,13 @@ int vg_layout(int nSets, const int* setCounts, const int* types, const int* coun
     return (int)g_layouts.size() - 1;
 }
 
-// buf < 0: a null descriptor.
+// buf < 0: a null descriptor, or the dummy buffer where the device has none.
 int vg_bind_buffer(int layout, int set, int binding, int buf)
 {
     ALIVE();
     Layout& L = g_layouts[layout];
     VkDescriptorBufferInfo bi{};
+    if (buf < 0 && !g_nullDescriptors) buf = g_noBuffer;
     bi.buffer = buf < 0 ? VK_NULL_HANDLE : g_buffers[buf].buf;
     bi.offset = 0;
     bi.range = VK_WHOLE_SIZE;
@@ -457,14 +510,15 @@ int vg_bind_buffer(int layout, int set, int binding, int buf)
     return 0;
 }
 
-// image < 0: a null descriptor.
+// image < 0: a null descriptor, or a dummy image where the device has none.
 int vg_bind_image(int layout, int set, int binding, int element, int image)
 {
     ALIVE();
     Layout& L = g_layouts[layout];
     VkDescriptorImageInfo ii{};
-    ii.imageView = image < 0 ? VK_NULL_HANDLE : g_images[image].view;
     VkDescriptorType t = L.types[set][binding];
+    if (image < 0 && !g_nullDescriptors) image = t == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? g_noStorage : g_noSampled;
+    ii.imageView = image < 0 ? VK_NULL_HANDLE : g_images[image].view;
     ii.imageLayout = t == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = L.sets[set];
@@ -577,9 +631,13 @@ int vg_graphics_pipeline(int layout, const void* vs, size_t vsSize, const char* 
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = (uint32_t)att.size();
     cb.pAttachments = att.data();
-    VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    bool constants = false;
+    for (int i = 0; i < nTargets; i++)
+        for (int k = 1; k < 5; k++)
+            constants = constants || (blend[i * 5] && blend[i * 5 + k] >= VK_BLEND_FACTOR_CONSTANT_COLOR && blend[i * 5 + k] <= VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA);
+    VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
     VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = 2;
+    dy.dynamicStateCount = constants ? 3 : 2;
     dy.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = (uint32_t)fmts.size();
@@ -609,14 +667,15 @@ int vg_graphics_pipeline(int layout, const void* vs, size_t vsSize, const char* 
 }
 
 // ---- images -----------------------------------------------------------------------------------------------------------
-// kind 0: sampled, uploaded from pixels. kind 1: colour target. kind 2: depth target.
+// kind 0: sampled, uploaded from pixels. kind 1: colour target. kind 2: depth target. kind 3: colour target that is also sampled.
+// kind 4: depth target that is also sampled. kind 5: storage image (the dummy of vg_init), left in the general layout.
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels)
 {
     ALIVE();
     Image im;
     im.format = (VkFormat)format;
     im.w = w; im.h = h; im.d = d; im.bytes = bytesPerPixel;
-    im.aspect = kind == 2 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    im.aspect = kind == 2 || kind == 4 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = d > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     ci.format = im.format;
@@ -624,9 +683,13 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
     ci.mipLevels = ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = kind == 0 ? (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-             : kind == 1 ? (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
-                         : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    const VkImageUsageFlags usage[] = {VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_USAGE_STORAGE_BIT};
+    ci.usage = usage[kind];
     CHECK(vkCreateImage(g_dev, &ci, nullptr, &im.img), "image");
     VkMemoryRequirements mr{};
     vkGetImageMemoryRequirements(g_dev, im.img, &mr);
@@ -660,6 +723,13 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
                          VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         }, &ctx, 2000);
         vg_buffer_free(stagingId);
+        if (r) return r;
+    }
+    if (kind == 5) {
+        int r = oneShot([](VkCommandBuffer c, void* u) {
+            imageBarrier(c, *(Image*)u, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_READ_BIT,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        }, &im, 2000);
         if (r) return r;
     }
     return id;
@@ -830,15 +900,105 @@ int vg_cmd_render(int nColors, const int* colors, int depth, int pipeline, int l
     VkRect2D sc{{0, 0}, {w, h}};
     vkCmdSetViewport(g_cmd, 0, 1, &vp);
     vkCmdSetScissor(g_cmd, 0, 1, &sc);
+    const float noConstants[4] = {};   // a pipeline that blends with constants takes them from the command buffer
+    vkCmdSetBlendConstants(g_cmd, noConstants);
     vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
     bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT16);
     if (count) vkCmdDrawIndexedIndirect(g_cmd, g_buffers[indirectBuf].buf, 0, count, stride);
     vkCmdEndRendering(g_cmd);
-    for (int i = 0; i < nColors; i++)
+    for (int i = 0; i < nColors; i++) {
         imageBarrier(g_cmd, g_images[colors[i]], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                      VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        g_images[colors[i]].layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    }
     return 0;
+}
+
+// ---- several passes in one command buffer: render to a target, sample it in the next pass --------------------------------
+// Between vg_begin and vg_submit_wait. The barriers are the broad kind: a picture tool, not a renderer to tune.
+
+static void moveImage(int id, VkImageLayout to, bool keep)
+{
+    Image& im = g_images[id];
+    imageBarrier(g_cmd, im, keep ? im.layout : VK_IMAGE_LAYOUT_UNDEFINED, to, VK_ACCESS_MEMORY_WRITE_BIT,
+                 VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    im.layout = to;
+}
+
+// Makes an image readable by the following passes' shaders.
+void vg_cmd_sample(int image) { moveImage(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true); }
+
+// depth < 0: none. keep 0: colours are cleared to `clear`, depth to 0 (reverse-Z: far). keep 1: both keep what they hold.
+// The viewport is upside down (height < 0), so clip space has y up as in OpenGL and row 0 of the image is the top of the picture.
+void vg_cmd_pass_begin(int nColors, const int* colors, int depth, int keep, const float* clear)
+{
+    std::vector<VkRenderingAttachmentInfo> atts(nColors);
+    for (int i = 0; i < nColors; i++) {
+        moveImage(colors[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, keep != 0);
+        atts[i] = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        atts[i].imageView = g_images[colors[i]].view;
+        atts[i].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        atts[i].loadOp = keep ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        atts[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        memcpy(atts[i].clearValue.color.float32, clear, 16);
+    }
+    VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    if (depth >= 0) {
+        moveImage(depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, keep != 0);
+        da.imageView = g_images[depth].view;
+        da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        da.loadOp = keep ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        da.clearValue.depthStencil = {0.0f, 0};
+    }
+    uint32_t w = g_images[colors[0]].w, h = g_images[colors[0]].h;
+    VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    ri.renderArea = {{0, 0}, {w, h}};
+    ri.layerCount = 1;
+    ri.colorAttachmentCount = (uint32_t)atts.size();
+    ri.pColorAttachments = atts.data();
+    ri.pDepthAttachment = depth >= 0 ? &da : nullptr;
+    vkCmdBeginRendering(g_cmd, &ri);
+    VkViewport vp{0.0f, (float)h, (float)w, -(float)h, 0.0f, 1.0f};
+    VkRect2D sc{{0, 0}, {w, h}};
+    vkCmdSetViewport(g_cmd, 0, 1, &vp);
+    vkCmdSetScissor(g_cmd, 0, 1, &sc);
+}
+
+void vg_cmd_pass_end(void) { vkCmdEndRendering(g_cmd); }
+
+// Before each draw whose pipeline blends with constants: binding another pipeline may forget them.
+void vg_cmd_blend_constants(const float* rgba) { vkCmdSetBlendConstants(g_cmd, rgba); }
+
+void vg_cmd_draw(int pipeline, int layout, uint32_t vertices, uint32_t instances, uint32_t firstVertex, uint32_t firstInstance)
+{
+    vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
+    bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    vkCmdDraw(g_cmd, vertices, instances, firstVertex, firstInstance);
+}
+
+// 32-bit indices.
+void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+{
+    vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
+    bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, 0);
+}
+
+// Copies a colour target into a buffer as part of this command buffer: read the buffer's mapping after vg_submit_wait.
+void vg_cmd_copy_image(int image, int buffer)
+{
+    moveImage(image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true);
+    VkBufferImageCopy rg{};
+    rg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    rg.imageExtent = {g_images[image].w, g_images[image].h, 1};
+    vkCmdCopyImageToBuffer(g_cmd, g_images[image].img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_buffers[buffer].buf, 1, &rg);
+    VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(g_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
 // Ends recording, submits, waits with a timeout. Results reach the host mapping. gpuMs: top to bottom of the command buffer.
@@ -894,6 +1054,8 @@ void vg_shutdown(void)
     g_layouts.clear();
     g_images.clear();
     g_buffers.clear();
+    g_nullDescriptors = true;
+    g_noBuffer = g_noSampled = g_noStorage = -1;
     if (g_messenger) {
         auto destroy = (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(g_instance, "vkDestroyDebugUtilsMessengerEXT");
         if (destroy) destroy(g_instance, g_messenger, nullptr);
