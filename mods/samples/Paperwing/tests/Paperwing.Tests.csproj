@@ -16,6 +16,10 @@
     <ProjectReference Include="../../../../managed/services/Kiln.Chat/Kiln.Chat.csproj" />
     <ProjectReference Include="../../../../managed/services/Kiln.CreatureControl/Kiln.CreatureControl.csproj" />
     <ProjectReference Include="../../../../managed/services/Kiln.Creatures/Kiln.Creatures.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Gameplay/Kiln.Gameplay.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Players/Kiln.Players.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Saves/Kiln.Saves.csproj" />
     <ProjectReference Include="../../../../managed/services/Kiln.Spawn/Kiln.Spawn.csproj" />
   </ItemGroup>
 </Project>

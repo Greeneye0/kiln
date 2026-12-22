@@ -42,13 +42,13 @@
       },
       "size": {
         "radius": 0.55,
-        "height": 1.75
+        "height": 1.45
       },
       "colliders": [
         {
           "shape": "capsule",
           "radius": 0.55,
-          "height": 1.75
+          "height": 1.45
         }
       ]
     }
@@ -85,6 +85,30 @@
         "forward": "Forward",
         "touchdown": "TouchDown"
       }
+    },
+    "paperwing-mount-moves": {
+      "clips": "models/paperwing.gltf",
+      "idle": "rest",
+      "walk": "forward",
+      "run": "forward",
+      "states": {
+        "Flap": {
+          "clip": "forward",
+          "loop": true
+        },
+        "Glide": {
+          "clip": "rest",
+          "loop": true
+        },
+        "Hover": {
+          "clip": "hover",
+          "loop": true
+        }
+      },
+      "flightRoles": {
+        "grounded": "Idle",
+        "looks": "mod"
+      }
     }
   },
   "creatures": {
@@ -97,6 +121,19 @@
         "faction": "PlayerAlly",
         "tune": {
           "Flying.flyAfterSpawn": "false"
+        }
+      }
+    },
+    "paperwing-mount": {
+      "name": "Paperwing mount",
+      "body": "paperwing-body",
+      "animation": "paperwing-mount-moves",
+      "ai": {
+        "template": "Enemy_Vulture_Hover_Roaming_Coldheights",
+        "faction": "PlayerAlly",
+        "flight": {
+          "startsFlying": false,
+          "fallsWhenHit": false
         }
       }
     }
