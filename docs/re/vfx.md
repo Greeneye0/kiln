@@ -562,6 +562,29 @@ With layer 1.4.363, both modes, on both GPUs, with and without the game's files:
 mode's own notes on its settings and speed. This covers the harness's Vulkan calls and the shader paths its scenes run. It says nothing about the game's own calls, and the
 game's modules in the compile stage are built, not run.
 
+### 3.9 Ground decals **[refl] [data] [dis] [spv]**
+Client 27410447 unless said. The path is: a VFX compute module appends to an unsorted list and its sort data, the game's radix sort orders it,
+`VfxDecalsInstanceWriteback` copies the records in that order, `ClusterCullingCullDecals` marks the view clusters each can touch, and
+`DeferredLighting` blends them into the surface before lighting it. Water and transparent surfaces never take one.
+
+- **Record** `keen::ForwardDecalData`, 112 B, binding 35 of set 1, with `{u32 key, u32 index}` on binding 36 (bindings 11 and 12 are a second pair for
+  decals that shrink scattered grass). +0x00: three rows of `decalTransform` (world position relative to the camera to box coordinates, each -1 to 1);
+  +0x30: world bounding sphere (what the cull reads); +0x40: colour, premultiplied; +0x50: emissive tint; +0x60: material index; +0x64: `normalFade`;
+  +0x68, +0x6c: `layerMask` and `enableTransparencyCompositionMask`, read by no shader and written 0 by the game.
+- **Projection [spv].** `u = x*0.5+0.5`, `v = 0.5-y*0.5`, the weight falls off as `1-|z|^8`, the painted side is the box's `-row2`. Blend:
+  `out = before*(1 - colour.a*fade) + decal*fade`, so albedo is premultiplied. A material without a normal map is read as a tilted normal that is always
+  blended in, so a flat one has to be given.
+- **Surfaces [spv] [dis].** The material's `decalLayerMask` is tested against the pixel's layer: terrain 1, building 2, roof 4, static model 8, skinned
+  model 0x10, building decoration 0x20, scatter decoration 0x40, VFX model 0x80. A model with a skeleton gets 0x10, any other 8.
+- **Order [spv].** The radix sort is ascending and the later record paints over the earlier. The game's own decal modules key on the decal's age, so
+  its older decals cover its newer ones.
+- **Material** `keen::RenderDecal` (a render data block with its textures), named by the `VfxResource` through a `VfxDecalPatchPoint` list at +0x44:
+  the loader writes the material index into the block, and 0 means not loaded. 2,048 decal materials can be loaded at once.
+- **Limit [dis].** 1,024 visible records a frame, counted after frustum culling; an append past it is taken back.
+- **Headless proof.** The game's `DeferredLighting` on a real GPU over a made-up G-buffer (`tools/vfxcook/tests/decal_gpu.py`; a surface flagged unlit
+  leaves right after the decal loop, showing the blended emissive), and the game's writeback and cluster culling over Kiln's records on the CPU
+  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). No running client has drawn one yet.
+
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**
 ```

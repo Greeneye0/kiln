@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // kiln-vfxcook: the builder of kiln-vfx.dll as a command line (docs/kiln/services/vfx-cook.md).
 //
-//   kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR]
+//   kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR] [--no-decals]
 //        Build what the game would be served at boot: DIR/assets.json + DIR/cooked/*, report.json. 0 = all fine, 1 = errors or refusals.
+//        --no-decals: as kiln/config/vfx.json "decals": false, ground decals left out.
 //   kiln-vfxcook check --mod DIR [--mod DIR ...] [--kfc FILE]
 //        The same without writing anything: the report on stdout.
 //   kiln-vfxcook hash FILE ...          128-bit hash and ContentHash of files
@@ -13,7 +14,7 @@
 //   kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE]
 //        Layouts and bindings of this game against what the modules were made for (JSON). 0 = match. "bindings": the gpc's list is a
 //        layout of cook/bindings.json ("layout"), and Kiln's modules are valid on it ("ok"); --bindings FILE checks against another file.
-//   kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N,gridMaterials=N]
+//   kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N,gridMaterials=N,decalMaterials=N]
 //   kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]
 //        Compiles DIR/shaders/*.hlsl against the hook kit into hook modules DIR/shaders/build/*.spv (glslangValidator -Od), stamps the hook ABI,
 //        verifies and links each into Kiln's sprite as the game would (and runs spirv-val on the result when it is installed). --linked also
@@ -76,7 +77,7 @@ std::string u8(const fs::path& p) {
 struct Args {
     std::vector<std::string> mods;
     std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang, layout, bindings;
-    bool linked = false;
+    bool linked = false, no_decals = false;
     std::vector<std::string> rest;
 };
 Args parse(int argc, char** argv, int from) {
@@ -103,6 +104,7 @@ Args parse(int argc, char** argv, int from) {
         else if (s == "--glslc") a.glslc = next();
         else if (s == "--glslang") a.glslang = next();
         else if (s == "--linked") a.linked = true;
+        else if (s == "--no-decals") a.no_decals = true;
         else a.rest.push_back(s);
     }
     return a;
@@ -177,6 +179,7 @@ GameCounts counts_of(const Args& a) {
         else if (k == "materials") g.materials = static_cast<uint32_t>(v);
         else if (k == "streamedTextures") g.streamed_textures = static_cast<uint32_t>(v);
         else if (k == "gridMaterials") g.grid_materials = static_cast<uint32_t>(v);
+        else if (k == "decalMaterials") g.decals = static_cast<uint32_t>(v);
     }
     return g;
 }
@@ -187,6 +190,7 @@ const char* type_name(uint32_t t) {
         case kTypeMesh: return "keen::VfxMeshResource";
         case kTypeTexture: return "keen::RenderTextureResource";
         case kTypeMaterial: return "keen::RenderMaterialResource";
+        case kTypeDecal: return "keen::RenderDecal";
         default: return "?";
     }
 }
@@ -196,6 +200,7 @@ const char* type_short(uint32_t t) {
         case kTypeMesh: return "mesh";
         case kTypeTexture: return "texture";
         case kTypeMaterial: return "material";
+        case kTypeDecal: return "decal";
         default: return "res";
     }
 }
@@ -218,6 +223,7 @@ int cmd_cook(const Args& a, bool write) {
     CookOptions opt;
     opt.game = counts_of(a);
     opt.cache = folder_cache(a.cache);
+    if (a.no_decals) opt.skip_decals = "--no-decals";
     std::set<Guid> game_materials;
     if (!a.kfc.empty()) {
         opt.game_has_blob = [path = a.kfc](const ContentHash& h) { return kfc_has_content(path, h); };
@@ -344,7 +350,7 @@ int cmd_modules(const Args& a) {
     }
     ojson out = ojson::array();
     int rc = 0;
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
         const ModuleInfo i = set.starter(m);
         const std::string bad = check_module(i.data, i.size);
         rc |= bad.empty() ? 0 : 1;
@@ -383,37 +389,27 @@ int cmd_fingerprint(const Args& a) {
             l.push_back({{"name", f.name}, {"expected", e}, {"found", g}, {"ok", f.found == f.expected}});
         }
         out["layouts"] = l;
-        const auto material_found = read_layouts({image.data(), image.size(), base}, material_layouts());
-        ojson ml = ojson::array();
-        for (const LayoutFound& f : material_found) {
-            char e[16], g[16];
-            std::snprintf(e, sizeof e, "%08x", f.expected);
-            std::snprintf(g, sizeof g, "%08x", f.found);
-            ml.push_back({{"name", f.name}, {"expected", e}, {"found", g}, {"ok", f.found == f.expected}});
-        }
-        out["materialLayouts"] = ml;
-        const std::string material_diff = compare_layouts(material_found);
-        out["materialLayoutsOk"] = material_diff.empty();
-        if (!material_diff.empty()) {
-            out["materialDifference"] = material_diff;
-            rc = 1;
-        }
-        // transparent surfaces: their own gate (a change turns off those alone)
-        const auto surface_found = read_layouts({image.data(), image.size(), base}, surface_layouts());
-        ojson sl = ojson::array();
-        for (const LayoutFound& f : surface_found) {
-            char e[16], g[16];
-            std::snprintf(e, sizeof e, "%08x", f.expected);
-            std::snprintf(g, sizeof g, "%08x", f.found);
-            sl.push_back({{"name", f.name}, {"expected", e}, {"found", g}, {"ok", f.found == f.expected}});
-        }
-        out["surfaceLayouts"] = sl;
-        const std::string surface_diff = compare_layouts(surface_found);
-        out["surfaceLayoutsOk"] = surface_diff.empty();
-        if (!surface_diff.empty()) {
-            out["surfaceDifference"] = surface_diff;
-            rc = 1;
-        }
+        // materials, transparent surfaces and ground decals each have their own gate: a change turns off those alone
+        const auto gate = [&](const std::string& what, const std::vector<LayoutExpect>& want) {
+            const auto got = read_layouts({image.data(), image.size(), base}, want);
+            ojson list = ojson::array();
+            for (const LayoutFound& f : got) {
+                char e[16], g[16];
+                std::snprintf(e, sizeof e, "%08x", f.expected);
+                std::snprintf(g, sizeof g, "%08x", f.found);
+                list.push_back({{"name", f.name}, {"expected", e}, {"found", g}, {"ok", f.found == f.expected}});
+            }
+            out[what + "Layouts"] = list;
+            const std::string difference = compare_layouts(got);
+            out[what + "LayoutsOk"] = difference.empty();
+            if (!difference.empty()) {
+                out[what + "Difference"] = difference;
+                rc = 1;
+            }
+        };
+        gate("material", material_layouts());
+        gate("surface", surface_layouts());
+        gate("decal", decal_layouts());
         const std::string diff = compare_layouts(found);
         out["layoutsOk"] = diff.empty();
         if (!diff.empty()) {
@@ -430,8 +426,10 @@ int cmd_fingerprint(const Args& a) {
         ojson b = {{"found", c.found}, {"count", c.count}, {"hash", hex8(c.hash)}, {"layout", nullptr}, {"madeFor", hex8(layouts->made_for)}, {"ok", c.ok}};
         if (c.layout) b["layout"] = hex8(c.layout->hash);
         if (!c.ok) b["why"] = c.why;
+        if (c.ok) b["decalsOk"] = c.decals_ok;
+        if (c.ok && !c.decals_ok) b["decalsWhy"] = c.decals_why;
         out["bindings"] = b;
-        if (!c.ok) rc = 1;
+        if (!c.ok || !c.decals_ok) rc = 1;
     }
     if (!a.kfc.empty()) {
         std::map<uint32_t, KfcBundle> b;
@@ -467,6 +465,7 @@ int cmd_budget(const Args& a) {
     o["streamedTextures"] = {{"game", b.game().streamed_textures}, {"capacity", b.capacity().streamed_textures}, {"room", b.room_streamed_textures()}};
     // an upper bound: the game's building grid takes records from the same pool while a world runs
     o["gridMaterials"] = {{"game", b.game().grid_materials}, {"capacity", b.capacity().grid_materials}, {"room", b.room_grid_materials()}, {"roomKnown", Budget::grid_room_known}};
+    o["decalMaterials"] = {{"game", b.game().decals}, {"capacity", b.capacity().decals}, {"room", b.room_decals()}};
     std::cout << o.dump(1) << "\n";
     return 0;
 }

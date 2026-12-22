@@ -92,8 +92,8 @@ int main(int argc, char** argv) {
         const Bytes gpc = slurp(fixtures / name);
         const std::vector<GpcBinding> l = list_of(gpc);
         require(binding_hash(l) == L.hash && l.size() == L.count, std::string(name) + ": the hash and count bindings.json says");
-        // 13 + kiln_model's 7 model-instance slots (24, 25, 26, 37, 43, 44, 45; api-appearance D)
-        require(L.sets.size() == 2 && L.sets.at(0).slots.size() == 1 && L.sets.at(1).slots.size() == 20, "sets 0 and 1 cover all 21 used bindings");
+        // 13 + kiln_model's 7 model-instance slots (24, 25, 26, 37, 43, 44, 45; api-appearance D) + kiln_decal's 35 and 36
+        require(L.sets.size() == 2 && L.sets.at(0).slots.size() == 1 && L.sets.at(1).slots.size() == 22, "sets 0 and 1 cover all 23 used bindings");
         for (const auto& [number, set] : L.sets) {
             const auto actual = list_of(gpc, set.layout);
             for (const auto& [game_name, s] : set.slots) {
@@ -110,7 +110,8 @@ int main(int argc, char** argv) {
         for (const auto& [number, set] : all.find(all.made_for)->sets)
             for (const auto& [name, s] : set.slots) slots.emplace(number, s.binding);
         const ModuleInfo& hooked = linkable_sprite();
-        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked}) {
+        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
+                                    &starter_module(Module::Decal), &hooked}) {
             for (const auto& sb : module_bindings(m->data, m->size)) {
                 require(slots.count(sb), std::string(m->name) + " binds only declared slots");
                 used.insert(sb);
@@ -144,8 +145,9 @@ int main(int argc, char** argv) {
         std::string why;
         require(module_set_for(all, L, &set, &why) && why.empty(), "a module set for each layout: " + why);
         require(set.layout == L.hash && set.moves.empty(), "no slot moves on a real layout");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model})
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal})
             require(set.starter(m).data == starter_module(m).data && set.starter(m).hash == starter_module(m).hash, "the committed module itself");
+        require(set.decals_off.empty(), "both real layouts hold the decal slots");
         Bytes linked(linkable_sprite().data, linkable_sprite().data + linkable_sprite().size);
         const Bytes copy = linked;
         require(set.apply(&linked, &why) && linked == copy, "a linked sprite is served as linked");
@@ -239,9 +241,9 @@ int main(int argc, char** argv) {
         require(module_set_for(with, *ml, &set, &why), "a module set for it: " + why);
         // kiln_model's model-instance slots (24, 25, 26, 37, 43, 44, 45) move with the rest
         const std::map<uint32_t, uint32_t> want = {{9, 10},  {10, 11}, {13, 14}, {17, 18}, {24, 25}, {25, 26}, {26, 27}, {37, 38},
-                                                   {39, 40}, {40, 41}, {41, 42}, {42, 43}, {43, 44}, {44, 45}, {45, 46}};
+                                                   {35, 36}, {36, 37}, {39, 40}, {40, 41}, {41, 42}, {42, 43}, {43, 44}, {44, 45}, {45, 46}};
         require(set.moves == want, "the slots at 9..45 move by one; 0..4 stay");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
             const ModuleInfo a = starter_module(m), b = set.starter(m);
             require(b.size == a.size && !(b.hash == a.hash) && check_module(b.data, b.size).empty(), std::string(a.name) + ": rebuilt, same shape");
             std::vector<uint32_t> expect;
@@ -313,7 +315,46 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < r0.resources.size(); ++i) require(r2.resources[i].data == r0.resources[i].data, "the same bytes");
     }
 
-    // 6. Refusals of the data and of a module that binds a binding no slot names.
+    // 6. The decal slots are judged alone: a change to one (made up) turns off decals only. The other modules are built and pass
+    // as before; a change to any other slot still turns everything off.
+    {
+        BindingCheck intact = check_bindings(all, all.made_for, now.data(), now.size());
+        require(intact.ok && intact.decals_ok && intact.decals_why.empty(), "the game's list holds the decal slots: " + intact.decals_why);
+        for (const char* name : {"g_decalUnsortedList", "g_decalSortData"}) {
+            for (int field = 0; field < 3; ++field) {
+                BindingLayouts changed = all;
+                BindingLayout& target = changed.layouts.back();
+                if (field == 2) {
+                    target.sets.at(1).slots.erase(name);
+                } else {
+                    BindingSlot& slot = target.sets.at(1).slots.at(name);
+                    if (field == 0) ++slot.type;
+                    else slot.stride += 16;
+                }
+                const std::string what = std::string(name) + (field == 0 ? " type" : field == 1 ? " stride" : " missing");
+                ModuleSet set;
+                std::string why;
+                require(module_set_for(changed, target, &set, &why), "the other modules are still built: " + what + ": " + why);
+                require(set.decals_off.find(name) != std::string::npos, "and decals are off, naming the slot: " + what + ": " + set.decals_off);
+                for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model})
+                    require(set.starter(m).data == starter_module(m).data, "the particle modules are the committed ones: " + what);
+                if (field == 2) continue;   // the late check walks the listed slots; bindings.json's check keeps every slot listed
+                const BindingCheck c = check_bindings(changed, 0, now.data(), now.size());
+                require(c.ok, "particles pass the late check: " + what + ": " + c.why);
+                require(!c.decals_ok && c.decals_why.find(name) != std::string::npos, "decals do not: " + what + ": " + c.decals_why);
+            }
+        }
+        BindingLayouts changed = all;
+        ++changed.layouts.back().sets.at(1).slots.at("g_pointLightList").stride;
+        ModuleSet set;
+        std::string why;
+        require(!module_set_for(changed, changed.layouts.back(), &set, &why) && why.find("g_pointLightList") != std::string::npos,
+                "a changed light slot still refuses every module: " + why);
+        const BindingCheck c = check_bindings(changed, 0, now.data(), now.size());
+        require(!c.ok && c.why.find("g_pointLightList") != std::string::npos, "and the late check: " + c.why);
+    }
+
+    // 7. Refusals of the data and of a module that binds a binding no slot names.
     {
         std::string why;
         Bytes m(starter_module(Module::Sprite).data, starter_module(Module::Sprite).data + starter_module(Module::Sprite).size);

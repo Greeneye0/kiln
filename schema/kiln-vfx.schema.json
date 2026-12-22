@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "kiln-vfx.schema.json",
   "title": "Kiln VFX blocks: the \"vfx\" section of blocks/*.json",
-  "description": "Effects written from nothing: particles, a light. The same shape as the C# records. No compiler, no game data.",
+  "description": "Effects written from nothing: particles, a light, decals. The same shape as the C# records. No compiler, no game data.",
   "x-kiln-docs": "docs/kiln/services/vfx-cook.md",
   "$ref": "#/$defs/section",
   "$defs": {
@@ -15,10 +15,11 @@
     "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The block's name. Ids come from your mod id and this: keep it. A rename says \"was\"." },
     "block": {
       "type": "object",
-      "description": "One effect. It needs particles, a light, or both.",
+      "description": "One effect. It needs particles, a light or decals.",
       "properties": {
-        "particles": { "type": "array", "maxItems": 27, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries)." },
+        "particles": { "type": "array", "maxItems": 27, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries; a light and each decal take one)." },
         "light": { "$ref": "#/$defs/light" },
+        "decals": { "type": "array", "maxItems": 55, "items": { "$ref": "#/$defs/decal" }, "description": "Flat images on the ground, or on whatever lies under them. Each takes one of the 55 entries." },
         "sound": { "type": "string", "minLength": 1, "description": "A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX." },
         "cullDistance": {
           "description": "Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75].",
@@ -29,7 +30,7 @@
         "comment": {}
       },
       "additionalProperties": false,
-      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] } ]
+      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] }, { "required": ["decals"] } ]
     },
     "particle": {
       "type": "object",
@@ -272,6 +273,31 @@
         "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
         "comment": {}
       },
+      "additionalProperties": false
+    },
+    "decal": {
+      "type": "object",
+      "description": "One flat image on what lies under the effect. Its top is along the effect's forward (+z), its right along +x, not mirrored.",
+      "properties": {
+        "texture": { "description": "A PNG with alpha in your mod, power of two on both sides, 4 to 4096.", "oneOf": [ { "$ref": "#/$defs/png" }, { "type": "object", "properties": { "file": { "$ref": "#/$defs/png" }, "linear": { "type": "boolean" } }, "required": ["file"], "additionalProperties": false } ] },
+        "normal": { "description": "A normal map in your mod: red points right, green to the image's top. Default flat.", "oneOf": [ { "$ref": "#/$defs/png" }, { "type": "object", "properties": { "file": { "$ref": "#/$defs/png" }, "linear": { "type": "boolean" } }, "required": ["file"], "additionalProperties": false } ] },
+        "color": { "$ref": "#/$defs/colour", "description": "sRGB, multiplied with the image. Default white." },
+        "alpha": { "type": "number", "minimum": 0, "maximum": 1, "description": "Multiplied with the image's alpha. Default 1." },
+        "size": { "type": "number", "exclusiveMinimum": 0, "description": "Metres across. Default 1." },
+        "length": { "type": "number", "exclusiveMinimum": 0, "description": "Metres from bottom to top. Default: size." },
+        "depth": { "type": "number", "exclusiveMinimum": 0, "description": "Metres it reaches above and below its plane. Default: half its longer side, at least 0.25." },
+        "lifetime": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds, fadeOut included. 0, the default: as long as the effect." },
+        "fadeIn": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds. Default 0." },
+        "fadeOut": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds, at the end of the lifetime or after the effect stops. Default 0." },
+        "rotation": { "$ref": "#/$defs/value", "description": "Degrees about the surface's normal: a number, or [min, max] picked for each play, the same for every player." },
+        "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.7; blood is about 0.2." },
+        "metallic": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0." },
+        "maxSlope": { "type": "number", "minimum": 5, "maximum": 180, "description": "Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side." },
+        "surfaces": { "description": "What it may paint. Default everything but characters.", "oneOf": [ { "enum": ["terrain", "buildings", "roofs", "props", "characters", "buildingDecorations", "scatterDecorations", "all"] }, { "type": "array", "items": { "enum": ["terrain", "buildings", "roofs", "props", "characters", "buildingDecorations", "scatterDecorations", "all"] }, "minItems": 1 } ] },
+        "comment": {}
+      },
+      "required": ["texture"],
       "additionalProperties": false
     },
     "png": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder." },

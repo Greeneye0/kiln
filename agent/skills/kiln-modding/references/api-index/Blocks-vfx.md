@@ -9,6 +9,28 @@ enum: Alpha, Additive
 - `static Linear(float start, float end) -> Curve` — From `start` at the particle's birth to `end` at the end of its life.
 - `static Of(params float[] values) -> Curve` — The values evenly spaced over the particle's life.
 
+## DecalBlock `upcoming` — One flat image laid on what is under the effect: the ground, a floor, a wall.
+- `Alpha { get; init; } -> float?` — 0 to 1, multiplied with the image's alpha.
+- `Color { get; init; } -> string?` — `#rrggbb`, sRGB, multiplied with the image.
+- `Comment { init; }` — Data files may say it.
+- `Depth { get; init; } -> float?` — Metres the decal reaches above and below its plane, so that it still lies on uneven ground.
+- `FadeIn { get; init; } -> float?` — Seconds it takes to appear.
+- `FadeOut { get; init; } -> float?` — Seconds it takes to disappear, at the end of the `DecalBlock.Lifetime` or after the effect is stopped.
+- `Length { get; init; } -> float?` — Metres from bottom to top.
+- `Lifetime { get; init; } -> float?` — Seconds it stays, `DecalBlock.FadeOut` included.
+- `MaxSlope { get; init; } -> float?` — Degrees, 5 to 180: how steep a surface may be, against the decal's plane, before nothing is painted on it.
+- `Metallic { get; init; } -> float?` — 0 to 1.
+- `Normal { get; init; } -> VfxTexture?` — A normal map in your mod's folder: red points right and green to the image's top.
+- `Offset { get; init; } -> Vector3?` — Metres, in the effect's space.
+- `Rotation { get; init; } -> VfxRange?` — Degrees the image is turned about the surface's normal: a number, or `(min, max)` picked for each play, the same for...
+- `Roughness { get; init; } -> float?` — 0 (wet, mirror-like) to 1 (matt).
+- `Size { get; init; } -> float?` — Metres across, left to right.
+- `Surfaces { get; init; } -> DecalSurfaces?` — What it may paint.
+- `Texture { get; init; } -> VfxTexture?` — The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096.
+
+## DecalSurfaces `upcoming` — What a decal may paint, by the game's own kinds of surface.
+enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, ScatterDecorations, All
+
 ## DissolveBlock — How a material dissolves.
 - `Color { get; init; } -> string?` — The edge's glow, `#rrggbb`.
 - `static implicit operator DissolveBlock(bool on) -> DissolveBlock` — The short form: `true` is a dissolve with the default settings, `false` says there is none.
@@ -203,9 +225,10 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 - `static Shell(float radius) -> SpawnShape` — On a sphere's surface.
 - `static Sphere(float radius, float? inner = null) -> SpawnShape` — Inside a sphere; with `inner`, outside that radius too.
 
-## VfxBlock — One effect: particles, a light.
+## VfxBlock — One effect: particles, a light, decals on the ground.
 - `Comment { init; }` — Data files may say it.
 - `CullDistance { get; init; } -> VfxRange?` — Metres beyond which nothing is simulated or drawn: far, or `(near, far)`.
+- `Decals { get; init; } -> IReadOnlyList<DecalBlock>?` `upcoming` — Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring.
 - `GameSpriteModule { init; }` — Data files may say it.
 - `Light { get; init; } -> LightBlock?` — A point light for the life of the effect.
 - `Particles { get; init; } -> IReadOnlyList<ParticleBlock>?` — What spawns and how it looks.
@@ -219,7 +242,7 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 ## VfxBlockStatus — Whether a `VfxBlock` is in this game.
 enum: Registered, Pending, NotHere
 
-## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h), all factors on what the block says: `color` (a tint...
+## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h).
 - `static Defaults() -> uint[]` — The defaults: white, all factors 1, and the word that says the block is Kiln's.
 - `static readonly Names -> IReadOnlyList<string>` — The names, in the block's order.
 - `static Of(IReadOnlyDictionary<string, VfxValue> values, Func<string, string, Exception> error) -> uint[]` — The block with these values over the defaults.

@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:891"
+          "at": "native/services/vfx/boot.cpp:915"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:891",
-        "native/services/vfx/boot.cpp:1786"
+        "native/services/vfx/boot.cpp:915",
+        "native/services/vfx/boot.cpp:1853"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -128,12 +128,48 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:890",
-        "native/services/vfx/boot.cpp:1785",
+        "native/services/vfx/boot.cpp:914",
+        "native/services/vfx/boot.cpp:1852",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
+    },
+    "vfx.decals": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "blocks.vfx_registration"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a Kiln VFX decal entry runs kiln_decal, which appends keen::ForwardDecalData records to the VFX update's decal list (set 1 bindings 35-36), as the vanilla decal modules do",
+          "at": "native/services/vfx/shaders/kiln_decal.hlsl:35"
+        },
+        {
+          "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
+          "at": "native/services/vfx/cook/build.cpp:485"
+        }
+      ],
+      "api": [
+        "VfxBlock.Decals",
+        "DecalBlock",
+        "DecalSurfaces"
+      ],
+      "evidence": [
+        "native/services/vfx/cook/pack.cpp:505",
+        "native/services/vfx/boot.cpp:885",
+        "native/services/vfx/shaders/test/test_decal.py:1"
+      ],
+      "confidence": "guess",
+      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; no game client has drawn one yet"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
@@ -228,7 +264,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:424-433"
+          "at": "native/services/vfx/cook/build.cpp:472-481"
         }
       ],
       "api": [
@@ -236,7 +272,7 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:360-383",
+        "native/services/vfx/cook/pack.cpp:361-384",
         "native/services/vfx/model_particle.cpp:98",
         "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
@@ -279,8 +315,8 @@
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:262",
         "native/services/vfx/game.cpp:551-554",
-        "native/services/vfx/core.cpp:379-385",
-        "native/services/vfx/core.cpp:843-863"
+        "native/services/vfx/core.cpp:458-464",
+        "native/services/vfx/core.cpp:930-950"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -372,7 +408,7 @@
       "evidence": [
         "native/services/vfx/surface.cpp:29",
         "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1280",
+        "native/services/vfx/boot.cpp:1321",
         "native/services/vfx/surface.cpp:241",
         "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",

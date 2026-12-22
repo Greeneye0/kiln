@@ -24,6 +24,9 @@ const uint8_t kLight[] = {
 const uint8_t kModel[] = {
 #embed "../shaders/build/kiln_model.spv"
 };
+const uint8_t kDecal[] = {
+#embed "../shaders/build/kiln_decal.spv"
+};
 
 // SPIR-V words
 constexpr uint32_t kMagic = 0x07230203;
@@ -38,6 +41,7 @@ const ModuleInfo& starter_module(Module m) {
         {"kiln_sprite", kSprite, sizeof kSprite, content_hash(kSprite, sizeof kSprite)},
         {"kiln_light", kLight, sizeof kLight, content_hash(kLight, sizeof kLight)},
         {"kiln_model", kModel, sizeof kModel, content_hash(kModel, sizeof kModel)},
+        {"kiln_decal", kDecal, sizeof kDecal, content_hash(kDecal, sizeof kDecal)},
     };
     return infos[static_cast<int>(m)];
 }

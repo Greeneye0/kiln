@@ -2,20 +2,21 @@
 
 <!-- Generated from schema/kiln-vfx.schema.json by kiln_manage::lint::docs (cargo test -p kiln-manage --test lint with KILN_LINT_WRITE=1). Do not edit. -->
 
-Effects written from nothing: particles, a light. The same shape as the C# records. No compiler, no game data.
+Effects written from nothing: particles, a light, decals. The same shape as the C# records. No compiler, no game data.
 
 ## Top level
 
 ## block
 
-One effect. It needs particles, a light, or both.
+One effect. It needs particles, a light or decals.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `cullDistance` | number or [positiveRange](#positiverange) |  | Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75]. |
+| `decals` | array of [decal](#decal) |  | Flat images on the ground, or on whatever lies under them. Each takes one of the 55 entries. max items 55 |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
-| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries). max items 27 |
+| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries; a light and each decal take one). max items 27 |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |
 
@@ -30,6 +31,29 @@ Type: string
 A number; {"linear": [start, end]}; a list of evenly spaced values; or {"keys": [[t, value], ...]}. Sampled to 8 values.
 
 Type: number or array of number or object or object
+
+## decal
+
+One flat image on what lies under the effect. Its top is along the effect's forward (+z), its right along +x, not mirrored.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `alpha` | number |  | Multiplied with the image's alpha. Default 1. min 0 max 1 |
+| `color` | [colour](#colour) |  | sRGB, multiplied with the image. Default white. |
+| `depth` | number |  | Metres it reaches above and below its plane. Default: half its longer side, at least 0.25. |
+| `fadeIn` | number |  | Seconds. Default 0. min 0 max 86400 |
+| `fadeOut` | number |  | Seconds, at the end of the lifetime or after the effect stops. Default 0. min 0 max 86400 |
+| `length` | number |  | Metres from bottom to top. Default: size. |
+| `lifetime` | number |  | Seconds, fadeOut included. 0, the default: as long as the effect. min 0 max 86400 |
+| `maxSlope` | number |  | Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side. min 5 max 180 |
+| `metallic` | number |  | Default 0. min 0 max 1 |
+| `normal` | [png](#png) or object |  | A normal map in your mod: red points right, green to the image's top. Default flat. |
+| `offset` | [vec3](#vec3) |  | Metres, in the effect's space. |
+| `rotation` | [value](#value) |  | Degrees about the surface's normal: a number, or [min, max] picked for each play, the same for every player. |
+| `roughness` | number |  | Default 0.7; blood is about 0.2. min 0 max 1 |
+| `size` | number |  | Metres across. Default 1. |
+| `surfaces` | `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` or array of `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` |  | What it may paint. Default everything but characters. |
+| `texture` | [png](#png) or object | yes | A PNG with alpha in your mod, power of two on both sides, 4 to 4096. |
 
 ## gradient
 

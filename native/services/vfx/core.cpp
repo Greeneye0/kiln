@@ -21,12 +21,16 @@
 #include <vector>
 
 #include "core.h"
+#include "shaders/kiln_vfx_params.h"
 
 namespace kvx {
 
 namespace {
 
-constexpr uint32_t kMaxLive = 1024;
+// Effects held at once, pending or playing. What one costs here: about 1 KB, and while it plays one lookup in the game's table each
+// update. Footprints and blood add up to thousands; the number bounds a mod that plays without ever stopping. The game has its own
+// pool for effects and sounds, which can fill first: such a play ends as StartFailed. (1,024 before 1.0.)
+constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
 constexpr uint64_t kPendingTimeoutMs = 10000;
 constexpr uint64_t kKeepFinishedMs = 60000;
@@ -34,6 +38,7 @@ constexpr uint64_t kNoInstanceMs = 5000;
 constexpr int64_t kOneShotMinNs = 1'000'000'000;
 constexpr int64_t kOneShotMaxNs = 60'000'000'000;  // the game's own one-shot wrappers cap at 60 s (0x2a0b10, 0x2a0b80)
 constexpr uint32_t kFloatType = 0x90b5085du;       // DsTypeId of a float parameter (radius, duration, speed; [data])
+constexpr int64_t kAgeEveryNs = 250'000'000;        // how often a decal effect's `age` is sent, about
 constexpr float kDefaultVerifyRadius = 10.f;
 constexpr size_t kMaxParams = 16, kMaxParamBytes = 16;
 constexpr int kLogFirst = 40;  // info lines for the first N plays, ends, failures; then debug
@@ -80,6 +85,15 @@ struct Entry {
     VfxParamLayout layout;     // read at every start
     bool block_known = false;  // the layout was read: block holds what the effect plays with
     uint32_t block[16] = {};
+    // A decal effect (1.0): the game is given no end time, because past the cull distance it destroys an instance that has one and only
+    // parks one that has none. Kiln ends it, at end_game_ns of game time (0: no end of Kiln's).
+    bool decal = false;
+    int64_t end_game_ns = 0;
+    // The play parameter `age`, the seconds into its life an effect of kiln-vfxcook's is: what it started with, when it started (game
+    // time), and when a decal effect's is sent next.
+    bool has_age = false;
+    float start_age = 0.f;
+    int64_t started_game_ns = 0, next_age_ns = 0;
     // The values the VFX took after its start, the last one per name, in the order they were last set. A new instance of the entry
     // starts from the start block, so it gets these again. At most one per slot of the layout.
     std::vector<ParamOp> later;
@@ -94,6 +108,7 @@ uint32_t g_live = 0;
 uint64_t g_played = 0, g_failed = 0, g_moves = 0, g_resent = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0, g_logged_drops = 0;
 uint64_t g_last_sweep = 0;
+int64_t g_game_now = 0;  // the game time of the last update
 bool g_said_no_game = false;
 
 std::atomic<Game*> g_game{nullptr};
@@ -104,6 +119,7 @@ std::atomic<bool> g_system_said{false};
 std::atomic<void (*)(void*)> g_build_update{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_refuses{nullptr};
 std::atomic<int64_t (*)(const uint8_t*)> g_build_one_shot{nullptr};
+std::atomic<bool (*)(const uint8_t*)> g_build_has_decals{nullptr};
 std::atomic<uint64_t> g_refused{0};
 
 std::mutex g_refusal_mu;
@@ -243,6 +259,35 @@ void note_later(Entry& e, const ParamOp& op) {
     e.later.push_back(op);
 }
 
+uint32_t fnv1a(const char* s) {
+    uint32_t h = 0x811c9dc5u;
+    for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
+    return h;
+}
+
+const uint32_t kAgeHash = fnv1a("age");
+
+// The name, type and size of Kiln's `age`, on a VFX that has it: an `age` of a game VFX is its own, and none of this.
+bool is_age(const Entry& e, uint32_t hash, uint32_t type, size_t size) {
+    return e.has_age && hash == kAgeHash && type == kFloatType && size == sizeof(float);
+}
+
+// Whether the block the effect started with is Kiln's and has `age`, and the value it started with, read as the modules read it
+// (kPlayAge, shaders/kiln_vfx.hlsl).
+bool kiln_age(const Entry& e, float* start) {
+    float a = 0.f;
+    if (!e.block_known || e.layout.defaults[KX_MAGIC / 4] != KX_MAGIC_VALUE || !get_param(e.layout, kAgeHash, kFloatType, &a, sizeof a, e.block))
+        return false;
+    *start = std::isfinite(a) && a > 0.f ? std::min(a, static_cast<float>(KX_MAX_AGE)) : 0.f;
+    return true;
+}
+
+// The age a playing effect has at game time `now`.
+float age_at(const Entry& e, int64_t now) {
+    const double since = static_cast<double>(std::max<int64_t>(now - e.started_game_ns, 0)) * 1e-9;
+    return static_cast<float>(std::min(e.start_age + since, KX_MAX_AGE));
+}
+
 // PENDING -> the game (update thread, g_mu held).
 void start(Game& game, const Frame& f, Entry& e) {
     const bool test = (e.flags & (KILN_VFX_TEST_FX | KILN_VFX_TEST_CREATE)) != 0;
@@ -295,7 +340,21 @@ void start(Game& game, const Frame& f, Entry& e) {
     }
     FxParams params{};
     const size_t at_start = start_params(game, f.fxc, e, &params);
-    const FxTiming timing = timing_of(game, f.fxc, e);
+    e.has_age = kiln_age(e, &e.start_age);
+    const bool own_length = e.lifetime_ns == 0;  // the VFX says how long, not the caller
+    FxTiming timing = timing_of(game, f.fxc, e);
+    const auto has_decals = g_build_has_decals.load(std::memory_order_acquire);
+    e.decal = has_decals && has_decals(e.guid);
+    if (e.decal && timing.has) {
+        // what the effect has already lived comes off the VFX's own length; a length the caller gave counts from now
+        const int64_t lived = own_length ? static_cast<int64_t>(static_cast<double>(e.start_age) * 1e9) : 0;
+        if (lived >= timing.ns) {
+            finish(e, KILN_VFX_STOPPED, KILN_VFX_END_FINISHED);
+            return;
+        }
+        e.end_game_ns = f.now + (timing.ns - lived);
+        timing = FxTiming{};  // no end time for the game
+    }
     uint32_t fx = 0;
     if (attach) {
         FxAttach a{};
@@ -321,6 +380,8 @@ void start(Game& game, const Frame& f, Entry& e) {
     e.fx = fx;
     e.state = KILN_VFX_PLAYING;
     e.started_ms = now_ms();
+    e.started_game_ns = f.now;
+    e.next_age_ns = f.now + kAgeEveryNs * (1 + e.id % 8) / 8;  // spread over the handles, so they are not all sent in one update
     ++g_played;
     if (attach) e.info_flags |= KILN_VFX_INFO_ATTACHED;
     game.lookup(f, fx, &e.instance);
@@ -352,6 +413,11 @@ void update(Game& game, const Frame& f, Entry& e) {
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_FINISHED);
         return;
     }
+    if (e.end_game_ns && f.now >= e.end_game_ns) {  // the end the game was not given
+        game.stop(f, e.fx, instance == 0);
+        finish(e, KILN_VFX_STOPPED, KILN_VFX_END_FINISHED);
+        return;
+    }
     const bool fresh = instance != e.instance;  // the FxController made a (new) instance for the entry since the last update
     e.instance = instance;
     if (!instance && now_ms() - e.started_ms > kNoInstanceMs) {
@@ -374,6 +440,19 @@ void update(Game& game, const Frame& f, Entry& e) {
     if (instance && !e.params.empty()) {
         for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
         e.params.clear();
+    }
+    // A parked instance restarts its modules when the player comes near again: `age` tells them how far the effect has got, so it is
+    // kept current, and a new instance gets it at once.
+    if (instance && e.decal && e.has_age && (fresh || f.now >= e.next_age_ns)) {
+        const float age = age_at(e, f.now);
+        ParamOp op{};
+        op.hash = kAgeHash;
+        op.type = kFloatType;
+        op.size = sizeof age;
+        std::memcpy(op.data, &age, sizeof age);
+        game.set_param(f, instance, op.hash, op.type, op.data, op.size);
+        note_later(e, op);
+        e.next_age_ns = f.now + kAgeEveryNs;
     }
     if (instance) e.had_instance = true;
     // Vfx.Move: the game's VfxSetTransform once there is an instance. The FxController starts a new instance (a retried start)
@@ -406,12 +485,6 @@ void sweep(uint64_t now) {
         else
             ++it;
     }
-}
-
-uint32_t fnv1a(const char* s) {
-    uint32_t h = 0x811c9dc5u;
-    for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
-    return h;
 }
 
 bool finite3(const KilnVec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
@@ -578,7 +651,9 @@ double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
 
-void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16])) {
+void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16]),
+                          bool (*has_decals)(const uint8_t guid[16])) {
+    g_build_has_decals.store(has_decals, std::memory_order_release);
     g_build_update.store(update, std::memory_order_release);
     g_build_refuses.store(refuses, std::memory_order_release);
     g_build_one_shot.store(one_shot, std::memory_order_release);
@@ -612,6 +687,7 @@ void core_update(void* fxc, int64_t now) {
     }
     const Frame f{fxc, now};
     std::lock_guard lk(g_mu);
+    g_game_now = now;
     if (!g_preload_queue.empty() && game->can_play()) {
         std::vector<std::string> later;
         for (const auto& s : g_preload_queue) {
@@ -783,6 +859,8 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
     // The game's setter copies the size it is given into the parameter's place in the block: a size other than the parameter's would
     // write past it (into the next parameter, or past the block, into the instance's dirty-list index). Refused once the layout is known.
     if (e.block_known && mis_sized(e.layout, hash, type, size)) return KILN_ERR_INVALID_ARGUMENT;
+    // The modules read `age` on their first tick only, and a decal effect's is Kiln's to keep: it is given at the start.
+    if (e.state == KILN_VFX_PLAYING && is_age(e, hash, type, size)) return KILN_ERR_INVALID_ARGUMENT;
     ParamOp op{};
     op.hash = hash;
     op.type = type;
@@ -821,6 +899,11 @@ KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, 
             }
         return KILN_ERR_NOT_FOUND;
     }
+    if (is_age(e, hash, type, size)) {  // the age it has now, not the one last sent
+        const float age = age_at(e, g_game_now);
+        std::memcpy(out, &age, sizeof age);
+        return KILN_OK;
+    }
     return e.block_known && get_param(e.layout, hash, type, out, size, e.block) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
@@ -834,6 +917,10 @@ KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]) {
     const Entry& e = it->second;
     if (e.state != KILN_VFX_PLAYING || e.stop_req || !e.block_known) return KILN_ERR_NOT_FOUND;
     std::memcpy(out, e.block, sizeof e.block);
+    if (e.has_age) {
+        const float age = age_at(e, g_game_now);
+        put_param(e.layout, kAgeHash, kFloatType, &age, sizeof age, out);
+    }
     return KILN_OK;
 }
 
