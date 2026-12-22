@@ -412,7 +412,10 @@ public static unsafe partial class Players
     [RequiresCapability(PlayersCaps.Service)]
     public static event Action<Player> Joined
     {
-        add => Attach(nameof(Joined)).Joined += value;
+        add
+        {
+            if (Attach(nameof(Joined)) is { } s) s.Joined += value;
+        }
         remove { if (Existing() is { } s) s.Joined -= value; }
     }
 
@@ -420,7 +423,10 @@ public static unsafe partial class Players
     [RequiresCapability(PlayersCaps.Service)]
     public static event Action<Player> Left
     {
-        add => Attach(nameof(Left)).Left += value;
+        add
+        {
+            if (Attach(nameof(Left)) is { } s) s.Left += value;
+        }
         remove { if (Existing() is { } s) s.Left -= value; }
     }
 
@@ -437,8 +443,7 @@ public static unsafe partial class Players
     {
         add
         {
-            if (value is null) return;
-            var s = Attach(nameof(JoinedOrPresent));
+            if (value is null || Attach(nameof(JoinedOrPresent)) is not { } s) return;
             lock (_lock) s.Present.Add(new Arrivals(value));
         }
         remove
@@ -459,27 +464,36 @@ public static unsafe partial class Players
         lock (_lock) return _mods.GetValueOrDefault(ctx);
     }
 
-    private static ModState Attach(string api)
+    // The caller's state, made on its first subscription. Null: nothing to add to, for a mod that already unloaded (logged
+    // once). Its own thread, timer or await adds nothing; the retired instance gets the refusals a live one gets first.
+    private static ModState? Attach(string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var ctx)) return null;
         var t = Require(api);
-        var ctx = ModContext.CurrentMod ?? throw new InvalidOperationException(
-            $"Players.{api}: subscribe from your mod's code on the tick thread (OnLoad, a tick handler, Scheduler.Post)");
+        if (ctx is null)
+            throw new InvalidOperationException(
+                $"Players.{api}: subscribe from your mod's code on the tick thread (OnLoad, a tick handler, Scheduler.Post)");
         lock (_lock)
         {
             if (_mods.TryGetValue(ctx, out var existing)) return existing;
             var s = new ModState(ctx) { Cursor = t->LastSeq() };
             s.Pump = (in TickInfo _) => Pump(s);
-            ctx.Tick.Pre += s.Pump;
-            ctx.Retiring += () =>
-            {
-                lock (_lock)
+            // the cleanup first: a mod that went gone meanwhile keeps nothing
+            if (!ctx.TryOnRetiring(() =>
                 {
-                    _mods.Remove(ctx);
-                    s.Present.Clear();
-                }
-                s.Joined = s.Left = null;
-                s.Pump = null;
-            };
+                    lock (_lock)
+                    {
+                        _mods.Remove(ctx);
+                        s.Present.Clear();
+                    }
+                    s.Joined = s.Left = null;
+                    s.Pump = null;
+                }))
+            {
+                ModContext.LateCall(api, ctx);
+                return null;
+            }
+            ctx.Tick.Pre += s.Pump;
             _mods[ctx] = s;
             return s;
         }
