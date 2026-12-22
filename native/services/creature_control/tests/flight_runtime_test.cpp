@@ -2463,6 +2463,51 @@ void test_running_take_off() {
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
 }
 
+// The seat orders the creature to stand in every step in which the mod steers. In the step of the take-off that is no
+// reason to brake: the body keeps the order it ran under. Another run is an order like any other.
+void test_running_take_off_keeps_its_run() {
+    for (const float move : {0.0f, -1.0f}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3063);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 0, 0};
+        body.velocity = {12, 0, 0};
+        const auto lease = h.grant_lease(3063, KILN_CONTROL_ROLE_RIDDEN);
+        with_ground_program(h);
+        const auto a = h.authority_of(lease);
+        auto command = gallop(lease);
+        uint32_t result = KILN_GROUND_UNAVAILABLE;
+        h.tick();
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        h.tick();
+        command.move_x = move;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+        for (int i = 0; i < 3; ++i) {
+            forget_input(body);
+            h.tick();
+            CHECK(body.read_input_world_move().x == (move == 0 ? 1 : -1));
+        }
+    }
+    // Without a take-off to stand is to stand.
+    Harness h;
+    auto& body = h.add_entity(3064);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    const auto lease = h.grant_lease(3064, KILN_CONTROL_ROLE_RIDDEN);
+    with_ground_program(h);
+    auto command = gallop(lease);
+    uint32_t result = KILN_GROUND_UNAVAILABLE;
+    for (const float move : {1.0f, 0.0f}) {
+        ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+        command.move_x = move;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        h.tick();
+        CHECK(body.read_input_world_move().x == move);
+    }
+}
+
 void test_running_needs_its_event() {
     Harness h;
     CHECK(h.register_flight(true, true, false));
@@ -4233,6 +4278,7 @@ int main() {
     test_falling_retake_and_modes();
     test_in_air_notes();
     test_running_take_off();
+    test_running_take_off_keeps_its_run();
     test_running_needs_its_event();
     test_landing_checks();
     test_landing_exclusions();
