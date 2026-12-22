@@ -35,6 +35,7 @@ import { crossEngineNames, displayRows, rowLabel, rowSide, type ModRow } from ".
 import { availableUpdate, countAvailableUpdates, modUpdatesQueryOptions, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
 import { notifyActivation } from "../../shell/notices";
+import { DeckModUpdate, deckPageActions, DeckUpdateList, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
 import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../../shell/profileSwap";
 import { isDefaultProfile, useMods } from "../../shell/useMods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
@@ -106,6 +107,8 @@ export default function Home() {
   const mods = useMods(game);
   useEnsureProfile(game);
   const updates = useQuery({ ...modUpdatesQueryOptions(), enabled: newLook });
+  // installing updates (../../modInstall): null in a build that installs none, and until the check has answered
+  const mi = useModInstall(game, mods);
   const [focusModKey, setFocusModKey] = useState<string | null>(null);
   const [detailModKey, setDetailModKey] = useState<string | null>(null);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
@@ -227,10 +230,13 @@ export default function Home() {
     else loadProfile.mutate({ id: p.id, swap: null, previous: curProfile?.name ?? null });
   };
   const updateOf = (r: ModRow): ModUpdateStatus | undefined => (newLook && !r.found ? statusOf(updates.data, r.kind, r.id) : undefined);
-  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, updates.data) : 0,
-    [newLook, updates.data, mods.rows]);
+  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, updates.data, mi?.offered) : 0,
+    [newLook, updates.data, mods.rows, mi]);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   const focusedMod = focusModKey ? visibleRows.find((r) => r.key === focusModKey) ?? null : null;
-  const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? null : null;
+  const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? mods.rows.find((r) => r.key === detailModKey) ?? null : null;
+  // (the Classic look's Home has no page of a mod: Mods has)
+  useAskedPage((key) => { if (newLook) setDetailModKey(key); else nav("/deck/mods"); return newLook; });
   const actions: DeckAction[] = [];
   // (33.12) Help left the LB/RB bar in Hearth Dusk: View opens it, and the hint bar says so on Home
   if (newLook) actions.push({ button: "select", label: t("newLook.toolsHelp"), run: () => nav("/deck/help") });
@@ -269,6 +275,7 @@ export default function Home() {
       {open === "share" && mods.profileId && <DeckShareDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
       {open === "code" && <DeckCodeDialog onClose={() => setOpen(null)} />}
       {sfOpen && <SfStartupDialog note={sfOpen} onClose={() => setSfOpen(null)} />}
+      {updatesOpen && mi && <DeckUpdateList mi={mi} rows={mods.rows} onPage={(r) => setDetailModKey(r.key)} onClose={() => setUpdatesOpen(false)} />}
       {swapAsk && (
         <Dialog name="profile-swap" title={t("newLook.profiles.askTitle", { name: swapAsk.p.name })} onClose={() => setSwapAsk(null)} backLabel={t("common.cancel")}
           buttons={<>
@@ -289,6 +296,7 @@ export default function Home() {
           updateStatus={updateOf(detailMod)}
           nexusEnabled={nexusEnabled}
           canToggle={!!mods.profile && !detailMod.found}
+          mi={mi}
           onToggle={() => mods.toggle(detailMod, !detailMod.on)}
           onClose={() => setDetailModKey(null)}
         />
@@ -415,7 +423,8 @@ export default function Home() {
                 data-deck-id="home-health"
                 data-deck-a={t("common.open")}
                 onFocus={() => setFocusModKey(null)}
-                onClick={() => nav("/deck/mods")}
+                // (when the tile tells of a failed start instead of updates, it leads to the mods as before)
+                onClick={() => (mi && updateCount && boot.tone !== "err" && boot.tone !== "warn" ? setUpdatesOpen(true) : nav("/deck/mods"))}
               >
                 <i className={`deck-d6-dot ${healthTone}`} aria-hidden />
                 <span className="deck-d6-stat-label">{t("newLook.modHealth")}</span>
@@ -493,7 +502,7 @@ export default function Home() {
                       {shownMods.map((r) => {
                         const label = labelOf(r);
                         const upd = updateOf(r);
-                        const hasUpd = availableUpdate(upd, r.entry?.version);
+                        const hasUpd = mi ? mi.offered(r) : availableUpdate(upd, r.entry?.version);
                         const side = sideLabelOf(r);
                         const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? badgeWord(KIND_SHORT[r.kind]) : "";
                         return (
@@ -651,19 +660,22 @@ function SfStartupDialog({ note, onClose }: { note: SfNote; onClose: () => void 
 }
 
 /** Focused mod details dialog on Deck Home (Y button in New Look). */
-function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canToggle, onToggle, onClose }: {
-  row: ModRow; title: string; updateStatus: ModUpdateStatus | undefined; nexusEnabled: boolean;
+function DeckHomeModDetailDialog({ mi, row, title, updateStatus, nexusEnabled, canToggle, onToggle, onClose }: {
+  mi: ModInstall | null; row: ModRow; title: string; updateStatus: ModUpdateStatus | undefined; nexusEnabled: boolean;
   canToggle: boolean; onToggle: () => void; onClose: () => void;
 }) {
   const t = useT();
   const info = extractModDetails(row, updateStatus, nexusEnabled);
-  const showUpdate = availableUpdate(updateStatus, row.entry?.version);
+  // where Kiln installs updates, its part of the page stands for the link to the update
+  const install = mi && row.entry && !row.found ? mi : null;
+  const showUpdate = !install && availableUpdate(updateStatus, row.entry?.version);
   const homepage = info.homepage ? safeExternalUrl(info.homepage) : null;
   return (
     <Dialog name="home-mod-details" title={title} wide onClose={onClose} backLabel={t("common.close")}
+      actions={install ? deckPageActions(install, row, t) : undefined}
       buttons={<>
         {canToggle && (
-          <DeckButton primary={!row.on} onClick={() => { onToggle(); onClose(); }}>
+          <DeckButton primary={!row.on} autoFocus={!!install} onClick={() => { onToggle(); onClose(); }}>
             {row.on ? t("mods.details.turnOff") : t("mods.details.turnOn")}
           </DeckButton>
         )}
@@ -693,6 +705,7 @@ function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canTo
           {info.authors.length > 0 && <span className="deck-note">{t("mods.details.author")}: {info.authors.join(", ")}</span>}
         </div>
       </div>
+      {install && <DeckModUpdate mi={install} mod={row} />}
       {(info.description || info.found) && <div className="deck-scroll">
         <p className="deck-nl-details-desc">{info.description || t("mods.details.foundEmpty")}</p>
       </div>}

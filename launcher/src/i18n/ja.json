@@ -9259,7 +9259,7 @@
     "failedTitle": "更新は反映されませんでした",
     "why": {
       "notChecked": "{name} を確認できませんでした。もう一度確認してください。",
-      "sourceMoved": "{name} の更新元が変わりました。モッドのメニューで確認してから、もう一度確認してください。",
+      "sourceMoved": "{name} の更新元が移動しました。先に新しい更新元の承認が必要です。",
       "notNewer": "{name} に新しいバージョンはありません。",
       "noChecksum": "Kiln は {name} のダウンロードを確認できません。モッドのページから入手してください。",
       "needsNewerKiln": "{name} {version} には新しい Kiln が必要です。",

@@ -30,6 +30,9 @@ export interface InstallMockMod {
    *  this very mod has a yes. */
   fail?: KilnError;
   failTimes?: number;
+  /** Something to know once it is in (a game it could not be switched on in), and after Undo. */
+  note?: string;
+  undoNote?: string;
   data?: DataState;
   dataAlso?: string[];
   pack?: string;
@@ -173,9 +176,10 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     }
     handlers.profile_save({ profile: next });
     const history = entries.length + 1;
+    const notActivated = ready.mods.flatMap((m) => mods.get(`${m.kind}/${m.id}`)?.note ?? []);
     entries.unshift({ id: history, at: new Date().toISOString(), profile: ready.profile, created: p.created, names: ready.mods.filter((m) => m.from).map((m) => m.name),
-      changes, added, undone: false, auto, told: false });
-    return { state: "updated", profile: ready.profile, group: ready.group, mods: clone(ready.mods), notes: ready.notes, notActivated: [], history };
+      changes, added, undone: false, notes: [...ready.notes, ...notActivated], auto, told: false });
+    return { state: "updated", profile: ready.profile, group: ready.group, mods: clone(ready.mods), notes: ready.notes, notActivated, history };
   };
 
   const update = (p: Plan, groups: string[] | null) => {
@@ -266,7 +270,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       for (const r of e.added) next.mods[r.kind] = (next.mods[r.kind] ?? []).filter((x) => x.id !== r.id);
       handlers.profile_save({ profile: next });
       e.undone = true;
-      return { profile: e.profile, history: e.id, notes: [], notActivated: [], mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };
+      return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []), mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };
     },
     mod_updates_settings: () => ({ choices: clone(choices), trouble: null }),
     mod_updates_set: (a) => {

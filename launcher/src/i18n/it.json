@@ -10833,7 +10833,7 @@
     "failedTitle": "L’aggiornamento non è stato installato",
     "why": {
       "notChecked": "Impossibile controllare {name}. Controlla di nuovo.",
-      "sourceMoved": "{name} ora indica un altro posto da cui aggiornarsi. Confermalo nel menu della mod, poi controlla di nuovo.",
+      "sourceMoved": "La fonte degli aggiornamenti di {name} si è spostata. Prima va confermata.",
       "notNewer": "{name} non ha una versione più recente.",
       "noChecksum": "Kiln non può controllare il download di {name}. Prendilo dalla sua pagina.",
       "needsNewerKiln": "{name} {version} richiede un Kiln più recente.",

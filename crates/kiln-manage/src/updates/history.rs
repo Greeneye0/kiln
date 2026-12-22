@@ -41,6 +41,10 @@ pub struct Entry {
     pub switched_on: Vec<String>,
     /// What [`super::before::take`] copied before the switch.
     pub taken: Taken,
+    /// What the player has to know about it beside the versions: a setting not carried over, a game Kiln could not write
+    /// the mods into.
+    #[serde(default)]
+    pub notes: Vec<String>,
     /// The player went back from it: its new versions are not offered to this profile again.
     #[serde(default)]
     pub undone: bool,
@@ -113,6 +117,22 @@ pub fn mark_undone(dirs: &DataDirs, id: u64) -> Result<bool> {
     Ok(true)
 }
 
+/// Adds what the player has to know about entry `id`: some of it is found only after the entry is written down.
+pub(crate) fn note(dirs: &DataDirs, id: u64, notes: &[String]) -> Result<()> {
+    if id == 0 || notes.is_empty() {
+        return Ok(());
+    }
+    let _lock = super::lock(dirs)?;
+    let mut file = load(dirs)?;
+    let Some(e) = file.entries.iter_mut().find(|e| e.id == id) else { return Ok(()) };
+    for n in notes {
+        if !e.notes.contains(n) {
+            e.notes.push(n.clone());
+        }
+    }
+    save(dirs, &file)
+}
+
 /// The id the next entry gets.
 pub(crate) fn next_id(dirs: &DataDirs) -> Result<u64> {
     Ok(load(dirs)?.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1)
@@ -156,7 +176,7 @@ mod tests {
             let id = next_id(&dirs).unwrap();
             let change = Change { kind: ModKind::Kiln, id: mod_id.into(), from: at(mod_id, "1.0.0"), to: at(mod_id, version) };
             record(&dirs, Entry { id, at: String::new(), profile: p.id.clone(), created: p.created.clone(), names: Vec::new(), changes: vec![change],
-                added: Vec::new(), switched_on: Vec::new(), taken: Taken::default(), undone: false }).unwrap();
+                added: Vec::new(), switched_on: Vec::new(), taken: Taken::default(), notes: Vec::new(), undone: false }).unwrap();
             id
         };
         let undone = add("undone", "1.1.0");

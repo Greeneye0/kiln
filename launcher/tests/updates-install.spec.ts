@@ -157,9 +157,14 @@ for (const look of ["new", "classic"] as const) test(`Update all takes no line o
       const row = document.querySelector<HTMLElement>(".k-d6-load-head, .k-hero .k-side-chips")!;
       return { listTop: Math.round(document.querySelector("ul.k-mods-list")!.getBoundingClientRect().top), over: row.scrollWidth - row.clientWidth };
     });
-    // (the page slides in when it opens)
-    let shown = await measure();
-    await expect.poll(async () => { const before = shown.listTop; shown = await measure(); return shown.listTop === before; }, { intervals: [300] }).toBe(true);
+    // (the page slides in when it opens, each part a little later than the one before: the same place twice is not yet
+    // its last one)
+    await page.waitForFunction(() => {
+      const list = document.querySelector("ul.k-mods-list")!;
+      return document.getAnimations().every((a) => a.playState === "finished" || a.effect?.getTiming().iterations === Infinity
+        || !(a.effect as KeyframeEffect).target?.contains(list));
+    });
+    const shown = await measure();
     expect(shown.over, `${width}: nothing sticks out of its row`).toBeLessThanOrEqual(0);
     await all.evaluate((el) => { el.style.display = "none"; });
     expect((await measure()).listTop, `${width}: the list starts where it did`).toBe(shown.listTop);

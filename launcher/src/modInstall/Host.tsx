@@ -6,10 +6,11 @@ import { onKilnEvent } from "../api/commands";
 import { useDistribution } from "../api/hooks";
 import { useT } from "../i18n";
 import { useModUpdates } from "../shell/modUpdates";
-import { Button, Modal } from "../ui";
+import { Button } from "../ui";
 import { keyOf, NEWS_EVENT, type Blocked } from "./api";
 import { BlockedActions } from "./BlockedActions";
 import { closeWindow, sayNews, useModInstallStore, type Win } from "./flows";
+import { Frame } from "./Frame";
 import { HistoryWindow } from "./HistoryWindow";
 import { UndoWindow } from "./UndoWindow";
 import { UpdateWindow } from "./UpdateWindow";
@@ -65,12 +66,12 @@ function Direct() {
   if (win.kind === "history") return <HistoryWindow key={seq} win={win} />;
   const b = win.blocked;
   return (
-    <Modal open onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
+    <Frame onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
       <div className="k-mi" data-testid="kiln-window">
         <p>{blockedSentence(t, b)}</p>
         {!b.kiln && <p className="k-mi-note warn">{t("modInstall.noKilnYet")}</p>}
         <BlockedActions at={win.at} blocked={b} />
       </div>
-    </Modal>
+    </Frame>
   );
 }

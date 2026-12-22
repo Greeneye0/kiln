@@ -52,7 +52,7 @@ const NOTHING: Rows = { offered: [], blocked: [], packs: [], goBack: [], queued:
 
 /** Null: this build installs no updates, no check has answered, or Kiln could not work it out (the notices of the check
  *  stand in for it). */
-export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods>): ModInstall | null {
+export function useModInstall(game: GameInstall | null, mods: ReturnType<typeof useMods>): ModInstall | null {
   const t = useT();
   const qc = useQueryClient();
   const dist = useDistribution();
@@ -61,11 +61,11 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
   const flush = mods.edit.flush;
   const versions = useMemo(() => mods.rows.map((r) => (r.entry ? `${r.key}@${r.entry.version}/${r.entry.hash}` : "")).join(" "), [mods.rows]);
   // (which build this is comes a moment after the start: until then no mod says anything)
-  const on = dist !== "nexus" && !!profile && !!updates.data;
+  const on = dist !== "nexus" && !!game && !!profile && !!updates.data;
   const q = useQuery({
     // when the report last arrived, not its `checkedAt`: that has whole seconds, and two checks can share one
-    queryKey: [ROWS_KEY, game.id, profile, updates.dataUpdatedAt, versions],
-    queryFn: () => api.rows(game.id, profile!),
+    queryKey: [ROWS_KEY, game?.id, profile, updates.dataUpdatedAt, versions],
+    queryFn: () => api.rows(game!.id, profile!),
     enabled: on && dist === "direct",
     placeholderData: (previous, query) => (query?.queryKey[2] === profile ? previous : undefined),
     // a check's answer is good for a day: a launcher left open must notice when that is over
@@ -77,7 +77,7 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
   const report = updates.data;
 
   return useMemo(() => {
-    if (!on || !profile || !data) return null;
+    if (!on || !game || !profile || !data) return null;
     const at: Target = { gameId: game.id, profile, flush };
     const by = <T extends { kind: string; id: string }>(list: readonly T[]) => new Map(list.map((x) => [keyOf(x), x]));
     const offers = by(data.offered);
@@ -134,5 +134,5 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
       back: (m) => backs.get(rowKey(m)),
       waiting: (m) => waits.get(rowKey(m)),
     };
-  }, [on, profile, data, report, busy, mods.rows, game.id, flush, qc, t]);
+  }, [on, profile, data, report, busy, mods.rows, game?.id, flush, qc, t]);
 }

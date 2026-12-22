@@ -11361,7 +11361,7 @@
     "failedTitle": "Aktualizacja nie weszła",
     "why": {
       "notChecked": "Nie udało się sprawdzić {name}. Sprawdź ponownie.",
-      "sourceMoved": "{name} wskazuje teraz inne źródło aktualizacji. Potwierdź je w menu moda i sprawdź ponownie.",
+      "sourceMoved": "Źródło aktualizacji moda {name} zostało przeniesione. Najpierw trzeba je potwierdzić.",
       "notNewer": "{name} nie ma nowszej wersji.",
       "noChecksum": "Kiln nie może sprawdzić pobranego pliku {name}. Pobierz go ze strony moda.",
       "needsNewerKiln": "{name} {version} wymaga nowszego Kiln.",

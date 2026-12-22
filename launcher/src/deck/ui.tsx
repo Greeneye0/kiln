@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import { useToasts } from "../ui";
 import { useCoverPage } from "../ui/Modal";
 import { CLOSE_ALL_FROM, closableIds, noticeCount, toastButtons, type ToastItem } from "../ui/Toast";
-import { candidates, focusEl, focusFirst, focusable } from "./focus";
-import { useLayer, type DeckAction } from "./layers";
+import { candidates, focusEl, focusFirst, focusRest, focusable } from "./focus";
+import { topLayer, useLayer, type DeckAction } from "./layers";
 import { rich, useT } from "../i18n";
 
 // ---------------------------------------------------------------- buttons and rows
@@ -29,13 +29,15 @@ export interface DeckButtonProps {
   pressed?: boolean;
   /** Hover text (what a filter chip keeps). */
   title?: string;
+  /** The focus comes here when the control with this id is gone ("": when any is; focus.ts focusRest). */
+  rest?: string;
 }
 
-export function DeckButton({ children, onClick, primary, danger, disabled, a, id, autoFocus, className, pressed, title, ...rest }: DeckButtonProps) {
+export function DeckButton({ children, onClick, primary, danger, disabled, a, id, autoFocus, className, pressed, title, rest: standsFor, ...rest }: DeckButtonProps) {
   return (
     <button type="button" className={"deck-btn" + (primary ? " primary" : "") + (danger ? " danger" : "") + (pressed ? " on" : "") + (className ? ` ${className}` : "")}
       disabled={disabled} onClick={onClick} data-deck-a={a} data-deck-id={id} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]} data-menu-link={rest["data-menu-link"]}
-      aria-pressed={pressed === undefined ? undefined : pressed} title={title}>
+      aria-pressed={pressed === undefined ? undefined : pressed} title={title} data-deck-rest={standsFor}>
       {children}
     </button>
   );
@@ -63,13 +65,15 @@ export interface RowProps {
   "aria-label"?: string;
   /** The screen's first stop (before controls above the list, such as filter chips). */
   autoFocus?: boolean;
+  /** As a DeckButton's. */
+  rest?: string;
 }
 
 /** One line of a list: the whole row is the button. */
-export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, subCopy, ...rest }: RowProps) {
+export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, subCopy, rest: standsFor, ...rest }: RowProps) {
   return (
     <button type="button" className={"deck-row" + (dim ? " dim" : "") + (lit === undefined ? "" : lit ? " lit" : " out")} onClick={onClick} onFocus={onFocus}
-      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]}
+      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} data-deck-rest={standsFor} aria-label={rest["aria-label"]}
       data-menu-link={rest["data-menu-link"]}>
       {lit !== undefined && <span className="deck-flame" aria-hidden><i /></span>}
       {icon && <span className="deck-row-icon" aria-hidden>{icon}</span>}
@@ -168,7 +172,7 @@ export function Dialog({ title, onClose, children, buttons, actions, backLabel, 
   const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useLayer(ref, { actions, back: locked ? undefined : onClose, backLabel: locked ? undefined : backLabel ?? t("common.cancel"), modal: true });
   useFirstFocus(ref, null, dialogFirst);
-  useReturnFocus(opener);
+  useReturnFocus(opener, ref);
   return (
     <Overlay name={name}>
       <div ref={ref} className={"deck-dialog" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
@@ -180,25 +184,35 @@ export function Dialog({ title, onClose, children, buttons, actions, backLabel, 
   );
 }
 
-/** Gives focus back to what opened a dialog when it closes. */
-export function useReturnFocus(opener: RefObject<HTMLElement | null>) {
+/** What each dialog was opened from. */
+const openers = new WeakMap<Element, HTMLElement | null>();
+
+/** Gives focus back to what opened a dialog (`box`) when it closes: on the screen, or in the dialog under it. One opened
+ *  from a dialog that is gone by then (a menu's choice, then its notice) gives it back to what opened that one. */
+export function useReturnFocus(opener: RefObject<HTMLElement | null>, box: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    const back = opener.current;
+    if (box.current) openers.set(box.current, opener.current);
+    const from = opener.current;
     return () => {
-      // the screen under the dialog is live again a frame or two later (useInertBelowTop)
+      // what is under the dialog is live again a frame or two later (useInertBelowTop)
       let tries = 0;
       const t = setInterval(() => {
-        const screen = document.querySelector<HTMLElement>("[data-deck-screen]");
-        if (++tries > 20 || !screen) { clearInterval(t); return; }
-        if (screen.hasAttribute("inert")) return;
+        const top = topLayer()?.el.current;
+        if (++tries > 20 || !top) { clearInterval(t); return; }
+        if (top.hasAttribute("inert")) return;
         clearInterval(t);
-        if (document.querySelector('[role="dialog"]')) return; // another dialog took over
-        if (back?.isConnected && focusable(back)) back.focus({ preventScroll: true });
-        // what opened it is gone (the screen changed under it): the screen's first stop
-        else if (!screen.contains(document.activeElement) || document.activeElement === screen) focusFirst(screen);
+        // a dialog that is no layer took over
+        if (!top.closest('[role="dialog"]') && document.querySelector('[role="dialog"]')) return;
+        let back = from;
+        for (let gone; back && !back.isConnected && (gone = back.closest('[role="dialog"]')); ) back = openers.get(gone) ?? null;
+        if (back?.isConnected && top.contains(back) && focusable(back)) { back.focus({ preventScroll: true }); return; }
+        // what opened it is gone (the screen changed under it): what stands in for it, else the first stop
+        const lost = !top.contains(document.activeElement) || document.activeElement === top;
+        const id = back?.dataset.deckId;
+        if (lost || (id && !back?.isConnected && top.querySelector(`[data-deck-rest="${CSS.escape(id)}"]`))) focusRest(top, id);
       }, 30);
     };
-  }, [opener]);
+  }, [opener, box]);
 }
 
 /** The veil a dialog sits on, drawn above the screen (outside it: the screen goes inert under a dialog). */
