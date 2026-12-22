@@ -523,7 +523,10 @@ load order above every older mod, each relative op on the value beneath.
   template's components, a resource no registry holds) stays a resource patch, named in `frontEnds`.
 - **Code.** `ContentEntry.Set` / `Reset`, `Content.Apply`, block rules (`BlockRuntime.AddRules`) and `GameDataEntry.Set` of a
   path a Kiln field maps one to one are the mod's retained live registry change (replaced at each write, taken off with the
-  mod); any other path stays a Content code write, named once in kiln.log. A run of `ContentEntry.Set` and
+  mod); any other path stays a Content code write, named once in kiln.log. The write names the entry by its registry id, so an
+  item the mod made itself (a block's `more-spells:blade-barrier`, a registry entry from each world's begin) takes it like a
+  game item; an entry the registry holds none of (a definition whose base is no entry of that registry) stays a code write
+  too, named once in kiln.log. A run of `ContentEntry.Set` and
   `GameDataEntry.Set` writes waits and lands in one registry turn (before: one turn per write, over every edit so far), before
   anything reads or writes Content, the registry or kiln.gamedata, and by the end of the step at the latest; a write the registry
   refuses then ends as a Content or GameDataEntry code write, as a refused write always did (the kiln.log line comes at that

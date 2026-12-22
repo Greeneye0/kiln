@@ -548,6 +548,9 @@ void storage_adoption() {
     registry_live_world_begin();
     g6(g.in->result.definitions.count({"storage", "living-larder:early.prop"}) != 0,
        "partial_base start still adopts front-end definitions at world_begin");
+    std::string early;
+    g6(registry_live_entry_id("storage", "Not_Held_Yet", "0", &early) && early == "Not_Held_Yet",
+       "a base that waits: a code write of an entry it does not show yet goes by its name");
     g6(base_stock_container({"storage", "living-larder:early.prop", "craftingStock"}),
        "base_stock_container recognizes adopted storage entry's container trait");
 
@@ -567,6 +570,7 @@ void storage_adoption() {
 
     // Upgrading partial_base -> full base strips prior front-end batches before re-adopting (zero duplicate-id refusals).
     g6(prepare_live_base(), "install_live_base upgrades partial_base cleanly");
+    g6(!registry_live_entry_id("storage", "Not_Held_Yet", "0", &early), "the whole base holds no entry of it");
     g6(!g.in->partial_base && g.in->result.definitions.count({"storage", "living-larder:early.prop"}) &&
            g.in->result.definitions.count({"storage", "living-larder:icebox.prop"}),
        "install_live_base retains both adopted storage entries on full base");

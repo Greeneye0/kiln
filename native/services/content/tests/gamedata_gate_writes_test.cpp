@@ -12,12 +12,16 @@
 //     ContentEntry write of what it reads; the last write of a field wins;
 //   - a write the registry refuses at its turn ends as today's refusal: "stays a GameDataEntry code write" in kiln.log, then the
 //     code band (apply_value); a value the code band cannot take is its own turn now, its errors in the report as before;
-//   - a loop that reads as it goes (EntryAt, Get, GetJson, Set, then a read of another field of the entry) lands once.
+//   - a loop that reads as it goes (EntryAt, Get, GetJson, Set, then a read of another field of the entry) lands once;
+//   - own-item-edits: a mod's writes of the items it made (adopted by the real registry_entries_adopt, as a block's are) are
+//     registry edits under their Kiln ids, in one turn, without a warning (More Spells' 17 zones); one the registry holds no
+//     entry of stays the code band quietly; a document naming them (Content.Apply) applies.
 // KILN_GD_COST_N / KILN_GD_LOOP_N="300,1000,3000" (gate_writes_cost_test.sh, -O2): the numbers for the report, no checks.
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
 #include "../gamedata.h"
+#include "../registry_entries.h"
 
 // ============================================================================================= kiln.gamedata, faked =====
 namespace kc {
@@ -386,6 +390,120 @@ void gd_gate_writes_read_loop() {
     g_stage_extra = {};
 }
 
+// Items the mod "change" made, 0x200 apart from here (their launch velocity at +0xf0): own_world.
+constexpr size_t OWN_AT = 0x68000;
+const std::string kSpeed = "equipment.placedEntityLocalSpawnVelocity.z";
+std::string own_name(size_t i, size_t n) { return i < n ? "change.zone-" + std::to_string(i) : std::string("change.orphan"); }
+uint32_t own_id(size_t i) {
+    const uint8_t guid[16] = {0xC0, static_cast<uint8_t>(i), 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+    return fnv1a(guid, 16);
+}
+// A world with n items of the mod's adopted as registry entries at the world's begin (registry_entries_adopt, over definitions
+// like the game's Sword_T2), and one more whose base is no registry entry ("change.orphan").
+void own_world(size_t n) {
+    codefront::forget(77), codefront::forget(78);
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    Registry& I = g_regs[KILN_CONTENT_ITEMS];
+    std::vector<FrontEndEntry> defs;
+    for (size_t i = 0; i <= n; ++i) {
+        const uint8_t guid[16] = {0xC0, static_cast<uint8_t>(i), 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+        add_entry(I, own_id(i), "", OWN_AT + 0x200 * i, guid);
+        I.entries.back().name = own_name(i, n);
+        mem<uint32_t>(OWN_AT + 0x200 * i, 10);
+        defs.push_back({false, KILN_CONTENT_ITEMS, guid_text(guid), own_name(i, n), i < n ? "Sword_T2" : "Nothing_Of_The_Game", "change",
+                        "NewContent.Register"});
+    }
+    g_stage_extra = [defs](RegistryLive& in) {
+        in.adopt = [defs](RegistryLive* target) {
+            std::vector<std::string> notes;
+            return registry_entries_adopt(target, defs, &notes);
+        };
+    };
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &two_bound_mods;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    kc::gd::g_applied.clear(), g_fell.clear(), g_log_lines.clear();
+    kc::gd_world_ready(A(0x1000), KILN_WORLD_SERVER);
+}
+double own_speed(uint32_t id) {
+    char b[4096] = {};
+    size_t len = 0;
+    if (g_gd->get_json(KILN_GD_ITEMS, id, ks(kSpeed), b, sizeof b, &len) != KILN_OK) return -1;
+    return kc::gjson::parse(std::string(b, len), nullptr, false).value("value", -1.0);
+}
+size_t logged_times(const std::string& text) {
+    return static_cast<size_t>(std::count_if(g_log_lines.begin(), g_log_lines.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; }));
+}
+
+void gd_gate_writes_own_items() {
+    constexpr size_t N = 34;  // More Spells' 17 zones and their Eternals
+    own_world(N);
+    GateCost cost;
+    bool reported = true;
+    for (size_t i = 0; i < N; ++i) {  // the mod's loop: find by name, read, set where it is 0
+        KilnGdEntry e{};
+        e.size = sizeof e;
+        reported = g_gd->find(KILN_GD_ITEMS, ks(own_name(i, N)), &e) == KILN_OK && reported;
+        if (own_speed(e.id) != 0) reported = false;
+        char rep[1024] = {};
+        size_t len = 0;
+        reported = g_gd->set_json(77, KILN_GD_ITEMS, e.id, ks(kSpeed), ks("0.001"), rep, sizeof rep, &len) == KILN_OK &&
+                   std::string(rep) == kOk && reported;
+        cost.look(77);
+    }
+    const size_t before = cost.turns;
+    codefront::settle();  // the step's Post
+    cost.look(77);
+    size_t landed = 0;
+    for (size_t i = 0; i < N; ++i) landed += at<float>(OWN_AT + 0x200 * i + 0xf0) == 0.001f;
+    check(reported && landed == N && kc::gd::g_applied.empty() && !logged("no entry") && !logged("stays a GameDataEntry code write"),
+          "34 writes of the mod's own items are registry edits, without a warning: " + std::to_string(landed) + " landed, " +
+              std::to_string(kc::gd::g_applied.size()) + " in the code band, " + std::to_string(logged_times("no entry")) + " 'no entry' lines");
+    check(before == 0 && cost.turns == 1 && cost.edits == N,
+          "one registry turn for all of them at the Post: " + std::to_string(before) + " turn(s) before, " + std::to_string(cost.turns) +
+              " turn(s), " + std::to_string(cost.edits) + " edit(s)");
+    check(own_speed(own_id(5)) == static_cast<double>(0.001f), "read back: " + std::to_string(own_speed(own_id(5))));
+    std::string field, why;
+    kc::registry::json kv;
+    check(registry_live_content_field("items", kSpeed, 0.001, &field, &kv, &why) && field == "launch.speed",
+          "the velocity member is launch.speed, never its second name arrowSpeed (an Arrow Speed tooltip row): " + field + " " + why);
+    check(registry_live_field_alone("items", "launch.speed"), "a field's second name is not another field that reads it");
+    check(g_gd->reset(77, KILN_GD_ITEMS, own_id(5), ks(kSpeed)) == KILN_OK && own_speed(own_id(5)) == 0 && own_speed(own_id(6)) > 0,
+          "Reset takes that item's edit off, the others stay: " + std::to_string(own_speed(own_id(5))));
+
+    // one the registry holds no entry of (its base is none): the code band, said once, no turn and no refusal
+    cost.look(77);
+    const size_t turns = cost.turns;
+    char rep[1024] = {};
+    size_t len = 0;
+    const KilnResult rc = g_gd->set_json(77, KILN_GD_ITEMS, own_id(N), ks(kSpeed), ks("0.001"), rep, sizeof rep, &len);
+    cost.look(77);
+    check(rc == KILN_OK && std::string(rep) == kOk && at<float>(OWN_AT + 0x200 * N + 0xf0) == 0.001f && cost.turns == turns &&
+              !logged("no entry") && logged("change.orphan.equipment.placedEntityLocalSpawnVelocity.z stays a GameDataEntry code write "
+                                            "(the registry holds no items entry of it)"),
+          "an item the registry holds no entry of: the code band at once, named in kiln.log, no registry turn");
+
+    // a document (Content.Apply, block rules) naming them by name: its values apply, none is lost
+    codefront::ojson rest;
+    size_t n = 0;
+    std::vector<std::string> kept;
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"change.zone-0": {"maxStackSize": 70}, "change.orphan": {"maxStackSize": 80}}})"),
+                     &rest, &n, &kept);
+    check(n == 1 && at<uint32_t>(OWN_AT) == 70 && !rest["items"].contains("change.zone-0") && rest["items"].contains("change.orphan") &&
+              kept.size() == 1 && !logged("no entry"),
+          "Content.Apply: the adopted item's value is a registry edit (70: " + std::to_string(at<uint32_t>(OWN_AT)) +
+              "), the other's stays in the document for the code band: " + rest.dump());
+    codefront::forget(77);
+    g_generations.clear();
+    g_stage_extra = {};
+}
+
 // KILN_GD_COST_N="300,1000,3000" (gate_writes_cost_test.sh, -O2): n writes alone, the numbers; no checks.
 void gd_gate_writes_cost() {
     const char* list = std::getenv("KILN_GD_COST_N");
@@ -428,6 +546,7 @@ int main() {
         {"gd_gate_writes_reads_see", gd_gate_writes_reads_see},
         {"gd_gate_writes_refusal", gd_gate_writes_refusal},
         {"gd_gate_writes_read_loop", gd_gate_writes_read_loop},
+        {"gd_gate_writes_own_items", gd_gate_writes_own_items},
         {"gd_gate_writes_cost", gd_gate_writes_cost},
     };
     int failed = 0;

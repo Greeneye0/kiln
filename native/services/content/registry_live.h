@@ -258,8 +258,16 @@ bool registry_live_content_field(const std::string& registry, const std::string&
 bool registry_one_to_one(const registry::map::RegMap& rm, const registry::Schema& schema, const std::string& registry, const std::string& path,
                          const registry::json& value, std::string* field, registry::json* kiln_value, std::string* why);
 // gate-writes-loops: a turn that lands an edit of this one-to-one field changes only that field's bytes in its entry: no other
-// field's binding reads them (a formula's input, the other bound of a level range). false: another entry can change with it.
-bool registry_live_field_alone(const std::string& registry, const std::string& field);
+// field's binding reads them (a formula's input, the other bound of a level range; a field one value with it, regmap sameAs, is
+// the same place). false: another entry can change with it. *shows_row: its write can also write the entry's tooltip row (its
+// own, or that of the field one value with it: launch.speed follows arrowSpeed's on a bow), so any read of the entry sees it.
+bool registry_live_field_alone(const std::string& registry, const std::string& field, bool* shows_row = nullptr);
+// The id the registry holds an entry under, for the old code APIs, which hold its game name and GUID (guid_text's form): a game
+// entry's is game:<name>, or the id made unique where two share a name; an entry a mod made is that mod's (a block's item is
+// more-spells:blade-barrier, never game:more-spells.blade-barrier). An entry the registry identifies by something else than its
+// GUID (loot, buffs, skills) goes by its name, as does one a base that still waits to be prepared does not show yet. false: the
+// registry holds no entry of it. Read only; any thread.
+bool registry_live_entry_id(const std::string& registry, const std::string& name, const std::string& guid, std::string* id);
 // gate-writes-loops: the owner's retained change (handle; 0: none yet) is the last one composed, in this world: a turn replacing it
 // (registry_live_replace) moves no other change's layer. false: one lies above it, or it is out (revoked, left out in this world).
 bool registry_live_change_on_top(KilnOwner owner, uint64_t handle);

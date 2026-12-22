@@ -237,6 +237,14 @@ bool numeric_selector(const std::string& sel) {
     return std::all_of(sel.begin(), sel.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
+// The registry's id of the entry a write names (code_frontend.h); no guid: the name as given.
+bool entry_id(const std::string& registry, const std::string& entry, const uint8_t* guid, std::string* id, std::string* why) {
+    if (!guid) return *id = entry, true;
+    if (registry_live_entry_id(registry, entry, guid_text(guid), id)) return true;
+    if (why) *why = "the registry holds no " + registry + " entry of it";
+    return false;
+}
+
 }  // namespace
 
 bool gate_owner(KilnOwner owner, std::string* mod) {
@@ -248,38 +256,41 @@ bool gate_owner(KilnOwner owner, std::string* mod) {
 }
 
 bool set(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& path,
-         const ojson& value, std::string* why) {
-    std::string field;
+         const ojson& value, std::string* why, const uint8_t* guid) {
+    std::string field, id;
     json kiln;
     if (!registry_live_content_field(registry, path, json::parse(value.dump()), &field, &kiln, why)) return false;
     // review of G4: a base that waits for a first use is prepared before the lock (review4 NS1), never inside it
     if (!store_locked_here()) registry_live_ensure_base();
+    if (!entry_id(registry, entry, guid, &id, why)) return false;
     std::lock_guard lock(store_mutex());
     Owner& o = g_owners[owner];
     o.mod = mod;
     land(owner, o);  // fix-gate-writes: its deferred writes first, in the order made
     auto edits = o.edits;
-    edits[{registry, entry, field}] = kiln;
+    edits[{registry, id, field}] = kiln;
     return commit(owner, o, edits, why) == Turn::Landed;
 }
 
 bool defer(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& path,
-           const ojson& value, Spot spot, Fallback fallback, std::string* why) {
+           const ojson& value, Spot spot, Fallback fallback, std::string* why, const uint8_t* guid) {
     const Burst burst(owner);  // the store's lock below: its own writes keep waiting (another owner's land first)
-    std::string field;
+    std::string field, id;
     json kiln;
     if (!registry_live_content_field(registry, path, json::parse(value.dump()), &field, &kiln, why)) return false;
+    if (!entry_id(registry, entry, guid, &id, why)) return false;
     std::lock_guard lock(store_mutex());
     Owner& o = g_owners[owner];
     o.mod = mod;
     if (o.waiting.empty()) ++g_waiting;
-    Waiting& w = o.waiting[{registry, entry, field}];  // a later write of the field replaces the one that waits
+    Waiting& w = o.waiting[{registry, id, field}];  // a later write of the field replaces the one that waits
     w.op = std::move(kiln), w.fallback = std::move(fallback);
     o.last = ++g_order;
     if (!w.order) {  // gate-writes-loops: a field it had no write of waiting: where it lands
         w.order = o.last;
-        o.spots[{registry, lower(entry)}].push_back(spot);
-        if (!registry_live_field_alone(registry, field) || entry.find_first_of("*?") != std::string::npos) ++o.linked;
+        bool row = false;  // its write also writes a tooltip row: any read of the entry sees it
+        if (!registry_live_field_alone(registry, field, &row) || entry.find_first_of("*?") != std::string::npos) ++o.linked;
+        o.spots[{registry, lower(entry)}].push_back(row ? Spot{} : spot);
     }
     store_settle_due(true, &settle);
     return true;
@@ -336,39 +347,45 @@ bool settle_read(const char* registry, const std::string& entry, uint32_t offset
     return true;
 }
 
-bool reset(KilnOwner owner, const std::string& registry, const std::string& entry, const std::string& path) {
-    std::string field, why;
+bool reset(KilnOwner owner, const std::string& registry, const std::string& entry, const std::string& path, const uint8_t* guid) {
+    std::string field, id, why;
     json kiln;
     if (!registry_live_content_field(registry, path, json(), &field, &kiln, &why)) return false;
+    if (!entry_id(registry, entry, guid, &id, nullptr)) return false;
     std::lock_guard lock(store_mutex());
     const auto it = g_owners.find(owner);
     if (it == g_owners.end()) return false;
     land(owner, it->second);  // fix-gate-writes: its deferred writes first (the reset takes the last of them off)
     auto edits = it->second.edits;
-    if (!edits.erase({registry, entry, field})) return false;
+    if (!edits.erase({registry, id, field})) return false;
     return commit(owner, it->second, edits, &why) == Turn::Landed;
 }
 
 bool set_field(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& field,
-               const ojson& value, std::string* why) {
+               const ojson& value, std::string* why, const uint8_t* guid) {
     if (!store_locked_here()) registry_live_ensure_base();  // before the lock (review4 NS1)
+    std::string id;
+    if (!entry_id(registry, entry, guid, &id, why)) return false;
     std::lock_guard lock(store_mutex());
     Owner& o = g_owners[owner];
     o.mod = mod;
     land(owner, o);  // fix-gate-writes: its deferred writes first, in the order made
     auto edits = o.edits;
-    edits[{registry, entry, field}] = json::parse(value.dump());
+    edits[{registry, id, field}] = json::parse(value.dump());
     return commit(owner, o, edits, why) == Turn::Landed;
 }
 
-size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields) {
+size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields,
+                    const uint8_t* guid) {
+    std::string id;
+    if (!entry_id(registry, entry, guid, &id, nullptr)) return 0;
     std::lock_guard lock(store_mutex());
     const auto it = g_owners.find(owner);
     if (it == g_owners.end()) return 0;
     land(owner, it->second);  // fix-gate-writes: its deferred writes first
     auto edits = it->second.edits;
     size_t n = 0;
-    for (const std::string& f : fields) n += edits.erase({registry, entry, f});
+    for (const std::string& f : fields) n += edits.erase({registry, id, f});
     std::string why;
     if (!n || commit(owner, it->second, edits, &why) != Turn::Landed) return 0;
     return n;
@@ -395,6 +412,19 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
             }
             ojson stays = ojson::object();
             bool any = false;
+            // own-item-edits: an entry kiln.content holds under this name is named by its registry id (a mod's own is not
+            // game:<name>: the registry would refuse the edit and the value, taken out of the document, would land nowhere)
+            std::string name, id = sel;
+            uint8_t guid[16] = {};
+            if (sel.find_first_of(":*?") == std::string::npos) {
+                const Look look;  // the lock below lands nothing: what waits lands before the edits, below
+                std::lock_guard lock(store_mutex());
+                const std::string s = section;
+                if (const Entry* e = reg(s == "items" ? KILN_CONTENT_ITEMS : s == "recipes" ? KILN_CONTENT_RECIPES : KILN_CONTENT_LOOT).lookup(sel))
+                    name = e->name, std::memcpy(guid, e->guid, 16);
+            }
+            std::string no_entry;
+            bool resolved = false;
             for (const auto& [k, v] : body.items()) {
                 if (k.empty() || k[0] == '@') {
                     stays[k] = v;
@@ -403,8 +433,16 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
                 std::string field, why;
                 json kiln;
                 if (registry_live_content_field(section, k, json::parse(v.dump()), &field, &kiln, &why)) {
-                    add[{section, sel, field}] = kiln;
-                    continue;
+                    if (!name.empty() && !resolved) {
+                        resolved = true;
+                        if (!store_locked_here()) registry_live_ensure_base();  // the whole base's ids, before the lock (NS1)
+                        entry_id(section, name, guid, &id, &no_entry);
+                    }
+                    if (no_entry.empty()) {
+                        add[{section, id, field}] = kiln;
+                        continue;
+                    }
+                    why = no_entry;
                 }
                 stays[k] = v, any = true;
                 if (kept) kept->push_back(std::string(section) + " " + sel + "." + k + ": stays the code band (" + why + ")");

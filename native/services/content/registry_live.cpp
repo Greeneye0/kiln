@@ -8669,7 +8669,9 @@ bool registry_one_to_one(const rmap::RegMap& rm, const registry::Schema& schema,
     const registry::RegistrySpec* rs = schema.registry(registry);
     if (reg == rm.registries.end() || !rs) return *why = "no registry " + registry + " on this game build", false;
     for (const auto& [fn, row] : reg->second.rows) {
-        if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None) continue;
+        // a second name of another field's place (regmap sameAs: arrowSpeed for launch.speed) is never what a member path means:
+        // an edit naming arrowSpeed gives an item without one an Arrow Speed tooltip row
+        if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None || !row.same_as.empty()) continue;
         std::string k;
         if (!registry::raw_key(row.paths[0], &k, &err) || k != key) continue;
         const registry::FieldSpec* f = rs->field(fn);
@@ -8697,15 +8699,19 @@ bool registry_one_to_one(const rmap::RegMap& rm, const registry::Schema& schema,
 // a formula's inputs (bind_formula: items.power and items.armor.* read itemLevelRange.minLevel and damageSetup.speedMod, the rows'
 // other paths) and the other bound of a level range (save_check reads levels.min with levels.max). A binding that fails over such
 // a read names its change's row, and a retained MANUAL change leaves whole (reject_unbound_changes): every entry of it changes.
-bool registry_live_field_alone(const std::string& registry, const std::string& field) {
+bool registry_live_field_alone(const std::string& registry, const std::string& field, bool* shows_row) {
+    if (shows_row) *shows_row = false;
     if (registry == "items" && (field == "levels.min" || field == "levels.max")) return false;  // save_check
     std::lock_guard lock(store_mutex());
     if (!g.in || !g.in->regmap) return false;
     static std::weak_ptr<const rmap::RegMap> known_for;  // a regmap's answers (store_mutex): a write asks once per field
-    static std::map<std::pair<std::string, std::string>, bool> known;
+    static std::map<std::pair<std::string, std::string>, std::pair<bool, bool>> known;  // (alone, shows a row)
     if (known_for.lock() != g.in->regmap) known.clear(), known_for = g.in->regmap;
-    const auto [it, fresh] = known.try_emplace({registry, field}, false);
-    if (!fresh) return it->second;
+    const auto [it, fresh] = known.try_emplace({registry, field}, false, false);
+    if (!fresh) {
+        if (shows_row) *shows_row = it->second.second;
+        return it->second.first;
+    }
     const auto reg = g.in->regmap->registries.find(registry);
     if (reg == g.in->regmap->registries.end()) return false;
     const auto row = reg->second.rows.find(field);
@@ -8714,10 +8720,36 @@ bool registry_live_field_alone(const std::string& registry, const std::string& f
     const auto within = [](const std::string& a, const std::string& b) {  // the same member, or one inside the other
         return a.size() >= b.size() && a.compare(0, b.size(), b) == 0 && (a.size() == b.size() || a[b.size()] == '.' || a[b.size()] == '[');
     };
-    for (const auto& [fn, r] : reg->second.rows)
+    // one value with the field (arrowSpeed with launch.speed): one place, one chain, no other binding
+    const auto one_value = [&](const std::string& fn, const rmap::Row& r) {
+        return fn == field || r.same_as == field || fn == row->second.same_as;
+    };
+    bool alone = true, tooltip = false;
+    for (const auto& [fn, r] : reg->second.rows) {
+        if (one_value(fn, r)) {
+            tooltip = tooltip || r.row_loca;
+            continue;
+        }
         for (const std::string& p : r.paths)
-            if (std::string k; fn != field && registry::raw_key(p, &k, &err) && (within(k, key) || within(key, k))) return false;
-    return it->second = true;
+            if (std::string k; registry::raw_key(p, &k, &err) && (within(k, key) || within(key, k))) alone = false;
+    }
+    it->second = {alone, tooltip};
+    if (shows_row) *shows_row = tooltip;
+    return alone;
+}
+
+bool registry_live_entry_id(const std::string& registry, const std::string& name, const std::string& guid, std::string* id) {
+    std::lock_guard lock(store_mutex());
+    if (!g.in) return false;
+    const std::string game = "game:" + lower(name), prefix = registry + "|";
+    const auto named = g.in->ids.find(prefix + game);
+    if (named != g.in->ids.end() && lower(named->second) == guid) return *id = game, true;
+    if (const auto it = g.kiln_by_guid.find(prefix + guid); it != g.kiln_by_guid.end()) return *id = it->second, true;
+    if (named != g.in->ids.end()) return *id = game, true;
+    // a base that still waits (a caller inside the store's lock could not prepare it, codefront::ready): its ids are not all
+    // there yet; by the name, which the turn that prepares it composes as before
+    if (g.in->prepare) return *id = name, true;
+    return false;
 }
 
 // gate-writes-loops: compose_changes composes the changes in turn order, each over the ones before it; a turn's candidate gets the
