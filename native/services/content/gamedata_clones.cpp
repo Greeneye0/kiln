@@ -448,23 +448,31 @@ void apply_fields(Def& d, const GEntry& e) {
 // WorldLoadedEvent handler, in a reloaded pack) still find room. The game has about 550 free places.
 constexpr uint64_t kStandInReserve = 64;
 
+// Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
+bool template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
+    uint64_t count = 0;
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcount, count) ||
+        !rdv(*storage + g_tarr + g_tcap, *cap)) {
+        d.state = "error", d.problem = "the world's template storage is not readable";
+        return false;
+    }
+    // (a joined client takes every stand-in its server has: the server kept the room)
+    const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
+    if (count + 1 + keep > *cap) {
+        d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(*cap) + ")" +
+                                       (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "");
+        return false;
+    }
+    return true;
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
         uintptr_t storage = 0;
-        uint64_t count = 0, cap = 0;
+        uint64_t cap = 0;
         const uintptr_t holder = world + static_cast<uintptr_t>(g_storage);
-        if (!rdv(holder, storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) || !rdv(storage + g_tarr + g_tcap, cap)) {
-            d.state = "error", d.problem = "the world's template storage is not readable";
-            return false;
-        }
-        // (a joined client takes every stand-in its server has: the server kept the room)
-        const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
-        if (count + 1 + keep > cap) {
-            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
-                                           (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "");
-            return false;
-        }
+        if (!template_room(d, world, &storage, &cap)) return false;
         std::string span_err;
         if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
             d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
@@ -986,6 +994,7 @@ bool shape_stand_in(Def& d, const TType* type, const std::vector<uint8_t>& bytes
         return false;
     }
     gjson drop = gjson::array();
+    std::set<std::string> has;
     for (uint32_t i = 0; i < count; ++i) {
         uint32_t h = 0;
         std::memcpy(&h, bytes.data() + list_at + i * 12ull, 4);
@@ -994,8 +1003,17 @@ bool shape_stand_in(Def& d, const TType* type, const std::vector<uint8_t>& bytes
             *err = "the base has a component this build does not name";
             return false;
         }
+        has.insert(t->brief);
         if (std::none_of(want.begin(), want.end(), [&](const gjson& w) { return w == t->brief; })) drop.push_back(t->brief);
     }
+    // A component the base has not got starts as zeros, and in these a zero shows nothing: a scale of 0, a rotation of zeros
+    // (Kiln.Blocks sets the same where it adds them).
+    static constexpr std::pair<const char*, const char*> kOnes[] = {{"ScaleComponent", "ScaleComponent.uniformScale"},
+                                                                    {"VfxComponent", "VfxComponent.attachmentOffset.orientationOffset.w"}};
+    for (const auto& [component, path] : kOnes)
+        if (!has.count(component) && !d.fields.contains(path) &&
+            std::any_of(want.begin(), want.end(), [c = std::string(component)](const gjson& w) { return w == c; }))
+            d.fields[path] = 1, d.body["fields"][path] = 1;
     d.body["removeComponents"] = std::move(drop);
     d.body["addComponents"] = want;
     d.export_body = 0;
@@ -1538,6 +1556,13 @@ void register_template(Def& d, uintptr_t world) {
     KilnAssetKey key{};
     std::memcpy(key.guid, d.guid, 16);
     key.type = T.type->hash;
+    if (d.placeholder && !d.data) {
+        // a stand-in without a place leaves no resource behind: its own mod may still define it (define_parsed keeps a
+        // stand-in that has one)
+        uintptr_t storage = 0;
+        uint64_t cap = 0;
+        if (!template_room(d, world, &storage, &cap)) return;
+    }
     if (!d.data) {
         // already served (an earlier world of this process)?
         const void* p = nullptr;
