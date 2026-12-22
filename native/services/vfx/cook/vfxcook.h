@@ -284,6 +284,7 @@ struct ParticleDef {
     uint32_t burst = 0;
     float rate = 0, duration = 0, delay = 0;
     bool has_duration = false, loop = false;
+    bool speed_time = false; // "time": "speed": the emitter's clock runs at the play's speed (KE_FLAG_SPEED_TIME)
     uint32_t max_count = 0;  // 0: derived
     Rangef life{1, 1}, speed{1, 1}, spin, roll;  // spin and roll in radians
     uint32_t spread = 0;     // KS_SPREAD_*
@@ -686,12 +687,22 @@ bool builtin_mesh(const std::string& name, BuiltMesh* out);
 // 28*V + 2*I padded to a multiple of 28. Exposed for lint and tests.
 Bytes pad_mesh_blob(Bytes blob);
 
+// How long a one-shot runs. What an emitter with "time": "speed" takes to spawn everything depends on the play's speed; its last particles
+// then live as long as ever.
+struct PlayLength {
+    float fixed = 0;                    // seconds, whatever the speed
+    float emission = 0, after = 0;      // of the emitters on the play's clock: the longest delay and duration at speed 1, and the longest rest
+    // Seconds at that speed. Below 1/KX_MAX_FACTOR (0 too, where such an emitter stands still) it counts as that: an effect that nobody stops has an end.
+    float at(float speed) const;
+};
+
 // The bytes of one VfxResource, with `mesh_of` and `tex_of` giving the GUIDs of what a particle names.
 struct BuiltVfx {
     Guid guid;
     Bytes resource;
     uint32_t entries = 0, emitters = 0, kill_time = 0, max_count_total = 0;
     float stop_after = -1;   // seconds until Kiln should stop a one-shot play. < 0: it runs until stopped
+    PlayLength length;       // the same, for a play at any speed
     bool loops = false;
 };
 // `modules`: the module set its particles name (null: the committed modules). `decal_guids`: the RenderDecal of each of def.decals.
@@ -715,6 +726,7 @@ struct BuiltBlock {
     uint32_t entries = 0, emitters = 0, kill_time = 0;
     uint32_t decals = 0;  // ground decals it draws (0 when they are off)
     float stop_after = -1;
+    PlayLength length;
     bool loops = false;
     uint64_t definition = 0;  // a hash of the block's JSON: a same definition need not be rebuilt
 };

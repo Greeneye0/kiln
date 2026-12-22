@@ -842,7 +842,7 @@ static bool close_to(float a, float b) { return std::fabs(a - b) < 0.3f; }  // t
 static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16], const uint8_t built[16]) {
     const uint32_t kFloat = 0x90b5085du, age = fnv("age");
     const int64_t s = 1'000'000'000;
-    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g) -> int64_t { return g[15] == 3 ? 5'000'000'000 : 0; },
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g, float) -> int64_t { return g[15] == 3 ? 5'000'000'000 : 0; },
                          [](const uint8_t* g) { return g[15] == 3; });
     float f = -1;
     uint32_t blk[16] = {};
@@ -1395,7 +1395,7 @@ int main(int argc, char** argv) {
     check(core_is_registered(known) == 1, "build hook: no hook, no refusal");
 
     // ---- how long a built one-shot runs: the builder knows; anything else keeps the rule ----
-    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g) -> int64_t { return g[15] == 1 ? 917'000'000 : 0; });
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g, float) -> int64_t { return g[15] == 1 ? 917'000'000 : 0; });
     auto p_built = at(known);
     const KilnVfx h_built = core_play(1, &p_built);
     ticks(1);
@@ -1421,6 +1421,40 @@ int main(int argc, char** argv) {
     test_resend(known2);
     uint8_t built[16];
     sim_known_guid(2, built);
+    // ---- the length is asked for at the speed the play starts with: an emitter with "time": "speed" takes longer at half speed ----
+    static float asked = -1.f;
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t*, float speed) -> int64_t { asked = speed; return static_cast<int64_t>(2e9f / std::max(speed, 0.0625f)); });
+    auto at_speed = [&](const uint8_t g[16], const float* speed) {
+        auto p = at(g);
+        const KilnVfx h = core_play(1, &p);
+        if (speed) core_set_param(h, fnv("speed"), 0x90b5085du, speed, 4);
+        ticks(1);
+        return h;
+    };
+    const float half = 0.5f, none = 0.f, silly = 99.f, broken = std::nanf("");
+    KilnVfx h_speed = at_speed(built, nullptr);
+    check(asked == 1.f && info(h_speed).lifetime_ns == 2'000'000'000, "length at a speed: 1 without one");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &half);
+    check(asked == 0.5f && info(h_speed).lifetime_ns == 4'000'000'000, "length at a speed: the play's own");
+    check(core_set_param(h_speed, fnv("speed"), 0x90b5085du, &none, 4) == KILN_OK && (ticks(1), info(h_speed).lifetime_ns == 4'000'000'000),
+          "length at a speed: a later change does not move the end");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &none);
+    check(asked == 0.f, "length at a speed: 0 is passed on");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &silly);
+    check(asked == 16.f, "length at a speed: held to the modules' limit");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &broken);
+    check(asked == 1.f, "length at a speed: not a number reads as 1");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(known, &half);
+    check(asked == 1.f, "length at a speed: a \"speed\" of a VFX that is not Kiln's is its own");
+    core_stop(h_speed, 1);
+    core_set_build_hooks(nullptr, nullptr, nullptr);
+    ticks(1);
+
     test_decal_effects(known, known2, built);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);

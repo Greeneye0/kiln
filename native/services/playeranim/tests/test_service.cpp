@@ -602,11 +602,13 @@ bool playback_tests() {
                 const uint64_t expected_combat =
                     (1ull << 0) | (1ull << 1) | (1ull << 2) | (1ull << 3) | (1ull << 4) | (1ull << 5) |
                     (1ull << 7) | (1ull << 14) | (1ull << 18) | (1ull << 19) | (1ull << 20) | (1ull << 21) |
-                    (1ull << 22) | (1ull << 23) | (1ull << 24) | (1ull << 25) | (1ull << 28);
-                const uint64_t forbidden_locomotion =
+                    (1ull << 22) | (1ull << 23) | (1ull << 24) | (1ull << 25);
+                // 28, CanCancel: the right mouse button would stop the pose and never reach the aim
+                const uint64_t forbidden =
                     (1ull << 6) | (1ull << 8) | (1ull << 9) | (1ull << 10) | (1ull << 11) | (1ull << 12) |
-                    (1ull << 13) | (1ull << 15) | (1ull << 16) | (1ull << 17) | (1ull << 26) | (1ull << 27);
-                const bool mask_exact = (m == expected_combat) && ((m & forbidden_locomotion) == 0);
+                    (1ull << 13) | (1ull << 15) | (1ull << 16) | (1ull << 17) | (1ull << 26) | (1ull << 27) |
+                    (1ull << 28);
+                const bool mask_exact = (m == expected_combat) && ((m & forbidden) == 0);
                 const bool zero_time = evs[0].items[0].at("time").at("value").u == 0 &&
                                        evs[0].items[0].at("duration").at("value").u == 0;
                 const bool anim_ok = evs[1].items[0].at("animationName").g == anim_state &&

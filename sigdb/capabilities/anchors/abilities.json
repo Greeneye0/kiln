@@ -3,7 +3,7 @@
   "area": "abilities",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/abilities.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/abilities.md:1176-1187": "**applyBuff [dis].**",
+    "docs/re/abilities.md:1177-1188": "**applyBuff [dis].**",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:27-30": "/// <summary>Managed, session:",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36-39": "/// <summary>Managed, static (since 0.2.0-dev.29): synchronous",
     "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:41-44": "/// <summary>Managed, static (since 0.2.0-dev.29): handlers",

@@ -274,7 +274,7 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
-                                             "orbit", "fallbackTexture", "comment"};
+                                             "orbit", "fallbackTexture", "time", "comment"};
 
 // .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
 bool white_space(uint32_t cp) {
@@ -535,6 +535,11 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     if ((it = find(v, "duration")) != v.end() && p.number(*it, at("duration"), 0.f, 86400.f, &d->duration)) d->has_duration = true;
     if ((it = find(v, "delay")) != v.end()) p.number(*it, at("delay"), 0.f, 86400.f, &d->delay);
     if ((it = find(v, "loop")) != v.end()) p.boolean(*it, at("loop"), &d->loop);
+    if ((it = find(v, "time")) != v.end()) {
+        if (it->is_string() && *it == "speed") d->speed_time = true;
+        else if (it->is_string() && *it == "real") d->speed_time = false;
+        else p.err(at("time"), "expected \"real\" or \"speed\", got " + it->dump());
+    }
     if ((it = find(v, "lifetime")) != v.end()) {
         p.range(*it, at("lifetime"), 0.f, 3600.f, &d->life);
         if (d->life.min <= 0) p.err(at("lifetime"), "must be above 0");

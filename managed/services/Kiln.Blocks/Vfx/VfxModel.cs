@@ -61,6 +61,9 @@ public sealed record ParticleBlock
     public float? Delay { get; init; }
     /// <summary>Start again after the <see cref="Duration"/>, which must be above 0.</summary>
     public bool? Loop { get; init; }
+    /// <summary>What the emitter's clock follows. <see cref="ParticleTime.Speed"/>: the play's <c>speed</c> parameter, so <see cref="Delay"/>, <see cref="Duration"/>, <see cref="Rate"/>,
+    /// bursts and loops run at half pace at speed 0.5. How long a particle lives doesn't change. Default <see cref="ParticleTime.Real"/>. Since 1.0.</summary>
+    public ParticleTime? Time { get; init; }
     /// <summary>Particles alive at once, 1 to 4096. Derived when left out.</summary>
     public int? MaxCount { get; init; }
     /// <summary>Seconds a particle lives: a number, or <c>(min, max)</c>. Default 1.</summary>
@@ -356,6 +359,15 @@ public sealed record SpawnShape
     public static SpawnShape Ring(float radius) => new() { Kind = "ring", A = radius };
     /// <summary>On a line this long along the effect's x, centred.</summary>
     public static SpawnShape Line(float length) => new() { Kind = "line", A = length };
+}
+
+/// <summary>What the clock of a particle's emitter follows (<see cref="ParticleBlock.Time"/>). Since 1.0.</summary>
+public enum ParticleTime
+{
+    /// <summary>The game's time, whatever the play's speed is.</summary>
+    Real,
+    /// <summary>The game's time times the play's <c>speed</c>. At 0 it stands still.</summary>
+    Speed,
 }
 
 /// <summary>Which way a camera-facing quad turns.</summary>

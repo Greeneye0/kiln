@@ -40,7 +40,7 @@ bool build_refuses(const uint8_t guid[16]);
 
 // How long a built one-shot runs, in ns: the block's delay, duration and longest particle life. 0: not a built VFX, or one that runs until
 // stopped. Those keep the rule for any other VFX, so an effect played without a lifetime still ends.
-int64_t build_one_shot_ns(const uint8_t guid[16]);
+int64_t build_one_shot_ns(const uint8_t guid[16], float speed);
 
 // True for a built VFX that draws ground decals: the queue gives the game no end time for it and ends it itself (core.h).
 bool build_has_decals(const uint8_t guid[16]);

@@ -766,6 +766,30 @@ public sealed class UiCommandTests : IDisposable
         }
     }
 
+    [Fact]
+    public void An_unloaded_window_drops_the_toast_of_its_server_command()
+    {
+        var game = new Game();
+        UiRuntime.ResetForTests(game);
+        try
+        {
+            var c = UiCommandClient.Shared = NewClient();
+            var gone = new UiLifetime("ui-test");
+            UiActions.Run(new CommandPlan("one", UiCommandTarget.Server), "ui-test", "test", gone);
+            UiActions.Run(new CommandPlan("two", UiCommandTarget.Server), "ui-test", "test", new UiLifetime("ui-test"));
+            Assert.Equal(2, _out.Count);  // both are sent: only the toast goes with the window
+            gone.Dispose();
+            c.OnReply(Reply(1, "final", UiCommandCode.PermissionDenied, reason: "no to one"));
+            c.OnReply(Reply(2, "final", UiCommandCode.PermissionDenied, reason: "no to two"));
+            Until(() => { lock (game.Toasts) return game.Toasts.Any(t => t.Text == "no to two"); });
+            lock (game.Toasts) Assert.Equal([("no to two", ToastKind.Error)], game.Toasts);
+        }
+        finally
+        {
+            UiRuntime.ResetForTests(new KilnUiBackend());
+        }
+    }
+
     private static UiCommandResult Result(UiCommandCode code) =>
         new(false, "r", [], 1, Nonce, UiCommandState.Final, UiCommandWire.OutcomeOf(code), code, false);
 

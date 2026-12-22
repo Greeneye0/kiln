@@ -980,7 +980,8 @@ typedef struct KilnWorldApi {
      * members below). */
     void*(KILN_CALL* write_other)(KilnProgramCtx* ctx, uint64_t accessor, KilnEntity entity, uint32_t* out_size);
     /* Disable the callback permanently; engine descriptors remain allocated. Tick thread (or before world setup).
-     * After success no callback is in flight. Required before freeing callback/user memory or unloading code. */
+     * After success no callback is in flight. Required before freeing callback/user memory or unloading code.
+     * So the callback must return: this waits for it. Do not call it while you hold a lock the callback takes. */
     KilnResult(KILN_CALL* unregister_program)(KilnHandle program);
     /* v2: bind the inert descriptor reserved from <mod>/kiln.programs.json at boot. Same lists survive callback
      * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only.
@@ -1358,8 +1359,8 @@ typedef struct KilnWorldApi {
     KilnResult(KILN_CALL* ecs_write_subscribe)(KilnOwner owner, KilnEcsWriteEventFn fn, void* user, KilnHandle* out);
     /* No later event reaches the subscription once this returns. Safe during a drain.
      *   - From another thread it WAITS for a callback of this subscription that is running on the draining thread to
-     *     return. So a callback must never wait on a thread that may unsubscribe it (a lock that thread holds, a task
-     *     it joins): that is a deadlock.
+     *     return. So a callback must return, and must never wait on a thread that may unsubscribe it (a lock that thread
+     *     holds, a task it joins): that is a deadlock.
      *   - From inside a callback (its own or another subscription's, on the draining thread) it returns at once.
      *   - On the server tick outside a drain it never waits: the drains run only on the server world's thread (its Pre
      *     and its STOPPING), so no callback can be running then.

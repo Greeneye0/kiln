@@ -158,13 +158,14 @@ KilnResult off(KilnMarkerResult* r, const char* capability) {
 
 // ---- delivery -----------------------------------------------------------------------------------------------------------
 
-// The role's queued notes, then `extra` (the surfaces' visibility notes), as one batch.
-void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr) {
-    g_subs.dispatch([role, extra] {
-        auto batch = g_store.take(role);
-        if (extra) batch.insert(batch.end(), extra->begin(), extra->end());
-        return batch;
-    });
+// The role's queued notes, then `extra` (the surfaces' visibility notes), as one batch. Pushing `extra` into the store
+// first keeps visibility notes in exact order even when a regular step defers delivery because a callback of another
+// world's delivery hangs (Subscribers::try_dispatch); world stop waits longer (2 s) before giving up with a log line.
+void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr, bool wait = false) {
+    if (extra && !extra->empty()) g_store.push_notes(role, std::move(*extra));
+    auto take = [role] { return g_store.take(role); };
+    if (wait) (void)g_subs.dispatch_for(take, std::chrono::milliseconds(2000));
+    else (void)g_subs.try_dispatch(take);
 }
 
 void end_marker_world(const KilnWorldEvent& stop) {
@@ -175,7 +176,7 @@ void end_marker_world(const KilnWorldEvent& stop) {
     std::vector<kmk::Note> notes;
     kmk::surfaces_world(stop, &notes);
     g_store.world_stopping(stop.kind);
-    dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes);
+    dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes, /*wait=*/true);
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
