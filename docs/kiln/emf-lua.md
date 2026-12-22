@@ -1,6 +1,7 @@
 # EMF's Lua host in Kiln (native/plugins/emf/lua)
 
-EMF's Lua host is the EMF mod `lua` (Lua 1.43): it runs EMF's Lua mods, a folder with `mod.json` and `main.lua`, on
+EMF's Lua host is the EMF mod `lua` (Lua 1.44: EMF 0.6.23's 1.43, and since Kiln 1.0 wheel entries with
+sub-entries, which EMF does not have): it runs EMF's Lua mods, a folder with `mod.json` and `main.lua`, on
 the EMF C API. Kiln has carried it as a pinned binary from EMF's release zip ([emf.md](emf.md)); since kiln#142 its
 source is here, next to kiln-emf, so it is built and changed in Kiln. The Lua API itself is documented in EMF's guide,
 [emf-lua-api.md](emf-lua-api.md); what each Lua function does on Kiln is in [emf-parity.md](emf-parity.md#lua-api-emf-run-by-emfs-lua-mod-on-the-c-api).

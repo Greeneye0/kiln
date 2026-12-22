@@ -13426,9 +13426,9 @@
         "KilnUiWheelItem": {
           "align": 8,
           "fields": {
+            "flags": 20,
             "label": 0,
-            "parent": 16,
-            "reserved": 20
+            "parent": 16
           },
           "size": 24
         },
@@ -13437,12 +13437,14 @@
           "fields": {
             "count": 32,
             "flags": 4,
-            "hold_key": 36,
+            "hold_key": 40,
+            "item_size": 36,
             "items": 24,
+            "reserved": 44,
             "size": 0,
             "title": 8
           },
-          "size": 40
+          "size": 48
         },
         "KilnUiWindowInput": {
           "align": 8,

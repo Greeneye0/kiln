@@ -23,7 +23,7 @@
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
  * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
  * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard, then table_sort_specs (1.0): the sort a
- * sortable table's headers carry.
+ * sortable table's headers carry, then wheel_open_tree (1.0): a wheel whose entries have entries of their own.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -466,8 +466,8 @@ typedef struct KilnUiWheelItem {
     KilnStr label;     /* copied, cut at 256 bytes. "Name (details)" shows the details on a second line */
     int32_t parent;    /* the index in `items` of the entry this one belongs to, or -1 for the first ring. A parent comes
                           before its children; the entries of one parent show in the order they have in the array */
-    uint32_t reserved; /* 0 (other values are refused) */
-} KilnUiWheelItem;     /* 24 bytes */
+    uint32_t flags;    /* 0 (reserved; other bits are refused) */
+} KilnUiWheelItem;     /* 24 bytes; later versions may append to it (KilnUiWheelTree.item_size) */
 
 typedef struct KilnUiWheelTree {
     uint32_t size;                /* sizeof(KilnUiWheelTree) */
@@ -475,9 +475,12 @@ typedef struct KilnUiWheelTree {
     KilnStr title;                /* shown in the middle of the wheel; empty = none */
     const KilnUiWheelItem* items; /* `count` entries */
     uint32_t count;               /* 1..INT32_MAX */
+    uint32_t item_size;           /* sizeof(KilnUiWheelItem): the distance from one entry to the next (a multiple of 8). What a
+                                     newer header appended to the item, an older kiln.ui passes over */
     uint32_t hold_key;            /* as KilnUiWheel.hold_key. Releasing it on an entry with sub-entries leaves the wheel
                                      open for a click, as a tap does */
-} KilnUiWheelTree;                /* 40 bytes */
+    uint32_t reserved;            /* 0 (other values are refused) */
+} KilnUiWheelTree;                /* 48 bytes */
 
 /* ---- v3: layout and look ---- */
 
@@ -1685,11 +1688,14 @@ typedef struct KilnUiApi {
      *  - an entry with sub-entries cannot be picked: pointing at it opens its sub-entries in the next ring out, which
      *    stays open while the pointer is outside the parent's ring and changes when the pointer is in that ring again
      *    and points at another entry. A click on it does nothing; the hold key released on it leaves the wheel open;
-     *  - Esc or a right click closes the outermost open ring, and cancels when only the first ring is open;
+     *  - Esc or a right click closes the outermost open ring, and cancels when only the first ring is open. What the
+     *    pointer is over then opens its own ring only after the pointer was on something else;
+     *  - the hold key released beside the entries of an outer ring cancels, as in the centre;
      *  - the mouse wheel turns the page of the ring the pointer is in (8 entries per page in every ring);
      *  - fn's choice is the index into `items` of the picked entry (one without sub-entries), or -1.
-     * INVALID_ARGUMENT also for a parent that is not -1 or an earlier index, a non-zero reserved, and an entry in a
-     * fourth ring (KILN_UI_WHEEL_MAX_RINGS); kiln.log names the entry. A tree whose parents are all -1 is wheel_open. */
+     * INVALID_ARGUMENT also for an item_size below sizeof(KilnUiWheelItem) or not a multiple of 8, flags or a reserved that
+     * is not 0, and (kiln.log names the entry) a parent that is not -1 or an earlier index and an entry in a fourth ring
+     * (KILN_UI_WHEEL_MAX_RINGS). A tree whose parents are all -1 is wheel_open. */
     KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
                                            KilnHandle* out);
     /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*)

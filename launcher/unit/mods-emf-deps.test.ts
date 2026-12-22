@@ -54,6 +54,14 @@ test("another mod's missing dependency is named, with the page its mod.json give
   expect(bare.note.link).toBeUndefined();
 });
 
+test("a lua that only Kiln has (1.44 or newer): update Kiln, no word of EMF's zip and no link", () => {
+  const old = emfDepNote({ ...missingLua, depName: "Lua Scripts", range: ">=1.44", state: "tooOld", found: "1.43.0", withEmf: false, url: null, reason: "" });
+  expect(old.note).toMatchObject({ text: "Needs Lua Scripts >=1.44; you have 1.43.0, which is too old.", link: undefined,
+    hint: "Kiln brings this version itself: update Kiln, and remove EMF's own lua mod if you added it." });
+  expect(old.why).toBe("it needs Lua Scripts >=1.44 and you have 1.43.0");
+  expect(emfDepNote({ ...missingLua, range: ">=1.44", withEmf: false, url: null }).note.hint).toContain("Kiln brings this version itself");
+});
+
 test("off, not loading, too old and too new say so, and only what is missing or too old gets a link", () => {
   const off = emfDepNote({ ...missingLua, state: "off", depName: "Lua Scripts", found: "1.39.0", reason: "needs lua, which is switched off" });
   expect(off.note).toMatchObject({ text: "Needs EMF's lua mod >=1.36, which is switched off.", hint: "Switch it on in this list." });

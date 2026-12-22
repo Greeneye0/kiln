@@ -232,15 +232,17 @@ private:
 // ---------------------------------------------------------------------------------------------- sub-entries ------
 // A wheel whose entries have entries of their own (wheel_open_tree, since 1.0). Pointing at an entry with sub-entries
 // opens them as a band outside its ring, centred on it; an entry of that band may open a third ring. At most kMaxRings
-// rings. A wheel without sub-entries is a tree of one ring, and TreeModel then answers exactly as Model does.
+// rings. A wheel without sub-entries is a tree of one ring, and TreeModel then answers exactly as Model does: wheel.cpp runs
+// TreeModel for every wheel, and Model stays as what wheel_math_test compares it with.
 //
 // The rules on top of Model's:
 //  - A ring stays open while the pointer is outside its parent ring. It changes only when the pointer is in the parent
 //    ring again and points at another entry (one with sub-entries opens its own ring, one without closes the old one).
 //  - Only an entry without sub-entries can be picked. Releasing the hold key on an entry with sub-entries leaves the
 //    wheel open for a click, as a tap does; a click on one does nothing (its ring is open already).
-//  - Esc or a right click steps back one ring, and cancels when only the first ring is open. The entry whose ring was
-//    closed does not open again until the pointer points at something else.
+//  - Esc or a right click steps back one ring, and cancels when only the first ring is open. What the pointer is over
+//    then (the entry whose ring was closed, or a neighbour of it that the closed ring reached over) does not open its own
+//    ring until the pointer points at something else, and a click or a release in the same step picks nothing.
 //  - The mouse wheel turns the page of the ring the pointer is in (in the middle: of the outermost open ring), and closes
 //    the rings outside it.
 constexpr int kMaxRings = 3;
@@ -361,11 +363,49 @@ inline float ring_span(int level, int n) {
     return even < most ? even : most;
 }
 
+// The longest line of text that stays inside one entry of a wheel with sub-entries. The entry is about a box, as deep as its
+// ring (r0..r1) and as wide as the chord at `mid_r`, turned by its clock angle: at the top the chord is the room, at the
+// sides the ring's depth is. (A wheel without sub-entries keeps its own rule, wheel.cpp's label_width.)
+inline float label_room(float angle, float span, float r0, float r1, float mid_r) {
+    const float s = std::fabs(std::sin(angle)), c = std::fabs(std::cos(angle));
+    const float deep = (r1 - r0) * 0.92f;
+    const float wide = 2.0f * mid_r * std::sin((span < kPi ? span : kPi) * 0.5f) * 0.92f;
+    // one of the two is at least 0.7, so one of the quotients always counts
+    const float by_depth = s > 0.001f ? deep / s : wide / c;
+    const float by_width = c > 0.001f ? wide / c : deep / s;
+    return by_depth < by_width ? by_depth : by_width;
+}
+
+// `text` as lines at most `max_px` wide, broken after its sentences (". "); a sentence that is too wide by itself is
+// shortened.
+template <class Measure>
+std::vector<std::string> sentence_lines(std::string_view text, float max_px, Measure measure) {
+    std::vector<std::string> lines;
+    std::string line;
+    while (!text.empty()) {
+        const size_t dot = text.find(". ");
+        const std::string_view one = text.substr(0, dot == std::string_view::npos ? text.size() : dot);
+        text = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 2);
+        const std::string longer = line.empty() ? std::string(one) : line + ". " + std::string(one);
+        if (!line.empty() && measure(longer) > max_px) {
+            lines.push_back(ellipsize(line, max_px, measure));
+            line = std::string(one);
+        } else {
+            line = longer;
+        }
+    }
+    if (!line.empty()) lines.push_back(ellipsize(line, max_px, measure));
+    return lines;
+}
+
 class TreeModel {
 public:
     TreeModel() = default;
     TreeModel(Tree tree, bool hold_down, uint64_t opened_ms, const RingSet& radii)
         : tree_(std::move(tree)), hold_(hold_down), opened_ms_(opened_ms), radii_(radii) {
+        open_.reserve(kMaxRings);  // step() runs on the render thread: it allocates nothing
+        page_.reserve(kMaxRings);
+        centre_.reserve(kMaxRings);
         page_.push_back(0);
         centre_.push_back(0);
     }
@@ -400,13 +440,13 @@ public:
 
     Step step(const Inputs& in) {
         Step out;
-        if (in.escape || in.right_click) {
+        const bool back = in.escape || in.right_click;
+        if (back) {
             if (open_.empty()) {
                 out.kind = Step::Cancel;
                 out.page = page_[0];
                 return out;
             }
-            blocked_ = open_.back();
             close_from(static_cast<int>(open_.size()) - 1);
         }
         const int outermost = static_cast<int>(open_.size());
@@ -440,7 +480,9 @@ public:
             if (s >= 0) {
                 const int node = entry_of(ring, s);
                 highlight_ = node;
-                if (node != blocked_) {
+                if (back) {
+                    blocked_ = node;
+                } else if (node != blocked_) {
                     blocked_ = -1;
                     if (open_node(ring) != node) {
                         close_from(ring);
@@ -460,6 +502,10 @@ public:
         }
         out.highlight = highlight_;
         out.page = page_[0];
+        if (back) {
+            if (in.hold_released) hold_ = false;  // stays open for a click
+            return out;
+        }
         const bool leaf = highlight_ >= 0 && !tree_.has_kids(highlight_);
         if (hold_ && in.hold_released) {
             if (leaf) {
@@ -508,7 +554,7 @@ private:
     std::vector<int32_t> open_;   // per ring but the last: the entry whose sub-entries the next ring shows
     std::vector<int> page_;       // per open ring
     std::vector<float> centre_;   // per open ring: the clock angle its band is centred on (ring 0: unused)
-    int blocked_ = -1;            // the entry Esc closed: it stays closed while the pointer is still on it
+    int blocked_ = -1;            // the entry under the pointer at a step back: it opens nothing while the pointer rests on it
     int highlight_ = -1;
     int pointer_ring_ = -1;
 };

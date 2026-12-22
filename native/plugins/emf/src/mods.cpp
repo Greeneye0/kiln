@@ -875,6 +875,10 @@ void load_mods(const EmfApi* table) {
             mod_logf(m, KILN_LOG_ERROR, "%s %s: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
             continue;
         }
+        if (m == bundled) {  // before its scripts run: they ask at load whether wheels have sub-entries (lua_host/wheel_api.h)
+            using Set = void (*)(const void*);
+            if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_wheel_v1"))) set(wheel_tree_api());
+        }
         if (g_side == KILN_SIDE_CLIENT) bind_mod_keys(m);
         LoadCall call{fn, table, false};
         bool ran;

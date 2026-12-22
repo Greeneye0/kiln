@@ -382,6 +382,8 @@ void wheel_world_stopping(uint8_t kind);           // closes a wheel of that kin
 void wheel_world_started(uint8_t kind);
 void wheel_shutdown();
 bool wheel_is_open();                              // a wheel is open (any mod's): window_open is refused meanwhile
+// the Lua host's private wheel table (lua_host/wheel_api.h, an emf::lua::WheelTreeApi): mods.cpp hands it to lua.dll
+const void* wheel_tree_api();
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();
@@ -458,6 +460,10 @@ bool post_tick(std::function<void()> f, uintptr_t world, uint32_t session, std::
 inline bool ui_has_wheel() {
     return S.ui && S.ui->header.size >= offsetof(KilnUiApi, wheel_active) + sizeof(void*) && S.ui->wheel_open && S.ui->wheel_close &&
            S.ui->wheel_active;
+}
+// kiln.ui's wheel with sub-entries (kiln#407): a slot at the table's tail
+inline bool ui_has_wheel_tree() {
+    return ui_has_wheel() && S.ui->header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) && S.ui->wheel_open_tree;
 }
 inline bool ui_has_item_clicked() {
     return S.ui && S.ui->header.size >= offsetof(KilnUiApi, is_item_clicked) + sizeof(void*) && S.ui->is_item_clicked;
