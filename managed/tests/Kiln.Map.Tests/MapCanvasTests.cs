@@ -541,9 +541,9 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         }
     }
 
-    // 0.2.0-dev.33.4: a mod method that is only a call of the API is a tail call in an optimized build, and the runtime drops its
-    // frame. The caller's frame cannot name the mod then; the mod whose entry the worker descends from does (ModAttribution).
-    // The worker methods here carry no attribute: in a Release build they lose their frames for real.
+    // 0.2.0-dev.33.4: a mod method that is only a call of the API is what an optimized build turns into a jump, with no frame of its
+    // own. Since 1.0 the API keeps that frame (System.Security.DynamicSecurityMethod), so the mod's code names it; under it is still
+    // the mod whose entry the worker descends from (ModAttribution). The worker methods here carry no attribute.
     [Fact]
     public void AWorkerStartedInAModsEntryOwnsItsRegistrationsWhateverTheJitDidToItsFrame()
     {
@@ -856,10 +856,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
 
 public static class CanvasWorker
 {
-    // The stack path's test asserts this frame: with no context at all Map.DrawCanvas names its calling mod by the assembly of the
-    // frame that called it, and in a Release build the JIT makes this method's last call a tail call, which removes the frame (the
-    // caller is then the reflection invoker, in no mod). Not optimized and not inlined, the frame stays, as the TestKit fixtures do.
-    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
+    // The stack path's test needs this frame: with no context at all Map.DrawCanvas names its calling mod by the assembly of the
+    // frame that called it. Plain code, as a mod writes it: Map.DrawCanvas keeps the frame, in a Release build too.
     public static MapCanvas Register()
     {
         var bounds = new MapWorldBounds(0, 0, 1000, 1000);
@@ -867,7 +865,7 @@ public static class CanvasWorker
         return Map.DrawCanvas(new MapCanvasView(bounds, new UiRect(0, 0, 200, 200), "Region"));
     }
 
-    // The two as a mod writes them: a method that is only the call. A tail call in a Release build, so no frame of its own.
+    // The two as a method that is only the call: what an optimized build turns into a jump when the callee does not keep its caller.
     public static MapCanvas DrawTail() =>
         Map.DrawCanvas(new MapCanvasView(new MapWorldBounds(0, 0, 1000, 1000), new UiRect(0, 0, 200, 200), "Region"));
 

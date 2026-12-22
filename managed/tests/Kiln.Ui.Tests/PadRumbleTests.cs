@@ -258,8 +258,9 @@ public sealed unsafe class PadRumbleTests : IDisposable
         finally { app.Retire(); library.Retire(); load.Unload(); }
     }
 
-    // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, so a tail call in a Release build (no frame of their
-    // own). The mod whose entry started the worker is what names them then (ModAttribution); no attribute on the fixture.
+    // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, which an optimized build turns into a jump with no frame of
+    // their own. Since 1.0 the API keeps that frame; under it is still the mod whose entry started the worker (ModAttribution). No
+    // attribute on the fixture.
     [Fact]
     public void A_worker_started_in_a_mods_entry_plays_and_stops_for_that_mod_whatever_the_jit_did_to_its_frame()
     {

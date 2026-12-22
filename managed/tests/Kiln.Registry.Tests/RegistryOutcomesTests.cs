@@ -19,7 +19,7 @@ internal static class OutcomesMod
     /// <summary>The calling mod's outcomes through a backend, read on a thread pool thread (no mod context there).</summary>
     public static int CountOffThread(IKilnBackend backend) => Task.Run(() => Registries.OutcomesThrough(backend).Count).GetAwaiter().GetResult();
 
-    /// <summary>Only the call (a tail call in a Release build: no frame of its own, 0.2.0-dev.33.4).</summary>
+    /// <summary>Only the call: what an optimized build turns into a jump when the member does not keep its caller.</summary>
     public static IReadOnlyList<RegistryFieldOutcome> Tail(IKilnBackend backend) => Registries.OutcomesThrough(backend);
 }
 
@@ -163,8 +163,8 @@ public sealed unsafe class RegistryOutcomesTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => OutcomesMod.CountOffThread(_backend));  // code of no mod: still refused
     }
 
-    // 0.2.0-dev.33.4: a mod method that is only the call loses its frame to a tail call in an optimized build; the mod whose entry
-    // started the worker names it then (ModAttribution).
+    // 0.2.0-dev.33.4: a mod method that is only the call is what an optimized build turns into a jump, with no frame of its own. Since
+    // 1.0 the member keeps that frame; under it is still the mod whose entry started the worker (ModAttribution).
     [Fact]
     public void OutcomesFromAWorkerStartedInAModsEntryNameItWhateverTheJitDidToItsFrame()
     {
