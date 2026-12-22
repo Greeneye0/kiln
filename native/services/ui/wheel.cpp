@@ -320,8 +320,12 @@ KilnResult open_wheel(const std::shared_ptr<Wheel>& w, kwheel::Tree tree, KilnOw
     if (!input_attached() || !status.swapchain) return KILN_ERR_UNAVAILABLE;  // nothing could draw it
     const uint32_t count = static_cast<uint32_t>(tree.count());
     w->rings = tree.rings;
-    w->model = kwheel::TreeModel(std::move(tree), false, w->opened_ms,
-                                 kwheel::ring_set(static_cast<float>(status.width), static_cast<float>(status.height), status.dpi_scale, w->rings));
+    try {
+        w->model = kwheel::TreeModel(std::move(tree), false, w->opened_ms,
+                                     kwheel::ring_set(static_cast<float>(status.width), static_cast<float>(status.height), status.dpi_scale, w->rings));
+    } catch (const std::bad_alloc&) {
+        return KILN_ERR_INTERNAL;
+    }
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (owner_gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retire.cpp)

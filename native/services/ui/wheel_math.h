@@ -375,6 +375,9 @@ public:
         Step out;
         const bool back = in.escape || in.right_click;
         if (back) {
+        open_.reserve(kMaxRings);  // step() runs on the render thread: it allocates nothing
+        page_.reserve(kMaxRings);
+        centre_.reserve(kMaxRings);
             if (open_.empty()) {
                 out.kind = Step::Cancel;
                 out.page = page_[0];
