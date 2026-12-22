@@ -2798,7 +2798,7 @@
         "kiln_render.h faces_create"
       ],
       "evidence": [
-        "native/services/ui/faces.cpp:97",
+        "native/services/ui/faces.cpp:100",
         "managed/services/Kiln.Ui/UiCapabilities.cs:277"
       ],
       "confidence": "checked",
@@ -2873,7 +2873,7 @@
       "evidence": [
         "sigdb/symbols/client.d/world-faces.json:154",
         "native/services/ui/faces_depth.cpp:268-282",
-        "native/services/ui/faces.cpp:100",
+        "native/services/ui/faces.cpp:103",
         "managed/services/Kiln.Ui/UiCapabilities.cs:279",
         "tools/sigport/tests/test_world_faces_depth.py:151-181"
       ],
@@ -3417,7 +3417,7 @@
       ],
       "evidence": [
         "native/services/ui/scene_surface.cpp:102",
-        "native/services/ui/faces.cpp:952"
+        "native/services/ui/faces.cpp:999"
       ],
       "confidence": "checked",
       "note": "scene surfaces tested against Kiln's copy of the scene depth world faces read (ui.world_faces.depth: the upscaler pass's depth, the newest copy from the last two frames), with world faces' test (reverse Z, finite planes, bias); the sky covers nothing. TESTED surfaces are omitted with a reason in a frame without depth, TESTED_OR_PLAIN ones draw untested. Follows ui.world_faces.depth's state and the overlay's"

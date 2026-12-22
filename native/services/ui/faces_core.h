@@ -435,6 +435,16 @@ inline CapRow depth_row(const Backend& b, const DepthState& s) {
     return r;
 }
 
+// Why an overlay frame has no scene depth, in words. objects: Kiln's Vulkan objects are there; skip: what the tap last said.
+inline void no_depth_why(bool objects, const DepthState& s, const char* skip, char (&out)[128]) {
+    copy_text(out, sizeof out,
+              !s.feature                      ? "sigdb feature ui.world_faces.depth is off on this game build"
+              : !s.layout_ok || s.hook_failed || s.faulted ? (*s.why ? s.why : "the depth tap stopped")
+              : !objects                      ? "world faces have no Vulkan objects on the game's device"
+              : skip && *skip                 ? skip
+                                              : "no copy of the scene depth from the last two frames (just asked for, or the game drew no world)");
+}
+
 // ---- batches -------------------------------------------------------------------------------------------------------
 
 // A batch's faces: immutable once made (faces_set makes a new one), shared with the frame that draws them.
@@ -563,12 +573,17 @@ public:
         out->reason = t.reason;
         out->refusal = t.refusal;
         out->faces = t.count();
-        out->drawn = t.live() ? t.drawn : 0;
-        out->why_not = t.live() ? t.why_not : uint32_t{KILN_RENDER_FACES_SHOWN_ENDED};
-        out->tested = t.live() ? t.tested : 0;
+        // hidden or empty shows at once: while no batch draws at all, no overlay frame comes by to say it
+        const uint32_t still = !t.live() ? KILN_RENDER_FACES_SHOWN_ENDED
+                               : (t.opt.flags & KILN_RENDER_FACES_HIDDEN) ? KILN_RENDER_FACES_SHOWN_HIDDEN
+                               : !t.count() ? KILN_RENDER_FACES_SHOWN_EMPTY : KILN_RENDER_FACES_SHOWN_ALL;
+        const bool draws = t.drawable();
+        out->drawn = draws ? t.drawn : 0;
+        out->why_not = draws ? t.why_not : still;
+        out->tested = draws ? t.tested : 0;
         out->version = t.version;
         out->frame = t.frame;
-        copy_text(out->detail, sizeof out->detail, t.detail);
+        if (draws || !t.live()) copy_text(out->detail, sizeof out->detail, t.detail);  // (a ring's words are the last frame's)
         return KILN_OK;
     }
 
@@ -646,8 +661,9 @@ public:
         std::reverse(p.draws.begin(), p.draws.end());
         return p;
     }
-    // What the overlay frame `frame` did (the plan, minus what the GPU side could not draw: gpu_failed).
-    void drawn(const Plan& p, uint64_t frame, const std::vector<KilnHandle>& gpu_failed = {}) {
+    // What the overlay frame `frame` did (the plan, minus what the GPU side could not draw: gpu_failed). no_depth: why it
+    // had no scene depth (no_depth_why), for the rings that need it.
+    void drawn(const Plan& p, uint64_t frame, const std::vector<KilnHandle>& gpu_failed = {}, const char* no_depth = "") {
         for (const Result& r : p.results) {
             Batch* t = find(r.handle);
             if (!t || !t->live()) continue;
@@ -658,9 +674,9 @@ public:
             if (t->opt.rings())  // a ring has nothing to fall back to: say in words what it lacks
                 copy_text(t->detail, sizeof t->detail,
                           failed ? "the buffer, shaders or pipeline for rings could not be made on the game's device"
-                          : t->why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH
-                              ? "no scene depth this frame: rings need the game's DLSS, FSR or other upscaler on"
-                              : "");
+                          : t->why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH ? (*no_depth ? no_depth : "no scene depth in this frame")
+                          : t->why_not == KILN_RENDER_FACES_SHOWN_NO_CAMERA ? "the game had no camera in this frame"
+                                                                           : "");
             if (t->drawn) t->frame = frame;
         }
     }

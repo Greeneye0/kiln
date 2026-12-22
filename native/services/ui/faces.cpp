@@ -206,7 +206,8 @@ struct Gpu {
     VkPipelineLayout draw_pl = VK_NULL_HANDLE, copy_pl = VK_NULL_HANDLE;
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, comp = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     VkShaderModule ring_vert = VK_NULL_HANDLE, ring_frag = VK_NULL_HANDLE, ring_frag_hdr = VK_NULL_HANDLE;  // at the first ring
-    uint32_t ring_fails = 0;  // tries to make the rings' pipeline that failed
+    uint32_t ring_fails = 0;  // tries to make a pipeline for rings that failed since one was made
+    uint64_t ring_next = 0;   // the present from which another is tried
     VkPipeline copy_pipe = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode, kRingPipe for rings' (newest last)
     VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -460,15 +461,21 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     return g;
 }
 
-constexpr uint32_t kRingPipe = 0x100;  // beside the output mode in a pipeline's key: rings.vert / rings.frag
-constexpr uint32_t kRingTries = 3;     // a device that could not make the rings' pipeline so often is not asked again
+constexpr uint32_t kRingPipe = 0x100;  // kiln-game-value: not a game value: Kiln's own pipeline key bit (beside the output mode: rings.vert / rings.frag)
+constexpr uint32_t kRingTries = 3;     // so many failed tries in a row: the log says it, and the next ones wait
+constexpr uint64_t kRingWait = 600;    // presents between two tries then (a try each frame could make the game stutter)
+
+VkPipeline made_pipeline(const Gpu* g, VkRenderPass pass, uint32_t key_mode) {
+    for (const auto& [p, pipe] : g->pipes)
+        if (p == std::make_pair(pass, key_mode)) return pipe;
+    return VK_NULL_HANDLE;
+}
 
 // Per overlay pass + output transfer (a color-space change may keep the same pass); old pipelines retire as before.
 // Rings: the same vertex input, layout and blending with their own shaders, whose modules are made here.
 VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode, bool rings) {
     const auto key = std::make_pair(pass, output_mode | (rings ? kRingPipe : 0));
-    for (auto& [p, pipe] : g->pipes)
-        if (p == key) return pipe;
+    if (const VkPipeline made = made_pipeline(g, key.first, key.second)) return made;
     VkShaderModule vert = g->vert, frag = g->frag;
     if (rings) {
         VkShaderModule& own = output_mode ? g->ring_frag_hdr : g->ring_frag;
@@ -556,13 +563,19 @@ VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_
     return pipe;
 }
 
-// The rings' pipeline, or null once kRingTries failed on this device (said once): the faces go on without it.
+// The rings' pipeline, or null where it cannot be made now: the faces go on without it. One made before (another output
+// mode, another pass) is used whatever failed since, and a shortage of memory that passes ends the failure.
 VkPipeline ring_pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode) {
-    if (g->ring_fails >= kRingTries) return VK_NULL_HANDLE;
+    if (presents < g->ring_next) return made_pipeline(g, pass, output_mode | kRingPipe);
     const VkPipeline pipe = pipeline_locked(g, pass, presents, output_mode, true);
-    if (!pipe && ++g->ring_fails == kRingTries)
-        kui::logf(KILN_LOG_WARN, "render: world faces: the rings' shaders or pipeline could not be made on the game's device: no rings are drawn");
-    return pipe;
+    if (pipe) {
+        g->ring_fails = 0;
+        return pipe;
+    }
+    if (++g->ring_fails == kRingTries)
+        kui::logf(KILN_LOG_WARN, "render: world faces: the rings' shaders or pipeline could not be made on the game's device: no rings are drawn (tried again now and then)");
+    if (g->ring_fails >= kRingTries) g->ring_next = presents + kRingWait;
+    return VK_NULL_HANDLE;
 }
 
 // A batch's faces in a host-visible buffer (written once; a spare one of a fitting size is used again).
@@ -956,19 +969,16 @@ bool prepare(const Frame& f) {
         }
         collect_locked(g);
     }
+    char no_depth[128] = "";
+    if (!pick.ok) {
+        char skip[128];
+        kui::faces_depth::last_skip(skip);
+        kfaces::no_depth_why(g != nullptr, kui::faces_depth::state(), skip, no_depth);
+    }
     {
         std::lock_guard lk(g_mu);
-        g_core.drawn(plan, f.presents, failed);
-        if (!pick.ok) {
-            const kfaces::DepthState ds = kui::faces_depth::state();
-            copy_text(g_depth_why, sizeof g_depth_why,
-                      !ds.feature ? "sigdb feature ui.world_faces.depth is off on this game build"
-                      : !g        ? "world faces have no Vulkan objects on the game's device"
-                                  : "no copy of the scene depth from the last two frames (no batch asked for it yet, or the game's "
-                                    "anti-aliasing does not upscale)");
-        } else {
-            g_depth_why[0] = 0;
-        }
+        g_core.drawn(plan, f.presents, failed, no_depth);
+        copy_text(g_depth_why, sizeof g_depth_why, no_depth);
     }
     g_last_drawn.store(drawn, std::memory_order_relaxed);
     g_last_depth.store(pick.ok, std::memory_order_relaxed);
