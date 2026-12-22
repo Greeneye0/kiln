@@ -442,7 +442,11 @@ mod imp {
                     || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
             };
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let report = auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p);
+                // (no profile is on screen: only the servers)
+                let report = match profile.is_empty() {
+                    false => auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p),
+                    true => auto::Report::default(),
+                };
                 for s in &report.updated {
                     let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
                     launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
