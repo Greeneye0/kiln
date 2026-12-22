@@ -486,10 +486,11 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
    when the matching or the save that raised them is finished, so a handler never meets a half-done match. A claim
    made from a handler of a save's own event (an item found gone while saving) is in the next save; in that one the
    record is still parked.
-4. **No candidate:** the record waits (`InstanceDataParkedEvent`, `NoCandidate`). Its sessions without its item are
-   counted (`SessionsMissed` of `InstanceData.Parked`, "missed" in `/instances`), and it keeps waiting until its item
-   comes back, a mod claims or discards it, an admin does (`/instances claim` / `discard`), or the holder's cap pushes it
-   out. Since 0.2.0-dev.33.16; before, it was dropped after 3 sessions (`Unmatched`).
+4. **No candidate:** the record waits (`InstanceDataParkedEvent`, `NoCandidate`). The sessions that left it waiting are
+   counted (`SessionsMissed` of `InstanceData.Parked`, "missed" in `/instances`): its holder or its item was not found, or
+   the holder's items could not be read. It keeps waiting until its item comes back, a mod claims or discards it, an admin
+   does (`/instances claim` / `discard`), or the holder's cap pushes it out. Since 0.2.0-dev.33.16; before, it was dropped
+   after 3 sessions (`Unmatched`).
 5. **The holder:** a world holder is the one unclaimed entity of its template within 0.05 m (props) or 16 m (creatures,
    NPCs) of the saved position; two or more, or another one within the radius at the save: its records are set aside.
    That holder is then not looked for again, but it does not take later items with it (0.2.0-dev.33.16): an entity of
