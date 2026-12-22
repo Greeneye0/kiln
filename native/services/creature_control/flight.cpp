@@ -179,6 +179,10 @@ std::vector<Frame> frames;
 
 KilnStr str(std::string_view text) { return {text.data(), text.size()}; }
 
+// A flight that is over. Its record stays, for the next take-off to choose anew, but it says nothing about a body the
+// engine flies since then: that one is in the air without a flight of Kiln's.
+bool over(const Flight& f) { return f.phase == FlightPhase::Grounded || f.phase == FlightPhase::TimedOut; }
+
 bool match(const KilnFlightAuthority& a, const KilnFlightAuthority& b) {
     return a.lease == b.lease && a.transition_sequence == b.transition_sequence &&
            a.body.world_epoch == b.body.world_epoch && a.body.body_generation == b.body.body_generation &&
@@ -574,9 +578,9 @@ Flight* next_look(bool* at_site) {
     Flight* next = nullptr;
     std::tuple<bool, uint64_t, float> best{};
     for (auto& [entity, f] : flights) {
-        if (!f.answers || f.phase != FlightPhase::Airborne || (f.looked && step - f.looked < kLookEvery)) continue;
+        if (!f.answers || (f.phase != FlightPhase::Airborne && !over(f)) || (f.looked && step - f.looked < kLookEvery)) continue;
         uint64_t flags = 0;
-        if (f.passive && !(actor_flags(entity, &flags) && (flags & kFlying))) continue;
+        if ((f.passive || over(f)) && !(actor_flags(entity, &flags) && (flags & kFlying))) continue;
         const bool site = f.asked && step - f.asked <= kLookFresh;
         const bool found = f.ground == KILN_FLIGHT_GROUND_FOUND;
         const bool below = f.ground == KILN_FLIGHT_GROUND_UNKNOWN || (found && f.height <= kLookBelow);
@@ -657,7 +661,7 @@ bool in_reach(const KilnVec3& site, const KilnVec3& p) {
 // What can be said at once, without a look; OK: nothing speaks against it yet.
 uint32_t quick_refusal(const Flight& f, bool flying, uint32_t style, const KilnVec3* site) {
     const KilnEntity entity = f.authority.body.entity;
-    if (!flying || f.phase != FlightPhase::Airborne) return KILN_LANDING_NOT_FLYING;
+    if (!flying || (f.phase != FlightPhase::Airborne && !over(f))) return KILN_LANDING_NOT_FLYING;
     if (style == KILN_LAND_RUNNING && (!run_available || has_touchdown_sequence(entity))) return KILN_LANDING_UNAVAILABLE;
     KilnVec3 p{};
     if (site) return position_of(entity, p) && !in_reach(*site, p) ? KILN_LANDING_TOO_FAR : KILN_LANDING_OK;
@@ -1040,7 +1044,9 @@ void fill(const Flight& f, KilnFlightState* out) {
     if (phase == FlightPhase::LostAuthority) out->result = KILN_FLIGHT_NO_AUTHORITY;
     if (phase == FlightPhase::TimedOut || (phase == FlightPhase::Airborne && !f.stores.ready(step)))
         out->result = KILN_FLIGHT_NOT_READY;
-    if (f.landing.aborted && phase != FlightPhase::LostAuthority) out->result = KILN_FLIGHT_LANDING_ABORTED;
+    // A landing broken off by a knock-down is no answer on the ground any more.
+    if (f.landing.aborted && phase != FlightPhase::LostAuthority && phase != FlightPhase::Grounded)
+        out->result = KILN_FLIGHT_LANDING_ABORTED;
     out->command_step = f.command_step;
     out->velocity_x = f.velocity.x;
     out->velocity_y = f.velocity.y;
@@ -1135,10 +1141,14 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     {
         std::lock_guard lock(flights_mu);
         if (Flight* f = flight_of(owner, *a)) {
-            // From the ground the next take-off chooses its mode and limits anew; on the way up or in the air the
-            // flight in force stays.
-            if (f->phase != FlightPhase::Grounded &&
-                !(f->phase == FlightPhase::TimedOut && standing(a->body.entity))) {
+            // From the ground the next take-off chooses its mode and limits anew, and takes over a body the engine has
+            // flown since; on the way up or in the air the flight in force stays.
+            uint64_t state = 0;
+            const bool known = actor_flags(a->body.entity, &state);
+            const bool anew = f->phase == FlightPhase::Grounded ||
+                              (f->phase == FlightPhase::TimedOut && known &&
+                               ((state & kFlying) ? q.take_off : (state & kGrounded) != 0));
+            if (!anew) {
                 if (q.take_off && f->phase == FlightPhase::Landing) {
                     // "Fly on", whatever mode it names: the flight stays in its own.
                     const bool off = !engine_lands(*f);
@@ -1453,8 +1463,13 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 look_down(f);
                 continue;
             }
-            if (f.phase == FlightPhase::LostAuthority || f.phase == FlightPhase::TimedOut ||
-                f.phase == FlightPhase::Grounded) continue;
+            if (over(f)) {
+                // Something else may have made it fly again since: that is no body on the ground.
+                if (actor_flags(f.authority.body.entity, &flags) && (flags & kFlying)) look_down(f);
+                else f.ground = KILN_FLIGHT_GROUND_UNKNOWN, f.height = -1, f.far_step = 0;
+                continue;
+            }
+            if (f.phase == FlightPhase::LostAuthority) continue;
             bool action = false;
             if (!read_actor(f.authority.body.entity, &flags, &action)) {
                 f.velocity = {};
@@ -1475,8 +1490,9 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             }
             if (f.running && !f.reached_air && !flying) {
                 // The engine flies and runs a velocity store in the step that reads the event, so the order (or the
-                // speed the body has) stands in the frame before. The ground drive moves the body until then.
-                if (f.start_sent && ++f.entry_steps >= kEntrySteps) {
+                // speed the body has) stands in the frame before. The ground drive moves the body until then. The steps
+                // count from the first try on: an event that never goes out is no reason to wait for good.
+                if (++f.entry_steps > kEntrySteps) {
                     f.phase = FlightPhase::Grounded;
                     continue;
                 }
@@ -1829,9 +1845,9 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
     if (f) f->answers = true;
-    if (!f) {
-        // No take-off of Kiln's: what the engine says. A body it flies is watched from here on, for its height, its
-        // landing answer and kiln.world.
+    if (!f || (flying && over(*f))) {
+        // No flight of Kiln's, or one that is over: what the engine says. A body it flies is watched from here on, for its
+        // height, its landing answer and kiln.world.
         out->phase = flying ? KILN_FLIGHT_AIRBORNE : KILN_FLIGHT_GROUNDED;
         out->result = KILN_FLIGHT_NOT_STARTED;
         out->take_off = could_take_off();
@@ -1858,7 +1874,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
             break;
         case FlightPhase::TimedOut:
             out->result = KILN_FLIGHT_NOT_READY;
-            if (standing(entity)) {
+            if (standing(entity)) {  // in the air: above
                 out->phase = KILN_FLIGHT_GROUNDED;
                 out->take_off = could_take_off();
             }
@@ -1937,7 +1953,7 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             f->asked = step;
         }
         landing_answer(*f, flying, style, site, out);
-        passive = f->passive;
+        passive = f->passive || over(*f);
     }
     if (!start) return KILN_OK;
     // A landing at a run doesn't wait for a look: the ground one step ahead is what counts, seen now.

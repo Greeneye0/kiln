@@ -3757,6 +3757,105 @@ void test_no_yes_behind_an_error() {
     CHECK(flight_take_off(kOwner, &a, &t, &cut) == KILN_ERR_INVALID_ARGUMENT && cut.result == 77);
 }
 
+// A take-off at a run ends by itself also when its event never reaches the engine.
+void test_running_take_off_without_its_event() {
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3304);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    body.velocity = {12, 0, 0};
+    const auto a = h.authority_of(h.grant_lease(3304));
+    h.fail_program_emit = true;
+    const auto profile = h.hover_profile();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).phase == KILN_FLIGHT_TAKING_OFF);
+    h.tick(10);
+    CHECK(h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && h.read(a).take_off == KILN_FLIGHT_ACCEPTED);
+    h.fail_program_emit = false;
+    CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    CHECK(h.emitted.size() == 1);
+}
+
+// The engine flies a body whose flight is over: it isn't on the ground, and the next take-off or landing takes it over.
+void test_over_but_in_the_air() {
+    for (const bool timed_out : {true, false}) for (const bool lands : {true, false}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3305);
+        const auto profile = h.hover_profile();
+        KilnFlightAuthority a{};
+        if (timed_out) {
+            // A lift that takes longer than its 10 s and flies then.
+            body.actor_flags = kReadyBit | kGroundedBit;
+            body.position = {0, 0, 0};
+            body.collider_enabled = false;
+            a = h.authority_of(h.grant_lease(3305));
+            CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+            h.tick(55, 12);
+            body.collider_enabled = true;
+        } else {
+            a = flying(h, 3305, profile);
+            steered(h, 3305);
+            body.actor_flags = kReadyBit;
+            h.tick();
+            body.actor_flags = kReadyBit | kGroundedBit;
+            body.position = {0, 0, 0};
+            h.tick();
+        }
+        const uint32_t was = timed_out ? KILN_FLIGHT_TIMED_OUT : KILN_FLIGHT_GROUNDED;
+        CHECK(h.inspect(a).phase == was && h.read(a).phase == KILN_FLIGHT_GROUNDED);
+        const auto answered = h.inspect(a).result;
+        body.actor_flags = kReadyBit | kFlyingBit;
+        body.position = {0, 5, 0};
+        h.tick(8);
+        auto r = h.read(a);
+        CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_NOT_STARTED && r.take_off == KILN_FLIGHT_ACCEPTED);
+        CHECK(r.ground == KILN_FLIGHT_GROUND_FOUND && r.height == 5);
+        CHECK(h.inspect(a).phase == was && h.inspect(a).result == answered);  // 33.x: as it always said
+        CHECK(!flight_owns_body(3305));
+        if (lands) {
+            h.tick(8);
+            CHECK(h.check(a).refusal == KILN_LANDING_OK);
+            uint32_t refusal = h.land(a).refusal;  // the first call takes the body over
+            CHECK(refusal == KILN_LANDING_PENDING);
+            for (int i = 0; i < 12 && refusal == KILN_LANDING_PENDING; ++i) steered(h, 3305), refusal = h.land(a).refusal;
+            CHECK(refusal == KILN_LANDING_OK && h.read(a).phase == KILN_FLIGHT_LANDING);
+        } else {
+            const auto s = h.take_off(a, KILN_TAKE_OFF_LIFT, &profile);
+            CHECK(s.phase == KILN_FLIGHT_AIRBORNE && s.result == KILN_FLIGHT_ACCEPTED);
+            steered(h, 3305, 2);
+            CHECK(h.fly(a, {3, 0, 0}) == KILN_FLIGHT_ACCEPTED && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+        }
+    }
+}
+
+// Knocked out of the air on the way down, then standing: the landing it broke off is no answer on the ground.
+void test_knocked_down_while_landing() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3306);
+    body.position = {0, 5, 0};
+    body.collider_ground_distance = 5;
+    const auto a = flying(h, 3306, h.hover_profile());
+    CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+    steered(h, 3306, 8);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    steered(h, 3306);
+    body.actor_flags = kReadyBit;
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    h.tick();
+    const auto s = h.inspect(a);
+    CHECK(s.phase == KILN_FLIGHT_GROUNDED && s.result == KILN_FLIGHT_ACCEPTED);
+}
+
 // Many flyers share one volume answer a step: every one gets its landing answer, and every landing goes on.
 void test_many_flyers_share_the_query() {
     constexpr int kFlyers = 10;
@@ -3984,6 +4083,9 @@ int main() {
     test_take_off_breaks_a_landing_off();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
+    test_running_take_off_without_its_event();
+    test_over_but_in_the_air();
+    test_knocked_down_while_landing();
     test_many_flyers_share_the_query();
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();

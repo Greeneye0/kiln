@@ -413,8 +413,9 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
     /* One server step at a velocity. The last order of a step wins, whichever drive it came through. */
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
-    /* The newest reading of the flight, prepared by the server each step: costs no query. result and take_off are
-     * KILN_FLIGHT_NOT_READY on every path until something was read, also with an error. */
+    /* The newest reading of the flight, prepared by the server each step: costs no query. A body the engine flies without
+     * a flight of Kiln's, or after one that is over, is AIRBORNE with result NOT_STARTED. The landing answer is kept ready
+     * from the first of these calls or take_off on; for a flight of start_flight it is PENDING at first. */
     KilnResult(KILN_CALL* read_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
