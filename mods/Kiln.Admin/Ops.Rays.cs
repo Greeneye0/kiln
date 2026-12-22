@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // /rays [seconds] (since 1.0, kiln#387): who used kiln.queries' shared ray budget, for server owners. A step is 1/25 s on a
 // dedicated server and 1/60 s in a hosted game, so one reading would mostly read zero when someone types the command: it
-// adds up every step's Queries.RayUsage() over the next seconds (default 10, 1 to 60) and replies once: the totals, how
+// adds up every step's Queries.RayUsage() over the next seconds (default 5, 1 to 60) and replies once: the totals, how
 // many steps ran out, the busiest step and each user's share. Admin level (node kiln-admin.command.rays); chat, the
-// console folder and kilnctl cmd.
+// console folder and kilnctl cmd (at most 8 seconds there: the folder writes its result after 10 s, with or without a reply).
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -27,7 +27,10 @@ internal static partial class Ops
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool RegisterRays(TickEvents ticks, Scheduler scheduler, Logger log)
     {
-        Commands.RegisterAll(new RayCommands(ticks, scheduler));
+        // Bound here, not first in the step handler: a Kiln whose Kiln.Queries has no RayUsage leaves /rays off
+        // (RegisterRaysSafe), instead of a fault in every step once someone runs it.
+        Func<RayBudgetUsage?> read = Queries.RayUsage;
+        Commands.RegisterAll(new RayCommands(ticks, scheduler, read));
         log.Info("chat command: /rays (the ray budget's use)");
         return true;
     }
@@ -35,16 +38,25 @@ internal static partial class Ops
 
 /// <summary>/rays: the shared ray budget's use over the next seconds. <paramref name="ticks"/> gives each step (its
 /// <see cref="TickEvents.Pre"/>, where the step before is finished); <paramref name="scheduler"/> the tick thread for
-/// the reply.</summary>
-internal sealed class RayCommands(TickEvents ticks, Scheduler scheduler)
+/// the reply; <paramref name="read"/> is <see cref="Queries.RayUsage"/>.</summary>
+internal sealed class RayCommands(TickEvents ticks, Scheduler scheduler, Func<RayBudgetUsage?> read)
 {
-    internal const int DefaultSeconds = 10, MaxSeconds = 60;
+    internal const int DefaultSeconds = 5, MaxSeconds = 60;
 
-    [Command("rays", Description = "who used the shared ray budget: /rays [seconds] adds up the next seconds' steps (default 10, at most 60)",
+    /// <summary>The most a line from the console folder (kilnctl cmd too) may ask for. The folder writes a command's result
+    /// once it has ended, or after 10 s without its reply (Kiln.Chat's ConsoleControl.WaitForRunning).</summary>
+    internal const int MaxConsoleSeconds = 8;
+
+    [Command("rays", Description = "who used the shared ray budget: /rays [seconds] adds up the next seconds' steps (default 5, at most 60)",
         Permission = CommandPermission.Admin)]
     private async Task Rays(CommandContext c, int seconds = DefaultSeconds)
     {
         if (seconds is < 1 or > MaxSeconds) throw new CommandException($"seconds: 1 to {MaxSeconds}");
+        // A dashboard's command line shows only what a command answers at once (command_run).
+        if (c.Source.Kind == CommandSourceKind.Remote)
+            throw new CommandException("/rays answers after some seconds, which a dashboard does not wait for: run it in the chat, the console folder or with kilnctl cmd");
+        if ((c.Source.IsHostConsole || c.Source.Player.IsNone) && seconds > MaxConsoleSeconds)
+            throw new CommandException($"seconds: at most {MaxConsoleSeconds} from the console, which stops waiting for the answer after 10; from the chat up to {MaxSeconds}");
         var tally = new RayTally(TimeSpan.FromSeconds(seconds));
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TickHandler? step = null;
@@ -53,7 +65,7 @@ internal sealed class RayCommands(TickEvents ticks, Scheduler scheduler)
             bool over;
             try
             {
-                over = tally.Add(t.WallDelta, RayTally.Of(Queries.RayUsage()));
+                over = tally.Add(t.WallDelta, RayTally.Of(read()));
             }
             catch (Exception e)
             {
@@ -158,7 +170,7 @@ internal sealed class RayTally(TimeSpan length)
 
     private static string N(long n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
 
-    private static string Time(TimeSpan t) => t < TimeSpan.FromMilliseconds(10)
+    private static string Time(TimeSpan t) => t < TimeSpan.FromMilliseconds(1)
         ? string.Create(CultureInfo.InvariantCulture, $"{t.TotalMicroseconds:0} µs")
         : string.Create(CultureInfo.InvariantCulture, $"{t.TotalMilliseconds:0.0} ms");
 }

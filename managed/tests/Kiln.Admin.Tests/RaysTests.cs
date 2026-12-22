@@ -41,6 +41,7 @@ public sealed class RaysTests
         var t = new RayTally(Quarter);
         Assert.True(t.Add(Quarter, Step(3, Use("tool", "tool", 64, 0, 12_500))));
         Assert.Equal("  tool: 64 rays, 0 refused, 12.5 ms", t.Lines().Last());
+        Assert.EndsWith("(a step may use 64 rays and 500 µs)", t.Lines().First());
         Assert.Equal("the budget never ran out", t.Lines().ElementAt(1));
     }
 
@@ -76,6 +77,10 @@ public sealed class RaysTests
         GodReleaseTests.RunIsolated(nameof(RaysScenarios.Command), typeof(RaysScenarios));
 
     [Fact]
+    public void Where_the_answer_would_be_lost_the_command_says_so_at_once() =>
+        GodReleaseTests.RunIsolated(nameof(RaysScenarios.WhereNobodyWaits), typeof(RaysScenarios));
+
+    [Fact]
     public void Seconds_outside_1_to_60_are_refused() =>
         GodReleaseTests.RunIsolated(nameof(RaysScenarios.SecondsOutOfRange), typeof(RaysScenarios));
 }
@@ -84,7 +89,7 @@ public static class RaysScenarios
 {
     public sealed class RayAdmin : Mod
     {
-        public override void OnLoad() => Commands.RegisterAll(new RayCommands(Context.Tick, Context.Scheduler));
+        public override void OnLoad() => Commands.RegisterAll(new RayCommands(Context.Tick, Context.Scheduler, Queries.RayUsage));
     }
 
     public sealed class Caster : Mod { }
@@ -114,6 +119,20 @@ public static class RaysScenarios
         Assert.Contains(said, l => l.StartsWith("[Server] the budget ran out in 3 of ", StringComparison.Ordinal));
         Assert.Contains("[Server]   Ray test (ray-test): 3 rays, 3 refused, 0 µs", said);
         Assert.Single(said, l => l.Contains("rays in", StringComparison.Ordinal));
+    }
+
+    // The console folder writes a command's result after 10 s with or without its reply; a dashboard's line does not wait at all.
+    public static void WhereNobodyWaits()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Load<RayAdmin>(new ModManifest("ray-admin"));
+        var ada = kiln.Players.Join("Ada", 76561198000000001UL, PlayerPermissions.KickBan, position: A);
+        kiln.Step();
+        Assert.Contains("at most 8 from the console", kiln.RunCommand("rays 9").Error, StringComparison.Ordinal);
+        Assert.Null(kiln.RunCommand("rays 8").Error);
+        Assert.Null(kiln.RunCommand("rays").Error);
+        Assert.Contains("a dashboard does not wait", kiln.RunCommand(CommandSource.Remote("dashboard"), "rays").Error, StringComparison.Ordinal);
+        Assert.Null(kiln.RunCommand(ada, "rays 60").Error);
     }
 
     public static void SecondsOutOfRange()

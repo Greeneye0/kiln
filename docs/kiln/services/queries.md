@@ -233,17 +233,19 @@ first step, `Step` is 0 and nothing is counted yet. A step in which nobody asked
 last finished step is kept: to see more, read it each step.
 
 **On a server, `/rays [seconds]`** (Kiln.Admin, Admin level, node `kiln-admin.command.rays`) reads it each step for you:
-it adds up the next seconds (default 10, 1 to 60) and answers once with the totals and the limits, how many steps ran out,
+it adds up the next seconds (default 5, 1 to 60) and answers once with the totals and the limits, how many steps ran out,
 the busiest step, and each user's rays, refusals and ray time, most rays first (the first 10 by name). It works from chat,
-the console folder and `kilnctl cmd`. Kiln.Admin comes with a dedicated server's install (its `admin` component); a game
-you host has it only when Kiln was installed with that component:
+the console folder and `kilnctl cmd`; those two wait 10 seconds for an answer, so from there it takes at most 8. A
+dashboard's command line shows only what a command answers at once, so `/rays` refuses there. Kiln.Admin comes with a
+dedicated server's install (its `admin` component); a game you host has it only when Kiln was installed with that
+component:
 
 ```
-rays in 10.0 s (245 steps): 1210 rays, 16 refused, 2.4 ms ray time (a step may use 64 rays and 500 µs)
-the budget ran out in 1 of 245 steps
+rays in 5.0 s (122 steps): 605 rays, 16 refused, 1.2 ms ray time (a step may use 64 rays and 500 µs)
+the budget ran out in 1 of 122 steps
 busiest step 81234: 64 rays, 16 refused, 11 µs
-  Tool mod (tool-mod): 1180 rays, 16 refused, 2.3 ms
-  Kiln: 30 rays, 0 refused, 90 µs
+  Tool mod (tool-mod): 590 rays, 16 refused, 1.2 ms
+  Kiln: 15 rays, 0 refused, 45 µs
 ```
 
 ## Body placement
