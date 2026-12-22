@@ -3044,7 +3044,7 @@ void test_checked_landing() {
     CHECK(h.land(a).refusal == KILN_LANDING_OK);
     hover(3);
     CHECK(h.stops() == before + 1);
-    CHECK(h.cancel(a).phase == KILN_FLIGHT_LANDING);
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_LANDING && h.cancel(a).result == KILN_FLIGHT_NOT_READY);
 }
 
 // A landing at a run touches first and stops then; the mod's orders count until the flying flag is gone.
@@ -3619,6 +3619,92 @@ void test_world_edge() {
     }
 }
 
+// One server step in which both velocity stores ran, as they do for a body under Kiln.
+void steered(Harness& h, KilnEntity id, int steps = 1) {
+    for (int i = 0; i < steps; ++i) {
+        h.tick();
+        h.invoke_store(false, id);
+        h.invoke_store(true, id);
+    }
+}
+
+// From the stop event on the touchdown is the engine's: nothing breaks it off, and the answers say so.
+void test_touchdown_belongs_to_the_engine() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3300);
+    body.position = {0, 0.2, 0};
+    body.collider_ground_distance = 0;
+    const auto a = flying(h, 3300, h.hover_profile());
+    CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+    steered(h, 3300, 8);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    for (int i = 0; i < 10 && !h.stops(); ++i) steered(h, 3300);
+    CHECK(h.stops() == 1);
+    // The event is on its way in this step, and one step later it was sent.
+    for (int i = 0; i < 2; ++i) {
+        const auto cancelled = h.cancel(a);
+        CHECK(cancelled.phase == KILN_FLIGHT_LANDING && cancelled.result == KILN_FLIGHT_NOT_READY);
+        const auto again = h.take_off(a, KILN_TAKE_OFF_LIFT);
+        CHECK(again.phase == KILN_FLIGHT_LANDING && again.result == KILN_FLIGHT_NOT_READY);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        steered(h, 3300);
+    }
+    body.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+}
+
+// A take-off during a landing means "fly on", whatever mode it names: the flight goes on in its own.
+void test_take_off_breaks_a_landing_off() {
+    for (const int style : {KILN_LAND_SETTLE, KILN_LAND_RUNNING}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3301);
+        body.position = {0, 5, 0};
+        body.collider_ground_distance = 5;
+        const auto a = flying(h, 3301, h.momentum_profile(9, 4, 20, 30));
+        CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+        steered(h, 3301, 8);
+        CHECK(h.land(a, style).refusal == KILN_LANDING_OK);
+        steered(h, 3301);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        const auto on = h.take_off(a, KILN_TAKE_OFF_LIFT);  // hover, with the body's own limits
+        CHECK(on.phase == KILN_FLIGHT_AIRBORNE && on.result == KILN_FLIGHT_ACCEPTED);
+        const auto r = h.read(a);
+        CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_ACCEPTED && r.landing_broken == KILN_LANDING_PENDING);
+        CHECK(r.mode == KILN_FLIGHT_MOMENTUM && r.profile.horizontal_mps == 9);
+        // In the air another mode is still refused.
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_NOT_READY);
+    }
+}
+
+// During a landing at a run the reading says what the orders get.
+void test_running_landing_reading() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3302);
+    body.position = {0, 2, 0};
+    body.velocity = {12, 0, 0};
+    body.collider_ground_distance = 0.01f;
+    const auto a = flying(h, 3302, h.momentum_profile(20, 8, 20, 24));
+    steered(h, 3302, 2);
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    CHECK(h.read(a).result == KILN_FLIGHT_ACCEPTED && h.fly(a, {12, -1, 0}) == KILN_FLIGHT_ACCEPTED);
+    steered(h, 3302);
+    CHECK(h.stops() == 1);
+    CHECK(h.read(a).result == KILN_FLIGHT_ACCEPTED && h.fly(a, {12, -1, 0}) == KILN_FLIGHT_ACCEPTED);
+    // The engine has taken the flight away and nothing is under the feet yet: no order reaches the body.
+    body.actor_flags = kReadyBit;
+    h.tick();
+    const auto r = h.read(a);
+    CHECK(r.phase == KILN_FLIGHT_LANDING && r.result == KILN_FLIGHT_NOT_READY);
+    CHECK(h.fly(a, {12, -1, 0}) == KILN_FLIGHT_NOT_READY);
+}
+
 // ACCEPTED is 0: no call of 1.0 leaves the caller's zero, or an old yes, behind an error.
 void test_no_yes_behind_an_error() {
     Harness h;
@@ -3696,6 +3782,9 @@ int main() {
     test_attitude_off_alone();
     test_attitude_reading();
     test_world_edge();
+    test_touchdown_belongs_to_the_engine();
+    test_take_off_breaks_a_landing_off();
+    test_running_landing_reading();
     test_no_yes_behind_an_error();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();

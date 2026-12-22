@@ -636,6 +636,13 @@ void landing_answer(const Flight& f, bool flying, uint32_t style, const KilnVec3
     write_look(seen, style, out);
 }
 
+// Once the stop event is sent, or on its way in this step, the touchdown is the engine's.
+bool engine_lands(const Flight& f) {
+    return f.landing.stop_sent || std::any_of(frames.begin(), frames.end(), [&](const Frame& frame) {
+        return frame.stop && frame.authority.body.entity == f.authority.body.entity;
+    });
+}
+
 void abandon_landing(Flight& f, uint32_t why) {
     f.landing.active = false;
     f.landing.aborted = true;
@@ -644,6 +651,13 @@ void abandon_landing(Flight& f, uint32_t why) {
     f.broken = why;
     f.move = {};
     f.command_step = 0;
+}
+
+// Broken off on purpose: the body flies on.
+void call_off_landing(Flight& f) {
+    abandon_landing(f, KILN_LANDING_PENDING);
+    f.landing.aborted = false;
+    f.phase = FlightPhase::Airborne;
 }
 
 bool near_landing(const Landing& landing, const KilnVec3& current, double radius = 0.2) {
@@ -1078,18 +1092,17 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
             // flight in force stays.
             if (f->phase != FlightPhase::Grounded &&
                 !(f->phase == FlightPhase::TimedOut && standing(a->body.entity))) {
-                if (f->mode != q.mode) {
+                if (q.take_off && f->phase == FlightPhase::Landing) {
+                    // "Fly on", whatever mode it names: the flight stays in its own.
+                    const bool off = !engine_lands(*f);
+                    if (off) call_off_landing(*f);
                     fill(*f, out);
-                    out->result = KILN_FLIGHT_NOT_READY;
+                    out->result = off ? KILN_FLIGHT_ACCEPTED : KILN_FLIGHT_NOT_READY;
                     return KILN_OK;
                 }
-                if (q.take_off && f->phase == FlightPhase::Landing) {
-                    abandon_landing(*f, KILN_LANDING_PENDING);
-                    f->landing.aborted = false;
-                    f->phase = FlightPhase::Airborne;
-                }
                 fill(*f, out);
-                if (q.take_off && f->phase == FlightPhase::Falling) out->result = KILN_FLIGHT_NOT_READY;
+                if (f->mode != q.mode || (q.take_off && f->phase == FlightPhase::Falling))
+                    out->result = KILN_FLIGHT_NOT_READY;
                 return KILN_OK;
             }
         }
@@ -1638,6 +1651,9 @@ void unavailable(KilnLandingCheck* out) {
     *out = KilnLandingCheck{sizeof *out, KILN_LANDING_UNAVAILABLE, 0, 0, {}, 0};
 }
 
+// A landing at a run goes on under velocity orders until the engine takes the flying flag away.
+bool steered_down(const Flight& f, bool flying) { return f.phase == FlightPhase::Landing && f.landing.running && flying; }
+
 }  // namespace
 
 void no_answer(KilnFlightState* out) {
@@ -1708,7 +1724,10 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     }
     // While the engine takes off the order waits; a fall and a settling landing own the body. A landing at a run goes on
     // under the orders.
-    if (f->phase == FlightPhase::Falling || (f->phase == FlightPhase::Landing && !f->landing.running)) {
+    uint64_t flags = 0;
+    if (f->phase == FlightPhase::Falling ||
+        (f->phase == FlightPhase::Landing &&
+         !steered_down(*f, actor_flags(q->authority.body.entity, &flags) && (flags & kFlying)))) {
         *result = KILN_FLIGHT_NOT_READY;
         return KILN_OK;
     }
@@ -1804,7 +1823,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
             break;
         case FlightPhase::Landing:
         case FlightPhase::Falling:
-            out->result = KILN_FLIGHT_NOT_READY;
+            out->result = steered_down(*f, flying) ? KILN_FLIGHT_ACCEPTED : KILN_FLIGHT_NOT_READY;
             in_force = true;
             break;
     }
@@ -1935,16 +1954,14 @@ KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, 
     Flight* f = flight_of(owner, *a);
     if (!f) return KILN_OK;
     f->broken = KILN_LANDING_PENDING;
-    // Once the stop event is sent, or on its way this step, the touchdown is the engine's.
-    const bool stopping = f->landing.stop_sent || std::any_of(frames.begin(), frames.end(), [&](const Frame& frame) {
-        return frame.stop && frame.authority.body.entity == a->body.entity;
-    });
-    if (f->phase == FlightPhase::Landing && f->landing.active && !stopping) {
-        abandon_landing(*f, KILN_LANDING_PENDING);
-        f->landing.aborted = false;
-        f->phase = FlightPhase::Airborne;
+    if (f->phase != FlightPhase::Landing) {
+        fill(*f, out);
+        return KILN_OK;
     }
+    const bool off = !engine_lands(*f);
+    if (off) call_off_landing(*f);
     fill(*f, out);
+    out->result = off ? KILN_FLIGHT_ACCEPTED : KILN_FLIGHT_NOT_READY;
     return KILN_OK;
 }
 

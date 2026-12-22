@@ -404,7 +404,10 @@ typedef struct KilnCreatureControlApi {
     /* Since 1.0. Tick-thread only, like the flight operations above. */
     /* In every answer of the calls below, result (take_off, refusal) is set before anything else, to
      * KILN_FLIGHT_NOT_READY (KILN_LANDING_PENDING), also when the call returns an error: 0 is ACCEPTED. */
-    /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). */
+    /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). A
+     * body the engine flies already is taken over at its speed. In the air it changes nothing, and another mode is
+     * NOT_READY. While a landing runs it breaks it off, whatever mode it names, and the flight goes on in its own mode and
+     * limits: ACCEPTED. Once the engine has taken over the touchdown: NOT_READY, phase LANDING. */
     KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
     /* One server step at a velocity. The last order of a step wins, whichever drive it came through. */
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
@@ -415,7 +418,8 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Starts a landing, or says why not. */
     KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
-    /* Breaks a landing off; the body flies on. Nothing once the engine has taken over the touchdown. */
+    /* Breaks a landing off; the body flies on. Once the engine has taken over the touchdown nothing happens: NOT_READY,
+     * phase LANDING. */
     KilnResult(KILN_CALL* cancel_landing)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 } KilnCreatureControlApi;
 
