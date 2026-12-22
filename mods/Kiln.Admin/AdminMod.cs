@@ -71,6 +71,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterItemEditsSafe(_bridge, Log);
         Ops.RegisterReplicationSafe(_bridge, Log);
         Ops.RegisterProtectSafe(_bridge, Log);  // teams, PvP, /team, bases, protected objects, chest labels (Ops.Protect.cs)
+        Ops.RegisterRaysSafe(Context.Tick, Context.Scheduler, Log);  // /rays: the shared ray budget's use (Ops.Rays.cs)
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
         if (GameRestartHost.DeleteMarker(_restartHost.MarkerPath, Log)) Log.Info($"removed a leftover {Ops.RestartMarker} (kilnctl did not take it)");
         var dataDir = Context.DataDirectory;
