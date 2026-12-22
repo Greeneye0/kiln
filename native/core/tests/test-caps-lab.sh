@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (lab: deploys Kiln to a lab and starts its server)
 # Lab check of the capability registry (kiln.caps) on a dedicated server:
 #   1. deploy Kiln, start, stop: kiln/state/capabilities.json validates against schema/state-capabilities.schema.json,
 #      and its rows agree with logs/sigdb-report.json and state/boot.json;

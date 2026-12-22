@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (run by services/abilities/tests/engine_includers_test.sh)
 # Run through the shared build limiter. Native Windows uses the same sources with MSVC /EHa.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
