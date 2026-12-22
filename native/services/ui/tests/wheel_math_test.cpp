@@ -488,6 +488,66 @@ static void test_tree_back() {
     CHECK(m.step(in).kind == Step::Cancel);
 }
 
+// Esc over an outer ring's entry whose angle belongs to a neighbour of the parent: the step back shows the ring below, and
+// what the pointer is over there opens nothing by itself and is not picked by a click or a release of the same moment.
+static void test_tree_back_over_a_neighbour() {
+    // eight entries in the first ring (45 degrees each), each with eight of its own (36 degrees each)
+    std::vector<int32_t> parents(8, -1);
+    for (int p = 0; p < 8; ++p)
+        for (int i = 0; i < 8; ++i) parents.push_back(p);
+    Tree t;
+    CHECK(build_tree(parents.data(), static_cast<int>(parents.size()), &t) == TreeError::None);
+    RingSet rs = ring_set(1920, 1080, 1.0f, 2);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2;
+    TreeModel m(t, false, 0, rs);
+    m.step(tptr(0, r0));
+    m.step(tptr(90, r1));  // an entry of the first one, straight above the third (90 degrees)
+    CHECK(m.open_node(0) == 0 && m.open_rings() == 2);
+    Inputs in = tptr(90, r1);
+    in.escape = true;
+    Step st = m.step(in);
+    CHECK(st.kind == Step::None && m.open_rings() == 1 && st.highlight == 2);
+    st = m.step(tptr(90, r1));  // resting there
+    CHECK(m.open_rings() == 1 && st.highlight == 2);
+    in = tptr(90, r1);
+    in.escape = true;
+    CHECK(m.step(in).kind == Step::Cancel);  // the second Esc cancels, as with any wheel of one open ring
+
+    // away and back: it opens
+    TreeModel n(t, false, 0, rs);
+    n.step(tptr(0, r0));
+    n.step(tptr(90, r1));
+    in = tptr(90, r1);
+    in.right_click = true;
+    n.step(in);
+    n.step(tptr(135, r0));
+    CHECK(n.open_node(0) == 3);
+    n.step(tptr(90, r0));
+    CHECK(n.open_node(0) == 2);
+
+    // the same with a neighbour that can be picked: Esc and a click, or the hold key let go, in one frame pick nothing
+    for (int hold = 0; hold < 2; ++hold) {
+        std::vector<int32_t> flat(8, -1);
+        for (int i = 0; i < 8; ++i) flat.push_back(0);
+        Tree u;
+        CHECK(build_tree(flat.data(), static_cast<int>(flat.size()), &u) == TreeError::None);
+        TreeModel k(u, hold != 0, 0, rs);
+        k.step(tptr(0, r0));
+        k.step(tptr(90, r1));
+        in = tptr(90, r1);
+        in.escape = true;
+        in.left_click = hold == 0;
+        in.hold_released = hold != 0;
+        in.release_ms = 9000;
+        st = k.step(in);
+        CHECK(st.kind == Step::None && k.open_rings() == 1 && !k.hold_mode());
+        in = tptr(90, r1);
+        in.left_click = true;
+        st = k.step(in);
+        CHECK(st.kind == Step::Pick && st.choice == 2);  // the next click is meant
+    }
+}
+
 static void test_tree_pages() {
     // one parent with 20 sub-entries, and 11 more entries beside it in the first ring
     std::vector<int32_t> parents(12, -1);
@@ -542,6 +602,7 @@ int main() {
     test_tree_open();
     test_tree_pick();
     test_tree_back();
+    test_tree_back_over_a_neighbour();
     test_tree_pages();
     if (g_fail == 0) std::printf("wheel_math: %d checks passed\n", g_checks);
     return g_fail == 0 ? 0 : 1;

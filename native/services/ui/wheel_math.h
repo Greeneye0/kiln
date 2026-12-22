@@ -239,8 +239,9 @@ private:
 //    ring again and points at another entry (one with sub-entries opens its own ring, one without closes the old one).
 //  - Only an entry without sub-entries can be picked. Releasing the hold key on an entry with sub-entries leaves the
 //    wheel open for a click, as a tap does; a click on one does nothing (its ring is open already).
-//  - Esc or a right click steps back one ring, and cancels when only the first ring is open. The entry whose ring was
-//    closed does not open again until the pointer points at something else.
+//  - Esc or a right click steps back one ring, and cancels when only the first ring is open. What the pointer is over
+//    then (the entry whose ring was closed, or a neighbour of it that the closed ring reached over) does not open its own
+//    ring until the pointer points at something else, and a click or a release in the same step picks nothing.
 //  - The mouse wheel turns the page of the ring the pointer is in (in the middle: of the outermost open ring), and closes
 //    the rings outside it.
 constexpr int kMaxRings = 3;
@@ -372,13 +373,13 @@ public:
 
     Step step(const Inputs& in) {
         Step out;
-        if (in.escape || in.right_click) {
+        const bool back = in.escape || in.right_click;
+        if (back) {
             if (open_.empty()) {
                 out.kind = Step::Cancel;
                 out.page = page_[0];
                 return out;
             }
-            blocked_ = open_.back();
             close_from(static_cast<int>(open_.size()) - 1);
         }
         const int outermost = static_cast<int>(open_.size());
@@ -412,7 +413,9 @@ public:
             if (s >= 0) {
                 const int node = entry_of(ring, s);
                 highlight_ = node;
-                if (node != blocked_) {
+                if (back) {
+                    blocked_ = node;
+                } else if (node != blocked_) {
                     blocked_ = -1;
                     if (open_node(ring) != node) {
                         close_from(ring);
@@ -471,6 +474,10 @@ private:
         if (rel < 0) rel += 2.0f * kPi;
         const int s = static_cast<int>(std::floor(rel / sp));
         return s >= 0 && s < n ? s : -1;
+        if (back) {
+            if (in.hold_released) hold_ = false;  // stays open for a click
+            return out;
+        }
     }
 
     Tree tree_;
@@ -480,7 +487,7 @@ private:
     std::vector<int32_t> open_;   // per ring but the last: the entry whose sub-entries the next ring shows
     std::vector<int> page_;       // per open ring
     std::vector<float> centre_;   // per open ring: the clock angle its band is centred on (ring 0: unused)
-    int blocked_ = -1;            // the entry Esc closed: it stays closed while the pointer is still on it
+    int blocked_ = -1;            // the entry under the pointer at a step back: it opens nothing while the pointer rests on it
     int highlight_ = -1;
     int pointer_ring_ = -1;
 };
