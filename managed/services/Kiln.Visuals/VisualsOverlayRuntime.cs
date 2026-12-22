@@ -304,6 +304,30 @@ internal static class VisualsOverlayRuntime
 
     // ---- Server API ----
 
+    // On a game client the call itself asks for overlays. Kiln looks for them in the mods' own assemblies before the game
+    // makes its shaders, and a mod may name them only in a library it loads later, or through reflection.
+    private static void RequireOverlays()
+    {
+        if (_host.IsClient && _host.TryStatus(out var available, out var reason, out _) && !available && reason == CapabilityReason.Policy)
+        {
+            lock (PushGate) AskLocked();
+            if (!IsAvailable()) throw VisualsCaps.Off(VisualsCaps.Overlay, "restart the game");
+        }
+        VisualsCaps.Require(VisualsCaps.Overlay);
+    }
+
+    // A layer nobody can see: kiln.render draws overlays from here on when the game has not made its shaders yet, and
+    // remembers it for the next start when it has.
+    private static void AskLocked()
+    {
+        const uint anyone = 1;
+        if (_clientOwner == 0) _clientOwner = _host.CreateOwner();
+        if (_clientOwner == 0) return;
+        var unseen = OverlayStyle.Of("", new OverlayLayer { Opacity = 0f }, "");
+        if (_host.Set(_clientOwner, anyone, [ToNative(new Shown(unseen, 0f, 0f, 0, 0), 0)]) == VisualsNative.Ok)
+            _ = _host.Set(_clientOwner, anyone, []);
+    }
+
     internal static void Set(EntityId entity, OverlayLayer layer, Assembly caller)
     {
         const string api = "Visuals.SetOverlay";
@@ -312,7 +336,7 @@ internal static class VisualsOverlayRuntime
         if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
         OverlayLayer.Validate(layer, api);
         VisualsRuntime.EnsureStarted();
-        VisualsCaps.Require(VisualsCaps.Overlay);
+        RequireOverlays();
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (an overlay belongs to a mod)");
         if (!Watch(mod))  // before anything of the mod is kept
         {
@@ -503,7 +527,7 @@ internal static class VisualsOverlayRuntime
         RequireClientSide(api);
         OverlayLayer.Validate(layer, api);
         VisualsRuntime.EnsureStarted();
-        VisualsCaps.Require(VisualsCaps.Overlay);
+        RequireOverlays();
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (a preview belongs to a mod)");
         if (!Watch(mod))  // before anything of the mod is kept
         {
@@ -1025,23 +1049,12 @@ internal static class VisualsOverlayRuntime
         _offSince ??= now;
         if (now - _offSince < OffGraceMs) return;
         List<OverlayStyle> styles;
-        uint entity;
         lock (Gate)
-        {
             styles = Synced.Values.SelectMany(l => l).Select(l => l.Style).Distinct()
                 .Where(SyncedStyles.ContainsKey).Select(id => SyncedStyles[id]).ToList();
-            entity = Synced.Keys.FirstOrDefault();
-        }
         if (styles.Count == 0) return;
         _offSaid = true;
-        // A layer nobody can see: the call counts as asking for overlays, which kiln.render remembers for the next start.
-        // Kiln finds the server's mod in this client's assemblies only when it is installed and names the type.
-        if (_clientOwner == 0) _clientOwner = _host.CreateOwner();
-        if (_clientOwner != 0)
-        {
-            var unseen = OverlayStyle.Of("", new OverlayLayer { Opacity = 0f }, "");
-            _ = _host.Set(_clientOwner, entity, [ToNative(new Shown(unseen, 0f, 0f, now, 0), 0)]);
-        }
+        AskLocked();  // so that a restart helps: the server's mod may not be installed here, or not be one Kiln finds
         _ = _host.TryStatus(out _, out _, out var detail);
         if (detail.Length == 0) detail = "kiln.render draws none on this client";
         var missing = styles.Where(s => s.HasTexture && !_host.TryModContent(s.Owner, out _, out _)).Select(s => s.Owner);

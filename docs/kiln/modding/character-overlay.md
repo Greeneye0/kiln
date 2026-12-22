@@ -88,7 +88,7 @@ The overlay is a small block Kiln adds to the game's character shaders, and it a
 
 - A mod that is **enabled while the game runs**, in a game that started without any overlay mod: `OverlayAvailable` is false on that client and the capability row says `restart the game: no mod used overlays when it started`.
 - A **player who joins a server** whose mods use overlays, without such a mod of their own, sees none until the game is restarted, with the server's mods installed.
-- A mod that Kiln **cannot recognise before it runs** (a native mod, or one that finds `OverlayLayer` by name through reflection) is noticed at its first call. If that is too late for this start, Kiln remembers it, and the overlays are there after a restart.
+- A mod that Kiln **cannot recognise before it runs** (a native mod, or one that names `OverlayLayer` only through reflection or in a library it loads later) is noticed at its first `SetOverlay`; reading `OverlayAvailable` doesn't count. If that is too late for this start, Kiln remembers it, and the overlays are there after a restart.
 - `"ui": { "overlayPatch": true }` in `kiln.json` (or `KILN_OVERLAY_PATCH=1`) adds the block at every start, which saves a mod developer that restart. `false` (or `0`) turns overlays off.
 - A **dedicated server** draws nothing and needs none of this: `SetOverlay` works there.
 

@@ -88,10 +88,17 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
             return VisualsNative.Ok;
         }
 
+        public bool InTime { get; set; }  // the game has not made its shaders yet
+
         // As kiln.render: a call that comes too late is remembered for the next start.
         private int Ask()
         {
             Asked++;
+            if (InTime)
+            {
+                NativeOn = true;
+                return VisualsNative.Ok;
+            }
             if (Why == CapabilityReason.Policy) Detail = "restart the game: no mod used overlays when it started";
             return VisualsNative.ErrUnavailable;
         }
@@ -673,6 +680,33 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Assert.Equal(cleared + 1, _host.ClearOwnerCalls);
         Assert.Single(_host.Native);
         Assert.Single(_host.Images);
+    }
+
+    [Fact]
+    public void A_hosts_mod_that_Kiln_did_not_find_asks_with_its_first_call()
+    {
+        _host.IsClient = true;
+        _host.IsHosting = true;
+        _host.NativeOn = false;
+        As(Mod("blood", 50));
+        Assert.False(Visuals.OverlayAvailable);
+        Assert.Equal(0, _host.Asked);  // a look asks for nothing
+        Assert.Contains("restart the game", Assert.Throws<KilnUnavailableException>(() => Set(Player, Blood)).Message);
+        Assert.Equal(1, _host.Asked);
+        Assert.Contains("restart the game", Assert.Throws<KilnUnavailableException>(() => Visuals.SetLocalOverlayPreview(Blood)).Message);
+        Assert.Equal(2, _host.Asked);
+
+        _host.InTime = true;  // the game has not made its shaders yet: drawn at once
+        Set(Player, Blood);
+        Assert.Empty(_host.Native);
+        Pump();
+        Assert.Equal(20u, Assert.Single(_host.Native).Key);
+        Assert.Equal(3, _host.Asked);
+
+        _host.NativeOn = _host.InTime = false;  // refused is no reason to ask
+        _host.Why = CapabilityReason.Faulted;
+        Assert.Throws<KilnUnavailableException>(() => Set(new EntityId(30), Blood));
+        Assert.Equal(3, _host.Asked);
     }
 
     [Fact]
