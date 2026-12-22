@@ -1317,7 +1317,7 @@ fn auto_stages_what_every_rule_allows_and_tells_once() {
     // (looked at while it waits: what loaded is still to be told after the start)
     server::told(&w.dirs, &w.server.instance, &[news[0].id]).unwrap();
     assert!(!w.entry(news[0].id).told);
-    w.restart();
+    w.server.restart();
     w.check();
     assert_eq!((w.entry(news[0].id).state, w.entry(news[0].id).told), (State::Done, false));
     server::told(&w.dirs, &w.server.instance, &[news[0].id]).unwrap();
