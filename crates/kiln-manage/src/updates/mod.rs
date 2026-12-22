@@ -17,10 +17,16 @@
 //! The rule every part keeps: a check that did not succeed never reads as "up to date". It is `unknown` with a
 //! reason, or an earlier "update available" kept and marked stale.
 
+#[cfg(feature = "mod-updates")] // not in the Nexus Mods build (the launcher's `self-update`)
+pub mod apply;
+#[cfg(feature = "mod-updates")]
+pub mod before;
 pub mod cache;
 pub mod coordinator;
 pub mod github;
 pub mod github_select;
+#[cfg(feature = "mod-updates")]
+pub mod history;
 pub mod nexus;
 pub mod receipt;
 pub mod status;

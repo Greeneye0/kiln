@@ -1,0 +1,282 @@
+//! Updating installed mods: plan, fetch, switch, and the queue while the game runs.
+//!
+//! - [`plan`] writes nothing. It takes the statuses of a check, finds each new version at its source, judges the fit
+//!   against the Kiln in the games of that profile, and puts mods that need each other into one [`Group`].
+//! - [`fetch`] downloads into `<data>/updates/download`, checks size and SHA-256, and imports into the Library as new
+//!   entries. No profile and no game changes. A group is ready as a whole, or fails as a whole.
+//! - [`switch`] changes the profile with one save, then writes the game's profile. While a game of the profile runs,
+//!   the group waits in `<data>/updates/queued.json` and [`apply_queued`] does it later, without the network.
+//! - [`recover`] finishes or takes back what a crash left.
+//!
+//! A check that failed, is stale or cannot tell never starts an install, and nothing is ever downgraded.
+
+use super::status::{Compatibility, ModUpdateStatus};
+use crate::crucible::Crucible;
+use crate::game::GameInstall;
+use crate::library::LibraryRef;
+use crate::manifest::{ModKind, Side};
+use crate::net::Transport;
+use crate::nexus::catalog::Catalog;
+use crate::paths::DataDirs;
+use crate::task::Progress;
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+
+/// What a caller has that this module cannot find out by itself.
+pub struct Ctx<'a> {
+    pub dirs: &'a DataDirs,
+    /// The game the launcher has selected, if any. A profile is judged against the Kiln in this game and in every
+    /// game it is loaded on.
+    pub game: Option<&'a GameInstall>,
+    /// The connection GitHub downloads use (anonymous). A fake one in tests.
+    pub github: &'a dyn Transport,
+    /// None: Nexus Mods is off in this build.
+    pub nexus: Option<&'a Catalog>,
+    /// None: Crucible is off in this build.
+    pub crucible: Option<&'a Crucible<'a>>,
+    /// Does this game run now? The launcher asks the process list.
+    pub running: &'a dyn Fn(&GameInstall) -> Result<bool>,
+}
+
+// ------------------------------------------------------------------------------------------------ plan
+
+/// One installed mod the player (or the automatic update) wants newer: the check's status for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Wanted {
+    pub status: ModUpdateStatus,
+    /// The player answered yes to what the window asked about this mod (another author, a pack not installed, an
+    /// unknown fit).
+    #[serde(default)]
+    pub confirmed: bool,
+}
+
+/// Where a new version comes from, with what identifies exactly those bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "provider")]
+pub enum Source {
+    Github { repository: String, release_id: String, tag: String, asset_id: String, asset: String, size: u64, sha256: String },
+    /// `file_id`: the game-scoped id of the new file version; `chain_id`: the file it is a version of.
+    Nexus { mod_id: String, file_id: String, chain_id: String },
+    Crucible { pack_id: String, pack_name: String, version_id: String, sha256: String, size: u64 },
+}
+
+/// One mod of a group.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanMod {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    /// What the profile has now.
+    pub from: LibraryRef,
+    /// The new version as its source names it.
+    pub version: String,
+    pub source: Source,
+    /// Against the Kiln in the profile's games. Unknown when a game's Kiln or the release's needs are not known.
+    pub fit: Compatibility,
+    pub side: Option<Side>,
+    /// A server and its players need this mod in the same version.
+    pub shared_with_server: bool,
+    /// When the new version was published (RFC 3339), when the source says.
+    pub published: Option<String>,
+    /// Bytes to download, when known before asking for them.
+    pub size: Option<u64>,
+    /// Its own data is over [`super::before::DATA_COPY_LIMIT`]: there will be no copy of it.
+    pub data_too_big: bool,
+    pub page_url: Option<String>,
+}
+
+/// Mods that go in together, or not at all.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    /// Stable within one plan: `<kind>/<id>` of its first mod.
+    pub id: String,
+    pub mods: Vec<PlanMod>,
+}
+
+/// Why a mod has no Update button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Why {
+    /// The check did not succeed, or is over a day old.
+    NotChecked,
+    /// Nothing newer is offered.
+    NotNewer,
+    /// The source gives no checksum: only its page.
+    NoChecksum,
+    /// The new version needs a newer Kiln than the profile's game has ([`Blocked::api`]).
+    NeedsNewerKiln,
+    /// Nexus Mods downloads need Premium: only the mod's page.
+    NotPremium,
+    /// A modpack brings the mod and the player has not taken it over.
+    Pinned,
+    /// The player went back from this version.
+    Undone,
+    /// Another mod of the profile would stop loading ([`Blocked::message`] names it).
+    WouldBreak,
+    /// The source cannot be asked in this build, or the release is not as the check saw it.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Blocked {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub why: Why,
+    /// One sentence a player can act on.
+    pub message: String,
+    /// The mod API version the new version needs ([`Why::NeedsNewerKiln`]).
+    pub api: Option<String>,
+    pub page_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub profile: String,
+    pub groups: Vec<Group>,
+    pub blocked: Vec<Blocked>,
+    /// A game of the profile runs: the download happens now, the switch waits.
+    pub running: Option<String>,
+    /// The profile is bound to a server.
+    pub server_bound: bool,
+    /// Settings keeps no earlier version: there is no Go back.
+    pub keeps_none: bool,
+    /// Bytes to download, as far as known.
+    pub download_bytes: u64,
+}
+
+/// What would happen if these mods were updated in the profile `profile`. Nothing is written; the sources are asked for
+/// what a status does not carry. A status that is not `available` or `new-upload` from a check that succeeded within a
+/// day gives a [`Blocked`], never a group.
+pub fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
+    let _ = (ctx, profile, wanted, progress);
+    Err(Error::not_implemented("apply::plan"))
+}
+
+// ------------------------------------------------------------------------------------------------ fetch
+
+/// A mod of a group that is in the Library and waits for the switch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadyMod {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    /// None: the mod comes along (the profile did not have it, or had it off).
+    pub from: Option<LibraryRef>,
+    pub to: LibraryRef,
+}
+
+/// A group whose every mod is downloaded, checked and in the Library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ready {
+    pub profile: String,
+    pub group: String,
+    pub mods: Vec<ReadyMod>,
+    /// One sentence each, for the player.
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+/// A group that did not go in. Its mods are as they were.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Failed {
+    pub group: String,
+    pub names: Vec<String>,
+    /// The error: `conflict` with a `detail.reason` asks for [`Wanted::confirmed`]; `canceled`, `network` and the
+    /// rest as usual. `message` is a sentence a player can act on.
+    pub error: Error,
+    /// Set when the fit is why.
+    pub api: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fetched {
+    pub ready: Vec<Ready>,
+    pub failed: Vec<Failed>,
+}
+
+/// Downloads, checks and imports the groups `groups` of the plan (None: all of them). One failed group leaves the
+/// others and the profile as they are. An `Err` is a failure of the whole call (canceled, the data folder).
+pub fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Fetched> {
+    let _ = (ctx, plan, groups, progress);
+    Err(Error::not_implemented("apply::fetch"))
+}
+
+// ------------------------------------------------------------------------------------------------ switch
+
+/// A group that is in the profile now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Switched {
+    pub profile: String,
+    pub group: String,
+    pub mods: Vec<ReadyMod>,
+    pub notes: Vec<String>,
+    /// The games the profile was written into.
+    pub activated: Vec<crate::profile::Activation>,
+    /// Games it could not be written into now, with why: the next Play writes it.
+    pub not_activated: Vec<String>,
+    /// Its entry in [`super::history`].
+    pub history: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum Outcome {
+    Updated(Switched),
+    /// A game of the profile runs: it waits, and goes in when the game is closed.
+    Waiting(Ready),
+    Failed(Failed),
+}
+
+/// Puts a ready group into its profile: copies what Undo needs ([`super::before::take`]), saves the profile once, then
+/// writes the game's profile. With a game of the profile running the group is queued instead. `Err` only for a failure
+/// that says nothing about the group (the data folder).
+pub fn switch(ctx: &Ctx, ready: &Ready) -> Result<Outcome> {
+    let _ = (ctx, ready);
+    Err(Error::not_implemented("apply::switch"))
+}
+
+/// "Update" and "Update all": [`fetch`], then [`switch`] group by group.
+pub fn update(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
+    let _ = (ctx, plan, groups, progress);
+    Err(Error::not_implemented("apply::update"))
+}
+
+// ------------------------------------------------------------------------------------------------ queue and recovery
+
+/// The groups that wait for a game to close.
+pub fn queued(dirs: &DataDirs) -> Result<Vec<Ready>> {
+    let _ = dirs;
+    Err(Error::not_implemented("apply::queued"))
+}
+
+/// Forgets a waiting group (Cancel). Its Library entries stay. -> false: it was not waiting.
+pub fn cancel(dirs: &DataDirs, profile: &str, group: &str) -> Result<bool> {
+    let _ = (dirs, profile, group);
+    Err(Error::not_implemented("apply::cancel"))
+}
+
+/// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network: call it when a
+/// game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
+pub fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outcome>> {
+    let _ = (ctx, profile);
+    Err(Error::not_implemented("apply::apply_queued"))
+}
+
+/// What a crash left of a switch: finished when the profile was saved, taken back when it was not. Call it at the
+/// launcher's start; [`switch`] and [`apply_queued`] call it too. -> sentences for the player.
+pub fn recover(ctx: &Ctx) -> Result<Vec<String>> {
+    let _ = ctx;
+    Err(Error::not_implemented("apply::recover"))
+}
