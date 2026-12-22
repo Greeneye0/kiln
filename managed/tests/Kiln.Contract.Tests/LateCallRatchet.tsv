@@ -30,7 +30,7 @@ Kiln.Abilities/Impacts.cs	1	0	0
 Kiln.Abilities/Natives.cs	3	1	0
 Kiln.Abilities/SequenceUsageCost.cs	1	2	0
 Kiln.Abilities/Spells/SpellEvents.cs	0	7	0
-Kiln.Abilities/Summons.cs	3	0	0
+Kiln.Abilities/Summons.cs	2	0	0
 Kiln.Abilities/ZoneLine.cs	1	0	0
 Kiln.Audio/AudioRelay.cs	1	0	0
 Kiln.Audio/GamepadVibration.cs	2	2	1

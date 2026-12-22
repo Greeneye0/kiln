@@ -16,6 +16,8 @@
 // tick thread (between steps) adds what was queued, despawns and sweeps, on the server world's thread only (a game client's service
 // tick also runs in its main menu and on its client world). One lock; neither side holds it long, and a queued summon leaves its
 // reservation and enters the table under the same hold, so a cast's room check sees it as one or the other.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Collections.Concurrent;
 
 namespace Kiln;
@@ -63,17 +65,24 @@ public sealed record SummonOptions
 public static class Summons
 {
     /// <summary>Starts tracking <paramref name="summon"/> as <paramref name="owner"/>'s (its caster). Tracking it again moves it to the
-    /// new owner and options. False when either is none, or the same entity, or the summon is a player. Tick thread.</summary>
+    /// new owner and options. False when either is none, or the same entity, or the summon is a player. Tick thread. Since 1.0,
+    /// also false for a mod that has unloaded: nothing is tracked.</summary>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Track(EntityId summon, EntityId owner, SummonOptions? options = null)
     {
+        const string api = "Summons.Track";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return false;
         Game.AssertTickThread();
         options ??= new SummonOptions();
         if (options.Lifetime is { } l && !(l > 0)) throw new ArgumentOutOfRangeException(nameof(options), "a lifetime is more than 0 seconds");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall(api, mod)) return false;
+        // with no mod on the thread the mod's code names it, so it goes at its unload; it is counted where it was before
+        // 1.0, in the group of no mod
+        var group = GroupOf(options.Group, ModContext.FiledAsKilns(mod) ? null : mod);
         SummonRuntime.Start();
-        SummonRuntime.WatchMod(mod);
-        return SummonRuntime.Table.Track(summon, owner, GroupOf(options.Group, mod), options.DespawnWith, options.Lifetime, mod?.Info.Id);
+        if (!SummonRuntime.WatchMod(mod)) return false;
+        return SummonRuntime.Table.Track(summon, owner, group, options.DespawnWith, options.Lifetime, mod?.Info.Id);
     }
 
     /// <summary>A cap of <paramref name="max"/> on <paramref name="owner"/>'s summons in <paramref name="group"/>, before
@@ -524,9 +533,15 @@ internal static class SummonRuntime
     /// <summary>A block's summon rule: its key for the program, and the native wanted from now on.</summary>
     internal static uint Rule(SummonRule r)
     {
+        // a mod that has unloaded adds no rule: its rules were forgotten at its unload, and nothing would forget this one
+        var own = ModContext.CurrentMod is { } m && m.Info.Id == r.Mod ? m : null;
+        if (!WatchMod(own))
+        {
+            ModContext.LateCall("SummonBlock", own);
+            return r.Key;
+        }
         _demand = true;
         Start();
-        WatchMod(ModContext.CurrentMod is { } m && m.Info.Id == r.Mod ? m : null);
         var key = Table.AddRule(r, out var clash);
         if (clash != null)
             Backend.Current.Log(0, LogLevel.Warn, $"kiln.abilities: summon groups \"{r.Group}\" and \"{clash.Group}\" have the same key 0x{key:x8}: " +
@@ -548,6 +563,7 @@ internal static class SummonRuntime
     internal static void Start()
     {
         if (!AutoStart || Interlocked.Exchange(ref _started, 1) != 0) return;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         _tick = ServiceTick.Add("kiln.abilities summons", static (in TickInfo _) => Tick(ServerWorldLinks.Here));
         // Kiln's own handlers, not the calling mod's: Start runs once, from the first mod that tracks or compiles a summon, and a
         // handler of that mod's would go with its unload (Events.Add owns it by ModContext.CurrentMod), for every mod's summons
@@ -569,10 +585,15 @@ internal static class SummonRuntime
         }
     }
 
-    /// <summary>What the mod tracked goes when its unload begins.</summary>
-    internal static void WatchMod(ModContext? mod)
+    /// <summary>What the mod tracked goes when its unload begins. False for a mod that has unloaded, and then nothing is to
+    /// be kept for it (null, Kiln's own call, is true).</summary>
+    internal static bool WatchMod(ModContext? mod)
     {
-        if (mod == null || !Watched.TryAdd(mod, true)) return;
+        if (mod == null) return true;
+        if (Watched.ContainsKey(mod)) return !mod.Gone;
+        // refused for a gone mod, and first: an unload step added to it would never run
+        if (!mod.TryOnRetiring(() => Watched.TryRemove(mod, out _))) return false;
+        if (!Watched.TryAdd(mod, true)) return true;
         var id = mod.Info.Id;
         mod.UnloadStarting += () =>
         {
@@ -581,6 +602,7 @@ internal static class SummonRuntime
             catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, $"kiln.abilities: summons of {id} at its unload: {e.Message}"); }
             return null;
         };
+        return true;
     }
 
     /// <summary>The service tick. <paramref name="serverWorld"/>: on the server world's thread (ServerWorldLinks.Here). Elsewhere (a
