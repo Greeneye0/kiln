@@ -64,8 +64,9 @@ Voiceover.Stop();
   instance of a streamed take that did play is not known. So a one-shot of a mod's cooked audio (a cue without `loop`, a
   voice-over line, a narration) that still plays its cooked length plus a margin (a quarter of it, at least 0.5 s) after
   it started is stopped with a 30 ms fade and reads `Stopped`/`Finished` (kiln.log `#N still playing ... past its cooked
-  length (... ms): ended (the game did not end it)`). The game's own cues have no cooked length and keep the instance
-  rule.
+  length (... ms): ended (the game did not end it)`). A cue whose pitch can go below 1 has that length divided by its
+  lowest pitch first (kiln.log `... past its cooked length at its lowest pitch (... ms)`), read from the cue Kiln serves,
+  so packages cooked earlier count too. The game's own cues have no cooked length and keep the instance rule.
 - **Never heard.** When the game has read the blob of none of that cue's takes (kiln.assets knows for streamed takes it
   serves), the sound cannot have been heard: it reads `Failed`/`StartFailed` with a warning (`... ended, never heard (the
   game never read its sound)`). Where Kiln cannot see the reads (the game reads Kiln's content file itself), a take of
@@ -375,8 +376,10 @@ sound (ids match) answers the remote entity-id question (C9).
 - A streamed take's end: Kiln knows it from the cooked length only, so a mod's streamed one-shot ends at most a margin
   after its length, and a take that starts late (its first read) can lose that much of its tail. The game's own streamed
   cues are judged by their instance.
-- The cooked length ignores the cue's `pitch` and `pitchRandomness`. If the game plays pitch as speed (likely, not
-  proven: `docs/re/audio.md` 3.4), a one-shot pitched below about 0.8 can be stopped before its end.
+- A pitched one-shot's end: the game starts it at `pitch ± pitchRandomness` and may play that as speed (not proven:
+  `docs/re/audio.md` 3.4), so Kiln waits for the longest it can run, the cooked length divided by the lowest pitch (and
+  never less than the cooked length). If pitch is not speed, a low-pitched take that the game never ends stays `Playing`
+  that much longer.
 - Sounds played from a thread-pool thread have no owner mod (the calling mod is known on its own threads only): they don't
   stop when the mod unloads, and `StopAll` doesn't reach them.
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).

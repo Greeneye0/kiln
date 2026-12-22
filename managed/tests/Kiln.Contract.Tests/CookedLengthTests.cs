@@ -99,6 +99,36 @@ public sealed unsafe class CookedLengthTests : FakeTableTest
         }
     }
 
+    /// <summary>The game picks a cue's pitch from pitch ± pitchRandomness and may play it as speed, so a take can run
+    /// 1 / lowest pitch times its length: the cut-off (sounds and the lore queue's lines) waits that long, never less than
+    /// the cooked length.</summary>
+    [Fact]
+    public void A_pitched_cue_is_cut_at_the_longest_its_take_can_run()
+    {
+        Guid slow = Guid.NewGuid(), fast = Guid.NewGuid();
+        Swap(typeof(Lengths), "PitchOf", (Func<Guid, (double, double)?>)(cue =>
+            cue == slow ? (0.8, 0.1) : cue == fast ? (1.5, 0.2) : null));
+        static VoiceoverInfo Spoken(Guid cue) => new("m", "slow page", new VoiceoverId(Guid.NewGuid()), true, null,
+            new Dictionary<string, VoiceoverLanguage?> { ["en"] = new("en", cue, 10_000, null) }, new Dictionary<string, string>());
+
+        // 10 s at 0.7 is 14.3 s, and a quarter of that on top: cut 17.9 s after the start
+        void Sound(uint h, uint kind, long startedAgoMs, Guid cue)
+        {
+            lock (Sounds) Sounds[h] = Playing(kind, startedAgoMs);
+            if (kind == Narration) Lengths.Track(new SoundHandle(h), 0, Spoken(cue));
+            else Lengths.Track(new SoundHandle(h), 10_000, null, cue);
+        }
+        Sound(21, Dialogue, 13_000, slow);
+        Sound(22, Dialogue, 18_500, slow);
+        Sound(23, Dialogue, 13_000, fast);   // faster than recorded: still its cooked length and margin, 12.5 s
+        Sound(24, Narration, 13_000, slow);
+        Sound(25, Narration, 18_500, slow);
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (Sounds) return Stopped.Contains(23); }, 5000));
+        Thread.Sleep(300);  // and a few more looks
+        lock (Sounds) Assert.Equal("22, 23, 25", string.Join(", ", Stopped));
+    }
+
     private static AudioNative.Info Playing(uint kind, long startedAgoMs) => new()
     {
         Size = (uint)sizeof(AudioNative.Info), State = (uint)SoundState.Playing, Kind = kind, QueuedMs = 1,
