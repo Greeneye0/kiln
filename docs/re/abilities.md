@@ -135,6 +135,9 @@ abilities-probe: after Projectile_Player_Staff_Fireball_1: ... 0x1d4402efx123 0x
 2. Item of `usedAmmunition.itemId` found: the same, and it wins: with the event's template empty, the template is the **ammunition's** `placedEntity`. Its velocity replaces the
    weapon's only when it is not zero. With `ignoreSpawnVelocity`, the velocity is the event's own `spawnVelocity` (`+0x130`).
 
+A spell item whose velocity is zero is therefore launched at the staff's 20 m/s. Kiln's placed spells (zones) had a zero up to 33.26: their entity flew off along the
+aim, measured in a lab on 12-22 (`Velocity` [0, -0.7, 19.99] on five zones). Kiln now writes 0.001.
+
 So a staff cast fires the spell item's `placedEntity` at the spell item's local velocity: `Ammo_T1_Spell_Fire_Ball_lvl10` {0, 0, 30}, Fire Bolt 42. **A spell's speed is on the item, not on its
 projectile template.**
 

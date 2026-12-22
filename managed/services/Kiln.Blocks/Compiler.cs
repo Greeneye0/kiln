@@ -350,7 +350,7 @@ internal static partial class Compiler
             ["itemLevelRange.minLevel"] = s.Level,
             ["itemLevelRange.maxLevel"] = s.Level,
         };
-        if (delivery != null) fields["equipment.placedEntityLocalSpawnVelocity.z"] = (double)delivery.Speed;
+        if (delivery != null) fields["equipment.placedEntityLocalSpawnVelocity.z"] = LaunchSpeed(delivery, channel != null);
         // a Like spell keeps the game spell's damage unless it says its own
         if (delivery != null || s.Damage != null) AddDamageFields(fields, main, s.Level);
         if (s.Rarity is { } rarity) (fields["rarity"], fields["generateRarity"]) = (rarity.ToString(), (object)false);
@@ -570,7 +570,7 @@ internal static partial class Compiler
             ["rarity"] = e.Rarity.ToString(),
             ["generateRarity"] = false,
         };
-        if (eDelivery != null) fields["equipment.placedEntityLocalSpawnVelocity.z"] = (double)eDelivery.Speed;
+        if (eDelivery != null) fields["equipment.placedEntityLocalSpawnVelocity.z"] = LaunchSpeed(eDelivery, channel: false);  // a held cast has no twin
         // its main damage: its own, the spell's at another amount, or times the factor (the other hits take the factor in its own delivery)
         var eMain = own ? eDelivery!.Emitter.PrimaryDamage : main;
         var damage = e.Damage switch
@@ -679,6 +679,13 @@ internal static partial class Compiler
         if (s.Cast.Vfx != null)
             throw new BlockError(ctx.Block, "cast.vfx", $"a spell like the game's channel spell {like} keeps that channel's own cast: give the projectile a vfx instead");
     }
+
+    /// <summary>What a placed delivery's entity gets as its launch speed, in m/s: 6 cm in a minute.</summary>
+    internal const double PlacedLaunchSpeed = 0.001;
+
+    // The game takes a spell item's launch speed only when it is not zero, else the staff's own (20 m/s): with a zero, a zone's entity flew off along
+    // the aim and took what follows it (a mod's sound or VFX) with it (docs/re/abilities.md section 2). A held beam's template follows the staff itself.
+    private static double LaunchSpeed(DeliveryLowered delivery, bool channel) => delivery.Speed == 0 && !channel ? PlacedLaunchSpeed : delivery.Speed;
 
     /// <summary>The cast of a spell like a game channel spell, with a projectile of Kiln's (since 0.2.0-dev.32.37). The game's channel spawns from its own
     /// sequence, never from the item's placedEntity: each tick a SpawnImpact running its own program (the Bonestorm's bones, the lightning's bolts) or a

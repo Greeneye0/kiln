@@ -8768,8 +8768,8 @@
           "gamePending": true
         },
         {
-          "title": "Spells that act when an effect runs out",
-          "text": "Mods were told that an effect had been taken off when it had simply run out, so a spell that acts at the end did nothing. More Spells' Word of Recall did not take you home, for example.",
+          "title": "Modded spells: recall works, clouds stay put",
+          "text": "A spell that acts when its effect runs out now does so: More Spells' Word of Recall did not take you home, for example. The look and sound of a spell that stays in one spot, such as Cloudkill's cloud, no longer fly away.",
           "area": "api",
           "kind": "fix",
           "gamePending": true
