@@ -150,7 +150,9 @@ internal static class CommandMethods
         if (m.Words.Length == 1 && level > rootLevel)
         {
             extra = m.Attr.Node ?? $"{ModCalls.OwnerName(caller)}.command.{root.Name}.run";
-            if (!retired) Commands.RegisterNode(extra, level, $"run {Commands.Prefix}{root.Name} itself");
+            if (!retired)
+                Commands.RegisterNode(extra, level, $"run {Commands.Prefix}{root.Name} itself", ModContext.FiledAsKilns(caller) ? caller : null,
+                    m.Attr.Node is null ? $"kiln.command.{root.Name}.run" : null);
         }
         var handler = MakeHandler(m, ps, first, extra, level, root.Name);
         // Optional parameters: the node before the first optional one already executes (with the defaults).

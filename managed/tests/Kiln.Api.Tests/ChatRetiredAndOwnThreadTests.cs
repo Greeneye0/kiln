@@ -4,7 +4,8 @@
 //   worker) makes 0.2.0-dev.33.23's checks and gets their throws (a name another mod holds), then registers nothing, no
 //   permission node either, logged once (For R6 C1, C2);
 // - a live mod's call from its own thread, a timer or an await (no mod on the thread) is the mod's: its unload removes the
-//   command, its admin check goes with it, and it can unregister only its own commands (before, it was Kiln's own call).
+//   command, and its admin check goes with it. What 33.x allowed such a call still works: it unregisters any command, it
+//   replaces a command Kiln or another such call holds, and a server owner's rules for "kiln.command.<name>" still decide.
 using Kiln.TestKit;
 using Xunit;
 
@@ -93,18 +94,90 @@ public sealed class ChatRetiredAndOwnThreadTests : KilnTest
             unregisteredOthers = Commands.Unregister("otherscmd");
         });
         Assert.Equal(1, count);
-        Assert.False(unregisteredOthers);  // before 1.0: true (Kiln's own call removes any mod's command)
-        Assert.Equal(["threadcmd", "threadcmd", "threadcmd", "othercmd"],
+        Assert.True(unregisteredOthers);  // counts as outside mod code, as on 33.x
+        Assert.Equal(["threadcmd", "threadcmd", "threadcmd", null],
             new[] { "threadplain", "threadtyped", "freemethods", "otherscmd" }.Select(n => Commands.Find(n)?.Owner));
         Assert.NotNull(AdminCheck());
         mod.Retire();
-        Assert.Equal([null, null, null, "othercmd"],
-            new[] { "threadplain", "threadtyped", "freemethods", "otherscmd" }.Select(n => Commands.Find(n)?.Owner));
+        Assert.All(new[] { "threadplain", "threadtyped", "freemethods" }, n => Assert.Null(Commands.Find(n)));
         Assert.Null(AdminCheck());
         // Kiln's own call off the tick, no mod and no flow: still Kiln's
         OnWorker(() => Commands.Register("kilnthreadcmd", _ => { }));
         Assert.Equal("kiln", Commands.Find("kilnthreadcmd")?.Owner);
         Commands.Unregister("kilnthreadcmd");
+    }
+
+    // 33.x filed every call with no mod on the thread as Kiln's, so such calls replaced each other's commands. Refusing one now
+    // would be a new throw on a mod's own thread, which ends the game.
+    [Fact]
+    public void A_registration_from_a_mods_own_thread_replaces_what_33x_let_it_replace_and_nothing_else()
+    {
+        Backend.TickThread = false;
+        var first = NewMod("firstown");
+        var second = NewMod("secondown");
+        var ticked = NewMod("tickedcmd");
+        using var held = As(ticked, () => Commands.Register("ontick", _ => { }));
+        string? Owner(string name) => Commands.Find(name)?.Owner;
+        Exception? refused = null;
+
+        OnWorker(() => Commands.Register("ownshared", _ => { }));  // Kiln's own
+        UnderFlowOf(first, () => Commands.Register("ownshared", _ => { }));
+        Assert.Equal("firstown", Owner("ownshared"));
+        UnderFlowOf(second, () => Commands.Register(Commands.Literal("ownshared").Executes(c => c.Reply("2"))));
+        Assert.Equal("secondown", Owner("ownshared"));
+        first.Retire();  // the one it replaced is gone already: its unload leaves the other mod's
+        Assert.Equal("secondown", Owner("ownshared"));
+
+        UnderFlowOf(second, () => refused = Record.Exception(() => Commands.Register("ontick", _ => { })));
+        Assert.Equal("command 'ontick' is already registered by tickedcmd", Assert.IsType<InvalidOperationException>(refused).Message);
+        refused = Record.Exception(() => As(ticked, () => Commands.Register("ownshared", _ => { })));  // on the tick: as on 33.x
+        Assert.Equal("command 'ownshared' is already registered by secondown", Assert.IsType<InvalidOperationException>(refused).Message);
+
+        OnWorker(() => Commands.Register("ownshared", _ => { }));  // Kiln's own replaces it too
+        Assert.Equal("kiln", Owner("ownshared"));
+        second.Retire();
+        Assert.Equal("kiln", Owner("ownshared"));
+        Commands.Unregister("ownshared");
+    }
+
+    private void PermissionFile(string json) => File.WriteAllText(Path.Combine(Root, "config", "permissions.json"), json);
+
+    // The node of a command 33.x filed as Kiln's was "kiln.command.<name>": what a server owner granted or denied under it holds.
+    [Fact]
+    public void A_server_owners_33x_rules_for_a_command_from_a_mods_own_thread_still_decide()
+    {
+        const ulong steve = 76561190000000011, gus = 76561190000000012, ann = 76561190000000013;
+        PermissionFile("""
+            { "groups": {
+                "old": { "nodes": ["kiln.command.ownplain", "kiln.command.owntyped.sub", "kiln.command.freemethods.strict", "-kiln.command.ownopen", "kiln.command.owntick"] },
+                "both": { "nodes": ["kiln.command.ownplain", "-nodemod.command.ownplain"] },
+                "pattern": { "nodes": ["kiln.command.*"] } },
+              "players": { "76561190000000011": { "groups": ["old"] }, "76561190000000012": { "groups": ["both"] }, "76561190000000013": { "groups": ["pattern"] } } }
+            """);
+        Permissions.Reload();
+        Backend.TickThread = false;
+        var mod = NewMod("nodemod");
+        UnderFlowOf(mod, () =>
+        {
+            Commands.Register("ownplain", _ => { }, permission: CommandPermission.Admin);
+            Commands.Register("ownopen", _ => { });
+            Commands.Register(Commands.Literal("owntyped").Then(Commands.Literal("sub").Requires(CommandPermission.Admin).Executes(c => c.Reply("s"))));
+            Commands.RegisterAll(typeof(FreeMethods));
+        });
+        using var onTick = As(mod, () => Commands.Register("owntick", _ => { }, permission: CommandPermission.Admin));
+        bool Has(ulong who, string node) => Permissions.Has(PermissionSubject.ForSteamId(who), node);
+
+        Assert.Equal("nodemod.command.ownplain", Commands.Find("ownplain")!.PermissionNode);  // the new node is the one shown
+        Assert.True(Has(steve, "nodemod.command.ownplain"));
+        Assert.False(Has(steve, "nodemod.command.ownopen"));            // a denial holds as well
+        Assert.True(Has(steve, "nodemod.command.owntyped.sub"));
+        Assert.True(Has(steve, "nodemod.command.freemethods.strict"));
+        Assert.False(Has(steve, "nodemod.command.owntick"));            // 33.x filed this one under the mod already
+        Assert.False(Has(gus, "nodemod.command.ownplain"));             // a rule for the node it has now wins
+        Assert.True(Has(ann, "nodemod.command.ownplain"));
+        Assert.False(Has(76561190000000014, "nodemod.command.ownplain"));  // no rule: its own level
+        Assert.True(Has(76561190000000014, "nodemod.command.ownopen"));
+        mod.Retire();
     }
 
     private static object? AdminCheck() =>
