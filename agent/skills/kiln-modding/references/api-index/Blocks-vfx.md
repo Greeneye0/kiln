@@ -22,7 +22,7 @@ enum: Alpha, Additive
 - `Metallic { get; init; } -> float?` — 0 to 1.
 - `Normal { get; init; } -> VfxTexture?` — A normal map in your mod's folder: red points right and green to the image's top.
 - `Offset { get; init; } -> Vector3?` — Metres, in the effect's space.
-- `Rotation { get; init; } -> VfxRange?` — Degrees the image is turned about the surface's normal: a number, or `(min, max)` picked for each play, the same for...
+- `Rotation { get; init; } -> VfxRange?` — Degrees the image is turned about the surface's normal: a number, or `(min, max)`, picked from the place the decal...
 - `Roughness { get; init; } -> float?` — 0 (wet, mirror-like) to 1 (matt).
 - `Size { get; init; } -> float?` — Metres across, left to right.
 - `Surfaces { get; init; } -> DecalSurfaces?` — What it may paint.
