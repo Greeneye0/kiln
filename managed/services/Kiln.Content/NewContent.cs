@@ -521,10 +521,15 @@ public static unsafe class NewContent
     private static ContentDefinition NotRegistered(ContentKind kind, string? json)
     {
         static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-        JsonObject? j = null;
-        try { j = json is null ? null : JsonNode.Parse(json) as JsonObject; }
-        catch (JsonException) { }
-        return NotRegistered(kind, Guid.TryParse(Text(j?["guid"]), out var g) ? g : null, Text(j?["name"]));
+        string? guid = null, name = null;
+        try
+        {
+            var j = json is null ? null : JsonNode.Parse(json) as JsonObject;
+            guid = Text(j?["guid"]);
+            name = Text(j?["name"]);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { }  // no JSON, a key twice, no valid text
+        return NotRegistered(kind, Guid.TryParse(guid, out var g) ? g : null, name);
     }
 
     /// <summary>Every definition (of every mod and data pack) with its state.</summary>
