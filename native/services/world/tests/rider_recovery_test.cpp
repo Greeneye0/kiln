@@ -6,6 +6,7 @@
 #include "../rider_recovery.h"
 #include "../rider_recovery_destinations.h"
 #include "../rider_recovery_drill.h"
+#include "../rider_airborne.h"
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "services/kiln_caps.h"
@@ -21,10 +22,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // The sources rider_recovery_provider.cpp would report open (its kiln.json setting and lab marker are its own tests).
@@ -153,15 +156,32 @@ kw::recover::Place KILN_CALL fake_dest_place(const KilnAttachmentKey*, kw::recov
 }
 bool KILN_CALL fake_dest_settled(const KilnAttachmentKey*) { return false; }
 bool KILN_CALL fake_dest_refused(const KilnAttachmentKey*) { return false; }
-bool KILN_CALL fake_dest_standing_here(const KilnAttachmentKey*) { return svc_standing_here_answer; }
+// What the standing checks and the body look were told about the creature the rider got off.
+KilnAttachmentKey svc_left{};
+bool svc_left_in_air = false;
+uint32_t svc_looks = 0;
+kw::recover::Body svc_look_answer = kw::recover::Body::Clear;
+bool KILN_CALL fake_dest_standing_here(const KilnAttachmentKey*, const KilnAttachmentKey* left, bool left_in_air) {
+    svc_left = left ? *left : KilnAttachmentKey{}, svc_left_in_air = left_in_air;
+    return svc_standing_here_answer;
+}
 void KILN_CALL fake_dest_forget(const KilnAttachmentKey*) {}
 bool svc_on_ground_answer = false;
-bool KILN_CALL fake_dest_on_ground(const KilnAttachmentKey*) { return svc_on_ground_answer; }
+bool KILN_CALL fake_dest_on_ground(const KilnAttachmentKey*, const KilnAttachmentKey*, bool) { return svc_on_ground_answer; }
+std::vector<KilnEntity> svc_look_others;
+kw::recover::Body KILN_CALL fake_dest_look(const KilnAttachmentKey*, const KilnAttachmentKey* left,
+                                           const KilnAttachmentKey* others, uint32_t count) {
+    svc_left = *left;
+    svc_look_others.clear();
+    for (uint32_t i = 0; i < count; ++i) svc_look_others.push_back(others[i].entity);
+    ++svc_looks;
+    return svc_look_answer;
+}
 
 const RiderRecoveryDestinationsApi svc_dest{
     {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
     &fake_dest_seat, &fake_dest_live, &fake_dest_qualified, &fake_dest_can_place, &fake_dest_place, &fake_dest_settled,
-    &fake_dest_refused, &fake_dest_standing_here, &fake_dest_forget, &fake_dest_on_ground,
+    &fake_dest_refused, &fake_dest_standing_here, &fake_dest_forget, &fake_dest_on_ground, &fake_dest_look,
 };
 
 KilnResult KILN_CALL fake_fall_begin(uint64_t, KilnEntity, uint32_t, uint64_t, KilnHandle* out) {
@@ -173,10 +193,15 @@ bool KILN_CALL fake_fall_valid(KilnHandle h) { return h == 9 && svc_fall_valid; 
 KilnResult KILN_CALL fake_fall_release(KilnHandle) { ++svc_releases; return KILN_OK; }
 bool KILN_CALL fake_fall_suppress(KilnEntity, uintptr_t, const float*, uint64_t) { return false; }
 bool KILN_CALL fake_fall_armed() { return false; }
+std::vector<bool> svc_falling;  // set_falling calls, in order
+bool KILN_CALL fake_fall_set_falling(KilnHandle h, bool on) {
+    svc_falling.push_back(on);
+    return h == 9;
+}
 
 const KilnRiderFallApi svc_fall{
     {sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
-    &fake_fall_begin, &fake_fall_valid, &fake_fall_release, &fake_fall_suppress, &fake_fall_armed,
+    &fake_fall_begin, &fake_fall_valid, &fake_fall_release, &fake_fall_suppress, &fake_fall_armed, &fake_fall_set_falling,
 };
 
 bool svc_on_tick = true;
@@ -253,10 +278,12 @@ uint32_t KILN_CALL in_program() { return 0; }
 KilnResult KILN_CALL t_entity_open(KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) {
     return KILN_ERR_UNAVAILABLE;
 }
+// rider_airborne.cpp asks only when its book is full.
+KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef*) { return KILN_ERR_UNAVAILABLE; }
 namespace landing {
 void set_lab_seam(SeamFn, void*) {}
 void set_lab_starve(uint32_t) {}
-Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe*) {
+Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe*, const Left&) {
     if (why) *why = "";
     return Verdict::Unresolved;
 }
@@ -599,6 +626,56 @@ static void player_service_path() {
     svc_safety->complete_end(off_mount, KILN_ATTACH_VOLUNTARY);
     for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 1; ++i) pre();
     assert(svc_releases == riding + 1 && svc_cap_state == KILN_CAP_AVAILABLE);
+    // In the air: a forced end goes to a protected fall with no placement, and the private safety table takes a chosen
+    // exit. The creature is in the air because kiln.internal.world.airborne was told so.
+    {
+        const auto placed = svc_places;
+        KilnHandle flying = 0;
+        assert(kw::airborne::set(8000, 1, 1) == KILN_OK);
+        r.target = KILN_ATTACH_TARGET_ROOT;
+        r.parent = {8000, 1, player.world, 0};
+        assert(svc_safety->begin(7, 206, &r, &flying) == KILN_OK && flying);
+        svc_falling.clear();
+        svc_looks = 0;
+        assert(svc_safety->prepare_end(flying, KILN_ATTACH_PARENT_DIED) == KILN_OK);
+        svc_safety->complete_end(flying, KILN_ATTACH_PARENT_DIED);
+        assert(svc_falling.empty());
+        pre();
+        assert(svc_looks == 1 && svc_falling == std::vector<bool>{true} && svc_places == placed);
+        assert(svc_left.entity == 8000 && svc_left.generation == 1 && svc_look_others.empty());
+        pre();
+        assert(svc_left_in_air);
+        const auto flown = svc_releases;
+        for (uint32_t i = 0; i < kw::recover::FallClocks / 2 + 1; ++i) pre();
+        assert(svc_releases == flown + 1);  // the longest hold frees the slot
+        assert(kw::airborne::set(8000, 1, 0) == KILN_OK);
+        // SafeFall and LetGo through the safety table: the first frees the velocity, the second drops the hold.
+        assert(svc_safety->prepare_exit);
+        for (uint32_t exit : {KILN_ATTACH_EXIT_SAFE_FALL, KILN_ATTACH_EXIT_LET_GO}) {
+            KilnHandle chosen = 0;
+            assert(svc_safety->begin(7, 207 + exit, &r, &chosen) == KILN_OK && chosen);
+            svc_falling.clear();
+            const auto released = svc_releases;
+            assert(svc_safety->prepare_exit(chosen, exit) == KILN_OK && !svc_safety->valid(chosen));
+            svc_safety->complete_end(chosen, KILN_ATTACH_VOLUNTARY);
+            if (exit == KILN_ATTACH_EXIT_LET_GO) assert(svc_falling.empty() && svc_releases == released + 1);
+            else assert(svc_falling == std::vector<bool>{true} && svc_releases == released);
+            for (uint32_t i = 0; i < kw::recover::FallClocks / 2 + 1; ++i) pre();
+            assert(svc_releases == released + 1);  // one hold, released once
+        }
+    }
+    // The world stops while a rider is getting off: the removal it confirms touches no game memory any more.
+    {
+        KilnHandle last = 0;
+        assert(svc_safety->begin(7, 220, &r, &last) == KILN_OK && last);
+        svc_falling.clear();
+        assert(svc_safety->prepare_end(last, KILN_ATTACH_VOLUNTARY) == KILN_OK);
+        svc_safety->complete_end(last, KILN_ATTACH_WORLD_ENDED);
+        assert(svc_falling.empty());
+        const auto released = svc_releases;
+        for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 1; ++i) pre();
+        assert(svc_releases == released + 1);
+    }
     // Player carry off: nobody is admitted, and the row names the setting.
     svc_admission = {false, false};
     KilnHandle off = 0;
@@ -682,9 +759,28 @@ struct Game {
     }
     bool settled(const Key&) const { return landed; }
     bool placement_refused(const Key&) const { return refused; }
-    bool standing_here(const Key&) { ++here_calls; return here && !placing; }
+    Key last_left{};
+    bool last_left_air = false;
+    bool standing_here(const Key&, const Key& left, bool left_air) {
+        ++here_calls;
+        last_left = left, last_left_air = left_air;
+        return here && !placing;
+    }
     bool ground = false;  // on_ground(): the game's own Grounded flag for the rider now
-    bool on_ground(const Key&) const { return ground; }
+    bool on_ground(const Key&, const Key&, bool) const { return ground; }
+    bool air = false;  // in_air(): the flight controller's last word about the creature the rider sits on
+    bool in_air(const Key&) const { return air; }
+    Body look_answer = Body::Clear;  // look(): the one look at the rider's own body box
+    int looks = 0;
+    std::vector<Key> look_others;  // who else left the same creature, as the last look was told
+    Body look(const Key&, const Key& left, const Key* others, uint32_t count) {
+        ++looks;
+        last_left = left;
+        look_others.assign(others, others + count);
+        return look_answer;
+    }
+    std::vector<bool> falls;  // set_falling calls: true = the velocity is the game's from now on
+    void set_falling(KilnHandle token, bool on) { assert(token == 9); falls.push_back(on); }
     // The core stopped placing this rider (released where it is): the provider drops its search and resubmission and
     // refuses any move still in flight.
     void abandon(const Key& key) { assert(key == rider_key); ++abandoned; placing = false; }
@@ -697,12 +793,464 @@ struct Game {
 
 static constexpr Key rider{1, 3, 11, 12};
 
-static KilnHandle forced(Recovery& service, Game& game, uint32_t clock) {
-    const auto token = service.begin(rider, 1, game);
+static KilnHandle forced(Recovery& service, Game& game, uint32_t clock, Seat seat = {}) {
+    const auto token = service.begin(rider, 1, game, seat);
     assert(token);
     assert(service.prepare(token, true, clock, game));
     service.detached(token);
     return token;
+}
+
+// The creature of a player flight, and the seat on it.
+static constexpr Seat flyer{{8000, 1, 11, 0}, KILN_ATTACH_TARGET_POINT, 0, 3};
+
+// Several riders at once. Nobody waits for a look behind somebody who is already falling, and riders of one creature
+// are not something the others are stuck in.
+static void several_riders() {
+    struct Shared : Game {
+        // One volume query a step, as kiln.queries has it: whoever comes first takes it.
+        bool query = true;
+        std::vector<KilnEntity> looked, stood;
+        std::map<KilnEntity, std::vector<KilnEntity>> told;
+        std::map<KilnEntity, bool> freed;
+        void abandon(const Key&) { ++abandoned; }
+        void forget(const Key&) { ++forgotten; }
+        bool standing_here(const Key& k, const Key&, bool) {
+            if (std::exchange(query, false)) stood.push_back(k.child);
+            return false;
+        }
+        Body look(const Key& k, const Key&, const Key* others, uint32_t count) {
+            auto& names = told[k.child];
+            names.clear();
+            for (uint32_t i = 0; i < count; ++i) names.push_back(others[i].child);
+            if (!std::exchange(query, false)) return Body::Busy;
+            looked.push_back(k.child);
+            return look_answer;
+        }
+    };
+    const auto another = [](KilnEntity id) {
+        Key key = rider;
+        key.child = id;
+        return key;
+    };
+    Recovery service;
+    Shared game;
+    game.air = true;
+    // The first slot's rider got off long ago and is falling; its standing check wants the query in every step.
+    const auto early = service.begin(rider, 1, game, flyer);
+    assert(service.prepare(early, false, 90, game));
+    service.detached(early, game);
+    // Two more sit on one creature, a third on another, and all are forced off in the same step.
+    Seat other_flyer = flyer;
+    ++other_flyer.parent.child;
+    const auto a = service.begin(another(2), 2, game, other_flyer), b = service.begin(another(3), 3, game, other_flyer);
+    Seat third_flyer = flyer;
+    third_flyer.parent.child += 2;
+    const auto c = service.begin(another(4), 4, game, third_flyer);
+    for (const auto token : {a, b, c}) {
+        assert(token && service.prepare(token, true, 100, game));
+        service.detached(token, game);
+    }
+    for (uint32_t clock = 101; clock <= 103; ++clock) {
+        game.query = true;
+        service.tick(clock, game);
+        assert(game.stood.empty());  // the query of these steps belongs to the looks
+    }
+    assert(game.looked == (std::vector<KilnEntity>{2, 3, 4}));
+    assert(game.told[2] == std::vector<KilnEntity>{3} && game.told[3] == std::vector<KilnEntity>{2} && game.told[4].empty());
+    game.query = true;
+    service.tick(104, game);
+    assert(game.stood == std::vector<KilnEntity>{1} && game.moves.empty());
+    for (const auto token : {early, a, b, c}) assert(service.outcome(token) == Outcome::None);
+}
+
+// A ride's end since 0.2.0-dev.33.28: the Falling hold, the protected fall after a forced end in the air, and the chosen exits.
+static void flight_protection_cases() {
+    // A normal end on the ground is 0.2.0-dev.33.27's, all of it: the velocity stays held until the rider stands, is on
+    // the ground for a moment, loses protection, or five seconds have passed. No look, no creature named to the checks.
+    enum class Over { Standing, Grounded, Lost, Late };
+    for (const auto over : {Over::Standing, Over::Grounded, Over::Lost, Over::Late}) for (const bool chosen : {false, true}) {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(token && (chosen ? service.prepare_exit(token, KILN_ATTACH_EXIT_NORMAL, 100, game)
+                                : service.prepare(token, false, 100, game)));
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(service.outcome(token) == Outcome::None && game.last_left == Key{} && !game.last_left_air);
+        uint32_t clock = 102;
+        if (over == Over::Standing) game.here = true;
+        if (over == Over::Grounded) {
+            game.ground = true;
+            for (; clock < 102 + GroundedClocks; ++clock) service.tick(clock, game);
+        }
+        if (over == Over::Lost) game.protection_ok = false;
+        if (over == Over::Late) {
+            service.tick(99 + LandingClocks, game);
+            clock = 100 + LandingClocks;
+        }
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        service.tick(clock, game);
+        assert(service.outcome(token) == (over == Over::Standing ? Outcome::Standing : Outcome::Released));
+        assert(game.releases == 1 && game.falls.empty() && !game.looks && game.moves.empty());
+        assert(service.faulted() == (over == Over::Lost));
+    }
+    static_assert(LandingClocks == 300);
+    // A normal end in the air: the velocity is held while the removal is unconfirmed and left to the game in the very
+    // step the rider is off, once.
+    for (bool through_tick : {false, true}) {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(token && service.prepare(token, false, 100, game));
+        service.tick(101, game);
+        assert(game.falls.empty());
+        if (through_tick) service.detached(token), service.tick(102, game);
+        else service.detached(token, game);
+        assert(game.falls == std::vector<bool>{true});
+        service.tick(103, game);
+        assert(game.falls == std::vector<bool>{true} && game.moves.empty() && !game.looks);
+        game.here = true;
+        service.tick(104, game);
+        assert(service.outcome(token) == Outcome::Standing && game.releases == 1);
+        assert(game.last_left == flyer.parent && game.last_left_air);
+    }
+    // Forced in the air (80 m, 3 m or over a slope alike: the core asks no height): a clear body falls at once, and
+    // nothing is placed. The creature left is named to the standing check, as airborne.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare(token, true, 100, game));
+        service.detached(token, game);
+        assert(game.falls.empty());  // held until the one look
+        service.tick(101, game);
+        assert(game.looks == 1 && game.falls == std::vector<bool>{true} && game.moves.empty() && game.last_left == flyer.parent);
+        service.tick(102, game);
+        assert(game.looks == 1 && service.outcome(token) == Outcome::None && game.last_left_air);
+        game.ground = true;
+        for (uint32_t clock = 103; clock <= 103 + GroundedClocks; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && game.moves.empty());
+    }
+    // No answer: the protected fall after five steps, never a placement.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Unknown;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.detached(token, game);
+        for (uint32_t clock = 101; clock <= 104; ++clock) service.tick(clock, game);
+        assert(game.falls.empty() && game.looks == 4);
+        service.tick(105, game);
+        assert(game.looks == 5 && game.falls == std::vector<bool>{true} && game.moves.empty());
+    }
+    // A step whose one query went to somebody else is no look: it doesn't use up one of the five, and the rider still
+    // gets a real answer. Nor does it hold the rider up without end.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Busy;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.detached(token, game);
+        for (uint32_t clock = 101; clock <= 110; ++clock) service.tick(clock, game);
+        assert(game.falls.empty() && game.looks == 10);
+        game.look_answer = Body::Unknown;
+        for (uint32_t clock = 111; clock <= 114; ++clock) service.tick(clock, game);
+        assert(game.falls.empty());
+        game.look_answer = Body::Stuck;
+        service.tick(115, game);
+        assert(game.moves.size() == 1 && game.falls.empty());
+    }
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Busy;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.detached(token, game);
+        for (uint32_t clock = 101; clock <= 100 + LookWaits; ++clock) service.tick(clock, game);
+        assert(game.falls.empty());
+        service.tick(101 + LookWaits, game);
+        assert(game.falls == std::vector<bool>{true} && game.moves.empty());
+    }
+    several_riders();
+    // Stuck in something: placed as on the ground, held while it is checked.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(game.moves.size() == 1 && game.falls.empty());
+        game.landed = true;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::Standing && game.falls.empty() && game.releases == 1);
+    }
+    // ...and with no spot found, its last resort is the protected fall too.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(game.abandoned == 1 && game.falls == std::vector<bool>{true} && service.outcome(token) == Outcome::None);
+    }
+    // Forced on the ground: no look, placed as before, and with no spot found the last resort is 0.2.0-dev.33.27's too.
+    {
+        Recovery service;
+        Game game;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        service.tick(100 + LandingClocks, game);
+        assert(service.outcome(token) == Outcome::None);
+        service.tick(101 + LandingClocks, game);
+        assert(!game.looks && game.falls.empty() && service.outcome(token) == Outcome::Released && game.releases == 1);
+    }
+    // In the air it is Falling.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare(token, true, 100, game));
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(game.falls == std::vector<bool>{true});
+        // Falling lasts past five seconds...
+        service.tick(101 + 400, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        // ...and as long as the longest fall there is: the whole height of the world (2560 m) at the game's top fall
+        // speed (20 m/s), with the first seconds of it slower.
+        static_assert(FallClocks > (2560 / 20 + 2) * 60);
+        service.tick(101 + FallClocks - 1, game);
+        assert(service.outcome(token) == Outcome::None);
+        service.tick(101 + FallClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1);
+    }
+    // The rider's death ends a fall at once.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = forced(service, game, 100, flyer);
+        service.tick(101, game);
+        game.state = Live::Dead;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::Ended && game.releases == 1);
+    }
+    // A removal still unconfirmed when the deadline passes: the velocity stays held until the rider is off, and on the
+    // ground until the hold ends.
+    for (const bool air : {true, false}) {
+        Recovery service;
+        Game game;
+        game.air = air;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, true, 100, game);
+        service.tick(100 + DeadlineClocks, game);
+        assert(game.abandoned == 1 && game.falls.empty());
+        service.detached(token, game);
+        assert(game.falls == (air ? std::vector<bool>{true} : std::vector<bool>{}));
+    }
+    // A normal end while the creature flies (no landing asked first) is the same protected fall.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, false, 100, game);
+        service.detached(token, game);
+        assert(game.falls == std::vector<bool>{true} && !game.looks);
+    }
+    // SafeFall on the ground: free at once, held until they stand. LetGo: the hold goes with the detach, and nothing more is done.
+    {
+        Recovery service;
+        Game game;
+        const auto safe = service.begin(rider, 1, game, flyer);
+        assert(service.prepare_exit(safe, KILN_ATTACH_EXIT_SAFE_FALL, 100, game));
+        service.detached(safe, game);
+        assert(game.falls == std::vector<bool>{true} && service.outcome(safe) == Outcome::None && game.releases == 0);
+        service.tick(101, game);
+        assert(!game.looks && game.moves.empty());  // on the ground there is no look
+    }
+    // SafeFall in the air takes the forced end's look first: the game checks only the mount's collider against the
+    // world, so the rider can be inside a deck the body stopped under. A clear body box: the protected fall.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game));
+        service.detached(token, game);
+        assert(game.falls.empty());  // held until the one look
+        service.tick(101, game);
+        assert(game.looks == 1 && game.falls == std::vector<bool>{true} && game.moves.empty() && game.last_left == flyer.parent);
+        game.here = true;
+        service.tick(102, game);
+        assert(game.looks == 1 && service.outcome(token) == Outcome::Standing && game.releases == 1);
+    }
+    // ...no answer: the same fall after five steps.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Unknown;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        for (uint32_t clock = 101; clock <= 104; ++clock) service.tick(clock, game);
+        assert(game.falls.empty() && game.looks == 4);
+        service.tick(105, game);
+        assert(game.looks == 5 && game.falls == std::vector<bool>{true} && game.moves.empty());
+    }
+    // ...something in the body box: they are placed, and the exit stays the player's own.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(game.moves.size() == 1 && game.falls.empty());
+        game.landed = true;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::Standing && game.falls.empty() && game.releases == 1);
+    }
+    // ...with no spot, or with the providers gone, the last resort is the fall.
+    for (const bool lost : {false, true}) {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = lost ? Body::Unknown : Body::Stuck;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        if (lost) service.provider_lost(102, game);
+        assert(game.abandoned == 1 && game.falls == std::vector<bool>{true} && service.outcome(token) == Outcome::None);
+        const int looked = game.looks;
+        service.tick(103, game);
+        assert(game.looks == looked && game.moves.empty());
+    }
+    // LetGo never looks, in the air neither.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_LET_GO, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(!game.looks && game.moves.empty() && service.outcome(token) == Outcome::Released);
+    }
+    for (bool through_tick : {false, true}) {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare_exit(token, KILN_ATTACH_EXIT_LET_GO, 100, game));
+        service.tick(101, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);  // held until it is off
+        if (through_tick) service.detached(token), service.tick(102, game);
+        else service.detached(token, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && game.falls.empty() && service.empty());
+    }
+    // A forced end after a chosen exit changes nothing, and a chosen exit never downgrades a forced end.
+    {
+        Recovery service;
+        Game game;
+        const auto token = forced(service, game, 100);
+        assert(service.prepare_exit(token, KILN_ATTACH_EXIT_LET_GO, 101, game));
+        service.tick(101, game);
+        assert(service.outcome(token) == Outcome::None && game.moves.size() == 1);
+    }
+    // Boarding again from a fall: the same hold, carried again.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare(token, false, 100, game);
+        service.detached(token, game);
+        const auto again = service.begin(rider, 2, game, flyer);
+        assert(again && again != token && game.releases == 0 && game.falls == (std::vector<bool>{true, false}));
+    }
+    // Lost protection during the look is a fault, as everywhere else.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Unknown;
+        const auto token = forced(service, game, 100, flyer);
+        game.protection_ok = false;
+        service.tick(101, game);
+        assert(service.faulted() && service.outcome(token) == Outcome::None && game.falls == std::vector<bool>{true});
+    }
+    // Protection that is out for a few steps of a fall doesn't end it: the hold stays, and the fall is protected again as
+    // soon as the fall book is. Out for good, it goes as every hold does.
+    for (const bool returns : {true, false}) for (const bool voluntary : {true, false}) {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(voluntary ? service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game)
+                         : service.prepare(token, true, 100, game));
+        service.detached(token, game);
+        service.tick(101, game);
+        game.protection_ok = false;
+        for (uint32_t clock = 102; clock < 105; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && !game.releases && service.faulted());
+        assert(service.reopen_when_idle());  // nobody rides: new rides wait no longer, and one outage is told once
+        service.tick(105, game);
+        assert(!service.faulted());
+        game.protection_ok = returns;
+        for (uint32_t clock = 106; clock < 5000; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && !game.releases);
+        game.ground = true;
+        service.tick(5000, game);
+        service.tick(5000 + GroundedClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && service.empty());
+    }
+    // The provider lost while the rider still sits on a creature in the air: the fall that follows knows it left one.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.provider_lost(101, game));
+        service.detached(token, game);
+        assert(game.falls == std::vector<bool>{true});
+        service.tick(102, game);
+        assert(game.last_left == flyer.parent && game.last_left_air);
+    }
+    // The provider lost during the look: released into the fall.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Unknown;
+        const auto token = forced(service, game, 100, flyer);
+        assert(!service.provider_lost(101, game));
+        assert(game.falls == std::vector<bool>{true} && service.outcome(token) == Outcome::None);
+    }
+    std::cout << "rider recovery flight protection: PASS\n";
 }
 
 int main() {
@@ -963,7 +1511,7 @@ int main() {
     {
         struct PerRiderGame : Game {
             KilnEntity standing_entity = 0;
-            bool standing_here(const Key& k) { ++here_calls; return k.child == standing_entity; }
+            bool standing_here(const Key& k, const Key&, bool) { ++here_calls; return k.child == standing_entity; }
             void abandon(const Key&) { ++abandoned; }
             void forget(const Key&) { ++forgotten; }
         } multi;
@@ -1341,6 +1889,7 @@ int main() {
         const auto next = service.begin(rider, 2, game);
         assert(next != 0 && next != token && service.worker_valid(next));
     }
+    flight_protection_cases();
     drill_service_guards();
     player_service_path();
     std::cout << "rider recovery: PASS\n";

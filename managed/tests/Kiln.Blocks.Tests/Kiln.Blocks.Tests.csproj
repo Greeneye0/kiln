@@ -5,7 +5,7 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition="'$(KilnProductTests)' == 'true'">
     <DefineConstants>$(DefineConstants);KILN_PRODUCT_FIXTURE</DefineConstants>

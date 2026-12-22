@@ -11,7 +11,7 @@
 - `Clips { get; init; } -> string?` — The glTF file of the mod (its path in the mod's folder): its armature is the skeleton, its animations the clips.
 - `Dead { get; init; } -> Clip?` — Plays when it dies, and holds its last frame.
 - `Fall { get; init; } -> Clip?` — The clip the engine's Fall state plays.
-- `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles for a creature cloned from a native flying template.
+- `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles.
 - `Gaits { get; init; } -> IReadOnlyList<AnimationGaitBlock>?` `0.2.58` — Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.
 - `Hit { get; init; } -> Clip?` — Plays over everything when it is hit (the engine's hit overlay).
 - `Idle { get; init; } -> Clip?` — The clip the engine's Idle state plays.
@@ -211,7 +211,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stats { get; init; } -> CreatureStats?` — What it is worth in a fight: its level, its damage and experience factors, and the damage it takes of each kind.
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
-## CreatureFlightStates `0.2.58` — The five declared flight animation state IDs from the body's cooked graph.
+## CreatureFlightStates `0.2.58` — The declared flight animation state IDs from the body's cooked graph.
 - `CreatureFlightStates()`
 - `CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown)`
 - `Forward { get; init; } -> uint` — The looping state for forward flight.

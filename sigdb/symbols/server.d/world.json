@@ -404,6 +404,41 @@
           "pattern": "48 89 5C 24 08 48 89 74 24 10 44 89 4C 24 20 57 48 83 EC 30 48 8B F1 48 8B FA 48 8B 0A 49 8B D8 48 81 C1 ?? ?? ?? ?? 48 8D 54 24 58 E8 ?? ?? ?? ?? 4C 8B C8 4C 8B C3 0F B6 44 24 68 48 8B D7 88 44 24 28 48 8B CE 8B 44 24 60 89 44 24 20 E8"
         }
       ]
+    },
+    "world/RiderContactId": {
+      "comment": "since 0.2.0-dev.33.28: the movement step (rules/ResolveActorCollider) chooses the second id its physics queries leave out: a body with an InteractionAttachmentGuest (the iterator's +0x40) in actor state 0x24 gets the thing it sits on, every other body none. The tap is at +37, where both ways meet: the id is in ebx and nothing else uses the register until the step's queries are done. On a flying creature with a rider kiln.world puts the rider there when it is 0 (docs/re/rider-mount-contact.md; server 0x96c2d, client 0x2864cd on 27410843 / 27410447)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/ResolveActorCollider",
+            "size": 1024
+          },
+          "pattern": "48 83 7B 40 00 74 ?? 48 8B 4B 18 B2 24 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 5B 40 8B 5B 04 EB ?? 8B 1D ?? ?? ?? ??",
+          "offset": 37
+        }
+      ]
+    },
+    "world/RiderContactSweep": {
+      "comment": "since 0.2.0-dev.33.28: the collider sweep after its shape search (queries/ColliderVolume's inner function): the hit list is on the sweep's frame, its count captured here (+riderContact.hits), its data pointer 8 bytes below, one queries/hit.stride entry per hit. The tap at +20 is the instruction after the call, before the count is first read. kiln.world drops the hits of a flying creature's own riders there, only inside that creature's movement step (docs/re/rider-mount-contact.md; server 0x647d13, client 0x9aef13 on 27410843 / 27410447; the second strategy is the same place on 26430253 / 26430625, which keeps the count in other registers)",
+      "find": [
+        {
+          "pattern": "48 89 44 24 28 8B 05 ?? ?? ?? ?? 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D {world/riderContact.hits:d32} 45 33 F6 48 85 C9 0F 84 ?? ?? 00 00",
+          "offset": 20
+        },
+        {
+          "pattern": "48 89 44 24 28 8B 05 ?? ?? ?? ?? 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D {world/riderContact.hits:d32} 49 8B FE 4D 8B FE 48 85 C9 0F 84 ?? ?? 00 00",
+          "offset": 20
+        }
+      ]
+    },
+    "world/RiderContactPush": {
+      "comment": "since 0.2.0-dev.33.28: the program locomotion_falling_force_field after its lookup of one creature near a player who counts as falling: the creature is in rax, a null one is skipped. r15 is the program context (the player: world/CurrentEntityId), r13 the byte offset of this one in the found list, whose address is at [rbp + riderContact.found], 16 bytes a find with the entity id first. The tap at +16 is the instruction after the call. kiln.world answers null when the creature is the one the player sits on (docs/re/rider-mount-contact.md; server 0x1e0af0, client 0x4433f0 on 27410843 / 27410447)",
+      "find": [
+        {
+          "pattern": "48 8B 55 {world/riderContact.found:d8} 49 8B CF 42 8B 14 2A E8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 0F 84 ?? ?? 00 00 48 8B 75 B0 49 8B CF E8 ?? ?? ?? ??",
+          "offset": 16
+        }
+      ]
     }
   },
   "constants": {
@@ -649,6 +684,41 @@
         "world/slice.end",
         "world/slice.first",
         "world/slice.layout"
+      ]
+    },
+    "world.rider_mount_ids": {
+      "comment": "since 0.2.0-dev.33.28: a ridden creature's movement step leaves its rider out of its physics queries (the second excluded id), in flight and with a low seat on the ground too. Read and one register written, only for a creature somebody sits on; nothing hooked until somebody sits.",
+      "symbols": [
+        "world/RiderContactId",
+        "rules/ResolveActorCollider",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world/actor.state"
+      ]
+    },
+    "world.rider_mount_sweep": {
+      "comment": "since 0.2.0-dev.33.28: the hits of a ridden creature's riders are dropped from its sweep's shape search, in flight and with a low seat on the ground too, so more than one rider is left out as well. Counts for itself: without world.rider_mount_ids it covers one rider as well.",
+      "symbols": [
+        "world/RiderContactSweep",
+        "rules/ResolveActorCollider",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world/actor.state",
+        "world/riderContact.hits",
+        "queries/hit.entity",
+        "queries/hit.stride"
+      ]
+    },
+    "world.rider_mount_push": {
+      "comment": "since 0.2.0-dev.33.28: the game's push away from a player who counts as falling does not find the creature that player sits on. Read and one register written, only when somebody sits; nothing hooked until somebody does. Counts for itself.",
+      "symbols": [
+        "world/RiderContactPush",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world/riderContact.found"
       ]
     }
   }

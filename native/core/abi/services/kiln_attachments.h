@@ -53,6 +53,14 @@ enum {
     KILN_ATTACH_FORCED = 21
 };
 
+/* How end_as ends a relation (since 0.2.0-dev.33.28). */
+enum {
+    KILN_ATTACH_EXIT_NORMAL = 0,    /* as end */
+    KILN_ATTACH_EXIT_SAFE_FALL = 1, /* a rider lets go where they are and falls at the game's speed, no fall damage */
+                                    /* (off a creature in the air, one inside a wall or a deck is placed first) */
+    KILN_ATTACH_EXIT_LET_GO = 2,    /* a rider lets go and Kiln does nothing more for them */
+};
+
 enum {
     KILN_ATTACH_BEFORE_END = 1,
     KILN_ATTACH_BEFORE_ATTACH = 2,
@@ -126,6 +134,9 @@ typedef struct KilnAttachmentsApi {
     KilnResult(KILN_CALL* unwatch)(KilnOwner owner, KilnHandle handle);
     /* Optional tail. Ends this owner's exact relation through mandatory recovery, without allowing a veto. */
     KilnResult(KILN_CALL* force_end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
+    /* Optional tail, since 0.2.0-dev.33.28. Ends this owner's relation in a chosen way (KILN_ATTACH_EXIT_*). Watches can veto it, as
+     * with end. */
+    KilnResult(KILN_CALL* end_as)(KilnOwner owner, KilnHandle handle, uint32_t exit, KilnAttachmentState* out);
 } KilnAttachmentsApi;
 
 typedef struct KilnAttachmentPointsApi {
@@ -141,7 +152,7 @@ static_assert(sizeof(KilnAttachmentKey) == 24 && sizeof(KilnAttachmentOffset) ==
 static_assert(offsetof(KilnAttachmentRequest, offset) == 64 && offsetof(KilnAttachmentState, relation) == 32);
 static_assert(sizeof(KilnAttachmentPointObservation) == 104);
 static_assert(offsetof(KilnAttachmentsApi, open) == 8 && offsetof(KilnAttachmentsApi, force_end) == 64 &&
-              sizeof(KilnAttachmentsApi) == 72);
+              offsetof(KilnAttachmentsApi, end_as) == 72 && sizeof(KilnAttachmentsApi) == 80);
 static_assert(offsetof(KilnAttachmentPointsApi, observe_point) == 8 && sizeof(KilnAttachmentPointsApi) == 16);
 #endif
 #endif

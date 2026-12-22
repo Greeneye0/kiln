@@ -579,6 +579,9 @@ internal static class NpcCompiler
         }
         var phases = bh.Phases?.ToHashSet(StringComparer.Ordinal);
 
+        if (!own && ai.Flight != null)
+            throw new BlockError(ctx.Block, "ai.flight", $"the game's {body.Template} is used as it is: flight tuning is for a body of your own");
+
         // the template: a game body's own, or a new one for a body of yours
         string template;
         var templateGuid = Guid.Empty;
@@ -588,9 +591,10 @@ internal static class NpcCompiler
             templateGuid = BlockIds.Derive(mod, "template", key);
             template = $"{mod}.{name}";
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
-            flight?.Apply(fields);
+            var flightBody = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);
             // the base creature's gear hangs on its own slots: a body of your own does without it
-            low.Clone("templates", templateGuid, template, aiBase, fields, removeComponents: GearOf(aiBase));
+            low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: flightBody.Add, removeComponents: GearOf(aiBase),
+                startsOnGround: flightBody.StartsOnGround);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
         }

@@ -23,6 +23,8 @@ struct Hold {
     const float* fall_record = nullptr;
     uint64_t step = 0;
     rider_identity::AdmittedRider rider{};  // the admitted rider this hold protects (bound exactly once)
+    bool falling = false;    // off the mount: the velocity is the game's
+    bool zero_once = false;  // the velocity is still to be zeroed once, as the rider got off
 };
 
 // The tick thread serializes mutations. Only current() reads the published proof without the book lock.
@@ -53,6 +55,15 @@ public:
         auto* hold = lookup(handle);
         if (!hold || !rider.complete() || hold->rider.bound()) return false;
         hold->rider = rider;
+        return true;
+    }
+
+    // The hold's mode. zero_once: the velocity could not be zeroed yet; the next reset does it.
+    bool set_mode(uint64_t handle, bool falling, bool zero_once) {
+        auto* hold = lookup(handle);
+        if (!hold) return false;
+        hold->falling = falling;
+        hold->zero_once = zero_once;
         return true;
     }
 

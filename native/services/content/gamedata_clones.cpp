@@ -52,6 +52,7 @@
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "ground_start.h"
 #include "nearmem.h"
 #ifdef _WIN32
 #include "nearwin.h"
@@ -123,6 +124,7 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
+    bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
     uint32_t slot = UINT32_MAX;  // buffs: the record index in Kiln's collection
@@ -441,6 +443,13 @@ void apply_fields(Def& d, const GEntry& e) {
     if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
 }
 
+// Tells RegisterTemplateInfo's detour (ground_start.h) what the definition says now. Only for a clone whose resource Kiln serves:
+// a definition may name a game template's GUID, which register_template refuses only once a world is there, and a mark made before
+// that would change the game's own creature. The mark outlives the mod, as the clone does: the next world registers it by itself.
+void note_ground_start(const Def& d) {
+    if (d.section == KILN_GD_TEMPLATES && d.data) ground_start::mark(d.guid, d.starts_on_ground && !d.placeholder);
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
@@ -469,13 +478,20 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             d.state = "error", d.problem = "the game did not register the template (RegisterTemplateInfo returned nothing)";
             return false;
         }
+        // The detour did this already (AlreadyApplied), unless its hook is not in: the clone then gets it here at least.
+        bool grounded = false;
+        if (d.starts_on_ground && !d.placeholder) {
+            const auto o = ground_start::after_register(holder, info);
+            grounded = o == ground_start::Outcome::Applied || o == ground_start::Outcome::AlreadyApplied;
+        }
         uint64_t after = 0;
         rdv(storage + g_tarr + g_tcount, after);
         d.worlds.insert(world);
         g_template_gen.fetch_add(1, std::memory_order_relaxed);
-        LOGI("gamedata: template %s (%s, clone of %s) registered in the %s world: TemplateInfo %p, %llu of %llu template infos",
+        LOGI("gamedata: template %s (%s, clone of %s) registered in the %s world: TemplateInfo %p, %llu of %llu template infos%s",
              d.name.c_str(), guid_text(d.guid).c_str(), base_name.c_str(), wname(world),
-             reinterpret_cast<void*>(info), static_cast<unsigned long long>(after), static_cast<unsigned long long>(cap));
+             reinterpret_cast<void*>(info), static_cast<unsigned long long>(after), static_cast<unsigned long long>(cap),
+             grounded ? ", starts on the ground" : "");
     }
     return true;
 }
@@ -1494,6 +1510,7 @@ void register_template(Def& d, uintptr_t world) {
             d.data = reinterpret_cast<uintptr_t>(p);
         }
     }
+    note_ground_start(d);
     if (!ensure_info(d, world, base->name)) return;
     if (!T.get(id)) {
         GEntry e;
@@ -3658,6 +3675,14 @@ bool parse_definition(KilnOwner owner, uint32_t section, const gjson& j, const s
             }
         }
     }
+    if (j.contains("startsOnGround")) {
+        if (!j["startsOnGround"].is_boolean()) return fail("\"startsOnGround\" must be true or false");
+        if (section != KILN_GD_TEMPLATES) {
+            notes.push_back("startsOnGround is for templates (ignored)");
+        } else {
+            d.starts_on_ground = j["startsOnGround"].get<bool>();
+        }
+    }
     if (j.contains("placeholder")) {
         if (!j["placeholder"].is_object()) return fail("\"placeholder\" is Kiln's (missing content)");
         d.placeholder = true;
@@ -3731,7 +3756,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                 same_definition_json(part(it->body, "removeComponents"), part(j, "removeComponents")) &&
                 same_definition_json(part(it->body, "addComponents"), part(j, "addComponents")) &&
                 same_definition_json(part(it->body, "copyComponents"), part(j, "copyComponents")) &&
-                same_definition_json(part(it->body, "growArrays"), part(j, "growArrays"));
+                same_definition_json(part(it->body, "growArrays"), part(j, "growArrays")) &&
+                it->starts_on_ground == d.starts_on_ground;
             state = same_definition_json(it->fields, d.fields) && it->texts == d.texts && same_struct
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
@@ -3743,7 +3769,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             it->name = d.name;
         }
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
-        it->texts = d.texts, it->placeholder = d.placeholder, it->mod = d.mod;
+        it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground, it->mod = d.mod;
         if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
         ++it->version;
         // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
@@ -3756,6 +3782,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
     }
     it->parse_notes = notes;
     it->warnings = notes;
+    note_ground_start(*it);
     if (section == KILN_GD_BUFFS && BM.no_room) {
         buff_refuse(*it, KILN_DEFINE_CAPACITY_EXCEEDED, BM.why);
     } else {
@@ -4399,7 +4426,8 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         if (!t->was) continue;  // no definition of the pack that threw changed it
         const Def& was = *t->was;
         if (it->owner == was.owner && it->source == was.source && it->fields == was.fields && same_definition_json(it->body, was.body) &&
-            it->texts == was.texts && it->placeholder == was.placeholder && it->orphan == was.orphan && it->mod == was.mod)
+            it->texts == was.texts && it->placeholder == was.placeholder && it->starts_on_ground == was.starts_on_ground &&
+            it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it
         if (it->placeholder != was.placeholder) {
@@ -4407,8 +4435,9 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
             it->applied_fields = nullptr;
         }
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
-        it->texts = was.texts, it->placeholder = was.placeholder, it->mod = was.mod, it->reg_id = was.reg_id;
+        it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground, it->mod = was.mod, it->reg_id = was.reg_id;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
+        note_ground_start(*it);
         ++it->version;
         LOGI("gamedata: %s clone %s (%s) is back as it was before the pack that threw (%s)", section_name(it->section), it->name.c_str(),
              gt.c_str(), owner_label(it->owner).c_str());

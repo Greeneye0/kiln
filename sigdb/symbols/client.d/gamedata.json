@@ -71,6 +71,30 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.dynamic_spans": {
+      "comment": "Stores the dynamic-component span {data, count} into TemplateInfo + tmplinfo.dyn_spans and copies count << dyn_span_shift bytes into it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "4C 8B 45 08 48 8B 55 00 49 C1 E0 {gamedata/tmplinfo.dyn_span_shift:d8} 0F 10 00 41 0F 11 44 24 {gamedata/tmplinfo.dyn_spans:d8} 49 8B 4C 24 {gamedata/tmplinfo.dyn_spans:d8} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.dynamic_default": {
+      "comment": "Pushes a template component's default dynamic entry {u16 typeIndex +0, data pointer +8} into the dynamic-component span list before copying into TemplateInfo.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "48 8B 4E 48 48 85 C9 74 ?? 0F B7 03 48 89 4D E8 48 8B 4D 08 66 89 45 E0"
+        }
+      ]
+    },
     "@gamedata/RegisterTemplateInfo.comp_count1": {
       "comment": "First components-count read of TemplateResource in RegisterTemplateInfo (cmp dword ptr [rbx+comp_count], 0).",
       "find": [
@@ -262,6 +286,12 @@
     },
     "gamedata/perkmap.limit": {
       "min_votes": 1
+    },
+    "gamedata/tmplinfo.dyn_spans": {
+      "min_votes": 2
+    },
+    "gamedata/tmplinfo.dyn_span_shift": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -351,6 +381,17 @@
         "gamedata/perkmap.keys",
         "gamedata/perkmap.values",
         "gamedata/perkmap.limit"
+      ]
+    },
+    "gamedata.template_dynamic_spans": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.dynamic_spans",
+        "@gamedata/RegisterTemplateInfo.dynamic_default"
+      ],
+      "constants": [
+        "gamedata/tmplinfo.dyn_spans",
+        "gamedata/tmplinfo.dyn_span_shift"
       ]
     }
   }

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.45, stable
+- Version: 0.1.46, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -665,6 +665,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 | `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
+| `world.riderContact` | World: Rider Contact | both | jobWorker | internal | taps only | `world.rider_mount_ids` | `world/RiderContactId` | secondEntity, sweepHits, pushLookup |
 
 ## Signatures and taps
 
@@ -7839,4 +7840,20 @@ The water simulation's maintenance, once a step where this process runs a world'
 - Stability: internal; capability: `build.water_wake_retry`
 - Parameters: simulation: opaquePtr (rcx)
 - Returns: `void`
+
+### `world.riderContact`
+
+Scope anchor for the three mid-function taps that keep a seated rider from holding the creature back: the second id its movement step's physics queries leave out, the hits its sweep gets from the shape search, and the creature the push away from a falling player looks up.
+
+- Stable id: `0x00360291`
+- Symbol: `world/RiderContactId` (both, jobWorker, win64)
+- Stability: internal; capability: `world.rider_mount_ids`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `secondEntity` | `world/RiderContactId` | modify | no | `world.rider_mount_ids` | secondEntity:u32 (rbx) | secondEntity:u32 (rbx) |
+| `sweepHits` | `world/RiderContactSweep` | observe (mutates memory) | no | `world.rider_mount_sweep` | frameBase:opaquePtr (rbp) | - |
+| `pushLookup` | `world/RiderContactPush` | modify | no | `world.rider_mount_push` | creature:opaquePtr (rax), frameBase:opaquePtr (rbp), found:u64 (r13), programContext:opaquePtr (r15) | creature:opaquePtr (rax) |
 

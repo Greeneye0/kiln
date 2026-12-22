@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:324",
+          "at": "native/services/world/attachments.cpp:340",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:381-387",
-        "native/services/world/attachments.cpp:597-603",
-        "native/services/world/attachments.cpp:736-741"
+        "native/services/world/attachments.cpp:406-412",
+        "native/services/world/attachments.cpp:646-652",
+        "native/services/world/attachments.cpp:793-798"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:565-586",
+        "native/services/world/attachments.cpp:614-635",
         "native/services/world/attachment_lab_rider.h:23-65",
         "native/services/world/attachment_rider.h:107-135"
       ],
@@ -113,7 +113,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:322"
+          "at": "native/services/world/attachments.cpp:338"
         }
       ]
     },
@@ -141,20 +141,20 @@
       "writes": [
         {
           "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
-          "at": "native/services/world/attachments.cpp:128-131"
+          "at": "native/services/world/attachments.cpp:136-139"
         }
       ],
       "api": [
         "Kiln.RideSeats.Board"
       ],
       "evidence": [
-        "native/services/world/rider_recovery.cpp:248-266",
+        "native/services/world/rider_recovery.cpp:279-297",
         "native/services/world/attachment_rider.h:37-87",
-        "native/services/world/rider_carry_settings.h:30-60",
-        "native/services/world/tests/rider_recovery_test.cpp:529-641"
+        "native/services/world/rider_carry_settings.h:33-63",
+        "native/services/world/tests/rider_recovery_test.cpp:556-668"
       ],
       "confidence": "checked",
-      "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Ridden flight stays lab-only."
+      "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Flying on a creature has a row of its own, creature_control.flight.ridden."
     },
     "kiln.attachment_points": {
       "kind": "service",
@@ -171,7 +171,7 @@
       },
       "api": [],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:126-130"
+        "native/core/abi/services/kiln_attachments.h:134-138"
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
@@ -225,12 +225,12 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:271"
+          "at": "native/services/world/attachments.cpp:287"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:226-254",
-        "native/services/world/attachments.cpp:701-714",
+        "native/services/world/attachments.cpp:242-270",
+        "native/services/world/attachments.cpp:757-770",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
@@ -276,7 +276,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:271"
+          "at": "native/services/world/attachments.cpp:287"
         }
       ]
     }

@@ -1103,7 +1103,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             game_unload();
             return KILN_ERR_UNAVAILABLE;
         }
-        logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked)");
+        using load_hook::Seen;
+        if (load_hook::g_seen_w == Seen::through_ex_w && load_hook::g_seen_a == Seen::through_ex_w) {
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked)");
+        } else {  // CrossOver (load_hook.h)
+            const auto how = [](Seen s) {
+                return s == Seen::through_ex_w ? "goes through it" : s == Seen::own_hook ? "hooked too" : "NOT hooked: its loads are not seen";
+            };
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked; not every load of this Wine goes "
+                 "through it: LoadLibraryW %s, LoadLibraryA %s)", how(load_hook::g_seen_w), how(load_hook::g_seen_a));
+        }
     }
     if (game) api->register_service(owner, KilnStr{KILN_UI_TICK_SERVICE, sizeof(KILN_UI_TICK_SERVICE) - 1}, &kTickTable);
     api->register_service(owner, KilnStr{KILN_RENDER_SERVICE, sizeof(KILN_RENDER_SERVICE) - 1}, render_table());

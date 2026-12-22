@@ -29,7 +29,11 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
     /// equal priorities keep the earliest live request. Native actions keep precedence. A creature on the ground stands still while the
-    /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.</summary>
+    /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
+    /// On a creature, the body stands still on the ground for the whole clip, at a gallop too: while an action runs the game scales the body's
+    /// movement by the action's own movement factors, and a sequence of a mod sets none. For a look that leaves the walking alone, show the state
+    /// with <see cref="OverrideLocomotionStates"/> instead. In a flight that Kiln drives, the flight goes on. Stop a one-shot before you land a
+    /// flying creature: the touchdown waits until it is over.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)

@@ -22,6 +22,22 @@ public sealed class GameDataCloneTests
         Assert.Null(json["removeComponents"]);
         Assert.Null(json["copyComponents"]);
         Assert.Null(json["growArrays"]);
+        Assert.False(json.ContainsKey("startsOnGround"));
+    }
+
+    [Fact]
+    public void ToJson_says_that_a_flyer_starts_on_the_ground()
+    {
+        var json = new GameDataClone
+        {
+            Guid = SampleGuid,
+            Name = "Winged_Horse",
+            Base = "Enemy_Vukah_Melee",
+            AddComponents = ["Flying"],
+            StartsOnGround = true,
+        }.ToJson();
+
+        Assert.True((bool)json["startsOnGround"]!);  // the key kiln.gamedata reads (a JSON boolean)
     }
 
     [Fact]
