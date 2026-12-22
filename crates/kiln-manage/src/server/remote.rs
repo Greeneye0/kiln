@@ -79,7 +79,12 @@ fn run_bytes(remote: &RemoteSpec, args: &[&str], timeout: Duration) -> Result<Ve
     let line = args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ");
     let mut cmd = remote.ssh(&[]);
     cmd.arg(line).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = cmd.spawn().map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
+    finished(remote, cmd.spawn(), timeout)
+}
+
+/// What the started ssh printed, once it has ended well.
+fn finished(remote: &RemoteSpec, child: std::io::Result<std::process::Child>, timeout: Duration) -> Result<Vec<u8>> {
+    let child = child.map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
     let out = wait_with_timeout(child, timeout)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -135,6 +140,59 @@ pub fn read_abs_file(remote: &RemoteSpec, path: &str) -> Result<Vec<u8>> {
         return Err(Error::invalid(format!("{path:?} must be an absolute path on the server")));
     }
     run_bytes(remote, &["cat", "--", path], Duration::from_secs(30))
+}
+
+/// The staged-update folder, the only place this module writes to on another computer.
+const INCOMING: &str = "kiln/staged/incoming";
+
+/// Writes one file under `kiln/staged/incoming` (`cat > file`, its folders made first).
+pub fn write_incoming(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
+    let path = remote.path(&format!("{INCOMING}/{relative}"))?;
+    let folder = path.rsplit_once('/').map_or("/", |(folder, _)| folder);
+    write_with(remote, &format!("mkdir -p -- {} && cat > {}", sh_quote(folder), sh_quote(&path)), data)
+}
+
+/// Removes what [`write_incoming`] put there.
+pub fn remove_incoming(remote: &RemoteSpec, name: &str) -> Result<()> {
+    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+        return Err(Error::invalid(format!("{name:?} is not one folder or file under {INCOMING}")));
+    }
+    let path = remote.path(&format!("{INCOMING}/{name}"))?;
+    run(remote, &["rm", "-rf", "--", &path]).map(|_| ())
+}
+
+/// The files below `relative` in the server folder, '/'-separated from it; none when there is no such folder.
+pub fn list_files(remote: &RemoteSpec, relative: &str) -> Result<Vec<String>> {
+    let path = remote.path(relative)?;
+    remote.validate()?;
+    let line = format!("cd -- {} 2>/dev/null || exit 0; find . -type f", sh_quote(&path));
+    let mut cmd = remote.ssh(&[]);
+    cmd.arg(line).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = finished(remote, cmd.spawn(), Duration::from_secs(60))?;
+    Ok(String::from_utf8_lossy(&out).lines().filter_map(|l| l.strip_prefix("./")).map(str::to_string).collect())
+}
+
+/// Writes `relative` in the server folder, which is one of its settings files.
+pub fn write_config(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
+    let path = remote.path(&format!("kiln/config/{relative}"))?;
+    let folder = path.rsplit_once('/').map_or("/", |(folder, _)| folder);
+    let tmp = format!("{path}.kiln-tmp");
+    write_with(remote, &format!("mkdir -p -- {} && cat > {} && mv -- {} {}", sh_quote(folder), sh_quote(&tmp), sh_quote(&tmp), sh_quote(&path)), data)
+}
+
+/// Runs `line` on the remote machine with `data` as its input.
+fn write_with(remote: &RemoteSpec, line: &str, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    remote.validate()?;
+    let mut cmd = remote.ssh(&[]);
+    cmd.arg(line).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
+    let input = child.stdin.take();
+    let data = data.to_vec();
+    // (written beside the wait: a full pipe must not hold the deadline up)
+    let writer = std::thread::spawn(move || input.map_or(Ok(()), |mut s| s.write_all(&data)));
+    finished(remote, Ok(child), Duration::from_secs(600))?;
+    writer.join().unwrap_or(Ok(())).map_err(|e| Error::new(ErrorCode::Network, format!("ssh {}: {e}", remote.host)))
 }
 
 #[cfg(test)]
