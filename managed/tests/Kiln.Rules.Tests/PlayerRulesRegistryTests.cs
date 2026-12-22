@@ -299,7 +299,9 @@ public sealed class PlayerRulesRegistryTests : IDisposable
         }
         const uint hooked = RulesNative.HookFlight | RulesNative.HookCraft;
         // rules.json's defaults: no character flight (allowCharacterFlight false), free crafting allowed
-        Same(RulesLimits.Default, hooked, true, CharacterFlightMode.Off, CharacterFlightTakeoff.FlightKey, true, ["characterFlight"]);
+        // rules.json as it is written new: flight is allowed (since 0.2.0-dev.33.27), so the preset decides
+        Same(RulesLimits.Default, hooked, true, CharacterFlightMode.Unlimited, CharacterFlightTakeoff.FlightKey, true, []);
+        Same(new RulesPolicy { AllowCharacterFlight = false }.Limits, hooked, true, CharacterFlightMode.Off, CharacterFlightTakeoff.FlightKey, true, ["characterFlight"]);
         // the server allows flight and denies free crafting
         var limits = new RulesPolicy { AllowCharacterFlight = true, AllowFreeCrafting = false }.Limits;
         Same(limits, hooked, true, CharacterFlightMode.Unlimited, CharacterFlightTakeoff.FlightKey, false, ["freeCrafting"]);
