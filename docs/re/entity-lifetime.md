@@ -98,3 +98,25 @@ them in kiln.tasks `AFTER_STEP` bodies, as the API documents.
   the argument that no such insertion exists on this build.
 - The hooks use the storage kind to ignore client and prediction records. Consumers look up incarnations
   only in the server world's storage (`storage_of(server world)`).
+
+## Area unload
+
+Static reading (2026-12-21), dedicated server Steam build 27410843 (SHA-256 `8fbc801bcbe6645c…`) and client 27410447.
+Addresses are RVAs. This section is about which entities leave the game because nobody is near them; Kiln.Saves uses it to
+keep their data (`managed/services/Kiln.Saves/Entities.cs`, `Gone`).
+
+- `DestroyEntity` (server 0x642570, client 0x9a9770) takes a mode. Mode 2 is the unload. Two places pass it: the scene
+  cell unload loop (server 0x6cc3e2 in 0x6cc2a0, called by the cell loader 0x6cba40; client 0xa32bc2 in 0xa32a80, loader
+  0xa32220), and the processor of the server's messages that a joined game runs (server image 0x67ba42, client 0x9e2be2).
+  Every other caller passes 0 or 1.
+- The loader builds the id of each entity it creates from a scene cell as
+  `(((cell | 0xfffff800) << 2 | generation) << 18) | index`, so bit 31 is set. Entities created in play (placed, built,
+  spawned) take the storage's counter. The generation byte of a cell (cell +2) goes up only when a cell is loaded again
+  while it was still unloading (0x6cc432).
+- The loader runs on server storage only (byte +8 is 0), dedicated and hosted alike.
+- A cell unloads when every corner is over 258 m from every player and hot point ([world.md](world.md), "Keeping a far
+  area"). So an entity within 258 - 181 = 77 m of a player (181 m is half the diagonal of a 256 m cell) is in a loaded
+  cell, and one that disappears there was destroyed.
+
+Not verified: whether a player's base keeps the world objects inside it loaded; no hosted-world run; no run watched one
+particular object unload and return.

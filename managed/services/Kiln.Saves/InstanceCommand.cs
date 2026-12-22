@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The admin command /instances [player|entity], Kiln's own (owner "kiln"). Commands live in Kiln.Chat, and a mod that only
+// The admin command /instances [player|entity], Kiln's own (owner "kiln"); also for the entity data that waits
+// (/instances entities). Commands live in Kiln.Chat, and a mod that only
 // stores data must not pull the chat library in, so Kiln.Saves has no reference to it: the command is registered late-bound,
 // by name, the way Kiln.Api's ModScan.RegisterCommands reaches Kiln.Chat. The listing itself is InstanceStore.Listing, which
 // needs no chat. If Kiln.Chat is not loaded or its shape changed, this logs once and nothing else depends on it.
@@ -13,7 +14,10 @@ internal static class InstanceCommand
     internal const string Name = "instances";
 
     /// <summary>The command's arguments, as registered and as every usage error repeats them.</summary>
-    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>";
+    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record> | " +
+                                      "entities [mod] [page] | discard entities <mod>";
+
+    private const int EntityPage = 20;
 
     /// <summary>What every "no parked record" error adds: what a record id looks like and where to find one.</summary>
     internal const string RecordIdHint = "record ids are 16 hex characters; /instances lists them";
@@ -23,7 +27,7 @@ internal static class InstanceCommand
     private static MethodInfo? _reply;
     private static Type? _commandException;
 
-    /// <summary>The first key was declared: register now if Kiln.Chat is loaded, else again at the first service tick (it is
+    /// <summary>The first key was declared, or entity data is in use: register now if Kiln.Chat is loaded, else again at the first service tick (it is
     /// auto-started there).</summary>
     internal static void Ensure()
     {
@@ -73,7 +77,8 @@ internal static class InstanceCommand
             try
             {
                 register.Invoke(null, [Name, handler, admin, UsageText,
-                    "instance data: what is attached to items, what waits and what is set aside, per mod; put a parked record on an item, or drop it",
+                    "instance data: what is attached to items, what waits and what is set aside, per mod; put a parked record on an item, or drop it; " +
+                    "entities: the entity data still waiting for its entity",
                     Array.Empty<string>()]);
             }
             finally
@@ -118,6 +123,11 @@ internal static class InstanceCommand
     private static void Handle(object context)
     {
         var args = (IReadOnlyList<string>?)_args!.GetValue(context) ?? [];
+        if (args.Count > 0 && args[0] == "entities")
+        {
+            foreach (var line in Entities(args)) _reply!.Invoke(context, [line]);
+            return;
+        }
         if (args.Count > 0 && args[0] is "claim" or "discard")
         {
             foreach (var line in ClaimOrDiscard(args)) _reply!.Invoke(context, [line]);
@@ -147,6 +157,8 @@ internal static class InstanceCommand
         }
         else lines = SavesRuntime.Store.Instances.Listing(entity: entity);
         foreach (var line in lines) _reply!.Invoke(context, [line]);
+        if (args.Count == 0 && SavesRuntime.Ensure() && SavesRuntime.Store.Entities.UnresolvedCount is > 0 and var waiting)
+            _reply!.Invoke(context, [$"entity data: {waiting} waiting for their entity (/{Name} entities)"]);
         if (args.Count == 0 && InstanceSyncRuntime.Started) _reply!.Invoke(context, [InstanceSyncRuntime.Describe()]);  // what goes to players' games
     }
 
@@ -176,6 +188,7 @@ internal static class InstanceCommand
         if (args.Count < (claim ? 4 : 2))
             throw Usage(claim ? $"usage: /{Name} claim <record> <player|holder entity> <flat slot>" : $"usage: /{Name} discard <record>");
         if (!SavesRuntime.Ensure()) return ["kiln.saves is not loaded"];
+        if (!claim && (args[1] == "entities" || args[1].StartsWith("e-", StringComparison.Ordinal))) return DiscardEntity(args);
         var store = SavesRuntime.Store.Instances;
         if (store.FindRecord(args[1]) is not { } found)
             throw Usage($"no parked record '{args[1]}': {RecordIdHint}");
@@ -202,6 +215,50 @@ internal static class InstanceCommand
         {
             throw Usage(e.Message);
         }
+    }
+
+    /// <summary>/instances entities [mod] [page]: every mod's entity data that waits for its entity.</summary>
+    private static IReadOnlyList<string> Entities(IReadOnlyList<string> args)
+    {
+        if (!SavesRuntime.Ensure()) return ["kiln.saves is not loaded"];
+        string? only = null;
+        var page = 1;
+        foreach (var a in args.Skip(1))
+            if (int.TryParse(a, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)) page = n;
+            else only = a;
+        var rows = SavesRuntime.Store.Entities.Waiting
+            .SelectMany(r => r.ByMod.Where(p => p.Value.Count > 0 && (only is null || p.Key == only)).Select(p => (Mod: p.Key, Rec: r, p.Value.Keys)))
+            .OrderBy(t => t.Mod, StringComparer.Ordinal).ThenBy(t => t.Rec.Name ?? "", StringComparer.Ordinal)
+            .ThenBy(t => t.Rec.X).ThenBy(t => t.Rec.Z).ThenBy(t => t.Rec.Y).ToList();
+        if (rows.Count == 0) return [only is null ? "no entity data is waiting" : $"no entity data of '{only}' is waiting"];
+        var pages = (rows.Count + EntityPage - 1) / EntityPage;
+        page = Math.Clamp(page, 1, pages);
+        var lines = new List<string> { $"entity data: {rows.Count} waiting for their entity (page {page} of {pages})" };
+        string? mod = null;
+        foreach (var (m, r, keys) in rows.Skip((page - 1) * EntityPage).Take(EntityPage))
+        {
+            if (mod != m) lines.Add((mod = m) + ":");
+            lines.Add($"  waiting   record {EntityTable.RecordId(r)} {r.Name ?? r.Template?.ToString() ?? "?"} at {r.Where}" +
+                      $"{(r.WaitingReason is not null ? $": {r.WaitingReason}" : "")}" +
+                      $"{(r.Missed > 0 ? $"; missed {r.Missed} session(s)" : "")} [{string.Join(", ", keys)}]");
+        }
+        return lines;
+    }
+
+    /// <summary>/instances discard e-&lt;record&gt; and /instances discard entities &lt;mod&gt;.</summary>
+    private static IReadOnlyList<string> DiscardEntity(IReadOnlyList<string> args)
+    {
+        var table = SavesRuntime.Store.Entities;
+        if (args[1] == "entities")
+        {
+            if (args.Count < 3) throw Usage($"usage: /{Name} discard entities <mod>");
+            var n = table.DiscardWaitingOf(args[2]);
+            if (n == 0) throw Usage($"no entity data of '{args[2]}' is waiting");
+            return [$"{n} waiting entity record(s) of {args[2]} discarded"];
+        }
+        var gone = table.DiscardWaiting(args[1]);
+        if (gone.Count == 0) throw Usage($"no waiting entity record '{args[1]}': /{Name} entities lists them");
+        return [$"record {args[1]} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}"];
     }
 
     /// <summary>Tests: forget the registration state (the test registers against a fresh Commands table).</summary>

@@ -148,26 +148,25 @@ public sealed class SavedAttachmentRetentionTests : IDisposable
     [InlineData("missing")]
     [InlineData("unready")]
     [InlineData("absent")]
-    public void UnknownSavedAttachmentsStillExpireAfterThreeMissedSessions(string mode)
+    public void UnknownSavedAttachmentsWaitAndCountTheirMissedSessions(string mode)
     {
         Seed();
         Unknown(mode);
-        for (uint session = 1; session <= 3; session++)
+        for (uint session = 1; session <= 5; session++)
         {
             var store = Restart(session);
             EndMatchWindow(store.Entities);
-            Assert.Equal(session < 3 ? 1 : 0, store.Entities.UnresolvedCount);
+            Assert.Equal(1, store.Entities.UnresolvedCount);
             var unresolved = (List<EntityTable.Rec>)typeof(EntityTable).GetField("_unresolved", PrivateInstance)!.GetValue(store.Entities)!;
             Assert.All(unresolved, record => Assert.Equal((int)session, record.Missed));
             Save(store, session + 1);
-            if (session < 3) Assert.Equal((int)session, SavedEntity(session + 1)["missed"]!.GetValue<int>());
-            else Assert.Null(Manifest(session + 1)["bundles"]!["entity/test"]);
+            Assert.Equal((int)session, SavedEntity(session + 1)["missed"]!.GetValue<int>());
         }
         RestoreMetadata();
         var current = Place(4001);
-        var expired = Restart(4);
-        expired.Entities.Tick();
-        Assert.Null(expired.Entities.FindOrMatch(current));
+        var back = Restart(6);
+        back.Entities.Tick();
+        Assert.Equal("\"saved-chest\"", back.Entities.FindOrMatch(current)!.ByMod["test"]["engraving"].Json);
     }
 
     [Theory]

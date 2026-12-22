@@ -15,13 +15,15 @@ namespace Kiln;
 /// </summary>
 /// <remarks>Entities without a known, saved world template carrying CurrentTransform keep attachments for the session
 /// only. In particular, inventory item entities have no world position and cannot use this positional identity.
-/// A destroyed entity loses its attachments within a second. Attachments not matched within 10 minutes of a
-/// load are kept for 3 sessions, then dropped. Already-saved attachments survive temporarily unknown metadata
-/// within that retention window, but cannot match until their template's persistence flags are known.
+/// A destroyed entity loses its attachments within a second. An object that is part of the world itself (bit 31 of its
+/// id) also leaves the game when its area unloads: its attachments wait for it (<see cref="Gone"/>).
+/// An attachment that waits is never dropped for that: the sessions it was not found in are counted, it is looked for
+/// during the whole session (all at once for 10 minutes after a load, then a few templates a second), and only a mod, an
+/// admin (/instances) or the per-mod cap removes it. It cannot match while its template's persistence flags are unknown.
 /// Opted-in strict scopes are separate: exactly one candidate in the radius, then equal optional SpawnTime values.
 /// Loaded entities normally have no SpawnTime; when both values are absent, use also checks template and positional
 /// uniqueness at the recorded place. This is positional identity, not proof of an incarnation. Ambiguity stays waiting
-/// until explicit attachment or ordinary missed-session expiry. Destroyed/replaced live records are dropped.</remarks>
+/// until explicit attachment. Destroyed/replaced live records are dropped.</remarks>
 internal sealed class EntityTable(bool strict = false, EntityTable? parent = null)
 {
     private const string AmbiguousReason = "two entities of this kind are within reach of the recorded place: Kiln cannot tell which one was scaled; mod must re-apply";
@@ -151,7 +153,8 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             {
                 var copy = new Rec { Template = r.Template, Name = r.Name, X = r.X, Y = r.Y, Z = r.Z,
                     Yaw = r.Yaw, Generation = r.Generation, MatchPosition = r.MatchPosition,
-                    WaitingReason = r.WaitingReason, Missed = r.Missed, Transient = r.Transient };
+                    WaitingReason = r.WaitingReason, Missed = r.Missed, Transient = r.Transient,
+                    WorldObject = r.WorldObject, Seen = r.Seen, Counted = r.Counted };
                 copy.ByMod[scope] = keys;
                 if (_live.TryGetValue(r.Entity, out var live) && ReferenceEquals(live, r))
                 {
@@ -186,12 +189,32 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
 
     private const double StaticRadius = 0.5, MobileRadius = 16;
     private static readonly TimeSpan MatchWindow = TimeSpan.FromMinutes(10);
-    private const int MaxMissedSessions = 3;
+    private const int TurnTemplates = 4, TurnRecords = 256;  // past the window: one search turn a second
+
+    /// <summary>An object of the world's own data (a scene placement): the game's loader builds its id as
+    /// (((cell | 0xfffff800) &lt;&lt; 2 | generation) &lt;&lt; 18) | index, so bit 31 is set; entities created in play take the
+    /// storage's counter. Only the former leave the game when their area unloads (docs/re/entity-lifetime.md).</summary>
+    private const uint WorldObjectBit = 0x8000_0000;
+
+    /// <summary>A 256 m scene cell unloads once every corner is over 258 m from every player, so an entity within
+    /// 258 - 181 m (half the cell's diagonal) of one cannot have been unloaded.</summary>
+    private const double CannotUnloadWithin = 75;
+
+    /// <summary>Waiting records a mod may have before the longest-waiting go: a guard against endless growth only.</summary>
+    internal int WaitingCap = 10_000;
+
+    /// <summary>Whether a player stands close enough to the place that its area is loaded (tests replace it).</summary>
+    internal Func<WorldPosition, bool>? PlayerNear;
+
+    private static bool IsWorldObject(uint entity) => (entity & WorldObjectBit) != 0;
 
     private readonly Dictionary<uint, Rec> _live = new();
     private readonly List<Rec> _unresolved = [];
     private readonly List<Rec> _serviceClaims = [];  // matched records with a Kiln service's values, for the next pump
     private DateTime _matchUntil = DateTime.MinValue, _nextMatch = DateTime.MinValue, _nextCheck = DateTime.MinValue;
+    private DateTime _nextTurn = DateTime.MinValue;
+    private Guid _turnAfter;  // the last template the search turns looked for
+    private readonly HashSet<string> _capWarned = new(StringComparer.Ordinal);
     private bool _missCounted;
     private bool _passWanted;  // a read could not work out its neighbourhood: a timed pass when due (5 s), even after the window
     private int _matched, _dropped;
@@ -208,6 +231,9 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         public float Yaw;
         public int Missed;
         public bool Transient;  // no safe positional identity: session only
+        public bool WorldObject;  // left the game with its area: only a world object takes it back, a static one where it stood
+        public bool Seen;  // its entity was loaded in this session: no miss is counted
+        public bool Counted;  // already counted in Matched
         public readonly Dictionary<string, SortedDictionary<string, WorldStore.Slot>> ByMod = new(StringComparer.Ordinal);
         public string Where => $"({X:F1}, {Y:F1}, {Z:F1})";
     }
@@ -233,6 +259,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         _unresolved.Clear();
         _serviceClaims.Clear();
         _matchedByMod.Clear();
+        _capWarned.Clear();
         _missCounted = false;
         _passWanted = false;
     }
@@ -280,9 +307,10 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         {
             if (n is not JsonObject o || o["pos"] is not JsonArray p || p.Count != 3) continue;
             var rec = ReadRecord(o, p);
-            // Several mods may have attached data to the same entity: one record per (template, position).
-            var same = _unresolved.FirstOrDefault(r => r.Template == rec.Template && Math.Abs(r.X - rec.X) < 0.01 &&
-                                                       Math.Abs(r.Y - rec.Y) < 0.01 && Math.Abs(r.Z - rec.Z) < 0.01);
+            // Several mods may have attached data to the same entity: one record per (template, position). Two records of
+            // one mod at one place, or with different counts, were two entities (one gone, one made on its spot).
+            var same = _unresolved.FirstOrDefault(r => r.Template == rec.Template && r.Missed == rec.Missed && !r.ByMod.ContainsKey(mod) &&
+                                                       Math.Abs(r.X - rec.X) < 0.01 && Math.Abs(r.Y - rec.Y) < 0.01 && Math.Abs(r.Z - rec.Z) < 0.01);
             if (same != null) rec = same;
             else _unresolved.Add(rec);
             var keys = new SortedDictionary<string, WorldStore.Slot>(StringComparer.Ordinal);
@@ -298,6 +326,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         foreach (var t in _strict.Values) t.StartMatching();
         _matchUntil = DateTime.UtcNow + MatchWindow;
         _nextMatch = DateTime.MinValue;
+        TrimWaiting();
     }
 
     // ---- access ----
@@ -310,7 +339,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     {
         if (_live.TryGetValue(e.Value, out var r)) return !strict || SameGeneration(r, e) ? r : null;
         if (_unresolved.Count == 0 || !SpawnLink.Available || SpawnLink.Inspect(e) is not { } info) return null;
-        if (!CanPersist(info.Template)) return null;
+        if (!IsWorldObject(e.Value) && !CanPersist(info.Template)) return null;
         if (strict)
         {
             foreach (var c in Candidates(info))
@@ -348,6 +377,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     {
         int c;
         if ((c = a.Micrometres.CompareTo(b.Micrometres)) != 0) return c;
+        if ((c = a.Rec.Missed.CompareTo(b.Rec.Missed)) != 0) return c;  // two on one spot: the one seen last
         if ((c = a.Rec.X.CompareTo(b.Rec.X)) != 0 || (c = a.Rec.Z.CompareTo(b.Rec.Z)) != 0 || (c = a.Rec.Y.CompareTo(b.Rec.Y)) != 0) return c;
         var (p, q) = (a.Ent.Position, b.Ent.Position);
         if ((c = p.X.CompareTo(q.X)) != 0 || (c = p.Z.CompareTo(q.Z)) != 0 || (c = p.Y.CompareTo(q.Y)) != 0) return c;
@@ -364,6 +394,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         {
             var u = _unresolved[i];
             if (u.Template != info.Template || info.Position.DistanceTo(SavedAt(u)) > RadiusFor(u.Template)) continue;
+            if (!Matchable(u) || !MayTake(u, info)) continue;
             (found ??= []).Add(PairOf(u, i, info));
         }
         if (found is null) return [];
@@ -444,7 +475,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         if (cache.TryGetValue(r, out var list)) return list;
         cache[r] = list = [];
         foreach (var other in FindBatch(g, SavedAt(r), RadiusFor(g), 16))
-            if (!_live.ContainsKey(other.Value) && SpawnLink.Inspect(other) is { } o && o.Template == g) list.Add(o);
+            if (!_live.ContainsKey(other.Value) && SpawnLink.Inspect(other) is { } o && o.Template == g && MayTake(r, o)) list.Add(o);
         return list;
     }
 
@@ -466,7 +497,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     {
         var n = 0;
         foreach (var u in _unresolved)
-            if (u.Template == e.Template && Micrometres(u, e) <= ExactMicrometres && ++n > 1) return false;
+            if (u.Template == e.Template && Micrometres(u, e) <= ExactMicrometres && Matchable(u) && MayTake(u, e) && ++n > 1) return false;
         return n == 1;
     }
 
@@ -486,6 +517,21 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
 
     private static WorldPosition SavedAt(Rec r) => new(r.X, r.Y, r.Z);
 
+    /// <summary>Whether the record's template lets it be matched: a saved positional one, or a world object's session-only
+    /// record that left with its area.</summary>
+    private static bool Matchable(Rec u) => u.Transient || CanPersist(u.Template);
+
+    /// <summary>Whether the entity can be the one the waiting record was on. A world object comes back as a world object,
+    /// a static one exactly where it stood. An entity made in this session (it has a SpawnTime; entities loaded from a
+    /// save normally have none) never takes a record that has waited through a session.</summary>
+    private static bool MayTake(Rec u, SpawnLink.Ent entity)
+    {
+        var world = IsWorldObject(entity.Entity.Value);
+        if (u.WorldObject)
+            return world && (u.Template is { } g && SpawnLink.IsMobile(g) || Micrometres(u, entity) <= ExactMicrometres);
+        return world || u.Missed == 0 || entity.Generation is null;
+    }
+
     /// <summary>Explicitly attaches to a chosen live entity, creating or rebinding a record. For a strict scope this
     /// clears a waiting refusal; automatic replay must use FindOrMatch instead.</summary>
     public Rec Attach(EntityId e)
@@ -498,7 +544,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         if (!SpawnLink.Available) throw SavesCaps.Off("kiln.spawn", "EntityData needs kiln.spawn (entity lookups), which is unavailable");
         var info = SpawnLink.Inspect(e) ?? throw new ArgumentException($"entity {e} does not exist", nameof(e));
         // A loaded attachment waiting for exactly this entity?
-        if (CanPersist(info.Template))
+        if (IsWorldObject(e.Value) || CanPersist(info.Template))
         {
             if (strict && Candidates(info) is [var nearest, ..])
             {
@@ -524,7 +570,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
                 }
             }
         }
-        r = new Rec { Entity = e.Value };
+        r = new Rec { Entity = e.Value, Seen = true };
         Update(r, info);
         r.MatchPosition = info.Position;
         _live[e.Value] = r;
@@ -550,7 +596,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         if (template is not { } g) return false;
         var metadata = SpawnLink.Template(g);
         // An unresolved saved record already has an identity; unavailable metadata cannot disprove it.
-        // Keep it under the usual session TTL, without granting unknown live entities a positional identity.
+        // It waits like any other, without granting unknown live entities a positional identity.
         return !metadata.known || metadata.canPersist;
     }
 
@@ -568,26 +614,61 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             _nextCheck = now + TimeSpan.FromSeconds(1);
             CheckDestroyed();
         }
-        if (available && _unresolved.Count > 0 && (now < _matchUntil || _passWanted) && now >= _nextMatch && SpawnLink.WorldRunning)
+        if (available && _unresolved.Count > 0 && SpawnLink.WorldRunning)
         {
-            _nextMatch = now + TimeSpan.FromSeconds(5);
-            _passWanted = false;
-            MatchLoaded();
+            // Everything at once while the world's entities come in after a load (and when a read asked for it), then turns.
+            if ((now < _matchUntil || _passWanted) && now >= _nextMatch)
+            {
+                _nextMatch = now + TimeSpan.FromSeconds(5);
+                _passWanted = false;
+                MatchLoaded();
+            }
+            else if (now >= _matchUntil && _matchUntil != DateTime.MinValue && now >= _nextTurn)
+            {
+                _nextTurn = now + TimeSpan.FromSeconds(1);
+                MatchTurn();
+            }
         }
         if (now >= _matchUntil && _matchUntil != DateTime.MinValue && !_missCounted)
         {
             _missCounted = true;
-            foreach (var u in _unresolved) u.Missed++;
-            var gone = _unresolved.RemoveAll(u => u.Missed >= MaxMissedSessions);
-            if (_unresolved.Count + gone > 0)
-                SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: entity attachments: {_unresolved.Count} still without their entity after " +
-                                                $"{MatchWindow.TotalMinutes:F0} min (kept for later sessions), {gone} dropped after {MaxMissedSessions} sessions");
+            var missed = 0;
+            foreach (var u in _unresolved)
+                if (!u.Seen && !u.Transient) { u.Missed++; missed++; }
+            if (missed > 0)
+                SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: entity attachments: {missed} still without their entity after " +
+                                                $"{MatchWindow.TotalMinutes:F0} min (kept, and looked for all session; /instances entities lists them)");
         }
     }
 
+    /// <summary>One turn of the all-session search: the waiting records of the next few templates against the loaded
+    /// entities, so the cost of a second is a few world searches however many records and templates wait.</summary>
+    private void MatchTurn()
+    {
+        Dictionary<Guid, int>? counts = null;
+        foreach (var u in _unresolved)
+            if (Searched(u)) (counts ??= [])[u.Template!.Value] = counts.GetValueOrDefault(u.Template!.Value) + 1;
+        if (counts is null) return;
+        var order = counts.Keys.Order().ToList();
+        var from = Math.Max(0, order.FindIndex(g => g.CompareTo(_turnAfter) > 0));
+        var turn = new HashSet<Guid>();
+        var records = 0;
+        for (var n = 0; n < order.Count && turn.Count < TurnTemplates; n++)
+        {
+            var g = order[(from + n) % order.Count];
+            if (turn.Count > 0 && records + counts[g] > TurnRecords) break;
+            turn.Add(g);
+            records += counts[g];
+            _turnAfter = g;
+        }
+        MatchLoaded(turn);
+    }
+
+    private bool Searched(Rec u) => !(strict && u.WaitingReason is not null) && u.Template is not null && Matchable(u);
+
     private void CheckDestroyed()
     {
-        List<uint>? gone = null;
+        List<(Rec Rec, SpawnLink.Ent? Now)>? gone = null;
         foreach (var (id, r) in _live)
         {
             SpawnLink.Ent? info;
@@ -599,12 +680,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             {
                 return;  // kiln.spawn cannot tell right now: drop nothing
             }
-            if (strict && (info is null || info.Template != r.Template || info.Generation != r.Generation))
-            {
-                (gone ??= []).Add(id);
-                continue;
-            }
-            if (info != null && info.Template == r.Template)
+            if (info != null && info.Template == r.Template && (!strict || info.Generation == r.Generation))
             {
                 r.X = info.Position.X;
                 r.Y = info.Position.Y;
@@ -613,16 +689,13 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
                 r.Transient = !CanPersist(info.Template);
                 continue;
             }
-            (gone ??= []).Add(id);
+            (gone ??= []).Add((r, info));
         }
         if (gone == null) return;
-        foreach (var id in gone)
-        {
-            DropRecord(_live[id]);
-        }
+        foreach (var (r, now) in gone) Gone(r, now);
     }
 
-    private void MatchLoaded()
+    private void MatchLoaded(HashSet<Guid>? only = null)
     {
         var before = _unresolved.Count;
         // Every (record, unclaimed entity) pair within reach, matched nearest first over the whole list (0.2.0-dev.32.3):
@@ -633,8 +706,8 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         for (var i = 0; i < _unresolved.Count; i++)
         {
             var u = _unresolved[i];
-            if (strict && u.WaitingReason is not null) continue;
-            if (u.Template is { } g && CanPersist(g)) counts[g] = counts.GetValueOrDefault(g) + 1;
+            if (Searched(u) && (only is null || only.Contains(u.Template!.Value)))
+                counts[u.Template!.Value] = counts.GetValueOrDefault(u.Template!.Value) + 1;
         }
         var pairs = new List<Pair>();
         using (BeginLookupBatch(counts))
@@ -642,8 +715,8 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             for (var i = 0; i < _unresolved.Count; i++)
             {
                 var u = _unresolved[i];
-                if (strict && u.WaitingReason is not null) continue;
-                if (u.Template is not { } g || !CanPersist(g)) continue;
+                if (!Searched(u) || (only is not null && !only.Contains(u.Template!.Value))) continue;
+                var g = u.Template!.Value;
                 if (strict)
                 {
                     // As Unique: the nearest entity at the saved place, alone of its template within reach of the original
@@ -662,7 +735,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
                     if (unique.Count == 1 && unique[0] == candidates[0])
                     {
                         var cand = candidates[0];
-                        if (!_live.ContainsKey(cand.Value) && SpawnLink.Inspect(cand) is { } info && info.Template == g)
+                        if (!_live.ContainsKey(cand.Value) && SpawnLink.Inspect(cand) is { } info && info.Template == g && MayTake(u, info))
                             pairs.Add(PairOf(u, i, info));
                     }
                     continue;
@@ -670,7 +743,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
                 foreach (var cand in FindBatch(g, SavedAt(u), RadiusFor(g), 16, required: false))
                 {
                     if (_live.ContainsKey(cand.Value)) continue;
-                    if (SpawnLink.Inspect(cand) is { } info && info.Template == g) pairs.Add(PairOf(u, i, info));
+                    if (SpawnLink.Inspect(cand) is { } info && info.Template == g && MayTake(u, info)) pairs.Add(PairOf(u, i, info));
                 }
             }
         }
@@ -695,13 +768,59 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     }
 
     /// <summary>Equal optional SpawnTime values, including absent == absent. Missing values require positional checking
-    /// at use (HoldsStrict); equality alone is not proof. A known missing/replaced live entity loses its record.</summary>
+    /// at use (HoldsStrict); equality alone is not proof. A missing/replaced live entity loses its record, or has it wait
+    /// (<see cref="Gone"/>).</summary>
     internal bool SameGeneration(Rec r, EntityId e)
     {
         var info = SpawnLink.Inspect(e);
         if (info is not null && info.Template == r.Template && info.Generation == r.Generation) return true;
-        DropRecord(r);
+        Gone(r, info);
         return false;
+    }
+
+    /// <summary>A live record's entity no longer answers as itself (<paramref name="now"/>: what answers under its id, if
+    /// anything). A world object leaves the game when its area unloads, exactly as a destroyed one does to kiln.spawn: its
+    /// record waits for it, unless a player stands close enough that the area is loaded. Everything else was destroyed.</summary>
+    private void Gone(Rec r, SpawnLink.Ent? now)
+    {
+        if (!IsWorldObject(r.Entity) || !r.ByMod.Values.Any(k => k.Count > 0) ||
+            (now is null && (Root.PlayerNear ?? PlayerWithin)(SavedAt(r))))
+        {
+            DropRecord(r);
+            return;
+        }
+        if (!_live.TryGetValue(r.Entity, out var live) || !ReferenceEquals(live, r)) return;
+        _live.Remove(r.Entity);
+        SavesRuntime.Log(LogLevel.Debug, $"Kiln.Saves: entity {r.Entity} ({r.Name ?? "?"}) at {r.Where} left the game with its area: " +
+                                         $"the attachments of {string.Join(", ", r.ByMod.Keys)} wait for it");
+        r.Entity = 0;
+        r.Generation = null;
+        r.MatchPosition = SavedAt(r);
+        r.WorldObject = true;
+        _unresolved.Add(r);
+    }
+
+    private static bool PlayerWithin(WorldPosition place)
+    {
+        try
+        {
+            if (!Players.Available) return false;
+            foreach (var p in Players.All)
+                if (p.InGame && Players.PositionOf(p.Entity) is { } at && at.DistanceTo(place) <= CannotUnloadWithin)
+                    return true;
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or KilnUnavailableException)
+        {
+            // nobody can be placed: nothing shows the area is loaded
+        }
+        return false;
+    }
+
+    /// <summary>Kiln destroyed the entity (<see cref="EntityDestroyedEvent"/>): its attachments go now, near a player or not.</summary>
+    internal void Destroyed(EntityId e)
+    {
+        foreach (var t in _strict.Values) t.Destroyed(e);
+        if (_live.TryGetValue(e.Value, out var r)) DropRecord(r);
     }
 
     private void DropRecord(Rec r)
@@ -756,13 +875,18 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         u.MatchPosition ??= new WorldPosition(u.X, u.Y, u.Z);
         u.Entity = e.Value;
         u.Missed = 0;
+        u.Seen = true;
         SavesRuntime.Log(LogLevel.Debug, $"Kiln.Saves: entity {e} ({info.Name}) at {info.Position} gets the attachments saved at {u.Where} " +
                                          $"({info.Position.DistanceTo(new WorldPosition(u.X, u.Y, u.Z)):F2} m)");
         Update(u, info);
         _live[e.Value] = u;
-        _matched++;
-        foreach (var (mod, keys) in u.ByMod)
-            if (keys.Count > 0) _matchedByMod[mod] = _matchedByMod.GetValueOrDefault(mod) + 1;
+        if (!u.Counted)  // a world object matched again after its area unloaded is the same saved attachment
+        {
+            u.Counted = true;
+            _matched++;
+            foreach (var (mod, keys) in u.ByMod)
+                if (keys.Count > 0) _matchedByMod[mod] = _matchedByMod.GetValueOrDefault(mod) + 1;
+        }
         if (u.ByMod.Keys.Any(ServiceEntityData.IsScope)) _serviceClaims.Add(u);
     }
 
@@ -801,13 +925,76 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         return SpawnLink.IsMobile(g) ? MobileRadius : StaticRadius;
     }
 
+    // ---- the cap ----
+    /// <summary>A mod with more waiting records than <see cref="WaitingCap"/> loses those that have waited the most
+    /// sessions (then the earliest). Live records are not counted.</summary>
+    private void TrimWaiting()
+    {
+        var cap = Root.WaitingCap;
+        if (_unresolved.Count <= cap) return;
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in _unresolved)
+            foreach (var (mod, keys) in r.ByMod)
+                if (keys.Count > 0) counts[mod] = counts.GetValueOrDefault(mod) + 1;
+        foreach (var (mod, n) in counts)
+        {
+            if (n <= cap) continue;
+            var oldest = _unresolved.Where(r => r.ByMod.TryGetValue(mod, out var k) && k.Count > 0)
+                .OrderByDescending(r => r.Missed).Take(n - cap).ToList();
+            foreach (var r in oldest) r.ByMod.Remove(mod);
+            SavesRuntime.Log(_capWarned.Add(mod) ? LogLevel.Warn : LogLevel.Debug,
+                $"Kiln.Saves: entity attachments of mod '{mod}': dropped {n - cap} that had waited longest for their entity " +
+                $"(over {cap} waiting; said once per mod and world)");
+        }
+        _unresolved.RemoveAll(r => r.ByMod.Count == 0);
+    }
+
+    // ---- admin (/instances) ----
+    /// <summary>A waiting record's name for an admin: the same at every start while the record keeps its place.</summary>
+    internal static string RecordId(Rec r)
+    {
+        var hash = 2166136261u;
+        foreach (var c in FormattableString.Invariant($"{r.Template}|{Math.Round(r.X, 3)}|{Math.Round(r.Y, 3)}|{Math.Round(r.Z, 3)}"))
+            hash = (hash ^ c) * 16777619u;
+        return $"e-{hash:x8}";
+    }
+
+    /// <summary>Every waiting record, strict scopes included.</summary>
+    internal IEnumerable<Rec> Waiting => _unresolved.Concat(_strict.Values.SelectMany(t => t.Waiting));
+
+    /// <summary>Discards the waiting records of this id; what went, per mod.</summary>
+    internal List<(string Mod, List<string> Keys)> DiscardWaiting(string id)
+    {
+        var gone = new List<(string Mod, List<string> Keys)>();
+        foreach (var t in _strict.Values) gone.AddRange(t.DiscardWaiting(id));
+        _unresolved.RemoveAll(r =>
+        {
+            if (RecordId(r) != id) return false;
+            foreach (var (mod, keys) in r.ByMod)
+                if (keys.Count > 0) gone.Add((mod, keys.Keys.ToList()));
+            return true;
+        });
+        return gone;
+    }
+
+    /// <summary>Discards everything of one mod that waits; how many records it was on.</summary>
+    internal int DiscardWaitingOf(string mod)
+    {
+        var n = _strict.Values.Sum(t => t.DiscardWaitingOf(mod));
+        foreach (var r in _unresolved)
+            if (r.ByMod.Remove(mod, out var keys) && keys.Count > 0) n++;
+        _unresolved.RemoveAll(r => r.ByMod.Count == 0);
+        return n;
+    }
+
     // ---- staging ----
     /// <summary>One bundle per mod: {"entities":[{template, name, pos, yaw, missed, keys}]}.</summary>
     public IEnumerable<(string mod, byte[] data)> Stage(Dictionary<string, JsonSerializerOptions> json)
     {
         if (SpawnLink.Available) CheckDestroyed();
+        TrimWaiting();
         var perMod = new SortedDictionary<string, List<(Rec r, SortedDictionary<string, WorldStore.Slot> keys)>>(StringComparer.Ordinal);
-        foreach (var r in _live.Values.Where(r => !r.Transient).Concat(_unresolved.Where(r => CanRetainSaved(r.Template))))
+        foreach (var r in _live.Values.Where(r => !r.Transient).Concat(_unresolved.Where(r => !r.Transient && CanRetainSaved(r.Template))))
             foreach (var (mod, keys) in r.ByMod)
                 if (keys.Count > 0)
                 {
