@@ -89,7 +89,7 @@ internal static class PreTiming
 
     // ---- totals per handler (the once-a-minute stats line) ----
     // tick-stats has one number for the whole "host": the owner's world spent 6.5-9 s a minute there and nothing said on what.
-    private static readonly List<Label> Totals = new();
+    private static readonly List<Label> Totals = new(512);  // room for every handler: a timed call allocates nothing
     private static long _bytesAt;
 
     /// <summary>One call more for the label's totals. The bytes are what this thread allocated since the last accounted call
