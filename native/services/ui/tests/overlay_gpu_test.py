@@ -83,6 +83,7 @@ KILN_OUT.mkdir(parents=True, exist_ok=True)
 subprocess.run(["g++", "-std=c++17", "-O1", "-fPIC", "-shared", "-I", str(ROOT / "native/third_party/imgui/vulkan-headers/include"),
                 "-I", str(SHADERS / "gpu"), str(KILN_OUT / "vfxgpu_wrap.cpp"), "-o", str(KILN_OUT / "libvfxgpu.so"), "-lvulkan"], check=True)''')
     os.environ["KILN_OUT"] = str(out)
+    sys.modules.pop("gpu", None)  # gpu.py fixes its folder when imported; the harness imports it again, with this one
     sys.argv = [str(path), "--device", device]
     H = {"__file__": str(path), "__name__": "material_gpu"}
     exec(compile(source, str(path), "exec"), H)
