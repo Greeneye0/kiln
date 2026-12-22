@@ -303,6 +303,27 @@ class PrivateWords(BetaFolder):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("line 1 holds no word", r.stderr)
 
+    def test_the_quick_look_misses_nothing_the_patterns_find(self):
+        """The patterns run only where the quick look says so: also for letters that IGNORECASE takes for ASCII ones."""
+        sys.path.insert(0, str(HERE / "lib"))
+        import beta_sdk
+        at = self.tmp / "list.txt"
+        at.write_text("Quick Silo\nK widgets\n=Plain Desk\ngnarl.example\n!quick silo door\n")
+        terms, allowed = beta_sdk.load_words(at, None)
+        texts = ["quick silo", "QUICK_SILOS", "qu\u0131ck \u017f\u0130lo", "\u212a-widget\u017f", "k\nwidgets", "Plain Desk",
+                 "plain desk", "a quick silo door", "a quick silo door, a quick silo", "Gnarl.Example", "gnarl-example", "silo quick", ""]
+        for text in texts:
+            with self.subTest(text=text):
+                spans = [m.span() for a in allowed for m in a.finditer(text)]
+                want = [n for n, p, _ in terms
+                        if any(not any(lo <= m.start() and m.end() <= hi for lo, hi in spans) for m in p.finditer(text))]
+                w = beta_sdk.Words(terms, allowed)
+                w.text("page", text)
+                self.assertEqual([int(h.split(" of the list")[0].rsplit(" ", 1)[1]) for h in w.hits], want)
+        # the texts above do reach the patterns
+        self.assertTrue(terms[0][1].search("qu\u0131ck \u017f\u0130lo"))
+        self.assertTrue(terms[1][1].search("\u212a-widget\u017f"))
+
     def test_the_shipped_tools_name_no_private_word(self):
         """The list is nowhere in the repository: its default is a file in the owner's settings folder."""
         src = (HERE / "lib/beta_sdk.py").read_text()
