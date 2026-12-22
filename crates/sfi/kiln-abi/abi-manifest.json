@@ -12900,10 +12900,11 @@
             "wheel_active": 624,
             "wheel_close": 616,
             "wheel_open": 608,
+            "wheel_open_tree": 1152,
             "window_rect": 560,
             "window_state": 1088
           },
-          "size": 1152
+          "size": 1160
         },
         "KilnUiChatCompletion": {
           "align": 4,
@@ -13421,6 +13422,27 @@
           },
           "size": 40
         },
+        "KilnUiWheelItem": {
+          "align": 8,
+          "fields": {
+            "label": 0,
+            "parent": 16,
+            "reserved": 20
+          },
+          "size": 24
+        },
+        "KilnUiWheelTree": {
+          "align": 8,
+          "fields": {
+            "count": 32,
+            "flags": 4,
+            "hold_key": 36,
+            "items": 24,
+            "size": 0,
+            "title": 8
+          },
+          "size": 40
+        },
         "KilnUiWindowInput": {
           "align": 8,
           "fields": {
@@ -13450,7 +13472,7 @@
           "size": 24
         }
       },
-      "sha256": "fb5734d2784850c15bd0f0504cf874971a7c73ac8a2a7a5bf12c899533bed7fb"
+      "sha256": "7ecccc71af15f5ccfd016438b001fbbe2c436133697c9595b01b84e11776afb8"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -16776,7 +16798,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "29178bfe47fb3bb47a8b8c3725a458d71dabcb5fde3ca95e5c6656b6ad121354",
+    "src/layout.rs": "d97159f93d9ad413c6969e2f1cc3ac806cd39bad62293523f393d3a9d79e40e6",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16890,7 +16912,7 @@
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "70b2e8b3da21bab2eae6a770878e8a9b7156fdf9494e6f9ac372a9708c92be71",
+    "src/services/kiln_ui.rs": "f745489f45ce62fabf68961db63a539b51ec46d9ce484c0c7673b297a342bc2b",
     "src/services/kiln_ui_ammo.rs": "4c24056ca2e470b2d1c26646eacc1711e810f517bdc2692e447dc935ff3bb2dd",
     "src/services/kiln_ui_blocks.rs": "e52febc461d2270873768f4cba281f0bc8be39247b9bac9f7bda44baa63a8d8f",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",

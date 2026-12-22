@@ -1350,6 +1350,30 @@ internal static unsafe class UiNative
     /// <summary>Tests: a table_sort_specs slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<TableSortInfo*, byte> TableSortSpecsOverride;
 
+    /// <summary>The tail after table_sort_specs: wheel_open_tree at 1152 (the table is 1160 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWheelTree
+    {
+        public TableSort Base;
+        public delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTree;
+    }
+
+    /// <summary>kiln.ui's wheel_open_tree slot (a wheel whose entries have entries of their own), or null on a table
+    /// without it (a kiln-ui.dll older than 1.0). Tests: <see cref="WheelOpenTreeOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeSlot
+    {
+        get
+        {
+            if (WheelOpenTreeOverride != null) return WheelOpenTreeOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableWheelTree)) return null;
+            return ((TableWheelTree*)t)->WheelOpenTree;
+        }
+    }
+
+    /// <summary>Tests: a wheel_open_tree slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeOverride;
+
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
 
@@ -1475,6 +1499,26 @@ internal static unsafe class UiNative
 
     private static Table* _table;
     private static Table2* _table2;
+    /// <summary>KilnUiWheelItem (kiln_ui.h, 1.0): one entry of a wheel with sub-entries; Parent is the index of its parent
+    /// in the array, -1 for the first ring.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WheelItem
+    {
+        public NativeStr Label;
+        public int Parent;
+        public uint Reserved;
+    }
+
+    /// <summary>KilnUiWheelTree (kiln_ui.h, 1.0): the definition wheel_open_tree takes; kiln.ui copies the strings during the call.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WheelTreeDef
+    {
+        public uint Size, Flags;
+        public NativeStr Title;
+        public WheelItem* Items;
+        public uint Count, HoldKey;
+    }
+
     private static Table3* _table3;
     private static Table4* _table4;
     public static Table* T => _table != null ? _table : (_table = Services.Get<Table>("kiln.ui", 1));

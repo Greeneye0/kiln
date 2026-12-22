@@ -322,6 +322,7 @@ pub const KILN_UI_VK_WHEEL_LEFT: i32 = 258;
 pub const KILN_UI_VK_WHEEL_RIGHT: i32 = 259;
 pub const KILN_UI_VK_WHEEL_UP: i32 = 256;
 pub const KILN_UI_WHEEL_MAX_ITEMS: i32 = 64;
+pub const KILN_UI_WHEEL_MAX_RINGS: i32 = 3;
 pub const KILN_UI_WHEEL_PAGE_ITEMS: i32 = 8;
 pub const KILN_UI_WINDOW_ALWAYS_AUTO_RESIZE: i32 = 64;
 pub const KILN_UI_WINDOW_ALWAYS_VERTICAL_SCROLLBAR: i32 = 16384;
@@ -504,6 +505,25 @@ pub struct KilnUiWheel {
     pub flags: u32,
     pub title: KilnStr,
     pub items: *const KilnStr,
+    pub count: u32,
+    pub hold_key: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiWheelItem {
+    pub label: KilnStr,
+    pub parent: i32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiWheelTree {
+    pub size: u32,
+    pub flags: u32,
+    pub title: KilnStr,
+    pub items: *const KilnUiWheelItem,
     pub count: u32,
     pub hold_key: u32,
 }
@@ -988,6 +1008,7 @@ pub struct KilnUiApi {
     pub is_window_hovered: Option<unsafe extern "C" fn() -> bool>,
     pub mod_keys_blocked: Option<unsafe extern "C" fn() -> bool>,
     pub table_sort_specs: Option<unsafe extern "C" fn(*mut KilnUiTableSort) -> bool>,
+    pub wheel_open_tree: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiWheelTree, KilnUiWheelFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
 }
 
 #[repr(C)]

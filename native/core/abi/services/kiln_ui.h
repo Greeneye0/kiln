@@ -456,6 +456,29 @@ typedef struct KilnUiWheel {
  * before the call, so fn may open another wheel. */
 typedef void(KILN_CALL* KilnUiWheelFn)(int32_t choice, void* user);
 
+/* wheel_open_tree (since 1.0): a wheel whose entries can have entries of their own. Pointing at an entry with sub-entries
+ * opens them as a band outside its ring; an entry of that band can open a third ring. */
+enum {
+    KILN_UI_WHEEL_MAX_RINGS = 3, /* an entry in a fourth ring is refused */
+};
+
+typedef struct KilnUiWheelItem {
+    KilnStr label;     /* copied, cut at 256 bytes. "Name (details)" shows the details on a second line */
+    int32_t parent;    /* the index in `items` of the entry this one belongs to, or -1 for the first ring. A parent comes
+                          before its children; the entries of one parent show in the order they have in the array */
+    uint32_t reserved; /* 0 (other values are refused) */
+} KilnUiWheelItem;     /* 24 bytes */
+
+typedef struct KilnUiWheelTree {
+    uint32_t size;                /* sizeof(KilnUiWheelTree) */
+    uint32_t flags;               /* 0 (reserved; other bits are refused) */
+    KilnStr title;                /* shown in the middle of the wheel; empty = none */
+    const KilnUiWheelItem* items; /* `count` entries */
+    uint32_t count;               /* 1..INT32_MAX */
+    uint32_t hold_key;            /* as KilnUiWheel.hold_key. Releasing it on an entry with sub-entries leaves the wheel
+                                     open for a click, as a tap does */
+} KilnUiWheelTree;                /* 40 bytes */
+
 /* ---- v3: layout and look ---- */
 
 /* begin_child_ex child_flags (ImGuiChildFlags values) */
@@ -1656,6 +1679,19 @@ typedef struct KilnUiApi {
      * one whose every column has NoSort, out NULL or too small, or outside a frame callback. One column at a time: Kiln's
      * tables do not sort on several (no ImGuiTableFlags_SortMulti). */
     bool(KILN_CALL* table_sort_specs)(KilnUiTableSort* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) and
+     * the pointer): wheel_open with entries that can have entries of their own (KilnUiWheelTree). Everything said at
+     * wheel_open holds, and wheel_close and wheel_active serve both. On top of it:
+     *  - an entry with sub-entries cannot be picked: pointing at it opens its sub-entries in the next ring out, which
+     *    stays open while the pointer is outside the parent's ring and changes when the pointer is in that ring again
+     *    and points at another entry. A click on it does nothing; the hold key released on it leaves the wheel open;
+     *  - Esc or a right click closes the outermost open ring, and cancels when only the first ring is open;
+     *  - the mouse wheel turns the page of the ring the pointer is in (8 entries per page in every ring);
+     *  - fn's choice is the index into `items` of the picked entry (one without sub-entries), or -1.
+     * INVALID_ARGUMENT also for a parent that is not -1 or an earlier index, a non-zero reserved, and an entry in a
+     * fourth ring (KILN_UI_WHEEL_MAX_RINGS); kiln.log names the entry. A tree whose parents are all -1 is wheel_open. */
+    KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
+                                           KilnHandle* out);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

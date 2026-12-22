@@ -416,7 +416,7 @@ enum: World, Capability, Registry
 - `const Cancelled = -1 -> int` — The result of a wheel that was cancelled or closed.
 - `Close() -> void` — Ends the wheel without a pick: `UiWheel.Result` completes with `UiWheel.Cancelled` and the result callback does not run.
 - `Dispose() -> void` — Closes the wheel (the same as `UiWheel.Close`).
-- `Entries { get; } -> IReadOnlyList<string>` — The entries, as given.
+- `Entries { get; } -> IReadOnlyList<string>` — The labels of the first ring, as given.
 - `const HoldAlt = 18 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
 - `const HoldCtrl = 17 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
 - `HoldKey { get; } -> uint` — The key held while the wheel is open; 0 for none (`UiWheelOptions.HoldKey`).
@@ -424,15 +424,30 @@ enum: World, Capability, Registry
 - `static IsAnyOpen { get; } -> bool` — Some wheel (any mod's) is open now.
 - `IsOpen { get; } -> bool` — The wheel is still showing.
 - `static IsValidHoldKey(uint vk) -> bool` — A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).
+- `Items { get; } -> IReadOnlyList<UiWheelEntry>` `upcoming` — The first ring's entries with their children, as they were when the wheel opened (since 1.0).
 - `const MaxEntries = 64 -> int` — The former entry-count limit, no longer enforced.
+- `const MaxRings = 3 -> int` `upcoming` — How many rings a wheel has at most: an entry, its children and their children (since 1.0).
 - `static PageCount(int entries) -> int` — How many pages `entries` entries make (8 per page).
 - `const PageEntries = 8 -> int` — How many entries a page of the wheel shows.
+- `Picked { get; } -> Task<UiWheelPick>` `upcoming` — Completes with the chosen entry and its path, or `UiWheelPick.None` when the player cancelled or the wheel was...
 - `Result { get; } -> Task<int>` — Completes with the index of the chosen entry, or `UiWheel.Cancelled` when the player cancelled or the wheel was...
 - `Title { get; } -> string?` — The title shown in the middle of the wheel; null for none (`UiWheelOptions.Title`).
+
+## UiWheelEntry `upcoming` — An entry of a `UiWheel` that can have entries of its own (since 1.0).
+- `Children { get; init; } -> IReadOnlyList<UiWheelEntry>` — The entries this one opens, in order; empty for an entry the player can pick.
+- `DisplayName { get; } -> string` — The label; never null.
+- `Label { get; init; } -> string` — What the wheel shows (cut at 256 bytes).
 
 ## UiWheelOptions — Options of a `UiWheel`.
 - `HoldKey { get; init; } -> uint` — 0, or a keyboard key's generic virtual-key code that the player holds while the wheel is open (`UiWheel.HoldShift`...
 - `Title { get; init; } -> string?` — Shown in the middle of the wheel (cut at 64 bytes); null = none.
+
+## UiWheelPick `upcoming` — How a `UiWheel` opened with `UiWheelEntry` entries ended (since 1.0).
+- `DisplayName { get; init; } -> string` — The labels along `UiWheelPick.Path` ("Pets / Wolf / Call"), or "Cancelled"; never null.
+- `Entry { get; init; } -> UiWheelEntry?` — The entry the player chose (the object the wheel was opened with), or null when the wheel was cancelled or closed.
+- `IsCancelled { get; } -> bool` — The wheel was cancelled or closed: there is no `UiWheelPick.Entry`.
+- `static None { get; } -> UiWheelPick` — The cancelled result: no entry, an empty path.
+- `Path { get; init; } -> IReadOnlyList<int>` — Where `UiWheelPick.Entry` is: its index in the first ring, then in that entry's children, and so on (`[0, 2, 1]`).
 
 ## UiWindow — A Kiln window (Forge: a Screen).
 - `ContentScale { get; set; } -> float` `0.2.60` — The window's `UiWindowOptions.ContentScale` now: the multiplier on `UiDraw.Scale` and what follows it inside the...

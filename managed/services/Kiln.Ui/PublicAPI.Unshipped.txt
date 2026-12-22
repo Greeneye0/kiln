@@ -21,8 +21,43 @@ Kiln.UiTableSort.Direction.init -> void
 Kiln.UiTableSort.Equals(Kiln.UiTableSort other) -> bool
 Kiln.UiTableSort.UiTableSort() -> void
 Kiln.UiTableSort.UiTableSort(int Column, Kiln.UiSortDirection Direction, bool Changed) -> void
+Kiln.UiWheel.Items.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiWheelEntry!>!
+Kiln.UiWheel.Picked.get -> System.Threading.Tasks.Task<Kiln.UiWheelPick!>!
+Kiln.UiWheelEntry
+Kiln.UiWheelEntry.<Clone>$() -> Kiln.UiWheelEntry!
+Kiln.UiWheelEntry.Children.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiWheelEntry!>!
+Kiln.UiWheelEntry.Children.init -> void
+Kiln.UiWheelEntry.DisplayName.get -> string!
+Kiln.UiWheelEntry.Equals(Kiln.UiWheelEntry? other) -> bool
+Kiln.UiWheelEntry.Label.get -> string!
+Kiln.UiWheelEntry.Label.init -> void
+Kiln.UiWheelEntry.UiWheelEntry() -> void
+Kiln.UiWheelPick
+Kiln.UiWheelPick.<Clone>$() -> Kiln.UiWheelPick!
+Kiln.UiWheelPick.DisplayName.get -> string!
+Kiln.UiWheelPick.DisplayName.init -> void
+Kiln.UiWheelPick.Entry.get -> Kiln.UiWheelEntry?
+Kiln.UiWheelPick.Entry.init -> void
+Kiln.UiWheelPick.Equals(Kiln.UiWheelPick? other) -> bool
+Kiln.UiWheelPick.IsCancelled.get -> bool
+Kiln.UiWheelPick.Path.get -> System.Collections.Generic.IReadOnlyList<int>!
+Kiln.UiWheelPick.Path.init -> void
+Kiln.UiWheelPick.UiWheelPick() -> void
+const Kiln.UiWheel.MaxRings = 3 -> int
 override Kiln.UiTableSort.GetHashCode() -> int
+override Kiln.UiWheelEntry.Equals(object? obj) -> bool
+override Kiln.UiWheelEntry.GetHashCode() -> int
+override Kiln.UiWheelEntry.ToString() -> string!
+override Kiln.UiWheelPick.Equals(object? obj) -> bool
+override Kiln.UiWheelPick.GetHashCode() -> int
+override Kiln.UiWheelPick.ToString() -> string!
+static Kiln.Ui.OpenWheel(System.Collections.Generic.IReadOnlyList<Kiln.UiWheelEntry!>! entries, System.Action<Kiln.UiWheelPick!>? onResult = null, Kiln.UiWheelOptions? options = null) -> Kiln.UiWheel?
 static Kiln.UiTableSort.operator !=(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
 static Kiln.UiTableSort.operator ==(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
+static Kiln.UiWheelEntry.operator !=(Kiln.UiWheelEntry? left, Kiln.UiWheelEntry? right) -> bool
+static Kiln.UiWheelEntry.operator ==(Kiln.UiWheelEntry? left, Kiln.UiWheelEntry? right) -> bool
+static Kiln.UiWheelPick.None.get -> Kiln.UiWheelPick!
+static Kiln.UiWheelPick.operator !=(Kiln.UiWheelPick? left, Kiln.UiWheelPick? right) -> bool
+static Kiln.UiWheelPick.operator ==(Kiln.UiWheelPick? left, Kiln.UiWheelPick? right) -> bool
 ~override Kiln.UiTableSort.Equals(object obj) -> bool
 ~override Kiln.UiTableSort.ToString() -> string
