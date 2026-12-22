@@ -423,8 +423,13 @@ public sealed unsafe class GameScreenRowsLifetimeTests
         {
             try
             {
-                Assert.Throws<InvalidOperationException>(() =>
-                    GameScreenRowsRuntime.Set(mod, "late", new GameScreenRow(HudScreen.FlameAltar, "Late")));
+                ModContext.CurrentMod = mod;
+                try
+                {
+                    Assert.Throws<InvalidOperationException>(() =>
+                        GameScreenRowsRuntime.Set(mod, "late", new GameScreenRow(HudScreen.FlameAltar, "Late")));
+                }
+                finally { ModContext.CurrentMod = null; }
                 GameScreenRowsRuntime.Tick(On(HudScreen.FlameAltar, 1));
                 Assert.Empty(FakeScreenRows.Sets);
             }

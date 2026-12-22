@@ -237,7 +237,8 @@ internal static unsafe class UiConfirm
                 case BufferTooSmall:
                     throw new InvalidOperationException("Ui.Confirm refused: 64 questions wait already, or the mod's text budget or rate refused a text (kiln.log names a refused text)");
                 case Revoked:
-                    throw new InvalidOperationException("the mod is unloading");
+                    UiModCalls.Refuse(mod);
+                    return Task.FromResult(false);
                 default:
                     throw new InvalidOperationException($"Ui.Confirm: kiln.ui.confirm refused the question ({rc})");
             }

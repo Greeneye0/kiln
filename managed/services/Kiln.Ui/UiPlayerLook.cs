@@ -89,7 +89,7 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
 
     public UiLook Kind => Look switch { "translucent" => UiLook.Translucent, "kiln" => UiLook.Kiln, "theme" => UiLook.Theme, _ => UiLook.Game };
 
-    public UiPlayerLook ToPublic() => new(Kind, Kind == UiLook.Theme && Theme.Length > 0 ? Theme : null, Background, Opacity, Scale);
+    public UiPlayerLook ToPublic() => new(Kind, Kind == UiLook.Theme && Theme.Length > 0 ? UiThemes.IdNow(Theme) : null, Background, Opacity, Scale);
 }
 
 internal static unsafe class PlayerLook
@@ -539,15 +539,15 @@ internal static class LookPage
             labels.Add(KilnText.T("settings.look.theme", ("theme", t.DisplayName), ("mod", t.ModName)));
             ids.Add("theme:" + t.Id);
         }
-        if (cur.Kind == UiLook.Theme && cur.Theme.Length > 0 && !offered.Any(t => t.Id == cur.Theme))
+        if (cur.Kind == UiLook.Theme && cur.Theme.Length > 0 && !offered.Any(t => t.Id == UiThemes.IdNow(cur.Theme)))
         {
             labels.Add(KilnText.T("settings.look.theme_missing", ("theme", cur.Theme)));
-            ids.Add("theme:" + cur.Theme);
+            ids.Add(IdOf(cur));
         }
         return (labels.ToArray(), ids.ToArray());
     }
 
-    internal static string IdOf(LookSettings s) => s.Kind == UiLook.Theme ? "theme:" + s.Theme : s.Look;
+    internal static string IdOf(LookSettings s) => s.Kind == UiLook.Theme ? "theme:" + UiThemes.IdNow(s.Theme) : s.Look;
 
     internal static LookSettings Pick(LookSettings cur, string id) =>
         id.StartsWith("theme:", StringComparison.Ordinal) ? cur with { Look = "theme", Theme = id[6..] } : cur with { Look = id };

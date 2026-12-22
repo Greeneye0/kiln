@@ -9,7 +9,7 @@ namespace DocSnippets.docs_ui_5
     {
         public async Task Run()
         {
-#line 338 "docs/kiln/ui.md"
+#line 340 "docs/kiln/ui.md"
 _window = Ui.Window("Perennial Crops", Draw, new UiWindowOptions { RememberPlacement = true });
 // ... when a change waits for the next game start:
 _window.TitleNote = "restart needed";   // "PERENNIAL CROPS  RESTART NEEDED" in the title row, the note muted
@@ -34,7 +34,7 @@ namespace DocSnippets.docs_ui_6
     {
         public async Task Run()
         {
-#line 362 "docs/kiln/ui.md"
+#line 364 "docs/kiln/ui.md"
 if (ui.BeginTableWith("cats",
         new UiTableColumn("Shown", 56, UiColumnSizing.Fixed, TextAlign.Center, NoResize: true),
         new UiTableColumn("Name"),                                   // takes what the others leave
@@ -73,7 +73,7 @@ namespace DocSnippets.docs_ui_7
     {
         public async Task Run()
         {
-#line 416 "docs/kiln/ui.md"
+#line 418 "docs/kiln/ui.md"
 if (ui.BeginTableWith("cats", new UiTableOptions { Sortable = true },
         new UiTableColumn("Name"),
         new UiTableColumn("Cost", 60, UiColumnSizing.Fixed)))
@@ -112,7 +112,7 @@ namespace DocSnippets.docs_ui_8
     {
         public async Task Run()
         {
-#line 459 "docs/kiln/ui.md"
+#line 461 "docs/kiln/ui.md"
 var card = Ui.Window("Shaper", Draw, new UiWindowOptions { ContentScale = 0.8f });  // 20 % smaller from its first frame
 // later, when the player picks the compact card in the mod's settings (applied on the next frame):
 card.ContentScale = compact ? 0.7f : 0.8f;
@@ -131,7 +131,7 @@ namespace DocSnippets.docs_ui_19
     }
     public sealed partial class Snippet : Mod
     {
-#line 1356 "docs/kiln/ui.md"
+#line 1358 "docs/kiln/ui.md"
 private Color _cloak = new(176, 32, 32);
 private static readonly Color[] Dyes = [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)];
 
