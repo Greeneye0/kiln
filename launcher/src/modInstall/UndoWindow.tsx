@@ -3,9 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useT } from "../i18n";
-import { Button, Modal } from "../ui";
+import { Button } from "../ui";
 import { keyOf, type PreviewMod } from "./api";
 import { closeWindow, undoNow, type Win } from "./flows";
+import { Frame } from "./Frame";
 
 export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
   const t = useT();
@@ -17,12 +18,12 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
 
   if (!preview.possible) {
     return (
-      <Modal open onClose={closeWindow} title={t("modInstall.undo.title")} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
+      <Frame onClose={closeWindow} title={t("modInstall.undo.title")} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
         <div className="k-mi" data-testid="undo-window">
           <p>{t("modInstall.undo.no")}</p>
           {preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
         </div>
-      </Modal>
+      </Frame>
     );
   }
 
@@ -53,7 +54,7 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
   };
 
   return (
-    <Modal open onClose={closeWindow} title={t("modInstall.undo.title")} width={560}
+    <Frame onClose={closeWindow} title={t("modInstall.undo.title")} width={560} backLabel={t("common.cancel")}
       footer={<>
         <Button variant="ghost" onClick={closeWindow}>{t("common.cancel")}</Button>
         <Button variant="primary" data-testid="undo-go" loading={working} onClick={() => void go()}>{t("modInstall.undo.action")}</Button>
@@ -71,6 +72,6 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
         </ul>
         {preview.leaves.length > 0 && <p className="k-mi-note">{t("modInstall.undo.leaves", { names: list.format(preview.leaves) })}</p>}
       </div>
-    </Modal>
+    </Frame>
   );
 }

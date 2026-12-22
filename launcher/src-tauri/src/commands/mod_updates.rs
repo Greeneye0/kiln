@@ -477,7 +477,7 @@ mod imp {
             let entry = |id: u64, from: &str, to: &str, created: &str, undone: bool| history::Entry {
                 id, at: String::new(), profile: "main".into(), created: created.into(), names: vec!["Lamp".into()],
                 changes: vec![before::Change { kind: ModKind::Kiln, id: "lamp".into(), from: at(from), to: at(to) }],
-                added: Vec::new(), switched_on: Vec::new(), taken: Default::default(), undone,
+                added: Vec::new(), switched_on: Vec::new(), taken: Default::default(), notes: Vec::new(), undone,
             };
             let root = std::env::temp_dir().join(format!("kiln-launcher-go-back-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);

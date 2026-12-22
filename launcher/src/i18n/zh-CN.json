@@ -9849,7 +9849,7 @@
     "failedTitle": "更新没有生效",
     "why": {
       "notChecked": "无法检查 {name}。请重新检查。",
-      "sourceMoved": "{name} 现在指向了另一个更新来源。请在模组菜单中确认,然后重新检查。",
+      "sourceMoved": "{name} 的更新来源已变更。需要先确认新来源。",
       "notNewer": "{name} 没有更新的版本。",
       "noChecksum": "Kiln 无法核对 {name} 的下载文件。请从它的页面获取。",
       "needsNewerKiln": "{name} {version} 需要更新版本的 Kiln。",

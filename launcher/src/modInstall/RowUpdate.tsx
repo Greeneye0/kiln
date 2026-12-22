@@ -19,7 +19,7 @@ const open = (url: string) => {
 };
 
 /** "Update 1.5.0", or the words for the same number uploaded again. */
-const updateLabel = (t: ReturnType<typeof useT>, offer: Offer) =>
+export const updateLabel = (t: ReturnType<typeof useT>, offer: Offer) =>
   offer.version === offer.from.version ? t("modInstall.newUpload") : t("modInstall.update", { version: offer.version });
 
 /** The Update button. It stays the same button while it works, so the keyboard and the row keep their place; when it goes

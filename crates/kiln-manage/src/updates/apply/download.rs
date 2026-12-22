@@ -89,7 +89,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
 
 /// Two downloads of one file would write into the same part: a pass that updates by itself, the player's Update and a
 /// second launcher go one after the other, and the later one finds what the first brought.
-fn alone(dirs: &DataDirs, progress: &mut dyn Progress) -> Result<LockedFile> {
+pub(crate) fn alone(dirs: &DataDirs, progress: &mut dyn Progress) -> Result<LockedFile> {
     let path = crate::updates::root_of(dirs).join("download.lock");
     std::fs::create_dir_all(crate::updates::root_of(dirs))?;
     let file = std::fs::File::create(&path).map_err(crate::util::io_at(&path, "opening"))?;
@@ -107,7 +107,7 @@ fn alone(dirs: &DataDirs, progress: &mut dyn Progress) -> Result<LockedFile> {
 }
 
 /// Downloads older than [`KEEP_DOWNLOADS`].
-fn drop_old(dirs: &DataDirs) {
+pub(crate) fn drop_old(dirs: &DataDirs) {
     for e in std::fs::read_dir(download_dir(dirs)).into_iter().flatten().flatten() {
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > KEEP_DOWNLOADS);
         if old {
@@ -232,25 +232,33 @@ fn github_file(ctx: &Ctx, m: &PlanMod, repository: &str, tag: &str, asset: &str,
     {
         return Err(Error::new(ErrorCode::Refused, format!("{}: the release names a file Kiln won't fetch.", m.name)));
     }
-    let folder = download_dir(ctx.dirs).join(&sha256[..16]);
-    let file = folder.join(asset);
-    if crate::hash::sha256_file(&file).is_ok_and(|(sha, _)| sha == sha256) {
+    let url = format!("https://github.com/{repository}/releases/download/{}/{}", segment(tag), segment(asset));
+    let client = Client::new(github::policy().plain_host("github.com"), ctx.github, &github::user_agent());
+    let pinned = PinnedFile { name: asset, label: &m.name, url: &url, size, sha256, redirects: &github::ASSET_HOSTS };
+    pinned_file(ctx.dirs, &client, &pinned, "GitHub", "its release lists", progress)
+}
+
+/// A file a source lists with its size and SHA-256, downloaded into `<data>/updates/download/<sha256, 16 characters>`
+/// (one already there with those bytes is used). The caller holds [`alone`]. `from`: who answered; `listed`: what names
+/// the file.
+pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile, from: &str, listed: &str, progress: &mut dyn Progress)
+                          -> Result<PathBuf> {
+    let (name, size) = (pinned.label, pinned.size);
+    let folder = download_dir(dirs).join(&pinned.sha256[..16]);
+    let file = folder.join(pinned.name);
+    if crate::hash::sha256_file(&file).is_ok_and(|(sha, _)| sha == pinned.sha256) {
         return Ok(file);
     }
     room(&folder, size)?;
     // and for what it unpacks to
-    room(&ctx.dirs.library(), size.saturating_mul(3))?;
+    room(&dirs.library(), size.saturating_mul(3))?;
     std::fs::create_dir_all(&folder).map_err(crate::util::io_at(&folder, "creating"))?;
-    let url = format!("https://github.com/{repository}/releases/download/{}/{}", segment(tag), segment(asset));
-    let client = Client::new(github::policy().plain_host("github.com"), ctx.github, &github::user_agent());
-    let pinned = PinnedFile { name: asset, label: &m.name, url: &url, size, sha256, redirects: &github::ASSET_HOSTS };
-    let name = &m.name;
-    crate::fetch::fetch(&folder, &pinned, &client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {
+    crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {
         Stop::Canceled => Error::new(ErrorCode::Canceled, "The update was canceled."),
         Stop::TooLong | Stop::Short(_) | Stop::Mismatch => Error::new(ErrorCode::HashMismatch,
-            format!("The download of {name} isn't the file its release lists, so Kiln didn't install it. Try again later.")),
+            format!("The download of {name} isn't the file {listed}, so Kiln didn't install it. Try again later.")),
         Stop::Status(status) => Error::new(ErrorCode::Network,
-            format!("Couldn't download {name}: GitHub says {}.", crate::fetch::status_means(status))),
+            format!("Couldn't download {name}: {from} says {}.", crate::fetch::status_means(status))),
         Stop::Lost(_) => Error::new(ErrorCode::Network,
             format!("The download of {name} broke off. Try again: it continues where it stopped.")),
         Stop::Disk(e) => Error::new(e.code, format!("Kiln couldn't write the download of {name}: {}", e.message)),

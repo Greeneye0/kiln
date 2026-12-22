@@ -332,6 +332,7 @@ fn finish(dirs: &DataDirs, journal: &Journal) -> Result<()> {
         added: journal.added.clone(),
         switched_on: journal.switched_on.clone(),
         taken: journal.taken.clone(),
+        notes: journal.ready.notes.iter().chain(&journal.taken.notes).cloned().collect(),
         undone: false,
     };
     history::record(dirs, entry)?;
@@ -347,6 +348,9 @@ fn activated(dirs: &DataDirs, done: Done, progress: &mut dyn Progress) -> Outcom
         Done::Outcome(o) => o,
         Done::Saved(mut s) => {
             (s.activated, s.not_activated) = crate::modpack::pack::activate_loaded(dirs, &s.profile, progress);
+            // (the outcome says it too: a list that cannot be written changes nothing about the update)
+            let notes: Vec<String> = s.notes.iter().chain(&s.not_activated).cloned().collect();
+            let _ = history::note(dirs, s.history, &notes);
             Outcome::Updated(s)
         }
     }
@@ -416,7 +420,7 @@ pub(super) fn recover(ctx: &Ctx) -> Result<Vec<String>> {
                 // no other switch before this one is written down: it would take the journal's place
                 finish(ctx.dirs, &journal).map_err(|e| Error::new(e.code,
                     format!("The update of {list} is in, but Kiln couldn't write it down yet, so it can't start another one: {}", e.message)))?;
-                (vec![format!("Kiln finished updating {list}.")], Some(p.id))
+                (vec![format!("Kiln finished updating {list}.")], Some((p.id, journal.history)))
             }
             // its mods are neither as before nor as after: whoever changed them since had a reason, and the copy stays
             Some(p) if !journal.ready.mods.iter().all(|m| untouched(&p, m)) => {
@@ -431,10 +435,11 @@ pub(super) fn recover(ctx: &Ctx) -> Result<Vec<String>> {
         }
     };
     let mut notes = notes;
-    if let Some(id) = saved
+    if let Some((id, history)) = saved
         && env::running(ctx, &id).is_ok_and(|g| g.is_none())
     {
         let (_, not) = crate::modpack::pack::activate_loaded(ctx.dirs, &id, &mut NoProgress);
+        let _ = history::note(ctx.dirs, history, &not);
         notes.extend(not);
     }
     Ok(notes)

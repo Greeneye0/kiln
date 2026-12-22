@@ -47,6 +47,8 @@ export interface HistoryEntry {
   id: number; at: string; profile: ProfileId; names: string[];
   changes: { kind: ModKind; id: string; from: LibraryRef; to: LibraryRef }[];
   added: LibraryRef[]; undone: boolean;
+  /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
+  notes: string[];
 }
 export type DataState = "none" | "same" | "changed" | "noCopy";
 export interface PreviewMod {

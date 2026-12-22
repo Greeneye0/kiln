@@ -22,6 +22,7 @@ import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
 import { useEnsureProfile } from "../../shell/firstRun";
+import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
 import { ModIcon, iconRef } from "../../shell/modIcons";
 import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
@@ -59,11 +60,16 @@ export default function Mods() {
   const mods = useMods(game);
   useEnsureProfile(game);
   const updates = useQuery({ ...modUpdatesQueryOptions(), enabled: newLook });
+  // installing updates (../../modInstall): null in a build that installs none, and until the check has answered
+  const mi = useModInstall(game, mods);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState<RemoveTarget | null>(null);
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
   const [companionMenuKey, setCompanionMenuKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  /** A page opened from the selection menu: the row it goes back to. */
+  const backToRow = useRef<string | null>(null);
+  useEffect(() => { if (!detailKey) backToRow.current = null; }, [detailKey]);
   const [busy, setBusy] = useState<string | null>(null);
   const [ackedClashesOpen, setAckedClashesOpen] = useState(false);
   const foreignClashesQuery = useForeignClashes(game, mods);
@@ -225,12 +231,16 @@ export default function Mods() {
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
       });
     } });
+  } else if (focus && !focus.found && deckHasPage(mi, focus)) {
+    const key = focus.key;
+    actions.push({ button: "y", label: t("newLook.deck.modDetails"), run: () => setDetailKey(key) });
   }
   const companionMenuRow = companionMenuKey ? visibleRows.find((r) => r.key === companionMenuKey && r.pairedCompanion) ?? null : null;
   useEffect(() => {
     if (companionMenuKey && !mods.loading && !companionMenuRow) setCompanionMenuKey(null);
   }, [companionMenuKey, mods.loading, companionMenuRow]);
-  const detailRow = detailKey ? visibleRows.find((r) => r.key === detailKey) ?? null : null;
+  const detailRow = detailKey ? visibleRows.find((r) => r.key === detailKey) ?? mods.rows.find((r) => r.key === detailKey) ?? null : null;
+  useAskedPage((key) => { setDetailKey(key); return true; });
   useEffect(() => {
     if (detailKey && !mods.loading && !detailRow) setDetailKey(null);
   }, [detailKey, mods.loading, detailRow]);
@@ -253,12 +263,16 @@ export default function Mods() {
   };
   const updateOf = (r: ModRow): ModUpdateStatus | undefined => (newLook && !r.found ? statusOf(updates.data, r.kind, r.id) : undefined);
   const endOf = (r: ModRow) => {
-    if (!newLook) return word(r);
+    // where Kiln installs updates, what the row can take is what it says; else what the check found
+    const install = mi && r.entry && !r.found ? mi : null;
+    const badge = install && deckRowBadge(install, r, t);
+    if (!newLook) return badge ? <span className="deck-nl-mod-end">{badge} {word(r)}</span> : word(r);
     const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? badgeWord(KIND_SHORT[r.kind]) : "";
     const upd = updateOf(r);
-    const showUpdate = noticeable(upd, r.entry?.version) && up.hasUpdate(upd);
+    const showUpdate = !install && noticeable(upd, r.entry?.version) && up.hasUpdate(upd);
     return (
       <span className="deck-nl-mod-end">
+        {badge}
         {showUpdate && <span className="deck-nl-badge update">{up.updateWords(upd).word}</span>}
         {kindBadge && <span className="deck-nl-badge" data-engine={r.kind ?? undefined}>{kindBadge}</span>}
         {r.found && word(r)}
@@ -276,6 +290,7 @@ export default function Mods() {
       r.duplicates || comp?.duplicates ? t("shell.mods.duplicate") : "",
       compBadge,
       !r.found && r.note ? r.note.text : "",
+      ...(r.found ? [] : deckRowWords(mi, r, t)),
       compIssue,
       r.age && r.age !== r.note ? r.age.text : "",
       r.beta?.text ?? "",
@@ -298,6 +313,7 @@ export default function Mods() {
         </DeckButton>
       ))}
       <ForeignClashNotice game={game} mods={mods} deck />
+      {game && installed && !mods.error && <DeckUpdateButtons mi={mi} onFocus={() => setFocusKey(null)} />}
       {newLook && game && installed && !mods.error && (
         <div className="deck-places deck-nl-mods-quick" role="group" aria-label={t("deck.app.tabs.addMods")}>
           <DeckButton id="mods-add-folder" primary={!visibleRows.length && !mods.loading} a={t("common.open")} onClick={() => nav("/deck/add")}>
@@ -374,6 +390,10 @@ export default function Mods() {
             <Row id="sel-remove" title={t("deck.mods.removeEllipsis")} sub={running ? t("deck.shared.closeGameFirst") : picked.length > toRemove.length ? t("deck.mods.ofSkipped", { n: toRemove.length, total: picked.length, skipped: picked.length - toRemove.length, why: notRemovableText() }) : t("deck.mods.of", { n: toRemove.length, total: picked.length })} a={t("common.remove")}
               disabled={running || !toRemove.length} onClick={() => { setSelMenu(false); setRemovingMany(expandPairedRemovals(toRemove)); }} />
             <Row id="sel-clear" title={t("deck.mods.clear")} sub={t("deck.mods.unselectAll", { count: picked.length })} a={t("deck.mods.clear")} onClick={() => { setSelection(gid, owner, NONE); setSelMenu(false); }} />
+            {/* the Classic look's way to any mod's page: its Y may be busy, or have nothing to say yet */}
+            {!newLook && mi && picked.length === 1 && !picked[0].found && picked[0].entry && (
+              <Row id="sel-details" title={t("newLook.deck.modDetails")} sub={labelOf(picked[0])} a={t("common.open")} onClick={() => { setSelMenu(false); backToRow.current = `mod-${picked[0].kind}-${picked[0].id}`; setDetailKey(picked[0].key); }} />
+            )}
           </div>
         </Dialog>
       )}
@@ -505,8 +525,9 @@ export default function Mods() {
         </Dialog>
         );
       })()}
-      {newLook && detailRow && (
+      {(newLook || mi) && detailRow && (
         <ModDetailsDialog
+          mi={mi}
           row={detailRow}
           label={labelOf(detailRow)}
           fullLabelOf={fullLabelOf}
@@ -531,12 +552,26 @@ export default function Mods() {
           onSetVersion={(version, hash) => mods.setVersion(detailRow, version, hash)}
           onToggleCompanion={(comp, target) => mods.toggleCompanion(detailRow, comp, target)}
           onRemove={(target) => { setDetailKey(null); setRemoving(target); }}
-          onClose={() => setDetailKey(null)}
+          onClose={() => {
+            setDetailKey(null);
+            if (backToRow.current) focusRow(backToRow.current);
+            backToRow.current = null;
+          }}
         />
       )}
       <AcknowledgedClashesModal open={ackedClashesOpen} onClose={() => setAckedClashesOpen(false)} game={game} mods={mods} deck />
     </Screen>
   );
+}
+
+/** Focus on a row of this screen once the dialog over it is gone. */
+function focusRow(id: string) {
+  let tries = 0;
+  const timer = setInterval(() => {
+    const row = document.querySelector<HTMLElement>(`[data-deck-screen="mods"]:not([inert]) [data-deck-id="${CSS.escape(id)}"]`);
+    if (++tries > 30 || row) clearInterval(timer);
+    row?.focus({ preventScroll: true });
+  }, 20);
 }
 
 /** Mod icon + lit indicator dot/ring at Deck scale (non-interactive, sits inside the Row button). */
@@ -551,9 +586,10 @@ function DeckModIcon({ row }: { row: ModRow }) {
 
 /** Compact controller-navigable mod details dialog (opened via Y in New Look Mods). */
 function ModDetailsDialog({
-  row, label, fullLabelOf, updateStatus, nexusEnabled, loaded, running, cooking,
+  mi, row, label, fullLabelOf, updateStatus, nexusEnabled, loaded, running, cooking,
   cookable, companionCookable, onToggle, onFix, onCook, onSetVersion, onToggleCompanion, onRemove, onClose,
 }: {
+  mi: ModInstall | null;
   row: ModRow;
   label: string;
   fullLabelOf: (r: ModRow) => string;
@@ -587,8 +623,10 @@ function ModDetailsDialog({
       ? (comp.on ? t("companions.detailActive") : t("companions.detailOptedOut"))
       : (row.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod"))))
     : "";
-  const updWords = updateStatus?.source ? up.updateWords(updateStatus) : null;
-  const updPage = updateStatus ? up.pageOf(updateStatus) : null;
+  // where Kiln installs updates, its part of the page says it all; the check's own words stay for builds that do not
+  const install = mi && row.entry && !row.found ? mi : null;
+  const updWords = !install && updateStatus?.source ? up.updateWords(updateStatus) : null;
+  const updPage = !install && updateStatus ? up.pageOf(updateStatus) : null;
   const safeHome = info.homepage ? safeExternalUrl(info.homepage) : null;
   const sideText = info.side === "client" ? t("mods.details.sideClient")
     : info.side === "server" ? t("mods.details.sideServer")
@@ -596,7 +634,8 @@ function ModDetailsDialog({
   const versions = !row.found && loaded && row.lib && row.lib.versions.length > 1 ? row.lib.versions : [];
 
   return (
-    <Dialog name="mod-details" title={label || t("newLook.deck.detailsTitle")} wide onClose={onClose} backLabel={t("common.close")}>
+    <Dialog name="mod-details" title={label || t("newLook.deck.detailsTitle")} wide onClose={onClose} backLabel={t("common.close")}
+      actions={install ? deckPageActions(install, row, t) : undefined}>
       <div className="deck-nl-details-head">
         <DeckModIcon row={row} />
         <div className="deck-nl-details-meta">
@@ -611,6 +650,8 @@ function ModDetailsDialog({
           )}
         </div>
       </div>
+
+      {install && <DeckModUpdate mi={install} mod={row} />}
 
       <p className="deck-nl-details-desc">
         {info.description ?? (info.found ? t("mods.details.foundEmpty") : t("mods.details.noDescription"))}
@@ -635,6 +676,7 @@ function ModDetailsDialog({
         ) : (
           <Row
             id="detail-toggle"
+            autoFocus={!!install}
             title={row.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")}
             sub={row.note?.text}
             end={<Word tone={row.on ? "ember" : "idle"}>{row.on ? t("deck.shared.on") : t("deck.shared.off")}</Word>}

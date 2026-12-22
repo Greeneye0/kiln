@@ -17,16 +17,18 @@ import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayContro
 import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
 import { useGameActive } from "../shell/gameActive";
+import { DeckUpdatesWatcher } from "../modInstall";
 import { startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
 import { menuPress } from "../ui/Menu";
-import { focusable, focusFirst, move } from "./focus";
+import { focusable, focusRest, move } from "./focus";
 import { createFocusRing, KEEP_FOCUS_OBSERVE, ringMode, type FocusRing } from "./focusRing";
 import { flashGlyph, inactive, pillPlace, pressButton, pressDown, refuse, slideFor, tabSlide, type Held, type SlideAsk } from "./deckMotion";
 import { Glyph, useGlyphStyle } from "./glyphs";
 import { isDir, nativeReaderOff, nativeReaderOn, useDeckInput, usePads, type Press } from "./input";
+import { useSettle } from "./settle";
 import { topLayer, useInertBelowTop, useLayers, type DeckAction } from "./layers";
 import { DeckToaster, Dialog, Row } from "./ui";
 import { DeckDataFolderNotice } from "./DataFolder";
@@ -142,6 +144,8 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
   const { pathname } = useLocation();
   useEffect(() => {
     let raf = 0;
+    let last: string | null = null;
+    const onIn = (e: FocusEvent) => { last = (e.target as HTMLElement).dataset?.deckId ?? null; };
     const ensure = () => {
       raf = 0;
       const a = document.activeElement;
@@ -149,7 +153,7 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
       if (!scope || scope.hasAttribute("inert") || scope.closest("[inert]")) return;
       if (a?.closest(".k-action-menu")) return;
       if (a instanceof HTMLElement && scope.contains(a) && focusable(a)) return;
-      focusFirst(scope);
+      focusRest(scope, last);
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(ensure); };
     const onOut = () => setTimeout(schedule, 0);
@@ -159,12 +163,14 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
     });
     // nodes only: the running game's clock (ElapsedClock) changes its text in place, characterData, and schedules nothing
     if (root.current) mo.observe(root.current, KEEP_FOCUS_OBSERVE);
+    document.addEventListener("focusin", onIn);
     document.addEventListener("focusout", onOut);
     window.addEventListener("focus", schedule);
     schedule();
     return () => {
       cancelAnimationFrame(raf);
       mo.disconnect();
+      document.removeEventListener("focusin", onIn);
       document.removeEventListener("focusout", onOut);
       window.removeEventListener("focus", schedule);
     };
@@ -233,6 +239,7 @@ export default function DeckApp() {
   useScale();
   useNative();
   useInertBelowTop();
+  useSettle();
   const nav = useNavigate();
   const loc = useLocation();
   const root = useRef<HTMLDivElement>(null);
@@ -344,7 +351,7 @@ export default function DeckApp() {
     switch (p.button) {
       case "a": {
         const el = document.activeElement as HTMLElement | null;
-        if (!el || !scope.contains(el) || el === scope || !focusable(el)) { focusFirst(scope); return; }
+        if (!el || !scope.contains(el) || el === scope || !focusable(el)) { focusRest(scope); return; }
         // parked (aria-disabled: Play while the game starts, a profile that cannot load mid-game): it shakes; its own
         // click still runs (some say why they wait)
         if (inactive(el)) { refuse(el, root.current, "a"); el.click(); return; }
@@ -413,6 +420,9 @@ export default function DeckApp() {
       <HintBar press={press} newLook={newLook} />
       {menu && <MenuDialog onClose={() => setMenu(false)} />}
       <div className="deck-overlays" />
+      {/* the daily check of mod updates and what installs by itself after it, as in the desktop shell; only in a build that
+          installs them */}
+      <DeckUpdatesWatcher />
       <CommunityDeckHost />
       <DeckNxm />
       <DeckCrucibleHost />

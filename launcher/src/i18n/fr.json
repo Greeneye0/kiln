@@ -9641,7 +9641,7 @@
     "failedTitle": "La mise à jour n'a pas été installée",
     "why": {
       "notChecked": "Impossible de vérifier {name}. Vérifiez à nouveau.",
-      "sourceMoved": "{name} indique désormais une autre source de mise à jour. Confirmez-la dans le menu du mod, puis vérifiez à nouveau.",
+      "sourceMoved": "La source de mise à jour de {name} a changé d'adresse. Elle doit d'abord être confirmée.",
       "notNewer": "{name} n'a pas de version plus récente.",
       "noChecksum": "Kiln ne peut pas vérifier le téléchargement de {name}. Récupérez-le sur sa page.",
       "needsNewerKiln": "{name} {version} demande un Kiln plus récent.",

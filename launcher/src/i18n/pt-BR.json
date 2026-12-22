@@ -9478,7 +9478,7 @@
     "failedTitle": "A atualização não entrou",
     "why": {
       "notChecked": "Não foi possível verificar {name}. Verifique de novo.",
-      "sourceMoved": "{name} agora indica outro lugar para atualizar. Confirme no menu do mod e verifique de novo.",
+      "sourceMoved": "A fonte de atualizações de {name} mudou de lugar. Primeiro é preciso confirmá-la.",
       "notNewer": "{name} não tem versão mais nova.",
       "noChecksum": "O Kiln não consegue verificar o download de {name}. Pegue o arquivo na página do mod.",
       "needsNewerKiln": "{name} {version} precisa de um Kiln mais novo.",

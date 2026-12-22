@@ -9478,7 +9478,7 @@
     "failedTitle": "Das Update wurde nicht eingebaut",
     "why": {
       "notChecked": "{name} konnte nicht geprüft werden. Prüfe erneut.",
-      "sourceMoved": "{name} nennt jetzt eine andere Update-Quelle. Bestätige sie im Menü der Mod und prüfe dann erneut.",
+      "sourceMoved": "Die Update-Quelle von {name} ist umgezogen. Sie muss erst bestätigt werden.",
       "notNewer": "Von {name} gibt es keine neuere Version.",
       "noChecksum": "Kiln kann den Download von {name} nicht prüfen. Hol ihn von der Seite der Mod.",
       "needsNewerKiln": "{name} {version} braucht ein neueres Kiln.",
