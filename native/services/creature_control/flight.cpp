@@ -109,9 +109,10 @@ struct Flight {
     float height = -1;
     uint64_t far_step = 0;  // the step of the last long ray that found the answer in `ground`, 0: none
     double seen_from = 0;   // the body's y when `height` was last known
-    // A call of 0.2.0-dev.33.28 has used this flight: its landing answer is kept ready, and it follows the newer rules
-    // (a fall that ends, a retry after a time-out, the first steps in the air). Without one it goes on as in 33.27.
-    bool answers = false;
+    // A call of 0.2.0-dev.33.28 has used this flight, so it follows the newer rules (a fall that ends, a retry after a
+    // time-out, the first steps in the air). Without one it goes on as in 33.27.
+    bool newer = false;
+    bool answers = false;  // somebody reads this flight or wants to land it: its landing answer is kept ready
     Look below{}, chosen{};        // the landing answers: right below, and the place last asked for
     KilnVec3 chosen_at{};
     bool chosen_new = false;       // that place hasn't had its look yet
@@ -1085,7 +1086,7 @@ Flight* flight_or_watch(KilnOwner owner, const KilnFlightAuthority& a, bool flyi
     if (i != flights.end() && i->second.owner == owner && match(i->second.authority, a)) return &i->second;
     if (!flying) return nullptr;
     Flight watch{owner, a, {}, now_ns};
-    watch.passive = watch.reached_air = watch.answers = true;
+    watch.passive = watch.reached_air = watch.newer = watch.answers = true;
     watch.phase = FlightPhase::Airborne;
     return &flights.insert_or_assign(a.body.entity, watch).first->second;
 }
@@ -1170,7 +1171,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
             const bool known = actor_flags(a->body.entity, &state);
             const bool anew = f->phase == FlightPhase::Grounded ||
                               (f->phase == FlightPhase::TimedOut && known &&
-                               ((state & kFlying) ? q.take_off : (q.take_off || f->answers) && (state & kGrounded)));
+                               ((state & kFlying) ? q.take_off : (q.take_off || f->newer) && (state & kGrounded)));
             if (!anew) {
                 if (q.take_off && f->phase == FlightPhase::Landing) {
                     // "Fly on", whatever mode it names: the flight stays in its own.
@@ -1216,7 +1217,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     f.mode = q.mode;
     f.momentum = momentum;
     f.running = running;
-    f.answers = q.take_off;
+    f.newer = f.answers = q.take_off;
     f.coasting = running;  // the speed of the run is kept, the mode takes over from it
     if ((flags & kFlying) && !action) {
         f.reached_air = true;
@@ -1226,7 +1227,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     {
         std::lock_guard lock(flights_mu);
         if (const auto old = flights.find(a->body.entity); old != flights.end() && match(old->second.authority, *a))
-            f.answers |= old->second.answers;  // the same lease went on asking
+            f.newer |= old->second.newer, f.answers |= old->second.answers;  // the same lease went on asking
         flights.insert_or_assign(a->body.entity, f);
     }
     fill(f, out);
@@ -1537,7 +1538,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             // Losing flight outside a requested touchdown is not a verified landing, even if the engine also raised its
             // grounded flag.
             if (!complete || (!flying && f.reached_air && !f.landing.active)) {
-                f.phase = complete && f.answers ? FlightPhase::Falling : FlightPhase::LostAuthority;
+                f.phase = complete && f.newer ? FlightPhase::Falling : FlightPhase::LostAuthority;
                 f.velocity = {};
                 f.clearance = -1;
                 continue;
@@ -1596,7 +1597,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                     f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, f.clearance, f.coasting);
                 } else if (controlled) {
                     f.velocity = hover_velocity(actual, move, f.tuning, dt, f.clearance, f.clearance >= 0, f.coasting);
-                } else if (f.answers && f.clearance >= 0) {
+                } else if (f.newer && f.clearance >= 0) {
                     f.velocity = actual;  // until the mode takes over, the body keeps what it has: no step writes a stop
                 }
             }
@@ -1808,6 +1809,7 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     *result = KILN_FLIGHT_NOT_STARTED;
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, q->authority);
+    if (f) f->newer = true;
     if (!f || f->phase == FlightPhase::TimedOut || f->phase == FlightPhase::Grounded) return KILN_OK;
     if (f->phase == FlightPhase::LostAuthority) {
         *result = KILN_FLIGHT_NO_AUTHORITY;
@@ -1867,7 +1869,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     };
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
-    if (f) f->answers = true;
+    if (f) f->newer = f->answers = true;
     if (!f || (flying && over(*f))) {
         // No flight of Kiln's, or one that is over: what the engine says. A body it flies is watched from here on, for its
         // height, its landing answer and kiln.world.
@@ -1964,7 +1966,7 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             out->step = step;
             return KILN_OK;
         }
-        f->answers = true;
+        f->newer = f->answers = true;
         if (site) {
             // A place not asked for before is looked at next; asking keeps it looked at.
             if (std::hypot(site->x - f->chosen_at.x, site->z - f->chosen_at.z) > 0.25 ||

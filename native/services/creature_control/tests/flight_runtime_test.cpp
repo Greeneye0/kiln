@@ -3882,6 +3882,7 @@ void test_over_but_in_the_air() {
             body.collider_enabled = true;
         } else {
             a = flying(h, 3305, profile);
+            CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
             steered(h, 3305);
             body.actor_flags = kReadyBit;
             h.tick();
