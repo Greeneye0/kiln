@@ -391,6 +391,17 @@ run_checks() {
   else
     check "a test build has no Nexus Mods build and no dev or stable manifest" check_beta_folder
   fi
+  # a test build with an SDK of its own (release.sh): nothing takes the release's number. The private words are
+  # publish.sh's to refuse (the beta can still go out without its sdk/), so here a hit warns
+  if [[ -n ${beta_sdk:-} ]] && ((!${launcher_only:-0})); then
+    check "the test build's SDK and runtime are ${name} (packages, templates, examples, build stamps; lib/beta_sdk.py)" \
+      python3 -I "$lib/beta_sdk.py" versions "$out" --name "$name"
+    if python3 -I "$lib/beta_sdk.py" words "$out" --repo "$repo" >>"$log" 2>&1; then
+      results+=("PASS  the test build's SDK holds no word of the private list")
+    else
+      results+=("WARN  the private list: publish.sh --sdk-site will refuse this SDK (see $log)")
+    fi
+  fi
   check "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime" check_direct_updater
   check "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte" check_runtime_pack
   [[ -n $rpm ]] && check "rpm contains usr/bin/kiln-launcher" check_rpm

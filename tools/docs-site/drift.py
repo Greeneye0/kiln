@@ -625,7 +625,8 @@ def check_facts(root, model):
     for f in fact_files(root):
         frel = rel(root, f)
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-            for m in re.finditer(r"Kiln\.(?:Sdk|Api|Api\.Ref|TestKit|Templates)/(\d+\.\d+\.\d+(?:-dev\.\d+(?:\.\d+)*)?)", line):
+            # a test build's SDK (1.0.0-beta.N, how to use one) is no pin of the release
+            for m in re.finditer(r"Kiln\.(?:Sdk|Api|Api\.Ref|TestKit|Templates)/(\d+\.\d+\.\d+(?:-dev\.\d+(?:\.\d+)*)?)(?!\d|-beta\.)", line):
                 if mdk and m.group(1) != mdk:
                     out.append(Finding("facts", frel, n, m.group(1), f"pins the SDK {m.group(1)}, the current one is {mdk}"))
             if re.search(r"this release|current (?:build|release|MDK)|latest", line, re.I):

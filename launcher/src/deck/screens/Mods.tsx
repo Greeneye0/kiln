@@ -278,6 +278,7 @@ export default function Mods() {
       !r.found && r.note ? r.note.text : "",
       compIssue,
       r.age && r.age !== r.note ? r.age.text : "",
+      r.beta?.text ?? "",
     ].filter(Boolean).join(" · ");
   };
 

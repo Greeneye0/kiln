@@ -116,7 +116,7 @@ from the profile or server leaves its separate settings and saved data alone.
 To let players install your `.kiln` with one click, put an install link to its https address, such as a GitHub
 release, on your own web pages: `kiln://mod?url=<encoded address>`. The launcher shows the player the site and the
 package's manifest and installs nothing until they agree; the install is the same as dropping the file. GitHub and
-Discord do not make `kiln:` links clickable; an https install page for them comes when the site opens. Format and
+Discord do not make `kiln:` links clickable; an https install page for them is planned. Format and
 checksums: [Install links](../launcher/install-links.md).
 
 ## Read files through `Context.Files`

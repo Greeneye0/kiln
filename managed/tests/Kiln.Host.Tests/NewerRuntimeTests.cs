@@ -150,6 +150,88 @@ public sealed class NewerRuntimeTests : ModsFixture
         Assert.Equal(member, NewerRuntime.MissingKilnMember(e));
     }
 
+    // The beta cases are also launcher/src/shell/betaBuild.test.ts: the launcher's row says what kiln.log says.
+    [Theory]
+    [InlineData("1.0.0+20261222.abc1234.beta.2", 2)]
+    [InlineData("1.0.0+beta.3", 3)]
+    [InlineData("1.0.0+20261222.abc1234", null)]
+    [InlineData("1.0.0", null)]
+    [InlineData("1.0.0-beta.2", null)]
+    [InlineData("1.0.0+20261222.abc1234.beta.0", null)]
+    [InlineData("1.0.0+20261222.abc1234.beta.02", null)]
+    [InlineData("1.0.0+20261222.abc1234.notbeta.2", null)]
+    [InlineData("1.0.0+20261222.abc1234.beta.2.more", null)]
+    public void A_beta_builds_stamp_names_its_number(string version, int? beta) => Assert.Equal(beta, KilnBuild.From(version, null)!.Beta);
+
+    [Theory]
+    // the same beta: nothing to say
+    [InlineData("1.0.0+20261222.a.beta.2", "1.0.0+20261223.b.beta.2", null)]
+    // the release the betas led to, a later beta, a later release
+    [InlineData("1.0.0+20261222.a.beta.2", "1.0.0+20270101.b", "built with 1.0.0 beta 2; build it again for 1.0.0")]
+    [InlineData("1.0.0+20261222.a.beta.2", "1.0.0+20261230.b.beta.3", "built with 1.0.0 beta 2; build it again for 1.0.0")]
+    [InlineData("1.0.0+20261222.a.beta.2", "1.1.0+20270201.b", "built with 1.0.0 beta 2; build it again for 1.1.0")]
+    // a newer beta than the game's: update Kiln, not the mod
+    [InlineData("1.0.0+20261230.a.beta.3", "1.0.0+20261223.b.beta.2", "built with 1.0.0 beta 3, newer than this Kiln (beta 2): update Kiln")]
+    // an older Kiln: the newer-runtime warning says it
+    [InlineData("1.0.0+20261222.a.beta.1", "0.2.0-dev.33.26+20261222.b", null)]
+    [InlineData("1.1.0+20270201.a.beta.1", "1.0.0+20270101.b", null)]
+    // a mod built with a release, on a beta: no beta of its own to name
+    [InlineData("1.0.0+20270101.a", "1.0.0+20261222.b.beta.1", null)]
+    public void Names_the_beta_a_mod_was_built_with(string built, string runtime, string? said) =>
+        Assert.Equal(said, KilnBuild.From(built, null)!.BetaNote(KilnBuild.From(runtime, null)!));
+
+    private static readonly KilnBuild Beta2 = new("1.0.0+20261222.abc1234.beta.2", "2026-12-22T10:00:00Z");
+    private static readonly KilnBuild Final = new("1.0.0+20270110.def5678", "2027-01-10T10:00:00Z");
+
+    [Fact]
+    public void A_mod_built_with_a_beta_loads_on_the_release_and_is_told_once()
+    {
+        var path = Path.Combine(InstallHello(), Manifest.FileName);
+        var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        json["kilnBuild"] = new JsonObject { ["version"] = Beta2.Version, ["created"] = Beta2.Created };
+        File.WriteAllText(path, json.ToJsonString());
+        var host = new FakeHost();
+        using var mods = NewManager(host, new ModManagerOptions { KilnBuild = Final });
+        mods.LoadAll();
+        var mod = Assert.Single(mods.Mods);  // said, never refused
+        Assert.Single(host.Lines, l => l.Contains($"Warn: mod {mod.Id} {mod.Manifest.Version} was built with 1.0.0 beta 2; build it again for 1.0.0", StringComparison.Ordinal));
+        Assert.False(host.Has("was built against Kiln"), host.Dump());
+    }
+
+    [Fact]
+    public void A_missing_Kiln_member_in_a_beta_mod_names_the_beta_as_the_likely_reason()
+    {
+        var dir = FaultyNeedingANewerKiln();
+        var manifest = Path.Combine(dir, Manifest.FileName);
+        var json = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        json["kilnBuild"] = new JsonObject { ["version"] = Beta2.Version, ["created"] = Beta2.Created };
+        File.WriteAllText(manifest, json.ToJsonString());
+        var host = new FakeHost();
+        using var mods = NewManager(host, new ModManagerOptions { KilnVersion = "0.2.0-dev", KilnBuild = Final, StateFile = Path.Combine(LogsDir, "mods.txt") });
+        mods.LoadAll();
+        const string said = "sample-faulty uses Kiln.StatusLook.Fire, which runtime 1.0.0+20270110.def5678 doesn't have. " +
+                            "Likely reason: it was built with 1.0.0 beta 2; build it again for 1.0.0";
+        Assert.True(host.Has("Error: " + said), host.Dump());
+        Assert.Equal(said, Kiln.Mods.Get("sample-faulty")!.Error);
+    }
+
+    [Fact]
+    public void A_changed_member_that_names_nothing_of_Kilns_still_names_the_beta()
+    {
+        // an interface the mod implements gained a member: the type that fails to load is the mod's own
+        var changed = new TypeLoadException("Method 'Added' in type 'Mod.Thing' from assembly 'Mod' does not have an implementation.");
+        const string said = "m failed on a missing or changed member. Likely reason: it was built with 1.0.0 beta 2; build it again for 1.0.0";
+        Assert.Null(NewerRuntime.MissingKilnMember(changed));
+        Assert.Equal(said, NewerRuntime.Reason("m", changed, "1.0.0", Beta2, Final));
+        Assert.Equal(said, NewerRuntime.Reason("m", new TargetInvocationException(new MissingMethodException("Method not found: 'Void Other.Lib.Gone()'.")), "1.0.0", Beta2, Final));
+        // not for a mod built with this very runtime's beta, or with a release, and not for anything else that can go wrong
+        Assert.Null(NewerRuntime.Reason("m", changed, "1.0.0", Beta2, Beta2));
+        Assert.Null(NewerRuntime.Reason("m", changed, "1.0.0", Final, Final));
+        Assert.Null(NewerRuntime.Reason("m", changed, "1.0.0", null, Final));
+        Assert.Null(NewerRuntime.Reason("m", new InvalidOperationException("boom"), "1.0.0", Beta2, Final));
+        Assert.Null(NewerRuntime.Reason("m", new DllNotFoundException("mylib"), "1.0.0", Beta2, Final));
+    }
+
     private string FaultyNeedingANewerKiln()
     {
         var dir = Install("SampleFaulty", "sample-faulty");
