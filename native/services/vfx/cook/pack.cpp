@@ -137,7 +137,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
     // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
     // layout (opt.modules, cook/bindings.cpp), else the committed ones.
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
         if (!bad.empty()) {

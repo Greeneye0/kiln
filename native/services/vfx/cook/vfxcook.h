@@ -123,8 +123,9 @@ private:
 
 // ---- the starter modules: shaders/build/*.spv, embedded as they are ---------------------------------------------------------------
 // Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
-enum class Module { Emitter, Sprite, Light, Model };
-constexpr int kModuleCount = 4;
+// Decal (since 1.0): a DecalBlock appends one ground decal to the game's decal list (shaders/kiln_decal.hlsl).
+enum class Module { Emitter, Sprite, Light, Model, Decal };
+constexpr int kModuleCount = 5;
 struct ModuleInfo {
     const char* name;
     const uint8_t* data;
@@ -222,6 +223,9 @@ struct ModuleSet {
     std::set<uint32_t> slots;             // every slot's binding in the committed modules
     Bytes code[kModuleCount];             // the starter modules with the moves (empty without moves), by Module
     ContentHash hash[kModuleCount];
+    // The slots only the decal module uses (bindings 35 and 36) are judged alone: non-empty = why this layout can't take them. Decals
+    // are then off and every other module is built as always.
+    std::string decals_off;
     ModuleInfo starter(Module m) const;   // the module to serve: the committed one, or its moved copy
     // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
     bool apply(Bytes* linked, std::string* why) const;
@@ -240,6 +244,8 @@ struct BindingCheck {
     const BindingLayout* layout = nullptr;  // the list's layout, when bindings.json lists its hash
     bool ok = false;                        // the served modules are valid on this list
     std::string why;                        // one line when not ok
+    bool decals_ok = false;                 // the decal module's own slots match too. false while ok: only decals are off
+    std::string decals_why;                 // one line when the decal slots don't match
 };
 BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len);
 BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, const std::map<uint32_t, std::vector<GpcBinding>>& lists);
