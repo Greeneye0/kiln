@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Mirror of kiln.internal.world.lifetime v1's retired() (native/services/world/kiln_world_lifetime_internal.h; Kiln-internal,
-// checked with header.size), which kiln.saves hands Kiln.Saves (kiln_saves.h gate_table): the world objects the engine
-// retired on the server, and why. The native side copies each into a bounded buffer from the game's thread; this reads them
-// on the tick thread. A reader that fell behind is told how many it missed.
+// Mirror of kiln.internal.world.lifetime v1's retired() and current() (native/services/world/kiln_world_lifetime_internal.h;
+// Kiln-internal, checked with header.size), which kiln.saves hands Kiln.Saves (kiln_saves.h gate_table): the world objects the
+// engine retired on the server, and why. The native side copies each into a bounded buffer from the game's thread; this reads
+// them on the tick thread. A reader that fell behind is told how many it missed.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -42,20 +42,38 @@ internal static unsafe class WorldRetirementsNative
     private struct Api
     {
         public ServiceHeader Header;
-        public nint Ready, Current, Same, Epoch;
+        public nint Ready;
+        public delegate* unmanaged[Cdecl]<uint, uint*, int> Current;
+        public nint Same, Epoch;
         public delegate* unmanaged[Cdecl]<Cursor*, Retirement*, uint, uint*, uint*, int> Retired;
     }
 
     private static Cursor _cursor;  // the one reader: the entity table, on the tick thread
 
-    /// <summary>The table is looked up at each read (a name compare in kiln.saves and a service lookup): kiln.world publishes
-    /// it after Kiln.Saves may already run, and nothing keeps a pointer into another service.</summary>
+    /// <summary>Looked up at each call (a name compare in kiln.saves and a service lookup): kiln.world publishes it after
+    /// Kiln.Saves may already run, and nothing keeps a pointer into another service.</summary>
+    private static Api* Table()
+    {
+        if (SavesNative.T == null) return null;
+        var api = (Api*)SavesNative.GateTable("kiln.internal.world.lifetime"u8, Version);
+        return api == null || api->Header.Size < (uint)sizeof(Api) ? null : api;
+    }
+
+    /// <summary>Whether a live entity of the server world has this id now, as the ledger knows it: true for one made since
+    /// the last was retired, false for none (also while the last is still being erased). Null: no answer.</summary>
+    public static bool? Reborn(uint entity)
+    {
+        var api = Table();
+        if (api == null || api->Current == null) return null;
+        uint incarnation = 0;
+        return api->Current(entity, &incarnation) switch { 0 => true, 2 => false, _ => null };  // KILN_OK, KILN_ERR_NOT_FOUND
+    }
+
     public static bool Read(Span<Retirement> into, out int count, out uint missed)
     {
         (count, missed) = (0, 0);
-        if (SavesNative.T == null) return false;
-        var api = (Api*)SavesNative.GateTable("kiln.internal.world.lifetime"u8, Version);
-        if (api == null || api->Header.Size < (uint)sizeof(Api) || api->Retired == null) return false;
+        var api = Table();
+        if (api == null || api->Retired == null) return false;
         uint n = 0, lost = 0;
         fixed (Retirement* at = into)
         fixed (Cursor* cursor = &_cursor)

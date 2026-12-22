@@ -30,6 +30,8 @@ public sealed class EntityRetirementTests
     {
         private readonly Queue<Retirement> _queue = new();
         public uint Missed;
+        /// <summary>Ids the ledger has a live incarnation for again after their retirement.</summary>
+        public readonly HashSet<uint> Born = [];
 
         public void Say(uint entity, RetirementCause cause) => _queue.Enqueue(new Retirement { Entity = entity, Cause = cause });
 
@@ -45,7 +47,22 @@ public sealed class EntityRetirementTests
     {
         var feed = new Feed();
         var t = new EntityTable { ReadRetired = feed.Read };
+        Set(t, "Reborn", (Func<uint, bool?>)(id => feed.Born.Contains(id)));
         return (t, feed);
+    }
+
+    /// <summary>A step counter and a clock the test moves (the table asks kiln.world once a step, and forgets a destroyed
+    /// object's record by the clock).</summary>
+    private sealed class Time
+    {
+        public ulong Step = 1;
+        public DateTime Now = DateTime.UtcNow;
+
+        public Time(EntityTable t)
+        {
+            Set(t, "Step", (Func<ulong>)(() => Step));
+            Set(t, "Clock", (Func<DateTime>)(() => Now));
+        }
     }
 
     private static EntityId Place(uint id, Guid template, double x = 42, long? generation = null)
@@ -156,6 +173,7 @@ public sealed class EntityRetirementTests
     {
         var chest = Place(World | 100, Chest);
         var (t, feed) = Table();
+        var time = new Time(t);
         Give(t, chest, "7");
         feed.Say(chest.Value, RetirementCause.Destroyed);
         TestWorld.World.Remove(chest.Value);
@@ -165,7 +183,9 @@ public sealed class EntityRetirementTests
         Give(t, second, "9");
         feed.Say(second.Value, RetirementCause.Destroyed);
         TestWorld.World.Remove(second.Value);
+        time.Step++;
         var wolf = Place(second.Value, Wolf);  // the same id, another kind, before the next tick
+        feed.Born.Add(wolf.Value);
         Assert.Null(Value(t, wolf));
         Give(t, wolf, "3");
         Assert.Equal((1, 0), Counts(t));
@@ -173,15 +193,156 @@ public sealed class EntityRetirementTests
     }
 
     [Fact]
-    public void ADestroyWhoseObjectStillAnswersKeepsItsData()
+    public void ADestroyedObjectStillAnsweringIsReadButNotSaved()
     {
-        // heard while the engine had not erased it yet: what answers is still the record's own, so nothing is dropped
+        // heard while the engine had not erased it yet: the ledger has let its incarnation go, so what answers is not a new
+        // object, and the read by its id is still the destroyed one's
         var chest = Place(World | 100, Chest);
         var (t, feed) = Table();
         Give(t, chest, "7");
         feed.Say(chest.Value, RetirementCause.Destroyed);
         Pass(t, 1);
         Assert.Equal("7", Value(t, chest));
+        Assert.Empty(Saved(t));
+    }
+
+    // ---- read for a moment by its old id (0.2.0-dev.33.26 kept the record until its next check) ----
+
+    [Fact]
+    public void WhatWasDestroyedIsReadByItsOldIdUntilASecondHasPassed()
+    {
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        var time = new Time(t);
+        Give(t, chest, "7");
+        feed.Say(chest.Value, RetirementCause.Destroyed);  // the game's own destroy: no event of Kiln's
+        TestWorld.World.Remove(chest.Value);
+        Pass(t, 1);
+        Assert.Equal("7", Value(t, chest));
+        Assert.Equal("7", t.Find(chest)?.ByMod["a-mod"]["cfg"].Json);
+        Assert.Equal(chest.Value, Assert.Single(t.LiveRecs).Entity);
+        Assert.Equal((0, 0), Counts(t));  // neither live nor waiting
+        time.Now += TimeSpan.FromSeconds(0.9);
+        Pass(t, 3);
+        Assert.Equal("7", Value(t, chest));
+        time.Now += TimeSpan.FromSeconds(0.2);
+        Pass(t, 1);
+        Assert.Null(Value(t, chest));
+        Assert.Null(t.Find(chest));
+        Assert.Empty(t.LiveRecs);
+    }
+
+    [Fact]
+    public void ASaveMadeWhileItIsStillReadDoesNotHoldItNorWhatWasWrittenSince()
+    {
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        Give(t, chest, "7");
+        feed.Say(chest.Value, RetirementCause.Destroyed);
+        TestWorld.World.Remove(chest.Value);
+        Assert.Empty(Saved(t));
+        t.Attach(chest).ByMod["a-mod"]["cfg"].Json = "8";  // a write by the old id, as before: read back, never saved
+        Assert.Equal("8", Value(t, chest));
+        Assert.Empty(Saved(t));
+        var built = Place(2000, Chest);  // on its place
+        Assert.Null(Value(t, built));
+        Assert.Equal((0, 0), Counts(t));
+    }
+
+    [Fact]
+    public void KilnsOwnDestroyedHandlerTakesIt()
+    {
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        Give(t, chest, "7");
+        feed.Say(chest.Value, RetirementCause.Destroyed);
+        TestWorld.World.Remove(chest.Value);
+        Assert.Equal("7", Value(t, chest));
+        t.Destroyed(chest);
+        Assert.Null(Value(t, chest));
+        Assert.Empty(t.LiveRecs);
+    }
+
+    [Theory]
+    [InlineData(true)]   // the destroy already heard when the id comes back
+    [InlineData(false)]  // not yet
+    public void ANewObjectUnderTheExactIdSeesNothingOfTheDestroyedOne(bool heard)
+    {
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        var time = new Time(t);
+        Give(t, chest, "7");
+        feed.Say(chest.Value, RetirementCause.Destroyed);
+        TestWorld.World.Remove(chest.Value);
+        if (heard) Pass(t, 1);
+        time.Step++;
+        Place(chest.Value, Chest);  // the same id, the same kind, the same place
+        feed.Born.Add(chest.Value);
+        Assert.Null(Value(t, chest));
+        Assert.Null(t.Find(chest));
+        Assert.Empty(t.LiveRecs);
+        Give(t, chest, "3");
+        Assert.Equal("3", Value(t, chest));
+        Assert.Equal("3", Assert.Single(Saved(t))["keys"]!["cfg"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void AStrictScopeReadsItByItsOldIdTheSameWay()
+    {
+        var chest = Place(World | 100, Chest);
+        var (t, feed) = Table();
+        var time = new Time(t);
+        var strict = t.Strict("strict-mod");
+        strict.Attach(chest).ByMod["strict-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "1" } };
+        feed.Say(chest.Value, RetirementCause.Destroyed);
+        TestWorld.World.Remove(chest.Value);
+        time.Step++;
+        Assert.Equal("1", strict.FindOrMatch(chest)?.ByMod["strict-mod"]["cfg"].Json);
+        Assert.NotNull(strict.Find(chest));
+        Assert.Single(strict.LiveRecs);
+        Assert.Empty(Saved(t, "strict-mod"));
+        time.Step++;
+        Place(chest.Value, Chest);
+        feed.Born.Add(chest.Value);
+        Assert.Null(strict.FindOrMatch(chest));
+        Assert.Null(strict.Find(chest));
+    }
+
+    [Fact]
+    public void ReadsAskKilnWorldOnceAStepHoweverMany()
+    {
+        var chests = Enumerable.Range(0, 20).Select(i => Place(World | (uint)(100 + i), Chest, i)).ToArray();
+        var gone = Place(World | 500, Chest, 90);
+        var wolf = Place(2000, Wolf);
+        var (t, feed) = Table();
+        var time = new Time(t);
+        var asked = 0;
+        t.ReadRetired = (Span<Retirement> into, out int count, out uint missed) =>
+        {
+            asked++;
+            return feed.Read(into, out count, out missed);
+        };
+        foreach (var c in chests.Take(10)) Give(t, c, "1");
+        Give(t, gone, "1");
+        Give(t, wolf, "1");
+        feed.Say(gone.Value, RetirementCause.Unloaded);  // one record waits, so there is something to move
+        TestWorld.World.Remove(gone.Value);
+        Pass(t, 1);
+        time.Step++;
+        asked = 0;
+        foreach (var c in chests)  // half carry data, half do not
+        {
+            Value(t, c);
+            t.Find(c);
+        }
+        Assert.Equal(1, asked);
+        time.Step++;
+        foreach (var c in chests) Value(t, c);
+        Assert.Equal(2, asked);
+        time.Step++;
+        Value(t, wolf);  // not a world object: kiln.world has nothing about it
+        t.Find(wolf);
+        Assert.Equal(2, asked);
     }
 
     // ---- unloaded ----

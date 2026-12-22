@@ -17,9 +17,10 @@ namespace Kiln;
 /// only. In particular, inventory item entities have no world position and cannot use this positional identity.
 /// A destroyed entity loses its attachments within a second. An object that is part of the world itself (bit 31 of its
 /// id) also leaves the game when its area unloads: its attachments wait for that very object (<see cref="Gone"/>).
-/// kiln.world says why such an object left (<see cref="Hear"/>): destroyed, and they go at once; unloaded, and they wait
-/// however long a player stays. When it cannot say (world teardown, a buffer that ran over, no ledger on this build) they go
-/// once a player has kept the area loaded for two minutes without the object (<see cref="CheckAway"/>).
+/// kiln.world says why such an object left (<see cref="Hear"/>): destroyed, and they are saved and matched no more, though
+/// its old id still reads them for a moment (<see cref="Bury"/>); unloaded, and they wait however long a player stays. When
+/// it cannot say (world teardown, a buffer that ran over, no ledger on this build) they go once a player has kept the area
+/// loaded for two minutes without the object (<see cref="CheckAway"/>).
 /// An attachment that waits after a restart is never dropped for that: the sessions it was not found in are counted, it is
 /// looked for during the whole session (all at once for 10 minutes after a load, then a few templates a second), and only a
 /// mod, an admin (/instances), the per-mod cap, another entity made on its place or the game destroying the object it
@@ -256,6 +257,18 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     /// <summary>The world objects the engine retired since the last read, and why (tests replace it; root table).</summary>
     internal RetirementReader ReadRetired = WorldRetirementsNative.Read;
 
+    /// <summary>Whether the engine has made a new entity under a retired id (tests replace it; root table).</summary>
+    internal Func<uint, bool?> Reborn = WorldRetirementsNative.Reborn;
+
+    /// <summary>The simulation step, and the time (tests replace them; root table).</summary>
+    internal Func<ulong> Step = () => ServiceTick.Step;
+    internal Func<DateTime> Clock = () => DateTime.UtcNow;
+    private ulong _heardStep = ulong.MaxValue;  // root table: the step of the last Hear
+
+    /// <summary>How long a destroyed object's record is still read: a destroy was noticed within a second before 1.0, and
+    /// mods read what the object held in their own destroyed handlers.</summary>
+    private static readonly TimeSpan ReadAfterDestroy = TimeSpan.FromSeconds(1);
+
     private static bool IsWorldObject(uint entity) => (entity & WorldObjectBit) != 0;
 
     /// <summary>What a world object's id says of the object itself: the scene cell and the index in it. The same at every
@@ -265,6 +278,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     private readonly Dictionary<uint, Rec> _live = new();
     private readonly List<Rec> _unresolved = [];  // saved records whose entity has not been found, matched by place
     private readonly Dictionary<uint, Rec> _away = new();  // by placement: records of world objects that left this session
+    private readonly Dictionary<uint, Rec> _destroyed = new();  // by exact id: of objects just destroyed (Bury)
     private readonly LoadedAreas _areas = new();
     private int _awayTurn;  // where the next turn of looking for them starts
     private readonly List<Rec> _serviceClaims = [];  // matched records with a Kiln service's values, for the next pump
@@ -295,6 +309,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         public int LeftTurn;  // the area sample after which it left
         public bool Seen;  // its entity was loaded in this session: no miss is counted
         public bool Counted;  // already counted in Matched
+        public DateTime Until;  // of a destroyed object: its old id reads the record until then
         public readonly Dictionary<string, SortedDictionary<string, WorldStore.Slot>> ByMod = new(StringComparer.Ordinal);
         public string Where => $"({X:F1}, {Y:F1}, {Z:F1})";
     }
@@ -319,6 +334,8 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         _live.Clear();
         _unresolved.Clear();
         _away.Clear();
+        _destroyed.Clear();
+        _heardStep = ulong.MaxValue;
         _areas.Reset();
         _serviceClaims.Clear();
         _matchedByMod.Clear();
@@ -419,15 +436,30 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     }
 
     // ---- access ----
-    public Rec? Find(EntityId e) => _live.GetValueOrDefault(e.Value);
+    /// <summary>The record under this id now, without matching or claiming one.</summary>
+    public Rec? Find(EntityId e)
+    {
+        HearThisStep(e);
+        return _live.GetValueOrDefault(e.Value) ?? Buried(e);
+    }
 
-    public IEnumerable<Rec> LiveRecs => _live.Values;
+    /// <summary>The live records, and for a moment those of objects just destroyed (<see cref="Bury"/>).</summary>
+    public IEnumerable<Rec> LiveRecs => _destroyed.Count == 0
+        ? _live.Values
+        : _live.Values.Concat(_destroyed.Keys.ToList().Select(id => Buried(new EntityId(id))).OfType<Rec>());
 
     /// <summary>The record of a live entity, or of a loaded attachment saved for it (matched now); null if neither.</summary>
     public Rec? FindOrMatch(EntityId e)
     {
-        Hear();
-        if (_live.TryGetValue(e.Value, out var r)) return !strict || SameGeneration(r, e) ? r : null;
+        HearThisStep(e);
+        if (_live.TryGetValue(e.Value, out var r))
+        {
+            if (!strict || Answers(r, SpawnLink.Inspect(e))) return r;
+            Hear();  // the id no longer names this record's entity: destroyed, or only gone?
+        }
+        else if (WouldMove(e)) Hear();
+        if (Buried(e) is { } was) return was;
+        if (_live.TryGetValue(e.Value, out r)) return !strict || SameGeneration(r, e) ? r : null;
         if (!SpawnLink.Available) return null;
         NoticeReload(e);
         if ((_unresolved.Count == 0 && _away.Count == 0) || SpawnLink.Inspect(e) is not { } info) return null;
@@ -667,6 +699,19 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         return r;
     }
 
+    /// <summary>Whether a look at this entity would move a record to it: one waits for its placement since its area
+    /// unloaded, or one is still on another generation of its id. kiln.world is asked first then, so a destroyed object's
+    /// record is never handed on.</summary>
+    private bool WouldMove(EntityId e)
+    {
+        if (!IsWorldObject(e.Value)) return false;
+        var placement = PlacementOf(e.Value);
+        if (_away.ContainsKey(placement)) return true;
+        for (var g = 0u; g <= GenerationBits; g += 1u << 18)
+            if ((placement | g) != e.Value && _live.ContainsKey(placement | g)) return true;
+        return false;
+    }
+
     /// <summary>A cell may unload and load again between two checks. The object then stands under its next id while its
     /// record is still on the last one: that record leaves now, so a read or a write of the object finds it.</summary>
     private void NoticeReload(EntityId e)
@@ -756,6 +801,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             return;
         }
         if (!SpawnLink.Available) return;  // kept by kiln.world until it can be applied
+        _heardStep = Step();
         Span<Retirement> batch = stackalloc Retirement[64];
         ulong lost = 0;
         for (var round = 0; round < 256; round++)  // more than the buffer holds
@@ -772,6 +818,43 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         _missedSaid = true;
     }
 
+    /// <summary>Before a record is handed out by its id: asks kiln.world once a simulation step, however many reads there
+    /// are (a mod's loop over every chest). Only world objects have retirements to hear.</summary>
+    private void HearThisStep(EntityId e)
+    {
+        if (IsWorldObject(e.Value) && Root.Step() != Root._heardStep) Hear();
+    }
+
+    /// <summary>The record of an object the game destroyed. It has left the live and waiting records: never saved, matched
+    /// or given to another entity. Its old id, all bits, still reads and writes it for <see cref="ReadAfterDestroy"/>, or
+    /// until Kiln's own destroyed handler takes it (<see cref="Destroyed"/>).</summary>
+    private void Bury(Rec r, uint id)
+    {
+        r.Entity = id;
+        r.Until = Root.Clock() + ReadAfterDestroy;
+        Dropped(r, "the game destroyed it");
+        _destroyed[id] = r;
+    }
+
+    /// <summary>The destroyed object's record under this id, while it is read; null once the id names a new entity, which
+    /// gets nothing of the old one.</summary>
+    private Rec? Buried(EntityId e)
+    {
+        if (_destroyed.Count == 0 || !_destroyed.TryGetValue(e.Value, out var r)) return null;
+        // The ledger knows a new entity from one the engine has not erased yet; without an answer, whatever answers is new.
+        if (!(Root.Reborn(e.Value) ?? (SpawnLink.Available && SpawnLink.Inspect(e) is not null))) return r;
+        _destroyed.Remove(e.Value);
+        return null;
+    }
+
+    private void ForgetDestroyed()
+    {
+        if (_destroyed.Count == 0) return;
+        var now = Root.Clock();
+        foreach (var (id, r) in _destroyed)
+            if (now >= r.Until) _destroyed.Remove(id);
+    }
+
     private void Retired(Retirement gone)
     {
         foreach (var t in _strict.Values) t.Retired(gone);
@@ -785,18 +868,19 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             switch (gone.Cause)
             {
                 case RetirementCause.Destroyed:
-                    // The record was on the object before it was destroyed (every bind hears first). What still answers as it
-                    // was not yet erased: it keeps its data.
-                    if (live is not null && !Stands(live, SpawnLink.Inspect(new EntityId(id))))
+                    // A record on this very id was bound to the object that was destroyed (every bind hears first): it
+                    // goes, whatever answers under the id now.
+                    if (live is not null)
                     {
                         _live.Remove(id);
-                        Dropped(live, "the game destroyed it");
+                        Bury(live, id);
                     }
                     // Another kind of thing answering under the id may be what was destroyed: the record waits.
                     if (away is not null && Under(away) is (null, false))
                     {
                         _away.Remove(placement);
-                        Dropped(away, "the game destroyed it");
+                        if (live is null) Bury(away, id);
+                        else Dropped(away, "the game destroyed it");
                     }
                     break;
                 case RetirementCause.Unloaded:
@@ -834,8 +918,11 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     /// clears a waiting refusal; automatic replay must use FindOrMatch instead.</summary>
     public Rec Attach(EntityId e)
     {
-        Hear();
-        if (_live.TryGetValue(e.Value, out var r))
+        HearThisStep(e);
+        if (_live.TryGetValue(e.Value, out var r) && (!strict || Answers(r, SpawnLink.Inspect(e)))) return r;
+        Hear();  // a record is about to be made or moved: what was destroyed leaves first
+        if (Buried(e) is { } was) return was;
+        if (_live.TryGetValue(e.Value, out r))
         {
             if (!strict || SameGeneration(r, e)) return r;
             // A replaced live entity has no attachment to rebind: SameGeneration dropped it (or a world object left).
@@ -909,6 +996,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     public void Tick()
     {
         Hear();
+        ForgetDestroyed();
         foreach (var t in _strict.Values) t.Tick();
         if (_live.Count == 0 && _unresolved.Count == 0 && _away.Count == 0) return;
         var available = SpawnLink.Available;
@@ -1091,11 +1179,13 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     /// (<see cref="Gone"/>).</summary>
     internal bool SameGeneration(Rec r, EntityId e)
     {
-        var info = SpawnLink.Inspect(e);
-        if (info is not null && info.Template == r.Template && info.Generation == r.Generation) return true;
+        if (Answers(r, SpawnLink.Inspect(e))) return true;
         Gone(r);
         return false;
     }
+
+    private static bool Answers(Rec r, SpawnLink.Ent? info) =>
+        info is not null && info.Template == r.Template && info.Generation == r.Generation;
 
     /// <summary>A live record's entity no longer answers as itself. A world object leaves the game when its area unloads,
     /// exactly as a destroyed one does to kiln.spawn: its record waits for that object, and <see cref="CheckAway"/> finds
@@ -1120,10 +1210,12 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         _away[r.Placement] = r;
     }
 
-    /// <summary>Kiln destroyed the entity (<see cref="EntityDestroyedEvent"/>): its attachments go now.</summary>
+    /// <summary>Kiln destroyed the entity (<see cref="EntityDestroyedEvent"/>): its attachments go now. This runs after
+    /// the mods' own handlers, the last to read them.</summary>
     internal void Destroyed(EntityId e)
     {
         foreach (var t in _strict.Values) t.Destroyed(e);
+        _destroyed.Remove(e.Value);
         if (_live.Remove(e.Value, out var r) || (IsWorldObject(e.Value) && _away.Remove(PlacementOf(e.Value), out r)))
             Dropped(r, "Kiln destroyed it");
     }
@@ -1150,8 +1242,11 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     /// or creating one. A nonexistent entity or mismatched live generation has no record to remove.</summary>
     internal Rec? FindForRemoval(EntityId e)
     {
+        HearThisStep(e);
+        if (_live.TryGetValue(e.Value, out var live) && Answers(live, SpawnLink.Inspect(e))) return live;
         Hear();
-        if (_live.TryGetValue(e.Value, out var live))
+        if (Buried(e) is { } was) return was;
+        if (_live.TryGetValue(e.Value, out live))
             return SameGeneration(live, e) ? live : null;
         NoticeReload(e);
         if (SpawnLink.Inspect(e) is not { } info) return null;
@@ -1171,6 +1266,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     /// list, so a lookup that throws can never lose it.</summary>
     private void Claim(Rec u, SpawnLink.Ent info)
     {
+        Hear();  // what was destroyed under this id leaves first (Retired)
         _unresolved.Remove(u);
         Bind(u, info);
     }
@@ -1397,7 +1493,8 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     public void Retire(string mod, JsonSerializerOptions? opts, ModContext ctx)
     {
         foreach (var t in _strict.Values) t.Retire(mod, opts, ctx);
-        foreach (var r in Records.ToList())  // serializing a mod's object runs its code, which may read entity data
+        // serializing a mod's object runs its code, which may read entity data
+        foreach (var r in Records.Concat(_destroyed.Values).ToList())
             if (r.ByMod.TryGetValue(mod, out var keys))
                 foreach (var (k, s) in keys)
                     WorldStore.Freeze(s, opts, ctx, "entity/" + mod, k);
