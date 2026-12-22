@@ -208,11 +208,15 @@ public static class Overrides
         else
         {
             if (!Events.TryOwner(what, calling, code, out mod)) return false;
-            if (ModContext.CurrentMod is null && !Backend.Current.IsTickThread)
-                throw new InvalidOperationException(
-                    $"{what}: no mod is running on this thread (a background thread), so the change could not be given back when " +
-                    "the mod unloads. Make the change from your mod's code on the tick thread (Scheduler.Post), or through a " +
-                    "ReflectedResource your mod got on the tick thread.");
+            if (ModContext.CurrentMod is null)
+            {
+                // a check of its own: ApiScan reads this form, and with it the analyzer warns of these calls off the tick (KilnApis.g.cs)
+                if (!Backend.Current.IsTickThread)
+                    throw new InvalidOperationException(
+                        $"{what}: no mod is running on this thread (a background thread), so the change could not be given back when " +
+                        "the mod unloads. Make the change from your mod's code on the tick thread (Scheduler.Post), or through a " +
+                        "ReflectedResource your mod got on the tick thread.");
+            }
         }
         who = mod is null ? new Holder("kiln", null) : new Holder(mod.Info.Id, mod);
         return true;
