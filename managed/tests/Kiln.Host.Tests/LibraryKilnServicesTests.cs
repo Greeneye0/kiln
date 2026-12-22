@@ -150,7 +150,7 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         manager.LoadAll();
         Assert.Empty(manager.Mods);
         Assert.True(host.Has("Error: " + said), host.Dump());
-        Assert.Empty(host.OwnerIds.Values.Where(o => o.Contains("orchard")));
+        Assert.Equal(host.OwnerIds.Where(o => o.Value == "mod:orchard").Select(o => o.Key), host.Revoked);  // what it had is taken back
     }
 
     [Theory]
