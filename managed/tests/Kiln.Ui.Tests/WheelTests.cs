@@ -302,6 +302,47 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
+    public void AnEntryThatGetsChildrenAfterTheWheelOpenedIsStillPicked()
+    {
+        var later = new List<UiWheelEntry>();
+        UiWheelEntry[] entries = [new() { Label = "Pets", Children = [new() { Label = "Wolf", Children = later }] }];
+        UiWheelPick? got = null;
+        var w = OpenWheel(entries, pick => got = pick)!;
+        later.Add(new() { Label = "Call" });  // the wheel on the screen has Wolf without entries of its own
+        Native(1);
+        Assert.Same(entries[0].Children[0], got!.Entry);
+        Assert.Equal([0, 0], got.Path);
+        Assert.Equal(0, w.Result.Result);
+    }
+
+    [Fact]
+    public void AModThatUnloadsWithATreeOpenCompletesPickedWithoutTheCallback()
+    {
+        var mod = NewMod();
+        var calls = 0;
+        UiWheel? w = null;
+        As(mod, () => w = OpenWheel(Summons(), _ => calls++));
+        Assert.Equal(42ul, FakeKilnUi.OpenOwner);
+        var late = FakeKilnUi.Snapshot();
+        mod.Retire();
+        Assert.False(w!.IsOpen);
+        Assert.Same(UiWheelPick.None, w.Picked.Result);
+        Assert.Equal(UiWheel.Cancelled, w.Result.Result);
+        FakeKilnUi.NativeOf(late, 3);  // a pick that was on its way finds nobody
+        Assert.Equal(0, calls);
+        Assert.Same(UiWheelPick.None, w.Picked.Result);
+    }
+
+    [Fact]
+    public void ATreeCallbackThatThrowsStillCompletesPicked()
+    {
+        var w = OpenWheel(Summons(), _ => throw new InvalidOperationException("the mod's own"))!;
+        Native(3);
+        Assert.Equal("Pets / Wolf / Dismiss", w.Picked.Result.DisplayName);
+        Assert.Equal(0, w.Result.Result);
+    }
+
+    [Fact]
     public void BadTreesThrowAndNameTheEntry()
     {
         Assert.Throws<ArgumentException>(() => OpenWheel(Array.Empty<UiWheelEntry>()));

@@ -98,7 +98,11 @@ public sealed unsafe class UiWheel : IDisposable
     private volatile bool _open;
 
     /// <summary>One entry as it was when the wheel opened: later changes to a mod's lists do not reach the wheel.</summary>
-    private readonly record struct Node(UiWheelEntry Entry, string Label, int Parent, int Index);
+    private readonly record struct Node(UiWheelEntry Entry, string Label, int Parent, int Index)
+    {
+        /// <summary>It had children as the wheel opened, so it opens them and cannot be picked.</summary>
+        public bool HasChildren { get; init; }
+    }
 
     private UiWheel(Node[] nodes, UiWheelEntry[] items, string? title, uint holdKey, Action<int>? onResult,
         Action<UiWheelPick>? onPick, ModContext? owner)
@@ -116,8 +120,9 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>The labels of the first ring, as given.</summary>
     public IReadOnlyList<string> Entries { get; }
 
-    /// <summary>The first ring's entries with their children, as they were when the wheel opened (since 1.0). A wheel
-    /// opened with labels has one entry per label.</summary>
+    /// <summary>The first ring's entries: the objects the wheel was opened with (since 1.0). A list of children the mod
+    /// changes afterwards shows its new content here, but the wheel on the screen stays as it opened. A wheel opened with
+    /// labels has one entry per label.</summary>
     public IReadOnlyList<UiWheelEntry> Items { get; }
 
     /// <summary>The title shown in the middle of the wheel; null for none (<see cref="UiWheelOptions.Title"/>).</summary>
@@ -198,8 +203,10 @@ public sealed unsafe class UiWheel : IDisposable
         if (CheckOptions(options) is { } bad) throw new ArgumentException(bad, nameof(options));
         var nodes = new List<Node>();
         var path = new List<int>();
-        void Add(IReadOnlyList<UiWheelEntry> list, int parent)
+        // true: the list had entries
+        bool Add(IReadOnlyList<UiWheelEntry> list, int parent)
         {
+            var first = nodes.Count;
             for (var i = 0; i < list.Count; i++)
             {
                 path.Add(i);
@@ -210,12 +217,13 @@ public sealed unsafe class UiWheel : IDisposable
                     throw new ArgumentException($"entry [{string.Join(", ", path)}] would be in ring {path.Count}: a wheel has at most {MaxRings} (does a list contain itself?)", nameof(entries));
                 var at = nodes.Count;
                 nodes.Add(new Node(e, e.Label, parent, i));
-                if (e.Children.Count > 0) Add(e.Children, at);
+                if (Add(e.Children, at)) nodes[at] = nodes[at] with { HasChildren = true };
                 path.RemoveAt(path.Count - 1);
             }
+            return nodes.Count > first;
         }
         Add(entries, -1);
-        return OpenNodes(nodes.ToArray(), entries.ToArray(), null, onResult, options);
+        return OpenNodes(nodes.ToArray(), [.. nodes.Where(n => n.Parent < 0).Select(n => n.Entry)], null, onResult, options);
     }
 
     private static UiWheel? OpenNodes(Node[] nodes, UiWheelEntry[] items, Action<int>? onResult, Action<UiWheelPick>? onPick, UiWheelOptions? options)
@@ -316,7 +324,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// never answers with one).</summary>
     private UiWheelPick PickOf(int index)
     {
-        if (index < 0 || index >= _nodes.Length || _nodes[index].Entry.Children.Count > 0) return UiWheelPick.None;
+        if (index < 0 || index >= _nodes.Length || _nodes[index].HasChildren) return UiWheelPick.None;
         var path = new List<int>();
         var names = new List<string>();
         for (var i = index; i >= 0; i = _nodes[i].Parent)
