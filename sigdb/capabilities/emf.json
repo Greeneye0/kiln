@@ -157,7 +157,7 @@
       },
       "evidence": [
         "native/plugins/emf/src/plugin.cpp:460",
-        "native/plugins/emf/src/canvas_host.cpp:354"
+        "native/plugins/emf/src/canvas_host.cpp:380"
       ],
       "confidence": "checked",
       "note": "Private service for kiln-emf's canvases (canvas_set / canvas_draw): Kiln.Ui draws their rectangles, circles, lines, triangles, text, pictures, fog and markers; a MAP command is drawn by the game through kiln.map's canvases, which kiln-emf creates and keeps itself."

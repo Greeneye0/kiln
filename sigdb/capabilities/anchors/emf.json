@@ -16,7 +16,7 @@
     "native/plugins/emf/src/api_net_client.cpp:175-208": "// A matching short signature",
     "native/plugins/emf/src/api_net_client.cpp:182-203": "g_api->constant(kstr(\"emf/chat_add",
     "native/plugins/emf/src/api_net_client.cpp:209": "auto flush_sub = gf::",
-    "native/plugins/emf/src/canvas_host.cpp:354": "const KilnEmfCanvasApi g_service",
+    "native/plugins/emf/src/canvas_host.cpp:380": "const KilnEmfCanvasApi g_service",
     "native/plugins/emf/src/plugin.cpp:448": "api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE",
     "native/plugins/emf/src/plugin.cpp:451": "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
     "native/plugins/emf/src/plugin.cpp:460": "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
