@@ -76,7 +76,7 @@ public static class Dialogues
         if (ModContext.LateCall("Dialogues.Define", mod)) return dialogue;
         Quests.EnsureStarted();
         if (!QuestsInternals.Register(mod, () => { lock (Quests.Gate) Quests.DialogueRegistry[dialogue.FullId] = (dialogue, mod, false); },
-                () => { lock (Quests.Gate) Quests.DialogueRegistry.Remove(dialogue.FullId); }))
+                () => { lock (Quests.Gate) Quests.RemoveOwn(Quests.DialogueRegistry, dialogue.FullId, e => ReferenceEquals(e.Def, dialogue) && ReferenceEquals(e.Owner, mod)); }))
             return dialogue;
         NativeExport.Changed(dialogue.ModId);
         return dialogue;
