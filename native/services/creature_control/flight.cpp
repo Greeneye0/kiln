@@ -48,6 +48,7 @@ constexpr double kCornerRayMargin = 0.07;
 constexpr double kVoxelCell = 0.5, kVoxelFloorGap = 0.001953125;
 // The game deletes a creature that leaves the world sideways. A flying body's middle stays this far inside; the game
 // moves a body by at most this much time in one step.
+// kiln-game-value: kept: the most the game moves a body in one server step, measured in a lab and reviewed with the 1.0 flight design; no field of the game holds it
 constexpr double kEdgeMargin = 1, kEdgeStep = 0.05;
 constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (types_guard.h)
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
