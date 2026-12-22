@@ -191,7 +191,7 @@ public static unsafe partial class Client
     // thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
     private static void AddHandler(TickHandler value, ModContext? mod)
     {
-        if (mod is { Alive: false } && ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { Alive: false } && ModContext.RunsHere(mod)) throw new InvalidOperationException("the mod is unloading");
         lock (Lock)
         {
             if (mod != null && !Watch(mod))

@@ -758,7 +758,7 @@ public static class Commands
     // its own thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
     private static CommandRegistration Refused(string api, ModContext owner, CommandInfo info, string[] names)
     {
-        if (ReferenceEquals(ModContext.CurrentMod, owner)) CheckAdd(names, owner);
+        if (ModContext.RunsHere(owner)) CheckAdd(names, owner);
         ModContext.LateCall(api, owner);
         return Unregistered(info);
     }

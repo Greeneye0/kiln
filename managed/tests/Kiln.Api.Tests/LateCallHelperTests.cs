@@ -155,6 +155,22 @@ public sealed class LateCallHelperTests : KilnTest
         Assert.Null(ModAttribution.FlowedMod);
     }
 
+    [Fact]
+    public void RunsHere_is_true_only_for_the_mod_whose_callback_runs_on_the_thread()
+    {
+        var mod = NewMod("here");
+        var other = NewMod("elsewhere");
+        Assert.True(As(mod, () => ModContext.RunsHere(mod)));
+        Assert.False(As(other, () => ModContext.RunsHere(mod)));
+        Assert.False(As(null, () => ModContext.RunsHere(mod)));
+        Assert.True(As(null, () => ModContext.RunsHere(null)));
+        Assert.False(As(mod, () => ModContext.RunsHere(null)));
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        // gone: the instance on the tick and on a worker, then its own thread, where only its flow names it
+        LateCalls.LateCall(mod, () => seen.Enqueue(ModContext.RunsHere(mod)));
+        Assert.Equal([true, true, false], seen);
+    }
+
     // 1.0 (DECISIONS, 12-21 1:53 PM): the retired instance's own call keeps its 33.23 answer everywhere, so a member with a
     // documented refusal of a retired mod reads its caller with TryCallerOrRetired. That instance passes, with no log line;
     // every late shape still answers false (logged once); a live mod and Kiln's own call pass as with TryCaller.

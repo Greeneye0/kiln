@@ -405,7 +405,9 @@ nothing the next load of the same mod id would see. The helpers are internal to 
 - **Cleanups and handles.** A cleanup takes its mod from its closure, never from the thread (`ModContext.CurrentMod`, or
   `ModContext.TryCaller`): a mod disabled for its faults can retire inside its own entry, so the thread's mod is then the
   retiring one, which a converted member refuses. Disposing a handle the mod holds acts after the unload too, so a
-  `Dispose` never goes through the late-call check.
+  `Dispose` never goes through the late-call check. A cleanup hung on one mod that needs another mod's object (a library's
+  handler on a mod's config) holds it by `WeakReference`: held strongly, it keeps the other mod's code in memory after that
+  mod unloads, for as long as the first one stays.
 - **Kiln's own workers.** A long-lived thread, timer or loop of Kiln's that can first start inside a mod's call (a lazy
   start on first use) starts under `ModAttribution.WithoutModFlow(...)` (or `using var noModFlow =
   ModAttribution.WithoutModFlow();` for a whole start method). Otherwise it carries that mod's flow, and after that mod
@@ -421,7 +423,8 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   `CurrentMod` first; the same test fails for a place that neither does nor says why no mod can be there.
 - **A mod that unloads inside the call.** Off the tick a mod can go between the read of the caller and the change. The change
   goes through `TryRegister` or `TryOnRetiring`, and a refusal there is a late call: log it, answer "nothing". Throw "the mod
-  is unloading" only when that instance is `CurrentMod`; on the mod's own thread nobody catches it, and the process ends.
+  is unloading", or run a check that can throw, only when that instance is on the thread (`ModContext.RunsHere(mod)`); on the
+  mod's own thread nobody catches it, and the process ends.
 - **Tests and the ratchet.** Test a converted member with `LateCalls.LateCall(mod, action, state)`
   (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
   as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,

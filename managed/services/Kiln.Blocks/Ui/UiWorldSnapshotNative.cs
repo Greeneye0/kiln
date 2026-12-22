@@ -282,7 +282,7 @@ internal static unsafe class UiWorldSnapshotNative
                 break;
             case InvalidArgument when strict:
                 throw new ArgumentException($"kiln.ui.snapshot refused the groups {fields}", nameof(fields));
-            case Revoked when strict && ReferenceEquals(ModContext.CurrentMod, mod):
+            case Revoked when strict && ModContext.RunsHere(mod):
                 throw new InvalidOperationException("the mod is unloading");
             case Unavailable when strict:
                 throw ServiceCaps.Unavailable(UiWorldCaps.World, "kiln.ui.snapshot is not available here");

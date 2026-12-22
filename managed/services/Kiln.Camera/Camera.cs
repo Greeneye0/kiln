@@ -281,7 +281,7 @@ public static unsafe class Camera
     // thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
     private static void AddHandler(Action<CameraChange> value, ModContext? mod)
     {
-        if (mod is { Alive: false } && ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { Alive: false } && ModContext.RunsHere(mod)) throw new InvalidOperationException("the mod is unloading");
         lock (Lock)
         {
             if (mod is not null && !Watch(mod))

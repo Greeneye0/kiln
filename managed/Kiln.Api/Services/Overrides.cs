@@ -405,7 +405,7 @@ public static class Overrides
     private static bool RequireLive(string api, Holder who)
     {
         if (who.Context is not { Alive: false } mod) return true;
-        if (ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        if (ModContext.RunsHere(mod)) throw new InvalidOperationException("the mod is unloading");
         ModContext.LateCall(api, mod);
         return false;
     }

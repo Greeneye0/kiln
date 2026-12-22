@@ -361,6 +361,13 @@ public sealed class ModContext
     /// right after the caller, on the calling thread. Any thread.</summary>
     internal static bool FiledAsKilns(ModContext? caller) => caller is not null && CurrentMod is null;
 
+    /// <summary>Whether <paramref name="caller"/>'s own callback runs on this thread (null: whether none does), rather than the
+    /// caller being the mod its code or its flow named (its own thread, a timer, an await). What a member asks when the caller it
+    /// read is gone by the time it acts: here it is the retired instance, which keeps 33.23's checks and throws; elsewhere the mod
+    /// went during the call, a late call by now (<see cref="LateCall"/>), and an exception would end the process, as nobody on
+    /// that thread catches it. Any thread.</summary>
+    internal static bool RunsHere(ModContext? caller) => ReferenceEquals(CurrentMod, caller);
+
     // No mod on the thread and no late flow (TryCaller passed with null): whose code is it?
     private static bool TryAttributed(string api, System.Reflection.Assembly? calling, Delegate? code, out ModContext? caller, LateCallKind kind)
     {

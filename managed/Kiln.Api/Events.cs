@@ -718,7 +718,7 @@ public static class Events
         _ = QueuedLabel(type);
         // The instance on the thread keeps 33.23's refusal. A mod that went since its own thread's call was read is a late call by now
         // (TryRegister below): nobody there catches an exception, it would end the process.
-        if (mod is { Alive: false } && ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { Alive: false } && ModContext.RunsHere(mod)) throw new InvalidOperationException("the mod is unloading");
         EventSubscription Insert()
         {
             lock (Lock)
