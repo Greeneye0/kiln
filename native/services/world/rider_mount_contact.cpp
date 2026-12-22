@@ -3,7 +3,9 @@
 #include "rider_mount_contact.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 
 #include "../decisions/world_gate.h"
@@ -20,6 +22,8 @@ using HitsTap = gf::world::riderContact::tap_sweepHits;
 using PushTap = gf::world::riderContact::tap_pushLookup;
 
 constexpr uint64_t kFlying = uint64_t{1} << 39;  // actor state flag 39
+// Behind every hook that hands the step other arguments: kiln.visuals gives a body a mod resized its own config there.
+constexpr int32_t kLast = -1000;
 // Kiln's own bound on a hit count before it walks the list; a sweep near one body meets a handful of things.
 constexpr uint64_t kMostHits = 4096;
 
@@ -34,12 +38,13 @@ gf::Subscription g_before, g_after, g_second, g_hits, g_push;
 struct Step {
     const void* slots = nullptr;
     std::span<const pairs::Pair> riders;
+    float below = 0;  // not flying: the height under which a seat is low
     bool flying = false;
 };
 thread_local Step t_step;
 
 // Whose collision this step leaves out: in flight every rider, on the ground and in a jump those on a low seat.
-bool left_out(const pairs::Pair& pair) { return t_step.flying || pair.low; }
+bool left_out(const pairs::Pair& pair) { return t_step.flying || pair.seat < t_step.below; }
 
 bool flying(const void* slots) {
     const uint8_t* actor = nullptr;  // the step's first slot: the body's Actor
@@ -50,17 +55,37 @@ bool flying(const void* slots) {
     return (flags & kFlying) != 0;
 }
 
+// On the ground and in a jump: seats lower than this count as low. 0.1 m above the top of the collision shape, the
+// flattened ball the step moves: with a rider in it, the mount is pushed into the ground. Read from the config this
+// step got, {Locomotion*, MovementColliderConfig*}. No seat is low when it cannot be read.
+float low_line(const void* arg5) {
+    constexpr float none = -std::numeric_limits<float>::infinity();
+    if (!arg5 || g_config.shape_height < 0 || g_config.shape_step < 0) return none;
+    const auto* config = static_cast<const uint8_t*>(static_cast<const void* const*>(arg5)[1]);
+    if (!config) return none;
+    float height = 0, step = 0;
+    std::memcpy(&height, config + g_config.shape_height, sizeof height);
+    std::memcpy(&step, config + g_config.shape_step, sizeof step);
+    if (!std::isfinite(height) || !std::isfinite(step) || height <= 0 || step < 0) return none;
+    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for 1.0 flight, lane B, on 27410843:
+    // docs/re/rider-mount-contact.md), no member or build value holds it; 0.1 m is Kiln's own margin
+    return std::max(height, step + 0.25f) + 0.1f;
+}
+
 // Runs for every creature's step once armed: without a rider it is the one read in any().
 void before(gf::rules::resolveActorCollider::BeforeEvent& event) {
+    t_step.slots = nullptr;  // a step whose return Kiln never saw leaves nothing for this one
     if (!pairs::any() || !event.writeSlots ||
         !g_gate.owns(event.ctx, g_config.server_world->load(std::memory_order_acquire))) return;
     uint32_t own = 0;
     if (!gf::world::currentEntityId::call(g_owner, event.ctx, &own).ok()) return;
     const auto riders = pairs::riders_of(own);
     if (riders.empty()) return;
-    const bool in_flight = flying(event.writeSlots);
-    if (!in_flight && std::none_of(riders.begin(), riders.end(), [](const pairs::Pair& pair) { return pair.low; })) return;
-    t_step = {event.writeSlots, riders, in_flight};
+    // In flight every rider is left out, also one whose seat's height is not known.
+    t_step = {event.writeSlots, riders, 0, flying(event.writeSlots)};
+    if (t_step.flying) return;
+    t_step.below = low_line(event.arg5);
+    if (std::none_of(riders.begin(), riders.end(), left_out)) t_step = {};
 }
 
 void after(const gf::rules::resolveActorCollider::AfterEvent& event) {
@@ -121,7 +146,7 @@ bool server_known() { return g_config.server_world && g_gate.layout_known(); }
 // The two places of the mount's movement step. They work only inside a step whose entry and return Kiln saw.
 void arm_collision(KilnOwner owner, void (*warn)(const char*)) {
     if (server_known() && g_config.actor_state >= 0) {
-        g_before = gf::rules::resolveActorCollider::before(owner, &before);
+        g_before = gf::rules::resolveActorCollider::before(owner, &before, kLast);
         g_after = gf::rules::resolveActorCollider::after(owner, &after);
     }
     if (!g_before || !g_after) {

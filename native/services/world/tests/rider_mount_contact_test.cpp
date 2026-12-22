@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The rider doesn't hold the mount back: the production hooks and taps over the real dispatcher, with a stand-in for the
 // game's movement step that chooses a second id, runs its sweep and reads the hit list the way the game does.
+#include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -22,6 +25,8 @@ using PushTap = gf::world::riderContact::tap_pushLookup;
 
 constexpr int kStorage = 0x40, kKind = 0x10, kActorState = 0xbf8, kHitCount = 0x1c48, kHitEntity = 4, kStride = 104;
 constexpr int kFound = 0x20;
+constexpr int kShapeHeight = 4, kShapeStep = 12;
+constexpr float kLow = 1.0f, kHigh = 1.56f;  // seats on the stand-in's shape, whose top is at 1.10 m
 constexpr uint64_t kGrounded = 1, kFlying = uint64_t{1} << 39;
 constexpr uint32_t kMount = 100, kOther = 101, kRider = 16, kSecondRider = 17, kThirdRider = 18, kStranger = 55;
 constexpr uint32_t kWall = 0;
@@ -90,7 +95,18 @@ void sweep() {
     }
 }
 
-void game_step(void*, void*, void*, void*, void*, void*, void*, void*, void*) {
+// The mount's movement config, as the game hands it to the step: {Locomotion*, MovementColliderConfig*}.
+struct Shape {
+    float unused = 0, height = 1.0f, other = 0, step = 0.85f, rest[4]{};
+};
+static_assert(sizeof(Shape) == 32 && offsetof(Shape, height) == kShapeHeight && offsetof(Shape, step) == kShapeStep);
+Shape g_shape;
+const void* g_config[2]{nullptr, &g_shape};
+const void* g_row = g_config;  // the step's fifth argument
+const void* g_seen_row = nullptr;
+
+void game_step(void*, void*, void*, void*, void* row, void*, void*, void*, void*) {
+    g_seen_row = row;
     KilnRegisters regs{};
     regs.rbx = g_sits_on;
     SecondTap::trigger_for_test(regs);
@@ -133,7 +149,7 @@ void setup(const std::vector<std::string>& missing = {}) {
 }
 
 kw::mount_contact::Config config() {
-    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride, kFound};
+    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride, kFound, kShapeHeight, kShapeStep};
 }
 void arm() { kw::mount_contact::arm(7, config(), &warn); }
 
@@ -144,17 +160,18 @@ void actor(uint64_t flags) { std::memcpy(g_actor + kActorState, &flags, sizeof f
 // One movement step of `entity` in `job`'s world.
 void step(uint32_t entity = kMount, const Job& job = g_server_job) {
     Ctx ctx{&job, entity};
-    int iter = 0, frame = 0, platform = 0, a5 = 0, a7 = 0, a8 = 0, a9 = 0;
+    int iter = 0, frame = 0, platform = 0, a7 = 0, a8 = 0, a9 = 0;
     g_seen_second = 0xffffffff;
     g_seen_hits.clear();
-    gf::rules::resolveActorCollider::invoke_for_test(&ctx, &iter, &frame, &platform, &a5, g_slots, &a7, &a8, &a9);
+    gf::rules::resolveActorCollider::invoke_for_test(&ctx, &iter, &frame, &platform, const_cast<void*>(g_row), g_slots, &a7,
+                                                     &a8, &a9);
 }
 
 // The same step through the dispatcher's frame call, which lets the game's own fault through as SEH does.
 void faulting_step() {
     Ctx ctx{&g_server_job, kMount};
-    int iter = 0, frame = 0, platform = 0, a5 = 0, a7 = 0, a8 = 0, a9 = 0;
-    uint64_t stack[5] = {reinterpret_cast<uint64_t>(&a5), reinterpret_cast<uint64_t>(g_slots),
+    int iter = 0, frame = 0, platform = 0, a7 = 0, a8 = 0, a9 = 0;
+    uint64_t stack[5] = {reinterpret_cast<uint64_t>(g_row), reinterpret_cast<uint64_t>(g_slots),
                          reinterpret_cast<uint64_t>(&a7), reinterpret_cast<uint64_t>(&a8),
                          reinterpret_cast<uint64_t>(&a9)};
     KilnCallFrame call{};
@@ -195,6 +212,74 @@ bool pushed(uint32_t player, uint32_t creature, const Job& job = g_server_job, b
 using Ids = std::vector<uint32_t>;
 void untouched(const char* what) {
     check(g_seen_second == g_sits_on && g_seen_hits == g_found && g_moved_whole, what);
+}
+
+// Low is less than 0.1 m above the top of the shape this step moves, max(height, step + 0.25). On the ground here.
+void low_seats() {
+    const auto low = [](float seat) {
+        sits({{kRider, kMount, seat}});
+        step();
+        const bool out = g_seen_second == kRider;
+        check(g_seen_hits == (out ? Ids{kWall, kStranger} : g_found) && g_moved_whole, "both halves agree about the seat");
+        return out;
+    };
+    const auto shape = [](float height, float step_height) { g_shape.height = height, g_shape.step = step_height; };
+    shape(1.0f, 0.85f);
+    check(!low(1.56f), "War Horse: 1.56 over a top of 1.10");
+    check(!low(std::numeric_limits<float>::infinity()), "a seat whose height is not known is never low");
+    shape(1.0f, 0.5f);
+    check(!low(1.0f + 0.1f), "0.1 above the top is high");
+    check(low(1.09f), "a little less is low");
+    check(low(-0.3f), "so is a seat below the mount's origin");
+    shape(2.0f, 0.5f);
+    check(low(1.56f), "the saddle in the stock collider");
+    shape(1.0f, 1.0f);
+    check(low(1.34f), "the step height raises the top");
+    check(!low(1.36f), "and only as far as step + 0.25");
+    for (const float bad : {0.0f, -1.0f, NAN, INFINITY}) {
+        shape(bad, 0.5f);
+        check(!low(0.5f), "a height that is none: no seat is low");
+    }
+    for (const float bad : {-1.0f, NAN, INFINITY}) {
+        shape(1.0f, bad);
+        check(!low(0.5f), "a step height that is none: no seat is low");
+    }
+    shape(1.0f, 0.5f);
+    g_config[1] = nullptr;
+    check(!low(0.5f), "nor without a config");
+    g_config[1] = &g_shape;
+    g_row = nullptr;
+    check(!low(0.5f), "nor without the row it comes in");
+    g_row = g_config;
+
+    // Another hook gives the step a config of its own, as kiln.visuals does for a body a mod resized: its shape counts,
+    // though that hook came later.
+    static Shape scaled;
+    static const void* scaled_row[2]{nullptr, &scaled};
+    {
+        const auto resize = gf::rules::resolveActorCollider::before(
+            8, [](gf::rules::resolveActorCollider::BeforeEvent& event) { event.arg5 = scaled_row; });
+        check(static_cast<bool>(resize), "the other hook is in");
+        scaled.height = 2.0f, scaled.step = 0.5f;
+        check(low(1.56f) && g_seen_row == scaled_row, "a body made bigger reaches its rider");
+        shape(2.0f, 0.5f);
+        scaled.height = 1.0f;
+        check(!low(1.56f), "one made smaller no longer does");
+    }
+    check(low(1.56f) && g_seen_row == g_config, "and with that hook gone the game's own config counts again");
+    shape(1.0f, 0.85f);
+
+    // A build that doesn't say where the two numbers lie.
+    setup();
+    auto no_shape = config();
+    no_shape.shape_step = -1;
+    kw::mount_contact::arm(7, no_shape, &warn);
+    check(!low(0.5f), "unknown layout: no seat is low");
+    actor(kFlying);
+    check(low(0.5f), "in flight the rider is left out all the same");
+    actor(kGrounded);
+    setup();
+    arm();
 }
 }  // namespace
 
@@ -280,7 +365,7 @@ int main() {
     g_count_override = 0;
 
     // A low seat keeps its rider out on the ground and in a jump too. Each rider for itself.
-    sits({{kRider, kMount}, {kSecondRider, kMount, true}, {kThirdRider, kMount}});
+    sits({{kRider, kMount, kHigh}, {kSecondRider, kMount, kLow}, {kThirdRider, kMount}});
     g_found = {kRider, kWall, kSecondRider, kStranger, kThirdRider};
     for (const uint64_t flags : {kGrounded, uint64_t{0}}) {
         actor(flags);
@@ -297,10 +382,11 @@ int main() {
     step();
     check(g_seen_hits == Ids{kWall, kStranger} && g_seen_second == kRider, "in flight the seat's height makes no difference");
     actor(kGrounded);
-    sits({{kRider, kMount, true}});
+    sits({{kRider, kMount, kLow}});
     g_found = {kWall, kRider, kStranger};
     step();
     check(g_seen_second == kRider && g_seen_hits == Ids{kWall, kStranger}, "one low rider on the ground");
+    low_seats();
     actor(kFlying);
 
     // Nothing outside this mount's own step: another caller of the sweep on the same thread.
@@ -337,12 +423,12 @@ int main() {
     check(pushed(kRider, kMount), "nor without a server world");
     g_world = reinterpret_cast<uintptr_t>(g_server);
     check(!pushed(kRider, kMount, g_server_job, true), "an answer that is already gone stays gone");
-    sits({{kRider, kMount}, {kSecondRider, kMount, true}, {kThirdRider, kMount}});
+    sits({{kRider, kMount, kHigh}, {kSecondRider, kMount, kLow}, {kThirdRider, kMount}});
     for (const uint32_t rider : {kRider, kSecondRider, kThirdRider})
         check(!pushed(rider, kMount), "every rider of the mount, on a high seat or a low one");
     sits({});
     check(pushed(kRider, kMount), "the pair gone, the push is back");
-    sits({{kRider, kMount, true}});
+    sits({{kRider, kMount, kLow}});
 
     // Each place counts for itself.
     g_found = {kWall, kRider, kStranger};

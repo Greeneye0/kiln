@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
 namespace kw::attachments {
@@ -150,17 +151,13 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
     return check_parent(request);
 }
 
-// Whether a seat lies less than 0.1 m above the top of the mount's collision shape, the flattened ball the movement
-// step moves: there the mount would be pushed into the ground by its own rider. Only a root seat's height is known from
-// its offset; the seat inherits the mount's scale, the shape does not.
-bool Lifecycle::low_seat(const Request& seat) {
-    float height = 0, step = 0, scale = 0;
-    if (animated(seat) || !game_.collision_shape(seat.parent, &height, &step, &scale) || !std::isfinite(height) ||
-        !std::isfinite(step) || !std::isfinite(scale) || height <= 0 || step < 0 || scale <= 0) return false;
-    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for 1.0 flight, lane B, on 27410843:
-    // docs/re/rider-mount-contact.md), no member or build value holds it; 0.1 m is Kiln's own margin
-    const float top = std::max(height, step + 0.25f);
-    return scale * seat.offset.position[1] < top + 0.1f;
+// How high a seat lies above the mount's origin (rider_pairs.h), infinite when that is not known. Only a root seat's
+// height is in its offset; the seat inherits the mount's scale.
+float Lifecycle::seat_height(const Request& seat) {
+    constexpr float unknown = std::numeric_limits<float>::infinity();
+    float scale = 0;
+    if (animated(seat) || !game_.body_scale(seat.parent, &scale) || !std::isfinite(scale) || scale <= 0) return unknown;
+    return scale * seat.offset.position[1];
 }
 
 State Lifecycle::attach(KilnOwner owner, Request request) {
@@ -530,7 +527,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             if (matches(child, current.bytes, current.state.relation)) seat = &current.state.relation;
             else if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation))
                 seat = &pending.state.relation;
-            if (seat) seated_.push_back({child_key.entity, seat->parent.entity, low_seat(*seat)});
+            if (seat) seated_.push_back({child_key.entity, seat->parent.entity, seat_height(*seat)});
         }
         emit_ended();
         ++it;

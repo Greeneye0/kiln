@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <span>
 
 #include "kiln_api.h"
@@ -14,9 +15,10 @@ namespace kw::pairs {
 
 struct Pair {
     KilnEntity rider, mount;
-    // The seat is less than 0.1 m above the top of the mount's collision shape: the mount collides with this rider on
-    // the ground and in a jump too, not only in flight. False when the mount's data cannot be read.
-    bool low = false;
+    // How high the seat lies above the mount's origin, in metres. Whether that is low is up to the shape the mount's
+    // movement step moves (rider_mount_contact.cpp). Infinite where the height is not known, which is never low: a seat
+    // on an animation point, or a mount whose scale cannot be read.
+    float seat = std::numeric_limits<float>::infinity();
 };
 
 inline constexpr size_t Max = 1024;  // the attachment graph holds no more links

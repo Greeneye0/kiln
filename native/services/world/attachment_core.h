@@ -88,9 +88,8 @@ struct Game {
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
-    // What a body's movement step takes its collision shape from: the template's height and maxStepHeightVoxels, and
-    // the body's scale, which a seat on it inherits and the shape does not. False when any of it cannot be read.
-    virtual bool collision_shape(Key, float* /*height*/, float* /*step*/, float* /*scale*/) { return false; }
+    // The body's own scale, upwards: a root seat on it inherits it. False when it cannot be read.
+    virtual bool body_scale(Key, float*) { return false; }
     virtual bool rider_ready(Key, AdmittedRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
@@ -165,7 +164,7 @@ private:
 
     uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker = false);
     uint32_t check_parent(const Request& request);
-    bool low_seat(const Request& seat);
+    float seat_height(const Request& seat);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);
     void terminal(Link& link, uint32_t reason, std::vector<State>& events);

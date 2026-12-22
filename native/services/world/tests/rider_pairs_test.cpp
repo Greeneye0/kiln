@@ -2,6 +2,7 @@
 // The table of who sits on whom, as the jobs of the movement step read it.
 #include "../rider_pairs.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -38,10 +39,11 @@ int main() {
     check(riders(200) == std::vector<KilnEntity>{30}, "another mount has its own rider");
     check(riders(16).empty() && riders(300).empty() && riders(0).empty(), "a rider is not a mount, nor is a stranger");
 
-    const Pair seats[] = {{18, 100, true}, {16, 100}, {17, 100, true}};
+    const Pair seats[] = {{18, 100, 1.5f}, {16, 100}, {17, 100, -0.5f}};
     publish(seats);
     const auto kept = kw::pairs::riders_of(100);
-    check(kept.size() == 3 && !kept[0].low && kept[1].low && kept[2].low, "a seat keeps its flag through the ordering");
+    check(kept.size() == 3 && std::isinf(kept[0].seat) && kept[1].seat == -0.5f && kept[2].seat == 1.5f,
+          "a seat keeps its height through the ordering, and one without a height counts as endlessly high");
 
     const Pair one[] = {{16, 200}};
     publish(one);

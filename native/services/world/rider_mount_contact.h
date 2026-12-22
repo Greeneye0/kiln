@@ -8,7 +8,8 @@
 // so its own rider is an obstacle: a dip at the take-off, a climb that is blocked, and with a low seat a mount that is
 // pushed into the ground. In the step of a ridden creature an empty second id becomes a rider's, and riders' hits are
 // dropped from the answer of the sweep's shape search: all of them while it flies (actor state flag 39), on the ground
-// and in a jump only those on a low seat (rider_pairs.h).
+// and in a jump only those on a low seat, less than 0.1 m above the top of the shape this very step moves. A body whose
+// size a mod changed is judged by its changed shape.
 //
 // Host test: tests/rider_mount_contact_test.cpp.
 #pragma once
@@ -28,6 +29,9 @@ struct Config {
     int64_t hit_entity = -1;  // the entity id in a hit
     int64_t hit_stride = -1;  // bytes per hit
     int64_t push_found = -1;  // from the push rule's frame to the address of the list of creatures it found
+    // MovementColliderConfig's height and maxStepHeightVoxels. Without them every seat counts as high: on the ground a
+    // mount then collides with its riders as in 33.x.
+    int64_t shape_height = -1, shape_step = -1;
 };
 
 // Server tick thread, before the step's jobs, when somebody sits. The first call hooks the places of the push and of the
