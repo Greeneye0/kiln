@@ -2355,19 +2355,19 @@
       "writes": [
         {
           "what": "one kiln.gameplay zone per active rule zone (ZoneOverlap.SmallestWins, allowed SteamIDs = the exempt players) denying Build/Break (no building), Terraform (no terraforming) and Loot/Transfer/Craft/Altar/Break (visitors only); the game-side refusal is kiln.gameplay's",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:414"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:423"
         },
         {
           "what": "PlayerRules.NoGlider for each player inside a no-glider zone who is not exempt (kiln.rules' glider gate)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:438"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:447"
         },
         {
           "what": "a dead player's respawn teleport moved out of a no-respawn zone (TeleportEvent.Target), else Teleport.To after the respawn",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:267"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:276"
         },
         {
           "what": "the zones and last allowed respawn points kept in Kiln.Rules' world data (kiln.saves WorldData, key rule-zones)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:396"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:405"
         }
       ],
       "api": [
@@ -2385,8 +2385,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RuleZoneCore.cs:164-187",
-        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:109-113",
-        "managed/services/Kiln.Rules/RuleZones.cs:233-243"
+        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:118-122",
+        "managed/services/Kiln.Rules/RuleZones.cs:235-245"
       ],
       "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."
     },
@@ -2409,11 +2409,11 @@
       "writes": [
         {
           "what": "a fast travel of a living player who is not exempt to a gated Flame Altar canceled (kiln.gameplay's TeleportEvent)",
-          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:275"
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:285"
         },
         {
           "what": "the class kept with the altar in kiln.saves' entity data (strict scope kiln:altarclasses)",
-          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:299"
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:309"
         }
       ],
       "api": [
@@ -2427,8 +2427,8 @@
       "evidence": [
         "managed/services/Kiln.Rules/AltarClassCore.cs:17",
         "managed/services/Kiln.Rules/AltarClassCore.cs:19-26",
-        "managed/services/Kiln.Rules/AltarClassCore.cs:241-248",
-        "managed/services/Kiln.Rules/AltarClasses.cs:169-182"
+        "managed/services/Kiln.Rules/AltarClassCore.cs:251-258",
+        "managed/services/Kiln.Rules/AltarClasses.cs:171-184"
       ],
       "note": "That a fast travel names the altar itself as TeleportEvent.TargetEntity is not yet seen in a running game."
     },
@@ -2456,7 +2456,7 @@
         "managed/services/Kiln.Rules/AltarClassParts.cs:41-51",
         "managed/services/Kiln.Rules/AltarClassParts.cs:82-99",
         "managed/services/Kiln.Rules/AltarClassParts.cs:156-164",
-        "managed/services/Kiln.Rules/AltarClassCore.cs:80"
+        "managed/services/Kiln.Rules/AltarClassCore.cs:86"
       ],
       "note": "Available when the classes are, rules.base_count is on and kiln.rules.base_count works here (its state: not off, not stopped). Players' build cursors read the server's count (replicated NetworkServerProgress), so it holds for games with Kiln or without; not run in a game yet.",
       "writes": [

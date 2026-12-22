@@ -8,7 +8,7 @@
     "managed/services/Kiln.Blocks/World/Stations/ClientStations.cs:144": "public const string Capability",
     "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:192": "internal const string FillUiCapability",
     "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:193": "internal const string StockUiCapability",
-    "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:801": "(Capabilities.Is(Crafting",
+    "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:803": "(Capabilities.Is(Crafting",
     "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:151": "public const string SourcesCapability",
     "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:153": "public const string SourceUiCapability",
     "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:158": "public const string LockSourcesCapability",
