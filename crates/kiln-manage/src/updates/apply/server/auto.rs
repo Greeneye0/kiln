@@ -270,5 +270,7 @@ mod tests {
         }
         let plain = rules(library(), Provider::Github);
         assert!(!plain.contains(&Rule::FromNexus) && !plain.contains(&Rule::PackCopy), "{plain:?}");
+        // (nothing says where the copy that is there came from)
+        assert!(plain.contains(&Rule::OtherSource) && plain.contains(&Rule::OtherOwner), "{plain:?}");
     }
 }

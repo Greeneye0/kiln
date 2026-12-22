@@ -18,7 +18,7 @@ use kiln_manage::updates::auto::{Pass, Rule, Waiting};
 use kiln_manage::updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
-use kiln_manage::updates::status::ModUpdateStatus;
+use kiln_manage::updates::status::{ModUpdateStatus, UpdateState};
 use kiln_manage::{Error, ErrorCode, Result};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -1456,6 +1456,9 @@ const SPOILS: &[(&str, Rule, Spoil)] = &[
         (v["side"], v["clients"]) = ("both".into(), "mod".into());
         std::fs::write(at, v.to_string()).unwrap();
     }),
+    // (the version of now, uploaded again with other contents)
+    ("same-version", Rule::SameVersion, |_, s, _| s[0].state = UpdateState::NewUpload),
+    ("no-date", Rule::NoDate, |w, _, _| w.published(Value::Null)),
     ("today", Rule::TooNew, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now - 3600)))),
     ("tomorrow", Rule::FutureDate, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now + 86400)))),
     ("clock", Rule::WrongClock, |_, _, now| *now += 2 * 3600),
