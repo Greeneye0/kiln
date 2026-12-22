@@ -12,6 +12,7 @@
 #include "wraps.h"
 #include "transform_layout.h"
 #include "client_attachment_slots.h"
+#include "rider_airborne.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "placement_origins_api.h"
@@ -442,6 +443,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (stopping) {
         rider_fall::stopping();
+        airborne::world_stopping();
         rider_teleport_stop();
         landing::stop();
         rider_recovery_provider_stop();
@@ -543,6 +545,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) rider_fall::init();
     if (rc == KILN_OK) placement_origins_register();
     if (rc == KILN_OK) lifetime_publish();
+    if (rc == KILN_OK) airborne::publish();  // kiln.internal.world.airborne: which creatures fly, and the riding switches
     // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
     if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)
         KW_W("kiln.internal.world.aitarget was not published: the shelter's aggro clears are off");
