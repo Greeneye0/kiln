@@ -106,7 +106,7 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 | `size` | `VfxEffectParameterFloat` `0x90b5085d` | 4–7 | 1 | particle size |
 | `speed` | float | 8–11 | 1 | start speed |
 | `brightness` | float | 12–15 | 1 | particle colour and light |
-| `count` | float | 16–19 | 1 | burst and rate |
+| `count` | float | 16–19 | 1 | burst and rate. A burst keeps at least one particle above 0, and what a count above 1 adds comes only as far as `maxCount` has room at that moment |
 | `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
