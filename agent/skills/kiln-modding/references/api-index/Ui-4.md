@@ -612,7 +612,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
 
-## WorldRing `0.2.73` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
+## WorldRing `upcoming` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
 - `WorldRing()` — A ring.
 - `WorldRing(Vector3 center, float radius, Color color, float width = 2, float fill = 0)` — A ring.
 - `Center { get; } -> Vector3` — The ball's centre, relative to the batch's origin.
@@ -624,7 +624,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `Radius { get; } -> float` — The ball's radius in metres.
 - `Width { get; } -> float` — The line's width in screen pixels.
 
-## WorldRingBatch `0.2.73` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
+## WorldRingBatch `upcoming` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
 - `CanDraw { get; } -> bool` — Nothing keeps it from drawing, as far as the last overlay frame shows: it is live, and that frame had a camera, the...
 - `Detail { get; } -> string` — Why it is not live, or why the last frame could not draw it (no scene depth, no pipeline for rings), in words; empty...
 - `DisplayName { get; } -> string` — The name given at creation, or "World rings".
@@ -640,7 +640,7 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it: NoDepth without the scene depth, Gpu where the game's graphics device could...
 - `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
 
-## WorldRingOptions `0.2.73` — Where and how a `WorldRingBatch` draws.
+## WorldRingOptions `upcoming` — Where and how a `WorldRingBatch` draws.
 - `Hidden { get; init; } -> bool` — Kept but not drawn.
 - `Origin { get; init; } -> WorldPosition` — The world position the rings are relative to (metres, within 1e9 of 0).
 - `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top), together with world faces.
