@@ -5,6 +5,8 @@
 // bytes written, and the sequence-locked table under a writer and readers on other threads.
 //   tests/storage_ammo_test.sh                   ASan and UBSan
 //   KILN_TSAN=1 tests/storage_ammo_test.sh       and ThreadSanitizer (needs ASLR off on new kernels: setarch -R)
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -178,12 +180,13 @@ static void table_threads() {
     t.write(a, 2);  // the readers below start from a whole write
     // a writer and three readers: every consistent read is one whole write (all 111 with 2 cells, or all 222 with 1)
     std::atomic<bool> stop{false};
-    std::atomic<int> torn{0}, reads{0};
+    std::atomic<int> torn{0}, reads{0}, ready{0};
     std::vector<std::thread> readers;
     for (int r = 0; r < 3; ++r)
         readers.emplace_back([&] {
             KilnItemsClientStorageCell c[KILN_ITEMS_CLIENT_MAX_STORAGE_CELLS];
             uint32_t k = 0;
+            ready.fetch_add(1);
             while (!stop.load()) {
                 if (!t.read(c, &k)) continue;
                 reads.fetch_add(1);
@@ -192,11 +195,18 @@ static void table_threads() {
                 if (!whole_a && !whole_b) torn.fetch_add(1);
             }
         });
-    for (int i = 0; i < 20000; ++i) t.write(i & 1 ? b : a, i & 1 ? 1 : 2);
+    // On a loaded machine 20000 writes can be over before a reader gets a core: start with all three running, and write
+    // on until they have read under the writer (at most 30 s).
+    while (ready.load() < 3) std::this_thread::yield();
+    const int before = reads.load();
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    for (int i = 0; i < 20000 || (reads.load() - before < 100 && std::chrono::steady_clock::now() < give_up); ++i)
+        t.write(i & 1 ? b : a, i & 1 ? 1 : 2);
+    const int during = reads.load() - before;
     stop.store(true);
     for (auto& r : readers) r.join();
     CHECK(torn.load() == 0);
-    CHECK(reads.load() > 0);
+    CHECK(during >= 100);
 }
 
 int main() {
