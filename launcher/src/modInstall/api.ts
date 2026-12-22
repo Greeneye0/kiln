@@ -2,11 +2,12 @@
 // kiln_manage::updates::{apply, before, choice, auto, history}; docs/kiln/launcher/contracts.md section 9). Direct
 // builds only. The browser mock answers from ./mock.ts.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { isTauri, loadMock, toKilnError, type GameId, type KilnError, type LibraryRef, type ModKind, type ProfileId, type TaskId } from "../api/commands";
+import { isTauri, loadMock, toKilnError, type GameId, type KilnError, type LibraryRef, type ModKind, type ProfileId, type ServerId, type TaskId } from "../api/commands";
 
 export const NEWS_EVENT = "kiln://mod-updates-news";
 
-export type Why = "not-checked" | "not-newer" | "no-checksum" | "needs-newer-kiln" | "not-premium" | "pinned" | "stays" | "undone" | "unavailable";
+export type Why = "not-checked" | "not-newer" | "no-checksum" | "needs-newer-kiln" | "not-premium" | "pinned" | "stays" | "undone" | "unavailable"
+  | "needs-stop" | "by-hand" | "asks-first";
 export type Fit = "compatible" | "incompatible" | "unknown";
 export type ChoiceName = "automatic" | "ask" | "stay";
 
@@ -27,6 +28,8 @@ export interface PlanMod {
 export interface Group { id: string; mods: PlanMod[] }
 export interface Plan {
   profile: ProfileId; groups: Group[]; blocked: Blocked[]; running: GameId | null; serverBound: boolean; keepsNone: boolean; downloadBytes: number;
+  /** A server's plan: how it would go in. */
+  live?: Reach;
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
 export interface Ready { profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[] }
@@ -38,8 +41,9 @@ export type Outcome =
   | ({ state: "waiting" } & Ready)
   | ({ state: "failed" } & Failed);
 /** Downloaded, and waiting for a yes: it would change `brings`, mods (keys) the player did not choose. */
-export type Ask = Ready & { brings: string[] };
-export interface UpdateResult { outcomes: Outcome[]; asks: Ask[] }
+export type Ask = Ready & { brings: string[]; joins?: JoinAsk[] };
+/** `handOver` and `live`: a server's (a rented one gets its downloads through its own page's plan). */
+export interface UpdateResult { outcomes: Outcome[]; asks: Ask[]; handOver?: Ready[]; live?: Reach }
 /** What happened without a click and was not told yet; each once. */
 export interface News { notes: string[]; applied: Outcome[] }
 
@@ -49,6 +53,8 @@ export interface HistoryEntry {
   added: LibraryRef[]; undone: boolean;
   /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
   notes: string[];
+  /** A server's entry: what became of it. */
+  server?: { state: EntryState; how: Reach; problems: Problem[]; automatic: boolean; backOf: number | null; backup: string | null };
 }
 export type DataState = "none" | "same" | "changed" | "noCopy";
 export interface PreviewMod {
@@ -77,7 +83,7 @@ export interface Rows {
   offered: Offer[];
   blocked: Blocked[];
   packs: { kind: ModKind; id: string; pack: string; managed: boolean }[];
-  goBack: { kind: ModKind; id: string; history: number; version: string; hash: string }[];
+  goBack: { kind: ModKind; id: string; history: number; version: string; hash: string; to?: string }[];
   queued: Ready[];
   waiting: Waiting[];
   choices: Choices;
@@ -86,10 +92,12 @@ export interface Rows {
   updates: number;
   /** Updates that went in by themselves and were not yet said. */
   news: HistoryEntry[];
+  server?: ServerState;
 }
 
-export interface AutoReport { updated: Switched[]; waiting: Waiting[] }
-export type Change = { what: "automatic" | "sharedToo"; on: boolean } | { what: "mod"; kind: ModKind; id: string; choice: ChoiceName };
+export interface AutoReport { updated: Switched[]; waiting: Waiting[]; servers?: { id: ServerId; name: string; count: number }[] }
+export type Change = { what: "automatic" | "sharedToo"; on: boolean } | { what: "mod"; kind: ModKind; id: string; choice: ChoiceName }
+  | { what: "server"; id: ServerId; on: boolean };
 
 /** A mod's name in `groups`, `choices.mods`, `dataFromBefore`. */
 export const keyOf = (m: { kind: string; id: string }) => `${m.kind}/${m.id}`;
@@ -118,3 +126,48 @@ export const told = (ids: number[]) => call<void>("mod_updates_told", { ids });
 export const manage = (profile: ProfileId, kind: ModKind, id: string, on: boolean) => call<void>("mod_updates_manage", { profile, kind, id, on });
 export const automatic = (gameId: GameId, profile: ProfileId) => call<TaskId>("mod_updates_auto", { gameId, profile });
 export const news = () => call<News>("mod_updates_news");
+
+// ---------------------------------------------------------------- servers (kiln_manage::updates::apply::server)
+// A server stands where a profile does, as `@server.<id>`: rows, plan, update, switch, history and set answer for it.
+
+const SERVER_PREFIX = "@server.";
+export const serverProfile = (id: ServerId): ProfileId => `${SERVER_PREFIX}${id}`;
+export const serverOf = (profile: ProfileId): ServerId | null => (profile.startsWith(SERVER_PREFIX) ? profile.slice(SERVER_PREFIX.length) : null);
+
+/** How an update gets to the server: live at its next start, written into its stopped folder, or over a rented host's
+ *  file access. */
+export type Reach = "staged" | "direct" | "rented";
+export type ServerProblem = "silent" | "tooOld" | "refused" | "diskFull" | "rights" | "needsStop" | "busy";
+export type EntryState = "waiting" | "done" | "half" | "taken-back" | "went-back";
+/** A mod that did not load after the start; `why`: what the server says, maybe nothing. */
+export interface Problem { name: string; why: string }
+export interface ServerEntry {
+  id: number; at: string; how: Reach; automatic: boolean; state: EntryState; problems: Problem[]; notes: string[]; told: boolean;
+  backup: string | null; backOf: number | null;
+  mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean }[];
+}
+export interface ServerState {
+  id: ServerId;
+  reach: Reach | null;
+  problem: { kind: ServerProblem | null; message: string } | null;
+  /** The server is on this PC: it may update by itself (`auto`, its own switch). */
+  canAuto: boolean;
+  auto: boolean;
+  /** Waits for a start. */
+  pending: ServerEntry[];
+  /** Went in and not yet said. */
+  report: ServerEntry[];
+}
+export interface ServerPreview { entry: ServerEntry; how: Reach; settingsDiffer: boolean }
+/** A mod that changes characters, or only the world, when players join. */
+export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null }
+
+export const serverTold = (serverId: ServerId, ids: number[]) => call<void>("mod_updates_server_told", { serverId, ids });
+export const serverPreview = (gameId: GameId, serverId: ServerId, history: number) =>
+  call<ServerPreview>("mod_updates_server_preview", { gameId, serverId, history });
+/** `settings` null: take back what still waits for a start; else go back with those settings. */
+export const serverBack = (gameId: GameId, serverId: ServerId, history: number, settings: "keep" | "before" | null) =>
+  call<ServerEntry>("mod_updates_server_back", { gameId, serverId, history, settings });
+export const serverWritten = (serverId: ServerId, ready: Ready[], backup: string | null) =>
+  call<void>("mod_updates_server_written", { serverId, ready, backup });
+export const serverWentBack = (serverId: ServerId, history: number) => call<void>("mod_updates_server_went_back", { serverId, history });

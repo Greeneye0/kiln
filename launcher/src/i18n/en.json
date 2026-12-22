@@ -11291,6 +11291,47 @@
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
       "notSaved": "The choice wasn't saved"
+    },
+    "server": {
+      "live": "Ready. Live at the next restart.",
+      "takeBack": "Take it back",
+      "takenBack": "Taken back. The server stays on the version it has.",
+      "backAtRestart": "Going back at the next restart: {names}",
+      "backStaged": "The server keeps running. It goes back at the next restart.",
+      "loaded": "Loaded at the last start: {names}",
+      "half": "Only part of the update loaded. These did not: {names}",
+      "takeAll": "Take the whole update back",
+      "planStaged": "The server keeps running. The update goes live at its next restart.",
+      "auto": "Update this server's mods by themselves",
+      "autoHint": "Only mods set to Automatic, and never one that players need too. Kiln never restarts the server for it.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod updated by itself.",
+        "other": "{server}: {count} mods updated by themselves."
+      },
+      "playersToo": "Players update too",
+      "settingsAsk": "Its settings changed since the update. Which should the server have?",
+      "settingsKeep": "Keep today's settings",
+      "settingsBefore": "Use the settings from before",
+      "settingsKept": "Kiln keeps the other set. Worlds and saves are not touched.",
+      "why": {
+        "needsStop": "{name} can only change while the server is stopped. Stop it, then update.",
+        "byHand": "{name} was put on this server by hand. Update it from the server's mod list, which asks first.",
+        "asksFirst": "{name} changes something for players when they join, so it never updates by itself."
+      },
+      "short": {
+        "needsStop": "Stop the server first",
+        "byHand": "Put there by hand",
+        "asksFirst": "Asks before it changes"
+      },
+      "trouble": {
+        "silent": "The server doesn't answer. Check that it runs and that you can reach it, then try again.",
+        "tooOld": "This server's Kiln is too old to update while it runs. Stop the server, then update.",
+        "refused": "The server didn't take it: {message}",
+        "diskFull": "The server's disk is full. Free some space, then try again.",
+        "rights": "Kiln may not write the server's folder. Check who owns it, then try again.",
+        "needsStop": "This can only change while the server is stopped. Stop it, then try again.",
+        "busy": "Another update of this server is going on. Try again in a moment."
+      }
     }
   }
 }

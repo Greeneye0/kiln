@@ -8,7 +8,7 @@ import { safeExternalUrl } from "../pages/mods/details";
 import { checkNow } from "../shell/modUpdates";
 import { Button, Segmented, Spinner, toast } from "../ui";
 import type { ChoiceName, Offer } from "./api";
-import { keyOf } from "./api";
+import { keyOf, serverOf } from "./api";
 import { cancelWaiting, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
@@ -161,6 +161,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const choice = mi.choice(mod);
   const source = mi.hasSource(mod);
   const says = rowSays(mi, mod);
+  const server = serverOf(mi.at.profile);
   if (!source && !pack && !back && !says) return null;
   // a mod no version of which ever installs itself says so as soon as Automatic is chosen, not after the first miss
   const never = mi.neverAutomatic(mod);
@@ -182,7 +183,8 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
           {choice === "automatic" && !never && !mi.data.choices.automatic && (
             <p className="k-mi-note">
               <span>{t("modInstall.choice.mainOff")}</span>
-              <button type="button" className="k-link" onClick={() => void setChoice(qc, { what: "automatic", on: true })}>{t("modInstall.choice.turnOn")}</button>
+              {/* (a server's page: its own switch) */}
+              <button type="button" className="k-link" onClick={() => void setChoice(qc, server ? { what: "server", id: server, on: true } : { what: "automatic", on: true })}>{t("modInstall.choice.turnOn")}</button>
             </p>
           )}
         </div>

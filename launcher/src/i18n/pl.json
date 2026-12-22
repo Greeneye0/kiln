@@ -11550,6 +11550,49 @@
       "newer": "Te wybory zapisał nowszy Kiln Launcher, więc automatyczne aktualizacje są wyłączone.",
       "unreadable": "Kiln nie może odczytać zapisanych wyborów, więc automatyczne aktualizacje są wyłączone. Zmiana któregoś zapisze je od nowa.",
       "notSaved": "Wybór nie został zapisany"
+    },
+    "server": {
+      "live": "Gotowe. Zacznie działać po następnym restarcie.",
+      "takeBack": "Wycofaj",
+      "takenBack": "Wycofano. Serwer zostaje przy swojej wersji.",
+      "backAtRestart": "Wróci po następnym restarcie: {names}",
+      "backStaged": "Serwer działa dalej. Wróci do poprzedniej wersji po następnym restarcie.",
+      "loaded": "Wczytane przy ostatnim starcie: {names}",
+      "half": "Wczytała się tylko część aktualizacji. Nie wczytały się: {names}",
+      "takeAll": "Wycofaj całą aktualizację",
+      "planStaged": "Serwer działa dalej. Aktualizacja zacznie działać po następnym restarcie.",
+      "auto": "Aktualizuj mody tego serwera same",
+      "autoHint": "Tylko mody ustawione na Automatycznie i nigdy taki, którego potrzebują też gracze. Kiln nigdy nie restartuje po to serwera.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod zaktualizował się sam.",
+        "few": "{server}: {count} mody zaktualizowały się same.",
+        "many": "{server}: {count} modów zaktualizowało się samo.",
+        "other": "{server}: {count} moda zaktualizowało się samo."
+      },
+      "playersToo": "Gracze też aktualizują",
+      "settingsAsk": "Jego ustawienia zmieniły się od aktualizacji. Które ma mieć serwer?",
+      "settingsKeep": "Zachowaj dzisiejsze ustawienia",
+      "settingsBefore": "Użyj ustawień sprzed aktualizacji",
+      "settingsKept": "Drugi zestaw Kiln przechowuje. Światy i zapisy zostają bez zmian.",
+      "why": {
+        "needsStop": "{name} można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i zaktualizuj.",
+        "byHand": "{name} dodano na ten serwer ręcznie. Zaktualizuj go z listy modów serwera, która najpierw pyta.",
+        "asksFirst": "{name} zmienia coś graczom przy dołączaniu, więc nigdy nie aktualizuje się sam."
+      },
+      "short": {
+        "needsStop": "Najpierw zatrzymaj serwer",
+        "byHand": "Dodany ręcznie",
+        "asksFirst": "Pyta przed zmianą"
+      },
+      "trouble": {
+        "silent": "Serwer nie odpowiada. Sprawdź, czy działa i czy masz do niego dostęp, a potem spróbuj ponownie.",
+        "tooOld": "Kiln na tym serwerze jest za stary, by aktualizować w trakcie działania. Zatrzymaj serwer i zaktualizuj.",
+        "refused": "Serwer tego nie przyjął: {message}",
+        "diskFull": "Dysk serwera jest pełny. Zwolnij miejsce i spróbuj ponownie.",
+        "rights": "Kiln nie może pisać w folderze serwera. Sprawdź, czyj jest, i spróbuj ponownie.",
+        "needsStop": "To można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i spróbuj ponownie.",
+        "busy": "Trwa inna aktualizacja tego serwera. Spróbuj za chwilę."
+      }
     }
   }
 }

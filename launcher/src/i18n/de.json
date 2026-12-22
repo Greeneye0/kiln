@@ -9655,6 +9655,47 @@
       "newer": "Ein neuerer Kiln Launcher hat diese Auswahl gespeichert, deshalb sind automatische Updates aus.",
       "unreadable": "Kiln kann die gespeicherte Auswahl nicht lesen, deshalb sind automatische Updates aus. Wenn du etwas änderst, wird sie neu gespeichert.",
       "notSaved": "Die Auswahl wurde nicht gespeichert"
+    },
+    "server": {
+      "live": "Bereit. Aktiv nach dem nächsten Neustart.",
+      "takeBack": "Zurücknehmen",
+      "takenBack": "Zurückgenommen. Der Server bleibt bei seiner Version.",
+      "backAtRestart": "Geht beim nächsten Neustart zurück: {names}",
+      "backStaged": "Der Server läuft weiter. Beim nächsten Neustart geht er zurück.",
+      "loaded": "Beim letzten Start geladen: {names}",
+      "half": "Nur ein Teil des Updates wurde geladen. Nicht geladen: {names}",
+      "takeAll": "Das ganze Update zurücknehmen",
+      "planStaged": "Der Server läuft weiter. Das Update wird beim nächsten Neustart aktiv.",
+      "auto": "Mods dieses Servers von selbst updaten",
+      "autoHint": "Nur Mods, die auf Automatisch stehen, und nie eine, die auch die Spieler brauchen. Kiln startet den Server dafür nie neu.",
+      "autoUpdated": {
+        "one": "{server}: {count} Mod hat sich selbst geupdatet.",
+        "other": "{server}: {count} Mods haben sich selbst geupdatet."
+      },
+      "playersToo": "Spieler müssen mit updaten",
+      "settingsAsk": "Ihre Einstellungen haben sich seit dem Update geändert. Welche soll der Server haben?",
+      "settingsKeep": "Heutige Einstellungen behalten",
+      "settingsBefore": "Einstellungen von vorher verwenden",
+      "settingsKept": "Den anderen Satz hebt Kiln auf. Welten und Spielstände bleiben unberührt.",
+      "why": {
+        "needsStop": "{name} lässt sich nur bei gestopptem Server ändern. Stoppe ihn und update dann.",
+        "byHand": "{name} wurde von Hand auf diesen Server gelegt. Update die Mod in der Modliste des Servers, die vorher fragt.",
+        "asksFirst": "{name} ändert beim Beitritt etwas für Spieler und updatet sich deshalb nie von selbst."
+      },
+      "short": {
+        "needsStop": "Erst den Server stoppen",
+        "byHand": "Von Hand dort abgelegt",
+        "asksFirst": "Fragt vor der Änderung"
+      },
+      "trouble": {
+        "silent": "Der Server antwortet nicht. Prüfe, ob er läuft und erreichbar ist, und versuch es dann noch einmal.",
+        "tooOld": "Das Kiln dieses Servers ist zu alt, um im laufenden Betrieb zu updaten. Stoppe den Server und update dann.",
+        "refused": "Der Server hat es nicht angenommen: {message}",
+        "diskFull": "Die Festplatte des Servers ist voll. Schaffe Platz und versuch es noch einmal.",
+        "rights": "Kiln darf den Serverordner nicht beschreiben. Prüfe, wem er gehört, und versuch es noch einmal.",
+        "needsStop": "Das geht nur bei gestopptem Server. Stoppe ihn und versuch es dann noch einmal.",
+        "busy": "Gerade läuft ein anderes Update dieses Servers. Versuch es gleich noch einmal."
+      }
     }
   }
 }

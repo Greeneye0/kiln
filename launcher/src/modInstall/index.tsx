@@ -11,6 +11,7 @@ export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
+export { rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";
 /** The Deck's daily check: that UI had none before mods could be updated in it. */
 export { ModUpdatesWatcher as DeckUpdatesWatcher } from "../shell/modUpdates";
 export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";

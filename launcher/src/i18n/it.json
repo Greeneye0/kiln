@@ -11010,6 +11010,47 @@
       "newer": "Un Kiln Launcher più recente ha salvato queste scelte, quindi gli aggiornamenti automatici sono disattivati.",
       "unreadable": "Kiln non riesce a leggere le scelte salvate, quindi gli aggiornamenti automatici sono disattivati. Cambiandone una vengono salvate di nuovo.",
       "notSaved": "La scelta non è stata salvata"
+    },
+    "server": {
+      "live": "Pronto. Attivo al prossimo riavvio.",
+      "takeBack": "Ritira",
+      "takenBack": "Ritirato. Il server resta sulla versione che ha.",
+      "backAtRestart": "Torna indietro al prossimo riavvio: {names}",
+      "backStaged": "Il server resta acceso. Torna indietro al prossimo riavvio.",
+      "loaded": "Caricati all'ultimo avvio: {names}",
+      "half": "Si è caricata solo una parte dell'aggiornamento. Non caricati: {names}",
+      "takeAll": "Ritira tutto l'aggiornamento",
+      "planStaged": "Il server resta acceso. L'aggiornamento si attiva al prossimo riavvio.",
+      "auto": "Aggiorna da sole le mod di questo server",
+      "autoHint": "Solo le mod impostate su Automatico, e mai una che serve anche ai giocatori. Kiln non riavvia mai il server per questo.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod si è aggiornata da sola.",
+        "other": "{server}: {count} mod si sono aggiornate da sole."
+      },
+      "playersToo": "Aggiornano anche i giocatori",
+      "settingsAsk": "Le sue impostazioni sono cambiate dopo l'aggiornamento. Quali deve avere il server?",
+      "settingsKeep": "Tieni le impostazioni di oggi",
+      "settingsBefore": "Usa le impostazioni di prima",
+      "settingsKept": "Kiln conserva l'altro gruppo. Mondi e salvataggi non vengono toccati.",
+      "why": {
+        "needsStop": "{name} può cambiare solo a server fermo. Fermalo, poi aggiorna.",
+        "byHand": "{name} è stata messa a mano su questo server. Aggiornala dall'elenco mod del server, che prima chiede.",
+        "asksFirst": "{name} cambia qualcosa ai giocatori quando entrano, quindi non si aggiorna mai da sola."
+      },
+      "short": {
+        "needsStop": "Prima ferma il server",
+        "byHand": "Messa a mano",
+        "asksFirst": "Chiede prima di cambiare"
+      },
+      "trouble": {
+        "silent": "Il server non risponde. Controlla che sia acceso e che tu possa raggiungerlo, poi riprova.",
+        "tooOld": "Il Kiln di questo server è troppo vecchio per aggiornare mentre è acceso. Ferma il server, poi aggiorna.",
+        "refused": "Il server non l'ha accettato: {message}",
+        "diskFull": "Il disco del server è pieno. Libera spazio, poi riprova.",
+        "rights": "Kiln non può scrivere nella cartella del server. Controlla di chi è, poi riprova.",
+        "needsStop": "Questo può cambiare solo a server fermo. Fermalo, poi riprova.",
+        "busy": "È in corso un altro aggiornamento di questo server. Riprova tra poco."
+      }
     }
   }
 }

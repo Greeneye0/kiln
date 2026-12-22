@@ -10020,6 +10020,46 @@
       "newer": "这些选择由更新版本的 Kiln Launcher 保存,因此自动更新已关闭。",
       "unreadable": "Kiln 无法读取已保存的选择,因此自动更新已关闭。修改任意一项会重新保存。",
       "notSaved": "选择未保存"
+    },
+    "server": {
+      "live": "已就绪。下次重启后生效。",
+      "takeBack": "撤回",
+      "takenBack": "已撤回。服务器保持现在的版本。",
+      "backAtRestart": "下次重启时回退:{names}",
+      "backStaged": "服务器会继续运行，下次重启时回退。",
+      "loaded": "上次启动时已加载:{names}",
+      "half": "更新只加载了一部分。没有加载的:{names}",
+      "takeAll": "撤回整个更新",
+      "planStaged": "服务器会继续运行，更新在下次重启后生效。",
+      "auto": "自动更新这个服务器的模组",
+      "autoHint": "只更新设为“自动”的模组，玩家也需要的模组绝不自动更新。Kiln 从不为此重启服务器。",
+      "autoUpdated": {
+        "other": "{server}:{count} 个模组已自动更新。"
+      },
+      "playersToo": "玩家也要更新",
+      "settingsAsk": "更新之后它的设置有改动。服务器用哪一套？",
+      "settingsKeep": "保留现在的设置",
+      "settingsBefore": "使用之前的设置",
+      "settingsKept": "另一套设置由 Kiln 保存。世界和存档不会被改动。",
+      "why": {
+        "needsStop": "{name} 只能在服务器停止时更改。请先停止服务器，再更新。",
+        "byHand": "{name} 是手动放到这个服务器上的。请在服务器的模组列表里更新，那里会先询问。",
+        "asksFirst": "{name} 会改变加入的玩家，所以从不自动更新。"
+      },
+      "short": {
+        "needsStop": "请先停止服务器",
+        "byHand": "手动放入",
+        "asksFirst": "更改前先询问"
+      },
+      "trouble": {
+        "silent": "服务器没有响应。请确认它在运行并且能连上，然后重试。",
+        "tooOld": "这个服务器的 Kiln 太旧，无法在运行时更新。请停止服务器后再更新。",
+        "refused": "服务器没有接受:{message}",
+        "diskFull": "服务器的磁盘满了。请腾出空间后重试。",
+        "rights": "Kiln 无法写入服务器文件夹。请检查它归谁所有，然后重试。",
+        "needsStop": "只能在服务器停止时更改。请停止服务器后重试。",
+        "busy": "这个服务器正在进行另一次更新。请稍后重试。"
+      }
     }
   }
 }
