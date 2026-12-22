@@ -41,7 +41,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
 
     bool  first = p.tick == 0;
     float dt    = kUpdateF(KU_TIME_STEP);
-    float age   = first ? 0.0f : kStateF(p.state + KD_S_AGE);
+    float age   = first ? kPlayAge(p.instance) : kStateF(p.state + KD_S_AGE);
     float stopAge = first ? -1.0f : kStateF(p.state + KD_S_STOP_AGE);
     float yaw   = first ? kDecalYaw(p) : kStateF(p.state + KD_S_YAW);
     age += dt;
@@ -107,8 +107,10 @@ void cs_main(uint3 id : SV_DispatchThreadID)
                 g_decalList.Store(base + 0x68, 0u);                              // layerMask: no shader reads it, the game writes 0
                 g_decalList.Store(base + 0x6c, 0u);                              // enableTransparencyCompositionMask: the same
                 // Ascending sort, the higher key on top: the newest decal paints over older ones, and over the game's own, whose key
-                // is its age in ticks. The instance and the particle break a tie, so two decals of one tick keep their order.
-                uint key = ((0x3ffffu - min(p.tick, 0x3ffffu)) << 14) | (p.instance & 127u) << 7 | (p.id & 127u);
+                // is its age in ticks. Kiln's age is the decal's own age, "age" at its start included, in 60ths of a second, so a player
+                // who came later sees the same one on top. The instance and the particle break a tie of one moment.
+                uint ticks = (uint)max(age * 60.0f - 0.5f, 0.0f);
+                uint key = ((0x3ffffu - min(ticks, 0x3ffffu)) << 14) | (p.instance & 127u) << 7 | (p.id & 127u);
                 g_decalSortData.Store(n * 8, key);
                 g_decalSortData.Store(n * 8 + 4, n);
             }

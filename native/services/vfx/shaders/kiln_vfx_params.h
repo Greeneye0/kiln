@@ -213,9 +213,11 @@
 #define KX_SPEED            8   // f32: particle start speed
 #define KX_BRIGHTNESS      12   // f32: particle colour and light brightness
 #define KX_COUNT           16   // f32: burst and rate
+#define KX_AGE             20   // f32: seconds into its life the effect starts (age): read on a particle's first tick. 0 by default
 #define KX_MAGIC           60   // u32 KX_MAGIC_VALUE in Kiln's defaults. A block without it (a start that passed none) reads as all defaults
 #define KX_MAGIC_VALUE  0x4e4c494bu  // "KILN"
 #define KX_MAX_FACTOR      16.0 // a factor is clamped to 0..this; not finite reads as 1
+#define KX_MAX_AGE    1000000.0 // age is clamped to 0..this; not finite reads as 0
 
 // ---- Limits the modules enforce, whatever the data says: a shared GPU buffer can't afford a bad effect. -----------------
 #define KILN_VFX_MAX_SPAWNS_PER_TICK 64    // a tick's spawn loop runs at most this many times

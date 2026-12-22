@@ -51,13 +51,20 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     uint  childSize = min(kParamU(p.params + KE_CHILD_STATE) & ~3u, (uint)KILN_VFX_MAX_CHILD_STATE);
 
     bool  first   = p.tick == 0;
-    float age     = first ? 0.0f : kStateF(p.state + KE_S_AGE);
+    float start   = first ? kPlayAge(p.instance) : 0.0f;   // the play's "age"
+    float age     = first ? start : kStateF(p.state + KE_S_AGE);
     float accum   = first ? 0.0f : kStateF(p.state + KE_S_ACCUM);
     uint  pending = first ? burst : kStateU(p.state + KE_S_PENDING);
     float dt      = kUpdateF(KU_TIME_STEP);
 
     bool active = (kInstU(p.instance, KI_FLAGS) & KI_FLAG_ACTIVE) != 0;
     bool loops  = (flags & KE_FLAG_LOOP) != 0 && duration > 0.0f;
+    // Started past its delay: the first burst is long over (nobody sees the splash again), and a loop is where it would be by now.
+    if (start > delay) {
+        pending = 0;
+        if (loops)
+            age -= floor((start - delay) / duration) * duration;
+    }
     bool alive  = active;
     if (active) {
         age += dt;
