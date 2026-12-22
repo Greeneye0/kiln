@@ -287,6 +287,27 @@ internal static unsafe class UiInventoryScreens
         return (x, y);
     }
 
+    /// <summary>The side of the game's Character page a panel asked for on <paramref name="side"/> goes to: right only where
+    /// the screen has room beside the page's stats box (a wide one), else left, as beside the slots.</summary>
+    internal static InventoryPanelSide CharacterSide(InventoryPanelSide side, float w, float screenW, float scale, float pageRight) =>
+        side == InventoryPanelSide.Right && pageRight + 24 * scale + w > screenW ? InventoryPanelSide.Left : side;
+
+    /// <summary>Where a left or right panel goes on the game's Character tab (kiln#408): beside the page from
+    /// <paramref name="pageLeft"/> to <paramref name="pageRight"/>, not beside its slots, which have the game's level bar,
+    /// All Attributes button and stats next to them. <paramref name="side"/> is <see cref="CharacterSide"/>'s;
+    /// <paramref name="top"/> the slots' top; on the left it goes under Kiln's equipment panel
+    /// (<paramref name="equipment"/>), or between it and the page where both fit.</summary>
+    internal static (float X, float Y) DockCharacter(InventoryPanelSide side, float top, float w, float used, float screenW,
+        float screenH, float scale, float pageLeft, float pageRight, EquipmentPanel.Box? equipment)
+    {
+        var gap = 16 * scale;
+        var margin = 8 * scale;
+        var x = side == InventoryPanelSide.Right ? pageRight + gap : Math.Max(margin, pageLeft - gap - w);
+        if (side == InventoryPanelSide.Left && equipment is { } e && x < e.X + e.W + margin)
+            (x, top) = (Math.Max(margin, e.X), e.Y + e.H + gap);
+        return (x, Math.Clamp(top + used, margin, Math.Max(margin, screenH - margin)));
+    }
+
     // render thread
     internal static void Draw(UiDraw ui)
     {
@@ -304,6 +325,10 @@ internal static unsafe class UiInventoryScreens
         var focus = s.Kind == InventoryScreenKind.Chest && v.ContainerSlots > 0 ? Box.Of(v.ContainerPx)
             : s.Kind == InventoryScreenKind.Backpack && v.PlayerSlots > 0 ? Box.Of(v.PlayerPx) : all;
         var used = new Dictionary<InventoryPanelSide, float>();
+        // the menu opened on another tab counts as the backpack on its Character tab too, whose slots are the worn gear
+        (float Left, float Right, float Narrowest)? page = s.Kind == InventoryScreenKind.Backpack &&
+            (EquipmentPanel.Drawn != null || EquipmentPanel.CharacterShown())
+            ? EquipmentPanel.Page(ui.Width, ui.Height, UiGameLook.Scale) : null;
         foreach (var p in ps)
         {
             if (!Shows(p, s)) continue;
@@ -313,8 +338,22 @@ internal static unsafe class UiInventoryScreens
             ui.PushWindowLook(o.Theme, o.Style, p.Owner);
             var scale = ui.Scale;
             var w = o.Width * scale;
-            used.TryGetValue(o.Side, out var u);
-            var (x, y) = Dock(o.Side, all, focus, w, u, ui.Width, ui.Height, scale);
+            var side = o.Side;
+            float x, y, u;
+            if (page is { } c && side != InventoryPanelSide.Below)
+            {
+                side = CharacterSide(side, w, ui.Width, scale, c.Right);
+                // Kiln's own panel gives way to the strip's width; a mod's keeps the width it asked for
+                var strip = c.Left - 24 * scale;
+                if (p.Owner == null && side == InventoryPanelSide.Left && strip >= c.Narrowest) w = Math.Min(w, strip);
+                used.TryGetValue(side, out u);
+                (x, y) = DockCharacter(side, focus.Y, w, u, ui.Width, ui.Height, scale, c.Left, c.Right, EquipmentPanel.Drawn);
+            }
+            else
+            {
+                used.TryGetValue(side, out u);
+                (x, y) = Dock(side, all, focus, w, u, ui.Width, ui.Height, scale);
+            }
             ui.NextWindowPos(x, y, 1 /* always: docked to the game's screen */, 0, 0);
             ui.NextWindowSize(w, 0, 1);
             // no resize/move/collapse, auto-size, no focus on appearing
@@ -326,7 +365,7 @@ internal static unsafe class UiInventoryScreens
                 if (!UiModCalls.Invoke(p.Owner, x2 => p.Draw(x2, s), ui, $"inventory panel '{p.Title}'")) p.Disposed = true;
                 ui.RestoreLooks(inner);
                 var (_, _, _, hh) = ui.WindowRect;
-                used[o.Side] = u + hh + 10 * scale;
+                used[side] = u + hh + 10 * scale;
             }
             ui.EndWindow();
             ui.RestoreLooks(looks);

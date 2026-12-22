@@ -426,7 +426,8 @@ Events.On<ModAttributeChangedEvent>(e =>
 ### Display
 - **Attributes (mods)** opens beside the Backpack on Kiln clients when at least one mod attribute has `Shown = true`
   (the default for `Attributes.Define`). Each row shows the name and formatted value, with the description and mod on
-  hover. Visible rows include default values such as "Spell Echo 0%". Zero always has its number in every format
+  hover. On the menu's Character tab (the menu opened with the Tab or Backpack key) it stands left of the game's page, clear of
+  its All Attributes button. Visible rows include default values such as "Spell Echo 0%". Zero always has its number in every format
   ("0", "+0%", "0%", "0 s"), and a long name never cuts off the value. Use `Shown = false` to leave a row out.
   Since 0.2.0-dev.32.38 Kiln sets this on its shared [Healing Received](combat.md#healing-received-since-020-dev3237)
   attribute, so a status or item that changes healing alone leaves the panel closed.
