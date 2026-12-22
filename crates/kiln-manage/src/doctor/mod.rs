@@ -42,6 +42,7 @@ pub mod quick;
 pub mod server;
 mod mixed;
 mod stale_backup;
+pub(crate) mod toolkit;
 mod transaction;
 pub mod voxel_store;
 pub use compat::{CompatRegistries, CompatRegistriesMut};
@@ -108,6 +109,8 @@ pub enum Check {
     MissingContent,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
+    /// The Embervale Toolkit next to the game: named, never touched.
+    EmbervaleToolkit,
 }
 
 /// Who carries a fix out.
@@ -430,6 +433,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(compat::check(install, compat, &mut skipped));
     findings.extend(voxel_store::check(input, &mut skipped));
     findings.extend(missing_content::check(game));
+    findings.extend(toolkit::check(game));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -542,7 +546,11 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
     if !meta.is_file() {
         return Err(refused("The game data is not a regular file."));
     }
-    let digest = if hash {
+    let digest = if hash && let Some(bytes) = loader_read::limited_bytes(&p) {
+        // before Play (a header of at most 16 MiB)
+        let bytes = bytes.map_err(|why| refused(why.why()))?.ok_or_else(|| refused("The game data changed while it was read."))?;
+        Some(Sha1::digest(&bytes).into())
+    } else if hash {
         let mut f = std::fs::File::open(&p)?;
         let mut h = Sha1::new();
         use std::io::Read;
@@ -565,10 +573,31 @@ fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootSta
 const OUT_OF_TIME: &str = "not checked (out of time)";
 
 /// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
-/// Err([`OUT_OF_TIME`]) when `deadline` passed before it was clear who wrote the files.
+/// Every loader and header it reads is held to `deadline` ([`loader_read::within`]). Err([`OUT_OF_TIME`]) when that passed
+/// before it was clear who wrote the files, and Err too when a file that tells it could not be read: which loader wrote
+/// them decides what helps, so then no finding rather than the wrong steps.
 /// Returns `(finding, live_verified)` so a post-verify stale-backup warning can still let a waiting
 /// `steam-verify` history record flip to `Done`.
 fn game_data(
+    input: &ScanInput<'_>,
+    hash: bool,
+    log_boot: Option<&crate::logs::BootState>,
+    deadline: Option<std::time::Instant>,
+) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
+    let (compared, unread) = loader_read::within(deadline, || compare_game_data(input, hash, log_boot, deadline));
+    match unread {
+        None => {}
+        Some(loader_read::Unread::OutOfTime) => return Err(OUT_OF_TIME.into()),
+        Some(why) => return Err(format!("not compared: a file that shows who wrote the data files was not read ({})", why.why())),
+    }
+    let (mut finding, live_ok) = compared?;
+    if let Some(f) = &mut finding {
+        toolkit::note_game_data(&input.install.path, hash, f, deadline);
+    }
+    Ok((finding, live_ok))
+}
+
+fn compare_game_data(
     input: &ScanInput<'_>,
     hash: bool,
     log_boot: Option<&crate::logs::BootState>,
@@ -2774,6 +2803,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::VoxelStore => "check building memory",
                 Check::MissingContent => "restore a world's copy",
                 Check::CompatLayers => "clear Windows compatibility settings",
+                Check::EmbervaleToolkit => "name the Embervale Toolkit",
             };
             format!("{label} ({})", f.id)
         })

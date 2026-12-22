@@ -8811,6 +8811,17 @@
         "cappedTitle": "Bauspeicher-Erweiterung hat ihr Limit erreicht",
         "capped": "Kiln konnte den Speicher für Bauten in der letzten Sitzung nicht erweitern. Prüfe den freien Arbeitsspeicher und das Limit {setting} in {config}. Falls du {setting} selbst festgelegt hast, ist der Wert möglicherweise zu niedrig."
       },
+      "embervale-toolkit": {
+        "title": "Das Embervale Toolkit ist installiert",
+        "text": "{file} im Spielordner gehört zum Embervale Toolkit. Niemand hat es zusammen mit Kiln getestet.",
+        "probablyTitle": "Das Embervale Toolkit ist wahrscheinlich installiert",
+        "probably": "Kiln kennt {file} nicht, aber daneben liegt {sign}, daher ist wahrscheinlich das Embervale Toolkit installiert. Falls du das Toolkit entfernt hast, gehört {file} zu einer anderen Mod. Niemand hat das Toolkit zusammen mit Kiln getestet.",
+        "here": "Das Embervale Toolkit liegt im Spielordner ({toolkitFile}).",
+        "hereProbably": "Das Embervale Toolkit liegt wahrscheinlich im Spielordner: Kiln kennt {toolkitFile} nicht, und daneben liegt {toolkitSign}.",
+        "writerLikely": "Wenn du seine Tweaks oder Creations nutzt, sind sie die wahrscheinliche Ursache, denn sie ändern diese Dateien. Kiln kann nicht erkennen, wer sie geschrieben hat. Das hilft: Schalte sie im Toolkit aus, oder lass Steam die Dateien prüfen.",
+        "writerAlso": "Auch seine Tweaks und Creations können diese Dateien ändern.",
+        "again": "Die Prüfung in Steam entfernt Tweaks und Creations aus diesen Dateien. Wenn du sie im Toolkit neu installierst, kann diese Meldung wiederkommen."
+      },
       "compat-layers": {
         "title": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv",
         "text": "In deinem Windows-Konto ist {flags} für {programs} gesetzt. Solche Einstellungen können verhindern, dass sich die Fenster von ShroudForge öffnen (Windows-Fehler 740) oder dass Kiln lädt. Die Reparatur schaltet sie nur für dein Konto aus; Anzeigeeinstellungen bleiben. Rückgängig stellt sie wieder her.",

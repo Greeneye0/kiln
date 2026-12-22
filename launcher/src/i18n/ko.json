@@ -8869,6 +8869,17 @@
         "cappedTitle": "건축 메모리 확장이 한도에 도달했습니다",
         "capped": "지난 세션에서 건축용 메모리를 늘리지 못했습니다. 사용 가능한 RAM과 {config}의 {setting} 한도를 확인하세요. {setting} 값을 직접 설정했다면 너무 낮을 수 있습니다."
       },
+      "embervale-toolkit": {
+        "title": "Embervale Toolkit이 설치되어 있습니다",
+        "text": "게임 폴더의 {file}은(는) Embervale Toolkit의 파일입니다. Kiln과 함께 테스트한 사람은 없습니다.",
+        "probablyTitle": "Embervale Toolkit이 설치되어 있는 것 같습니다",
+        "probably": "Kiln은 {file}을(를) 알지 못하지만 옆에 {sign}이(가) 있으므로 Embervale Toolkit이 설치되어 있는 것 같습니다. Toolkit을 이미 제거했다면 {file}은(는) 다른 모드의 파일입니다. Toolkit을 Kiln과 함께 테스트한 사람은 없습니다.",
+        "here": "Embervale Toolkit이 게임 폴더에 있습니다({toolkitFile}).",
+        "hereProbably": "Embervale Toolkit이 게임 폴더에 있는 것 같습니다. Kiln은 {toolkitFile}을(를) 알지 못하며 옆에 {toolkitSign}이(가) 있습니다.",
+        "writerLikely": "Toolkit의 Tweaks나 Creations를 사용 중이라면 이 파일들을 바꾸므로 원인일 가능성이 높습니다. 누가 바꿨는지는 Kiln이 알 수 없습니다. 해결 방법: Toolkit에서 끄거나 Steam으로 파일을 검사하세요.",
+        "writerAlso": "Toolkit의 Tweaks와 Creations도 이 파일들을 바꿀 수 있습니다.",
+        "again": "Steam 검사를 하면 이 파일들에서 Tweaks와 Creations가 제거됩니다. Toolkit에서 다시 설치하면 이 메시지가 다시 나타날 수 있습니다."
+      },
       "compat-layers": {
         "title": "{programs}에 Windows 호환성 설정이 켜져 있습니다",
         "text": "현재 Windows 계정에 {programs}에 대한 {flags} 설정이 되어 있습니다. 이런 설정은 ShroudForge 창이 열리지 않게 하거나(Windows 오류 740) Kiln이 로드되지 않게 할 수 있습니다. 복구는 현재 계정에서만 이 설정을 끕니다. 화면 표시 설정은 유지되며 실행 취소로 복원할 수 있습니다.",

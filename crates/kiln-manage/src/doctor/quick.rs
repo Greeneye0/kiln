@@ -244,7 +244,7 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
         }
     }
     loaders.sort_by_key(|(at, ..)| *at);
-    let sf_dropins = std::cell::OnceCell::new();
+    let mut sf_dropins = std::cell::OnceCell::new();
     for (_, name, chained, class) in loaders {
         if class.modified.is_some() {
             continue;
@@ -254,14 +254,21 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
         let kinds: Vec<ModKind> = ModKind::ALL.into_iter()
             .filter(|k| k.engine() == Some(engine) || (engine == crate::engines::Engine::ShroudForge && *k == ModKind::Eml))
             .collect();
-        // with drop-ins only, the gate looks at every loader file once more
+        // with drop-ins only, the gate looks at every loader file once more, in the time that is left
         let by_dropins = engine == crate::engines::Engine::ShroudForge && view.dropins_shroudforge
             && !kinds.iter().any(|k| view.enabled(*k).next().is_some());
         if by_dropins && sf_dropins.get().is_none() && out_of_time() {
             seen.unread(&name, Unread::OutOfTime);
             continue;
         }
-        if !loader_counts(game, &view, engine, &kinds, &sf_dropins) {
+        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &view, engine, &kinds, &sf_dropins));
+        if unread == Some(Unread::OutOfTime) {
+            // the gate's answer lacks a file: it is not kept
+            sf_dropins.take();
+            seen.unread(&name, Unread::OutOfTime);
+            continue;
+        }
+        if !counts {
             continue;
         }
         let id = format!("outside-loader-{}", engine_word(engine));
