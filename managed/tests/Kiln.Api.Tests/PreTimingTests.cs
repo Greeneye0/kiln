@@ -53,6 +53,26 @@ public sealed class PreTimingTests : KilnTest
     }
 
     [Fact]
+    public void The_totals_name_what_the_time_and_the_allocations_went_to()
+    {
+        // the owner's hosted world: "host" took 6.5-9 s a minute and no line said which handlers
+        byte[]? kept = null;
+        ServiceTick.Add("kiln long", (in TickInfo _) => Spend(3));
+        ServiceTick.Add("kiln hungry", (in TickInfo _) => { Spend(1); kept = new byte[1 << 20]; });
+        PreTiming.TakeTotals();
+        for (var i = 0; i < 4; i++)
+        {
+            PreTiming.BeginStep();
+            Step();
+        }
+        var lines = PreTiming.TakeTotals();
+        GC.KeepAlive(kept);
+        Assert.StartsWith("handlers by time, 16.0 ms in all: kiln long (Pre) 12.0 ms / 4 (max 3.0), ", lines[0]);
+        Assert.Matches(@"in all: kiln hungry \(Pre\) 4\.0 ms / 4 \(max 1\.0\), 409[6-9] KB", lines[1]);
+        Assert.StartsWith("handlers by time, 0.0 ms in all: ", PreTiming.TakeTotals()[0]);  // they start over
+    }
+
+    [Fact]
     public void A_slow_handler_whose_step_waited_for_a_GC_says_so()
     {
         // 0.2.0-dev.32.37, the owner's hosted world under Wine: "kiln gc pacing took 1341 ms in Pre", and the stats line's GC

@@ -1284,6 +1284,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                            $"heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB, game lines dropped {Interlocked.Read(ref _droppedLines)}");
         (_gc0, _gc1, _gc2, _gcPause) = (g0, g1, g2, pause);
         foreach (var line in _mods.TakeStats(seconds)) Log(LogLevel.Info, "stats: " + line);
+        foreach (var line in PreTiming.TakeTotals()) Log(LogLevel.Info, "stats: " + line);
     }
 
     // ---- control folder: kiln/control/<name>.cmd -> <name>.result.json ----
