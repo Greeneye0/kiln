@@ -469,8 +469,8 @@ int main() {
         std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
 #ifdef KILN_BUDGET
-        // The yardstick takes about 10 ms where the load takes 85, so 10 of it are the plan's 100 ms and 2 are 20 ms. The load
-        // takes 6 to 9 of it, also with every core busy, where it took 160 ms.
+        // The yardstick takes about 10 ms on a quiet machine, so 10 of it stand for the plan's 100 ms and 2 for 20 ms. The load takes
+        // 4 to 7 of it, quiet (59 ms) or with every core busy.
         CHECK(load < 10, "the plan's load: under 100 ms at -O2 on an unloaded machine (P1-PLAN.md 5.3)");
         CHECK(glob_ms < 2 * unit, "a glob with a literal prefix looks at the entries with that prefix only");
 #endif
