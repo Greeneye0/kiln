@@ -401,6 +401,12 @@ enum: None, Pending, Active, Removing
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
+## RideDrive `upcoming` — Who steers a ridden creature.
+enum: Seat, Mod
+
+## RideExit `upcoming` — How a ride ends.
+enum: Normal, SafeFall, LetGo
+
 ## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`.
 - `RideFlight()`
 - `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
@@ -415,6 +421,16 @@ enum: None, Pending, Active, Removing
 ## RideFlightMode `0.2.58` — The flight controller mode chosen when boarding a flying seat.
 enum: Hover, Momentum
 
+## RideMove `upcoming` — The answer to `RideSeats.Move`.
+- `RideMove()`
+- `RideMove(RideMoveStatus Status, RideReason Reason, AttachmentOffset Offset)`
+- `Offset { get; init; } -> AttachmentOffset` — The last confirmed place.
+- `Reason { get; init; } -> RideReason` — Why it was refused, else `RideReason.None`.
+- `Status { get; init; } -> RideMoveStatus` — Whether the move is accepted, on its way or done.
+
+## RideMoveStatus `upcoming` — Where a moved rider is.
+enum: Refused, Moving, There
+
 ## RideReason `0.2.58` — Why a seat operation was refused or a ride ended.
 enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable, AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut, Voluntary, Forced, Disconnected, OwnerUnloaded
 
@@ -423,6 +439,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
 - `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
+- `Drive { get; init; } -> RideDrive` `upcoming` — Who steers from the first step on.
 - `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
 - `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
@@ -431,7 +448,15 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
+- `static End(RideSessionId ride, RideExit how) -> RideSnapshot` `upcoming` — Ends the ride in a chosen way, on the ground or in the air.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
+- `static Land(RideSessionId ride) -> LandingCheck` `upcoming` — Lands right below and rides on.
+- `static Land(RideSessionId ride, FlightLanding landing) -> LandingCheck` `upcoming` — Lands at a chosen place or at a run.
+- `static Move(RideSessionId ride, AttachmentOffset to) -> RideMove` `upcoming` — Moves the rider's place on the creature.
+- `static ReadFlight(RideSessionId ride) -> FlightReading` `upcoming` — Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here.
+- `static SetDrive(RideSessionId ride, RideDrive drive) -> RideSnapshot` `upcoming` — Chooses who steers: Kiln's seat, or only the mod.
+- `static TakeOff(RideSessionId ride) -> FlightState` `upcoming` — Takes off with the ridden creature in Kiln's hover flight with the creature's own limits.
+- `static TakeOff(RideSessionId ride, FlightTakeOff takeOff) -> FlightState` `upcoming` — Takes off in a chosen way: from a stand or at a run, with a flight mode and limits.
 
 ## RideSessionId `0.2.58` — Identifies one ride of one body generation in a server world.
 - `RideSessionId()`
@@ -444,7 +469,12 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSnapshot `0.2.58` — The current state of a seat session.
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
+- `Drive { get; init; } -> RideDrive` `upcoming` — Who steers.
+- `FlightPhase { get; init; } -> FlightPhase` `upcoming` — Ground, take-off, air or landing.
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
+- `Lease { get; init; } -> ControlLeaseId` `upcoming` — The control lease of the ride, for `CreatureControl`.
+- `MovingTo { get; init; } -> AttachmentOffset?` `upcoming` — The place asked for with `RideSeats.Move` that is not confirmed yet, or null.
+- `Offset { get; init; } -> AttachmentOffset` `upcoming` — The rider's confirmed place on the creature.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
 - `Reason { get; init; } -> RideReason` — The reason for a refusal or exit, or `RideReason.None`.
 - `Rider { get; init; } -> EntityId` — The player's entity ID, when known.
