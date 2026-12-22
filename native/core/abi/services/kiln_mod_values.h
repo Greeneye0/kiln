@@ -278,7 +278,9 @@ typedef struct KilnModValuesApi {
                                      KilnModValueChangedFn fn, void* user, KilnHandle* out);
 
     /* Any thread. When it returns, no call of fn is running (unless it is called from inside one on the same thread)
-     * and none starts. NOT_FOUND: no such subscription (already removed, or its owner revoked). */
+     * and none starts. So the callback must return: this and the owner's revoke (an unload) wait for it. Do not call
+     * this while you hold a lock the callback takes. NOT_FOUND: no such subscription (already removed, or its owner
+     * revoked). */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
 } KilnModValuesApi; /* 72 bytes */
 

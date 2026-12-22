@@ -220,6 +220,7 @@ internal sealed class WindowRuntime : IDisposable
     private readonly Dictionary<string, (UiImage? Image, string? Problem, Action Release)> _images = new(StringComparer.Ordinal);
     private UiDemandRegistration? _demand;
     private long _demandRetryAt;
+    private List<ActionPlan>? _clicked;  // the frame's clicks, until it is drawn; render thread
 
     private sealed class Widget
     {
@@ -348,10 +349,47 @@ internal sealed class WindowRuntime : IDisposable
     /// <summary>Whether a selection key is shown now by the row bound to <paramref name="stateKey"/> (null: no such row).</summary>
     internal bool? Shows(string stateKey, string key) => _domains.TryGetValue(stateKey, out var set) ? key.Length == 0 || set.Contains(key) : null;
 
+    // ---- the state (Pump) ----
+    // A write is committed, and the state reset, under the window's gate, so never in the middle of a frame. The events are
+    // posted after the gate: a handler that hangs then holds up no frame and no unload.
+
+    /// <summary>Commits the queued state writes in order, each one's events before the next write. Pump.</summary>
+    internal void CommitState()
+    {
+        while (State.HasWrites)
+        {
+            List<KilnEvent>? events = null;
+            var committed = false;
+            _lifetime.Run(() => committed = State.CommitNext(out events));
+            if (!committed) return;
+            if (events != null) foreach (var e in events) UiRuntime.PostEvent(e);
+        }
+    }
+
+    /// <summary>A new world: the state's initial values. Pump.</summary>
+    internal void ResetState()
+    {
+        UiWindowStateResetEvent? reset = null;
+        _lifetime.Run(() => reset = State.Reset());
+        if (reset != null) UiRuntime.PostEvent(reset);
+    }
+
     // ---- frames (render thread) ----
 
     /// <summary>One frame: refresh when it is time, then the visible rows as widgets.</summary>
-    public void Draw(IUiCanvas c) => _lifetime.Run((Window: this, Canvas: c), static state => state.Window.DrawCore(state.Canvas));
+    public void Draw(IUiCanvas c)
+    {
+        try { _lifetime.Run((Window: this, Canvas: c), static state => state.Window.DrawCore(state.Canvas)); }
+        finally { RunClicked(); }  // also what was clicked before a row that threw
+    }
+
+    // What the frame's buttons and pictures do, after the window's gate: opening another window takes that one's gate.
+    private void RunClicked()
+    {
+        if (_clicked is not { } clicked) return;
+        _clicked = null;
+        foreach (var action in clicked) UiActions.Run(action, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+    }
 
     private void DrawCore(IUiCanvas c)
     {
@@ -465,7 +503,7 @@ internal sealed class WindowRuntime : IDisposable
                 c.Separator(v.Text.Length > 0 ? v.Text : null);
                 break;
             case "button":
-                if (c.Button(v.Label)) UiActions.Run(p.Does!, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+                if (c.Button(v.Label)) (_clicked ??= []).Add(p.Does!);
                 break;
             case "input":
                 DrawInput(c, v, scope);
@@ -481,7 +519,7 @@ internal sealed class WindowRuntime : IDisposable
                 break;
             case "image":
                 if (v.Image != null && c.Image(v.Image, p.Width > 0 ? p.Width : v.Image.Width, p.Height > 0 ? p.Height : v.Image.Height) && p.Does != null)
-                    UiActions.Run(p.Does, Plan.Mod, $"window {Plan.Name}", _lifetime, State);
+                    (_clicked ??= []).Add(p.Does);
                 break;
         }
     }

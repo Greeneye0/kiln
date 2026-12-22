@@ -3,9 +3,12 @@
 // can undo with a delegate) is a claim. Claims are per mod, a thing two mods want gets a clear logged answer, and
 // every claim of a mod is given back when it unloads or asks. The model is ShroudForge's `runtime.overrides` (claims,
 // apply, restore all), written for Kiln's own services. Guide: docs/kiln/modding/typed-fields.md ("Any resource").
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 
 namespace Kiln;
 
@@ -77,6 +80,32 @@ public static class Overrides
     private static readonly Dictionary<string, GenericClaim> Generic = new(StringComparer.Ordinal);
     private static readonly Dictionary<ResourceId, ResourceState> Resources = new();
     private static readonly HashSet<ModContext> Hooked = new();
+
+    // What the pure reads (HolderOf, Active, FieldHolder, OriginalBytes) see. They never take Gate, so a Claim's apply or restore
+    // that hangs holds up no read. Immutable, and a change replaces only the entries it touched: a mod that sets thousands of
+    // fields pays for each of them once. Written under Gate, after the change (Publish...).
+    private sealed record ResourceView(byte[] Original, byte[]? Shown, GameType Type, FieldClaim[] Claims);
+    private sealed record ReadView(ImmutableDictionary<string, GenericClaim> Generic, ImmutableDictionary<ResourceId, ResourceView> Resources);
+
+    private static readonly ReadView NoClaims = new(
+        ImmutableDictionary.Create<string, GenericClaim>(StringComparer.Ordinal), ImmutableDictionary<ResourceId, ResourceView>.Empty);
+    private static ReadView _view = NoClaims;
+
+    private static void PublishGeneric(string target) =>
+        Volatile.Write(ref _view, _view with
+        {
+            Generic = Generic.TryGetValue(target, out var c) ? _view.Generic.SetItem(target, c) : _view.Generic.Remove(target),
+        });
+
+    private static void PublishFields(params ReadOnlySpan<ResourceId> changed)
+    {
+        var resources = _view.Resources;
+        foreach (var id in changed)
+            resources = Resources.TryGetValue(id, out var st)
+                ? resources.SetItem(id, new ResourceView(st.Original, st.Shown, st.Type, st.Claims.ToArray()))
+                : resources.Remove(id);
+        Volatile.Write(ref _view, _view with { Resources = resources });
+    }
 
     // ---- Gate and kiln.content's store lock -------------------------------------------------------------------------
     // A field change puts through kiln.content (ResourceRules), which takes its store lock. A pack section's code runs under the
@@ -289,6 +318,7 @@ public static class Overrides
             {
                 if (!Hook(api, who)) return Late($"'{target}'");
                 Generic[target] = new GenericClaim(who, target, restore, ++_seq);
+                PublishGeneric(target);
             }
             if (refused != null)
             {
@@ -302,7 +332,11 @@ public static class Overrides
             }
             catch
             {
-                if (!again) Generic.Remove(target);
+                if (!again)
+                {
+                    Generic.Remove(target);
+                    PublishGeneric(target);
+                }
                 throw;
             }
             Say(who, LogLevel.Debug, $"overrides: {who.Mod} {(again ? "updated" : "claimed")} '{target}'");
@@ -321,6 +355,7 @@ public static class Overrides
         {
             if (!Generic.TryGetValue(target, out claim) || claim.Holder != who) return false;
             Generic.Remove(target);
+            PublishGeneric(target);
             RestoreGeneric(claim);
             return true;
         }
@@ -335,24 +370,20 @@ public static class Overrides
             ? ReleaseHeldBy(who, unloading: false) : 0;
 
     /// <summary>The id of the mod that holds <paramref name="target"/> (a <see cref="Claim"/> name), or null.</summary>
-    public static string? HolderOf(string target)
-    {
-        using (EnterGate()) return Generic.TryGetValue(target, out var c) ? c.Holder.Mod : null;
-    }
+    public static string? HolderOf(string target) =>
+        Volatile.Read(ref _view).Generic.TryGetValue(target, out var c) ? c.Holder.Mod : null;
 
     /// <summary>Every claim in force, by every mod, oldest first.</summary>
     public static IReadOnlyList<OverrideInfo> Active
     {
         get
         {
-            using (EnterGate())
-            {
-                var all = new List<(long Seq, OverrideInfo Info)>();
-                foreach (var c in Generic.Values) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, c.Target, "")));
-                foreach (var (id, st) in Resources)
-                    foreach (var c in st.Claims) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, id.Describe(st.Type), $"{c.Path} = {c.Value}")));
-                return all.OrderBy(x => x.Seq).Select(x => x.Info).ToList();
-            }
+            var view = Volatile.Read(ref _view);
+            var all = new List<(long Seq, OverrideInfo Info)>();
+            foreach (var c in view.Generic.Values) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, c.Target, "")));
+            foreach (var (id, st) in view.Resources)
+                foreach (var c in st.Claims) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, id.Describe(st.Type), $"{c.Path} = {c.Value}")));
+            return all.OrderBy(x => x.Seq).Select(x => x.Info).ToList();
         }
     }
 
@@ -369,11 +400,14 @@ public static class Overrides
             using (var locks = EnterFields())
                 if (locks.Refused) problems.Add(NotGivenBack(FieldsLeft((_, _, c) => c.Holder == who)));
                 else
+                {
+                    var changed = new List<ResourceId>();
                     foreach (var (id, st) in Resources.ToList())
                     {
                         var n = st.Claims.RemoveAll(c => c.Holder == who);
                         if (n == 0) continue;
                         fields += n;
+                        changed.Add(id);
                         try
                         {
                             if (Recompose(id, st) is { } problem && problem != NotServed) problems.Add($"{id.Describe(st.Type)}: {problem}");
@@ -385,11 +419,14 @@ public static class Overrides
                         }
                         if (st.Claims.Count == 0) Resources.Remove(id);
                     }
+                    PublishFields(CollectionsMarshal.AsSpan(changed));
+                }
         using (EnterGate())
         {
             foreach (var c in Generic.Values.Where(c => c.Holder == who).ToList())
             {
                 Generic.Remove(c.Target);
+                PublishGeneric(c.Target);
                 generics.Add(c);
             }
             foreach (var c in generics.OrderByDescending(c => c.Seq)) RestoreGeneric(c);
@@ -485,6 +522,42 @@ public static class Overrides
 
     private const string SetApi = "ReflectedResource.Set";
 
+    // A caller-supplied value that is not one of the types ResourceLayout.Encode accepts: formatted once before any lock,
+    // so mod ToString/IFormattable code never runs under kiln.content's store lock or Overrides.Gate, while preserving
+    // the exact refusal text (and never letting a custom ToString value pass as a string/number/GUID).
+    private sealed class RefusedValue
+    {
+        private readonly string? _text;
+        private readonly ExceptionDispatchInfo? _error;
+
+        public RefusedValue(string text) => _text = text;
+        public RefusedValue(Exception error) => _error = ExceptionDispatchInfo.Capture(error);
+
+        public override string ToString()
+        {
+            _error?.Throw();
+            return _text ?? "";
+        }
+    }
+
+    private static object? SnapshotValue(object? value)
+    {
+        switch (value)
+        {
+            case null:
+            case bool:
+            case sbyte or byte or short or ushort or int or uint or long or ulong:
+            case float or double or decimal or char:
+            case string or Guid or Enum:
+                return value;
+            case byte[] raw:
+                return raw.Length == 16 ? (byte[])raw.Clone() : raw;
+            default:
+                try { return new RefusedValue($"{value}"); }
+                catch (Exception e) { return new RefusedValue(e); }
+        }
+    }
+
     // calling: the assembly of the code that called the handle, where no mod runs on the thread (SetField, RestoreField,
     // RestoreResource); null: not known.
     internal static OverrideResult SetField(ResourceId id, GameType type, string path, object? value, ModContext? captured = null, Assembly? calling = null)
@@ -492,6 +565,7 @@ public static class Overrides
         if (!ResourceStore.Available || SharedOwner == 0)
             return new(OverrideStatus.Unavailable, "kiln.assets is not running here: nothing was changed");
         if (!TryWho(SetApi, calling, captured, null, out var who)) return Late($"{path} of {id.Describe(type)}");
+        value = SnapshotValue(value);
         OverrideResult result;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
             result = locks.Refused
@@ -524,17 +598,22 @@ public static class Overrides
         var state = existing ?? new ResourceState(original, type) { Own = own, Composed = composed, Shown = firstServed };
         var before = state.Claims.ToList();
         state.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, bytes.Length));
-        var shown = Show(spot.Type, bytes);
-        state.Claims.Add(new FieldClaim(who, path, spot.Offset, bytes.Length, bytes, shown, ++_seq));
-        if (Recompose(id, state, out var unchanged) is { } problem)
+        string shown;
+        try
         {
-            state.Claims.Clear();
-            state.Claims.AddRange(before);
-            if (!unchanged) Recompose(id, state);                    // back to what was served before this call (a refusal changed nothing)
-            if (state.Claims.Count == 0) Resources.Remove(id);
-            return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed };
+            shown = Show(spot.Type, bytes);
+            state.Claims.Add(new FieldClaim(who, path, spot.Offset, bytes.Length, bytes, shown, ++_seq));
+            if (Recompose(id, state, out var unchanged) is { } problem)
+            {
+                state.Claims.Clear();
+                state.Claims.AddRange(before);
+                if (!unchanged) Recompose(id, state);                // back to what was served before this call (a refusal changed nothing)
+                if (state.Claims.Count == 0) Resources.Remove(id);
+                return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed };
+            }
+            Resources[id] = state;
         }
-        Resources[id] = state;
+        finally { PublishFields(id); }                               // also when it threw: the reads say what is held now
         return new(OverrideStatus.Applied, $"{what} = {shown} (was {Was(state, path, spot, bytes.Length)})");
     }
 
@@ -626,44 +705,49 @@ public static class Overrides
                         $"overrides: {left} {(left.Contains(", ") ? "stay" : "stays")} on the bytes from before the resource was registered again: {FieldsRefused}");
                 return;
             }
-            foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
+            var made = Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList();
+            try
             {
-                if (st.Composed) ResourceRules.Remove(SharedOwner, id, forget: true);
-                else ResourceStore.Remove(SharedOwner, id);              // now a read gives what is registered
-                byte[]? now = null;
-                var own = 0;
-                try
+                foreach (var (id, st) in made)
                 {
-                    now = ReadOriginal(id, st.Type, out own, out var composed, out var shown);
-                    if (now != null) (st.Composed, st.Shown) = (composed, shown);   // what it registers now, as Original was before
-                }
-                catch (ResourceCopyException e) { gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: the changes stay on the bytes from before: {e.Message}")); }
-                if (now != null && !now.AsSpan().SequenceEqual(st.Original))
-                {
-                    st.Original = now;
-                    st.Own = own;
-                    for (var i = st.Claims.Count - 1; i >= 0; i--)
+                    if (st.Composed) ResourceRules.Remove(SharedOwner, id, forget: true);
+                    else ResourceStore.Remove(SharedOwner, id);              // now a read gives what is registered
+                    byte[]? now = null;
+                    var own = 0;
+                    try
                     {
-                        var claim = st.Claims[i];
-                        var why = "the resource was registered again without this field";
-                        try
-                        {
-                            var spot = ResourceLayout.Locate(now.AsSpan(0, own), st.Type, claim.Path);
-                            if (spot.Type.Size == claim.Size)
-                            {
-                                st.Claims[i] = claim with { Offset = spot.Offset };
-                                continue;
-                            }
-                        }
-                        catch (ArgumentException) { }
-                        catch (InvalidDataException e) { why = $"in the bytes registered now, {e.Message} (as a list a data rule made longer does)"; }
-                        st.Claims.RemoveAt(i);
-                        gone.Add((claim.Holder, $"{claim.Path} of {id.Describe(st.Type)}: {why}, so the change by mod '{claim.Holder.Mod}' is given back"));
+                        now = ReadOriginal(id, st.Type, out own, out var composed, out var shown);
+                        if (now != null) (st.Composed, st.Shown) = (composed, shown);   // what it registers now, as Original was before
                     }
+                    catch (ResourceCopyException e) { gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: the changes stay on the bytes from before: {e.Message}")); }
+                    if (now != null && !now.AsSpan().SequenceEqual(st.Original))
+                    {
+                        st.Original = now;
+                        st.Own = own;
+                        for (var i = st.Claims.Count - 1; i >= 0; i--)
+                        {
+                            var claim = st.Claims[i];
+                            var why = "the resource was registered again without this field";
+                            try
+                            {
+                                var spot = ResourceLayout.Locate(now.AsSpan(0, own), st.Type, claim.Path);
+                                if (spot.Type.Size == claim.Size)
+                                {
+                                    st.Claims[i] = claim with { Offset = spot.Offset };
+                                    continue;
+                                }
+                            }
+                            catch (ArgumentException) { }
+                            catch (InvalidDataException e) { why = $"in the bytes registered now, {e.Message} (as a list a data rule made longer does)"; }
+                            st.Claims.RemoveAt(i);
+                            gone.Add((claim.Holder, $"{claim.Path} of {id.Describe(st.Type)}: {why}, so the change by mod '{claim.Holder.Mod}' is given back"));
+                        }
+                    }
+                    if (st.Claims.Count == 0) Resources.Remove(id);
+                    else if (Recompose(id, st) is { } problem && problem != NotServed) gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: {problem}"));
                 }
-                if (st.Claims.Count == 0) Resources.Remove(id);
-                else if (Recompose(id, st) is { } problem && problem != NotServed) gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: {problem}"));
             }
+            finally { PublishFields(made.Select(r => r.Key).ToArray()); }
         }
         foreach (var (who, text) in gone) Say(who, LogLevel.Warn, "overrides: " + text);
     }
@@ -672,6 +756,7 @@ public static class Overrides
     {
         if (!TryWho("ReflectedResource.Restore", calling, captured, null, out var who)) return false;
         var removed = 0;
+        string? warn = null;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
             if (!Resources.TryGetValue(id, out var st)) return false;
@@ -679,14 +764,22 @@ public static class Overrides
             if (locks.Refused)
             {
                 if (st.Claims.Any(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size)))
-                    Say(who, LogLevel.Warn, "overrides: " + NotGivenBack($"{path} of {id.Describe(type)}"));
-                return false;
+                    warn = "overrides: " + NotGivenBack($"{path} of {id.Describe(type)}");
             }
-            removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
-            if (removed == 0) return false;
-            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)}: {problem}");
-            if (st.Claims.Count == 0) Resources.Remove(id);
+            else
+            {
+                removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
+                if (removed != 0)
+                    try
+                    {
+                        if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {path} of {id.Describe(type)}: {problem}";
+                        if (st.Claims.Count == 0) Resources.Remove(id);
+                    }
+                    finally { PublishFields(id); }
+            }
         }
+        if (warn != null) Say(who, LogLevel.Warn, warn);
+        if (removed == 0) return false;
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {path} of {id.Describe(type)}");
         return true;
     }
@@ -694,40 +787,43 @@ public static class Overrides
     internal static int RestoreResource(ResourceId id, ModContext? captured = null, Assembly? calling = null)
     {
         if (!TryWho("ReflectedResource.RestoreAll", calling, captured, null, out var who)) return 0;
-        int removed;
+        var removed = 0;
+        string? warn = null;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
             if (locks.Refused)
             {
-                if (FieldsLeft((r, _, c) => r == id && c.Holder == who) is { Length: > 0 } left) Say(who, LogLevel.Warn, "overrides: " + NotGivenBack(left));
-                return 0;
+                if (FieldsLeft((r, _, c) => r == id && c.Holder == who) is { Length: > 0 } left) warn = "overrides: " + NotGivenBack(left);
             }
-            if (!Resources.TryGetValue(id, out var st)) return 0;
-            removed = st.Claims.RemoveAll(c => c.Holder == who);
-            if (removed == 0) return 0;
-            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {id.Describe(st.Type)}: {problem}");
-            if (st.Claims.Count == 0) Resources.Remove(id);
+            else if (Resources.TryGetValue(id, out var st))
+            {
+                removed = st.Claims.RemoveAll(c => c.Holder == who);
+                if (removed != 0)
+                    try
+                    {
+                        if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {id.Describe(st.Type)}: {problem}";
+                        if (st.Claims.Count == 0) Resources.Remove(id);
+                    }
+                    finally { PublishFields(id); }
+            }
         }
+        if (warn != null) Say(who, LogLevel.Warn, warn);
+        if (removed == 0) return 0;
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {removed} field(s) of {id.Describe(null)}");
         return removed;
     }
 
     internal static string? FieldHolder(ResourceId id, GameType type, string path)
     {
-        using (EnterGate())
-        {
-            if (!Resources.TryGetValue(id, out var st)) return null;
-            var spot = ResourceLayout.Locate(st.Original, type, path);
-            return st.Claims.FirstOrDefault(c => Overlaps(c, spot.Offset, spot.Type.Size))?.Holder.Mod;
-        }
+        if (!Volatile.Read(ref _view).Resources.TryGetValue(id, out var st)) return null;
+        var spot = ResourceLayout.Locate(st.Original, type, path);
+        return st.Claims.FirstOrDefault(c => Overlaps(c, spot.Offset, spot.Type.Size))?.Holder.Mod;
     }
 
     /// <summary>What the game served before the first claim on the resource (the data rules' values of that moment in), or null
     /// when nobody holds a field of it.</summary>
-    internal static byte[]? OriginalBytes(ResourceId id)
-    {
-        using (EnterGate()) return Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
-    }
+    internal static byte[]? OriginalBytes(ResourceId id) =>
+        Volatile.Read(ref _view).Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
 
     /// <summary>Drops every claim (tests).</summary>
     internal static void ResetForTests()
@@ -738,6 +834,7 @@ public static class Overrides
             Resources.Clear();
             Hooked.Clear();
             _followsReloads = false;
+            Volatile.Write(ref _view, NoClaims);
         }
     }
 }

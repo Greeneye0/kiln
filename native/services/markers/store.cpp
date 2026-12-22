@@ -222,6 +222,18 @@ void Store::post_catalog(uint32_t role, const KilnMarkerCatalogChange& change) {
     queue_[role].push_back(n);
 }
 
+void Store::push_notes(uint32_t role, std::vector<Note>&& notes) {
+    if (role > 1 || notes.empty()) return;
+    std::lock_guard g(mu_);
+    queue_[role].reserve(queue_[role].size() + notes.size());
+    for (Note& n : notes) {
+        n.role = role;
+        n.counted = false;
+        queue_[role].push_back(std::move(n));
+    }
+    notes.clear();
+}
+
 std::vector<Note> Store::take(uint32_t role) {
     std::lock_guard g(mu_);
     std::vector<Note> out;

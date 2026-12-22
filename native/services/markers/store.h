@@ -170,6 +170,7 @@ public:
 
     // ---- notifications ----
     void post_catalog(uint32_t role, const KilnMarkerCatalogChange& change);  // not counted against the change limits
+    void push_notes(uint32_t role, std::vector<Note>&& notes);  // appends uncounted notes (surfaces visibility) in order
     std::vector<Note> take(uint32_t role);  // the queued notes of a role, in order; frees their reservations
 
     // ---- the server layers' notes (the link part, server role) ----

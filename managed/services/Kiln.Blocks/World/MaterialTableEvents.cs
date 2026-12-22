@@ -113,6 +113,8 @@ internal static unsafe class WorldTablesEvents
     internal static void Poll()
     {
         var key=(WorldTablesNative.State,WorldTablesNative.Revision(),Lifecycle.ModsLoaded);
+        List<KilnEvent>? pending=null;
+        string? error=null;
         lock(Gate) {
             if(key==_seen || key==_faultedAt)return;
             try {
@@ -123,7 +125,7 @@ internal static unsafe class WorldTablesEvents
                 var groups=(doc["customPools"] as JsonArray??[]).Select(n=>Guid.Parse((string)n!["guid"]!)).ToArray();
                 if(hash!=_hash) {
                     var previous=_hash;_hash=hash;
-                    if(Events.HasSubscribers<MaterialTableChangedEvent>())Events.Post(new MaterialTableChangedEvent(previous,hash,groups,WorldTables.Materials.Where(m=>m.Live).Select(m=>m.Guid),false));
+                    if(Events.HasSubscribers<MaterialTableChangedEvent>())(pending??=[]).Add(new MaterialTableChangedEvent(previous,hash,groups,WorldTables.Materials.Where(m=>m.Live).Select(m=>m.Guid),false));
                 }
                 foreach(var n in doc["poolRegistrations"] as JsonArray??[]) {
                     var id=new Guid(Convert.FromHexString((string)n!["registration"]!),bigEndian:true);
@@ -137,27 +139,29 @@ internal static unsafe class WorldTablesEvents
                     Receipts.TryGetValue(id,out var before);
                     if(before is not null && before.State==now.State && before.Code==now.Code && before.SlotsConsumed==now.SlotsConsumed && before.Reason==now.Reason)continue;
                     Receipts[id]=now;
-                    if(Events.HasSubscribers<DefinitionRegistrationChangedEvent>())Events.Post(new DefinitionRegistrationChangedEvent((string)n["mod"]!,now,before?.State,before?.SlotsConsumed??0,null));
-                    if(state==DefinitionRegistrationState.AcceptedNextStart && DeferredSeen.Add(id) && Events.HasSubscribers<MaterialTableChangedEvent>())Events.Post(new MaterialTableChangedEvent(hash,hash,[now.Definition],[],true));
+                    if(Events.HasSubscribers<DefinitionRegistrationChangedEvent>())(pending??=[]).Add(new DefinitionRegistrationChangedEvent((string)n["mod"]!,now,before?.State,before?.SlotsConsumed??0,null));
+                    if(state==DefinitionRegistrationState.AcceptedNextStart && DeferredSeen.Add(id) && Events.HasSubscribers<MaterialTableChangedEvent>())(pending??=[]).Add(new MaterialTableChangedEvent(hash,hash,[now.Definition],[],true));
                 }
                 // the snapshots themselves, without Enable(): this is the observer
                 if(WorldTablesNative.BudgetsReadable) try {
-                    Observe("building",WorldTablesNative.MaterialBudget(WorldMaterialCategory.Building).Budget);
-                    Observe("terrain",WorldTablesNative.MaterialBudget(WorldMaterialCategory.Terrain).Budget);
-                    foreach(var n in doc["pools"] as JsonArray??[]) {var name=(string)n!["name"]!;Observe("pool/"+name,WorldTablesNative.PoolBudget(name).Budget);}
-                    foreach(var n in doc["customPools"] as JsonArray??[]) {var name=(string)n!["name"]!;Observe("pool/"+name,WorldTablesNative.PoolBudget(name).Budget);}
+                    Observe("building",WorldTablesNative.MaterialBudget(WorldMaterialCategory.Building).Budget,ref pending);
+                    Observe("terrain",WorldTablesNative.MaterialBudget(WorldMaterialCategory.Terrain).Budget,ref pending);
+                    foreach(var n in doc["pools"] as JsonArray??[]) {var name=(string)n!["name"]!;Observe("pool/"+name,WorldTablesNative.PoolBudget(name).Budget,ref pending);}
+                    foreach(var n in doc["customPools"] as JsonArray??[]) {var name=(string)n!["name"]!;Observe("pool/"+name,WorldTablesNative.PoolBudget(name).Budget,ref pending);}
                 } catch(KilnUnavailableException) {}  // budgets off on this build: the capability rows say why
             } catch(Exception e) {
                 // the next change reads again: a status caught mid-change, or a bad answer, is not the end of notifications
-                _faultedAt=key;BlocksBridge.Log(LogLevel.Error,"worldtables change notifications missed a change (they read again at the next one): "+e.Message);
+                _faultedAt=key;error="worldtables change notifications missed a change (they read again at the next one): "+e.Message;
             }
         }
+        if(pending is not null)foreach(var ev in pending)Events.Post(ev);  // what was read before the error, as before
+        if(error is not null)BlocksBridge.Log(LogLevel.Error,error);
     }
-    private static void Observe(string name,CapacityInfo current)
+    private static void Observe(string name,CapacityInfo current,ref List<KilnEvent>? pending)
     {
         if(Budgets.TryGetValue(name,out var previous) && previous with {Revision=0}==current with {Revision=0})return;
         previous??=new(0,0,0,0,CapacityReadiness.NotReady,false,CapacityScope.Process,false,null,0);
-        Budgets[name]=current;if(Events.HasSubscribers<CapacityChangedEvent>())Events.Post(new CapacityChangedEvent("worldtables.budgets/"+name,previous,current));
+        Budgets[name]=current;if(Events.HasSubscribers<CapacityChangedEvent>())(pending??=[]).Add(new CapacityChangedEvent("worldtables.budgets/"+name,previous,current));
     }
     internal static void Reset()
     {
