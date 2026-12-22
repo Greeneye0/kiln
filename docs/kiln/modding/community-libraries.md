@@ -446,8 +446,9 @@ private void Burst(WorldPosition at)
 * **One member runs on one side.** For effects that a client starts for its own player, add a second member with the role
   `client` and the thread `clientTick`.
 * **The effects belong to the library,** not to the mod that asked. An effect that runs until it is stopped ends when the
-  library unloads or reloads, and it goes on when only the mod that asked unloads. For such effects, return a number and
-  provide a second member that stops the effect with that number.
+  library unloads or reloads, and it goes on when only the mod that asked unloads. `Context.Libraries.Caller` names that mod
+  inside the handler: keep the name and stop the effect once `Mods.IsLoaded` says the mod is gone. To let the mod stop it
+  sooner, return a number and provide a second member that takes it.
 
 ## Choose the right kind
 
