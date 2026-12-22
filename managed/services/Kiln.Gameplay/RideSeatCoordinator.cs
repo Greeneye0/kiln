@@ -346,7 +346,11 @@ internal sealed class RideSeatCoordinator
 
         current = entry.Binding.Drive(seconds);
         if (current != RideReason.None) Close(entry, current);
-        else if (entry.Status == RideStatus.Boarding) entry.Status = RideStatus.Active;
+        else if (entry.Status == RideStatus.Boarding)
+        {
+            entry.Status = RideStatus.Active;
+            PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "began");
+        }
     }
 
     private RideSnapshot RefuseBoard(Entry entry, RideReason reason)
@@ -399,6 +403,7 @@ internal sealed class RideSeatCoordinator
             entry.Status = RideStatus.Ended;
             if (recordHistory)
             {
+                PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "ended");
                 _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
                 _previous.Enqueue(entry.Id);
                 if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());

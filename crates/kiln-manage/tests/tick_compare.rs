@@ -228,3 +228,35 @@ fn over_budget_judges_the_whole_step_pre_step_and_post() {
     close(w.tick_max_ms, 42.0);
     assert_eq!((w.windows_over_budget, w.steps_over_budget_min), (1, 1));
 }
+
+#[test]
+fn rollbacks_and_gc_pauses_beside_a_file_without_them_and_a_cut_last_line() {
+    // since 0.2.0-dev.33.28; the last line is cut, as after a crash
+    let new = concat!(
+        r#"{"world":"prediction","steps":6000,"step_ms":{"p50":0.3,"p99":1.0,"max":2.0},"worst":{"at":"14:57:01.000","pre":0,"step":2,"post":0,"gcMs":12.5},"rollbacks":48.00}"#,
+        "\n",
+        r#"{"world":"prediction","steps":3000,"step_ms":{"p50":0.1,"p99":1.0,"max":2.0},"worst":{"at":"14:58:01.000","pre":0,"step":2,"post":0},"rollbacks":0.00}"#,
+        "\n",
+        r#"{"world":"prediction","steps":3600,"step_ms":{"p50":0.1,"p99":1.0,"max":2.0},"rollb"#,
+    );
+    let (stats, bad) = parse_text(new);
+    assert_eq!((stats.len(), bad), (2, 1));
+    let k = WorldKey { world: "prediction".into(), dedicated: false };
+    let after = summarize("new", &stats, bad);
+    close(after.worlds[&k].rollbacks, 32.0); // (6000*48 + 3000*0) / 9000
+    close(after.worlds[&k].worst_gc_ms, 12.5);
+
+    let (old, _) = parse_text(r#"{"world":"prediction","steps":60,"step_ms":{"p50":0.3,"p99":1.0,"max":2.0}}"#);
+    let before = summarize("old", &old, 0);
+    assert_eq!((before.worlds[&k].rollbacks, before.worlds[&k].worst_gc_ms), (None, None));
+    let text = kiln_manage::tick_compare::render_text(&compare(before.clone(), after));
+    assert!(text.contains("longest - -> 12.500") && text.contains("rollbacks per second - -> 32.00 [-]"), "{text}");
+    // neither file has them: no such lines
+    let text = kiln_manage::tick_compare::render_text(&compare(before.clone(), before));
+    assert!(!text.contains("rollbacks") && !text.contains("garbage"), "{text}");
+
+    // a field that does not read costs only itself
+    let (odd, bad) = parse_text(r#"{"steps":3,"step_ms":{"p50":1.0},"worst":{"step":1,"gcMs":"x"},"rollbacks":"many"}"#);
+    assert_eq!((odd.len(), bad, odd[0].rollbacks), (1, 0, None));
+    assert_eq!(odd[0].worst.as_ref().map(|w| (w.step, w.gc_ms)), Some((1.0, None)));
+}
