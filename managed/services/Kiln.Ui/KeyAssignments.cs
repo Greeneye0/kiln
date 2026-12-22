@@ -151,21 +151,23 @@ public static partial class KeyBindings
     /// <paramref name="additionalKeys"/>. A key of "None" leaves its slot selectable. Never writes player settings.
     /// Kiln adds "keyboard.extra" and "controller.extra" for the player's second key (since 1.0; see
     /// <see cref="KeyBinding.Assignments"/>) unless they are given here.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys,
         Action? onPress, string? description = null, string? category = null)
     {
         ArgumentNullException.ThrowIfNull(additionalKeys);
-        return RegisterCore(id, KeyChord.Parse(defaultKey), additionalKeys, onPress, description, category);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, KeyChord.Parse(defaultKey), additionalKeys, onPress, description, category);
     }
 
     /// <summary>Register just the held part of a fixed left-click gesture. The player chooses Ctrl, Shift, Alt
     /// or None. In your own click handler select the target context and check <see cref="KeyBinding.IsDown"/>.
     /// Kiln never binds the click. The modifier passes to the game by default.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null)
     {
         var key = KeyChord.Parse(defaultKey);
         if (!ValidModifier(key)) throw new ArgumentException("Expected Ctrl, Shift, Alt or None.", nameof(defaultKey));
-        return RegisterCore(id, key, null, null, description, category, clickModifier: true);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, key, null, null, description, category, clickModifier: true);
     }
 
     internal static bool ValidModifier(KeyChord key) =>

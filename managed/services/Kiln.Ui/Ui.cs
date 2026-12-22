@@ -781,7 +781,9 @@ public sealed record UiWindowOptions
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
 public sealed partial class UiWindow : IDisposable
 {
-    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
+    /// <param name="filedAsKilns">A live mod made it with no mod on the thread: 33.x kept it under "kiln"
+    /// (<see cref="ModContext.FiledAsKilns"/>), so what the player saved and what other mods call it is looked up there too.</param>
+    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner, bool filedAsKilns = false)
     {
         UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
         UiPlacer.CheckPivot(options.RememberPivot, nameof(UiWindowOptions.RememberPivot));
@@ -791,27 +793,38 @@ public sealed partial class UiWindow : IDisposable
         _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
-            options.RememberPlacement ? options.RememberPivot : null);
+            options.RememberPlacement ? options.RememberPivot : null, filedAsKilns);
         DockKey = options.PlacementId ?? title;
+        FiledAsKilns = filedAsKilns;
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
 #pragma warning restore KILNX033
         // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
-        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
+        var key = UiWindowIds.KeyOf(options.PlacementId, title);
+        if (filedAsKilns && owner is not null) (_id, _otherId) = UiWindowIds.AcquireOffTick(owner.Info.Id, key);
+        else _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", key);
         _shown = new ShownTitle(title, null, _id);
     }
 
     // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): the same every session, never another live window's
     private readonly string _id;
+    // a window made with no mod on the thread also holds the id it does not use (UiWindowIds.AcquireOffTick)
+    private readonly string? _otherId;
     private int _idReleased;
+
+    /// <summary>33.x kept this mod's window under "kiln": made with no mod on the thread (docking finds it by that name too).</summary>
+    internal bool FiledAsKilns { get; }
+
     internal UiPlacer Placer { get; }
 
     /// <summary>The window is gone (removed, or its mod unloaded): its id is free for the next window of the same name, which
     /// then finds this one's saved place and size. Once.</summary>
     internal void ReleaseId()
     {
-        if (Interlocked.Exchange(ref _idReleased, 1) == 0) UiWindowIds.Release(_id);
+        if (Interlocked.Exchange(ref _idReleased, 1) != 0) return;
+        UiWindowIds.Release(_id);
+        if (_otherId is not null) UiWindowIds.Release(_otherId);
     }
 
     // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
@@ -1161,7 +1174,7 @@ public static partial class Ui
             return none;
         }
         UiEngine.EnsureStarted();
-        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner));
+        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner, ModContext.FiledAsKilns(owner)));
     }
 
     /// <summary>Every overlay frame (render thread). While someone listens the overlay draws every frame.</summary>
@@ -1274,7 +1287,7 @@ public static unsafe partial class Ui
     public static UiImage? LoadImage(string path)
     {
         if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        var full = UiModCalls.FileOf(mod, path);
         return File.Exists(full) ? LoadImage(File.ReadAllBytes(full)) : null;
     }
 

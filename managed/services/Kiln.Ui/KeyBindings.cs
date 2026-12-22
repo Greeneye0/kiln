@@ -600,13 +600,15 @@ public static partial class KeyBindings
     internal const string MenuId = "kiln.menu";
 
     /// <summary>Registers <paramref name="id"/> ("mymod.toggle") with <paramref name="defaultKey"/> ("F8", "Ctrl+K").
-    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod. A late call
+    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod, also when it is
+    /// registered from the mod's own thread, a timer or after an await (since 1.0; before, such a binding was Kiln's). A late call
     /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) registers nothing: the binding it gets
     /// is not in <see cref="All"/> and never fires (since 1.0).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding Register(string id, string defaultKey, Action? onPress, string? description = null,
-        string? category = null) => RegisterCore(id, KeyChord.Parse(defaultKey), null, onPress, description, category);
+        string? category = null) => RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, KeyChord.Parse(defaultKey), null, onPress, description, category);
 
-    private static KeyBinding RegisterCore(string id, KeyChord chord, IReadOnlyDictionary<string, string>? additional,
+    private static KeyBinding RegisterCore(System.Reflection.Assembly calling, string id, KeyChord chord, IReadOnlyDictionary<string, string>? additional,
         Action? onPress, string? description, string? category, bool clickModifier = false, bool window = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -618,11 +620,11 @@ public static partial class KeyBindings
         // from another binding and never reaches keybinds.json), disposed already; checked before anything is started or read
         var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
             : additional is not null ? "KeyBindings.RegisterSlots" : "KeyBindings.Register";
-        if (!ModContext.TryCaller(api, out var owner))
+        if (!ModContext.TryCaller(api, calling, out var owner, onPress))
         {
             // the retired instance's own call (Kiln running its code as it unloads) keeps the refusal it had before 1.0 for an
             // id another binding holds (its own went with its unload)
-            if (owner is { Alive: false })
+            if (owner is { Alive: false } && !ModContext.FiledAsKilns(owner))
                 lock (Lock)
                     if (_all.Any(x => x.Id == id && !ReferenceEquals(x.Owner, owner)))
                         throw new InvalidOperationException($"key binding {id} is already registered");

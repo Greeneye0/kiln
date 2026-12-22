@@ -973,6 +973,15 @@ internal static unsafe partial class UiEngine
         return null;
     }
 
+    /// <summary>The window 33.x would have found under ("kiln", <paramref name="id"/>): the first one a live mod made with no mod
+    /// on the thread (<see cref="UiWindow.FiledAsKilns"/>) that accepts docks, not removed; else null.</summary>
+    internal static UiWindow? FindDockableFiledAsKilns(string id)
+    {
+        foreach (var w in Windows)
+            if (!w.Disposed && w.FiledAsKilns && w.Options.AcceptDock && w.DockKey == id) return w;
+        return null;
+    }
+
     /// <summary>The open windows of this frame, in their docking order (UiDock.cs): each group of docked windows from
     /// the one that leads it this frame, every other window in its own order as before.</summary>
     internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows);
