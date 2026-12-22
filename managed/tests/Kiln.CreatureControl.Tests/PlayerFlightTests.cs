@@ -224,7 +224,7 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(LandingRefusal.Pending, reading.Landing.Refusal);
         Assert.Equal(FlightGround.Unknown, reading.Ground);
         Assert.Null(reading.Height);
-        Assert.Equal(default, reading.Attitude);
+        Assert.Null(reading.Attitude);
     }
 
     [Theory]
@@ -414,6 +414,10 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(new WorldPosition(8, 2, 3), read.Landing.Site);
         Assert.Equal(75ul, read.Landing.Step);
         Assert.Equal(tilted, read.Attitude);
+        // what was read goes back into an order as it is
+        var order = new FlightVelocity(read.Velocity, default) { Attitude = read.Attitude };
+        Assert.Equal(FlightResult.Accepted, kiln.Run(() => CreatureControl.DriveFlightVelocity(Authority, order)));
+        Assert.Equal(tilted, Sent(_stub.LastVelocity));
     });
 
     [Fact]
@@ -442,6 +446,7 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(FlightMode.Hover, hover.Mode);
         Assert.NotNull(hover.Profile);
         Assert.Null(hover.Momentum);  // coasting limits only in momentum
+        Assert.Null(hover.Attitude);  // four zeros are no rotation: the service couldn't read it
     });
 
     [Theory]
@@ -454,7 +459,7 @@ public sealed unsafe class PlayerFlightTests
         Assert.Null(read.Result);
         Assert.Null(read.TakeOff);
         Assert.False(read.Landing.Ok);
-        Assert.Equal(default, read.Attitude);
+        Assert.Null(read.Attitude);
     });
 
     [Theory]
@@ -463,14 +468,17 @@ public sealed unsafe class PlayerFlightTests
     public void A_refusal_at_step_zero_is_kept_and_says_no_in_every_part(FlightResult native) => OnStub(kiln =>
     {
         // a foreign or unknown lease, or the row off: a zeroed reply apart from the result
-        _stub.NextReading = new CreatureControlNative.FlightReadingReply { Step = 0, Result = (uint)native, TakeOff = (uint)native };
+        _stub.NextReading = new CreatureControlNative.FlightReadingReply
+        {
+            Step = 0, Phase = (uint)FlightPhase.LostAuthority, Result = (uint)native, TakeOff = (uint)native,
+        };
         var read = kiln.Run(() => CreatureControl.ReadFlight(Authority));
         Assert.Equal(native, read.Result);
         Assert.Equal(native, read.TakeOff);
         var refusal = native == FlightResult.NoAuthority ? LandingRefusal.NoAuthority : LandingRefusal.Unavailable;
         Assert.Equal(refusal, read.Landing.Refusal);
         Assert.False(read.Landing.WaterChecked);
-        if (native == FlightResult.NoAuthority) Assert.Equal(FlightPhase.LostAuthority, read.Phase);
+        Assert.Equal(native == FlightResult.NoAuthority ? FlightPhase.LostAuthority : FlightPhase.Grounded, read.Phase);
     });
 
     [Fact]
@@ -620,7 +628,7 @@ public sealed unsafe class PlayerFlightTests
         ("read", () =>
         {
             var r = CreatureControl.ReadFlight(Authority);
-            return $"{r.Phase} {r.Result} {r.TakeOff} {r.Landing.Refusal} {r.Landing.WaterChecked} {r.Attitude == default}";
+            return $"{r.Phase} {r.Result} {r.TakeOff} {r.Landing.Refusal} {r.Landing.WaterChecked} {r.Attitude is null}";
         }),
         ("check", () => Text(CreatureControl.CheckLanding(Authority))),
         ("check at", () => Text(CreatureControl.CheckLanding(Authority, default(FlightLanding)))),

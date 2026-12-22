@@ -183,8 +183,9 @@ public readonly record struct FlightReading
     /// <summary>True when the last order was a <see cref="FlightVelocity"/>.</summary>
     public bool VelocityDriven { get; init; }
 
-    /// <summary>The rotation the body has in the world. <c>default</c> (all zero) when nothing was read.</summary>
-    public Quaternion Attitude { get; internal init; }
+    /// <summary>The rotation the body has in the world, or null when it wasn't read. Ready to go into
+    /// <see cref="FlightVelocity.Attitude"/>.</summary>
+    public Quaternion? Attitude { get; init; }
 
     /// <summary>What is below.</summary>
     public FlightGround Ground { get; init; }

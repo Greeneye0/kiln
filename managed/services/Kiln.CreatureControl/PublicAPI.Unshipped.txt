@@ -103,7 +103,8 @@ Kiln.FlightReading.CommandStep.get -> ulong
 Kiln.FlightReading.CommandStep.init -> void
 Kiln.FlightReading.VelocityDriven.get -> bool
 Kiln.FlightReading.VelocityDriven.init -> void
-Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion
+Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightReading.Attitude.init -> void
 Kiln.FlightReading.Ground.get -> Kiln.FlightGround
 Kiln.FlightReading.Ground.init -> void
 Kiln.FlightReading.Height.get -> float?

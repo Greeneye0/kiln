@@ -304,9 +304,9 @@ public static unsafe partial class CreatureControl
     public static FlightReading ReadFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (!ModContext.TryCallerOrRetired("CreatureControl.ReadFlight", out var mod)) return LateReading();  // a late call, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.ReadFlight", out var mod)) return NoAuthorityReading();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.ReadFlight");
-        if (ModContext.LateCall("CreatureControl.ReadFlight", mod)) return LateReading();
+        if (ModContext.LateCall("CreatureControl.ReadFlight", mod)) return NoAuthorityReading();
         var table = PlayerFlight(Entry.ReadFlight);
         if (table == null || table->ReadFlight == null) return UnavailableReading();
         var key = FlightKey(authority);
@@ -516,21 +516,18 @@ public static unsafe partial class CreatureControl
     {
         var read = r.Step != 0;
         var result = Answer((FlightResult)r.Result, read);
-        var landing = ConvertLanding(in r.Landing);
-        // A refusal the service gave before it read anything is a refusal of the whole reading.
-        if (result == FlightResult.NoAuthority) landing = NoAuthorityLanding();
-        else if (result == FlightResult.Unavailable && landing.Refusal == LandingRefusal.Pending) landing = UnavailableLanding();
+        // A refusal the service gave before it read anything is a refusal of the whole reading, always the same one.
+        if (!read && result == FlightResult.NoAuthority) return NoAuthorityReading();
+        if (!read && result == FlightResult.Unavailable) return UnavailableReading();
         var mode = (r.Flags & CreatureControlNative.ReadingHasProfile) != 0
             ? r.Mode switch { 0 => FlightMode.Hover, 1 => FlightMode.Momentum, _ => (FlightMode?)null }  // by name
             : null;
         var ground = r.Ground is 1 or 2 ? (FlightGround)r.Ground : FlightGround.Unknown;
-        var attitude = default(Quaternion);
-        if (read && result != FlightResult.NoAuthority)
-            attitude = new Quaternion(r.Attitude[0], r.Attitude[1], r.Attitude[2], r.Attitude[3]);
+        var attitude = new Quaternion(r.Attitude[0], r.Attitude[1], r.Attitude[2], r.Attitude[3]);
         return new FlightReading
         {
-            Attitude = attitude,
-            Phase = result == FlightResult.NoAuthority ? FlightPhase.LostAuthority : (FlightPhase)r.Phase,
+            Attitude = read && UnitRotation(attitude) ? attitude : null,  // four zeros: the service couldn't read it
+            Phase = (FlightPhase)r.Phase,
             Result = result,
             TakeOff = Answer((FlightResult)r.TakeOff, read),
             Step = r.Step,
@@ -543,7 +540,7 @@ public static unsafe partial class CreatureControl
             Mode = mode,
             Profile = mode is null ? null : new FlightProfile(r.Profile.Horizontal, r.Profile.Climb, r.Profile.Acceleration, r.Profile.Ceiling),
             Momentum = mode == FlightMode.Momentum ? new FlightMomentum(r.Profile.Deceleration, r.Profile.TurnRate) : null,
-            Landing = landing,
+            Landing = ConvertLanding(in r.Landing),
         };
     }
 
@@ -555,7 +552,7 @@ public static unsafe partial class CreatureControl
 
     private static LandingCheck NoAuthorityLanding() => new() { Refusal = LandingRefusal.NoAuthority };
 
-    private static FlightReading UnavailableReading() => new()
+    internal static FlightReading UnavailableReading() => new()
     {
         Phase = FlightPhase.Grounded,
         Result = FlightResult.Unavailable,
@@ -563,8 +560,8 @@ public static unsafe partial class CreatureControl
         Landing = UnavailableLanding(),
     };
 
-    // a late call's answer (code of a mod that already unloaded)
-    private static FlightReading LateReading() => new()
+    // no such lease, not the caller's, or a late call (code of a mod that already unloaded)
+    internal static FlightReading NoAuthorityReading() => new()
     {
         Phase = FlightPhase.LostAuthority,
         Result = FlightResult.NoAuthority,
