@@ -372,7 +372,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     for (size_t i = 0; i < entries.size(); ++i) {
         const Entry& e = entries[i];
         const size_t o = pat + kParticleSize * i;
-        const ContentHash code = e.game_module      ? kGameSpriteModule
+        const ContentHash code = e.game_module      ? def.game_sprite_module
                                  : e.mod_module.size ? e.mod_module
                                  : modules           ? modules->starter(e.module).hash
                                                      : starter_module(e.module).hash;
@@ -525,7 +525,7 @@ bool builtin_mesh(const std::string& name, BuiltMesh* out) {
 }
 
 Bytes pad_mesh_blob(Bytes blob) {
-    // All 638 vanilla blobs are multiples of 28, and client 0x1ae46b computes a mesh's vertexOffset as allocation offset / 28 with the blob
+    // All vanilla blobs are multiples of 28 (655 of them in client 27410447), and client 0x1ae46b computes a mesh's vertexOffset as allocation offset / 28 with the blob
     // sizes as the allocations. A size off the grid would shift the vertices of every mesh loaded after it, game meshes included.
     while (blob.size() % 28) blob.push_back(0);
     return blob;
