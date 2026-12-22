@@ -114,7 +114,7 @@ internal sealed class RayTally(TimeSpan length)
     private RayReading? _busiest, _latest;
 
     internal static RayReading? Of(RayBudgetUsage? u) => u is null ? null
-        : new(u.Step, u.Rays, u.Refused, u.Time, u.MaxRays, u.MaxTime, [.. u.Users.Select(x => new RayUse(x.DisplayName, x.ModId, x.Rays, x.Refused, x.Time))]);
+        : new(u.Step, u.Rays, u.Refused, u.Time, u.MaxRays, u.MaxTime, [.. u.Users.Select(x => new RayUse(x.DisplayName, x.Mod, x.Rays, x.Refused, x.Time))]);
 
     /// <summary>A step went by (<paramref name="elapsed"/> of wall time) with its reading of the step before (null: none,
     /// as with no world running). A step already counted is not counted again. True once the time is up.</summary>

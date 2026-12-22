@@ -762,7 +762,7 @@ enum: UntouchedAir, Excluded, Clearance, Structure, Support
 enum: Once, Command, Event
 
 ## StructureRefusal `0.2.44` — Why a data-pack structure was not placed (`StructureResult.Refusal`).
-enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed, Revoked `upcoming`
+enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed, ModUnloaded `upcoming`
 
 ## StructureResult `0.2.44` — What placing a data-pack structure did (`Build.PlaceStructure`, `Build.RaiseStructureEvent`).
 - `AlreadyPlaced { get; } -> bool` — Its mod had placed it in this world already (once per world), so nothing was placed now.

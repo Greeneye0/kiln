@@ -1867,14 +1867,14 @@ The task for a minute no window covers, and after a sleep the game does not allo
 
 ## routineTask
 
-The villager's task for this window. A goTo needs an anchor, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.
+The villager's task for this window. A goTo needs a place, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `anchor` | [name](#name) |  | Local place name for goTo, set with Routines.SetPlace. |
 | `height` | number |  | Vertical arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
 | `kind` | `"vanilla"` \| `"idle"` \| `"roam"` \| `"sleep"` \| `"sit"` \| `"inspect"` \| `"goTo"` \| `"job"` | yes | The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station. |
 | `minutes` | integer |  | Game minutes of work before the station calls Work. min 0 max 2147483647 |
+| `place` | [name](#name) |  | The place's local name for goTo, set with Routines.SetPlace. |
 | `radius` | number |  | Horizontal arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
 | `station` | [name](#name) |  | Local station or place name for job. |
 

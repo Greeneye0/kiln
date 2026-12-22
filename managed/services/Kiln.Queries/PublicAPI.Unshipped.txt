@@ -9,7 +9,7 @@ Kiln.RayBudgetUsage.Time.get -> System.TimeSpan
 Kiln.RayBudgetUsage.Users.get -> System.Collections.Generic.IReadOnlyList<Kiln.RayBudgetUser!>!
 Kiln.RayBudgetUser
 Kiln.RayBudgetUser.DisplayName.get -> string!
-Kiln.RayBudgetUser.ModId.get -> string?
+Kiln.RayBudgetUser.Mod.get -> string?
 Kiln.RayBudgetUser.Rays.get -> int
 Kiln.RayBudgetUser.Refused.get -> int
 Kiln.RayBudgetUser.Time.get -> System.TimeSpan

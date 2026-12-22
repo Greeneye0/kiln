@@ -34,7 +34,7 @@ internal static class RuleZoneRuntime
 
     /// <summary>The calling mod of a change or a read (null: Kiln's own call); false for a late call: code of a mod that already
     /// unloaded with no mod on its thread (its own thread, a timer, an await; <see cref="ModContext.LateCall"/> logs it once),
-    /// which the caller answers with nothing (Revoked for a change, null for a read), never as Kiln. The retired instance itself
+    /// which the caller answers with nothing (ModUnloaded for a change, null for a read), never as Kiln. The retired instance itself
     /// (Kiln running its code as it unloads) passes: a zone and a class are kept with the world, and nothing else takes back
     /// what a mod's own clean-up takes back, so it acts as on 33.x (<see cref="MayChange"/>).</summary>
     internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCallerOrRetired(api, out mod);
@@ -48,7 +48,7 @@ internal static class RuleZoneRuntime
         mod is not { Alive: false } || !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod);
 
     /// <summary>The answer to a late <see cref="RuleZones.Set"/> or <see cref="RuleZones.Remove"/>: nothing changed.</summary>
-    internal static RuleZoneResult Revoked(string key) => new(key, RuleZoneStatus.Revoked, "the calling mod has unloaded");
+    internal static RuleZoneResult ModUnloaded(string key) => new(key, RuleZoneStatus.ModUnloaded, "the calling mod has unloaded");
 
     // ---- the API's side ----
 

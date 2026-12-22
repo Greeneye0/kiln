@@ -763,10 +763,11 @@ replaces it at the next visit.
    15 seconds of ticks from the join): no answer in it decides "no copy", a progress offer that never comes in it takes
    nothing, and nothing is taken or sent that visit. A client's copy is never proof of anything on the server: it is
    checked against this world's own ledger, the join's pairs and the live items.
-4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every candidate, `Reason` says why) comes
+4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every value that would go on an item now, each a
+   `CarriedItemValue`: `Item`, `Mod`, `Key`, `Json`, a never-null `DisplayName`; `Reason` says why) comes
    before anything is applied: a mod that cancels it refuses the whole offer, which is kept here, and the player's copy
    stays as it is. `CarriedItemsImportedEvent` lists what was applied and how many values were kept.
-   Each listener sees the same read-only list of candidates or applied values.
+   Each listener sees the same read-only list of values.
 5. The world tells the player its verdict, and while the visit takes part sends every published snapshot as an
    update. The player's Kiln hands it to Kiln.Saves' writer, off the tick: the writer reads it and checks it (character,
    visit, id), and writes it atomically through to the disk the way character data's file is written (the copy before

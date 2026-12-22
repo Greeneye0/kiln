@@ -62,12 +62,13 @@ public static partial class BlockUi
         /// this mod has none of that id (never defined, or its registration was disposed, or the mod unloaded: also for a
         /// late call of the unloaded mod, while the same mod loaded again has its own). Another
         /// mod's source of the same id is not this one. Every side, like Define. Since 1.0.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
         [AnyThread]
         public static UiDataSchema? Schema(string id)
         {
-            var mod = Reader("BlockUi.Bindings.Schema");
-            return id == null || mod == null ? null : UiDataRegistry.SchemaOf(mod, id);
+            ArgumentNullException.ThrowIfNull(id);
+            return Reader("BlockUi.Bindings.Schema") is { } mod ? UiDataRegistry.SchemaOf(mod, id) : null;
         }
 
         /// <summary>The ids of this mod's data sources now (<see cref="Define"/>d and not disposed), in ordinal order. A new
@@ -83,12 +84,13 @@ public static partial class BlockUi
         /// waits; one refused or superseded never does. A tree's nodes come each before its children, children in the
         /// order they were given. A dedicated server, where Publish is refused, answers null. Needs no capability (null
         /// without <c>ui.blocks.bindings</c>). The value is a new copy each call.</remarks>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
         [AnyThread]
         public static UiDataPublication? Current(string id)
         {
-            var mod = Reader("BlockUi.Bindings.Current");
-            return id == null || mod == null ? null : UiDataRegistry.PublicationOf(mod, id);
+            ArgumentNullException.ThrowIfNull(id);
+            return Reader("BlockUi.Bindings.Current") is { } mod ? UiDataRegistry.PublicationOf(mod, id) : null;
         }
 
         // The calling mod's id for a read; null for a mod that already unloaded (a late call): its sources went with it,

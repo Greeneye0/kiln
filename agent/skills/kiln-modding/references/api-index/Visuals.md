@@ -35,10 +35,12 @@ enum: Spread, Fade
 
 ## OverlayState `upcoming` — One overlay layer a character has now (`Visuals.OverlayOf`, `Visuals.OverlaysOf`).
 - `CurrentStrength { get; init; } -> float` — The strength shown now, 0 to 1.
+- `DisplayName { get; } -> string` — Whose and which, for a player or an admin: "\<mod's name>: \<key>" ("Blood and Mud: blood"), the mod's id when this...
 - `FadeRemaining { get; init; } -> float` — Seconds until the strength stops changing; 0 when it has.
 - `Key { get; init; } -> string` — The layer's `OverlayLayer.Key`.
 - `Layer { get; init; } -> OverlayLayer` — The layer as it was set.
-- `Owner { get; init; } -> string` — The id of the mod that set it.
+- `Mine { get; init; } -> bool` — The mod whose code reads set it, on a joined client too: this is the layer `Visuals.OverlayOf` answers for its key.
+- `Mod { get; init; } -> string` — The id of the mod that set it.
 
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`

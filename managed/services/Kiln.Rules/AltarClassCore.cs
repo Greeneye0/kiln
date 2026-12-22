@@ -184,7 +184,7 @@ internal static class AltarClassRuntime
 
     /// <summary>The answer to a late <see cref="AltarClasses.Set"/> or <see cref="AltarClasses.Remove"/> (code of a mod that
     /// already unloaded; <see cref="RuleZoneRuntime.TryCaller"/>): nothing changed.</summary>
-    internal static AltarClassResult Revoked(EntityId altar) => new(altar, AltarClassStatus.Revoked, "the calling mod has unloaded");
+    internal static AltarClassResult ModUnloaded(EntityId altar) => new(altar, AltarClassStatus.ModUnloaded, "the calling mod has unloaded");
 
     internal static bool Available()
     {

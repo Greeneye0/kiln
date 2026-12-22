@@ -590,7 +590,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var legacy = RoutineRegistry.Find(_day)!.Plan;
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
         {
-            Windows = [new(0, 0, new JobTask("mill", 2, 1, 0), AllDay: true)],
+            Windows = [new(0, 0, new JobTask { Station = "mill", Radius = 2, Height = 1, Minutes = 0 }, AllDay: true)],
         });
         var plan = RoutineRegistry.Find(handle)!.Plan;
         book.Record(7, ModId, legacy, false, 5);
@@ -619,7 +619,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "journey", new RoutineBlock
         {
             Version = 2,
-            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
         });
         var plan = RoutineRegistry.Find(handle)!.Plan;
         book.Record(8, ModId, plan, false, 5);
@@ -654,7 +654,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var book = UseBook();
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
         {
-            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
         });
         RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
         RoutineTravelDriver.Flags = () => 0;

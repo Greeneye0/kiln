@@ -13,20 +13,12 @@
 - `WorldId { get; init; } -> string` — The world's GUID as text.
 - `WorldUnix { get; init; } -> uint` — The save time in the world file's header (UTC seconds, 0 when unknown).
 
-## CarriedCandidate `upcoming` — One carried value a player's Kiln offered, on the item it would go to (Persist.Carried).
-- `DisplayName { get; } -> string` — "mod:key on item id".
-- `DisplayNameSource { get; } -> DisplayNameSource` — Always `DisplayNameSource.Derived`: Kiln made the name from the key and the item id.
-- `Item { get; } -> ItemInstanceRef` — The live item in the player's inventory the value goes to.
-- `Json { get; } -> string` — The value as JSON, as the player's Kiln offered it (editable there: check it).
-- `Key { get; } -> string` — The key's name, as that mod declared it (`Persist.Carried`).
-- `Mod { get; } -> string` — The id of the mod that declared the key.
-
 ## CarriedItemsImportedEvent `upcoming` — A player's carried item values (`Persist.Carried`) are on their items here: the snapshot is this world's last, and the next save descends from it.
-- `Applied { get; } -> IReadOnlyList<CarriedCandidate>` — The values now on items.
+- `Applied { get; } -> IReadOnlyList<CarriedItemValue>` — The values now on items.
 - `Character { get; } -> CharacterKey` — The character whose carried values these are: the one the player is in game as.
 - `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
 - `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
-- `Kept { get; } -> int` — Values of the snapshot kept on this world for inspection, not attached (InstanceData.CarriedStatus counts them).
+- `Kept { get; } -> int` — How many values of the snapshot were not attached: this world keeps them for inspection...
 - `Player { get; } -> EntityId` — The player's entity in game: the values are on items in its inventory.
 - `Revision { get; } -> ulong` — The snapshot's revision.
 
@@ -37,7 +29,7 @@
 - `Player { get; } -> EntityId` — The player's entity in game: the values go onto items in its inventory.
 - `Reason { get; set; } -> string` — Shown in the log and sent to the player's Kiln when canceled.
 - `Revision { get; } -> ulong` — The offered snapshot's revision.
-- `Values { get; } -> IReadOnlyList<CarriedCandidate>` — The values that would go on items now.
+- `Values { get; } -> IReadOnlyList<CarriedItemValue>` — The values that would go on items now.
 - `WorldRevision { get; } -> ulong` — The revision of the last snapshot of this character's carried values that this world made or took (0: none, a first...
 
 ## CarriedItemStatus `upcoming` — The answer to `InstanceData.CarriedStatus`: whether a player's `Persist.Carried` values can travel with their character now.
@@ -49,6 +41,14 @@
 - `Pending { get; } -> bool` — True while this visit's carried values are still being decided (a snapshot on its way): carried values of the...
 - `Reason { get; } -> string` — Why not, or what is pending; "" when `CarriedItemStatus.CanTravel` and nothing is pending.
 - `Revision { get; } -> ulong` — The revision of the last snapshot of the character's carried values this world took or made (0: none).
+
+## CarriedItemValue `upcoming` — One carried value of a player's snapshot (`Persist.Carried`) and the item it is for: one that would go on the item (`CarriedItemsImportingEvent.Values`), or one now...
+- `DisplayName { get; } -> string` — Whose value and on what: "\<mod's name>: \<key> on \<item's name>", the mod's id when it has no name here, and the...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where the item's name in it comes from.
+- `Item { get; } -> ItemInstanceRef` — The live item in the player's inventory the value is for.
+- `Json { get; } -> string` — The value as JSON, as the player's Kiln offered it (editable there: check it).
+- `Key { get; } -> string` — The key's name, as that mod declared it (`Persist.Carried`).
+- `Mod { get; } -> string` — The id of the mod that declared the key.
 
 ## CharAck — Client to server: an update was written to the client's sidecar.
 - `CharAck(Guid Character, long Revision)`

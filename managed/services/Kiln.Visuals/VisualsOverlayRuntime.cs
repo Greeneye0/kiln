@@ -465,16 +465,16 @@ internal static class VisualsOverlayRuntime
         OverlayLayer.ValidateKey(key, api, nameof(key));
         if (mod is null || entity.IsNone) return null;
         var id = mod.Info.Id;
-        lock (Gate) return StatesLocked(entity.Value).FirstOrDefault(s => s.Owner == id && s.Key == key);
+        lock (Gate) return StatesLocked(entity.Value, id).FirstOrDefault(s => s.Mine && s.Key == key);
     }
 
     internal static IReadOnlyList<OverlayState> All(EntityId entity, Assembly caller)
     {
-        if (!ModContext.TryReader("Visuals.OverlaysOf", caller, out _) || entity.IsNone) return [];
-        lock (Gate) return StatesLocked(entity.Value);
+        if (!ModContext.TryReader("Visuals.OverlaysOf", caller, out var mod) || entity.IsNone) return [];
+        lock (Gate) return StatesLocked(entity.Value, mod?.Info.Id);
     }
 
-    private static List<OverlayState> StatesLocked(uint entity)
+    private static List<OverlayState> StatesLocked(uint entity, string? reader)
     {
         var now = _host.Now;
         var states = new List<OverlayState>();
@@ -483,7 +483,7 @@ internal static class VisualsOverlayRuntime
             if (Synced.TryGetValue(entity, out var synced))
                 foreach (var l in synced)
                     if (SyncedStyles.TryGetValue(l.Style, out var style))
-                        states.Add(State(style, style.ToLayer(l.To, l.DurationMs / 1000f), l.From, l.To, l.StartMs, l.DurationMs, now));
+                        states.Add(State(style, reader, style.ToLayer(l.To, l.DurationMs / 1000f), l.From, l.To, l.StartMs, l.DurationMs, now));
         }
         else if (Server.TryGetValue(entity, out var server))
         {
@@ -491,15 +491,16 @@ internal static class VisualsOverlayRuntime
             {
                 // one being cleared reads as what it is on its way to, as a joined client reads it
                 var layer = l.RemoveAtEnd ? l.Layer with { Strength = 0f, FadeTime = l.DurationMs / 1000f } : l.Layer;
-                states.Add(State(l.Style, layer, l.From, l.To, l.StartMs, l.DurationMs, now));
+                states.Add(State(l.Style, reader, layer, l.From, l.To, l.StartMs, l.DurationMs, now));
             }
         }
         return states;
     }
 
-    private static OverlayState State(in OverlayStyle style, OverlayLayer layer, float from, float to, long start, uint duration, long now) => new()
+    private static OverlayState State(in OverlayStyle style, string? reader, OverlayLayer layer, float from, float to, long start, uint duration, long now) => new()
     {
-        Owner = style.Owner,
+        Mod = style.Owner,
+        Mine = style.Owner == reader,
         Key = style.Key,
         Layer = layer,
         CurrentStrength = Strength(from, to, start, duration, now),
@@ -916,10 +917,12 @@ internal static class VisualsOverlayRuntime
 
     internal static void OnClientDisconnected()
     {
+        List<uint> left;
         lock (PushGate)
         {
             lock (Gate)
             {
+                left = [.. Synced.Keys.Order()];
                 Synced.Clear();
                 SyncedStyles.Clear();
                 _syncSession = 0;
@@ -933,6 +936,7 @@ internal static class VisualsOverlayRuntime
             _offSince = null;
             _offSaid = false;
         }
+        Raise(left);  // as ClientPump does when the world is left first: the layers are gone with the entities
     }
 
     internal static bool HasClientState()

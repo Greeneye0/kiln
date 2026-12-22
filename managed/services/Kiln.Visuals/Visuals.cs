@@ -438,8 +438,8 @@ public static class Visuals
         VisualsOverlayRuntime.All(entity, Assembly.GetCallingAssembly());
 
     /// <summary>Raised when the layers on an entity change: set, cleared, or gone with the entity or a mod. Not for each
-    /// step of a fade. On the server tick thread, and on a joined client when the server's change arrives. Removed when the
-    /// subscribing mod unloads. Since 1.0.</summary>
+    /// step of a fade. On the server tick thread; on a joined client on its main thread, when the server's change arrives
+    /// and when the client leaves the world. Removed when the subscribing mod unloads. Since 1.0.</summary>
     public static event Action<EntityId>? OverlaysChanged
     {
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -337,10 +337,13 @@ enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Borde
 - `Handle { get; init; } -> ulong` — The registration's native handle, as `UiValueRegistration.Handle`: a mod tells its own registrations apart by it.
 - `Instance { get; init; } -> bool` — Added with AddInstanceLines or AddInstanceValues: told the exact item's server entity.
 - `Item { get; init; } -> ItemId` — The item it was registered for; `ItemId` 0 for every item.
+- `Kind { get; init; } -> UiTooltipProviderKind` — What it gives: lines, or a factor for the detail's power and armour numbers.
 - `Mine { get; init; } -> bool` — The mod whose code reads added it (the same mod load).
 - `Mod { get; init; } -> string?` — The id of the loaded mod that added it; null for Kiln's own.
 - `Place { get; init; } -> TooltipPlace` — Where its lines go, as added; `TooltipPlace.End` for a stat factor.
-- `Values { get; init; } -> bool` — A factor for the detail's power and armour numbers (`Tooltip.AddValues`, `Tooltip.AddInstanceValues`); false: lines...
+
+## UiTooltipProviderKind `upcoming` — What a provider of `Tooltip` gives (`UiTooltipProviderInfo.Kind`).
+enum: Lines, Values
 
 ## UiTooltipScale `0.2.12` — A tooltip-values provider's answer: Ok with a factor the detail's stat numbers are multiplied by (finite, 0 to 1000; providers multiply in order), or not Ok (the...
 - `UiTooltipScale(bool Ok, string? Reason, float Factor)`
