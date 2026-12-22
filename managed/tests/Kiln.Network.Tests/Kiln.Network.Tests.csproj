@@ -33,5 +33,7 @@
     <Compile Include="../../../mods/tests/labbot-test/BotPeers.cs" Link="LabBotPeers.cs" />
     <!-- Every labbot:control request gets an answer, an error when its op threw (LabBotRepliesTests). -->
     <Compile Include="../../../mods/tests/labbot-test/Replies.cs" Link="LabBotReplies.cs" />
+    <!-- Links skip on a Windows account that cannot make them (DirHashTests). -->
+    <Compile Include="../Kiln.Host.Tests/TestLinks.cs" Link="Shared/TestLinks.cs" />
   </ItemGroup>
 </Project>

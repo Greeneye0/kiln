@@ -576,9 +576,7 @@ public sealed class EmfSettingsTests : IDisposable
     {
         var other = Path.Combine(_root, "elsewhere");
         Directory.CreateDirectory(other);
-        try { Directory.CreateSymbolicLink(Path.Combine(Game, "emf"), other); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(Path.Combine(Game, "emf"), other);
         Assert.False(new EmfCommandFile(() => Game).Submit(Id, "scale", "2", out var why));
         Assert.Equal(KilnText.T("emf.settings.why_link"), why);
         Assert.Empty(Directory.GetFiles(other));
@@ -591,9 +589,7 @@ public sealed class EmfSettingsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(other, "emf"));
         File.WriteAllText(Path.Combine(other, "emf", Id + ".json"), Schema);
         Directory.Delete(Path.Combine(Config, ".schema"), true);
-        try { Directory.CreateSymbolicLink(Path.Combine(Config, ".schema"), other); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(Path.Combine(Config, ".schema"), other);
         Load();
         Assert.Null(EmfSettingsStore.Get(Id));
     }
