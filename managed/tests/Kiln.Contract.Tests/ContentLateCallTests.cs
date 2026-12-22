@@ -181,6 +181,11 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
             }
     }
 
+    // Content.OnReady keeps the handler and tracks the mod: a late one kept both for good, and with them the mod's code.
+    [Fact]
+    public void A_late_OnReady_keeps_nothing_of_the_mod() =>
+        Assert.True(LateCalls.Collected(LateCalls.FromModCode(() => NewMod("late-keeps", 905), typeof(ContentModCode), nameof(ContentModCode.Ready))));
+
     // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
     // made these members' checks and then acted (the mod's owner is revoked after its Retiring handlers, so kiln.content and
     // kiln.gamedata took the call); 1.0 makes the same checks, each throwing as there (off the tick, the tick refusal of the
@@ -268,4 +273,10 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
         foreach (var api in new[] { "Content.OnReady", "Content.Apply", "NewContent.Register", "NewContent.RegisterJson", "GameDataRegistry.Define" })
             Assert.Single(Backend.Lines, l => l.Contains($"retired-content: {api} was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
+}
+
+/// <summary>Run as a gone mod's code, from a copy of this assembly in its load context (<c>LateCalls.FromModCode</c>).</summary>
+internal static class ContentModCode
+{
+    internal static void Ready() => Content.OnReady(static _ => { });
 }
