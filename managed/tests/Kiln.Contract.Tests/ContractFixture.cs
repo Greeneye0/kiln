@@ -6,11 +6,29 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
+/// <summary>The log lines of a test. Code that runs on a pool thread or a thread of an earlier test logs here too, so a read
+/// takes a copy under the lock: enumerating the list itself throws when a line comes meanwhile.</summary>
+internal sealed class LogLines : IReadOnlyList<string>
+{
+    private readonly List<string> _lines = [];
+    public int Count { get { lock (this) return _lines.Count; } }
+    public string this[int index] { get { lock (this) return _lines[index]; } }
+    public void Add(string line) { lock (this) _lines.Add(line); }
+    public void Clear() { lock (this) _lines.Clear(); }
+    public IEnumerator<string> GetEnumerator()
+    {
+        string[] now;
+        lock (this) now = [.. _lines];
+        return ((IEnumerable<string>)now).GetEnumerator();
+    }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 /// <summary>A backend with no Kiln core and no native tables: every service is off, as in a tool or a unit test. A test
 /// may serve a fake table of its own (<see cref="Tables"/>).</summary>
 internal sealed class OfflineBackend : IKilnBackend
 {
-    public readonly List<string> Lines = [];
+    public readonly LogLines Lines = new();
     public readonly Dictionary<string, nint> Tables = new(StringComparer.Ordinal);
     public bool TickThread = true;
     /// <summary>False: a game client's main menu or client world, where Kiln runs the mods (<see cref="TickThread"/>) but the
@@ -23,20 +41,15 @@ internal sealed class OfflineBackend : IKilnBackend
     public bool HasFeature(string name) => Features.Contains(name);
     public nint Service(string name, uint minVersion) => Tables.GetValueOrDefault(name);
 
-    public void Log(ulong owner, LogLevel level, string text)
-    {
-        lock (Lines) Lines.Add($"{level}: {text}");
-    }
+    public void Log(ulong owner, LogLevel level, string text) => Lines.Add($"{level}: {text}");
 
     /// <summary>The retired instance's own call (Kiln running its code as it unloads) says it did nothing, once per member.
     /// The state alone would not show a member that forgot to: its tracker refuses a gone mod too.</summary>
     public void AssertRetiredSaid(ModContext mod, params string[] apis)
     {
-        string[] said;
-        lock (Lines) said = [.. Lines];
         foreach (var api in apis)
-            Assert.Contains(said, l => l.Contains($"{mod.Info.Id}: {api} was called after the mod unloaded", StringComparison.Ordinal) &&
-                                       l.Contains("as it unloaded", StringComparison.Ordinal));
+            Assert.Contains(Lines, l => l.Contains($"{mod.Info.Id}: {api} was called after the mod unloaded", StringComparison.Ordinal) &&
+                                        l.Contains("as it unloaded", StringComparison.Ordinal));
     }
 }
 
