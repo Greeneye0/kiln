@@ -707,6 +707,7 @@ void gd_item_registered(uint32_t id, const std::string& name, const uint8_t guid
 bool gd_own_lists(uintptr_t item, bool game_base, std::string* err);  // an item clone gets its own copy of every list; of a game item, as the game has it (gamedata_packs.cpp)
 bool gd_template_defined(const uint8_t guid[16]);  // a template clone kiln.gamedata defines and has not refused (gamedata_clones.cpp)
 uint64_t gd_template_generation();                 // changes whenever a template clone goes into a world's table
+uint64_t gd_definition_changes();                  // changes whenever a clone's definition is added, changed, set aside or registered
 bool gd_perk_defined(const uint8_t guid[16]);      // a perk clone kiln.gamedata defines and has not refused: a mod's PerkBlock, a pack's clone
 // A perk by name: a perk clone's name ("<mod>.<name>", a PerkBlock's), "<mod>:<name>", a bare "<name>" of `mod`'s own clones, or
 // a game perk's debug name. False when nothing has that name (yet). (gamedata_clones.cpp, 0.2.0-dev.32.37)

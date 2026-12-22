@@ -363,7 +363,7 @@ public static unsafe partial class Assets
             _catalogGeneration = 0;
             _catalogTick = ServiceTick.Add("kiln.assets catalog", static (in TickInfo tick) =>
             {
-                if (tick.Step % 25 == 0) PollCatalog();
+                if (tick.Step % 25 == 16) PollCatalog();
             });
         }
     }

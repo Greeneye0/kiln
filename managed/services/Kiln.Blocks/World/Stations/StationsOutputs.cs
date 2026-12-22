@@ -101,7 +101,7 @@ internal static partial class StationsCore
     {
         if (!Backend.HasOutputSources || Backend.Status() is not { Read: true }) return;
         StationOutputKeeper.Register();
-        if (step % 25 == 0) StationOutputKeeper.Prune();
+        if (step % 25 == 18) StationOutputKeeper.Prune();
         // GitHub #132: a player's fill-opted link wants the button's follow too (outputs or not)
         var want = ((StationOutputKeeper.Count > 0 && Capabilities.Is(Stations.OutputSourcesCapability)) || LinkPurposes.Fills.Any) &&
                    Capabilities.Is(Stations.FillCapability);

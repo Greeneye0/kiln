@@ -10,21 +10,28 @@ namespace Kiln;
 /// <c>{"format": 1, "written": "&lt;RFC 3339 UTC&gt;", "definitions": [ … ]}</c>, the array being exactly
 /// <see cref="NewContent.DefinitionsJson"/> (kind, guid, id, name, base, mod, state, displayName, iconFile,
 /// placeholder, definition: the normalized data-pack form). Replaced atomically (tmp + rename). Checked every 25 ticks
-/// from the content service tick; costs one native call when nothing changed.
+/// from the content service tick: the list is read only once <see cref="NewContent.DefinitionsMoved"/> says so, and every
+/// <see cref="FullCompareEverySteps"/> steps for what that revision leaves out (warnings, errors, icon states).
 /// </summary>
 internal static class DefinitionsExport
 {
-    private static volatile string? _last;
+    internal const ulong FullCompareEverySteps = 1500;
+    private static volatile string? _last;  // null: nothing written yet, or the last write failed
+    private static ulong? _seen;
+    private static ulong _readAt;
     private static int _warned;
 
     public static string FilePath => Path.Combine(KilnPaths.State, "content-definitions.json");
 
-    public static void Tick()
+    public static void Tick(ulong step)
     {
         if (!NewContent.Available) return;
         try
         {
+            var moved = NewContent.DefinitionsMoved(_seen, out var now);
+            if (!moved && _last != null && step - _readAt < FullCompareEverySteps) return;
             var json = NewContent.DefinitionsJson();
+            (_seen, _readAt) = (now, step);
             if (json == _last) return;
             var file = FilePath;
             var text = new StringBuilder(json.Length + 96)
@@ -43,6 +50,14 @@ internal static class DefinitionsExport
         {
             Warn(e);
         }
+    }
+
+    internal static void ResetForTests()
+    {
+        _last = null;
+        _seen = null;
+        _readAt = 0;
+        _warned = 0;
     }
 
     private static void Warn(Exception e)

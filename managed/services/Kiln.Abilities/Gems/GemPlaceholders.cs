@@ -31,6 +31,7 @@ internal static class GemPlaceholders
 
     private static IDisposable? _sub, _tick;
     private static int _lastCount = -1;
+    private static ulong? _seen;  // the definitions' revision the last count was made at
 
     /// <summary>Every <see cref="CheckEverySteps"/> service ticks: the number of placeholders changed (and is above 0).
     /// Placeholders of a removed mod's gems are made when the save is read, after <see cref="ContentReadyEvent"/> (a
@@ -59,14 +60,7 @@ internal static class GemPlaceholders
             {
                 _sub = Events.On<ContentReadyEvent>(_ => Serve());
                 // placeholders made later, when the save is read: looked for every 2 s, served when their number changed
-                _tick = ServiceTick.Add("kiln.abilities gem placeholders", static (in TickInfo t) =>
-                {
-                    if (t.Step % CheckEverySteps != 0) return;
-                    int count;
-                    try { count = NewContent.Placeholders().Count; }
-                    catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
-                    if (CountChanged(count, ref _lastCount)) Serve();
-                });
+                _tick = ServiceTick.Add("kiln.abilities gem placeholders", static (in TickInfo t) => Tick(t.Step));
             }
             finally { ModContext.CurrentMod = outer; }
         }
@@ -75,6 +69,22 @@ internal static class GemPlaceholders
         {
             ModLog.Warn($"gems: placeholder trigger programs are not watched: {e.Message}");
         }
+    }
+
+    internal static void Tick(ulong step)
+    {
+        if (step % CheckEverySteps != 0 || !NewContent.DefinitionsMoved(_seen, out var now)) return;
+        int count;
+        try { count = NewContent.Placeholders().Count; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
+        _seen = now;
+        if (CountChanged(count, ref _lastCount)) Serve();
+    }
+
+    internal static void ResetForTests()
+    {
+        _seen = null;
+        _lastCount = -1;
     }
 
     private static void Serve()

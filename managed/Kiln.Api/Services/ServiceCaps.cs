@@ -340,7 +340,7 @@ internal sealed class ServiceCapRows
             foreach (var rows in Volatile.Read(ref _all))
                 if (rows.Started)
                     rows.Ensure();
-        if (tick.Step % 25 != 0 || !ServiceCaps.LookAgain()) return;
+        if (tick.Step % 25 != 4 || !ServiceCaps.LookAgain()) return;
         foreach (var rows in Volatile.Read(ref _all))
             if (rows.Started)
                 rows.Refresh();
