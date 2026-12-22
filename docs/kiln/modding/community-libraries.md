@@ -426,11 +426,10 @@ private LibraryAnswer<bool> Play((string effect, float x, float y, float z, uint
 ```
 
 The mod that uses it declares the dependency and the member, adds `sparks.contract.json` as a `KilnLibraryReference` and
-binds the key. It needs no DLL of the library.
+binds the key. It needs no DLL of the library. This one requests `World` and `Chat` for its own command.
 
 ```csharp
 private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
-
 private readonly Queue<WorldPosition> _bursts = new();
 
 public override void OnLoad()

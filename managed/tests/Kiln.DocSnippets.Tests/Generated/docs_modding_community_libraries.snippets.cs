@@ -28,7 +28,6 @@ namespace DocSnippets.docs_modding_community_libraries_4
     {
 #line 432 "docs/kiln/modding/community-libraries.md"
 private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
-
 private readonly Queue<WorldPosition> _bursts = new();
 
 public override void OnLoad()
