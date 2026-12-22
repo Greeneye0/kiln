@@ -879,6 +879,33 @@ public sealed class NativeBaitTests : IDisposable
         Assert.Equal(0, NativeBaitRuntime.Waiting);
     }
 
+    // The later rays run in Kiln's service tick, yet for the mod that placed the bait: its ray budget, and its id as the
+    // Origin of the EntitySpawnedEvent. Whatever ran the tick is put back.
+    [Fact]
+    public void A_bait_placed_by_a_later_ray_is_the_placing_mods_own()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-ground-origin", "lab", "1", "."), 129, ".");
+        var other = HostAccess.CreateContext(new ModInfo("taming-other", "lab", "1", "."), 130, ".");
+        GroundNotThereYet();
+        var state = NativeTamingRuntime.Read(Dog, placement: true)!;
+        var before = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            _ = NativeBaitRuntime.Place(mod, state, null, 2.5);
+            ModContext.CurrentMod = other;
+            OneStep();
+            _w.GroundY = 4.6;
+            OneStep();
+            Assert.Same(other, ModContext.CurrentMod);
+        }
+        finally { ModContext.CurrentMod = before; }
+        Assert.Equal(["ray", "ray", "ray", "spawn", "publish"], _w.RanFor.Select(r => r.Call));
+        Assert.All(_w.RanFor, r => Assert.Equal("taming-ground-origin", r.Mod));
+        mod.Retire();
+        other.Retire();
+    }
+
     [Fact]
     public void A_mod_that_unloads_while_it_waits_places_nothing_and_gets_none()
     {

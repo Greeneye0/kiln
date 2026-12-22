@@ -249,7 +249,8 @@ cost: Kiln takes no item, and any player can pick the bait up. It uses the anima
 that ground is not loaded yet, Kiln asks again once a step for up to a second, from where the animal is then. It runs
 wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a player hosts) and throws in the
 main menu or a joined game. It is experimental (KILNX002, opt in with `NoWarn`): a server lab has shown it with a dog on
-build 27410843, including a petting step and a player's pickup; hosted worlds, other animals, several players and many
+build 27410843, including a petting step and a player's pickup, and a real game has shown it in the world it hosts. There
+one dog that had made a step then ignored five baits, and the cause is not known. Other animals, several players and many
 baits are not tried live yet. A player can still throw the normal bait item.
 See [native taming](../services/taming.md) for the observation window.
 

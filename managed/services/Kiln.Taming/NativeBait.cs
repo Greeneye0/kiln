@@ -246,10 +246,13 @@ internal static class NativeBaitRuntime
         };
         lock (Gate)
         {
-            if (!Watch(owner)) return Refuse(owner, "Unloaded", "the mod unloaded as its bait waited for the ground");
-            GroundWaits.Add(w);
+            if (Watch(owner))
+            {
+                GroundWaits.Add(w);
+                return w.Done.Task;
+            }
         }
-        return w.Done.Task;
+        return Refuse(owner, "Unloaded", "the mod unloaded as its bait waited for the ground");
     }
 
     // A ground wait's next ray, in a later step than its last: every check of a call made again first (the mod, its world,
@@ -278,6 +281,12 @@ internal static class NativeBaitRuntime
         return w.Done.Task;
     }
 
+    private static void NextRay(GroundWait w)
+    {
+        try { Again(w); }
+        catch (Exception e) { Answer(w, "Failed", e.Message); }
+    }
+
     internal static void Tick(ulong step)
     {
         _step = step;
@@ -286,8 +295,9 @@ internal static class NativeBaitRuntime
         foreach (var w in waits)
         {
             if (w.Step == step) continue;  // one ray a step: this step's is spent (a count that starts again is a new step)
-            try { Again(w); }
-            catch (Exception e) { Answer(w, "Failed", e.Message); }
+            // As in the mod's own call: the ray counts in that mod's budget, and EntitySpawnedEvent.Origin names it.
+            if (w.Owner is ModContext { Alive: true } mod) ModInvoke.Run(mod, () => NextRay(w), "NativeTaming.PlaceBait");
+            else NextRay(w);
         }
         if (step % 5 != 0) return;
         Placement[] all;

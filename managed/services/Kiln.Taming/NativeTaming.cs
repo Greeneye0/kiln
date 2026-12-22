@@ -281,12 +281,14 @@ public static class NativeTaming
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off or waiting: no server world
     /// runs on this thread (a joined game, the main menu), or what a placement needs is off on this build or still waits.</exception>
-    /// <remarks>Experimental (KILNX002): no real game client has shown it yet. The game's bait sensor takes the nearest entity
+    /// <remarks>Experimental (KILNX002). The game's bait sensor takes the nearest entity
     /// of the animal's favourite bait template in its sensor range, in view beyond a short distance and in line of sight, while
     /// it is not eating or after another bait (docs/re/taming.md 11); a thrown bait and one Kiln spawns are the same template
     /// there. Kiln counts it only when the game names it. On wherever a server world runs: a dedicated server, or a world this
     /// game hosts. Shown in a server lab (dedicated, build 27410843, a wild dog, a bot player): chosen, eaten, a petting step,
-    /// a pickup, none left after a restart. Not tried live yet: hosted worlds, other animals, several players, many baits.</remarks>
+    /// a pickup, none left after a restart. Shown in a real game that hosts its world, with wild dogs: chosen, eaten, a petting
+    /// step on it; one dog that had made a step then ignored five baits, cause unknown. Not tried live yet: other animals,
+    /// several players, many baits.</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
