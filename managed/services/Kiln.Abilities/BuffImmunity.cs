@@ -11,6 +11,8 @@
 //    buff watch sees it (BuffWatch.Enforce), so the HUD, the effect and the timers stay the game's. Refusing those
 //    earlier would need a native hook of applyBuffCore itself (or of actor_apply_buff's call): no such hook exists yet
 //    (review 12-11, docs/kiln/services/abilities.md "The rest").
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Collections.Frozen;
 
 namespace Kiln;
@@ -160,17 +162,24 @@ internal sealed class BuffImmunities
         get { lock (_lock) return _list.ToArray(); }
     }
 
-    /// <summary>A new immunity (tick thread): in the table at once, the attachment on if it was off.</summary>
+    /// <summary>What a mod that has unloaded gets: an immunity that has ended and was never in the table.</summary>
+    internal BuffImmunity Refused(EntityId target, BuffId buff, ModContext? owner) =>
+        new(this, target, buff, owner) { Active = false, EndedBy = BuffImmunityEnd.OwnerUnloaded };
+
+    /// <summary>A new immunity (tick thread): in the table at once, the attachment on if it was off. None for a mod that has
+    /// unloaded (<see cref="Refused"/>).</summary>
     internal BuffImmunity Grant(EntityId target, BuffId buff, ModContext? owner)
     {
         var i = new BuffImmunity(this, target, buff, owner);
         if (owner is not null)
         {
             i.OnRetire = () => End(i, BuffImmunityEnd.OwnerUnloaded);
-            owner.Retiring += i.OnRetire;
+            // refused for a gone mod: the cleanup would never run, and the immunity would hold for good
+            if (!owner.TryOnRetiring(i.OnRetire)) return Refused(target, buff, owner);
         }
         lock (_lock)
         {
+            if (!i.Active) return i;  // it unloaded in between
             _list.Add(i);
             Rebuild();
         }
@@ -308,7 +317,8 @@ public static partial class Abilities
     /// <see cref="BuffEndedEvent"/> see it come and go). <paramref name="buff"/> takes a <c>GameBuffs.Ids.X</c> id, a <see cref="BuffId"/> or a buff's GUID. The
     /// immunity holds until it is disposed, its mod unloads, the target leaves the world (a player: as the player leaves),
     /// or the world stops (<see cref="BuffImmunity.EndedBy"/>). Several immunities to the same buff are fine; the buff stays off while any
-    /// holds. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
+    /// holds. Tick thread, server. Since 0.2.0-dev.32.37. Since 1.0, a call from a mod that has unloaded grants nothing: the
+    /// immunity it answers is not <see cref="BuffImmunity.Active"/>.</summary>
     /// <example><code>
     /// // a one-liner: this player never gets Hemotoxin (the poison's long debuff that stops health regeneration)
     /// Abilities.GrantImmunity(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
@@ -321,18 +331,22 @@ public static partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
     [RequiresCapability(AbilitiesCaps.BuffList)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static BuffImmunity GrantImmunity(EntityId target, BuffId buff)
     {
+        const string api = "Abilities.GrantImmunity";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return Immunities.Refused(target, buff, mod);
         Game.AssertTickThread();
         if (target.IsNone) throw new ArgumentException("no target (GrantImmunityForAll makes every entity immune)", nameof(target));
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         AbilitiesCaps.Require(AbilitiesCaps.Buffs);
         AbilitiesCaps.Require(AbilitiesCaps.BuffList);
         if (World.Position(target) is null) throw new ArgumentException($"entity {target} is not in the world (no position)", nameof(target));
+        if (ModContext.LateCall(api, mod)) return Immunities.Refused(target, buff, mod);
         BuffWatcher.Hook();
         BuffWatcher.HookStop();
         WarmRemoval(buff);
-        return Immunities.Grant(target, buff, ModContext.CurrentMod);
+        return Immunities.Grant(target, buff, mod);
     }
 
     /// <summary>Makes every entity immune to <paramref name="buff"/>, as <see cref="GrantImmunity"/> does for one: the
@@ -340,7 +354,8 @@ public static partial class Abilities
     /// saved buff at the join) has it taken off. Creatures and NPCs are refused it at application; one that gets it by a
     /// path past applyBuff, or had it, keeps it unless a mod watches it (<see cref="WatchBuffs"/>): no applyBuff call
     /// shows those paths, so Kiln cannot find such a creature by itself. Holds until disposed or its mod unloads;
-    /// it outlives a world change. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
+    /// it outlives a world change. Tick thread, server. Since 0.2.0-dev.32.37. Since 1.0, a call from a mod that has
+    /// unloaded grants nothing: the immunity it answers is not <see cref="BuffImmunity.Active"/>.</summary>
     /// <example><code>
     /// // nobody gets Shroud Fatigue (both of the game's buffs of that name) while this mod runs
     /// Abilities.GrantImmunityForAll(GameBuffs.Ids.Shroud_Fatigue_51098401);
@@ -353,16 +368,20 @@ public static partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
     [RequiresCapability(AbilitiesCaps.BuffList)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static BuffImmunity GrantImmunityForAll(BuffId buff)
     {
+        const string api = "Abilities.GrantImmunityForAll";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return Immunities.Refused(EntityId.None, buff, mod);
         Game.AssertTickThread();
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         AbilitiesCaps.Require(AbilitiesCaps.Buffs);
         AbilitiesCaps.Require(AbilitiesCaps.BuffList);
+        if (ModContext.LateCall(api, mod)) return Immunities.Refused(EntityId.None, buff, mod);
         BuffWatcher.Hook();
         BuffWatcher.HookStop();
         WarmRemoval(buff);
-        return Immunities.Grant(EntityId.None, buff, ModContext.CurrentMod);
+        return Immunities.Grant(EntityId.None, buff, mod);
     }
 
     // The 16 bytes Kiln's removeBuff passes for the id (BuffRefOf: a search of some milliseconds, once per id), made on
