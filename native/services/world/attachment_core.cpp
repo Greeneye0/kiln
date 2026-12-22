@@ -157,8 +157,8 @@ bool Lifecycle::low_seat(const Request& seat) {
     float height = 0, step = 0, scale = 0;
     if (animated(seat) || !game_.collision_shape(seat.parent, &height, &step, &scale) || !std::isfinite(height) ||
         !std::isfinite(step) || !std::isfinite(scale) || height <= 0 || step < 0 || scale <= 0) return false;
-    // kiln-game-value: not a member or build value: the movement step's own smallest upper part above the step height
-    // (docs/re/rider-mount-contact.md), and Kiln's margin of 0.1 m
+    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for 1.0 flight, lane B, on 27410843:
+    // docs/re/rider-mount-contact.md), no member or build value holds it; 0.1 m is Kiln's own margin
     const float top = std::max(height, step + 0.25f);
     return scale * seat.offset.position[1] < top + 0.1f;
 }
