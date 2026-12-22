@@ -863,9 +863,10 @@ public sealed class UiRichBlockTests : IDisposable
         for (var i = 0; i < 9; i++)
         {
             Define($"large{i}", W(definitions, new TextRow { Text = "state" }));
-            var state = UiRuntime.FindWindow(Mod, $"large{i}")!.State;
+            var window = UiRuntime.FindWindow(Mod, $"large{i}")!;
+            var state = window.State;
             var write = state.Enqueue(UiWindowState.WriteKind.Value, "s0", new UiStateValue.String(new string('y', 4096)), null, null, UiStateChangeCause.Api);
-            state.Commit();
+            window.CommitState();
             Assert.True((await write).Ok);
             Assert.Equal(65, state.Snapshot.Values.Count);
         }
@@ -1216,7 +1217,7 @@ public sealed class UiRichBlockTests : IDisposable
             using var reg = UiDataRegistry.Define(Mod, "s3", new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.String));
             _ = UiDataRegistry.Publish(Mod, "s3", new UiDataSnapshot.Scalar(new UiScalar.String("x")));
             UiRuntime.Pump();
-            w.State.Reset();
+            w.ResetState();
         }
         finally
         {
