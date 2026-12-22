@@ -85,8 +85,8 @@ public sealed record BuildReleaseResult(CellBox Box, long Chunks, BuildRefusal R
 {
     internal string? Why { get; init; }
 
-    /// <summary>It was not refused.</summary>
-    public bool Ok => Refusal == BuildRefusal.None;
+    /// <summary>It was not refused: the chunks were released, or it was a dry run.</summary>
+    public bool Ok => Refusal is BuildRefusal.None or BuildRefusal.DryRun;
 
     /// <summary>Why nothing was released, in words; null when <see cref="Ok"/>.</summary>
     public string? Reason => Why ?? HistoryRefusal.Words(Refusal, Zone);

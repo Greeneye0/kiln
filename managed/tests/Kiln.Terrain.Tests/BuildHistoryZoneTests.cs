@@ -642,5 +642,12 @@ public sealed class BuildHistoryZoneTests
         Assert.Equal(3, kiln.Run(() => Build.ReleaseWith(A, new BuildOptions())).Chunks);  // no flag, no question
         Assert.Equal(3, kiln.Run(() => Build.Release(A)));
         Assert.Empty(zones.Asked);
+
+        // a dry run releases nothing and was not refused, as BuildResult has it
+        var calls = FakeBuildTable.ReleaseCalls;
+        var dry = kiln.Run(() => Build.ReleaseWith(A, new BuildOptions { Flags = BuildFlags.DryRun }));
+        Assert.Equal((true, BuildRefusal.DryRun, 0L), (dry.Ok, dry.Refusal, dry.Chunks));
+        Assert.Null(dry.Reason);
+        Assert.Equal(calls, FakeBuildTable.ReleaseCalls);
     }
 }
