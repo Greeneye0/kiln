@@ -599,6 +599,18 @@ class GoneSoundTests(unittest.TestCase):
         self.cook(cues, inputs)
         self.assertEqual([self.takes(n)[2] for n in cues], first)     # the same build, the same bytes
 
+    def test_the_index_of_a_cue_that_lost_a_take(self):
+        """audio.json is all a dedicated server knows of a cue: its takes, their length and its pitch are the cooked cue's."""
+        _, r, _ = self.cook({"left": {"sounds": [self.GONE, self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1},
+                             "plain": {"sounds": [self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1}})
+        self.assertTrue(r["ok"])
+        cues = json.loads((self.root / "assets" / "cooked" / "audio.json").read_text())["cues"]
+        self.assertEqual(cues["left"]["takes"], self.takes("left")[0])
+        self.assertGreater(cues["left"]["durationMs"], 0)
+        for k in ("takes", "durationMs", "pitch", "pitchRandomness"):
+            self.assertEqual(cues["left"][k], cues["plain"][k], k)
+        self.assertEqual((cues["left"]["pitch"], cues["left"]["pitchRandomness"]), (0.7, 0.1))
+
     def test_the_warning_is_in_the_cooks_output(self):
         path, _, _ = self.cook({"mix": {"sounds": [self.GONE, "chime"]}})
         out = io.StringIO()
