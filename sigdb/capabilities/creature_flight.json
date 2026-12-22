@@ -69,11 +69,11 @@
       "evidence": [
         "native/services/creature_control/control.cpp:603-605",
         "native/services/creature_control/flight_gate.h:11-29",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1658-1709",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1662-1713",
         "native/services/creature_control/flight.cpp:246-257",
         "native/services/creature_control/flight.cpp:942-946",
         "native/services/creature_control/flight.cpp:954-971",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1079-1091",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1083-1095",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
@@ -133,7 +133,7 @@
       "api": ["RideSeats.TakeOff", "RideSeat.Flight"],
       "evidence": [
         "native/services/creature_control/flight.cpp:1020-1041",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1901-1970"
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1905-1974"
       ],
       "confidence": "checked",
       "note": "Players can fly on creatures: creature_control.flight and attachments.player are available, and riding.playerFlight and riding.playerCarry are both on in kiln.json (the default). The native service reports the row; managed code only says that the service is missing."
