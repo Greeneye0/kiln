@@ -889,7 +889,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
 | `Attach` | Follow the slot while it plays, the default. What an effect spawns stays where the effect happened |
 | `Seconds` | On an effect, how long it plays. A VFX that runs until stopped needs this on an effect, or it is refused. A game VFX defaults to its template's life, else 5 s. Since 0.2.0-dev.32.37 a game VFX with a number parameter `duration` (a cast's ring, a status's glow) also runs that long, on every route, where its block is written: by GUID, by name when `Tint`, `Size` or `Parameters` are set too (or set `Parameters = { ["duration"] = ... }` yourself) |
 | `Loop` | On a zone: play it again each time it ends, until the zone does ([Zones](#zones)). Elsewhere an error: the game plays a VFX once there. Since 0.2.0-dev.32.37 |
-| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count` |
+| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count`, `age` |
 | `Tint` | A colour, `"#rrggbb"` or `"#rrggbbaa"`: a `VfxBlock`'s `color`, a game VFX's colour parameter (the one named `color`, else its first). Since 0.2.0-dev.32.37 |
 | `Size` | How big it draws: a `VfxBlock`'s `size` factor, a game VFX's `scaleMultiplier`, `scale` or `size` (the first it has). Since 0.2.0-dev.32.37 |
 
