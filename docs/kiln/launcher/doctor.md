@@ -99,10 +99,11 @@ them the likely cause, for a player who uses them, only when the live files diff
 no other writer there: no switched-on EML or ShroudForge mod in the profile, no loader that writes them, no ShroudForge
 ownership or pass that explains the files, and no file that is still kiln-eml's last output. Even then it says that Kiln
 cannot tell who wrote them. What it advises: switch them off in the toolkit, or let Steam check the files, which takes
-them out; to use them again, start the game through Kiln once first (Kiln's clean copy is made then), and only then
-install them again in the toolkit. The finding's values `toolkit` (`certain` or `probably`), `toolkitFile`,
-`toolkitSign` and `toolkitWriter` (`likely` or `also`) let the launcher word it. It is not added after Steam's check
-restored clean files, nor when both files are proven to be Steam's and kiln-eml's.
+them out. It also says that the message can come back when they are installed again: the finding stays away only with a
+clean copy next to the game, and Kiln makes that copy only at a start with an EML or ShroudForge mod on. The finding's
+values `toolkit` (`certain` or `probably`), `toolkitFile`, `toolkitSign` and `toolkitWriter` (`likely` or `also`) let
+the launcher word it. It is not added after Steam's check restored clean files, nor when both files are proven to be
+Steam's and kiln-eml's.
 
 Before Play every loader DLL and header this check reads, whoever asks for it (who owns the files, whether another
 loader rewrites them, which route ShroudForge's mods take), is read within the check's time (`loader_read::within`). Out

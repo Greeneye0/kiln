@@ -10669,7 +10669,7 @@
         "hereProbably": "Embervale Toolkit prawdopodobnie jest w folderze gry: Kiln nie zna pliku {toolkitFile}, a obok jest {toolkitSign}.",
         "writerLikely": "Jeśli używasz jego Tweaks lub Creations, to one są prawdopodobną przyczyną, bo zmieniają te pliki. Kiln nie potrafi stwierdzić, kto je zapisał. Co pomaga: wyłącz je w toolkicie albo pozwól Steamowi sprawdzić pliki.",
         "writerAlso": "Jego Tweaks i Creations też mogą zmieniać te pliki.",
-        "again": "Sprawdzenie w Steamie usuwa Tweaks i Creations z tych plików. Aby znów ich używać, najpierw uruchom raz grę przez Kiln, a potem zainstaluj je ponownie w toolkicie."
+        "again": "Sprawdzenie w Steamie usuwa Tweaks i Creations z tych plików. Jeśli zainstalujesz je ponownie w toolkicie, ten komunikat może wrócić."
       },
       "compat-layers": {
         "title": "Dla {programs} włączone są ustawienia zgodności Windows",

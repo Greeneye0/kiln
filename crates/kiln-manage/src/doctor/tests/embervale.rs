@@ -190,8 +190,8 @@ fn changed_game_data_names_it_as_the_likely_writer_only_while_no_other_is_known(
     );
     assert!(f.text.starts_with(&plain.text), "{}", f.text);
     assert!(f.text.contains("If you use its Tweaks or Creations, they are the likely cause"), "{}", f.text);
-    // Kiln makes its clean copy at a start: installed again before that, the files would differ with no copy once more
-    assert!(f.text.ends_with("start the game through Kiln once first, then install them again in the toolkit."), "{}", f.text);
+    // no way to have both is promised: with no EML or ShroudForge mod on, a start through Kiln makes no clean copy
+    assert!(f.text.ends_with("If you install them again in the toolkit, this message can come back."), "{}", f.text);
     assert_eq!((f.level, f.fix.as_ref().unwrap().action.clone()), (plain.level, plain.fix.as_ref().unwrap().action.clone()));
     // the check before Play says the same
     assert_eq!(writer_before_play(&fx), "likely");

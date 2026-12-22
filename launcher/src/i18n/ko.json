@@ -8878,7 +8878,7 @@
         "hereProbably": "Embervale Toolkit이 게임 폴더에 있는 것 같습니다. Kiln은 {toolkitFile}을(를) 알지 못하며 옆에 {toolkitSign}이(가) 있습니다.",
         "writerLikely": "Toolkit의 Tweaks나 Creations를 사용 중이라면 이 파일들을 바꾸므로 원인일 가능성이 높습니다. 누가 바꿨는지는 Kiln이 알 수 없습니다. 해결 방법: Toolkit에서 끄거나 Steam으로 파일을 검사하세요.",
         "writerAlso": "Toolkit의 Tweaks와 Creations도 이 파일들을 바꿀 수 있습니다.",
-        "again": "Steam 검사를 하면 이 파일들에서 Tweaks와 Creations가 제거됩니다. 다시 쓰려면 먼저 Kiln으로 게임을 한 번 시작한 다음 Toolkit에서 다시 설치하세요."
+        "again": "Steam 검사를 하면 이 파일들에서 Tweaks와 Creations가 제거됩니다. Toolkit에서 다시 설치하면 이 메시지가 다시 나타날 수 있습니다."
       },
       "compat-layers": {
         "title": "{programs}에 Windows 호환성 설정이 켜져 있습니다",

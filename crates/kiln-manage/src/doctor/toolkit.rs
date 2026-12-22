@@ -47,10 +47,11 @@ pub(super) fn check(game: &Path) -> Option<DoctorFinding> {
     })
 }
 
-/// How to have the toolkit's changes and a clean copy: the copy is made at a start, so installing them again before that
-/// start would bring the same finding back.
-const AGAIN: &str = "Steam's check takes Tweaks and Creations out of these files. To use them again, start the game through Kiln \
-     once first, then install them again in the toolkit.";
+/// What Steam's check costs. No way to have both is promised: the finding stays away only with a clean copy next to the
+/// game, and Kiln makes that copy only at a start with an EML or ShroudForge mod on (whose pass then builds the files
+/// from the copy, without the toolkit's changes).
+const AGAIN: &str = "Steam's check takes Tweaks and Creations out of these files. If you install them again in the toolkit, this \
+     message can come back.";
 
 /// Adds to the game-data finding that the toolkit's Tweaks and Creations change these files. "The likely cause" only
 /// while Kiln knows of no other writer; Kiln has no proof who wrote them. Before Play (`deadline`) every file is read

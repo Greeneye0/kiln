@@ -8820,7 +8820,7 @@
         "hereProbably": "El Embervale Toolkit probablemente está en la carpeta del juego: Kiln no conoce {toolkitFile}, y al lado está {toolkitSign}.",
         "writerLikely": "Si usas sus Tweaks o Creations, son la causa probable, porque cambian estos archivos. Kiln no puede saber quién los escribió. Lo que ayuda: desactívalos en el toolkit, o deja que Steam verifique los archivos.",
         "writerAlso": "Sus Tweaks y Creations también pueden cambiar estos archivos.",
-        "again": "La verificación de Steam quita los Tweaks y Creations de estos archivos. Para volver a usarlos, inicia primero el juego una vez con Kiln y después vuelve a instalarlos en el toolkit."
+        "again": "La verificación de Steam quita los Tweaks y Creations de estos archivos. Si vuelves a instalarlos en el toolkit, este mensaje puede volver a aparecer."
       },
       "compat-layers": {
         "title": "Hay opciones de compatibilidad de Windows activas para {programs}",
