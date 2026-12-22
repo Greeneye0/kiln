@@ -7,10 +7,10 @@ namespace Kiln.Sdk;
 /// <summary>
 /// Warns (KILN045) when a block file of the built mod folder names a shader that does not ship: <c>"shader": "x.spv"</c> or
 /// <c>{"file": "x.spv"}</c> in blocks/*.json or blocks/generated/*.json. Kiln only says so when the game starts ("not a regular
-/// module file"); the build copies <c>shaders/**/*.spv</c> by itself, but not a module elsewhere, nor any for a mod whose own
-/// KilnModFolders leaves shaders/ out. Looks in <see cref="ModFolder"/>, not the project: that is what is deployed and packed.
+/// module file"); the build copies <c>shaders/**/*.spv</c> and <c>surfaces/**/*.spv</c> by itself, but not a module elsewhere, nor any for a mod
+/// whose own KilnModFolders leaves the folder out. Looks in <see cref="ModFolder"/>, not the project: that is what is deployed and packed.
 /// Letter case is no reason to warn: the game finds the file under Windows and under Wine whatever its case.
-/// A block of the "materials" section names a surface hook, which another command builds and nothing copies by itself.
+/// A block of the "materials" section names a surface hook, which another command builds.
 /// A warning, never a stop: Kiln draws its own particle instead, and a transparent material keeps the game's grid pattern.
 /// </summary>
 public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task

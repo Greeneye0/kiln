@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // shaders/ in the mod folder and in the .kiln: with the default KilnModFolders the compiled modules go, the sources don't
-// (before 0.2.0-dev.33.27 none went, and the client drew Kiln's sprite). A real Microsoft.NET.Sdk project imports
+// (before 0.2.0-dev.33.27 none went, and the client drew Kiln's sprite); surfaces/ the same way since 1.0. A real Microsoft.NET.Sdk project imports
 // Kiln.Mod.targets, so the SDK's own None items and copy are what runs; only the manifest task is stood in for.
 using System.IO.Compression;
 using Xunit;
@@ -64,7 +64,9 @@ public sealed class ShaderPackingTests : IDisposable
             """);
     }
 
-    private (string[] Shaders, string Output) PackAgain()
+    private (string[] Shaders, string Output) PackAgain() => PackAgain("shaders/", out _);
+
+    private (string[] Shaders, string Output) PackAgain(string folder, out string[] files)
     {
         var (code, output) = StubMsBuild.Run(Path.Combine(_root, "mod", "Mod.csproj"), "-restore", "-t:KilnPack",
             $"-p:_KilnTasksDir={AppContext.BaseDirectory}");
@@ -72,7 +74,8 @@ public sealed class ShaderPackingTests : IDisposable
         using var zip = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(_root, "*.kiln", SearchOption.AllDirectories)));
         var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToArray();
         Assert.Equal(names.Distinct().Count(), names.Length);  // nothing twice
-        return (names.Where(n => n.StartsWith("shaders/", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray(), output);
+        files = names.Where(n => n.StartsWith(folder, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+        return (files, output);
     }
 
     [Theory]
@@ -116,6 +119,37 @@ public sealed class ShaderPackingTests : IDisposable
     {
         var (shaders, _) = Pack("""<ItemGroup><None Update="shaders/build/*.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""");
         Assert.Equal([Linked, Compiled, Loose], shaders);  // the pattern takes the linked one too, as it did before
+    }
+
+    [Theory]
+    [InlineData("")]
+    // what mods wrote while the SDK left surfaces/ out
+    [InlineData("""<ItemGroup><None Update="surfaces/build/*.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""")]
+    [InlineData("""<ItemGroup><None Include="surfaces/build/veil.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""")]
+    public void A_transparent_materials_hook_is_packed_once_and_its_source_is_not(string body)
+    {
+        Prepare(body);
+        Surface();
+        var (_, output) = PackAgain("surfaces/", out var surfaces);
+        Assert.Equal(["surfaces/build/veil.spv"], surfaces);
+        Assert.DoesNotContain("KILN045", output);
+    }
+
+    [Fact]
+    public void A_folder_list_without_surfaces_leaves_the_hook_out_and_says_so()
+    {
+        Prepare("<PropertyGroup><KilnModFolders>blocks;shaders</KilnModFolders></PropertyGroup>");
+        Surface();
+        var (_, output) = PackAgain("surfaces/", out var surfaces);
+        Assert.Empty(surfaces);
+        Assert.Contains("warning KILN045: blocks/materials.json names the shader \"surfaces/build/veil.spv\"", output);
+    }
+
+    private void Surface()
+    {
+        Write("mod/surfaces/veil.hlsl", "source");
+        Write("mod/surfaces/build/veil.spv", "module");
+        Write("mod/blocks/materials.json", """{ "materials": { "veil": { "kind": "transparent", "shader": "surfaces/build/veil.spv" } } }""");
     }
 
     [Fact]
