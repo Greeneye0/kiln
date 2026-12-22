@@ -253,9 +253,9 @@ before using them.
 Since 1.0, `DriveFlightVelocity(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
 metres per second in the world, for one server step. Kiln passes it on as it is: no smoothing, no gravity, and no limit
 of speed, sink or height, so a mod can write its own flight model. It takes the place of the velocity the engine has worked
-out, after the engine's own acceleration, so the creature has the new speed in the same step. For a soft start or stop,
-change your orders little by little. [`ai.flight.acceleration`](../modding/npc-blocks.md#flying-creatures) (40 m/s² by
-default) counts for Kiln's hover and momentum, not for these orders. They work in every flight mode, and need no known
+out, after the engine's own acceleration, so the creature has the whole new speed at once. An order given in one server step
+acts in the next. For a soft start or stop, change your orders little by little.
+[`ai.flight.acceleration`](../modding/npc-blocks.md#flying-creatures) (40 m/s² by default) counts for Kiln's hover and momentum, not for these orders. They work in every flight mode, and need no known
 ground below. Zero `look` keeps the facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
@@ -271,7 +271,14 @@ whether it could take off here. An empty or refused answer never says yes. A cre
 over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
 
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
-game it is the height above the ground below the bridge.
+game it is the height above the ground below the bridge. It is straight down from the body's feet, as they are at the start of
+the step you read it in. `Below` is `Unknown` and `Height` null in a step whose shared
+[ray budget](queries.md#the-budget) is used up.
+
+**Pulling out of a dive.** An order acts in the step after yours, so the body first goes one more step at
+`CommandedVelocity`. Plan with that: at 45 m/s straight down it is 0.75 m at 60 steps a second, and up to 2.25 m in a slow
+step, because the game moves a body by at most 0.05 seconds in one. `Height` doesn't see a slope ahead of the body: cast a ray
+along the way for that ([`Queries`](queries.md)).
 
 **A hit doesn't stop the flight.** While a mod flies a creature its AI is off, and the AI plays the hit, stun and parry
 looks, so the creature shows none. For a look of your own, listen to `EntityHurtEvent` and swap the states for a moment with
@@ -281,16 +288,20 @@ while it moves it, and the orders count again after it.
 
 #### Tilting the body
 
-`FlightVelocity.Attitude` is the body's whole rotation in the world, for the step of the order. Null flies upright, facing
-`Look`. `FlightReading.Attitude` is the rotation the body has, or null when it wasn't read.
+`FlightVelocity.Attitude` is the body's whole rotation in the world. It counts as long as the order it came with. Null flies
+upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, or null when it wasn't read.
 
 - With a rider it was measured as safe up to **80 degrees**, for a roll to the side and for the nose down: speed, height, the
-  seat and a touchdown at a run all hold. Kiln sets no limit.
+  seat and a touchdown at a run all hold. Kiln sets no limit; more than that hasn't been measured yet.
+- **The body turns about its feet,** the point `CurrentTransform` names, not about its middle. Upside down all of it is below
+  that point, and the rider by the height of the seat and their own. For a roll about the middle, let your velocity orders
+  carry the feet around it, or stay that much higher above the ground.
 - **The collider doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the ground or a wall.
 - **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
-  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts.
+  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
+  shorter way: a roll whose orders stop before half of it is over is taken back, not finished. Order it to the end.
 - A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
   level.
 - **With a rider, put the lean into `Attitude`, not into the clips.** The rider's place is fixed to the body and doesn't
