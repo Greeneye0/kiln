@@ -78,7 +78,7 @@ function BrowseDialog({ onClose, onUse }: { onClose: () => void; onUse: (dir: st
   const b = useBrowse(null, ref);
   const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useFirstFocus(ref, null, dialogFirst);
-  useReturnFocus(opener);
+  useReturnFocus(opener, ref);
   useLayer(ref, { modal: true, backLabel: t("deck.shared.up"), back: () => { if (!b.up()) onClose(); }, actions: [{ button: "x", label: t("common.close"), run: onClose }] });
   const f = b.q.data;
   return (

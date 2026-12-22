@@ -7,6 +7,7 @@
 //   centre offset to break ties: a list moves row by row, a grid stays in its column;
 // - no wrap-around: at the edge nothing moves (predictable);
 // - nothing focused yet: the layer's [data-deck-autofocus], else its first candidate.
+import { byPlayer } from "./settle";
 import type { Dir } from "./input";
 
 const SELECTOR = 'button, a[href], input, select, textarea, [data-deck-focus], [tabindex]';
@@ -73,6 +74,16 @@ export function focusFirst(scope: Element, remembered?: string | null): HTMLElem
   return pick;
 }
 
+/** Where the focus goes when the control it was on is gone (`gone`: its data-deck-id): what stands in for that one
+ *  ([data-deck-rest="<id>"]) or for any ([data-deck-rest=""]), a control where A does no harm; else the first stop. */
+export function focusRest(scope: Element, gone?: string | null): HTMLElement | null {
+  const rests = candidates(scope).filter((el) => el.dataset.deckRest !== undefined);
+  const pick = (gone ? rests.find((el) => el.dataset.deckRest === gone) : undefined) ?? rests.find((el) => el.dataset.deckRest === "");
+  if (!pick) return focusFirst(scope);
+  focusEl(pick);
+  return pick;
+}
+
 /** Moves focus one step; false when nothing lies that way. */
 export function move(scope: Element, dir: Dir): boolean {
   const cur = document.activeElement as HTMLElement | null;
@@ -81,6 +92,6 @@ export function move(scope: Element, dir: Dir): boolean {
   const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() }));
   const next = nearest(from, items, dir);
   if (!next) return false;
-  focusEl(next.el);
+  byPlayer(() => focusEl(next.el));
   return true;
 }
