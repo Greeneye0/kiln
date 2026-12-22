@@ -18,6 +18,8 @@ internal interface IPetMover
 {
     /// <summary>The broker's authority for the body's input now (checked right before each write).</summary>
     bool CanDrive(PetBody body);
+    /// <summary>The body may be put next to its owner: it is driven, or its base lease waits for somebody near it.</summary>
+    bool CanPut(PetBody body) => CanDrive(body);
     /// <summary>The PetCombat lease is the body's Active winner.</summary>
     bool Fighting(PetBody body);
     WorldPosition? Position(PetBody body);
@@ -119,6 +121,9 @@ internal sealed class PetFollower
     public int CatchUps { get; private set; }
     /// <summary>The attack target ended (gone or dead): the roster puts the pet back on Follow.</summary>
     public bool TargetEnded { get; private set; }
+    /// <summary>The pet's target may still be attacked: asked once, when the attack starts (the order may be minutes old by
+    /// then). Null: it may.</summary>
+    internal Func<PetRecord, bool>? MayAttack { get; init; }
 
     internal static void ResetForTests() => _inFlight = 0;
 
@@ -147,6 +152,10 @@ internal sealed class PetFollower
         if (p.Order == PetOrder.Attack)
         {
             Forget(m);
+            // a walk stops here (its input would stay on while the attack waits), and its way is no use after the fight
+            if (_route is not null) Halt(body, m);
+            _route = null;
+            _off = 0;
             // the target first: an attack also ends while it waits for its body (PetControl) or for the lease to win
             if (!m.TargetAlive(p.Target))
             {
@@ -154,18 +163,14 @@ internal sealed class PetFollower
                 _attacking = EntityRef.None;
                 return;
             }
-            if (!m.Fighting(body))
-            {
-                // waiting for its body, or admitted and not yet the winner: a walk stops here (its input would stay on)
-                if (_route is not null)
-                {
-                    _route = null;
-                    Halt(body, m);
-                }
-                return;
-            }
+            if (!m.Fighting(body)) return;   // waiting for its body, or admitted and not yet the winner
             if (_attacking != p.Target)
             {
+                if (MayAttack?.Invoke(p) == false)
+                {
+                    TargetEnded = true;
+                    return;
+                }
                 m.Attack(body, p.Target.Id);
                 _attacking = p.Target;
             }
@@ -183,6 +188,8 @@ internal sealed class PetFollower
         if (p.Order == PetOrder.Stay)
         {
             Forget(m);
+            _route = null;   // the next Follow may be another way
+            _off = 0;
             Halt(body, m);
             return;
         }
@@ -198,12 +205,12 @@ internal sealed class PetFollower
             else Limited = null;
             return;
         }
-        if (!m.CanDrive(body)) return;   // Pending, or Preempted by a rider: never a write without authority
         if (def.Movement.AllowCatchUp && distance > def.Movement.CatchUpDistance)
         {
-            CatchUp(body, at.Value, owner, def, m, now);
+            CatchUp(body, at.Value, owner, def, m, now);   // also a body whose lease waits for somebody near it
             return;
         }
+        if (!m.CanDrive(body)) return;   // Pending, or Preempted by a rider: never a write without authority
         if (distance <= def.Movement.FollowDistance)
         {
             Arrived(body, m, now, at.Value);
@@ -484,8 +491,9 @@ internal sealed class PetFollower
     private void CatchUp(PetBody body, WorldPosition at, PetOwner owner, PetDefinition def, IPetMover m, double now)
     {
         // a teleport moves the body: only with the broker's authority (never while a rider's lease preempts the pet's, nor
-        // while its base lease is Pending), checked right before it like every input write
-        if (!m.CanDrive(body)) return;
+        // while its base lease is Pending, but for one that waits for somebody near the body: that is how it gets there),
+        // checked right before it like every input write
+        if (!m.CanPut(body)) return;
         // a near pet's request goes on through every wait below (canceled each step it would be asked again each step, and a way
         // that opened would never be heard of); a far one walks no route
         if (at.DistanceTo(owner.Position) > def.Movement.CatchUpDistance) Forget(m);

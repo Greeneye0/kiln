@@ -53,6 +53,7 @@ public sealed unsafe class FarOrderTests : IDisposable
     private bool? _asleep;   // null: by the owner's distance (nobody is near once the owner left)
     private PetId _pet;
     private uint _entity;
+    private readonly List<ControlLeaseSnapshot> _changed = [];   // what PetControlChangedEvent would report
 
     public FarOrderTests()
     {
@@ -81,6 +82,7 @@ public sealed unsafe class FarOrderTests : IDisposable
         _roster = new PetRoster(_world, _store) { Post = _events.Add, Mover = _m, TargetCheck = (_, _) => null };
         _w.NewEntity = at => _kiln.Entities.Create(at).Value;
         _m.Driver = b => _world.Controls[b.Entity.Id.Value].CanDrive;
+        _m.Putter = b => _world.Controls[b.Entity.Id.Value].CanPut;
         _m.Fighter = b => _world.Controls[b.Entity.Id.Value].Fighting;
     }
 
@@ -149,12 +151,17 @@ public sealed unsafe class FarOrderTests : IDisposable
             var r = _w.Read(body);
             if (!r.Exists) return r;
             var control = Controls[body.Entity.Id.Value];
-            foreach (var _ in control.Changes()) { }
+            foreach (var (_, after) in control.Changes()) t._changed.Add(after);   // as GamePetWorld posts them
             return r with { Position = t._m.At[body.Entity.Id.Value], ControlLost = control.Lost() };
         }
 
-        public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason) =>
-            Controls[body.Entity.Id.Value].SetOrder(order, ControlRole.PetFollow, out reason);
+        public int Refuse;   // so many orders are refused, as by a full queue
+
+        public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason)
+        {
+            reason = "ControlRefused: QueueFull";
+            return Refuse-- <= 0 && Controls[body.Entity.Id.Value].SetOrder(order, ControlRole.PetFollow, out reason);
+        }
 
         public bool Retire(PetBody body, PetChangeCause cause)
         {
@@ -237,6 +244,7 @@ public sealed unsafe class FarOrderTests : IDisposable
         Assert.True(r.Ok, r.Reason);
         Seconds(1);
         _events.Clear();
+        _changed.Clear();
     }
 
     private void Command(PetOrder order, EntityRef target = default)
@@ -410,7 +418,7 @@ public sealed unsafe class FarOrderTests : IDisposable
         Unhurt(body);
         Assert.Equal(PetOrder.Follow, Pet().RequestedOrder);
         Assert.Equal(asked, Acquired);
-        Assert.True(_kiln.Run(() => Control.Fighting));   // the PetCombat lease holds it until a base lease can be granted
+        Assert.True(_kiln.CreatureControl.IsControlled(body.Id), "the game's AI goes on after the fight");
         OwnerAt(30);
         Seconds(3);
         Unhurt(body);
@@ -488,12 +496,19 @@ public sealed unsafe class FarOrderTests : IDisposable
         Assert.True(order.IsCompleted && order.Result.Ok);
         Assert.Equal(ControlLeaseState.Pending, _kiln.Run(() => CreatureControl.Inspect(Control.Base))!.State);
         OwnerAt(480);
-        for (var i = 0; i < 1500; i++)
+        var (asked, lease) = (Acquired, Control.Base);
+        _changed.Clear();
+        for (var i = 0; i < 1800; i++)
         {
             Step();
             Assert.True(_kiln.CreatureControl.IsControlled(body.Id), $"step {i}: the body is back with the game's own AI");
         }
         Unhurt(body);
+        // one lease for as long as it takes: an ended one every 5 s would stay 10 minutes in the broker's 2048 slots, and
+        // the mods would hear Failed each time
+        Assert.Equal((asked, lease), (Acquired, Control.Base));
+        Assert.DoesNotContain(_changed, s => s.IsTerminal);
+        Assert.True(_changed.Count <= 1, $"{_changed.Count} changes while it sleeps");
         Assert.Single(_kiln.FindLogs("order waits"));
         OwnerAt(30);
         Seconds(8);
@@ -514,8 +529,12 @@ public sealed unsafe class FarOrderTests : IDisposable
         Seconds(1);
         _asleep = true;
         _kiln.As(rider, () => CreatureControl.Release(ride.Lease));
+        var asked = Acquired;
+        _changed.Clear();
         Seconds(20);
         Unhurt(body);
+        Assert.Equal(asked, Acquired);
+        Assert.DoesNotContain(_changed, s => s.IsTerminal);
         _asleep = false;
         Seconds(8);
         Unhurt(body);
@@ -523,7 +542,7 @@ public sealed unsafe class FarOrderTests : IDisposable
     }
 
     [Fact]
-    public void A_body_another_owner_takes_meanwhile_is_still_a_loss()
+    public void Nobody_else_gets_the_body_while_it_waits()
     {
         Summon();
         var body = Pet().Body;
@@ -532,17 +551,146 @@ public sealed unsafe class FarOrderTests : IDisposable
         Assert.True(_roster.Submit(Op(PetRoster.Kind.Command, PetOrder.Stay)) is not null);
         Step();
         _asleep = true;
-        var mine = Control.Base;
-        for (var i = 0; i < 400 && !_kiln.Run(() => CreatureControl.Inspect(mine))!.IsTerminal; i++)
-        {
-            Nap();
-            _kiln.Step();   // the broker alone: the pets have not seen the end yet
-        }
-        Assert.True(_kiln.Run(() => CreatureControl.Inspect(mine))!.IsTerminal);
+        Seconds(20);
         var taken = _kiln.As(other, () => CreatureControl.Acquire(Raw, ControlRole.PetStay, CreatureControl.NewRequestId()));
-        Assert.True(taken.Ok, taken.Reason);
-        _kiln.Run(() => _roster.Step());
+        Assert.False(taken.Ok);
+        Assert.Contains("Busy", taken.Reason, StringComparison.Ordinal);
+        Seconds(2);
+        Unhurt(body);
+    }
+
+    [Fact]
+    public void A_body_that_is_gone_while_its_lease_waits_is_a_loss()
+    {
+        Summon();
+        _m.Ground = false;
+        Assert.True(_roster.Submit(Op(PetRoster.Kind.Command, PetOrder.Stay)) is not null);
+        Step();
+        _asleep = true;
+        Seconds(20);
+        Assert.Equal(PetLife.Ready, Pet().Life);
+        _w.Bodies.Remove(_entity);
+        Step(2);
         Assert.Equal(PetLife.Downed, Pet().Life);
+        Assert.Equal(PetChangeCause.BodyLost, Assert.Single(_events.OfType<PetDownedEvent>()).Change.Cause);
+    }
+
+    // ---- the review's cases ----
+
+    [Fact]
+    public void A_fight_that_ends_with_nobody_near_brings_the_pet_back_to_its_owner()
+    {
+        Summon();
+        var body = Pet().Body;
+        Command(PetOrder.Attack, Target());
+        Seconds(1);
+        Assert.True(_kiln.Run(() => Control.Fighting));
+        OwnerAt(480);
+        Seconds(1);
+        _m.TargetAlive = false;
+        Seconds(4);
+        Unhurt(body);
+        Assert.Single(_m.Teleports);
+        Assert.True(_m.At[_entity].DistanceTo(_w.Online[_a].Position) < 5);
+        Assert.True(_kiln.Run(() => Control.CanDrive));
+    }
+
+    [Fact]
+    public void A_follow_given_while_the_pet_fights_far_away_ends_the_fight_and_brings_it()
+    {
+        Summon();
+        var body = Pet().Body;
+        Command(PetOrder.Attack, Target());
+        Seconds(1);
+        _m.Ground = false;
+        OwnerAt(480);
+        Seconds(1);
+        Command(PetOrder.Follow);
+        Seconds(2);
+        Assert.False(_kiln.Run(() => Control.Fighting));
+        Assert.True(_kiln.CreatureControl.IsControlled(body.Id), "the game's AI goes on after the fight");
+        Assert.Empty(_m.Teleports);
+        _m.Ground = true;
+        Seconds(4);
+        Unhurt(body);
+        Assert.Single(_m.Teleports);
+        Assert.True(_kiln.Run(() => Control.CanDrive));
+    }
+
+    [Fact]
+    public void A_pet_told_to_stay_after_a_far_fight_is_not_brought()
+    {
+        Summon();
+        var body = Pet().Body;
+        Command(PetOrder.Attack, Target());
+        Seconds(1);
+        OwnerAt(480);
+        Seconds(1);
+        Command(PetOrder.Stay);
+        Seconds(30);
+        Unhurt(body);
+        Assert.Empty(_m.Teleports);
+        Assert.True(_kiln.CreatureControl.IsControlled(body.Id));
+        OwnerAt(30);
+        Seconds(3);
+        Assert.Equal((ControlRole.PetStay, true), (Control.BaseRole, _kiln.Run(() => Control.CanDrive)));
+    }
+
+    [Fact]
+    public void An_attack_that_waited_does_not_start_on_a_target_that_is_protected_by_then()
+    {
+        Summon();
+        var body = Pet().Body;
+        _m.Ground = false;
+        OwnerAt(480);
+        Seconds(1);
+        Command(PetOrder.Attack, Target());
+        Seconds(5);
+        _roster.TargetCheck = (_, _) => "TargetProtected: players are protected from pets (PvP off, or no pair declared)";
+        OwnerAt(30);
+        Seconds(4);
+        Unhurt(body);
+        Assert.Empty(_m.Attacks);
+        Assert.Equal(PetOrder.Follow, Pet().RequestedOrder);
+        Assert.False(_kiln.Run(() => Control.Fighting));
+    }
+
+    [Fact]
+    public void An_attack_that_ended_never_starts_later_when_the_order_back_was_refused_first()
+    {
+        Summon();
+        Command(PetOrder.Stay);
+        Seconds(1);
+        var body = Pet().Body;
+        _m.Ground = false;
+        OwnerAt(480);
+        Seconds(1);
+        Command(PetOrder.Attack, Target());
+        _m.TargetAlive = false;
+        _world.Refuse = 3;   // the broker's queue is full for some steps
+        Seconds(1);
+        OwnerAt(30);
+        Seconds(4);
+        Unhurt(body);
+        Assert.Equal(PetOrder.Follow, Pet().RequestedOrder);
+        Assert.False(_kiln.Run(() => Control.Fighting));
+        Assert.Equal(ControlRole.PetFollow, Control.BaseRole);
+    }
+
+    [Fact]
+    public void An_order_that_waits_for_long_says_so_again_and_less_and_less()
+    {
+        Summon();
+        Command(PetOrder.Stay);
+        Seconds(1);
+        _m.Ground = false;
+        OwnerAt(480);
+        Seconds(1);
+        Command(PetOrder.Follow);
+        Seconds(50);
+        Assert.Empty(_kiln.FindLogs("still waits"));
+        Seconds(100);   // after 1 and 2 minutes, next after 4
+        Assert.Equal(2, _kiln.FindLogs("still waits").Count());
     }
 
     [Fact]

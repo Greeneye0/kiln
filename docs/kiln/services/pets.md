@@ -216,22 +216,28 @@ a semantic down). It is the pet's only once the broker's same-owner replacement 
 body goes; a summon with nobody near fails that way, and the pet is not downed for it). Orders move the base lease (Follow, Stay) or add a `PetCombat` lease above it. A rider's `Ridden` lease (a
 mount service, another owner) preempts the pet's leases without a loss; the broker resumes the base lease after the ride
 with a new transition sequence; an order during the ride commits with its lease waiting. A lease of the pet's that ends
-without its asking is lost control: the body is retired and the pet goes down (never left as a wild creature); one
-exception is below.
+without its asking is lost control: the body is retired and the pet goes down (never left as a wild creature).
 What a body's setup and orders change in kiln.creatures (its faction, level and scale, an attack order's held target)
 is the defining mod's change, as every creature change is a mod's: Kiln.Pets makes it as that mod, and a pet no loaded
 mod defines gets no body (`BodyRefused`).
 
-**An order may wait for the body.** The game makes a body ready for gameplay only while a player is near it, and the
-broker grants a Follow or Stay lease on a ready body only. So an order that changes a lease while the body is not ready
-is taken (`Pets.Command` answers as for any accepted order, and `RequestedOrder` is the new order) and carried out
-later. Until then the lease the pet has goes on holding the body, the newest order wins, and Kiln looks once a second.
-A pet told to follow while it still stands under Stay is caught up to its owner as any far pet is (`AllowCatchUp`,
-`CatchUpDistance`), and takes its Follow lease once its body is ready there. An attack whose target is gone meanwhile
-ends on follow. A fight that ends with nobody near keeps the body under its `PetCombat` lease until a player is near.
-A base lease that fails as `BodyNotReady` all the same (the body went to sleep just after an order, or a ride ended
-with nobody near) is asked again and is no loss. Dismiss, release, logout, world end and a death act at once. Kiln logs
-a line when an order starts to wait and one when it is carried out.
+**An order may wait for the body** (since 0.2.0-dev.33.28; before, a Follow or Stay then cost the pet its body after 5 s). The game
+makes a body ready for gameplay only while a player is near it, and the broker grants an input lease on a ready body only.
+- **What waits:** an order that takes another lease while the body is not ready: Follow after Stay, Stay after Follow, an
+  Attack. It is accepted: `Pets.Command` answers Ok, `RequestedOrder` is the new order and `PetCommandChangedEvent` comes at
+  once. The lease the pet has goes on holding the body, Kiln looks once a second, and the newest order wins. A brain pet's
+  orders move no lease and never wait. An order that ends a fight ends it at once, wherever the pet is: the game's AI goes
+  off, and the base lease waits for somebody near the body.
+- **A far pet told to follow comes** as any far pet does (`AllowCatchUp`, `CatchUpDistance`): it is caught up to its owner,
+  its body gets ready there and the order is carried out. So does one whose fight ended far away. Without catch-up, or
+  without ground beside the owner, it waits where it is. One told to stay stays.
+- **What ends the wait:** the next order, somebody near the body, and everything that ends the body (dismiss, release, logout,
+  the mod's unload, the world's end, a death), all at once. A waiting attack ends on follow when its target is gone, and when
+  the target is protected by the time the pet could start. Nothing waits across a save: a summoned pet follows.
+- **What a mod sees:** `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`,
+  `PetCombat`) says that the order is carried out. While it waits, a base lease is at most reported Pending once, never
+  Failed. `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says beforehand whether the body is ready.
+- Kiln logs a line when an order starts to wait, after 1, 2, 4, ... minutes of it, and when it is carried out.
 
 Retiring a body quarantines it first (every lease, a rider's too, loses authority at once, its root is denied), gives a
 rider two steps to get off, then destroys it; the broker retires its rows when it sees the body gone. Every try of a
@@ -258,7 +264,7 @@ owner who stays within 2 m for 3 s (creative flight standing still, a seat), or 
 lost or gained (a body seated on something that drives), is caught up to where there is ground, once per place. Stay holds
 with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' keeper is not run beside it). Attack hands
 the body to the game's AI under PetCombat with the target preferred; a target that is gone or dead puts the pet back on
-follow.
+follow, as does one that is protected when the attack starts.
 
 **A creature block's own brain** (`PetMovementMode.Brain`, since PETS-2): a pet on a creature block whose behaviour names
 an `NpcBrain` keeps that brain. The definition is refused (`CreatureUnsupported`; a block's `movement.mode` error) for a

@@ -31,8 +31,9 @@ internal sealed class FakeMover : IPetMover
         public int Left = pending;
     }
 
-    public Func<PetBody, bool>? Driver, Fighter;   // FarOrderTests: the body's real leases answer
+    public Func<PetBody, bool>? Driver, Putter, Fighter;   // FarOrderTests: the body's real leases answer
     public bool CanDrive(PetBody body) => Driver?.Invoke(body) ?? Drive;
+    public bool CanPut(PetBody body) => Putter?.Invoke(body) ?? CanDrive(body);
     public bool Fighting(PetBody body) => Fighter?.Invoke(body) ?? Fight;
     public WorldPosition? Position(PetBody body) => At.TryGetValue(body.Entity.Id.Value, out var p) ? p : null;
     public void Write(PetBody body, Vector3 move, Vector3 look, uint speed) => Writes.Add((move, speed));
@@ -537,6 +538,28 @@ public sealed class FollowTests : IDisposable
         Step(3);
         Assert.Equal((Vector3.Zero, PetFollower.Stop), Assert.Single(_m.Writes));
         Assert.Empty(_m.Attacks);
+    }
+
+    [Theory]
+    [InlineData(PetOrder.Stay)]
+    [InlineData(PetOrder.Attack)]
+    public void Follow_after_another_order_does_not_walk_the_way_it_had_before(PetOrder between)
+    {
+        Step(2);
+        Assert.True(_m.Writes[^1].Move.X > 0.9f);
+        _pet.Order = between;
+        _pet.Target = new EntityRef(new EntityId(4000), 9);
+        _m.Fight = between == PetOrder.Attack;
+        Step(600);
+        _owner = _owner with { Position = new WorldPosition(-20, 0, 0) };   // the other way by now
+        _m.Fight = false;
+        _m.Pending = 10;
+        _pet.Order = PetOrder.Follow;
+        _m.Writes.Clear();
+        Step(5);
+        Assert.DoesNotContain(_m.Writes, w => w.Move.X > 0);
+        Step(20);
+        Assert.True(_m.Writes[^1].Move.X < -0.9f);
     }
 
     [Fact]
