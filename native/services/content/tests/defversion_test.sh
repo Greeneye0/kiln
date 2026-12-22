@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: definition_version, what Kiln's item names ask (defversion_test.cpp: newcontent.cpp's definitions, packs and owners
+# kiln.content: item_definition_version, what Kiln's item names ask (defversion_test.cpp: newcontent.cpp's definitions, packs and owners
 # and registry_entries.cpp's registry add, no world), on the host.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

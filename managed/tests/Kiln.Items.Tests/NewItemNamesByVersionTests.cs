@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // 1.0: an item added through the registry or a data pack answered null until a background read of kiln.content's definitions
 // listing had run (up to 2 minutes), because only NewContent.Define told ContentNames of a new item. kiln.content now answers item
-// by item (definition_version and item_definitions, appended to its table; ItemDefinitions.cs): such an item answers at the first
+// by item (item_definition_version and item_definitions, appended to its table; ItemDefinitions.cs): such an item answers at the first
 // ask, a redefinition and one taken out at the next one, only what changed is copied, and no ask touches the listing or the lock a
 // world's build holds. Over a fake kiln.content table with the slots at their ABI offsets (344, 352), so that these tests also
 // build over the table without them.
@@ -16,7 +16,7 @@ namespace Kiln;
 [Collection("game names")]
 public sealed unsafe class NewItemNamesByVersionTests : IDisposable
 {
-    private const int VersionSlot = 344;           // offsetof(KilnContentApi, definition_version)
+    private const int VersionSlot = 344;           // offsetof(KilnContentApi, item_definition_version)
     private const int RowsSlot = 352;              // offsetof(KilnContentApi, item_definitions)
     private const uint GameItem = 0x12345678;      // no definition
     private static readonly Guid Base = Guid.Parse("6a1e44f0-1b5c-4f0e-9d5a-0c9b8f3e2d11");  // the game item they copy
@@ -38,7 +38,7 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
     private static bool _broken;            // the texts are no JSON
     private static int _listings;           // definitions() copied
     private static int _copies, _rows;      // item_definitions copied, and the items in them
-    private static int _asks;               // definition_version calls
+    private static int _asks;               // item_definition_version calls
     private static Action? _duringCopy;     // runs once, after item_definitions took its answer and before it returns
 
     private sealed record Item(Guid Guid, string? RegistryId, string? Name, string? French, bool Built = true);
@@ -67,7 +67,7 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
         table->Header.Version = 4;
         table->Define = (delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, byte*, nuint, nuint*, int>)(void*)1;  // NewContent.Available; never called
         table->Definitions = &Definitions;
-        *(delegate* unmanaged[Cdecl]<uint, ulong*, int>*)(_fake + VersionSlot) = &DefinitionVersion;
+        *(delegate* unmanaged[Cdecl]<uint, ulong*, int>*)(_fake + VersionSlot) = &ItemDefinitionVersion;
         *(delegate* unmanaged[Cdecl]<uint, ulong, byte*, nuint, nuint*, ulong*, int>*)(_fake + RowsSlot) = &ItemDefinitionRows;
         WithSlots(true);
         TableField.SetValue(null, Pointer.Box(_fake, typeof(ContentNative.Table*)));
@@ -118,7 +118,7 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int DefinitionVersion(uint id, ulong* version)
+    private static int ItemDefinitionVersion(uint id, ulong* version)
     {
         Interlocked.Increment(ref _asks);
         if (version == null) return 1;

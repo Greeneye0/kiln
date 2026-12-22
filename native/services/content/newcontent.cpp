@@ -54,7 +54,7 @@
 #include "boot_text_undo.h"
 #include "code_frontend.h"  // gate-writes-loops: the menu hook's reads land no Gate write (codefront::Look)
 #include "content.h"
-#include "definition_rows.h"  // definition_version() / item_definitions(): what Kiln's item names ask, without store_mutex()
+#include "definition_rows.h"  // item_definition_version() / item_definitions(): what Kiln's item names ask, without store_mutex()
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "missing_input.h"  // the attack release while the held item is one this client lacks (plain logic)
@@ -1135,7 +1135,7 @@ std::vector<DefPtr> g_defs;         // in definition order
 uint64_t g_export_changes = 0;     // store_mutex: real mutations remain visible even after an A -> B -> A change
 std::atomic<uint64_t> g_version{1};  // +1 per change of the definitions
 
-// What definition_version and item_definitions answer from (definition_rows.h). Changed where a definition is, in the same hold
+// What item_definition_version and item_definitions answer from (definition_rows.h). Changed where a definition is, in the same hold
 // of store_mutex(). The null item is not in it, as it is not in the listing.
 defrows::Rows g_rows;
 
@@ -8060,8 +8060,8 @@ uint64_t nc_export_fingerprint() {
 
 uint64_t nc_export_changes() { std::lock_guard lock(store_mutex()); return g_export_changes; }
 
-// since 1.0: kiln.content's definition_version and item_definitions (kiln_content.h). Any thread; never take store_mutex().
-KilnResult KILN_CALL nc_definition_version_api(uint32_t item_id, uint64_t* out_version) {
+// since 1.0: kiln.content's item_definition_version and item_definitions (kiln_content.h). Any thread; never take store_mutex().
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t item_id, uint64_t* out_version) {
     if (!out_version) return KILN_ERR_INVALID_ARGUMENT;
     return g_rows.version(item_id, out_version) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
@@ -8481,7 +8481,7 @@ void define_null_item() {
     std::lock_guard lock(store_mutex());
     if (const DefPtr d = find_def(KILN_CONTENT_ITEMS, g); rc == KILN_OK && d && d->id == kNullItemId) {
         d->internal = true;
-        row_gone(*d);  // in no list, so no definition to definition_version either
+        row_gone(*d);  // in no list, so no definition to item_definition_version either
         g_unknown_id = d->id;
     } else {
         LOGW("new content: the null item (Missing mod item) was refused (%d): %s", rc, rep.c_str());

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What kiln.content's definition_version and item_definitions (kiln_content.h, since 1.0) answer from: of each new item its
+// What kiln.content's item_definition_version and item_definitions (kiln_content.h, since 1.0) answer from: of each new item its
 // definition's texts and the GUIDs its last build gave it, with the version at which they last changed. Kiln's item names ask it
 // on any thread, a draw callback too. The definitions themselves are under store_mutex(), which a build step holds for long (a
 // data pack application is one hold, a clone can take tens of milliseconds, the listing is copied under it), so a question
@@ -64,6 +64,7 @@ public:
                 auto r = std::make_shared<Row>(*e.row);
                 r->base = base, r->icon = icon;
                 publish(e.row, std::move(r));
+                if (&e != &at->second.back()) publish(at->second.back().row, std::make_shared<Row>(*at->second.back().row));  // as in put()
             }
     }
 

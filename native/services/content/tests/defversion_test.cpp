@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content, host test: definition_version and item_definitions (since 1.0; kiln_content.h, definition_rows.h), what Kiln's item
+// kiln.content, host test: item_definition_version and item_definitions (since 1.0; kiln_content.h, definition_rows.h), what Kiln's item
 // names ask to know whether an id is a new item, whether their copy of its definition is old, and for the new one. Over the real
 // newcontent.cpp (definitions, their index, data packs' "add" lists, owners going away, the listing) and registry_entries.cpp
 // (a registry add's define and forget), with no world (nothing is synced), a fake kiln API and owner labels:
@@ -198,7 +198,7 @@ constexpr KilnOwner kPackA = 11, kModC = 13, kModD = 14, kModE = 15;
 // What the slot says of an id: the version (OK), 0 when the id is no definition's (NOT_FOUND).
 uint64_t ask(uint32_t id) {
     uint64_t v = 0xDEADBEEF;
-    const KilnResult rc = kc::nc_definition_version_api(id, &v);
+    const KilnResult rc = kc::nc_item_definition_version_api(id, &v);
     if (rc == KILN_ERR_NOT_FOUND) return v == 0xDEADBEEF ? 0 : ~0ull;  // out untouched
     return rc == KILN_OK ? v : ~0ull;
 }
@@ -318,6 +318,9 @@ void per_item() {
     r.put(&b, 7, text("b"), "Wood", {}, {});
     r.put(&a, 7, text("a2"), "Wood", {}, {});
     check(r.changed(7, 0, &out, &v) && out.size() == 1 && *out[0]->text == "b" && r.version(0, &all) && v == all, "one id, two definitions: the later one answers");
+    out.clear();
+    r.built(&a, 7, {1}, {1});
+    check(r.changed(0, 0, &out, &v) && !out.empty() && *out.back()->text == "b" && r.version(7, &all) && v == all, "... also after a world built the other one");
     r.remove(&b, 7);
     out.clear();
     check(r.changed(7, v, &out, &v) && out.size() == 1 && *out[0]->text == "a2", "... and the other once that is taken out");
@@ -330,8 +333,8 @@ void run() {
     fake::owner_labels = {{kPackA, "mod a"}, {kModC, "mod c"}, {kModD, "mod d"}, {kModE, "mod c"}};
 
     // ---- arguments, and ids that are no definition
-    check(kc::nc_definition_version_api(0, nullptr) == KILN_ERR_INVALID_ARGUMENT &&
-              kc::nc_definition_version_api(id_of(kDefined), nullptr) == KILN_ERR_INVALID_ARGUMENT,
+    check(kc::nc_item_definition_version_api(0, nullptr) == KILN_ERR_INVALID_ARGUMENT &&
+              kc::nc_item_definition_version_api(id_of(kDefined), nullptr) == KILN_ERR_INVALID_ARGUMENT,
           "a null out pointer: INVALID_ARGUMENT (for 0 and for an id)");
     uint64_t last = version();
     check(last != 0 && last != ~0ull, "id 0: OK and the current version, before anything is defined");

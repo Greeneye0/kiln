@@ -9,7 +9,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 | Layer | Where |
 |---|---|
 | Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
-| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217)), `definition_version` / `item_definitions` (1.0, [below](#c))) |
+| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217)), `item_definition_version` / `item_definitions` (1.0, [below](#c))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
 | Test | `mods/tests/content-test/` (PASS / FAIL lines) + `Observer/` (logs value changes); `mods/tests/newcontent-test/` (new items / recipes); `mods/tests/kitbash-test/` (references, texts, distribution; `syncdefs.py`: definitions in the content sync); `mods/tests/placeholder-test/` (+ `Items/`: missing content over four restarts); `mods/tests/craftmatch-test/` (a made item is what its recipe tooltip promises); `native/services/content/tests/run.sh` (`text_test.cpp`: the game's own texts over a fake lookup; near memory: the allocation policy on simulated address spaces and, under Wine, on a real fragmented one) |
@@ -958,7 +958,7 @@ c->definitions(buf, cap, &len);   /* JSON array: kind, guid, id, name, base, own
 ```
 `define` / `definitions` work from any thread. `definitions` waits while a world is being built or a data pack applies.
 
-Since 1.0 (check `header.size`) two calls never wait, so a draw callback may make them: `definition_version(item_id, &version)`
+Since 1.0 (check `header.size`) two calls never wait, so a draw callback may make them: `item_definition_version(item_id, &version)`
 says whether an item has a definition here and at which version it last changed (item 0: the newest version of all), and
 `item_definitions(item_id, since, buf, cap, &len, &version)` gives the texts, icon and base of that item, or of every item that
 changed (item 0), when newer than `since`. Kiln's own item names are read this way.

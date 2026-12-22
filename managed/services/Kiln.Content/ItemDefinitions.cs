@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.content's new items one by one (since 1.0), for ContentNames: an ask for an item's name, on any thread and in a draw
-// callback, compares the item's version in kiln.content (definition_version) with the one Kiln has here and copies the item's
+// callback, compares the item's version in kiln.content (item_definition_version) with the one Kiln has here and copies the item's
 // definition only when it changed (item_definitions). Both answer from a table of kiln.content's own (native/services/content/
 // definition_rows.h): no ask waits for a world's build, a data pack or the listing, and none reads the other items. So an item
 // answers by its definition at the first ask however it was added (NewContent.Define, a registry add, a data pack, content
@@ -32,7 +32,7 @@ internal static unsafe class ItemDefinitions
     internal static ContentNames.Def? Find(uint id)
     {
         ulong version;
-        if (id == 0 || Content.T->DefinitionVersion(id, &version) != ContentNative.Ok) return null;
+        if (id == 0 || Content.T->ItemDefinitionVersion(id, &version) != ContentNative.Ok) return null;
         if (Items.TryGetValue(id, out var have) && have.Version >= version) return have.Def;
         if (Copy(id, 0) == ContentNative.NotFound) return null;  // taken out meanwhile
         return Items.TryGetValue(id, out have) ? have.Def : null;
@@ -44,7 +44,7 @@ internal static unsafe class ItemDefinitions
     {
         if (Known(kilnId) is { } known) return known;
         ulong version;
-        if (Content.T->DefinitionVersion(0, &version) != ContentNative.Ok || version <= Volatile.Read(ref _seen)) return null;
+        if (Content.T->ItemDefinitionVersion(0, &version) != ContentNative.Ok || version <= Volatile.Read(ref _seen)) return null;
         Copy(0, Volatile.Read(ref _seen));
         return Known(kilnId);
     }

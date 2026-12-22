@@ -19,7 +19,7 @@
 //  - the server world registers between the client registration's session snapshot and its claims: its claim stays
 //  - the worlds resolve a reference differently (a bare GUID only a client-world item uses): the server world's clone
 //    is only ever the server world's to write
-//  - what definition_version and item_definitions tell of a build: one change of the item, however many worlds have it
+//  - what item_definition_version and item_definitions tell of a build: one change of the item, however many worlds have it
 //  - the null item ("Missing mod item", Kiln_Unknown_Item): it goes into the server world's registry and the client world's
 //    (a dedicated server only reserves its id), and into no name map, item list or selector: its name, GUID and 0x id resolve
 //    to nothing, and a definition whose base is it is refused
@@ -528,7 +528,7 @@ void case_item_definitions() {
     worlds(true, true);
     const auto version = [] {
         uint64_t v = 0;
-        return kc::nc_definition_version_api(item_id(), &v) == KILN_OK ? v : 0;
+        return kc::nc_item_definition_version_api(item_id(), &v) == KILN_OK ? v : 0;
     };
     const auto row = [](uint64_t since) {
         char b[4096];
