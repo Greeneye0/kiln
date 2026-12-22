@@ -75,7 +75,7 @@ as it is; otherwise it downloads from `builds.dotnet.microsoft.com` and checks t
 
 ### EMF's Lua host
 `tools/package/stage.sh` and `tools/deploy-server.sh` build `emf-lua` (`native/plugins/emf/lua`) and stage `bin/emf-lua/`
-(`lua.dll` 1.43.0 and `mod.json`) with `EMF-LICENSE.txt`, `Lua-LICENSE.txt` and `SOURCE.txt` into `kiln/plugins/emf-lua/`.
+(`lua.dll` 1.44.0 and `mod.json`) with `EMF-LICENSE.txt`, `Lua-LICENSE.txt` and `SOURCE.txt` into `kiln/plugins/emf-lua/`.
 The host is not a game drop-in and does not install EMF's own loader or any script mod. `tools/package/stage-emf-lua.py`
 is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against the pinned EMF 0.6.23 archive.
 
