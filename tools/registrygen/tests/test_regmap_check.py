@@ -1463,6 +1463,9 @@ class ClientLooks(unittest.TestCase):
         for n in names:
             shutil.copy(REPO / "schema" / "registry" / f"{n}.json", root / "schema" / "registry")
             shutil.copy(REPO / "regmap" / "common" / f"{n}.json", root / "regmap" / "common")
+            for mig in (REPO / "schema" / "registry" / "migrations").glob(f"{n}-*.json"):  # its lock record names their steps
+                (root / "schema" / "registry" / "migrations").mkdir(exist_ok=True)
+                shutil.copy(mig, root / "schema" / "registry" / "migrations")
         sys.path.insert(0, str(HERE.parent))
         import registrygen
         # the names' own records of the repository's lock, in its format: a stable 1.x registry has no place in a new format-1 lock
