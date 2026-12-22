@@ -38,6 +38,9 @@ public static class LateConfigCode
         return result;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ConfigFile Settings() => Config.Register<LateConfigSettings>();
+
     public static void Late(ConfigFile file)
     {
         Watch(file);
@@ -142,6 +145,41 @@ public sealed class ConfigOverridesLateCallTests : KilnTest
         Assert.Equal("cfgother", (string)Call(code, nameof(LateConfigCode.Seen))!);
         other.Retire();
         Assert.Equal(0, file.ChangedHandlers);
+    }
+
+    // Another mod's handler (a library's, say) on a mod's config: the library stays loaded, the config's mod can still go. In
+    // 0.2.0-dev.33.23 a handler from the library's own thread kept nothing; one added in its callback kept the config's mod.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Another_mods_handler_does_not_keep_the_mod_whose_config_it_watches(bool inItsCallback)
+    {
+        var library = NewMod("cfglibrary");
+        var left = ConfigOfAModThatGoes(library, inItsCallback);
+        Assert.True(LateCalls.Collected(left));
+        library.Retire();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private WeakReference[] ConfigOfAModThatGoes(ModContext library, bool inItsCallback)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("cfgwatched", "cfgwatched", "1", Root), 902, Root);
+        var load = new AssemblyLoadContext("lateconfig-watched", isCollectible: true);
+        var code = load.LoadFromAssemblyPath(typeof(LateConfigCode).Assembly.Location);
+        ModContext.Remember(code, mod);
+        var file = (ConfigFile)As(mod, () => Call(code.GetType(typeof(LateConfigCode).FullName!)!, nameof(LateConfigCode.Settings)))!;
+        void Watch() => file.Changed += static _ => { };
+        if (inItsCallback) As(library, Watch);
+        else
+        {
+            Backend.TickThread = false;
+            UnderFlowOf(library, Watch);
+            Backend.TickThread = true;
+        }
+        Assert.Equal(1, file.ChangedHandlers);
+        mod.Retire();
+        load.Unload();
+        return [new WeakReference(load), new WeakReference(mod)];
     }
 
     // ---- Overrides ----

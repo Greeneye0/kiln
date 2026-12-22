@@ -273,9 +273,8 @@ public abstract class ConfigFile
             if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Changed"));
             if (ModContext.LateCall("ConfigFile.Changed", mod)) return;  // the retired instance, after the checks above
             void Add() { lock (_handlers) _handlers.Add((value, mod)); }
-            void RemoveMods() { lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod)); }
             if (mod is null || ReferenceEquals(mod, Owner)) Add();  // its own config goes with it
-            else if (!mod.TryRegister(Add, RemoveMods, RemoveMods)) ModContext.LateCall("ConfigFile.Changed", mod);
+            else if (!mod.TryRegister(Add, () => RemoveHandlersOf(mod), HandlersCleanup(this, mod))) ModContext.LateCall("ConfigFile.Changed", mod);
         }
         remove
         {
@@ -286,6 +285,19 @@ public abstract class ConfigFile
                 if (i >= 0) _handlers.RemoveAt(i);
             }
         }
+    }
+
+    private void RemoveHandlersOf(ModContext mod) { lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod)); }
+
+    // The handler's mod (a library, say) can stay loaded longer than the mod whose config this is: what it runs at its unload holds
+    // the config weakly, or the config's mod could not be collected. A method of its own, so the closure does not hold the file.
+    private static Action HandlersCleanup(ConfigFile file, ModContext mod)
+    {
+        var weak = new WeakReference<ConfigFile>(file);
+        return () =>
+        {
+            if (weak.TryGetTarget(out var config)) config.RemoveHandlersOf(mod);
+        };
     }
 
     /// <summary>How many handlers <see cref="Changed"/> holds (tests).</summary>
