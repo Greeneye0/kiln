@@ -448,7 +448,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
-- `static End(RideSessionId ride, RideExit how) -> RideSnapshot` `upcoming` — Ends the ride in a chosen way, on the ground or in the air.
+- `static EndAs(RideSessionId ride, RideExit how) -> RideSnapshot` `upcoming` — Ends the ride in a chosen way, on the ground or in the air.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
 - `static Land(RideSessionId ride) -> LandingCheck` `upcoming` — Lands right below and rides on.
 - `static Land(RideSessionId ride, FlightLanding landing) -> LandingCheck` `upcoming` — Lands at a chosen place or at a run.

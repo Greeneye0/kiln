@@ -68,8 +68,8 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 - `static CancelLanding(ControlLeaseSnapshot authority) -> FlightState` `upcoming` — Breaks a landing off; the creature flies on.
 - `static CheckLanding(ControlLeaseSnapshot authority) -> LandingCheck` `upcoming` — Whether a landing right below would be accepted, and why not.
 - `static CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) -> LandingCheck` `upcoming` — Whether a landing at the given place, in the given way, would be accepted, and why not.
-- `static DriveFlight(ControlLeaseSnapshot authority, FlightVelocity velocity) -> FlightResult` `upcoming` — Flies at a velocity for one server step.
 - `static DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look) -> FlightResult` `0.2.58` — Submits world-space flight input for the caller's exact active transition.
+- `static DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity) -> FlightResult` `upcoming` — Flies at a velocity for one server step.
 - `static DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command) -> GroundDriveResult` `0.2.58` — Queues one world update of ground input under the caller's exact winning lease transition.
 - `static Inspect(ControlLeaseId lease) -> ControlLeaseSnapshot?` — The lease as the broker has it now; null when it has no such lease (unknown, or ended more than 10 minutes of...
 - `static InspectFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Reads the flight phase for a transition owned by the caller.
@@ -102,8 +102,8 @@ enum: Hover, Momentum
 ## FlightMomentum `0.2.58` — Coasting and turning limits for momentum flight.
 - `FlightMomentum()`
 - `FlightMomentum(float DecelerationMetresPerSecondSquared, float TurnDegreesPerSecond)`
-- `DecelerationMetresPerSecondSquared { get; init; } -> float` — Braking and coasting deceleration, 0.1 to 60 m/s2.
-- `TurnDegreesPerSecond { get; init; } -> float` — Maximum change of horizontal velocity direction, 5 to 720 degrees/s.
+- `DecelerationMetresPerSecondSquared { get; init; } -> float` — Braking and coasting deceleration in m/s2: any finite value above zero.
+- `TurnDegreesPerSecond { get; init; } -> float` — Maximum change of horizontal velocity direction in degrees/s: any finite value above zero.
 
 ## FlightPhase `0.2.58` — The server flight controller phase for this lease transition.
 enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `upcoming`
@@ -119,10 +119,10 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `
 ## FlightProfile `0.2.58` — Limits held for one flight lease transition.
 - `FlightProfile()`
 - `FlightProfile(float HorizontalMetresPerSecond, float ClimbMetresPerSecond, float AccelerationMetresPerSecondSquared, float CeilingMetres)`
-- `AccelerationMetresPerSecondSquared { get; init; } -> float` — Maximum acceleration, 0.5 to 60 m/s2.
-- `CeilingMetres { get; init; } -> float` — Maximum commanded rise above the loaded surface, 2 to 200 m.
-- `ClimbMetresPerSecond { get; init; } -> float` — Maximum vertical speed, 0.5 to 20 m/s.
-- `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed, 0.5 to 60 m/s.
+- `AccelerationMetresPerSecondSquared { get; init; } -> float` — Maximum acceleration in m/s2: any finite value above zero.
+- `CeilingMetres { get; init; } -> float` — Maximum commanded rise above the loaded surface in m: any value above zero, `Single.PositiveInfinity` for none.
+- `ClimbMetresPerSecond { get; init; } -> float` — Maximum vertical speed in m/s: any finite value above zero.
+- `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed in m/s: any finite value above zero.
 
 ## FlightReading `upcoming` — One server step of a flight.
 - `CommandedVelocity { get; init; } -> Vector3` — The velocity Kiln gave the engine in this step.
@@ -210,6 +210,7 @@ enum: Walk, Run, Sprint
 - `Refusal { get; init; } -> LandingRefusal` — Why not, as a value.
 - `Site { get; init; } -> WorldPosition?` — The surface found, or null.
 - `Step { get; init; } -> ulong` — The server step the answer is from, zero before the first look.
+- `WaterChecked { get; init; } -> bool` — True when Kiln looked for water at the place.
 
 ## LandingRefusal `upcoming` — Whether a landing is possible, and if not, why.
 enum: Pending, None, NotFlying, NoGround, NotLoaded, TooFar, Uneven, Blocked, Water, Unavailable, NoAuthority
