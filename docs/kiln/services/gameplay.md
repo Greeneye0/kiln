@@ -337,6 +337,16 @@ zone's edge is denied. Plain zones deny wherever they reach. It reads the same p
 it may be called on the tick thread or from a game worker thread inside the step. kiln.rules' tool radius uses it so a
 larger hit never reaches into a zone.
 
+Since 0.2.0-dev.33.26 the same service publishes `kiln.internal.zone_box` v1
+(`native/services/gameplay/include/kiln_zone_box.h`), Kiln-internal and no part of the API: `check(actor, lo, hi,
+actions)` answers whether `zone_denies` refuses one of `actions` (build, break, terraform) anywhere in a box, its faces
+included: the zone, 0, or `0xFFFFFFFF` when it cannot be decided (refuse then). A plain zone denies wherever it reaches
+into the box. A `SmallestWins` zone that refuses does so only where no `SmallestWins` zone that ranks before it and
+allows holds, so several of those can lift a deny together (`zone_denies_sphere` asks for one round the whole sphere);
+a gap of up to 1 mm between two of them counts as rounding, not as a gap. The work of one call is bounded.
+Same snapshot and threads as `zone_denies_sphere`. kiln.build's `RespectZones` checks and Kiln.Build's water and site
+checks ask it ([build.md](build.md)).
+
 Since 0.2.0-dev.32.17 (`kiln.gameplay.protect` v1 grows, check `header.size`): `KILN_GAMEPLAY_DENY_STATION` (0x200;
 `KILN_GAMEPLAY_DENY_ALL3` 0x3FF is every action), and two functions at the table's end:
 - `host_denies(player, host, action, out_object, out_zone)`: whether a protected object (the host, or the object it is

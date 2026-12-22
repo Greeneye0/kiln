@@ -30,7 +30,7 @@ Features F;
 Stats S;
 const KilnSpawnApi* g_spawn = nullptr;
 const KilnWorldApi* g_world = nullptr;
-const KilnGameplayApi* g_gameplay = nullptr;
+const KilnZoneBoxApi* g_zone_box = nullptr;
 
 namespace {
 std::mutex g_detail_mu;
@@ -742,7 +742,10 @@ void KILN_CALL on_ready(void*) {
     if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE), 1));
     g_world = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
-    g_gameplay = static_cast<const KilnGameplayApi*>(g_api->service(kstr(KILN_GAMEPLAY_SERVICE), 1));
+    g_zone_box = static_cast<const KilnZoneBoxApi*>(g_api->service(kstr(KILN_ZONE_BOX_SERVICE), KILN_ZONE_BOX_VERSION));
+    if (g_zone_box && (g_zone_box->header.version != KILN_ZONE_BOX_VERSION ||
+                       g_zone_box->header.size < sizeof(KilnZoneBoxApi) || !g_zone_box->check))
+        g_zone_box = nullptr;
     props_resolve();
     regions_ready();
     tasks_ready();
@@ -750,11 +753,11 @@ void KILN_CALL on_ready(void*) {
     attach_world_state();
     if (!g_spawn) KB_W("kiln.spawn is unavailable: voxel writes require core lifecycle and kiln.saves confirmed load state");
     if (!g_world) KB_W("kiln.world is unavailable: base protection and prop details are off");
-    if (!g_gameplay) KB_W("kiln.gameplay is unavailable: KILN_BUILD_F_RESPECT_ZONES cannot check zones");
-    KB_I("kiln.build: voxel read %s, write %s (kept by the save %s), items %s, props %s (spawn %s, world %s, gameplay %s)",
+    if (!g_zone_box) KB_W("kiln.gameplay's zone check is unavailable: KILN_BUILD_F_RESPECT_ZONES edits are refused");
+    KB_I("kiln.build: voxel read %s, write %s (kept by the save %s), items %s, props %s (spawn %s, world %s, zones %s)",
          F.read ? "on" : "off", F.write ? "on" : "off", F.persist ? "on" : "off", F.items ? "on" : "off",
          F.props ? "on" : "off",
-         g_spawn ? "yes" : "no", g_world ? "yes" : "no", g_gameplay ? "yes" : "no");
+         g_spawn ? "yes" : "no", g_world ? "yes" : "no", g_zone_box ? "yes" : "no");
 }
 
 }  // namespace

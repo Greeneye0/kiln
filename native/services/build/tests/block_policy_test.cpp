@@ -4,7 +4,7 @@
 #include <cstdio>
 namespace kb {
 const KilnApi* g_api=nullptr;
-const KilnGameplayApi* g_gameplay=nullptr;
+const KilnZoneBoxApi* g_zone_box=nullptr;
 Features F;
 Layout L;
 uintptr_t server_world(){return 123;}
@@ -26,8 +26,6 @@ int main(){
     // write_blocks (since 0.2.0-dev.32.18): one base read for all of a call's blocks; unreadable refuses the first
     check(kb::first_touching_base({{lo,hi},{lo,hi}},&altar)==0,"an unreadable base list refuses a write_blocks call's first block");
     check(kb::first_touching_base({},&altar)==0,"no blocks: nothing to refuse");
-    check(kb::zone_denies_box(42,lo,hi,KILN_GAMEPLAY_DENY_BUILD)!=0,"RespectZones cannot silently allow a missing gameplay service");
-    KilnGameplayApi gameplay{};gameplay.header.size=sizeof gameplay;kb::g_gameplay=&gameplay;
     check(kb::zone_denies_box(42,lo,hi,KILN_GAMEPLAY_DENY_BUILD)!=0,"RespectZones cannot silently allow a missing zone check");
     check(kb::zone_denies_box(42,lo,hi,0)==0,"empty action does not require a zone checker");
     std::printf("block policy: %d passed, %d failed\n",total-failed,failed);return failed?1:0;
