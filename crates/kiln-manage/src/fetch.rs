@@ -20,8 +20,10 @@ use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The name a file has until it is whole and verified: `<name>.part`.
+/// The name a file has until it is whole and verified: `<name>.part` (`<sha256>.part` when that would be too long).
 pub const PART_SUFFIX: &str = ".part";
+/// The longest file name the common file systems take (bytes).
+const MAX_NAME: usize = 255;
 
 /// A file known before it is asked for.
 pub struct PinnedFile<'a> {
@@ -39,7 +41,9 @@ pub struct PinnedFile<'a> {
 
 impl PinnedFile<'_> {
     pub fn part(&self, folder: &Path) -> PathBuf {
-        folder.join(format!("{}{PART_SUFFIX}", self.name))
+        // a name may be as long as a file system takes: the suffix would make it too long, so its part has a short one
+        let name = if self.name.len() + PART_SUFFIX.len() > MAX_NAME { self.sha256 } else { self.name };
+        folder.join(format!("{name}{PART_SUFFIX}"))
     }
 }
 
@@ -289,4 +293,22 @@ pub fn room(folder: &Path, bytes: u64, files: u64) -> std::result::Result<(), (u
     let Some(s) = space else { return Ok(()) };
     let need = crate::data_folder::needed_bytes(bytes, files, s.unit);
     if s.free < need { Err((s.free, need)) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_part_of_a_file_with_the_longest_name_has_a_name_too() {
+        let sha = "ab".repeat(32);
+        let part = |name: &str| {
+            let f = PinnedFile { name, label: name, url: "", size: 1, sha256: &sha, redirects: &[] };
+            f.part(Path::new("x")).file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(part("mod.zip"), "mod.zip.part");
+        let just = format!("{}.zip", "a".repeat(246));
+        assert_eq!(part(&just), format!("{just}.part"));
+        assert_eq!(part(&format!("{}.zip", "a".repeat(251))), format!("{sha}.part"));
+    }
 }
