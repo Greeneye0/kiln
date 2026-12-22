@@ -24,6 +24,7 @@
 #include "flight_profiles.h"
 #include "game_functions/creatureFlight.g.h"
 #include "game_functions/world.g.h"
+#include "ground_jump.h"
 #include "internal.h"
 #include "services/kiln_attachments.h"
 #include "services/kiln_caps.h"
@@ -2508,6 +2509,95 @@ void test_running_take_off_keeps_its_run() {
     }
 }
 
+// The press that makes a rider's creature take off at a run also reaches the seat, which orders a jump in the same step.
+void test_running_take_off_is_no_jump() {
+    static KilnWorldApi jumps{};
+    static KilnWrapStageFn around = nullptr;
+    static KilnEntity id = 3065;
+    static int jumped = 0;
+    for (const bool takes_off : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(id);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 0, 0};
+        const auto lease = h.grant_lease(id, KILN_CONTROL_ROLE_RIDDEN);
+        with_ground_program(h);
+        jumps = h.world_api;
+        jumps.component_hash = [](KilnStr name) -> uint32_t {
+            return Harness::is_str(name, "MovementColliderConfig") ? Harness::world_hash(name) : 1;
+        };
+        jumps.game_program_find = [](uint32_t, KilnStr) { return 3; };
+        jumps.game_program_list = [](uint32_t, int32_t, int32_t, KilnStr* names, uint32_t) {
+            names[0] = {"Actor", 5};
+            names[1] = {"ActorInput", 10};
+            return 2;
+        };
+        jumps.game_program_contract = [](uint32_t, int32_t, uint32_t* hash, char*, uint32_t, uint32_t*) -> KilnResult {
+            *hash = 0x334e9f22;
+            return KILN_OK;
+        };
+        jumps.game_program_wrap = [](KilnOwner, uint32_t, int32_t, int32_t, int32_t, KilnWrapStageFn fn, void*,
+                                     KilnHandle* out) -> KilnResult {
+            around = fn;
+            *out = 7;
+            return KILN_OK;
+        };
+        jumps.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
+        jumps.game_wrap_info = [](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+            out->state = KILN_WRAP_ACTIVE;
+            return KILN_OK;
+        };
+        jumps.game_slice_iterate = [](KilnGameSlice*, KilnSliceEntityFn each, void* user) -> KilnResult {
+            uint64_t iter = id;
+            each(&iter, 0, id, user);
+            return KILN_OK;
+        };
+        jumps.game_slice_slot = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t slot, uint32_t* size,
+                                   uint8_t* writable) -> void* {
+            auto& e = g_h->entities.at(id);
+            if (writable) *writable = 1;
+            *size = static_cast<uint32_t>(slot ? e.input_bytes.size() : e.actor_bytes.size());
+            e.sync_buffers();
+            return slot ? e.input_bytes.data() : e.actor_bytes.data();
+        };
+        jumps.game_slice_mark = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t) -> KilnResult { return KILN_OK; };
+        jumps.game_slice_run_original = [](KilnGameSlice*) -> KilnResult {  // the engine's own jump program
+            jumped += g_h->entities.at(id).input_bytes[GroundJumpLayout{}.type] == GroundJumpLayout{}.ordinary;
+            return KILN_OK;
+        };
+        CHECK(ground_jump_init(&jumps));
+        const auto step = [&] {
+            KilnTickInfo tick{};
+            tick.step = h.step + 1;
+            tick.clock = 100 + h.step;
+            tick.clock_period = 1;
+            ground_jump_pre(h.epoch, &tick);
+            h.tick();
+            uint32_t ids[] = {static_cast<uint32_t>(id)};
+            KilnGameSlice slice{};
+            slice.world_kind = KILN_WORLD_SERVER;
+            slice.count = 1;
+            slice.entity_ids = ids;
+            slice.entity_stride = 16;
+            slice.step = h.step;
+            around(&slice, nullptr);
+        };
+        jumped = 0;
+        step();
+        auto command = gallop(lease);
+        command.jump = 1;
+        uint32_t result = KILN_GROUND_UNAVAILABLE;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        const auto profile = h.hover_profile();
+        if (takes_off)
+            CHECK(h.take_off(h.authority_of(lease), KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+        for (int i = 0; i < 3; ++i) step();
+        CHECK(jumped == (takes_off ? 0 : 1));
+        ground_jump_pre(0, nullptr);
+    }
+}
+
 void test_running_needs_its_event() {
     Harness h;
     CHECK(h.register_flight(true, true, false));
@@ -4279,6 +4369,7 @@ int main() {
     test_in_air_notes();
     test_running_take_off();
     test_running_take_off_keeps_its_run();
+    test_running_take_off_is_no_jump();
     test_running_needs_its_event();
     test_landing_checks();
     test_landing_exclusions();
