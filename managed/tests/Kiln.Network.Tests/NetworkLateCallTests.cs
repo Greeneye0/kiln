@@ -123,6 +123,37 @@ public sealed partial class ChannelReadyTests
         Assert.True(open.Closed);
     }
 
+    // 33.28: a name over the handshake's limit opens a channel for this game only, no longer a throw. A late call with one is still
+    // a late call: closed, nothing kept, and no new throw on the mod's own thread.
+    [Fact]
+    public void A_late_call_with_a_name_over_the_limit_gets_a_closed_channel_too()
+    {
+        var name = LatePrefix + new string('n', 130);
+        var mod = NewMod("late-long-channel", 5231);
+        var got = new List<NetChannel>();
+        try
+        {
+            LateCalls.LateCall(mod, () =>
+                {
+                    var ch = NetworkApi.Channel(name, required: true);
+                    lock (got) got.Add(ch);
+                },
+                () => NetEngine.AllChannels().Count(c => c.Name == name), refused: OpenRefusal);
+            Assert.DoesNotContain(NetEngine.AllChannels(), c => c.Name == name);
+            Assert.NotEmpty(got);
+            Assert.All(got, c => Assert.True(c.Closed));
+        }
+        finally
+        {
+            foreach (var c in NetEngine.AllChannels().Where(c => c.Name == name).ToList()) c.Dispose();
+        }
+        var live = NewMod("live-long-channel", 5232);                   // a live mod's opens, here only, and goes with the mod
+        var open = WithMod(live, () => NetworkApi.Channel(name, required: true));
+        Assert.True(open is { Closed: false, LocalOnly: true });
+        live.Retire();
+        Assert.True(open.Closed);
+    }
+
     [Fact]
     public void A_late_call_of_an_unloaded_mod_adds_no_channel_Ready_handler()
     {

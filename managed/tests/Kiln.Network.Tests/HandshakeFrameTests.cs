@@ -212,6 +212,75 @@ public sealed partial class HandshakeLimitTests
     }
 
     [Fact]
+    public void The_list_of_doors_goes_last_of_all_and_its_hash_stays()
+    {
+        var props = new Dictionary<string, string>
+        {
+            [BootGate.Key] = "altars=1111111111111111", [BootGate.PersonalKey] = "1", [BootGate.SharedKey] = "altars=2222222222222222+p", [PlayerLanguage.Key] = "de",
+            [PlayerGraphGate.KeyHash] = "1111111111111111", [PlayerGraphGate.KeyStates] = new string('s', 500),
+            ["kiln.furniture"] = new string('a', 64), ["kiln.furniture.count"] = "12", [HandshakeFit.DoorList] = new string('d', 1000),
+        };
+        var hello = HelloWith(props);
+        var whole = Wire.EncodeHello(hello).Length;
+        // the names, the language and the offer are enough: the list stays, since a server refuses a player with other doors without it
+        var back = Wire.DecodeHello(NetEngine.HelloFrame(hello, whole - 560, out var offerLeftOut)).Properties;
+        Assert.True(offerLeftOut);
+        Assert.Equal(props[HandshakeFit.DoorList], back[HandshakeFit.DoorList]);
+        // nothing else left to cut: a HELLO that arrives is worth more
+        var frame = NetEngine.HelloFrame(hello, whole - 1200, out _);
+        Assert.InRange(frame.Length, 1, whole - 1200);
+        back = Wire.DecodeHello(frame).Properties;
+        Assert.False(back.ContainsKey(HandshakeFit.DoorList));
+        Assert.Equal((props["kiln.furniture"], "12", props[BootGate.Key]), (back["kiln.furniture"], back["kiln.furniture.count"], back[BootGate.Key]));
+
+        var welcome = new Wire.Welcome(Wire.Protocol, "test", 7, "warn", 1024, [], [], [.. Enumerable.Repeat(new string('w', 100), 10)],
+            new Dictionary<string, string> { ["kiln.furniture"] = props["kiln.furniture"], [HandshakeFit.DoorList] = props[HandshakeFit.DoorList] });
+        var fitted = HandshakeFit.Fit(welcome, 1700);  // fewer warnings are enough
+        Assert.True(fitted.Properties.ContainsKey(HandshakeFit.DoorList) && fitted.Warnings.Count < 10);
+        fitted = HandshakeFit.Fit(welcome, 600);
+        Assert.InRange(Wire.EncodeWelcome(fitted).Length, 1, 600);
+        Assert.Equal(props["kiln.furniture"], Assert.Single(fitted.Properties).Value);
+    }
+
+    [Fact]
+    public void A_property_a_Kiln_service_sets_while_a_mods_code_runs_is_Kilns_not_the_mods()
+    {
+        const string kilns = "limitTestKilns", mods = "limitTestMods";
+        AsMod("starts-a-service", () =>
+        {
+            NetEngine.SetProperty(kilns, PlayerLanguage.Client!);  // Kiln.Network's own code
+            NetEngine.SetProperty(mods, () => "1");
+        });
+        Assert.False(NetEngine.IsModProperty(kilns));
+        Assert.True(NetEngine.IsModProperty(mods));
+    }
+
+    /// <summary>1.0's own part of a HELLO: two channels more than 33.x (kiln:carried-items, kiln:visuals_overlay) and, with doors of mods,
+    /// three properties of at most 1,180 bytes. The list of doors goes when nothing else does, so doors cost no mod its place.</summary>
+    [Theory]
+    [InlineData(1, 82)]
+    [InlineData(2, 53)]
+    [InlineData(6, 21)]
+    public void So_many_mods_fit_a_hello_of_1_0(int channelsPerMod, int mods)
+    {
+        Wire.Hello Of(int n, bool doors)
+        {
+            var props = new Dictionary<string, string> { ["kiln.rest"] = new string('r', 1100), [PlayerGraphGate.KeyStates] = new string('s', 2048) };
+            if (doors)
+                (props["kiln.furniture"], props["kiln.furniture.count"], props[HandshakeFit.DoorList]) = (new string('a', 64), "40", new string('d', 1024));
+            return HelloWith(props, ModList(n),
+            [
+                .. Enumerable.Range(0, 64).Select(i => new Wire.ChannelEntry(0, $"kiln:channel{i:D2}", "1", false)),
+                new Wire.ChannelEntry(0, "kiln:carried-items", "1", false), new Wire.ChannelEntry(0, "kiln:visuals_overlay", "1", false),
+                .. Enumerable.Range(0, n * channelsPerMod).Select(i => new Wire.ChannelEntry(0, $"some-community-mod-{i / channelsPerMod:D3}:part-{i:D3}", "1", true)),
+            ]);
+        }
+        int Fit(bool doors) => Enumerable.Range(1, 400).TakeWhile(n => NetEngine.HelloFrame(Of(n, doors), 8000).Length <= 8000).Last();
+        Assert.Equal(mods, Fit(doors: false));
+        Assert.InRange(Fit(doors: true), mods - 2, mods);  // the hash and the count stay
+    }
+
+    [Fact]
     public void A_body_waiting_for_a_restart_is_told_however_long_its_name()
     {
         var props = NpcBodyGate.Properties([], [new string('é', 3000)]);

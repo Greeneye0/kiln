@@ -297,11 +297,12 @@ internal static class NetEngine
         lock (Lock) return Properties.TryGetValue(key, out var p) ? p : null;
     }
 
-    /// <summary>A mod set this property (<see cref="SetProperty"/>); every other one is Kiln's own.</summary>
+    /// <summary>A mod set this property (<see cref="SetProperty"/>); every other one is Kiln's own, also one a Kiln service sets while a
+    /// mod's code runs on the thread.</summary>
     internal static bool IsModProperty(string key)
     {
         if (key.StartsWith("kiln.", StringComparison.Ordinal)) return false;
-        lock (Lock) return Properties.TryGetValue(key, out var p) && p.Owner is not null;
+        lock (Lock) return Properties.TryGetValue(key, out var p) && p.Owner is not null && !ModAttribution.IsKilnService(p.Provider);
     }
 
     private static Dictionary<string, string> PropertyValues(bool hello = false)
@@ -1398,8 +1399,8 @@ internal static class NetEngine
     /// (<see cref="PlayerLanguage.Key"/>, 0.2.0-dev.33.23; it only chooses texts). The offer to compare boot content without personal resource
     /// patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) decides a join, so it goes after all of
     /// those, and whole or not at all: a HELLO that exceeds its byte or property-count limit with it goes without both keys
-    /// (<paramref name="offerLeftOut"/>), and the server compares kiln.boot. Last, mods' own properties past the count limit. What is left
-    /// (hashes, mods, channels) is never cut: a HELLO still over the frame cannot be sent, and SendHello says so.</summary>
+    /// (<paramref name="offerLeftOut"/>), and the server compares kiln.boot. Then mods' own properties past the count limit, and last the list
+    /// of doors (<see cref="HandshakeFit.DoorList"/>), which can decide a join too. What is left (hashes, mods, channels) is never cut: a HELLO still over the frame cannot be sent, and SendHello says so.</summary>
     internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
     {
         offerLeftOut = false;
@@ -1427,8 +1428,13 @@ internal static class NetEngine
             hello = hello with { Properties = props };
             frame = FitRegistryFields(hello, max, out propertyCount);
         }
-        if (propertyCount <= Wire.MaxProperties) return frame;
-        return FitRegistryFields(hello with { Properties = HandshakeFit.WithinCount(hello.Properties) }, max, out _);
+        if (propertyCount > Wire.MaxProperties)
+        {
+            hello = hello with { Properties = HandshakeFit.WithinCount(hello.Properties) };
+            frame = FitRegistryFields(hello, max, out _);
+        }
+        return frame.Length > max && HandshakeFit.WithoutDoorList(hello.Properties) is { } without
+            ? FitRegistryFields(hello with { Properties = without }, max, out _) : frame;
     }
 
     /// <inheritdoc cref="HelloFrame(Wire.Hello, int, out bool)"/>

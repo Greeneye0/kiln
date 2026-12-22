@@ -692,8 +692,8 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent, and kiln.log names it and its size once;
   past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once per
   connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists stay
-  inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the building materials' ids and
-  pools 4096.
+  inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the doors' list 1024, the building
+  materials' ids and pools 4096.
 - The handshake carries a channel's name up to 128 bytes and its version up to 64. `Network.Channel` opens a longer one
   too, but only inside this game: single player and the hosting player's own game have it, no other game or server learns
   of it, nobody is refused for lacking it (`required`), and kiln.log says so once. Until 0.2.0-dev.33.27 it threw past 128
@@ -702,8 +702,10 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   differ past the cut are still two versions. A warning or a refusal's reason is cut to 2048 bytes, at most 256 lines.
 - A HELLO is one frame. Over it go, in this order: the registry's field names (cut to what fits), the name lists (the
   largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
-  patches. Only that last one can change a decision: the server then compares boot content with those patches counted. A
-  WELCOME over it goes without name lists and with fewer warnings; a REJECT with fewer details.
+  patches, and last of all the list of doors with an animation of their own (since 1.0). Only the last two can change a
+  decision: the server then compares boot content with those patches counted, and refuses a player whose doors are not all the
+  same as its own, because it cannot tell which differ. A WELCOME over it goes without name lists, with fewer warnings and last
+  without the list of doors; a REJECT with fewer details.
 - Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
   one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22 letters and a channel name
   of 31). One over that cannot be sent: the player's kiln.log says so once per connection, with the number of mods and
