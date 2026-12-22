@@ -38,6 +38,7 @@ static void boot() {
     if (failure == 2) throw std::runtime_error("after chain");
 }
 static void start_proxy_chain_after_failure() { handoff = true; }
+static void without_mods_backup_after_failure() {}  // launch_boot_order_test.cpp covers it
 namespace log { template<class... T> void writef(T...) {} }
 namespace caps { void boot_complete() {} }
 namespace progress_state { void failed(const std::string&) {} }
