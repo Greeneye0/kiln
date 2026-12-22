@@ -631,8 +631,18 @@ UPDATE_FEEDS = [
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
 ]
-# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates); this is one of its sentences.
-MOD_UPDATES = ("installing mod updates (kiln_manage::updates)", b"has its own settings again.")
+# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates, and the launcher's commands for
+# it). One mark for each part only that has, none of them a sentence a player reads: a file it keeps, a key it writes, a
+# command. A direct build's launcher holds every one. Nothing in the Nexus Mods package may, and that includes the Kiln
+# runtime it carries: choose names no other part of Kiln has ("undo.json" is no mark, a runtime DLL holds it).
+MOD_UPDATES = [
+    ("updating mods: switching to the new versions (updates::apply)", b"switching.json"),
+    ("updating mods: the copy Undo goes back to (updates::before)", b"dataSwapped"),
+    ("updating mods: the list of updates (updates::history)", b"switchedOn"),
+    ("updating mods: automatic updates and choices (updates::auto, choice)", b"sharedToo"),
+    ("updating mods: a server's mods (updates::apply::server)", b"kiln-update-stage"),
+    ("updating mods: the launcher's commands (commands::mod_updates)", b"mod_updates_apply_queued"),
+]
 UPDATER_PLUGIN = ("the updater plugin (tauri-plugin-updater)", b"tauri-plugin-updater")
 LAUNCHER_BINARIES = ("kiln-launcher", "kiln-launcher.exe")
 BUILD_MARKERS = {
@@ -658,7 +668,7 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     pub = pubkey if pubkey is not None else open(pubkey_file, "rb").read().strip()
     if not pub:
         raise ValueError("empty updater public key")
-    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, MOD_UPDATES)]
+    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, *MOD_UPDATES)]
     needles.append(("the updater public key (tauri.conf.json)", pub, False))
     try:  # the key itself: the second line of the base64-decoded minisign public key file
         key_line = base64.b64decode(pub).splitlines()[1].strip()
