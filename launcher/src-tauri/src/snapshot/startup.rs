@@ -346,6 +346,8 @@ mod tests {
     #[test]
     fn another_launcher_on_the_folder_is_never_a_beta_copy_problem() {
         let _serial = crate::folder::test_serial();
+        // the holders a test before this one already logged (the process's, so the line would not be written again)
+        *LOGGED_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let (t, folder) = open_test_folder("elsewhere");
         super::super::tests::put(&t.0, "settings.json", r#"{"updateChannel":"dev"}"#);
         // the build that ran last: the older release, which still runs (and left an old copy from a beta behind)

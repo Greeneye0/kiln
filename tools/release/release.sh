@@ -1716,7 +1716,7 @@ Next (by hand, see docs/kiln/launcher/releasing.md, \"Cutting a beta\"):
   tools/release/github-draft.sh $out        a DRAFT GitHub pre-release v$name (no SDK files)
   tools/release/publish.sh $out --host H    frostdev.io downloads/$name and updates/beta, the updates-beta pointer;
                                             never the dev or stable channel, never Nexus Mods"
-  [[ -z $beta_sdk ]] || ((launcher_only)) || closing+="
+  [[ -z ${beta_sdk:-} ]] || ((${launcher_only:-0})) || closing+="
   ... publish.sh $out --host H --sdk-site    its SDK too ($name), under downloads/$name/sdk/ only; it needs the list of
                                             private words (releasing.md, \"A test build's SDK\"): a hit is refused"
 else
