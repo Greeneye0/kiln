@@ -219,6 +219,7 @@ pub(super) fn package_owner<'a>(copies: &'a EngineCopies, path: &Path) -> Option
 
 /// Records the package of `library` among the server's mods as the launcher's copy: a staged update put it there.
 /// Nothing is recorded when the file there is not that package.
+#[cfg(feature = "mod-updates")]
 pub(crate) fn record_package(dirs: &DataDirs, server: &Path, library: &LibraryRef) -> Result<()> {
     let rec = crate::library::record(dirs, library)?;
     let Some(name) = crate::mod_package::payload(&rec) else { return Ok(()) };
