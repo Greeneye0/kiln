@@ -28,7 +28,7 @@ static_assert(offsetof(KilnUiApi, draw_scope_end) == 1120);
 static_assert(offsetof(KilnUiApi, is_window_hovered) == 1128);
 static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136);
 static_assert(offsetof(KilnUiApi, table_sort_specs) == 1144);
-static_assert(sizeof(KilnUiApi) == 1152);
+static_assert(sizeof(KilnUiApi) == 1160);
 static_assert(sizeof(KilnUiPointer) == 24);
 static_assert(offsetof(KilnUiChatSearch, query) == 64);
 static_assert(offsetof(KilnUiChatSearch, lines) == 321);

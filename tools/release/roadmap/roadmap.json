@@ -1,6 +1,113 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.27",
+      "date": "2026-12-22",
+      "title": "Long mod sounds play, long calculations no longer freeze the game on Linux",
+      "summary": "A bug-fix patch: mod sounds longer than a second play, a mod that calculates for a long time no longer freezes the game or server on Linux and Steam Deck, many mod maps at once draw whole, and the launcher opens only once. One thing is new: mods can draw circles that lie on the ground. Other new features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Circles that lie on the ground",
+          "text": "Mods can draw a circle that follows slopes, walls and bumps instead of floating over them, for a tool's reach or a brush. It needs DLSS, FSR or another of the game's upscalers, and it colours characters and furniture inside it too.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod sounds longer than a second play",
+          "text": "Spell effects, voice lines, narrations and music from mods that are longer than one second could stay silent. They play now, with nothing to reinstall.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "Long calculations no longer freeze the game on Linux",
+          "text": "On Linux and Steam Deck with newer Proton and Wine versions, a mod stuck in a long calculation could freeze the whole game or server. The rest now keeps running. Mods also no longer get wrong numbers with Proton 10 on processors with AVX-512.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Modded spells: recall works, clouds stay put",
+          "text": "A spell that acts when its effect runs out now does so: More Spells' Word of Recall did not take you home, for example. The look and sound of a spell that stays in one spot, such as Cloudkill's cloud, no longer fly away.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Many mod maps at once",
+          "text": "When mods show more maps than the game can draw in one frame, a map that does not fit is left out whole. Before, one was left half drawn. Thanks to Maskinen for finding it.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Undo after a mod reload",
+          "text": "An undo or redo that was still waiting when its mod reloaded no longer reverts what the mod did after the reload.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets walk beside you again",
+          "text": "On the current game version, pets stayed put until you were far away and then jumped to you. They walk again, and the next game update won't stop them. A pet also finds a place on open ground with stones and branches lying around.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Loose skills no longer cost the whole tree",
+          "text": "With a mod that makes the skill tree bigger, a skill that is no longer linked could reset your whole tree at login. Now Kiln takes out only the skills that don't seem linked and gives you their points back.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Placing Blueprints on busy servers",
+          "text": "Checks for objects in the way take less time on a server with many objects, and a secret bookshelf door far away no longer stops mods from placing a Blueprint fitted to the ground.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Community libraries for effects",
+          "text": "A mod that shares its functions through a community library contract could not use Kiln's effects or most other Kiln services. Now it can use all of them, so one mod can offer effects that other mods play.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creative flight without a config change",
+          "text": "In Creative mode you can now turn on flight for your character right away. Before, a line in rules.json had to be changed first, in single player too.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "Aiming while you sit on a mod's mount",
+          "text": "While a mod held your character in a pose, such as a rider in the saddle, the right mouse button ended the pose and a bow or staff never aimed. Now it aims.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod sounds survive a game update",
+          "text": "When a game update removed a sound that a mod uses, none of that mod's sounds could be prepared. Now only the missing one is left out.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One launcher at a time",
+          "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Moving Kiln's data folder",
+          "text": "Moving the data folder in the launcher no longer leaves a second copy of some files in the old place.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.26",
       "date": "2026-12-22",
       "title": "Mod data on world objects stays, protected zones to the edge",
@@ -8748,115 +8855,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.27",
-      "status": "next",
-      "title": "Long mod sounds play, long calculations no longer freeze the game on Linux",
-      "summary": "A bug-fix patch: mod sounds longer than a second play, a mod that calculates for a long time no longer freezes the game or server on Linux and Steam Deck, many mod maps at once draw whole, and the launcher opens only once. One thing is new: mods can draw circles that lie on the ground. Other new features go to 1.0.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Circles that lie on the ground",
-          "text": "Mods can draw a circle that follows slopes, walls and bumps instead of floating over them, for a tool's reach or a brush. It needs DLSS, FSR or another of the game's upscalers, and it colours characters and furniture inside it too.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Mod sounds longer than a second play",
-          "text": "Spell effects, voice lines, narrations and music from mods that are longer than one second could stay silent. They play now, with nothing to reinstall.",
-          "area": "content",
-          "kind": "fix"
-        },
-        {
-          "title": "Long calculations no longer freeze the game on Linux",
-          "text": "On Linux and Steam Deck with newer Proton and Wine versions, a mod stuck in a long calculation could freeze the whole game or server. The rest now keeps running. Mods also no longer get wrong numbers with Proton 10 on processors with AVX-512.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Modded spells: recall works, clouds stay put",
-          "text": "A spell that acts when its effect runs out now does so: More Spells' Word of Recall did not take you home, for example. The look and sound of a spell that stays in one spot, such as Cloudkill's cloud, no longer fly away.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Many mod maps at once",
-          "text": "When mods show more maps than the game can draw in one frame, a map that does not fit is left out whole. Before, one was left half drawn. Thanks to Maskinen for finding it.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Undo after a mod reload",
-          "text": "An undo or redo that was still waiting when its mod reloaded no longer reverts what the mod did after the reload.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Pets walk beside you again",
-          "text": "On the current game version, pets stayed put until you were far away and then jumped to you. They walk again, and the next game update won't stop them. A pet also finds a place on open ground with stones and branches lying around.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Loose skills no longer cost the whole tree",
-          "text": "With a mod that makes the skill tree bigger, a skill that is no longer linked could reset your whole tree at login. Now Kiln takes out only the skills that don't seem linked and gives you their points back.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Placing Blueprints on busy servers",
-          "text": "Checks for objects in the way take less time on a server with many objects, and a secret bookshelf door far away no longer stops mods from placing a Blueprint fitted to the ground.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Community libraries for effects",
-          "text": "A mod that shares its functions through a community library contract could not use Kiln's effects or most other Kiln services. Now it can use all of them, so one mod can offer effects that other mods play.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Creative flight without a config change",
-          "text": "In Creative mode you can now turn on flight for your character right away. Before, a line in rules.json had to be changed first, in single player too.",
-          "area": "api",
-          "kind": "improved"
-        },
-        {
-          "title": "Aiming while you sit on a mod's mount",
-          "text": "While a mod held your character in a pose, such as a rider in the saddle, the right mouse button ended the pose and a bow or staff never aimed. Now it aims.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mod sounds survive a game update",
-          "text": "When a game update removed a sound that a mod uses, none of that mod's sounds could be prepared. Now only the missing one is left out.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "One launcher at a time",
-          "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Moving Kiln's data folder",
-          "text": "Moving the data folder in the launcher no longer leaves a second copy of some files in the old place.",
-          "area": "launcher",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.28",
-      "status": "planned",
+      "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
       "patch": true,

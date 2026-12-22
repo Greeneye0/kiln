@@ -1,19 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## TooltipLine `0.2.12` — One line in the game's item detail view: its text, colour, and whether it uses the game's smaller detail text size.
-- `TooltipLine()`
-- `TooltipLine(UiText Text, TooltipColor Color = TooltipColor.Default, bool Small = false)`
-- `Color { get; init; } -> TooltipColor` — The line's colour.
-- `Deconstruct(out UiText Text, out TooltipColor Color, out bool Small) -> void`
-- `Equals(TooltipLine other) -> bool`
-- `static operator !=(TooltipLine left, TooltipLine right) -> bool`
-- `static operator ==(TooltipLine left, TooltipLine right) -> bool`
-- `Small { get; init; } -> bool` — True to use the game's smaller detail text size.
-- `Text { get; init; } -> UiText` — The line's text.
-
-## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
-enum: End, AfterStats
-
 ## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
 - `TouchContact(int Id, bool Active, float X, string DisplayName)`
 - `Active { get; init; } -> bool` — A finger is on the pad.
@@ -62,6 +48,7 @@ enum: End, AfterStats
 - `static OpenEntityScreenSession(EntityId target, EntityScreenKind screen, IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenSessionResult>` `0.2.44` — Opens `screen` about `target` (as `Ui.OpenEntityScreen`) with the mod's own `entries` in the screen's top navigation...
 - `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
 - `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
+- `static OpenWheelTree(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` `upcoming` — Opens a radial wheel whose entries can have entries of their own (since 1.0): pointing at an entry with...
 - `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
 - `static Status { get; } -> UiStatus` — Overlay diagnostics.
 - `static Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null) -> UiWindow` — Creates a window drawn by `draw` every frame while open.
@@ -474,3 +461,21 @@ enum: Default, Game, GameBold
 - `Height { get; } -> int` — The image's height in pixels.
 - `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
 - `Width { get; } -> int` — The image's width in pixels.
+
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.

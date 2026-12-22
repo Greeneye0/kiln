@@ -2836,6 +2836,40 @@ Kiln.WorldOutline.Reason.get -> Kiln.OutlineReason
 Kiln.WorldOutline.SilhouetteReason.get -> Kiln.SilhouetteReason
 Kiln.WorldOutline.SilhouetteShown.get -> Kiln.SilhouetteShape?
 Kiln.WorldOutline.State.get -> Kiln.OutlineState
+Kiln.WorldRing
+Kiln.WorldRing.Center.get -> System.Numerics.Vector3
+Kiln.WorldRing.Color.get -> Kiln.Color
+Kiln.WorldRing.Equals(Kiln.WorldRing other) -> bool
+Kiln.WorldRing.Fill.get -> float
+Kiln.WorldRing.Radius.get -> float
+Kiln.WorldRing.Width.get -> float
+Kiln.WorldRing.WorldRing() -> void
+Kiln.WorldRing.WorldRing(System.Numerics.Vector3 center, float radius, Kiln.Color color, float width = 2, float fill = 0) -> void
+Kiln.WorldRingBatch
+Kiln.WorldRingBatch.CanDraw.get -> bool
+Kiln.WorldRingBatch.Detail.get -> string!
+Kiln.WorldRingBatch.DisplayName.get -> string!
+Kiln.WorldRingBatch.Dispose() -> void
+Kiln.WorldRingBatch.Drawn.get -> int
+Kiln.WorldRingBatch.Frame.get -> ulong
+Kiln.WorldRingBatch.LastRefusal.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Options.get -> Kiln.WorldRingOptions!
+Kiln.WorldRingBatch.Reason.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Rings.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldRing>!
+Kiln.WorldRingBatch.SetOptions(Kiln.WorldRingOptions! options) -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.SetRings(System.ReadOnlySpan<Kiln.WorldRing> rings) -> Kiln.WorldFaceBatchReason
+Kiln.WorldRingBatch.Shown.get -> Kiln.WorldFaceShown
+Kiln.WorldRingBatch.State.get -> Kiln.WorldFaceBatchState
+Kiln.WorldRingOptions
+Kiln.WorldRingOptions.<Clone>$() -> Kiln.WorldRingOptions!
+Kiln.WorldRingOptions.Equals(Kiln.WorldRingOptions? other) -> bool
+Kiln.WorldRingOptions.Hidden.get -> bool
+Kiln.WorldRingOptions.Hidden.init -> void
+Kiln.WorldRingOptions.Origin.get -> Kiln.WorldPosition
+Kiln.WorldRingOptions.Origin.init -> void
+Kiln.WorldRingOptions.Priority.get -> int
+Kiln.WorldRingOptions.Priority.init -> void
+Kiln.WorldRingOptions.WorldRingOptions() -> void
 [KILNX033]Kiln.GameTextStyle.UiBody = 36 -> Kiln.GameTextStyle
 [KILNX033]Kiln.GameTextStyle.UiButton = 42 -> Kiln.GameTextStyle
 [KILNX033]Kiln.GameTextStyle.UiCaption = 39 -> Kiln.GameTextStyle
@@ -3949,6 +3983,12 @@ override Kiln.WorldFaceOptions.Equals(object? obj) -> bool
 override Kiln.WorldFaceOptions.GetHashCode() -> int
 override Kiln.WorldFaceOptions.ToString() -> string!
 override Kiln.WorldFaceStats.GetHashCode() -> int
+override Kiln.WorldRing.Equals(object? obj) -> bool
+override Kiln.WorldRing.GetHashCode() -> int
+override Kiln.WorldRing.ToString() -> string!
+override Kiln.WorldRingOptions.Equals(object? obj) -> bool
+override Kiln.WorldRingOptions.GetHashCode() -> int
+override Kiln.WorldRingOptions.ToString() -> string!
 static Kiln.AmmoEntry.operator !=(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
 static Kiln.AmmoEntry.operator ==(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
 static Kiln.AmmoListOptions.operator !=(Kiln.AmmoListOptions? left, Kiln.AmmoListOptions? right) -> bool
@@ -4058,6 +4098,7 @@ static Kiln.Render.Available.get -> bool
 static Kiln.Render.Camera.get -> Kiln.RenderCamera
 static Kiln.Render.CameraAvailable.get -> bool
 static Kiln.Render.CreateFaces(System.ReadOnlySpan<Kiln.WorldFace> faces, Kiln.WorldFaceOptions? options = null, string? displayName = null) -> Kiln.WorldFaceBatch!
+static Kiln.Render.CreateRings(System.ReadOnlySpan<Kiln.WorldRing> rings, Kiln.WorldRingOptions? options = null, string? displayName = null) -> Kiln.WorldRingBatch!
 static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!
 static Kiln.Render.DrawSurface(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> Kiln.SurfaceDraw!
 static Kiln.Render.FaceDepthAvailable.get -> bool
@@ -4070,6 +4111,7 @@ static Kiln.Render.GpuFramesAvailable.get -> bool
 static Kiln.Render.HandlerBudgetMs.get -> double
 static Kiln.Render.HandlerBudgetMs.set -> void
 static Kiln.Render.OverrideSurface(System.Func<Kiln.SceneSurface!, Kiln.SurfacePass!, Kiln.SurfacePass!>! edit) -> System.IDisposable!
+static Kiln.Render.RingsAvailable.get -> bool
 static Kiln.Render.Stats.get -> Kiln.RenderStats
 static Kiln.Render.SurfaceDepthAvailable.get -> bool
 static Kiln.Render.SurfaceStats.get -> Kiln.SceneSurfaceStats?
@@ -4372,6 +4414,10 @@ static Kiln.WorldFaceOptions.operator !=(Kiln.WorldFaceOptions? left, Kiln.World
 static Kiln.WorldFaceOptions.operator ==(Kiln.WorldFaceOptions? left, Kiln.WorldFaceOptions? right) -> bool
 static Kiln.WorldFaceStats.operator !=(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool
 static Kiln.WorldFaceStats.operator ==(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool
+static Kiln.WorldRing.operator !=(Kiln.WorldRing a, Kiln.WorldRing b) -> bool
+static Kiln.WorldRing.operator ==(Kiln.WorldRing a, Kiln.WorldRing b) -> bool
+static Kiln.WorldRingOptions.operator !=(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool
+static Kiln.WorldRingOptions.operator ==(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool
 static readonly Kiln.Color.Black -> Kiln.Color (forwarded, contained in Kiln.Api)
 static readonly Kiln.Color.Cyan -> Kiln.Color (forwarded, contained in Kiln.Api)
 static readonly Kiln.Color.Gray -> Kiln.Color (forwarded, contained in Kiln.Api)
