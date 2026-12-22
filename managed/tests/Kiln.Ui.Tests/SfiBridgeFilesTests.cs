@@ -686,6 +686,11 @@ public sealed class SfiBridgeFilesTests : IDisposable
             Assert.Skip("skipped: a read-only folder does not stop deletion on Windows (covered by the Unix runs)");
             return;
         }
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("skipped: root deletes in a read-only folder too, so nothing fails to remove (covered by runs as a normal user)");
+            return;
+        }
         SfiBridgeFiles.NowMs = () => new DateTimeOffset(Now).ToUnixTimeMilliseconds();
         SfiBridgeFiles.Liveness = (_, _) => SfiLiveness.Ended;
         var old = MakeLaunch("00000000000000c1", 100, 1000, 30);
@@ -710,6 +715,11 @@ public sealed class SfiBridgeFilesTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             Assert.Skip("skipped: a read-only folder does not stop deletion on Windows (covered by the Unix runs)");
+            return;
+        }
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("skipped: root deletes in a read-only folder too, so nothing fails to remove (covered by runs as a normal user)");
             return;
         }
         SfiBridgeFiles.NowMs = () => new DateTimeOffset(Now).ToUnixTimeMilliseconds();
