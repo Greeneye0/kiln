@@ -1544,7 +1544,8 @@ using (ui.Theme(frost)) { /* windows begun here */ }
   same name again from the same mod changes the theme in place (the same `UiTheme`; windows using it follow). Owned by the
   calling mod: gone when it unloads (a window using it falls back to the player's look; a player who picked it sees the game
   look until it is offered again). `UiTheme.Dispose()` removes it earlier. Any thread. On a dedicated server, or with
-  drawing off, `Define` returns a theme that draws nothing and is never offered.
+  drawing off, `Define` returns a theme that draws nothing and is never offered. A theme defined from a mod's own thread, a
+  timer or the rest of an `await` had the id `kiln:<name>` before 1.0; a player who picked it by that id still gets it.
 - `Ui.Themes.Offered`: the themes mods offer to the player now. `Ui.Themes.Player`: the player's setting (read only).
 - Roles take colours without alpha (the alpha is ignored; `Background` is the windows' opacity). `Colors` are
   `UiColorSlot`s with alpha, set after the roles. `UiColorSlot` gains `TitleBg`, `TitleBgActive`, `PopupBg`, `Tab`,
