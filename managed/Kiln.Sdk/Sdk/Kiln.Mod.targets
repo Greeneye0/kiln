@@ -87,7 +87,7 @@
        (Kiln.Skills trees), quests/ (quest chains, NPCs), icons/, impact/ (Impact sources + recipe), audio/ (sound sources), vfx/ (VFX blocks' PNGs). KilnModFolders replaces
        the list; KilnIncludeModFolders=false turns it off (then add None items with CopyToOutputDirectory yourself).
        shaders/ is not in the list: a block names a compiled module (.spv), so with the default list those are copied and the
-       shader sources stay out; not *.linked.spv, which "kiln-vfxcook shader build -linked" writes to be looked at. A list
+       shader sources stay out; not *.linked.spv, which the "linked" option of kiln-vfxcook shader build writes to be looked at. A list
        of the mod's own copies what it names, and "shaders" in it the whole folder.
        KilnPack leaves out KilnPackExclude (default assets/cooked/**: files cooked from the player's own game are made
        on each player's machine and never shipped; docs/kiln/modding/models.md). -->
@@ -235,8 +235,11 @@
   </Target>
 
   <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle shader (.spv) that
-       is not in the output folder, or is there in another letter case, or is a path outside it. After Build, so what the build
-       copied and baked is what is looked at. -->
+       is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
+       at. It stays a warning in a project with TreatWarningsAsErrors: such a mod built before this check existed. -->
+  <PropertyGroup>
+    <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);KILN045</MSBuildWarningsNotAsErrors>
+  </PropertyGroup>
   <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
   <Target Name="KilnShaderFiles" AfterTargets="Build" Condition="'$(KilnManifest)' != 'false' and '$(TargetDir)' != ''">

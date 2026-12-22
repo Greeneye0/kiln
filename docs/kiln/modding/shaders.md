@@ -100,8 +100,8 @@ SPIR-V type and structure rules are `spirv-val`'s, run by `shader build` but not
 first played, which can end the game like any crash. These checks bound the supported instruction subset; they are not a complete SPIR-V validator or a guarantee about a driver's handling of malformed input. The instruction budget is not a wall-clock deadline or a guarantee against device loss on every GPU.
 
 ## When it isn't used
-The build warns first (KILN045) when a block file names a `.spv` that is not in the mod folder, is there in another letter case, or
-is a path outside it.
+The build warns first (KILN045) when a block file names a `.spv` that is not in the mod folder, or is a path outside it. It never
+fails the build, not even with `TreatWarningsAsErrors`.
 
 Since 0.2.0-dev.33.27 the build copies and packs the compiled modules under `shaders/` by itself (`shaders/**/*.spv`, without the
 `*.linked.spv` files that `shader build --linked` writes to be looked at). The `.hlsl` sources stay out. A module anywhere else, or a

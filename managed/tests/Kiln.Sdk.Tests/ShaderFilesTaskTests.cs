@@ -72,13 +72,11 @@ public sealed class ShaderFilesTaskTests : IDisposable
     }
 
     [Fact]
-    public void Another_letter_case_is_a_warning_that_spells_the_file()
+    public void Another_letter_case_is_quiet()  // the game finds it under Windows and under Wine
     {
         Write(ModFolder, "blocks/vfx.json", Effect("\"Shaders/build/Swirl.spv\""));
         Write(ModFolder, "shaders/build/swirl.spv", "module");
-        var output = Build();
-        Assert.Contains("but the file is \"shaders/build/swirl.spv\": Windows finds it, Linux does not.", output);
-        Assert.DoesNotContain("not in the mod folder", output);
+        Assert.DoesNotContain("KILN045", Build());
     }
 
     [Theory]

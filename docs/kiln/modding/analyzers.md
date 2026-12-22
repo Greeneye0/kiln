@@ -46,7 +46,8 @@ Other KILN codes:
 - **KILN0xx** come from the SDK's MSBuild task (manifest checks, mdk.md), except KILN034 and KILN035 above: Roslyn rules
   of Mod.OnBoot, numbered as the design of the boot phase names them (the MSBuild codes are KILN001 to KILN032, and
   KILN036 since 0.2.0-dev.29: a `[Query]` struct kiln.world cannot reserve, from the `KilnPrograms` step,
-  [services/systems.md](../services/systems.md#programs-of-your-own-systemsdefine)).
+  [services/systems.md](../services/systems.md#programs-of-your-own-systemsdefine)). **KILN045** (warning, since
+  0.2.0-dev.33.27): a block names a compiled shader that is not in the mod folder ([shaders.md](shaders.md#when-it-isnt-used)).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
 - **KILN170** to **KILN174** are the `[ImpactNative]` generator's (Kiln.ImpactNatives, [impact.md](impact.md), since
   0.2.0-dev.29): see [below](#kiln170). **KILN036** (error) and **KILN037** (warning) come from its build task, which

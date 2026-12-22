@@ -9,6 +9,7 @@ namespace Kiln.Sdk;
 /// <c>{"file": "x.spv"}</c> in blocks/*.json or blocks/generated/*.json. Kiln only says so when the game starts ("not a regular
 /// module file"); the build copies <c>shaders/**/*.spv</c> by itself, but not a module elsewhere, nor any for a mod whose own
 /// KilnModFolders leaves shaders/ out. Looks in <see cref="ModFolder"/>, not the project: that is what is deployed and packed.
+/// Letter case is no reason to warn: the game finds the file under Windows and under Wine whatever its case.
 /// A warning, never a stop: Kiln draws its own particle instead.
 /// </summary>
 public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
@@ -23,11 +24,18 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
     {
         foreach (var sub in new[] { "blocks", "blocks/generated" })
         {
-            var folder = Path.Combine(ModFolder, sub);
-            if (!Directory.Exists(folder)) continue;
-            // the loader takes ".json" in any case, so not a "*.json" pattern (case matters to it on Linux)
-            foreach (var file in Directory.GetFiles(folder).Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f, StringComparer.Ordinal))
-                Check(file, sub + "/" + Path.GetFileName(file));
+            try
+            {
+                var folder = Path.Combine(ModFolder, sub);
+                if (!Directory.Exists(folder)) continue;
+                // the loader takes ".json" in any case, so not a "*.json" pattern (case matters to it on Linux)
+                foreach (var file in Directory.GetFiles(folder).Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f, StringComparer.Ordinal))
+                    Check(file, sub + "/" + Path.GetFileName(file));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // a folder that cannot be listed: nothing to say, and no reason to fail the build
+            }
         }
         return true;
     }
@@ -75,20 +83,17 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
         // as Kiln.Blocks' VfxCompiler refuses it
         if (shader.StartsWith('/') || shader.StartsWith('\\') || shader.Contains("..", StringComparison.Ordinal) || shader.Contains(':'))
             return "which is not a path inside the mod folder: Kiln refuses the effect. Put the module in the mod's folder and name it relative to that folder, without \"..\".";
-        var found = Find(ModFolder, shader);
-        if (found is null)
-            return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): Kiln draws its own particle instead. " +
-                (Find(ProjectDirectory, shader) is { } own
-                    ? $"The project has it, but the build does not copy it: add <None Update=\"{own}\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project file."
-                    : "Build it with `kiln-vfxcook shader build --mod <project folder>`, then build the mod again (docs/kiln/modding/shaders.md).");
-        return found == string.Join('/', Parts(shader)) ? null
-            : $"but the file is \"{found}\": Windows finds it, Linux does not. Write the name in the file's own letter case.";
+        if (Find(ModFolder, shader) is not null) return null;
+        return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): Kiln draws its own particle instead. " +
+            (Find(ProjectDirectory, shader) is { } own
+                ? $"The project has it, but the build does not copy it: add <None Update=\"{own}\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project file."
+                : "Build it with `kiln-vfxcook shader build --mod <project folder>`, then build the mod again (docs/kiln/modding/shaders.md).");
     }
 
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
 
     // The file a relative path names under root, spelled as on disk; an exact name wins over one in another case. Listed
-    // rather than asked with File.Exists, which ignores case on Windows.
+    // rather than asked with File.Exists, which minds the case on Linux; the game, a Windows program, does not.
     private static string? Find(string root, string path)
     {
         var parts = Parts(path);

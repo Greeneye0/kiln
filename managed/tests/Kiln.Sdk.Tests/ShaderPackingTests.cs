@@ -27,6 +27,12 @@ public sealed class ShaderPackingTests : IDisposable
     /// Returns what of shaders/ the .kiln holds, and the build's output.</summary>
     private (string[] Shaders, string Output) Pack(string body)
     {
+        Prepare(body);
+        return PackAgain();
+    }
+
+    private void Prepare(string body)
+    {
         // the two projects repository mode references; empty ones will do
         foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
             Write($"managed/{name}/{name}.csproj",
@@ -56,6 +62,10 @@ public sealed class ShaderPackingTests : IDisposable
               </Target>
             </Project>
             """);
+    }
+
+    private (string[] Shaders, string Output) PackAgain()
+    {
         var (code, output) = StubMsBuild.Run(Path.Combine(_root, "mod", "Mod.csproj"), "-restore", "-t:KilnPack",
             $"-p:_KilnTasksDir={AppContext.BaseDirectory}");
         Assert.True(code == 0, output);
@@ -71,11 +81,34 @@ public sealed class ShaderPackingTests : IDisposable
     [InlineData("""<ItemGroup><None Update="shaders/build/a.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""")]
     [InlineData("""<ItemGroup><None Include="shaders/build/a.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""")]
     [InlineData("""<ItemGroup><None Update="shaders/build/*.spv" CopyToOutputDirectory="PreserveNewest" /><None Remove="shaders/build/*.linked.spv" /></ItemGroup>""")]
+    [InlineData("""<ItemGroup><Content Include="shaders/build/a.spv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""")]
     public void The_compiled_shaders_are_packed_once_and_the_sources_are_not(string body)
     {
         var (shaders, output) = Pack(body);
         Assert.Equal([Compiled, Loose], shaders);
         Assert.DoesNotContain("KILN045", output);
+    }
+
+    [Fact]
+    public void Building_again_with_the_output_inside_the_project_packs_the_same_and_drops_a_deleted_shader()
+    {
+        const string output = "<PropertyGroup><OutputPath>dist/</OutputPath></PropertyGroup>";
+        Assert.Equal([Compiled, Loose], Pack(output).Shaders);
+        Assert.Equal([Compiled, Loose], PackAgain().Shaders);  // dist/ and obj/ now hold copies of their own
+        File.Delete(Path.Combine(_root, "mod", Loose));
+        Assert.Equal([Compiled], PackAgain().Shaders);
+    }
+
+    [Theory]
+    [InlineData("TreatWarningsAsErrors")]
+    [InlineData("MSBuildTreatWarningsAsErrors")]
+    public void A_missing_shader_stays_a_warning_when_warnings_are_errors(string property)
+    {
+        Prepare($"<PropertyGroup><{property}>true</{property}></PropertyGroup>");
+        File.Delete(Path.Combine(_root, "mod", Compiled));
+        var (shaders, output) = PackAgain();  // the build must not fail
+        Assert.Equal([Loose], shaders);
+        Assert.Contains("warning KILN045", output);
     }
 
     [Fact]
