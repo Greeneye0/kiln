@@ -19,7 +19,8 @@ internal sealed class FakeMover : IPetMover
     public readonly List<WorldPosition> Teleports = [];
     public readonly List<EntityId> Guards = [], Attacks = [];
     public Func<WorldPosition, WorldPosition, PetRoute?> Router = (a, b) => new PetRoute([new WorldPosition((a.X + b.X) / 2, a.Y, (a.Z + b.Z) / 2), b]);
-    public bool Ground = true, TargetAlive = true, TeleportMoves = true, InAir;
+    public bool Ground = true, TargetAlive = true, TeleportMoves = true, InAir, Takes = true;
+    public OwnerAir Air = OwnerAir.Flies;   // what InAir reads as
     public int Searches;
     public int Pending;   // steps a path request stays pending
 
@@ -37,6 +38,7 @@ internal sealed class FakeMover : IPetMover
     public object? RequestPath(PetBody body, WorldPosition from, WorldPosition to, PetClearanceProfile clearance)
     {
         Requests.Add((from, to));
+        if (!Takes) return null;
         return new Req(from, to, Pending);
     }
 
@@ -63,7 +65,7 @@ internal sealed class FakeMover : IPetMover
         return Ground ? new WorldPosition(near.X + 2, near.Y, near.Z) : null;
     }
 
-    public bool OwnerInAir(EntityId owner) => InAir;
+    public OwnerAir AirOf(EntityId owner) => InAir ? Air : OwnerAir.No;
     public void Guard(PetBody body, EntityId owner) => Guards.Add(owner);
     public void Attack(PetBody body, EntityId target) => Attacks.Add(target);
     bool IPetMover.TargetAlive(EntityRef target) => TargetAlive;
@@ -101,6 +103,19 @@ public sealed class FollowTests : IDisposable
             _f.Step(_pet, _def, _owner, _m, _now);
             _now += 1 / 60.0;
         }
+    }
+
+    // an owner on the way through the air: round and round, 6 m/s, always as near to where they were
+    private void Fly(int n)
+    {
+        var from = _owner.Position;
+        for (var i = 0; i < n; i++)
+        {
+            var a = i / 60.0;
+            _owner = _owner with { Position = new WorldPosition(from.X + 6 * Math.Sin(a), from.Y, from.Z + 6 * (1 - Math.Cos(a))) };
+            Step();
+        }
+        _owner = _owner with { Position = from };
     }
 
     [Fact]
@@ -253,7 +268,7 @@ public sealed class FollowTests : IDisposable
     {
         _m.InAir = true;
         _m.Router = (_, _) => null;
-        Step(600);
+        Fly(600);
         Assert.Empty(_m.Teleports);
         _m.InAir = false;
         Step(60 * 4);
@@ -267,7 +282,7 @@ public sealed class FollowTests : IDisposable
     {
         _m.InAir = true;
         _m.Router = (_, _) => null;
-        Step(600);
+        Fly(600);
         _m.InAir = false;
         _m.Router = (a, b) => new PetRoute([b]);
         _m.Writes.Clear();
@@ -285,9 +300,107 @@ public sealed class FollowTests : IDisposable
         _m.Ground = false;
         _m.Router = (_, _) => null;
         _owner = _owner with { Position = new WorldPosition(100, 80, 0) };
-        Step(600);
+        Fly(600);
         Assert.Empty(_m.Teleports);
         Assert.InRange(_m.Searches, 0, inAir ? 0 : 11);
+    }
+
+    // review: a state that says "in the air" and never ends (creative flight or NoClip standing still, a seat) must not keep the pet away
+    [Theory]
+    [InlineData(PetMovementMode.QueryInput)]
+    [InlineData(PetMovementMode.Brain)]
+    [InlineData(PetMovementMode.EngineGuard)]
+    public void An_owner_who_hovers_is_caught_up_to_once_and_again_only_somewhere_else(PetMovementMode mode)
+    {
+        _def = _def with { Movement = new PetMovementPolicy { Mode = mode } };
+        _m.InAir = true;
+        _m.Router = (_, _) => null;
+        _owner = _owner with { Position = new WorldPosition(100, 0, 0) };
+        Step(60 * 2);
+        Assert.Empty(_m.Teleports);
+        Step(60 * 2);
+        Assert.Single(_m.Teleports);
+        Step(60 * 30);
+        Assert.Single(_m.Teleports);   // beside them already: no second one
+        _owner = _owner with { Position = new WorldPosition(200, 0, 0) };
+        Step(60 * 4);
+        Assert.Equal(2, _m.Teleports.Count);
+    }
+
+    [Fact]
+    public void A_near_pet_of_an_owner_who_hovers_is_caught_up_to_once()
+    {
+        _m.InAir = true;
+        _m.Router = (_, _) => null;
+        _owner = _owner with { Position = new WorldPosition(20, 4, 0) };
+        Step(60 * 9);
+        Assert.Single(_m.Teleports);
+        _m.Pending = 5;
+        var asked = _m.Requests.Count;
+        Step(60 * 20);
+        Assert.Single(_m.Teleports);
+        Assert.InRange(_m.Requests.Count - asked, 1, 21);
+    }
+
+    // a body seated on something that drives reads as falling the whole way
+    [Fact]
+    public void An_owner_who_falls_over_level_ground_is_followed_and_one_who_loses_height_is_not()
+    {
+        _m.InAir = true;
+        _m.Air = OwnerAir.Falls;
+        _m.Router = (_, _) => null;
+        _owner = _owner with { Position = new WorldPosition(100, 500, 0) };
+        for (var i = 0; i < 600; i++)
+        {
+            _owner = _owner with { Position = new WorldPosition(100, 500 - i * 0.05, 0) };
+            Step();
+        }
+        Assert.Empty(_m.Teleports);
+        for (var i = 0; i < 60 * 4; i++)
+        {
+            _owner = _owner with { Position = new WorldPosition(100 + i * 0.2, 470, 0) };
+            Step();
+        }
+        Assert.NotEmpty(_m.Teleports);
+    }
+
+    [Fact]
+    public void A_way_that_opens_while_no_ground_is_found_is_walked_and_asked_for_once_a_second()
+    {
+        _m.Router = (_, _) => null;
+        _m.Ground = false;
+        _m.Pending = 5;   // an answer takes some steps, as in a game
+        Step(60 * 12);
+        Assert.Empty(_m.Teleports);
+        Assert.InRange(_m.Requests.Count, 5, 13);
+        _m.Router = (_, b) => new PetRoute([b]);
+        _m.Writes.Clear();
+        Step(60 * 2);
+        Assert.Contains(_m.Writes, w => w.Speed == PetFollower.Run);
+    }
+
+    [Fact]
+    public void A_stuck_pet_whose_owner_jumps_is_caught_up_as_they_land()
+    {
+        Step(2);
+        Step(60 * 5 - 10);
+        _m.InAir = true;
+        Step(40);
+        Assert.Empty(_m.Teleports);
+        _m.InAir = false;
+        Step(2);
+        Assert.Single(_m.Teleports);
+    }
+
+    [Fact]
+    public void A_request_that_was_not_taken_is_not_made_every_step()
+    {
+        _m.Takes = false;
+        Step(60);
+        Assert.InRange(_m.Requests.Count, 3, 5);
+        _m.Takes = true;
+        Step(20);
+        Assert.Contains(_m.Writes, w => w.Speed == PetFollower.Run);
     }
 
     [Fact]
@@ -339,7 +452,7 @@ public sealed class FollowTests : IDisposable
         _def = _def with { Movement = new PetMovementPolicy { Mode = mode } };
         _owner = _owner with { Position = new WorldPosition(100, 0, 0) };
         _m.InAir = true;
-        Step(600);
+        Fly(600);
         Assert.Empty(_m.Teleports);
         Assert.Empty(_m.Writes);
         _m.InAir = false;

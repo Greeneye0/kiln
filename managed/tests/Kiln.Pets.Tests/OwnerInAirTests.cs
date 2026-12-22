@@ -12,9 +12,21 @@ public sealed class OwnerInAirTests
     {
         var (owner, mount) = (new EntityId(1), new EntityId(8000));
         // a seated rider never stands on the ground itself: its own state is not asked
-        Assert.False(GamePetMover.InAir(owner, _ => mount, e => e == owner));
-        Assert.True(GamePetMover.InAir(owner, _ => mount, e => e == mount));
-        Assert.True(GamePetMover.InAir(owner, _ => null, e => e == owner));
-        Assert.False(GamePetMover.InAir(owner, _ => null, _ => false));
+        static Func<EntityId, OwnerAir> Falls(EntityId who) => e => e == who ? OwnerAir.Falls : OwnerAir.No;
+        Assert.Equal(OwnerAir.No, GamePetMover.AirOf(owner, _ => mount, Falls(owner)));
+        Assert.Equal(OwnerAir.Falls, GamePetMover.AirOf(owner, _ => mount, Falls(mount)));
+        Assert.Equal(OwnerAir.Falls, GamePetMover.AirOf(owner, _ => null, Falls(owner)));
+        Assert.Equal(OwnerAir.No, GamePetMover.AirOf(owner, _ => null, _ => OwnerAir.No));
+    }
+
+    [Fact]
+    public void Falling_is_told_from_gliding_and_flying()
+    {
+        static OwnerAir Of(params PlayerStateId[] on) => GamePetMover.AirOf(s => on.Contains(s));
+        Assert.Equal(OwnerAir.Falls, Of(PlayerStateId.Airborne, PlayerStateId.LocomotionFalling));
+        Assert.Equal(OwnerAir.Flies, Of(PlayerStateId.Airborne, PlayerStateId.LocomotionHangGliding));
+        Assert.Equal(OwnerAir.Flies, Of(PlayerStateId.LocomotionBuildingFlying));
+        Assert.Equal(OwnerAir.No, Of(PlayerStateId.LocomotionSwimming));
+        Assert.Equal(OwnerAir.No, GamePetMover.AirOf(_ => null));
     }
 }

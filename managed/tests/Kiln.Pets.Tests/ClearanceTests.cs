@@ -554,7 +554,7 @@ public sealed class ClearanceTests : IDisposable
         public void Guard(PetBody body, EntityId owner) { }
         public void Attack(PetBody body, EntityId target) { }
         public bool TargetAlive(EntityRef target) => false;
-        public bool OwnerInAir(EntityId owner) => false;
+        public OwnerAir AirOf(EntityId owner) => OwnerAir.No;
     }
 
     private (PetFollower F, Mover M) Follow(PetDefinition def)

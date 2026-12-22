@@ -155,11 +155,14 @@ internal sealed class GamePetMover : IPetMover
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
     }
 
-    public bool OwnerInAir(EntityId owner) => InAir(owner, RideSeats.BodyOf, CatchUpAir.InAir);
+    public OwnerAir AirOf(EntityId owner) => AirOf(owner, RideSeats.BodyOf, static e => PlayerStates.Read(e) is { } s ? AirOf(s.Check) : OwnerAir.No);
 
     /// <summary>The rule guards and villager follows go by (<see cref="CatchUpAir"/>), asked of the mount for an owner in a
     /// ride seat: a rider never stands on the ground itself, its mount says whether they fly.</summary>
-    internal static bool InAir(EntityId owner, Func<EntityId, EntityId?> mountOf, Func<EntityId, bool> airborne) => airborne(mountOf(owner) ?? owner);
+    internal static OwnerAir AirOf(EntityId owner, Func<EntityId, EntityId?> mountOf, Func<EntityId, OwnerAir> read) => read(mountOf(owner) ?? owner);
+
+    internal static OwnerAir AirOf(Func<PlayerStateId, bool?> check) =>
+        !CatchUpAir.InAir(check) ? OwnerAir.No : check(PlayerStateId.LocomotionFalling) == true ? OwnerAir.Falls : OwnerAir.Flies;
 
     public bool TargetAlive(EntityRef target)
     {
