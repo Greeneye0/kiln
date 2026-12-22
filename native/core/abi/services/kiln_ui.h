@@ -23,7 +23,7 @@
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
  * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
  * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard, then table_sort_specs (1.0): the sort a
- * sortable table's headers carry.
+ * sortable table's headers carry, then wheel_open_tree (1.0): a wheel whose entries have entries of their own.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -455,6 +455,32 @@ typedef struct KilnUiWheel {
  * into `items`, or -1 when the player cancelled (Esc or a right click, or a release in the centre). The wheel is closed
  * before the call, so fn may open another wheel. */
 typedef void(KILN_CALL* KilnUiWheelFn)(int32_t choice, void* user);
+
+/* wheel_open_tree (since 1.0): a wheel whose entries can have entries of their own. Pointing at an entry with sub-entries
+ * opens them as a band outside its ring; an entry of that band can open a third ring. */
+enum {
+    KILN_UI_WHEEL_MAX_RINGS = 3, /* an entry in a fourth ring is refused */
+};
+
+typedef struct KilnUiWheelItem {
+    KilnStr label;     /* copied, cut at 256 bytes. "Name (details)" shows the details on a second line */
+    int32_t parent;    /* the index in `items` of the entry this one belongs to, or -1 for the first ring. A parent comes
+                          before its children; the entries of one parent show in the order they have in the array */
+    uint32_t flags;    /* 0 (reserved; other bits are refused) */
+} KilnUiWheelItem;     /* 24 bytes; later versions may append to it (KilnUiWheelTree.item_size) */
+
+typedef struct KilnUiWheelTree {
+    uint32_t size;                /* sizeof(KilnUiWheelTree) */
+    uint32_t flags;               /* 0 (reserved; other bits are refused) */
+    KilnStr title;                /* shown in the middle of the wheel; empty = none */
+    const KilnUiWheelItem* items; /* `count` entries */
+    uint32_t count;               /* 1..INT32_MAX */
+    uint32_t item_size;           /* sizeof(KilnUiWheelItem): the distance from one entry to the next (a multiple of 8). What a
+                                     newer header appended to the item, an older kiln.ui passes over */
+    uint32_t hold_key;            /* as KilnUiWheel.hold_key. Releasing it on an entry with sub-entries leaves the wheel
+                                     open for a click, as a tap does */
+    uint32_t reserved;            /* 0 (other values are refused) */
+} KilnUiWheelTree;                /* 48 bytes */
 
 /* ---- v3: layout and look ---- */
 
@@ -1656,6 +1682,22 @@ typedef struct KilnUiApi {
      * one whose every column has NoSort, out NULL or too small, or outside a frame callback. One column at a time: Kiln's
      * tables do not sort on several (no ImGuiTableFlags_SortMulti). */
     bool(KILN_CALL* table_sort_specs)(KilnUiTableSort* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) and
+     * the pointer): wheel_open with entries that can have entries of their own (KilnUiWheelTree). Everything said at
+     * wheel_open holds, and wheel_close and wheel_active serve both. On top of it:
+     *  - an entry with sub-entries cannot be picked: pointing at it opens its sub-entries in the next ring out, which
+     *    stays open while the pointer is outside the parent's ring and changes when the pointer is in that ring again
+     *    and points at another entry. A click on it does nothing; the hold key released on it leaves the wheel open;
+     *  - Esc or a right click closes the outermost open ring, and cancels when only the first ring is open. What the
+     *    pointer is over then opens its own ring only after the pointer was on something else;
+     *  - the hold key released beside the entries of an outer ring cancels, as in the centre;
+     *  - the mouse wheel turns the page of the ring the pointer is in (8 entries per page in every ring);
+     *  - fn's choice is the index into `items` of the picked entry (one without sub-entries), or -1.
+     * INVALID_ARGUMENT also for an item_size below sizeof(KilnUiWheelItem) or not a multiple of 8, flags or a reserved that
+     * is not 0, and (kiln.log names the entry) a parent that is not -1 or an earlier index and an entry in a fourth ring
+     * (KILN_UI_WHEEL_MAX_RINGS). A tree whose parents are all -1 is wheel_open. */
+    KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
+                                           KilnHandle* out);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

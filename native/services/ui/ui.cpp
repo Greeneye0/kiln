@@ -627,6 +627,9 @@ void KILN_CALL t_set_hover_capture(uint32_t n) { if (overlay_drawing_on()) g_hov
 KilnResult KILN_CALL t_wheel_open(KilnOwner o, const KilnUiWheel* def, KilnUiWheelFn fn, void* user, KilnHandle* out) {
     return wheel_open(o, def, fn, user, out);
 }
+KilnResult KILN_CALL t_wheel_open_tree(KilnOwner o, const KilnUiWheelTree* def, KilnUiWheelFn fn, void* user, KilnHandle* out) {
+    return wheel_open_tree(o, def, fn, user, out);
+}
 KilnResult KILN_CALL t_wheel_close(KilnHandle h) { return wheel_close(h); }
 bool KILN_CALL t_wheel_active() { return wheel_active(); }
 KilnResult KILN_CALL t_subscribe_pre_overlay(KilnOwner o, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out) {
@@ -852,8 +855,7 @@ static_assert(offsetof(KilnUiApi, draw_scope_begin) == 1112 && offsetof(KilnUiAp
               "kiln.ui appends draw_scope_begin and draw_scope_end after chat_lines (0.2.0-dev.32.17; UiNativeDrawScope.Table)");
 static_assert(offsetof(KilnUiApi, is_window_hovered) == 1128,
               "kiln.ui appends is_window_hovered after draw_scope_end (0.2.0-dev.32.28; UiNative.TableWindowHover)");
-static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144 &&
-              sizeof(KilnUiApi) == 1152,
+static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144,
               "kiln.ui appends mod_keys_blocked after is_window_hovered, then table_sort_specs (sortable tables; "
               "UiNative.TableSort)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
@@ -889,6 +891,12 @@ static_assert(sizeof(KilnUiMenuPage) == 104 && offsetof(KilnUiMenuPage, ui_frame
               "KilnUiMenuPage layout (UiNative.MenuPage)");
 static_assert(sizeof(KilnUiCursor) == 60 && sizeof(KilnUiItem) == 28, "KilnUiCursor / KilnUiItem layout (UiNative.Cursor / Item)");
 static_assert(sizeof(KilnUiWheel) == 40 && offsetof(KilnUiWheel, hold_key) == 36, "KilnUiWheel layout");
+static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1152 && sizeof(KilnUiApi) == 1160,
+              "kiln.ui appends wheel_open_tree after table_sort_specs (1.0; UiNative.TableWheelTree)");
+static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 48 &&
+                  offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, item_size) == 36 &&
+                  offsetof(KilnUiWheelTree, hold_key) == 40,
+              "KilnUiWheelItem / KilnUiWheelTree layout (UiNative.WheelItem / WheelTreeDef)");
 
 const KilnUiApi kTable = {
     {sizeof(KilnUiApi), KILN_UI_VERSION},
@@ -944,6 +952,7 @@ const KilnUiApi kTable = {
     &t_is_window_hovered,  // the scroll rail's press counts only in the hovered window (0.2.0-dev.32.28)
     &mod_keys_blocked,  // native mod shortcuts during chat, the Kiln menu and the wheel
     &t_table_sort_specs,  // a sortable table's current sort (ImGui's TableGetSortSpecs)
+    &t_wheel_open_tree,   // a wheel whose entries have entries of their own (1.0)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.

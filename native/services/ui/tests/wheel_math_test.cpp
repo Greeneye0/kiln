@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "../wheel_math.h"
 
@@ -300,6 +301,335 @@ static void test_model_pages() {
     CHECK(st.page == 7 && st.highlight == 56);
 }
 
+// ---- sub-entries (TreeModel) ----
+// Pets(0){Wolf(3){Call(7),Dismiss(8)},Bear(4),Fox(5)}, Tools(1){Axe(6)}, Orders(2)
+static Tree sample_tree() {
+    const int32_t parents[] = {-1, -1, -1, 0, 0, 0, 1, 3, 3};
+    Tree t;
+    CHECK(build_tree(parents, 9, &t) == TreeError::None);
+    return t;
+}
+static Inputs tptr(float deg, float r) {
+    Inputs in;
+    at(deg, r, &in.dx, &in.dy);
+    return in;
+}
+
+static void test_tree_build() {
+    Tree t = sample_tree();
+    CHECK(t.rings == 3 && t.roots.size() == 3 && t.kids[0].size() == 3 && t.kids[3].size() == 2 && t.kids[2].empty());
+    CHECK(t.has_kids(0) && t.has_kids(3) && !t.has_kids(4) && !t.has_kids(-1) && !t.has_kids(99));
+    CHECK(t.level[0] == 0 && t.level[3] == 1 && t.level[7] == 2);
+    int bad = -1;
+    const int32_t self[] = {-1, 1};  // an entry that is its own parent
+    CHECK(build_tree(self, 2, &t, &bad) == TreeError::BadParent && bad == 1);
+    const int32_t later[] = {1, -1};  // a parent after its child
+    CHECK(build_tree(later, 2, &t, &bad) == TreeError::BadParent && bad == 0);
+    const int32_t low[] = {-2};
+    CHECK(build_tree(low, 1, &t, &bad) == TreeError::BadParent && bad == 0);
+    const int32_t deep[] = {-1, 0, 1, 2};  // a fourth ring
+    CHECK(build_tree(deep, 4, &t, &bad) == TreeError::TooDeep && bad == 3);
+    CHECK(build_tree(deep, 0, &t) == TreeError::Empty && build_tree(nullptr, 3, &t) == TreeError::Empty);
+    t = flat_tree(20);
+    CHECK(t.rings == 1 && t.roots.size() == 20 && t.count() == 20);
+}
+
+static void test_ring_set() {
+    RingSet one = ring_set(1920, 1080, 1.0f, 1);
+    Rings r = rings(1920, 1080, 1.0f);
+    CHECK(one.count == 1 && near(one.r[0], r.inner) && near(one.r[1], r.outer));
+    RingSet three = ring_set(1920, 1080, 1.0f, 3);  // 42% of 1080 = 453.6 for 2.1 first rings
+    CHECK(three.count == 3 && near(three.r[3], 453.6f, 0.01f) && near(three.r[1], 453.6f / 2.1f, 0.01f));
+    CHECK(three.r[0] < three.r[1] && three.r[1] < three.r[2] && three.r[2] < three.r[3]);
+    RingSet deck = ring_set(1280, 800, 1.0f, 3);  // a Steam Deck: everything inside the screen
+    CHECK(deck.r[3] <= 800.0f * 0.42f + 0.01f && deck.r[1] > 100.0f);
+    RingSet big = ring_set(3840, 2160, 2.0f, 2);  // 560 * 1.55 = 868 fits under 907
+    CHECK(near(big.r[1], 560.0f) && near(big.r[2], 868.0f));
+    CHECK(ring_set(1920, 1080, 1.0f, 9).count == 3 && ring_set(1920, 1080, 1.0f, 0).count == 1);
+    CHECK(near(ring_span(0, 4), kPi / 2) && near(ring_span(1, 2), 2 * kPi / 10) && near(ring_span(1, 20), 2 * kPi / 20) &&
+          near(ring_span(2, 3), 2 * kPi / 14));
+}
+
+// A tree of one ring answers as Model does, step for step.
+static void test_tree_flat_same() {
+    uint32_t seed = 12345;
+    auto rnd = [&]() { return seed = seed * 1664525u + 1013904223u, (seed >> 8) & 0xFFFF; };
+    for (int round = 0; round < 200; ++round) {
+        const int count = 1 + static_cast<int>(rnd() % 30);
+        const bool hold = rnd() % 2;
+        Model m(count, hold, 1000, 40);
+        RingSet rs;
+        rs.r[0] = 40, rs.r[1] = rs.r[2] = rs.r[3] = 200;
+        TreeModel t(flat_tree(count), hold, 1000, rs);
+        for (int i = 0; i < 40; ++i) {
+            Inputs in = tptr(static_cast<float>(rnd() % 360), static_cast<float>(rnd() % 400));
+            const uint32_t what = rnd() % 40;
+            in.left_click = what == 0;
+            in.right_click = what == 1;
+            in.escape = what == 2;
+            in.turn = what == 3 ? 1 : what == 4 ? -1 : 0;
+            in.hold_released = what == 5 || what == 6;
+            in.release_ms = what == 5 ? 1100 : 5000;
+            if (what == 7) in.dx = NAN;
+            const Step a = m.step(in), b = t.step(in);
+            CHECK(a.kind == b.kind && a.choice == b.choice && a.highlight == b.highlight && a.page == b.page);
+            CHECK(m.hold_mode() == t.hold_mode());
+            if (a.kind != Step::None) break;
+        }
+    }
+}
+
+static void test_tree_open() {
+    RingSet rs = ring_set(1920, 1080, 1.0f, 3);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2, r2 = (rs.r[2] + rs.r[3]) / 2;
+    TreeModel m(sample_tree(), false, 0, rs);
+    CHECK(m.open_rings() == 1);
+    // Orders (120 degrees) has no sub-entries: nothing opens
+    Step st = m.step(tptr(240, r0));
+    CHECK(st.highlight == 2 && m.open_rings() == 1 && m.pointer_ring() == 0);
+    // Pets (the top) opens its three, centred on the top, 36 degrees each
+    st = m.step(tptr(0, r0));
+    CHECK(st.highlight == 0 && m.open_rings() == 2 && m.open_node(0) == 0 && m.page_items(1) == 3);
+    CHECK(near(m.sector_center(1, 1), 0) && near(m.sector_center(1, 0), -2 * kPi / 10) && near(m.span(1), 2 * kPi / 10));
+    // straight out: Bear, the middle one; it has none, so the ring stays as it is
+    st = m.step(tptr(0, r1));
+    CHECK(st.highlight == 4 && m.open_rings() == 2 && m.pointer_ring() == 1);
+    // in the second ring beside the band: nothing highlighted, the ring stays open
+    st = m.step(tptr(180, r1));
+    CHECK(st.highlight == -1 && m.open_rings() == 2 && m.open_node(0) == 0);
+    // Wolf (36 degrees to the left) opens the third ring, centred on Wolf
+    st = m.step(tptr(-36, r1));
+    CHECK(st.highlight == 3 && m.open_rings() == 3 && m.open_node(1) == 3 && near(m.sector_center(2, 0), -2 * kPi / 10 - kPi / 14));
+    // out to Call, then far beyond the last ring: still Call
+    float call_deg = (m.sector_center(2, 0)) * 180.0f / kPi;
+    st = m.step(tptr(call_deg, r2));
+    CHECK(st.highlight == 7 && m.pointer_ring() == 2);
+    st = m.step(tptr(call_deg, rs.r[3] + 500));
+    CHECK(st.highlight == 7 && m.open_rings() == 3);
+    // through the second ring over Fox on the way back: Fox has none, so Wolf's ring closes
+    st = m.step(tptr(36, r1));
+    CHECK(st.highlight == 5 && m.open_rings() == 2);
+    // the middle: nothing highlighted, the second ring stays
+    st = m.step(tptr(0, rs.r[0] * 0.5f));
+    CHECK(st.highlight == -1 && m.open_rings() == 2 && m.pointer_ring() == -1);
+    // back in the first ring on Tools: its ring replaces Pets'
+    st = m.step(tptr(120, r0));
+    CHECK(st.highlight == 1 && m.open_rings() == 2 && m.open_node(0) == 1 && m.page_items(1) == 1 && near(m.sector_center(1, 0), 2 * kPi / 3));
+    // on Orders: Tools' ring closes
+    st = m.step(tptr(240, r0));
+    CHECK(m.open_rings() == 1 && st.kind == Step::None);
+}
+
+static void test_tree_pick() {
+    RingSet rs = ring_set(1920, 1080, 1.0f, 3);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2;
+    // a click on an entry with sub-entries does nothing; on one without picks it
+    TreeModel m(sample_tree(), false, 0, rs);
+    Inputs in = tptr(0, r0);
+    in.left_click = true;
+    Step st = m.step(in);
+    CHECK(st.kind == Step::None && st.highlight == 0 && m.open_rings() == 2);
+    in = tptr(0, r1);
+    in.left_click = true;
+    st = m.step(in);
+    CHECK(st.kind == Step::Pick && st.choice == 4);
+    // the hold key let go on an entry with sub-entries: open for a click, however late
+    TreeModel h(sample_tree(), true, 1000, rs);
+    in = tptr(0, r0);
+    in.hold_released = true;
+    in.release_ms = 9000;
+    st = h.step(in);
+    CHECK(st.kind == Step::None && !h.hold_mode() && h.open_rings() == 2);
+    // let go on one without: picked
+    TreeModel h2(sample_tree(), true, 1000, rs);
+    h2.step(tptr(0, r0));
+    in = tptr(36, r1);
+    in.hold_released = true;
+    in.release_ms = 9000;
+    st = h2.step(in);
+    CHECK(st.kind == Step::Pick && st.choice == 5);
+    // let go late beside the band, or in the middle: cancelled; early: a tap
+    TreeModel h3(sample_tree(), true, 1000, rs);
+    h3.step(tptr(0, r0));
+    in = tptr(180, r1);
+    in.hold_released = true;
+    in.release_ms = 9000;
+    CHECK(h3.step(in).kind == Step::Cancel);
+    TreeModel h4(sample_tree(), true, 1000, rs);
+    in = tptr(0, 1);
+    in.hold_released = true;
+    in.release_ms = 1100;
+    CHECK(h4.step(in).kind == Step::None && !h4.hold_mode());
+}
+
+static void test_tree_back() {
+    RingSet rs = ring_set(1920, 1080, 1.0f, 3);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2;
+    TreeModel m(sample_tree(), false, 0, rs);
+    m.step(tptr(0, r0));
+    m.step(tptr(-36, r1));
+    CHECK(m.open_rings() == 3);
+    // Esc on Wolf: its ring closes and stays closed while the pointer rests on Wolf
+    Inputs in = tptr(-36, r1);
+    in.escape = true;
+    Step st = m.step(in);
+    CHECK(st.kind == Step::None && m.open_rings() == 2 && st.highlight == 3);
+    st = m.step(tptr(-36, r1));
+    CHECK(m.open_rings() == 2);
+    // away to Bear and back: it opens again
+    m.step(tptr(0, r1));
+    m.step(tptr(-36, r1));
+    CHECK(m.open_rings() == 3);
+    // a right click from the middle steps back twice, the third cancels
+    in = tptr(0, 1);
+    in.right_click = true;
+    CHECK(m.step(in).kind == Step::None && m.open_rings() == 2);
+    CHECK(m.step(in).kind == Step::None && m.open_rings() == 1);
+    CHECK(m.step(in).kind == Step::Cancel);
+}
+
+// Esc over an outer ring's entry whose angle belongs to a neighbour of the parent: the step back shows the ring below, and
+// what the pointer is over there opens nothing by itself and is not picked by a click or a release of the same moment.
+static void test_tree_back_over_a_neighbour() {
+    // eight entries in the first ring (45 degrees each), each with eight of its own (36 degrees each)
+    std::vector<int32_t> parents(8, -1);
+    for (int p = 0; p < 8; ++p)
+        for (int i = 0; i < 8; ++i) parents.push_back(p);
+    Tree t;
+    CHECK(build_tree(parents.data(), static_cast<int>(parents.size()), &t) == TreeError::None);
+    RingSet rs = ring_set(1920, 1080, 1.0f, 2);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2;
+    TreeModel m(t, false, 0, rs);
+    m.step(tptr(0, r0));
+    m.step(tptr(90, r1));  // an entry of the first one, straight above the third (90 degrees)
+    CHECK(m.open_node(0) == 0 && m.open_rings() == 2);
+    Inputs in = tptr(90, r1);
+    in.escape = true;
+    Step st = m.step(in);
+    CHECK(st.kind == Step::None && m.open_rings() == 1 && st.highlight == 2);
+    st = m.step(tptr(90, r1));  // resting there
+    CHECK(m.open_rings() == 1 && st.highlight == 2);
+    in = tptr(90, r1);
+    in.escape = true;
+    CHECK(m.step(in).kind == Step::Cancel);  // the second Esc cancels, as with any wheel of one open ring
+
+    // away and back: it opens
+    TreeModel n(t, false, 0, rs);
+    n.step(tptr(0, r0));
+    n.step(tptr(90, r1));
+    in = tptr(90, r1);
+    in.right_click = true;
+    n.step(in);
+    n.step(tptr(135, r0));
+    CHECK(n.open_node(0) == 3);
+    n.step(tptr(90, r0));
+    CHECK(n.open_node(0) == 2);
+
+    // the same with a neighbour that can be picked: Esc and a click, or the hold key let go, in one frame pick nothing
+    for (int hold = 0; hold < 2; ++hold) {
+        std::vector<int32_t> flat(8, -1);
+        for (int i = 0; i < 8; ++i) flat.push_back(0);
+        Tree u;
+        CHECK(build_tree(flat.data(), static_cast<int>(flat.size()), &u) == TreeError::None);
+        TreeModel k(u, hold != 0, 0, rs);
+        k.step(tptr(0, r0));
+        k.step(tptr(90, r1));
+        in = tptr(90, r1);
+        in.escape = true;
+        in.left_click = hold == 0;
+        in.hold_released = hold != 0;
+        in.release_ms = 9000;
+        st = k.step(in);
+        CHECK(st.kind == Step::None && k.open_rings() == 1 && !k.hold_mode());
+        in = tptr(90, r1);
+        in.left_click = true;
+        st = k.step(in);
+        CHECK(st.kind == Step::Pick && st.choice == 2);  // the next click is meant
+    }
+}
+
+// The labels of a wheel with sub-entries: lines of the longest width label_room allows do not run into each other, from
+// one ring to the next or beside each other, at the interface scales up to 1 (above, a corner may touch by a few pixels).
+static void test_label_room() {
+    CHECK(near(label_room(0, 2 * kPi / 10, 100, 200, 158), 2 * 158 * std::sin(kPi / 10) * 0.92f, 0.01f));  // the top: the chord
+    CHECK(near(label_room(kPi / 2, 2 * kPi / 10, 100, 200, 158), 92, 0.01f));                              // the side: the depth
+    CHECK(label_room(0.7f, 2 * kPi, 50, 150, 108) > 0);
+    struct Box { float x, y, w; };
+    const struct { float w, h, scale; } screens[] = {{1280, 800, 0.8f}, {1280, 800, 1}, {1920, 1080, 0.8f}, {1920, 1080, 1}, {3840, 2160, 2}};
+    for (const auto& sc : screens) {
+        const RingSet rs = ring_set(sc.w, sc.h, sc.scale, 3);
+        for (int p1 = 0; p1 < 8; ++p1)
+            for (int p2 = 0; p2 < 8; ++p2) {
+                std::vector<Box> boxes;
+                float centre = 0;
+                for (int level = 0; level < 3; ++level) {
+                    const float r0 = level == 0 ? rs.r[0] : rs.r[level] + 2.0f * sc.scale, r1 = rs.r[level + 1];
+                    const float mid = (r0 + r1) * 0.5f + (r1 - r0) * 0.08f, sp = ring_span(level, 8);
+                    if (level == 1) centre = sector_center(p1, 8);
+                    if (level == 2) centre += (static_cast<float>(p2) - 3.5f) * ring_span(1, 8);
+                    for (int s = 0; s < 8; ++s) {
+                        const float a = level == 0 ? sector_center(s, 8) : centre + (static_cast<float>(s) - 3.5f) * sp;
+                        Box b;
+                        polar(a, mid, &b.x, &b.y);
+                        b.w = std::fmin(label_room(a, sp, r0, r1, mid), 200.0f * sc.scale);
+                        boxes.push_back(b);
+                    }
+                }
+                bool apart = true;
+                for (size_t i = 0; i < boxes.size(); ++i)
+                    for (size_t j = 0; j < i; ++j)
+                        apart = apart && !((boxes[i].w + boxes[j].w) * 0.5f - std::fabs(boxes[i].x - boxes[j].x) > 1.0f &&
+                                           16.0f * sc.scale - std::fabs(boxes[i].y - boxes[j].y) > 1.0f);
+                CHECK(apart);
+            }
+    }
+}
+
+static void test_sentence_lines() {
+    auto px = [](std::string_view v) { return static_cast<float>(v.size()); };
+    CHECK((sentence_lines("One two. Three. Four", 100, px) == std::vector<std::string>{"One two. Three. Four"}));
+    CHECK((sentence_lines("One two. Three. Four", 15, px) == std::vector<std::string>{"One two. Three", "Four"}));
+    CHECK((sentence_lines("One two. Three. Four", 6, px) == std::vector<std::string>{"One...", "Three", "Four"}));
+    CHECK(sentence_lines("", 6, px).empty());
+}
+
+static void test_tree_pages() {
+    // one parent with 20 sub-entries, and 11 more entries beside it in the first ring
+    std::vector<int32_t> parents(12, -1);
+    for (int i = 0; i < 20; ++i) parents.push_back(0);
+    Tree t;
+    CHECK(build_tree(parents.data(), static_cast<int>(parents.size()), &t) == TreeError::None && t.rings == 2);
+    RingSet rs = ring_set(1920, 1080, 1.0f, 2);
+    const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2;
+    TreeModel m(t, false, 0, rs);
+    m.step(tptr(0, r0));
+    CHECK(m.open_rings() == 2 && m.pages(1) == 3 && m.page_items(1) == 8 && near(m.span(1), 2 * kPi / 10));
+    // the mouse wheel in the second ring turns its page; the first ring keeps its own
+    Inputs in = tptr(0, r1);
+    in.turn = 1;
+    Step st = m.step(in);
+    CHECK(m.page(1) == 1 && m.page(0) == 0 && st.page == 0 && m.open_rings() == 2 && st.highlight >= 12 + 8);
+    in.turn = 1;
+    m.step(in);
+    CHECK(m.page(1) == 2 && m.page_items(1) == 4);
+    in.turn = 1;
+    m.step(in);
+    CHECK(m.page(1) == 0);
+    // in the first ring it turns the first ring's page and closes the second
+    in = tptr(0, r0);
+    in.turn = 1;
+    st = m.step(in);
+    CHECK(m.page(0) == 1 && st.page == 1 && m.open_rings() == 1 && st.highlight == 8);
+    // in the middle it turns the outermost open ring's page
+    in.turn = -1;
+    m.step(in);
+    CHECK(m.page(0) == 0 && m.open_rings() == 2);
+    in = tptr(0, 1);
+    in.turn = 1;
+    m.step(in);
+    CHECK(m.page(1) == 1 && m.page(0) == 0);
+}
+
 int main() {
     test_pages();
     test_rings();
@@ -311,6 +641,16 @@ int main() {
     test_model_cancel();
     test_model_hold();
     test_model_pages();
+    test_tree_build();
+    test_ring_set();
+    test_tree_flat_same();
+    test_tree_open();
+    test_tree_pick();
+    test_tree_back();
+    test_tree_back_over_a_neighbour();
+    test_label_room();
+    test_sentence_lines();
+    test_tree_pages();
     if (g_fail == 0) std::printf("wheel_math: %d checks passed\n", g_checks);
     return g_fail == 0 ? 0 : 1;
 }
