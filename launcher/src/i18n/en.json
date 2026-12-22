@@ -11114,7 +11114,7 @@
     "failedTitle": "The update didn't go in",
     "why": {
       "notChecked": "Couldn't check {name}. Check again.",
-      "sourceMoved": "{name} now names another place to update from. Confirm it in the mod's menu, then check again.",
+      "sourceMoved": "The update source of {name} has moved. It has to be confirmed first.",
       "notNewer": "{name} has no newer version.",
       "noChecksum": "Kiln has no way to check the download of {name}. Get it from its page.",
       "needsNewerKiln": "{name} {version} needs a newer Kiln.",
