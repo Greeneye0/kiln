@@ -54,4 +54,7 @@
     </MSBuild>
     <WriteLinesToFile File="$(OutDir)bake-fixtures.txt" Lines="@(_KilnBakeFixturesTarget->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
+  <ItemGroup>
+    <Compile Include="../Kiln.Host.Tests/TestLinks.cs" Link="Shared/TestLinks.cs" />
+  </ItemGroup>
 </Project>

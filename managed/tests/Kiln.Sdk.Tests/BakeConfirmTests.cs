@@ -46,7 +46,7 @@ public sealed class BakeConfirmTests
             var mod = Directory.CreateDirectory(Path.Combine(root, "mod")).FullName;
             var other = Path.Combine(root, "other");
             PutAll(other, "fx", "");
-            Directory.CreateSymbolicLink(Path.Combine(mod, "skills"), Path.Combine(other, "skills"));
+            TestLinks.Directory(Path.Combine(mod, "skills"), Path.Combine(other, "skills"));
             if (clean) BakedOutputs.Clean(mod, "fx");
             else Baker.Put(mod, Baker.SkillsFile("fx"), null, "skills", new BakeResult(), new BakeOptions());
             Assert.True(File.Exists(Path.Combine(other, Baker.SkillsFile("fx"))));
@@ -88,16 +88,16 @@ public sealed class BakeConfirmTests
             PutAll(outside, "fx", "");
             Directory.CreateDirectory(mod);
             // the mod's blocks, quests and skills folders are links to another folder
-            Directory.CreateSymbolicLink(Path.Combine(mod, "blocks"), Path.Combine(outside, "blocks"));
-            Directory.CreateSymbolicLink(Path.Combine(mod, "quests"), Path.Combine(outside, "quests"));
-            Directory.CreateSymbolicLink(Path.Combine(mod, "skills"), Path.Combine(outside, "skills"));
+            TestLinks.Directory(Path.Combine(mod, "blocks"), Path.Combine(outside, "blocks"));
+            TestLinks.Directory(Path.Combine(mod, "quests"), Path.Combine(outside, "quests"));
+            TestLinks.Directory(Path.Combine(mod, "skills"), Path.Combine(outside, "skills"));
             Assert.Equal(["vfx/spark"], VfxNative.BakedNames(mod, "fx"));
             Assert.NotNull(NativeExport.BakedFile(mod, "fx"));
             Assert.Single(GameTree.BakedFile(mod, "fx"));
             // a link as the file itself
             var mod2 = Path.Combine(root, "mod2");
             Directory.CreateDirectory(Path.Combine(mod2, "blocks", "generated"));
-            File.CreateSymbolicLink(Path.Combine(mod2, Baker.VfxFile("fx")), Path.Combine(outside, Baker.VfxFile("fx")));
+            TestLinks.File(Path.Combine(mod2, Baker.VfxFile("fx")), Path.Combine(outside, Baker.VfxFile("fx")));
             Assert.Equal(["vfx/spark"], VfxNative.BakedNames(mod2, "fx"));
             Assert.False(Baker.IsBaked(Path.Combine(mod2, Baker.VfxFile("fx"))));
             // a path that leaves the folder
