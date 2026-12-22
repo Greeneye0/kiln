@@ -2,11 +2,15 @@
 //! items that may have been in its chests. Whatever of them was in the world, the game leaves out, with what was inside, and the
 //! world's next save makes that final. Kiln's record names the kinds of things, not where or how many were placed.
 //!
+//! Placed things Kiln kept as plain ones of the game (a stand-in under the thing's own GUID) are not lost; they are said too.
+//!
 //! Kiln.Content sees it at the world's load and copies the world first (managed/services/Kiln.Content/GameDataMissing.Placed.cs).
 //! This check reads its lines of the latest boot in `kiln/logs/kiln.log`:
 //! - `missing gamedata: world <id> was saved with things from mods that this start does not have. Placeable things: <mod> (not
 //!   loaded): <names>; and items that may have been in its chests: <mod> (...): <names>. Whatever of them ...` (with only items:
 //!   `Items that may have been in its chests: ...`)
+//! - `missing gamedata: world <id> holds things from mods that this start does not have, which stay in it as plain ones of the
+//!   game until the mod is back: <mod> (...): <names>[. Kiln copies the world first all the same]`
 //! - `missing gamedata: the copy of world <id> from before that is kiln/backups/new-build/<copy> in the game folder ...`
 //! - `missing gamedata: world <id> is NOT copied (<why>). ...`
 //!
@@ -22,6 +26,9 @@ use std::path::Path;
 const PREFIX: &str = "missing gamedata: ";
 const COPIES: &str = "kiln/backups/new-build/";
 const SAVED_WITH: &str = "was saved with things from mods that this start does not have. ";
+const KEPT: &str = "holds things from mods that this start does not have, which stay in it as plain ones of the game until the mod is back: ";
+/// What follows the things on the KEPT line when nothing else is missing.
+const KEPT_COPY: &str = ". Kiln copies the world first all the same";
 const PLACED: &str = "Placeable things: ";
 const ITEMS: &str = "items that may have been in its chests: ";
 /// ITEMS when they come first.
@@ -36,6 +43,8 @@ pub struct WorldLoss {
     pub placed: String,
     /// The same for items.
     pub items: String,
+    /// Placed things that stand as plain ones of the game until their mod is back.
+    pub kept: String,
     /// The copy's folder in the game folder.
     pub copy: Option<String>,
     /// Why there is no copy.
@@ -76,6 +85,9 @@ pub fn parse(text: &str) -> BTreeMap<String, WorldLoss> {
                 };
                 let placed = by_mod(placed.strip_prefix(PLACED).unwrap_or(placed));
                 worlds.insert(id.to_string(), WorldLoss { placed, items: by_mod(items), ..Default::default() });
+            } else if let Some(what) = rest.strip_prefix(KEPT) {
+                // comes after the line of what is lost, when the world has one
+                worlds.entry(id.to_string()).or_default().kept = by_mod(what.strip_suffix(KEPT_COPY).unwrap_or(what));
             } else if let Some(why) = rest.strip_prefix("is NOT copied (").and_then(|r| r.split_once("). ")).map(|(why, _)| why)
                 && let Some(world) = worlds.get_mut(id)
             {
@@ -99,7 +111,10 @@ pub fn findings_from(worlds: &BTreeMap<String, WorldLoss>) -> Option<DoctorFindi
     if worlds.is_empty() {
         return None;
     }
-    let (placed, items) = (all(worlds, |w| &w.placed), all(worlds, |w| &w.items));
+    let (placed, items, kept) = (all(worlds, |w| &w.placed), all(worlds, |w| &w.items), all(worlds, |w| &w.kept));
+    if placed.is_empty() && items.is_empty() {
+        return Some(kept_finding(kept));
+    }
     let folder = all(worlds, |w| w.copy.as_deref().unwrap_or_default());
     let why = all(worlds, |w| w.not_copied.as_deref().unwrap_or_default());
     // neither: the log ends before Kiln said how the copy went
@@ -110,6 +125,7 @@ pub fn findings_from(worlds: &BTreeMap<String, WorldLoss>) -> Option<DoctorFindi
     for (key, value, words) in [
         ("placed", placed, "Placeable things"),
         ("items", items, "Items that may have been in its chests"),
+        ("kept", kept, "Still there as plain ones of the game until the mod is back"),
         ("folder", folder, "Kiln copied the world from before that to"),
         ("why", why, "Kiln could not copy the world first"),
     ] {
@@ -132,11 +148,34 @@ pub fn findings_from(worlds: &BTreeMap<String, WorldLoss>) -> Option<DoctorFindi
             "If the things are gone, put back a save from before that, then start through Kiln again.",
         ]
     };
-    Some(DoctorFinding {
+    Some(finding(
+        if reason == "notCopied" { Level::Problem } else { Level::Warning },
+        "A world was loaded without mod content it was saved with",
+        text,
+        args,
+        steps,
+    ))
+}
+
+/// Only placed things that stand as plain ones: nothing was lost.
+fn kept_finding(kept: String) -> DoctorFinding {
+    finding(
+        Level::Warning,
+        "A mod is missing: what it placed stands as plain things",
+        format!(
+            "This start does not have a mod whose things are placed in a world. Nothing of them is lost: they stand there as plain ones of the game, with what is in them, until the mod is back. The mod's own locks and rules do not hold meanwhile. Kept as plain ones: {kept}."
+        ),
+        BTreeMap::from([("reason".to_string(), "kept".to_string()), ("kept".to_string(), kept)]),
+        &["Install the missing mod again. If it is installed but had errors, update or repair it.", "Start through Kiln again."],
+    )
+}
+
+fn finding(level: Level, title: &str, text: String, args: BTreeMap<String, String>, steps: &[&str]) -> DoctorFinding {
+    DoctorFinding {
         id: "missing-content".into(),
         check: Check::MissingContent,
-        level: if reason == "notCopied" { Level::Problem } else { Level::Warning },
-        title: "A world was loaded without mod content it was saved with".into(),
+        level,
+        title: title.into(),
         text,
         args,
         fix: Some(Fix {
@@ -153,7 +192,7 @@ pub fn findings_from(worlds: &BTreeMap<String, WorldLoss>) -> Option<DoctorFindi
             blocked: None,
         }),
         fingerprint: None,
-    })
+    }
 }
 
 /// Runs the check against the bounded tail of `<game>/kiln/logs/kiln.log` (read-only).
@@ -171,13 +210,21 @@ pub(crate) fn report_finding(text: &str) -> Option<crate::report::Finding> {
     let worlds = parse(text);
     let found = findings_from(&worlds)?;
     let part = |key: &str, words: &str| found.args.get(key).map(|v| format!(" {words}: {v}.")).unwrap_or_default();
+    if found.args["reason"] == "kept" {
+        return Some(crate::report::Finding {
+            id: found.id.clone(),
+            level: found.level,
+            text: format!("At the last start a mod was missing whose things are placed in a world; they stand there as plain ones, nothing lost.{}", part("kept", "Kept")),
+        });
+    }
     Some(crate::report::Finding {
         id: found.id.clone(),
         level: found.level,
         text: format!(
-            "At the last start a world was loaded without things from mods it was saved with; whatever of them was in it is gone with its next save.{}{}{}{}",
+            "At the last start a world was loaded without things from mods it was saved with; whatever of them was in it is gone with its next save.{}{}{}{}{}",
             part("placed", "Placeable things"),
             part("items", "Items that may have been in its chests"),
+            part("kept", "Still there as plain ones"),
             part("folder", "Kiln copied the world from before that to"),
             if found.args["reason"] == "notCopied" { " Kiln could not copy the world first (kiln.log says why)." } else { "" },
         ),
@@ -247,6 +294,27 @@ mod tests {
         assert_eq!(findings_from(&parse(&one)).unwrap().args["reason"], "notCopied");
         // the log ends while the copy is made
         assert_eq!(findings_from(&parse(&boot(&[misses(A, CHEST)]))).unwrap().args["reason"], "unknown");
+    }
+
+    fn keeps(id: &str, what: &str) -> String {
+        format!("world {id} holds things from mods that this start does not have, which stay in it as plain ones of the game until the mod is back: {what}")
+    }
+
+    #[test]
+    fn things_that_stay_as_plain_ones_are_said_as_kept_not_lost() {
+        let what = "chestmod (not loaded): Big Chest";
+        let only = boot(&[keeps(A, &format!("{what}. Kiln copies the world first all the same")), format!("world {A} as it was loaded (revision 5) is copied in kiln/backups/new-build/1-missing-mods in the game folder (3 ms); nothing was lost when it was loaded")]);
+        let f = findings_from(&parse(&only)).unwrap();
+        assert_eq!((f.level, f.args["reason"].as_str(), f.args["kept"].as_str()), (Level::Warning, "kept", "chestmod: Big Chest"));
+        assert!(!f.text.contains("left out") && f.text.contains("chestmod: Big Chest"), "{}", f.text);
+        assert_eq!(f.fix.unwrap().steps.len(), 2);
+        assert!(report_finding(&only).unwrap().text.contains("nothing lost"));
+
+        // next to things that are lost, they are named with them
+        let both = boot(&[misses(A, "Placeable things: benchmod (not loaded): Bench"), keeps(A, what), copied(A, "1-missing-mods")]);
+        let f = findings_from(&parse(&both)).unwrap();
+        assert_eq!((f.args["reason"].as_str(), f.args["placed"].as_str(), f.args["kept"].as_str()), ("copied", "benchmod: Bench", "chestmod: Big Chest"));
+        assert!(f.text.contains("Still there as plain ones"), "{}", f.text);
     }
 
     #[test]

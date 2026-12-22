@@ -562,7 +562,7 @@ describe("Kiln Doctor", () => {
         fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
       });
       // "unknown": kiln.log ends before Kiln said how the copy went (kiln-manage doctor/missing_content.rs gives the steps of "notCopied")
-      for (const [reason, key] of [["copied", "copied"], ["notCopied", "notCopied"], ["unknown", "notCopied"]] as const) {
+      for (const [reason, key] of [["copied", "copied"], ["notCopied", "notCopied"], ["unknown", "notCopied"], ["kept", "kept"]] as const) {
         expect(doctorSteps(t, finding(reason)), `${name} ${reason}`).toEqual(table[`doctor.steps.missing-content.${key}`].split("\n").filter(Boolean));
       }
     }

@@ -8797,7 +8797,10 @@
         "placed": "Platzierbare Dinge: {placed}.",
         "items": "Gegenstände, die in ihren Truhen gewesen sein können: {items}.",
         "copied": "Kiln hat die Welt von davor nach {folder} kopiert.",
-        "notCopied": "Kiln konnte die Welt vorher nicht kopieren: {why}."
+        "notCopied": "Kiln konnte die Welt vorher nicht kopieren: {why}.",
+        "keptTitle": "Ein Mod fehlt: Was er platziert hat, steht als normale Gegenstände da",
+        "keptText": "Diesem Start fehlt ein Mod, dessen Dinge in einer Welt platziert sind. Nichts davon geht verloren: Sie stehen dort als normale Gegenstände des Spiels, mit ihrem Inhalt, bis der Mod wieder da ist. Die eigenen Schlösser und Regeln des Mods gelten solange nicht.",
+        "kept": "Als normale Gegenstände erhalten: {kept}."
       },
       "voxel-store": {
         "title": "Welt überschreitet den Vanilla-Bauspeicher",
@@ -8844,7 +8847,8 @@
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
         "notCopied": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln.",
-        "unknown": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln."
+        "unknown": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln.",
+        "kept": "Installiere den fehlenden Mod erneut. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStarte erneut über Kiln."
       },
       "voxel-store": "Schließe speicherintensive Apps (wie Browser oder andere Spiele), bevor du große Welten lädst, damit Kiln genug freien Arbeitsspeicher hat.\nWenn du ein manuelles Limit gesetzt hast, öffne {config} und erhöhe {setting} (oder setze es auf 0, um verfügbaren RAM automatisch zu nutzen).",
       "compat-layers": "Klicke unten unter „Windows-Einstellungen“ auf „Reparieren“. Windows fragt einmal nach der Zustimmung eines Administrators, und Rückgängig stellt es wieder her.\nOder ändere es selbst ({programs}): Rechtsklick auf das Programm, Eigenschaften > Kompatibilität öffnen, „Einstellungen für alle Benutzer ändern“ anklicken und „Programm als Administrator ausführen“ sowie jeden Kompatibilitätsmodus abwählen."

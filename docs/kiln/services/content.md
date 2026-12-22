@@ -1739,18 +1739,20 @@ name and the definition as kiln.content normalized it. It is saved with every wo
 world file on disk (also after `kill -9`, Kiln.Saves' generations).
 
 - **At world load**, right after the registries are ready (the native ready callback, before mods' `OnReady` and
-  ~10 s before the game reads the save), every recorded item that no loaded mod or pack defines gets a placeholder:
+  ~10 s before the game reads the save; in a world hosted in the game client, at the game's load step, before it makes the
+  first placed thing), every recorded item that no loaded mod or pack defines gets a placeholder:
   same GUID and id, the recorded base, field values and references (so max stacks, gear entities and looks stay
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
-  no loot, drops or knowledge. Saved stacks of it survive in bags and chests. In a world hosted in the game client the
-  placeholders may come after the game has read the chests (read from the game's code, not tested in a hosted game yet):
-  then only stacks in bags survive there.
-- **Placed things get no placeholder.** A chest, station or decoration whose mod is missing is left out of the world, with
-  what is inside it. Since 0.2.0-dev.33.23 Kiln copies the world before its next save makes that final
+  no loot, drops or knowledge. Saved stacks of it survive in bags and chests. If the load step of a hosted world does not
+  reach Kiln in time (kiln.log `no stand-ins for this load`), the placeholders come after the game has read the chests and
+  only stacks in bags survive. Not tested in a hosted game yet.
+- **Placed things** get a template stand-in where Kiln can hold them still (since 1.0, [gamedata.md](gamedata.md), "Stand-ins
+  for placed things"): chests, decor, benches, beds, signs, doors, levers and teleporters. Factories, plants and water
+  sources get none. Kiln copies the world before its next save all the same
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 - kiln.log: `missing content: 3 item(s) that nothing defines in this start have a stand-in, "[Missing: ...]": stacks of
   them in bags and chests stay: placeholder-items:Kiln_PH_Sword (0x3f56132f), ...`, and for the items that place something:
-  `What was placed in the world from Big Chest has no stand-in and does not stay: ...` (until 0.2.0-dev.33.22 the line said
+  `For what was placed in the world from Big Chest, see the "missing gamedata" lines of the world's load: ...` (until 0.2.0-dev.33.22 the line said
   only `are kept as placeholders (their saved stacks stay)`). `Content.Status().Placeholders` (Kiln.Admin
   `content_status`, see the requested change), `NewContent.Placeholders()`, `info()` `placeholders`, and
   `definitions()` (`"placeholder": true`, `mod`). A placeholder's references to its mod's own templates and models stay

@@ -116,9 +116,29 @@ wrong (a field that moved in the update), so this copy is from before the first 
 ## A world that misses a mod is copied first (0.2.0-dev.33.23)
 
 A chest, station or decoration from a mod stays in your world only while the game knows it. When the mod is missing for one
-start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves those things out as it
-loads the world, with everything inside them, and its next save makes that final. So Kiln copies the world first, whoever
-started the game: the Kiln Launcher, Steam's Play button, or a server's own start.
+start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves out what it does not know
+as it loads the world, with everything inside it, and its next save makes that final. Since 1.0 Kiln keeps most placed
+things as plain ones of the game (below). It still copies the world first, whoever started the game: the Kiln Launcher,
+Steam's Play button, or a server's own start.
+
+### What stays as a plain thing (since 1.0)
+
+Before the game reads a world, Kiln gives each placed thing of a missing mod a **stand-in** where it can: the game's own thing
+the mod's one was built on, with the same parts and at least as many slots, at the same place.
+
+- **Stays:** chests, decoration, crafting benches, beds (with their villager), signs, doors, levers and teleporters, with
+  their items, name, lock, text, links and open or shut. Items of a missing mod inside them stay as `[Missing: mod:item]`.
+- **Plain while the mod is away:** open, take out, put in and rename work as with the game's own. What the mod's own code did
+  does not, and **locks and rules the mod enforced by code don't hold while it is away.** Taking one down is allowed.
+- **Does not stay:** stations that work on their own (forges, drying racks and other factories), plants, water sources,
+  wells and barrels that hold water, anything else that goes on by itself, pets and villagers. kiln.log names each and why.
+  The copy has them.
+- **When the mod is back,** its next start has the mod's own thing again, with whatever changed meanwhile. A mod loaded while
+  the world runs takes effect at the next start: until then its things stay plain.
+- **Limits:** a world last saved by a Kiln before 0.2.0-dev.33.23 has no record to build stand-ins from. Removing Kiln, or a
+  start of the plain game, loses the things: only the copy and your backups help then. A game-hosted world needs the game's
+  load step to reach Kiln in time; when it does not, kiln.log says `no stand-ins for this load` and the copy covers it.
+  Stand-ins are new: they are tested without the game so far.
 
 - **With Kiln running:** every save of a world records which placeable things of mods the game had. When the world is loaded
   again and one of them is missing, Kiln copies that world and its own records of it, before the first save.
@@ -152,9 +172,7 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
   removed, or its `dinput8.dll` or `kiln/kiln-core.dll` gone. An idle start doesn't copy a world that was last saved without
   Kiln either: what mods had added is gone from it already.
 - **Worlds you host** (single-player and co-op): the check and the copy run there too, but they are not tested in a hosted
-  game yet. Until they are, back up a world yourself before you start it without one of its mods. In a hosted world the
-  game may read the chests before Kiln gives an item of a missing mod its stand-in, so Kiln counts such items too and copies
-  the world for them.
+  game yet. Until they are, back up a world yourself before you start it without one of its mods.
 - **Not checked:** a world Kiln has no record of in this game folder (it was never saved with Kiln here, a second game folder
   plays the same Steam saves, or the saves were moved without `kiln/data`). A world saved without this Kiln since its last
   record is checked against that record only. kiln.log says so in both cases, and the world is not copied. Things a mod adds
