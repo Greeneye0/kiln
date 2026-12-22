@@ -246,7 +246,7 @@ internal static class EquipmentPanel
     // (570, 400, 570) centred on its canvas, the stats box running past the right one, so the right of the screen is taken.
     // Nothing left of the middle reaches further than the stat labels, 616 units out in English
     // (docs/re/game-ui.md "The Character page's layout"). The panel stands at the screen's left edge, in what is left.
-    // kiln-game-value: measured on a picture of the page (docs/re/game-ui.md); a page laid out anew only moves the panel's place
+    // kiln-game-value: kept: measured on a picture of the page (docs/re/game-ui.md), not in the game's data; only places the panel (kiln#408, reviewed by Main)
     private const float PageLeft = 616, PageRight = 889;  // units from the canvas middle: the labels' and the stats box's outer edges
     private const float ClearOfLabels = PageLeft + 24;    // units left of the middle the panel stays out of
     private const float ClearOfSlots = 567;   // the outer column of slot tiles (tools, rings: no labels beside them)
