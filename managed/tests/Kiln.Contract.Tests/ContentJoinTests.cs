@@ -388,6 +388,73 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Null(_clientRegistry["recipes"]);
     }
 
+    private static readonly List<(string Source, string Document)> _documents = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDocumentApply(ulong owner, NativeStr document, NativeStr source, byte* report, nuint cap, nuint* len)
+    {
+        _documents.Add((source.ToString(), document.ToString()));
+        var text = Encoding.UTF8.GetBytes("{\"applied\":1,\"errors\":[],\"warnings\":[]}");
+        text.CopyTo(new Span<byte>(report, (int)cap));
+        *len = (nuint)text.Length;
+        return 0;
+    }
+
+    /// <summary>What the server sent and what matchServer puts back are two documents: kiln.content lays the first over this game's own
+    /// registry edits and the second under them (content.h kSyncSeq, kSyncPutBack), so a put-back named as a server value would take a
+    /// client-only mod's edit away, and a server value named as a put-back would be multiplied again by the client's copy of the mod.</summary>
+    [Fact]
+    public void What_only_this_game_changed_is_put_back_in_a_document_of_its_own()
+    {
+        Content.T->ApplyJson = &FakeDocumentApply;
+        _reserved = 0; _ready = 1;
+        Join();
+        _documents.Clear();
+        _registryExport = "{\"format\":1,\"@fields\":1,\"items\":{\"0x00000111\":{\"@name\":\"Logs\",\"maxStackSize\":20}}}";
+        typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [25UL]);
+        // on its way; this game has the same mod (its own value of the field differs) and one that changes another field here alone
+        _registryExport = "{\"format\":1,\"@fields\":2,\"items\":{\"0x00000111\":{\"@name\":\"Logs\",\"maxStackSize\":40,\"rarity\":3}}}";
+        typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        _loop.Pump();
+        Assert.Equal(["server sync: put back", "server sync"], _documents.Select(d => d.Source));
+        var putBack = JsonNode.Parse(_documents[0].Document)!["items"]!["0x00000111"]!.AsObject();
+        Assert.Equal(1, putBack["rarity"]!["mul"]!.GetValue<int>());
+        Assert.False(putBack.ContainsKey("maxStackSize"));
+        var sent = JsonNode.Parse(_documents[1].Document)!["items"]!["0x00000111"]!.AsObject();
+        Assert.Equal(20, sent["maxStackSize"]!.GetValue<int>());
+        Assert.False(sent.ContainsKey("rarity"));
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Equal((2, 1), (ContentSync.Status.Applied, ContentSync.Status.Reset));
+    }
+
+    /// <summary>1.0: a field that goes back to the game's whatever the server sent (a door whose animation differs from the server's,
+    /// ContentSync.OnServerState) goes with the server's values, over this game's own edits, and is no put-back of matchServer.</summary>
+    [Fact]
+    public void A_field_the_server_may_not_decide_goes_back_with_the_servers_values()
+    {
+        Content.T->ApplyJson = &FakeDocumentApply;
+        _reserved = 0; _ready = 1;
+        var door = Guid.Parse("0a0b0c0d-0102-0304-0506-0708090a0b0c");
+        ContentSync.OnServerState(() => [("templates", door, "a-mod.door.prop", "model")]);
+        try
+        {
+            Join();
+            _documents.Clear();
+            _registryExport = $"{{\"format\":1,\"@fields\":1,\"templates\":{{\"{door}\":{{\"@name\":\"a-mod.door.prop\",\"model\":7}}}}}}";
+            typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [25UL]);
+            _registryExport = $"{{\"format\":1,\"@fields\":2,\"templates\":{{\"{door}\":{{\"@name\":\"a-mod.door.prop\",\"model\":9,\"hp\":3}}}}}}";
+            typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+            _loop.Pump();
+        }
+        finally { ContentSync.OnServerState(() => []); }
+        Assert.Equal(["server sync: put back", "server sync"], _documents.Select(d => d.Source));
+        var putBack = JsonNode.Parse(_documents[0].Document)!["templates"]![door.ToString()]!.AsObject();
+        Assert.True(putBack.ContainsKey("hp"));
+        Assert.False(putBack.ContainsKey("model"));
+        var sent = JsonNode.Parse(_documents[1].Document)!["templates"]![door.ToString()]!.AsObject();
+        Assert.Equal(1, sent["model"]!["mul"]!.GetValue<int>());
+    }
+
     private static JsonObject _clientStage = new();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

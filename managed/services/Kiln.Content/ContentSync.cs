@@ -133,7 +133,7 @@ public static unsafe class ContentSync
     internal sealed record AckMsg(uint StateId, byte Result, uint Applied, uint Reset, uint Errors, uint Millis, string Detail)
     {
         public void Encode(NetWriter w) =>
-            w.UInt32(StateId).Byte(Result).VarUInt(Applied).VarUInt(Reset).VarUInt(Errors).VarUInt(Millis).String(Detail);
+            w.UInt32(StateId).Byte(Result).VarUInt(Applied).VarUInt(Reset).VarUInt(Errors).VarUInt(Millis).String(Wire.Cut(Detail, 4096));  // the reader's limit
 
         public static AckMsg Decode(ref NetReader r) =>
             new(r.UInt32(), r.Byte(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), r.String(4096));
@@ -1908,8 +1908,13 @@ public static unsafe class ContentSync
         server.Remove("@definitions");
         var ours = MachineLocal();
         RemoveMachineLocal(server, ours);
+        // a door that must not move as this game's own does goes back to the game's whatever the server sent: with the server's values, on top
         PutBack(server, _serverState);
-        var reset = SyncSettings.Current.MatchServer ? AddResets(server, ours) : 0;
+        // matchServer's put-backs are a document of their own, first: kiln.content keeps them below this game's registry edits, and what the
+        // server sent above everything (content.h kSyncSeq). The server's value wins where both name one field.
+        var putBack = new JsonObject { ["format"] = 1 };
+        var reset = SyncSettings.Current.MatchServer ? AddResets(server, ours, putBack) : 0;
+        var (putBackApplied, putBackErrors, putBackRc) = reset > 0 ? ApplyJson(putBack.ToJsonString(), PutBackSource) : (0, [], ContentNative.Ok);
         // Load sequences and their effective rules first. No item may select them until this client's registry/graph accepts them.
         var nonSlots = server.DeepClone().AsObject();
         nonSlots.Remove("itemdata");
@@ -1924,6 +1929,9 @@ public static unsafe class ContentSync
             errors.AddRange(slotErrors);
             if (rc == ContentNative.Ok) rc = slotRc;
         }
+        applied += putBackApplied;
+        errors.AddRange(putBackErrors);
+        if (rc == ContentNative.Ok) rc = putBackRc;
         errors.InsertRange(0, defErrors);
         errors.InsertRange(0, programErrors);
         _appliedState = stateId;
@@ -1968,19 +1976,23 @@ public static unsafe class ContentSync
         }
     }
 
+    /// <summary>The source of matchServer's document (content.h kSyncPutBack): its values are no server values.</summary>
+    internal const string PutBackSource = "server sync: put back";
+
     /// <summary>Match the server: what this game changed on its own (local packs and mods; the sync layer must be off)
-    /// and the server did not goes back to the game's original ({"mul": 1} = the original value / list) in the
-    /// server's document. Returns how many entries were added.</summary>
-    private static int AddResets(JsonObject server, MachineLocalFields? keep = null)
+    /// and the server did not goes back to the game's original ({"mul": 1} = the original value / list) in
+    /// <paramref name="into"/>. Returns how many entries were added.</summary>
+    private static int AddResets(JsonObject server, MachineLocalFields? keep, JsonObject into)
     {
         if (ExportJson(Kinds, out _) is not { } localJson || JsonNode.Parse(localJson) is not JsonObject local) return 0;
-        return AddResets(server, local, keep);
+        return AddResets(server, local, keep, into);
     }
 
-    /// <summary><see cref="AddResets(JsonObject, MachineLocalFields?)"/> on this game's exported document: pure (tests). A machine-local field
-    /// (<paramref name="keep"/>) stays as this game has it.</summary>
-    internal static int AddResets(JsonObject server, JsonObject local, MachineLocalFields? keep = null)
+    /// <summary><see cref="AddResets(JsonObject, MachineLocalFields?, JsonObject)"/> on this game's exported document: pure (tests). A machine-local
+    /// field (<paramref name="keep"/>) stays as this game has it. Without <paramref name="into"/> they go in the server's document.</summary>
+    internal static int AddResets(JsonObject server, JsonObject local, MachineLocalFields? keep = null, JsonObject? into = null)
     {
+        into ??= server;
         var reset = 0;
         foreach (var section in ResetSections)
         {
@@ -1992,7 +2004,7 @@ public static unsafe class ContentSync
                 {
                     if (key.StartsWith('@') || keep?.Has(section, id, key) == true) continue;
                     if (server[section]?[id]?[key] is not null) continue;
-                    if (server[section] is not JsonObject ss) server[section] = ss = new JsonObject();
+                    if (into[section] is not JsonObject ss) into[section] = ss = new JsonObject();
                     if (ss[id] is not JsonObject sb) ss[id] = sb = new JsonObject { ["@name"] = lb["@name"]?.DeepClone() };
                     sb[key] = new JsonObject { ["mul"] = 1 };
                     reset++;
@@ -2027,8 +2039,8 @@ public static unsafe class ContentSync
         if (e2 != e1) problems.Add($"the state changed when applied on top: {Difference(e1, e2)}");
         t->RevertOwner(_owner);
         var empty = new JsonObject { ["format"] = 1 };
-        var reset = AddResets(empty);
-        var (a2, err2, _) = ApplyJson(empty.ToJsonString(), "sync round-trip: vanilla server");
+        var reset = AddResets(empty, null, empty);
+        var (a2, err2, _) = ApplyJson(empty.ToJsonString(), PutBackSource);
         var e3 = ExportJson(Kinds, out _) ?? "";
         var left = JsonNode.Parse(e3)?["@fields"]?.GetValue<int>() ?? -1;
         if (err2.Count > 0) problems.Add($"matching a vanilla server: {string.Join("; ", err2.Take(4))}");

@@ -69,7 +69,8 @@ public sealed partial class UiKit
     {
         if (!(scrollMax > 0.5f) || !(y1 > y0))
         {
-            _railDrag = null;
+            // only its own drag: the thumb held on another rail of the window (a page with two scrolled regions) stays held
+            if (_railDrag is { } own && Math.Abs(own.X - x) < 1 && Math.Abs(own.Y0 - y0) < 1) _railDrag = null;
             return;
         }
         var w = U(4);
@@ -95,7 +96,9 @@ public sealed partial class UiKit
         {
             // a frame the kit's rails were not asked in before (a page left and back): a button found down is not known to
             // have been pressed here
-            _railWasDown = frame == 0 || frame == _railFrame + 1 ? _railDown : down;
+            var follows = frame == 0 || frame == _railFrame + 1;
+            _railWasDown = follows ? _railDown : down;
+            if (!follows) _railDrag = null;  // nor is the thumb held then still held now
             (_railDown, _railFrame) = (down, frame);
         }
         if (!_railDown) _railDrag = null;

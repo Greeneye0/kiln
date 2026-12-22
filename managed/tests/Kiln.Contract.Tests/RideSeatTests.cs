@@ -60,6 +60,23 @@ public sealed class RideSeatTests
         }
     }
 
+    // kiln.pets asks which body an owner rides: only a seated rider has one
+    [Fact]
+    public void OnlyASeatedRiderHasAMountBody()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var pending = seats.Board(binding);
+        Step(seats);
+        Assert.Null(seats.BodyOf(new EntityId(16)));
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.Equal(new EntityId(8000), seats.BodyOf(new EntityId(16)));
+        Assert.Null(seats.BodyOf(new EntityId(17)));
+        seats.End(pending.Id, 0, forced: true);
+        Assert.Null(seats.BodyOf(new EntityId(16)));
+    }
+
     [Fact]
     public void ExactExpiredReceiptCompletesExitButUnavailableQueryKeepsTheHold()
     {

@@ -5668,6 +5668,7 @@
       "emfTooNew": "Nécessite {dep} ; vous avez {found}, trop récent.",
       "emfWithEmf": "Il est fourni avec la version d'EMF : ajoutez le zip d'EMF avec Ajouter des mods.",
       "emfUpdateWithEmf": "Une version plus récente est fournie avec celle d'EMF : ajoutez le zip d'EMF avec Ajouter des mods.",
+      "emfLuaKiln": "Kiln fournit lui-même cette version : mettez Kiln à jour et retirez le mod lua d'EMF si vous l'avez ajouté.",
       "emfSwitchOn": "Activez-le dans cette liste.",
       "emfNotLoadingTip": "Sa propre ligne dit pourquoi.",
       "emfTooNewTip": "Cherchez une mise à jour de ce mod.",

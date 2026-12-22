@@ -34,11 +34,15 @@ internal sealed partial class PetRoster
         public int LyingTries;        // steps the pet's decorative body could not be removed
         public bool LaidAside;        // the pet's decorative body went for the revived one: a revive that fails lays one down again
         public double LaidAsideAt;
+        public double SearchAgainAt;  // after no spot: the next ground search while the parts leave
     }
 
     /// <summary>How long a revive's placement waits, after the decorative body went, for the parts the game made with it to
     /// leave the world (world-clock seconds).</summary>
     internal const double DecorPartsSeconds = 3;
+
+    /// <summary>The wait between two ground searches of that wait: each is world work, never one a step.</summary>
+    internal const double PlacementRetrySeconds = 0.25;
 
     /// <summary>Steps a revive waits for its cost's receipt. kiln.item_costs settles a cost within 250 steps of its world, one
     /// it never ran too; a receipt that is not there by then may never come (a hosting client back in its menu settles none
@@ -165,10 +169,15 @@ internal sealed partial class PetRoster
                     rv.LaidAside = true;
                     rv.LaidAsideAt = _world.Now;
                 }
+                if (_world.Now < rv.SearchAgainAt) return;
                 var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
                 if (spot is null)
                 {
-                    if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds) return;   // its parts may still be there: tried again next step
+                    if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds)
+                    {
+                        rv.SearchAgainAt = _world.Now + PlacementRetrySeconds;   // its parts may still be there: searched again
+                        return;
+                    }
                     EndChannel(op, p, "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
                     return;
                 }

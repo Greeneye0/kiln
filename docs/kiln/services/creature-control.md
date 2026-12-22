@@ -38,6 +38,7 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
 - A refused release of the broker's AI layer is retried within the restore bound; it never counts as a successful
   restore. An irreversible Vehicle change followed by cancellation retires the body.
 - A body that is not ready for gameplay (no player near it, a dead body) never becomes Active: `BodyNotReady` after 5 s.
+  Only Kiln.Pets' base leases wait on while nobody is near, Pending, with the body held ([pets.md](pets.md)).
 
 ## Bodies and keys
 A body is bound before it is leased: `bind_body(owner, entity, baseline_kind, retire_on_fatal = 1)` gives the key

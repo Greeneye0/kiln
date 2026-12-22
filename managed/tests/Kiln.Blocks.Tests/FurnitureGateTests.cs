@@ -275,6 +275,20 @@ public sealed class FurnitureGateTests
     }
 
     [Fact]
+    public void Without_the_list_the_same_doors_still_agree_and_others_are_refused_with_the_reason()
+    {
+        // a handshake too big for its frame goes without the list (HandshakeFit.DoorList); the hash and the count stay
+        static IReadOnlyDictionary<string, string> Cut(IReadOnlyDictionary<string, string> all) =>
+            all.Where(p => p.Key != HandshakeFit.DoorList).ToDictionary(p => p.Key, p => p.Value);
+        var player = Machine(client: true);
+        Assert.Null(Join(null, Cut(Sent(player))).Refused);
+        Assert.Contains("too many doors of its own to tell whether it has this one", Join(null, Cut(Sent(Machine(client: true, files: AnotherLeaf)))).Refused);
+        // the server's side without it: a door it says nothing of stays as it is
+        Assert.Empty(FurnitureGate.PutBack(player, Cut(Sent(Machine(client: false)))));
+        Assert.Empty(FurnitureGate.PutBack(player, Cut(Sent(Machine(client: false, files: AnotherLeaf)))));
+    }
+
+    [Fact]
     public void A_player_with_another_chest_joins()
     {
         Assert.Null(Join(null, Sent(Machine(client: true, files: w => File.Delete(w.Cooked("chestLid.graph.json"))))).Refused);

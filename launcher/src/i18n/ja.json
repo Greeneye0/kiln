@@ -5534,6 +5534,7 @@
       "emfTooNew": "{dep} が必要です。お使いの {found} は新しすぎます。",
       "emfWithEmf": "EMF のリリースに含まれています。「モッドを追加」で EMF の zip を追加してください。",
       "emfUpdateWithEmf": "新しい版が EMF のリリースに含まれています。「モッドを追加」で EMF の zip を追加してください。",
+      "emfLuaKiln": "この版は Kiln に含まれています。Kiln を更新し、EMF の lua モッドを追加している場合は削除してください。",
       "emfSwitchOn": "このリストでオンにしてください。",
       "emfNotLoadingTip": "理由はその行に表示されています。",
       "emfTooNewTip": "このモッドの更新を探してください。",

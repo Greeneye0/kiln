@@ -304,4 +304,95 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         var (bx, by) = UiInventoryScreens.Dock(InventoryPanelSide.Below, all with { H = 2000 }, chest, 300, 0, 1920, 1080, 1);
         Assert.True(bx >= 8 && by <= 1072);
     }
+
+    private static readonly List<(float X, float Y, float W)> Placed = [];
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void NextPos(float x, float y, uint cond, float px, float py) => Placed.Add((x, y, 0));
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void NextSize(float w, float h, uint cond) => Placed[^1] = Placed[^1] with { W = w };
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte BeginOpen(NativeStr title, byte* open, uint flags) => 1;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WindowRect(float* x, float* y, float* w, float* h) => (*x, *y, *w, *h) = (0, 0, 0, 100);
+
+    // The whole draw with the game's menu opened on another tab (it keeps that HUD screen on every tab): on Character the
+    // slots drawn are the worn gear, from 567 units left of the middle to 428 right (kiln#408).
+    [Theory]
+    [InlineData(HudScreen.InGameMenu)]
+    [InlineData(HudScreen.Backpack)]
+    public void OnTheCharacterTabPanelsStandBesideThePageNotOnItsStats(HudScreen opener)
+    {
+        var (reader, screens) = (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen);
+        FakeUiTable.Install();
+        UiNative.ResetForTests();
+        try
+        {
+            ref var t = ref FakeUiTable.Table->Base.Base.Base;
+            t.Begin = &BeginOpen;
+            t.SetNextWindowPos = &NextPos;
+            t.SetNextWindowSize = &NextSize;
+            t.WindowRect = &WindowRect;
+            var screen = Screen(opener) with { Frame = 41 };
+            EquipmentPanel.CurrentScreen = () => screen;
+            using var attributes = Ui.Inventory.AddPanel("Attributes", (_, _) => { }, new InventoryPanelOptions { Screens = InventoryScreens.Backpack, Width = 260 });
+            using var left = Ui.Inventory.AddPanel("left", (_, _) => { }, new InventoryPanelOptions { Side = InventoryPanelSide.Left });
+            using var below = Ui.Inventory.AddPanel("below", (_, _) => { }, new InventoryPanelOptions { Side = InventoryPanelSide.Below });
+            UiInventoryScreens.ScreenChanged(screen);
+
+            (float X, float Y, float W)[] At(float w)
+            {
+                var slots = new UiValuesNative.Rect { X = w / 2 - 567, Y = 138, Width = 995, Height = 818 };
+                _view = new() { Ok = 1, Kind = UiInventoryNative.ViewBackpack, SlotCount = 14, PlayerSlots = 14, AllPx = slots, PlayerPx = slots };
+                Placed.Clear();
+                UiInventoryScreens.Draw(new UiDraw { Frame = new UiNative.Frame { Width = w, Height = 1080, DpiScale = 1, Number = 1 } });
+                return [.. Placed];
+            }
+
+            // not on Character (or the tab is not known): beside the slots, as always
+            EquipmentPanel.CharacterTab = null;
+            var before = At(1920);
+            Assert.Equal([(1404f, 138f, 260f), (77f, 138f, 300f), (393f, 972f, 300f)], before);
+            EquipmentPanel.CharacterTab = () => default;
+            Assert.Equal(before, At(1920));
+
+            // on Character, 16:9: no room right of the stats box; both in the strip left of the labels (344), one under the
+            // other. Below keeps its place. A frame between the menu's state and the screen's changes nothing.
+            foreach (var menuFrame in new ulong[] { 40, 41, 42 })
+            {
+                EquipmentPanel.CharacterTab = () => (7, menuFrame);
+                Assert.Equal([(68f, 138f, 260f), (28f, 248f, 300f), (393f, 972f, 300f)], At(1920));
+            }
+            // 32:9: room right of the stats box, which ends 889 right of the middle
+            var wide = At(3840);
+            Assert.Equal((1920f + 889 + 16, 138f), (wide[0].X, wide[0].Y));
+            Assert.Equal((1920f - 616 - 16 - 300, 138f), (wide[1].X, wide[1].Y));
+            // a menu state that stopped long ago says nothing
+            EquipmentPanel.CharacterTab = () => (7, 20);
+            Assert.Equal(before, At(1920));
+        }
+        finally
+        {
+            (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen) = (reader, screens);
+            FakeUiTable.Free();
+            UiNative.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void OnTheCharacterTabPanelsKeepClearOfTheEquipmentPanel()
+    {
+        static (float X, float Y) At(float w, float used, float screenW, EquipmentPanel.Box? equipment) =>
+            UiInventoryScreens.DockCharacter(InventoryPanelSide.Left, 138, w, used, screenW, 1080, 1, screenW / 2 - 616, screenW / 2 + 889, equipment);
+        var equipment = new EquipmentPanel.Box(8, 330, 312, 420);
+        Assert.Equal((68f, 138f), At(260, 0, 1920, null));
+        Assert.Equal((8f, 766f), At(260, 0, 1920, equipment));      // the strip holds one: under it
+        Assert.Equal((8f, 876f), At(260, 110, 1920, equipment));    // and the next under that
+        Assert.Equal((1028f, 138f), At(260, 0, 3840, equipment));   // a wide screen: between it and the page
+        // wider than the strip: at the screen's edge, over labels at most, never over the stats box
+        Assert.Equal((8f, 138f), At(400, 0, 1920, null));
+        // right only where the stats box leaves room
+        Assert.Equal(InventoryPanelSide.Left, UiInventoryScreens.CharacterSide(InventoryPanelSide.Right, 260, 1920, 1, 1849));
+        Assert.Equal(InventoryPanelSide.Right, UiInventoryScreens.CharacterSide(InventoryPanelSide.Right, 260, 2580, 1, 2179));
+        Assert.Equal(InventoryPanelSide.Left, UiInventoryScreens.CharacterSide(InventoryPanelSide.Left, 260, 3840, 1, 2809));
+    }
 }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# EMF's Lua host (Lua 1.43), built from source next to kiln-emf (kiln#142): bin/emf-lua/lua.dll and its mod.json, the
-# EMF mod that runs EMF's Lua mods. From matenm/emf-enshrouded with its history (MIT, EMF contributors;
+# EMF's Lua host (Lua 1.44: EMF 0.6.23's 1.43 and Kiln's wheel entries with sub-entries), built from source next to
+# kiln-emf (kiln#142): bin/emf-lua/lua.dll and its mod.json, the EMF mod that runs EMF's Lua mods. From matenm/emf-enshrouded with its history (MIT, EMF contributors;
 # licenses/EMF-LICENSE.txt). It is built against EMF's public header alone (../include/emf), as every EMF mod is.
 
 # Lua 5.4.9 (third_party/lua, MIT), compiled as C++: a Lua error is then a C++ exception, so it unwinds the host's

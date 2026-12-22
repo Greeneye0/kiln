@@ -197,6 +197,14 @@ internal sealed class RideSeatCoordinator
         return Close(entry, RideReason.Voluntary, detach: false);
     }
 
+    /// <summary>The body a rider sits on in an active ride seat (kiln.pets: is an owner's mount in the air?), or null.</summary>
+    internal EntityId? BodyOf(EntityId rider)
+    {
+        foreach (var entry in _rides.Values)
+            if (entry.Status == RideStatus.Active && entry.Binding.Candidate.Rider == rider) return entry.Binding.Candidate.Body;
+        return null;
+    }
+
     internal RideSnapshot[] List() => [.. _rides.Values.Select(e => e.Snapshot).OrderBy(x => x.Id.Sequence)];
     internal bool HasOwner(ulong owner) => _rides.Values.Any(e => e.Binding.Candidate.Owner == owner);
 
