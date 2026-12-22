@@ -152,7 +152,7 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
 | `like` (`Like`) | another node's effect: its program, configs, tooltip values, icon and (without `texts`) texts. Type, class, cost and levels stay this node's |
 | `program`, `configs`, `scales`, `refs` | the effect's program, number configs, scale factors, GUID configs (of the node's own effect, or of `like`'s) |
 | `attribute` / `amount` (`Attribute`, `Amount`, `SetAttribute(Guid, amount)`) | as in a definition above: which attribute it raises and by how much. A node without the attribute configs gets the attribute program |
-| `texts` / `displayName` / `description` / `perLevel` (`Texts`) | its own texts, through kiln.content as for added nodes (tags derived from the node id) |
+| `texts` / `displayName` / `description` / `perLevel` (`Texts`) | its own texts, through kiln.content as for added nodes (tags derived from the node id). An edit that gives no name (a `description` alone) keeps the node's name |
 | `icon` / `iconFile` (`Icon`, `IconFile`) | a UiTexture GUID or a PNG (a data file's: relative to the mod folder) |
 | `unlocksAbility` (`UnlocksAbility`) | the ability item it unlocks; `null` (`Guid.Empty`): none |
 | `links` (`Links`) | its links in the game's tree become exactly these, each linked to the node (`[]`: all cut). A Kiln node that names it in its own `from` / `to` stays linked |
@@ -427,7 +427,7 @@ stays valid on vanilla servers. Kiln keeps it per player and hooks the game's ow
 | IsUnlocked `0x94c480` / `0xea5230` (id → index → mask bit) | 50 in 23 functions / 53 in 25: every IsSkillUnlocked native, item-sequence `requiredSkill` checks (`0x53b30`, `0x53c70`: 7 each), buffs, durability, mining, camera, `server_progress_scaling`, ... | a shadow id: the table's level > 0 |
 | NodeSet `0x91fe90` / `0xe78d20` (unlock / unlearn in UnlockedSkillNodes) | 3 (unlock handler, unlearn ×2) + kiln.progression | a shadow id: the level moves in the table (only for a real player's list), never into the list |
 | Reachable `0x91f990` / `0xe78960` | 1 (the unlock handler) | a shadow id: its links (game or shadow neighbours) against the masks and the table; a locked native id with a learned shadow bridge neighbour: `true` while `TreeConnected` is on (kiln#323) |
-| TreeConnected `0x96f8b0` / `0xec7a10` (optional, kiln#323) | 2 (unlearn, LoginCheck) + kiln.progression | combined native + shadow connectivity for a real player with shadow nodes: keeps shadow-bridged native nodes valid across unlearn and join, and prevents unlearning a bridge or anchor that would strand either side. Inside `LoginCheck`, only native nodes are required to be reached so an orphaned shadow entry never wipes the native tree. Fails soft independently of the shadow table |
+| TreeConnected `0x96f8b0` / `0xec7a10` (optional, kiln#323) | 2 (unlearn, LoginCheck) + kiln.progression | combined native + shadow connectivity for a real player with shadow nodes: keeps shadow-bridged native nodes valid across unlearn and join, and prevents unlearning a bridge or anchor that would strand either side. Inside `LoginCheck`, only native nodes are required to be reached so an orphaned shadow entry never wipes the native tree. On a game tree with nodes past position 255 the game's check answers first (kiln#395, "A game tree another mod made bigger than 256 nodes" below). Fails soft independently of the shadow table |
 | PointsSpent `0x9222f0` / `0xe7b170` | 3 (unlock cost check, login budget check, respec cost) / 4 (+ the screen's points) | adds the table's costs, except inside the game's join check, which judges the native tree alone |
 | Reset `0xb9a00` / `0x2ce370` (respec, and the free reset when the join check fails) | 2 (both in player_skilltree) | clears the table when the game's list was reset. kiln.log: `(respec)` for a paid one, `(the game's join check reset the tree)` for the free one |
 | LoginCheck `0xe00b0` / `0x2f4110` (already the login guard) | 1 | waits up to 5 s for carried `gameShadow` only when a shadow bridge in this tree could keep an unreached saved native node (kiln#323); moves shadow ids found in the save into the table; repairs disconnected native nodes against the combined native + shadow graph; PointsSpent counts native nodes only while it runs; when it rejects the tree, kiln.log says why |
@@ -894,6 +894,24 @@ call are the same instructions (`native/services/skills/tests/page_overflow_sigd
 The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compares frames under the caps, checks all
 264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
 confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
+
+**A game tree another mod made bigger than 256 nodes** (kiln#395; not yet seen in a real game). Kiln builds on such a
+tree: every game node goes into Kiln's copy byte for byte, whatever its position, and every node a mod adds is a shadow
+node (the other mod's limit is not Kiln's to fill).
+
+- **What Kiln can't see there.** The game has 256 bits for "learned", one per tree position, so only the other mod knows
+  which game nodes past position 255 a character has learned (Kiln sees one only if the game's own list holds it).
+- **The rule: Kiln never answers "not connected" for something it can't see.** On such a tree the game's (or the other
+  mod's) own connectivity check answers first, and Kiln changes the answer in two cases only. A join's "no" becomes "yes"
+  when a learned shadow node reaches game nodes the check doesn't, and nothing Kiln sees is cut off for certain. An unlearn's
+  answer changes only when Kiln's own nodes decide it, whatever the unseen nodes are.
+- **The login repair and the refund after an over-budget reset** take out only what is cut off either way. Doubtful nodes
+  stay as they are, and kiln.log says so once.
+- **Not covered:** what the other mod's own check answers, and whether it runs at all, is that mod's code. A character
+  that keeps nodes only a removed Kiln mod's shadow node held can still fail that check.
+- A tree of 256 nodes or fewer has none of this: the same checks, the same answers as before.
+- **Open:** a player saw some nodes past the first 256 lose their picture on this page while a Kiln skills mod was
+  installed. Kiln's copy does not explain it and the cause is not known. kiln.log notes it once when Kiln serves such a tree.
 
 ### The purchase burst on the node bought: `skills.purchase_burst` (since 0.2.0-dev.33.17)
 KR-G3ZC, found by Goose (author of Flameborn Skills). When a node is bought, the SKILLS page flashes a short highlight

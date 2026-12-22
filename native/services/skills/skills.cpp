@@ -842,6 +842,16 @@ void rebuild_locked(const char* why) {
        why, b.nodes, b.vanilla_nodes, b.added_nodes, b.shadow_nodes, b.links, b.vanilla_links, b.added_links,
        b.free_native_slots(), b.free_levels, b.bytes.size(),
        g_served ? " (served as the game's resource)" : " (the game's own)");
+    // kiln#395: a tree another mod made bigger than the game's 256 nodes. Kiln's copy keeps the game's nodes byte for byte
+    // (tests/tree_edit_test.cpp), but a player has seen ones past 256 lose their picture on the SKILLS page in this setup and
+    // the cause is not known. Most see nothing wrong: a note, not a warning, and once, not again for every world that changes Kiln's nodes
+    static uint32_t noted = 0;
+    if (g_served && g_api->side() == KILN_SIDE_CLIENT && b.vanilla_nodes > repair::kMaskBits && noted != b.vanilla_nodes) {
+        noted = b.vanilla_nodes;
+        SI("another mod made the game's skill tree bigger (%u nodes); Kiln keeps all of them and adds its mods' nodes. If a node on the "
+           "SKILLS page has no picture, please send us this kiln.log and a screenshot (kiln#395); otherwise there is nothing to do",
+           b.vanilla_nodes);
+    }
     if (g_served) canvas::warn_if_overfull(b.nodes, roots);
     g_last = std::move(b);
     g_last.bytes.clear();
@@ -1105,7 +1115,7 @@ int write_repair(uint8_t* iter, uint8_t* u, const int* strip, int ns, const int*
 // made to pass the game's own join check (save_repair.h) instead of the game resetting the whole tree. Only what the check would
 // reject changes: a level above its node's maxLevel is cut to it, an unlocked node no root reaches any more is taken out. Points are
 // derived, never stored, so theirs are free again. Recorded like the strip (GameNodesRefundedEvent: a cut level is its node with
-// the levels taken back).
+// the levels taken back). kiln#395: a node that may hang on a game node past position 255 stays (save_repair.h, plan_combined).
 void repair_list(uint8_t* iter, const repair::Graph& graph) {
     uint32_t ids[256];
     uint8_t levels[256];
@@ -1113,6 +1123,15 @@ void repair_list(uint8_t* iter, const repair::Graph& graph) {
     if (!read_list(iter, ids, levels, &u)) return;
     repair::Plan plan;
     if (!shadow::repair_plan_for(u, ids, levels, 256, &plan)) plan = repair::plan(graph, ids, levels, 256);
+    static std::atomic<bool> said{false};
+    if (graph.unseen && !said.load(std::memory_order_relaxed)) {
+        repair::Plan listed;  // what would go if only the list counted
+        if (!shadow::repair_plan_for(u, ids, levels, 256, &listed, false)) listed = repair::plan(graph, ids, levels, 256, false);
+        if (listed.strip.size() > plan.strip.size() && !said.exchange(true))
+            SI("a joining character has %zu learned node(s) that no known path links to a root, but game nodes past position 255 may: which "
+               "of those are learned only the mod that added them knows, so Kiln leaves them to the join check (said once)",
+               listed.strip.size() - plan.strip.size());
+    }
     if (plan.empty()) return;
     int strip[256], lslots[256];
     uint8_t lbytes[256];
