@@ -23,7 +23,7 @@ the depth is read at the game's upscaler pass through Kiln's sigdb names, per ga
 | Native | `native/services/ui/faces.cpp` (the batches' GPU buffers, the overlay's draw, the depth copies), `faces_depth.cpp` (the depth tap on the game's upscaler pass), `faces_core.h` (records, limits, budget, culling and depth math; no Vulkan calls), `shaders/faces.vert`, `faces.frag`, `faces_depth.comp` (`gen_faces.sh` makes `faces_spv.h`), `rings.vert`, `rings.frag` (`gen_rings.sh` makes `rings_spv.h`) |
 | sigdb | `sigdb/symbols/client.d/world-faces.json`: feature `ui.world_faces.depth` (with the upscaler swap's names in `client.d/upscale.json`) |
 | Capabilities | `ui.world_faces` (native and managed), `ui.world_faces.depth` (sigdb feature, lowered by the service): `sigdb/capabilities/ui.json` |
-| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows, rings), `vk_oom_test.sh` (the pipelines over a fake Vulkan, a ring pipeline that fails), `rings_gpu_test.sh` (by hand: rings drawn on a real graphics chip over a made-up depth, compared pixel by pixel); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
+| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows, rings), `vk_oom_test.sh` (the pipelines over a fake Vulkan, a ring pipeline that fails), `rings_gpu_test.sh` (by hand: rings drawn on a real graphics chip over a made-up depth, compared pixel by pixel; with `cost`, what they cost there); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
 
 ## C#
 ```csharp
@@ -128,13 +128,17 @@ bool NeedsStandIn() => brush is not { CanDraw: true };
 - `Width` is in screen pixels and stays the same near and far. `Fill` (0..1) gives the surface inside the ball that share of
   the colour's alpha. The sky is never painted.
 - **Cost:** a ring counts as one face in the limits and the budget, but the graphics card looks at every pixel its ball
-  covers on the screen, up to the whole picture from inside it. A few big rings or many small ones are fine; hundreds of big
-  ones over each other are not. For many rings around one place prefer few balls.
+  covers on the screen: the whole picture while the camera is inside it. One ring over a whole 2560x1440 picture takes about
+  0.03 ms on an RTX 3080 Ti and 1 to 1.4 ms on the small graphics chip inside a Ryzen 7 7800X3D (measured at 1280x720 without
+  the game, scaled by the pixels). A few big rings or many small ones are fine; hundreds of big ones over each other are
+  not. A few thousand balls of 50 m around the camera take about 0.1 s a frame on the RTX and some seconds on the small
+  chip, and a graphics driver may stop a frame that long, which ends the game. Kiln sets no limit there, nor for faces that
+  fill the picture: keep the number of big ones small yourself.
 - A ring batch is a face batch with other records: `Priority`, the limits, the refusals, the ends and the lifetime are those
   of faces, and so are the enums (`WorldFaceBatchState`, `WorldFaceBatchReason`, `WorldFaceShown`). `Options` and `Rings` read
   back what was taken.
 - Rings have shaders and a graphics pipeline of their own. On a device that cannot make them only rings are missing
-  (`Shown` = `Gpu`); faces and the overlay go on.
+  (`Shown` = `Gpu`), and Kiln tries again now and then; faces and the overlay go on.
 
 ### When world faces cannot draw: the fallback
 Where `Render.FacesAvailable` is false (a dedicated server, Kiln's overlay off, an older Kiln) a batch is `Unavailable` and

@@ -514,7 +514,27 @@ static void rings() {
     CHECK(!draw_of(p, front) && draw_of(p, face_batch));
     core.drawn(p, 6);
     KilnRenderFaceInfo i = info_of(core, front);
-    CHECK(i.state == KILN_RENDER_FACES_LIVE && i.drawn == 0 && i.why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && std::strstr(i.detail, "upscaler"));
+    CHECK(i.state == KILN_RENDER_FACES_LIVE && i.drawn == 0 && i.why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && std::strstr(i.detail, "no scene depth"));
+    // ... with the true reason, not always the upscaler
+    char why[128];
+    kfaces::DepthState ds;
+    const auto says = [&](bool objects, const char* skip, const char* want) {
+        kfaces::no_depth_why(objects, ds, skip, why);
+        core.drawn(p, 6, {}, why);
+        return std::strstr(info_of(core, front).detail, want) && !*info_of(core, face_batch).detail;
+    };
+    CHECK(says(true, "", "sigdb feature"));
+    ds.feature = true;
+    CHECK(says(true, "the game's anti-aliasing does not upscale", "does not upscale") && says(true, "", "last two frames") && says(false, "x", "Vulkan objects"));
+    ds.faulted = true;
+    CHECK(says(true, "x", "the depth tap stopped"));
+    std::snprintf(ds.why, sizeof ds.why, "a fault in the game's DeclareUse");
+    CHECK(says(true, "x", "DeclareUse"));
+    kfaces::FrameIn blind = frame_in();
+    blind.camera = false;
+    core.drawn(core.plan(blind), 6);
+    CHECK(info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_NO_CAMERA && std::strstr(info_of(core, front).detail, "camera"));
+    core.drawn(p, 6);
     CHECK(info_of(core, face_batch).drawn == 3 && !*info_of(core, face_batch).detail);
     // no pipeline for rings: the same, and the faces of that frame are drawn
     d = ring_desc();
@@ -527,6 +547,16 @@ static void rings() {
     CHECK(info_of(core, face_batch).drawn == 3 && info_of(core, face_batch).why_not == KILN_RENDER_FACES_SHOWN_ALL && !*info_of(core, face_batch).detail);
     core.drawn(core.plan(frame_in()), 8);  // and the words go once it draws
     CHECK(info_of(core, front).drawn == 1 && !*info_of(core, front).detail);
+    // hidden or empty: said at once, without a frame (none is drawn while no batch wants one), and no old words with it
+    core.drawn(core.plan(frame_in(false)), 9);
+    CHECK(info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && *info_of(core, front).detail);
+    d = ring_desc();
+    d.flags |= KILN_RENDER_FACES_HIDDEN;
+    CHECK(kfaces::read_options(&d, &as_rings) == KILN_OK && core.set_options(front, as_rings) == KILN_OK);
+    i = info_of(core, front);
+    CHECK(i.why_not == KILN_RENDER_FACES_SHOWN_HIDDEN && i.drawn == 0 && !*i.detail && i.state == KILN_RENDER_FACES_LIVE);
+    CHECK(core.set_faces(face_batch, nullptr, 0) == KILN_OK && info_of(core, face_batch).why_not == KILN_RENDER_FACES_SHOWN_EMPTY);
+    CHECK(core.release(front) == KILN_OK && info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_ENDED && *info_of(core, front).detail);
 }
 
 static void depth_tap() {

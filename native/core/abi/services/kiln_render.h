@@ -439,7 +439,7 @@ enum {
     KILN_RENDER_FACES_SHOWN_NO_DEPTH = 6,    /* TESTED and the frame had no scene depth */
     KILN_RENDER_FACES_SHOWN_NO_CAMERA = 7,   /* no camera this frame (feature render.camera, a menu) */
     KILN_RENDER_FACES_SHOWN_ENDED = 8,       /* not live */
-    KILN_RENDER_FACES_SHOWN_GPU = 9,         /* its GPU buffer could not be made (memory); tried again next frame. Rings: or their pipeline */
+    KILN_RENDER_FACES_SHOWN_GPU = 9,         /* its GPU buffer could not be made (memory); tried again. Rings: or their pipeline */
 };
 
 typedef struct KilnRenderFace {

@@ -27,6 +27,10 @@ void main() {
     v_shape = shape;
     float dist = length(c);
     float r = shape.x + (0.5 * shape.y + 2.0) * p.px * (dist + shape.x);  // the ball with the line's outer half
+    if ((rgba & 255u) == 0u || (shape.y <= 0.0 && shape.z <= 0.0) || c.z <= -r) {
+        gl_Position = vec4(0.0, 0.0, -1.0, 1.0);  // nothing to see, or all of it behind the eye: outside the clip volume
+        return;
+    }
     if (dist <= 1.2 * r) {
         gl_Position = vec4(q, 0.0, 1.0);
         return;

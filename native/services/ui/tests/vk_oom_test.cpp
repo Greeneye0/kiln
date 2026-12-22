@@ -380,6 +380,7 @@ struct Gpu {
     VkShaderModule vert = VK_NULL_HANDLE, frag = reinterpret_cast<VkShaderModule>(uintptr_t{20}), frag_hdr = VK_NULL_HANDLE;
     VkShaderModule ring_vert = VK_NULL_HANDLE, ring_frag = VK_NULL_HANDLE, ring_frag_hdr = VK_NULL_HANDLE;
     uint32_t ring_fails = 0;
+    uint64_t ring_next = 0;
     VkPipelineLayout draw_pl = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;
     std::vector<Retired> retired;
@@ -451,9 +452,22 @@ void rings() {
         check(!ring_pipeline_locked(&never, pass, 1, 0), "no ring pipeline");
     }
     reset(0);
-    check(!ring_pipeline_locked(&never, pass, 1, 0) && allocations == 0 && warnings == 1, "a device that keeps failing is not asked again, and the log says so once");
-    check(pipeline_locked(&never, pass, 1, 0, false) != VK_NULL_HANDLE, "its faces draw");
+    check(!ring_pipeline_locked(&never, pass, 2, 0) && allocations == 0 && warnings == 1, "a device that keeps failing is not asked at each frame, and the log says so once");
+    check(pipeline_locked(&never, pass, 2, 0, false) != VK_NULL_HANDLE, "its faces draw");
+    reset(1);
+    check(!ring_pipeline_locked(&never, pass, 1 + kRingWait, 0) && allocations == 1 && warnings == 1, "it is asked again later, without another line in the log");
+    reset(0);
+    check(!ring_pipeline_locked(&never, pass, 2 + kRingWait, 0) && allocations == 0, "and then waits again");
+    check(ring_pipeline_locked(&never, pass, 1 + 2 * kRingWait, 0) != VK_NULL_HANDLE && !never.ring_fails, "a shortage that passed ends the failure");
     cleanup(never);
+    Gpu mixed; reset(0);  // SDR rings work, the HDR ones cannot be made: back in SDR they draw at once
+    const VkPipeline sdr = ring_pipeline_locked(&mixed, pass, 1, 0);
+    for (uint32_t i = 0; i < kRingTries; ++i) {
+        reset(1);
+        check(!ring_pipeline_locked(&mixed, pass, 2, 1), "no HDR ring pipeline");
+    }
+    check(sdr && ring_pipeline_locked(&mixed, pass, 3, 0) == sdr, "a ring pipeline made before is used whatever failed since");
+    reset(0); cleanup(mixed);
 }
 } // namespace faces_output
 void texture_failure(int at) {

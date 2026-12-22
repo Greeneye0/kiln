@@ -238,7 +238,7 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
     if (!copy_guarded(&mode, state, 1)) return stop("the upscaler state could not be read");
     if (!kfaces::upscaler_on(mode)) {
         if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)");
-        return skip("the game's anti-aliasing does not upscale (no upscaler pass): no scene depth");
+        return skip("the game's anti-aliasing does not upscale (turn on DLSS, FSR or another upscaler): no scene depth");
     }
     uint8_t inputs[kfaces::kInMax] = {};
     if (!copy_guarded(inputs, in, kfaces::inputs_read(L))) return skip("the upscaler inputs could not be read");
