@@ -12,6 +12,14 @@ internal static unsafe class GraphNumbersNative
 
     /// <summary>KILN_GRAPH_INPUT_APPLIED: written the last time the game ran the creature's locomotion.</summary>
     public const uint Applied = 1;
+    /// <summary>KILN_GRAPH_INPUT_NO_PLACE.</summary>
+    public const uint NoPlace = 2;
+    /// <summary>KILN_GRAPH_INPUT_OUTRANKED.</summary>
+    public const uint Outranked = 3;
+    /// <summary>KILN_ERR_NOT_FOUND.</summary>
+    public const int NotFound = 2;
+    /// <summary>KILN_ERR_UNAVAILABLE.</summary>
+    public const int Unavailable = 3;
 
     [StructLayout(LayoutKind.Explicit, Size = 512)]
     public struct Table

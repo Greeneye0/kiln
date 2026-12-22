@@ -70,9 +70,11 @@ public static unsafe partial class ActorAnimations
     /// priority keeps the first. A creature's graph holds 16 numbers at once, the game's included (a creature that moves
     /// takes about 12). Bodies the game moves by itself only (not a prop or a puppet).
     /// <see cref="AnimationRequest.Reason"/> says why in words: no such creature, no graph or locomotion on this body, the
-    /// graph reads no number with that id, no place free, the value is not finite, or not available here. The lease's
-    /// <see cref="AnimationLease.Status"/> is Playing once the number was written, Waiting before that, while another hold of
-    /// it wins and while the graph has no place for it, and Unavailable once the creature is gone. A late call (code of a mod
+    /// graph reads no number with that id, no place free, the value is not finite, or not available here (capability
+    /// <c>creatures.animation</c>). The lease's <see cref="AnimationLease.Status"/> is Playing once the number was written,
+    /// Waiting before that, while another hold of it wins and while the graph has no place for it, and Unavailable once the
+    /// creature is gone; <see cref="AnimationLease.Reason"/> says which. A number of the game's never gives way to a held one of
+    /// another id: with no place left, the hold waits. A late call (code of a mod
     /// that already unloaded: its own thread, a timer or an await that resumed after it) holds nothing and is refused (the mod
     /// has unloaded). Since 1.0.</summary>
     /// <param name="actor">The creature.</param>
@@ -173,9 +175,10 @@ public static unsafe partial class ActorAnimations
         return true;
     }
 
-    private static void End(GraphHold hold, AnimationPlaybackStatus status)
+    private static void End(GraphHold hold, AnimationPlaybackStatus status, string? reason = null)
     {
         hold.Lease.Status = status;
+        hold.Lease.Reason = reason;
         GraphHolds.Remove(hold.Lease);
         var table = GraphNumbersNative.Get();
         if (table != null) table->Release(hold.Owner.Owner, hold.Id);
@@ -194,11 +197,21 @@ public static unsafe partial class ActorAnimations
         var table = GraphNumbersNative.Get();
         foreach (var hold in GraphHolds.Values)
         {
-            uint state;
-            if (table == null || table->HoldState(hold.Owner.Owner, hold.Id, &state) != 0)
-                End(hold, AnimationPlaybackStatus.Unavailable);
-            else
-                hold.Lease.Status = state == GraphNumbersNative.Applied ? AnimationPlaybackStatus.Playing : AnimationPlaybackStatus.Waiting;
+            uint state = 0;
+            var rc = table == null ? GraphNumbersNative.Unavailable : table->HoldState(hold.Owner.Owner, hold.Id, &state);
+            if (rc != 0)
+            {
+                End(hold, AnimationPlaybackStatus.Unavailable, rc == GraphNumbersNative.NotFound
+                    ? "the creature or its world is gone" : "graph numbers stopped working here (kiln.log)");
+                continue;
+            }
+            hold.Lease.Status = state == GraphNumbersNative.Applied ? AnimationPlaybackStatus.Playing : AnimationPlaybackStatus.Waiting;
+            hold.Lease.Reason = state switch
+            {
+                GraphNumbersNative.NoPlace => "no place free: the numbers of the game and of mods fill every place of this creature's graph",
+                GraphNumbersNative.Outranked => "another hold of this number wins",
+                _ => null,
+            };
         }
     }
 }

@@ -28,6 +28,7 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static ulong _next;
     private static (int Rc, string Why) _refuse;
     private static Guid _graph;
+    private static bool _broken;
     private static nint _why;
     // one table for the process, as the test kit's rule for fake tables says: whoever looked it up may keep the pointer
     private static readonly Table* _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
@@ -43,6 +44,7 @@ public sealed unsafe class GraphInputTests : IDisposable
         Numbers.Clear();
         Released.Clear();
         (_next, _refuse, _graph) = (0, (0, ""), new Guid("6f0c2a1e-9b77-4d30-8e51-2d6a0c7b1f44"));
+        _broken = false;
         RegistryReads.Override = _views;
         _mod = _kiln.Load<ProbeMod>(new ModManifest("graph-mod"));
         _kiln.Boot();
@@ -90,9 +92,17 @@ public sealed unsafe class GraphInputTests : IDisposable
         native.State = GraphNumbersNative.Applied;
         _kiln.Step();
         Assert.Equal(AnimationPlaybackStatus.Playing, _kiln.As(_mod, () => held.Lease!.Status));
+        Assert.Null(_kiln.As(_mod, () => held.Lease!.Reason));
         native.State = 2;  // no place this step
         _kiln.Step();
         Assert.Equal(AnimationPlaybackStatus.Waiting, _kiln.As(_mod, () => held.Lease!.Status));
+        Assert.StartsWith("no place free", _kiln.As(_mod, () => held.Lease!.Reason));
+        native.State = 3;  // another hold's turn
+        _kiln.Step();
+        Assert.Equal("another hold of this number wins", _kiln.As(_mod, () => held.Lease!.Reason));
+        native.State = GraphNumbersNative.Applied;
+        _kiln.Step();
+        Assert.Null(_kiln.As(_mod, () => held.Lease!.Reason));
 
         Assert.True(_kiln.As(_mod, () => ActorAnimations.SetGraphInput(held.Lease!, -1f)));
         Assert.Equal(-1f, native.Value);
@@ -157,12 +167,24 @@ public sealed unsafe class GraphInputTests : IDisposable
         Holds.Remove(1);  // the native side dropped it with its creature
         _kiln.Step();
         Assert.Equal(AnimationPlaybackStatus.Unavailable, _kiln.As(_mod, () => gone.Lease!.Status));
+        Assert.Equal("the creature or its world is gone", _kiln.As(_mod, () => gone.Lease!.Reason));
         Assert.False(_kiln.As(_mod, () => ActorAnimations.SetGraphInput(gone.Lease!, 2f)));
         Assert.Equal(AnimationPlaybackStatus.Waiting, _kiln.As(_mod, () => kept.Lease!.Status));
 
         _kiln.Unload(_mod, checkCollected: false);
         Assert.Contains(2ul, Released);
         Assert.Empty(Holds);
+    }
+
+    [Fact]
+    public void A_stage_that_stopped_ends_the_numbers_and_says_so()
+    {
+        var held = HoldIt(Turn, 1f);
+        _broken = true;
+        _kiln.Step();
+        Assert.Equal(AnimationPlaybackStatus.Unavailable, _kiln.As(_mod, () => held.Lease!.Status));
+        Assert.StartsWith("graph numbers stopped working", _kiln.As(_mod, () => held.Lease!.Reason));
+        Assert.Equal([1ul], Released);  // nothing is left behind on the native side
     }
 
     [Fact]
@@ -226,7 +248,7 @@ public sealed unsafe class GraphInputTests : IDisposable
         *state = 0;
         if (!Holds.TryGetValue(hold, out var h) || h.Owner != owner) return NotFound;
         *state = h.State;
-        return 0;
+        return _broken ? GraphNumbersNative.Unavailable : 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

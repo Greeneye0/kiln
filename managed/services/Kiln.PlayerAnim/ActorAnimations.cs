@@ -18,6 +18,13 @@ public sealed class AnimationLease
     /// <summary>The status of this request. Read on the server tick.</summary>
     [ServerOnly, TickThreadOnly]
     public AnimationPlaybackStatus Status { get; internal set; }
+
+    /// <summary>Why the request isn't playing, in words, when Kiln knows more than <see cref="Status"/> says; null while it
+    /// plays and when there is nothing to add. A number held with <see cref="ActorAnimations.HoldGraphInput"/> says here that
+    /// another hold wins, that the creature's graph has no place left, or what ended it. Other requests say nothing yet. Read
+    /// on the server tick. Since 1.0.</summary>
+    [ServerOnly, TickThreadOnly]
+    public string? Reason { get; internal set; }
 }
 
 /// <summary>The life of an animation request.</summary>
