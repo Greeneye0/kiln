@@ -124,6 +124,7 @@ struct UiWheel {
     void* user = nullptr;
     int tree_opens = 0;            // through wheel_open_tree (kiln#407)
     std::vector<int32_t> parents;  // of the last one
+    uint32_t item_size = 0;        // as given; kiln.ui refuses a wrong one
 } g_wheel;
 KilnResult KILN_CALL u_wheel_open(KilnOwner owner, const KilnUiWheel* w, KilnUiWheelFn fn, void* user, KilnHandle* out) {
     if (!g_wheel.accept || g_wheel.open) return KILN_ERR_UNAVAILABLE;  // the overlay cannot draw it, or one is open
@@ -140,6 +141,12 @@ KilnResult KILN_CALL u_wheel_open(KilnOwner owner, const KilnUiWheel* w, KilnUiW
     return KILN_OK;
 }
 KilnResult KILN_CALL u_wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* w, KilnUiWheelFn fn, void* user, KilnHandle* out) {
+    // as kiln.ui: how large an entry is, and the flags no version knows yet
+    g_wheel.item_size = w->item_size;
+    if (w->size < sizeof(KilnUiWheelTree) || w->item_size < sizeof(KilnUiWheelItem) || w->item_size % 8 || w->flags || w->reserved)
+        return KILN_ERR_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < w->count; ++i)
+        if (w->items[i].flags) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_wheel.accept || g_wheel.open) return KILN_ERR_UNAVAILABLE;
     g_wheel.open = true;
     ++g_wheel.tree_opens;
@@ -477,6 +484,7 @@ TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi)
         g_wheel_cb = {};
         CK(t->open(&w, parents));
         CK(g_wheel.tree_opens == 1);
+        CK(g_wheel.item_size == sizeof(KilnUiWheelItem));
         CK(g_wheel.opens == 0);
         CK(g_wheel.title == "Summons");
         CK((g_wheel.items == std::vector<std::string>{"Pets", "Wolf", "Call", "Tame"}));
@@ -522,8 +530,18 @@ TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi)
         CK(logged("this kiln.ui has no wheel with sub-entries"));
         CK(t->open(&w, flat));
         wheel_ends(-1);
+        // where no wheel can open, entries with sub-entries are still fine to write: a script that runs on both sides (or
+        // while the overlay is off) must not stop at them. Only the opening is refused, as wheel_open's.
+        g_kui.header.size = sizeof(KilnUiApi);
+        S.ui = nullptr;
+        CK(t->rings() == 3);
+        CK(!t->open(&w, parents));
+        S.ui = &g_kui;
         g_side = KILN_SIDE_SERVER;
-        CK(t->rings() == 1);
+        CK(t->rings() == 3);
+        CK(!t->open(&w, parents));
+        CK(logged("a dedicated server has no overlay"));
+        CK(g_wheel.tree_opens == 1);
     });
 }
 

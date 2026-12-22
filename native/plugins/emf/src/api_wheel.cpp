@@ -99,12 +99,16 @@ bool open_wheel(Mod* m, v26::WheelRequest r) {
         rc = S.ui->wheel_open(g_owner, &d, &on_wheel, user, &h);
     } else {
         std::vector<KilnUiWheelItem> tree(items.size());
-        for (size_t i = 0; i < items.size(); ++i) tree[i] = KilnUiWheelItem{items[i], g_open->req.parents[i], 0};
+        for (size_t i = 0; i < items.size(); ++i) {
+            tree[i].label = items[i];
+            tree[i].parent = g_open->req.parents[i];
+        }
         KilnUiWheelTree d{};
         d.size = sizeof d;
         d.title = kstr(g_open->req.title);
         d.items = tree.data();
         d.count = static_cast<uint32_t>(tree.size());
+        d.item_size = sizeof(KilnUiWheelItem);
         d.hold_key = g_open->req.hold_vk;
         rc = S.ui->wheel_open_tree(g_owner, &d, &on_wheel, user, &h);
     }
@@ -131,7 +135,9 @@ bool api_wheel_open(const EmfWheel* def) {
 }
 
 // The Lua host's private table (lua_host/wheel_api.h): its caller is lua.dll, as wheel_open's is.
-uint32_t tree_rings() { return g_side != KILN_SIDE_SERVER && ui_has_wheel_tree() ? static_cast<uint32_t>(v26::kMaxWheelRings) : 1u; }
+// Its rings are 1 only with a kiln.ui that is too old for them. On a dedicated server, or with the overlay off, no wheel
+// opens at all, but a mod that runs on both sides publishes its entries there too and must not stop at them.
+uint32_t tree_rings() { return !S.ui || ui_has_wheel_tree() ? static_cast<uint32_t>(v26::kMaxWheelRings) : 1u; }
 bool tree_open(const EmfWheel* def, const int32_t* parents) {
     Mod* m = caller_mod(_ReturnAddress());
     v26::WheelRequest r;

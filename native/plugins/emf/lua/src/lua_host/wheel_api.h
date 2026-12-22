@@ -12,8 +12,9 @@
 namespace emf::lua {
 struct WheelTreeApi {
     uint32_t size, version;  // sizeof(WheelTreeApi), 1
-    // How many rings a wheel can show now: 3, or 1 when the overlay has no wheel with sub-entries (an older kiln.ui, a
-    // dedicated server).
+    // How many rings a wheel can have: 3, or 1 when the overlay has no wheel with sub-entries (an older kiln.ui). Also 3
+    // where no wheel opens at all (a dedicated server, the overlay off): entries are the same on both sides, and `open`
+    // is refused there as wheel_open is.
     uint32_t (*rings)();
     // EmfApi::wheel_open with one more argument: parents[i] is the index in wheel->items of entry i's parent, -1 for an
     // entry of the first ring; a parent comes before its children. wheel->count may be 1..kWheelTreeMaxItems. The
