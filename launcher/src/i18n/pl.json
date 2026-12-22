@@ -5224,6 +5224,62 @@
     "addBundle": "Dodaj pakiet środowiska",
     "readingBundle": "Odczytywanie pakietu…",
     "bundleFilter": "Środowisko Kiln",
+    "download": {
+      "pill": "Nie pobrano ({size})",
+      "size": "Do pobrania: {size}",
+      "left": "Do pobrania zostało {left} z {size}",
+      "again": "Plik na tym komputerze nie jest właściwy, więc zostanie pobrany ponownie.",
+      "byHand": "Brak internetu na tym komputerze? Pobierz {file} ({size}) na innym i dodaj tutaj.",
+      "error": {
+        "offline": "Nie udało się pobrać Kiln {kiln}: nie można połączyć się z serwerami pobierania. Nic nie zostało zainstalowane. Sprawdź połączenie tego komputera z internetem i spróbuj ponownie. Jeśli blokuje to antywirus lub zapora, na stronie Środowisko jest plik do ręcznego pobrania.",
+        "stopped": "Pobieranie Kiln {kiln} zatrzymało się, bo połączenie zostało przerwane. Spróbuj ponownie: ruszy od miejsca, w którym stanęło.",
+        "unavailable": "Kiln {kiln} nie można teraz pobrać. Nic nie zostało zainstalowane. Spróbuj później albo pobierz {file} samodzielnie i dodaj na stronie Środowisko.",
+        "full": "Za mało miejsca, żeby pobrać Kiln {kiln}: na dysku z folderem danych Kiln jest {free} wolnego, a potrzeba {need}. Zwolnij miejsce i spróbuj ponownie.",
+        "unwritable": "Kiln nie mógł zapisać pobranego pliku w {folder}. Sprawdź, czy na dysku jest miejsce i czy antywirus nie blokuje tego folderu, a potem spróbuj ponownie. Nic nie zostało zainstalowane.",
+        "gone": "Pobrany plik zniknął z {folder}. Mógł go usunąć antywirus: dodaj wyjątek dla tego folderu i spróbuj ponownie. Nic nie zostało zainstalowane.",
+        "inTheWay": "{path} przeszkadza w pobieraniu. Przenieś to w inne miejsce i spróbuj ponownie.",
+        "wrongFile": "{name} to nie jest Kiln {kiln} pasujący do tego launchera. Plik może być uszkodzony lub niepełny. Pobierz {file} jeszcze raz: {url}",
+        "changed": "Plik z Kiln {kiln} zmienił się w trakcie instalacji. Nic nie zostało zainstalowane. Spróbuj ponownie."
+      }
+    },
+    "old": {
+      "button": "Usuń stare środowiska",
+      "buttonSize": "Usuń stare środowiska ({size})",
+      "about": "Kiln nie potrafi odróżnić środowiska, które zostawił starszy launcher, od dodanego przez ciebie.",
+      "again": "Usunięte można pobrać lub dodać ponownie.",
+      "againNexus": "Usunięte można dodać ponownie.",
+      "unread": "Kiln nie może odczytać, którego środowiska używają: {names}. To, co mogłoby do nich należeć, nie jest proponowane.",
+      "list": "Środowiska, które można usunąć",
+      "recent": "Jedno z dwóch najnowszych, przydatne do przywrócenia poprzedniej wersji",
+      "setAside": "Stara kopia, której Kiln już nie używa",
+      "none": "Nie ma nic do usunięcia.",
+      "stay": "Te zostają",
+      "why": {
+        "launcher": "Należy do tego launchera",
+        "used": "Używane przez: {names}",
+        "installing": "Właśnie instalowane",
+        "unknown": "Może być używane przez: {names}"
+      },
+      "remove": {
+        "one": "Usuń {count} środowisko ({size})",
+        "few": "Usuń {count} środowiska ({size})",
+        "many": "Usuń {count} środowisk ({size})",
+        "other": "Usuń {count} środowiska ({size})"
+      },
+      "removeNone": "Usuń",
+      "removed": {
+        "one": "Usunięto {count} środowisko, zwolniono {size}",
+        "few": "Usunięto {count} środowiska, zwolniono {size}",
+        "many": "Usunięto {count} środowisk, zwolniono {size}",
+        "other": "Usunięto {count} środowiska, zwolniono {size}"
+      },
+      "notAll": "Nie wszystko zostało usunięte",
+      "freed": "Zwolniono {size}.",
+      "failed": "Nie udało się usunąć {file}. Możliwe, że antywirus lub inny program ma ten plik otwarty.",
+      "changed": "{file} to już nie ten plik, który był na liście.",
+      "gone": "Pliku {file} już nie było.",
+      "kept": "{file} zostaje. {reason}."
+    },
     "uninstallAsk": "Odinstalować Kiln?",
     "uninstallFiles": "Niezmienione pliki Kiln znikają z folderu gry, a pliki, które zastąpił, wracają, na przykład oryginalny dinput8.dll, chyba że od tamtej pory jego nazwę zajął plik innego loadera: ten zostaje, a wynik powie, gdzie jest oryginał. Niezmienione kopie modów, które umieścił poza kiln/, też znikają; zmienione zostają i są wymienione. kiln/ (konfiguracje, dane, logi) zostaje.",
     "uninstallEml": "Archiwa gry załatane przez EML zostają załatane. Aby to cofnąć, najpierw wyłącz mody EML i raz uruchom grę przez Kiln; to przywraca tylko archiwa, które zapisała wtyczka EML w Kiln i które od tamtej pory się nie zmieniły. Archiwa załatane przez inny loader zostają bez zmian.",
@@ -6654,6 +6710,7 @@
       "switchBackDetail": "Ta gra miała Kiln {from} z bety; z tym launcherem idzie ten z wydania.",
       "profileNotReady": "Gra nie została uruchomiona. Sprawdź profil w ustawieniach i spróbuj ponownie. {reason}",
       "switchBackFailed": "Nie udało się zainstalować Kiln {to}: gra wystartuje z Kiln {from} z bety",
+      "halfInstalled": "Gra nie została uruchomiona: Kiln jest zainstalowany tylko częściowo. Napraw Kiln i uruchom grę ponownie",
       "directly": "Uruchomiono bezpośrednio."
     },
     "startProgress": {
@@ -7170,6 +7227,7 @@
         "other": "{files} zniknęły z folderu launchera. Mógł je przenieść do kwarantanny antywirus. Przywróć je z kwarantanny i dodaj wyjątek albo zainstaluj launcher ponownie."
       }
     },
+    "runtimeHalf": "Kiln jest w tej grze zainstalowany tylko częściowo. Zainstaluj go lub napraw jeszcze raz, zanim zagrasz.",
     "runtimeBlocked": {
       "file": "Windows nie pozwolił Kiln zapisać {file}.",
       "why": "Może to blokować antywirus lub inny program.",
@@ -7326,6 +7384,7 @@
       "applying": "Umieszczanie Kiln {version} w grze…",
       "afterGame": "Gra działa: Kiln {version} trafi do gry, gdy ją zamkniesz.",
       "afterSteam": "Steam aktualizuje grę: Kiln {version} trafi do niej, gdy skończy.",
+      "afterDownload": "Trwa pobieranie Kiln {version}. Potem trafi do gry.",
       "appliedLead": "Przyszedł z aktualizacją launchera do {build}."
     },
     "useMods": {

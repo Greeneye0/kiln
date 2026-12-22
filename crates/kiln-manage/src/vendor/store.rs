@@ -25,7 +25,7 @@ pub const DIR: &str = "kiln/vendor";
 /// The receipt in a version folder.
 pub const RECEIPT: &str = "kiln-vendor.json";
 /// A file being downloaded: `<name>.part`, next to where it goes.
-pub const PART_SUFFIX: &str = ".part";
+pub use crate::fetch::PART_SUFFIX;
 /// The lock file in `kiln/vendor/`.
 pub const LOCK: &str = ".lock";
 pub const RECEIPT_FORMAT: u32 = 1;

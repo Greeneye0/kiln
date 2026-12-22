@@ -50,6 +50,39 @@ fn bake_channel() {
     println!("cargo:rustc-env=KILN_LAUNCHER_BUILD_BETA={beta}");
 }
 
+/// The pin of the runtime this launcher downloads (feature `runtime-fetch`): `KILN_LAUNCHER_RUNTIME_PIN` is the path of
+/// the release's `kiln-runtime-pin.json` (tools/release, kiln_manage::runtime_pack), baked as it is for src/pair.rs. It
+/// must be this very build's: the same Kiln version, and the same test build. Without it the launcher has no runtime of
+/// its own to download (a developer's build); a release build stops, so a launcher never ships without knowing its
+/// runtime. A build without the feature takes no pin.
+fn bake_runtime_pin(config: &serde_json::Value) {
+    println!("cargo:rerun-if-env-changed=KILN_LAUNCHER_RUNTIME_PIN");
+    let path = std::env::var("KILN_LAUNCHER_RUNTIME_PIN").unwrap_or_default();
+    if std::env::var_os("CARGO_FEATURE_RUNTIME_FETCH").is_none() {
+        assert!(path.is_empty(), "KILN_LAUNCHER_RUNTIME_PIN is for a launcher that downloads its runtime; this build has no runtime-fetch feature and ships it");
+        return;
+    }
+    let mut text = String::new();
+    if path.is_empty() {
+        assert!(std::env::var_os("KILN_RELEASE_BUILD").is_none(), "a release build of the direct launcher needs KILN_LAUNCHER_RUNTIME_PIN, the release's kiln-runtime-pin.json");
+    } else {
+        println!("cargo:rerun-if-changed={path}");
+        text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("KILN_LAUNCHER_RUNTIME_PIN {path}: {e}"));
+        let pin: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("KILN_LAUNCHER_RUNTIME_PIN {path}: {e}"));
+        let version = config.get("version").and_then(|v| v.as_str()).unwrap_or(env!("CARGO_PKG_VERSION"));
+        let beta = std::env::var("KILN_LAUNCHER_BETA").unwrap_or_default();
+        let release = if beta.trim().is_empty() { version.to_owned() } else { format!("{version}-beta.{}", beta.trim()) };
+        let (has_release, runtime) = (pin["release"].as_str().unwrap_or_default(), pin["version"].as_str().unwrap_or_default());
+        assert!(
+            has_release == release && runtime.split('+').next() == Some(version),
+            "the runtime pin {path} is of release {has_release:?} with runtime {runtime:?}; this launcher is {release}"
+        );
+        let carried = config["bundle"]["resources"].as_object().is_some_and(|r| r.values().any(|v| v.as_str().is_some_and(|v| v.starts_with("runtime/"))));
+        assert!(!carried, "this launcher downloads its runtime (KILN_LAUNCHER_RUNTIME_PIN) and must not ship one too (--runtime none)");
+    }
+    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("kiln-runtime-pin.json"), text).unwrap();
+}
+
 fn main() {
     for name in ["KILN_NEXUS_ENABLED", "KILN_RELEASE_BUILD", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"] {
         println!("cargo:rerun-if-env-changed={name}");
@@ -76,6 +109,7 @@ fn main() {
         panic!("The Nexus Tauri config requires --no-default-features and no self-update feature");
     }
     bake_channel();
+    bake_runtime_pin(&config);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // KILN_GIT names the commit when there is no .git (a release builds from a `git archive` export)
     let commit = std::env::var("KILN_GIT").ok().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| {

@@ -741,6 +741,14 @@
     "confirm": "Confirmar",
     "keep_key": "Cancelar",
     "cancel": "Cancelar el cambio",
+    "add_key": "Añadir una segunda tecla",
+    "add_key_short": "Añadir tecla",
+    "add_button": "Añadir un segundo botón",
+    "add_button_short": "Añadir botón",
+    "remove_key": "Quitar esta tecla",
+    "remove_key_short": "Quitar tecla",
+    "remove_button": "Quitar este botón",
+    "remove_button_short": "Quitar botón",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -750,6 +758,8 @@
     },
     "keyboard_only": "Solo teclado",
     "refused": {
+      "same_key": "Esa tecla ya activa esta acción. Pulsa otra.",
+      "same_button": "Ese botón ya activa esta acción. Pulsa otro.",
       "emf_input": "Eso fue un botón del ratón o del mando: esta tecla es una sola tecla del teclado.",
       "emf_chord": "La tecla de un mod es una sola tecla: sin Ctrl, Mayús ni Alt.",
       "emf_key": "El mod no puede usar esa tecla. Pulsa otra."

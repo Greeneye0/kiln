@@ -99,12 +99,18 @@ internal sealed class ServerUiHost
     /// <summary>Offers a window (checked by ServerUi.Register). Throws for a repeated id of the same mod.</summary>
     internal Entry Add(string modId, ModContext? mod, ServerWindow window)
     {
-        if (_entries.Any(e => e.ModId == modId && e.Window.Id == window.Id))
-            throw new ArgumentException($"the mod '{modId}' already offers a server window '{window.Id}'", nameof(window));
+        RequireFree(modId, window);
         var e = new Entry(modId, mod, window);
         _entries.Add(e);
         _listDirty = true;
         return e;
+    }
+
+    /// <summary>Throws when the mod already offers a window of that id.</summary>
+    internal void RequireFree(string modId, ServerWindow window)
+    {
+        if (_entries.Any(e => e.ModId == modId && e.Window.Id == window.Id))
+            throw new ArgumentException($"the mod '{modId}' already offers a server window '{window.Id}'", nameof(window));
     }
 
     /// <summary>Withdraws a window: its open copies close with a notice, its queued submits end unrun.</summary>

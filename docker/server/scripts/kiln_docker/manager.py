@@ -57,7 +57,7 @@ from .mods_sync import (
     sync_modpack,
     sync_mods_directory,
 )
-from .updater import apply_coordinated_update, resolve_kilnctl_bin
+from .updater import apply_coordinated_update, kiln_half_installed, resolve_kilnctl_bin
 
 REFUSAL_EXIT_CODES = (1, 2, 3)
 RESTART_EXIT_CODE = 75
@@ -725,7 +725,8 @@ class ServerManager:
         self._reaped_proc_rc = None
         self.proc = self.popen_fn([kilnctl, "run", self.instance], env=launch_env)
 
-    def run_update_cycle(self, dry_run: bool = False, reason: str = "update") -> Any:
+    def run_update_cycle(self, dry_run: bool = False, reason: str = "update", repair_only: bool = False) -> Any:
+        """One update (apply_coordinated_update); `repair_only`: installs a half-installed Kiln again, nothing else."""
         self.acquire_maintenance(reason)
         try:
             with self._task_ctx("update", "check"), self._phase_ctx("updating"):
@@ -736,6 +737,7 @@ class ServerManager:
                     start_server_cb=self._start_after_update,
                     dry_run=dry_run,
                     stage_cb=self._set_stage,
+                    **({"repair_only": True} if repair_only else {}),
                 )
             self._last_update_check_mono = time.monotonic()
             return res
@@ -1039,6 +1041,15 @@ class ServerManager:
         has_game = (self.dirs["server"] / "enshrouded_server.exe").is_file()
         if env_bool("UPDATE_ON_START", True, self.environ) or not has_game:
             self.run_update_cycle(reason="initial-update")
+        elif kiln_half_installed(self.dirs["server"]):
+            # no update at the start, but `kilnctl run` refuses a Kiln an install left half installed (the container
+            # halted at every start): installed again at the version it had, from the bundles at hand
+            log_warn(
+                "Kiln is only partly installed in the server folder (an install stopped before it finished, or the "
+                "container stopped while it ran): installing it again at its own version (UPDATE_ON_START=false: "
+                "nothing is updated)"
+            )
+            self.run_update_cycle(reason="repair-kiln", repair_only=True)
         if env_bool("BACKUP_ON_START", False, self.environ) and self._has_backup_sources():
             self.acquire_maintenance("initial-backup")
             try:

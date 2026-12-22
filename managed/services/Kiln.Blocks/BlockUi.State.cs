@@ -15,6 +15,7 @@ public static partial class BlockUi
     [ClientOnly, AnyThread, RequiresCapability(StateCapability)]
     public static UiStateReadResult State(WindowRef window)
     {
+        if (!ModContext.TryCallerOrRetired("BlockUi.State", out var caller)) return new UiStateReadResult(false, Late(caller).Reason, null);
         var (w, refusal) = Find(window);
         return w == null ? new UiStateReadResult(false, refusal, null) : new UiStateReadResult(true, null, w.State.Snapshot);
     }
@@ -24,7 +25,8 @@ public static partial class BlockUi
     /// (the server's thread on a host); the task ends then with the snapshot after it (a write of the value the entry has is accepted and changes nothing). With
     /// <paramref name="expected"/> it is refused (StaleVersion) unless the window is still at that version; without it, it is
     /// still refused (StaleSession) when the world changes first. A selection entry (a table's, tree's or tabs' Selected)
-    /// takes only a key the row shows now, or "".
+    /// takes only a key the row shows now, or "". A late call (code of a mod that already unloaded) writes nothing and is
+    /// refused (Unloaded).
     /// </summary>
     /// <exception cref="ArgumentException">The value is not of the entry's type, or outside its range or size.</exception>
     /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
@@ -32,6 +34,9 @@ public static partial class BlockUi
     [ClientOnly, AnyThread, RequiresCapability(StateCapability)]
     public static Task<UiStateResult> SetState(WindowRef window, string key, UiStateValue value, UiStateVersion? expected = null)
     {
+        // A late call (code of a mod that already unloaded) writes nothing: the window under its id is the next load's. The
+        // unloading instance's own call gets 0.2.0-dev.33.23's checks and throws first.
+        if (!ModContext.TryCallerOrRetired("BlockUi.SetState", out var caller)) return Task.FromResult(Late(caller));
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
         var (w, refusal) = Find(window);
@@ -41,11 +46,15 @@ public static partial class BlockUi
         if (UiWindowState.Problem(def, value) is { } problem) throw new ArgumentException($"state.{key}: {problem}", nameof(value));
         if (value is UiStateValue.String s && w.Shows(key, s.Value) == false)
             return Task.FromResult(new UiStateResult(false, $"{UiStateReasons.UnknownSelection}: \"{s.Value}\" is not shown by the row that selects with state.{key}", w.State.Snapshot));
+        if (ModContext.LateCall("BlockUi.SetState", caller)) return Task.FromResult(Late(caller));
         Func<UiStateSnapshot, string?>? check = value is UiStateValue.String sel
             ? _ => w.Shows(key, sel.Value) == false ? $"{UiStateReasons.UnknownSelection}: \"{sel.Value}\" is not shown any more" : null
             : null;
         return w.State.Enqueue(UiWindowState.WriteKind.Value, key, value, null, expected, UiStateChangeCause.Api, check);
     }
+
+    private static UiStateResult Late(ModContext? gone) =>
+        new(false, $"{UiStateReasons.Unloaded}: {(gone is null ? "the mod" : "mod " + gone.Info.Id)} unloaded", null);
 
     private static (WindowRuntime? Window, string? Refusal) Find(WindowRef window)
     {

@@ -144,8 +144,9 @@ public static class AiRulesApi
     extension(Blocks)
     {
         /// <summary>A sense filter for data files: <c>"senseFilter": "name"</c>. Runs on the tick thread, as <see cref="AIBlock.SenseFilter"/>.
-        /// A mod's filter is kept as <c>mod:name</c> (a name with a colon as given). Read it back with
-        /// <see cref="FindSenseFilter"/>; <c>Blocks.SenseFilters</c> lists them all.</summary>
+        /// A mod's filter is kept as <c>mod:name</c> (a name with a colon as given). One a mod registers from its own thread,
+        /// a timer or an await is also found by its plain name from every mod's data files, as before 1.0. Read it back
+        /// with <see cref="FindSenseFilter"/>; <c>Blocks.SenseFilters</c> lists them all.</summary>
         /// <seealso cref="FindSenseFilter"/>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void SenseFilter(string name, Func<NpcView, EntityId, bool> filter) =>
@@ -153,7 +154,7 @@ public static class AiRulesApi
 
         /// <summary>The sense filter <see cref="SenseFilter"/> keeps for <paramref name="name"/>, found as the calling mod's
         /// data files find it: a name without a colon is the calling mod's own (<c>mod:name</c>) when it has one, else the
-        /// name as kept (Kiln's own); <c>other-mod:name</c> names another mod's. Whose it is
+        /// name as kept (Kiln's own, or the last one a mod registered from its own thread); <c>other-mod:name</c> names another mod's. Whose it is
         /// (<see cref="NamedCodeInfo.Name"/> is the key as kept), never the code. Null when none is kept under it (also once
         /// its mod unloaded: its filters go with it), and for a late call (code of a mod that already unloaded). Any thread.
         /// <c>Blocks.SenseFilters</c> lists them all. Since 1.0.</summary>

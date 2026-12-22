@@ -17,9 +17,11 @@
 # release (agent/skills/kiln-modding/references/versions.md, "**Current:** Kiln 0.2.0-dev.32.37, ...") with ".local":
 # 0.2.0-dev.32.37.local. Semver puts it above 0.2.0-dev.32.37 (one identifier more) and below 0.2.0-dev.32.38, so it
 # satisfies ">=0.2.0-dev.32.36" and ">=0.2.0-dev.32.37", not a later release's. The commit and day come after it, as
-# for every build ("+<yyyymmdd>.<git>", native/cmake/kiln_build_stamp.sh). A line that is missing, or names another
-# X.Y.Z than VERSION (after a stable release, until it is updated), leaves VERSION as it is; a missing or unreadable one
-# also prints a warning on stderr (stdout is always the version alone, never a broken one).
+# for every build ("+<yyyymmdd>.<git>", native/cmake/kiln_build_stamp.sh). A line that names the stable release itself
+# (Kiln 1.0.0, VERSION still 1.0.0-dev) makes a local build the next patch's working version, 1.0.1-dev: above 1.0.0, so
+# ">=1.0.0" takes it, and what the tree says anyway once VERSION is raised. A line that is missing, or names another X.Y.Z
+# than VERSION (after a stable release and the raise), leaves VERSION as it is; a missing or unreadable one also prints a
+# warning on stderr (stdout is always the version alone, never a broken one).
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=$(sed 's/[-+].*//' "$repo/VERSION" | tr -d '[:space:]')
@@ -43,6 +45,8 @@ case ${1:-} in
       cur=$(sed -n 's/^\*\*Current:\*\* Kiln \([0-9A-Za-z.+-]*\).*$/\1/p' "$repo/agent/skills/kiln-modding/references/versions.md" 2>/dev/null | head -1 || true)
       if [[ $cur =~ ^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+\.)*[0-9]+$ && ${cur%%-*} == "$base" ]]; then
         v=$cur.local
+      elif [[ $cur == "$base" ]]; then  # the stable release is out (or this very commit is it): on the way to the next patch
+        v=${base%.*}.$((10#${base##*.} + 1))-dev
       elif [[ ! ( $cur =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ && ${cur%%-*} != "$base" ) ]]; then
         # (another X.Y.Z than VERSION's is the state after a stable release until the line is updated: no warning)
         echo "version.sh: WARNING: agent/skills/kiln-modding/references/versions.md has no usable \"**Current:** Kiln <release>\" line (found '${cur:-nothing}'): this build says $v, which sorts below every numbered $base pre-release (docs/kiln/launcher/releasing.md)" >&2

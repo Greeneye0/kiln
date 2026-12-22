@@ -258,6 +258,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<Doct
         missing_parts: Vec::new(),
         switch_back: None,
         core_version: None,
+        half_installed: false,
     };
     let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
         .filter(|p| p.format == 1);

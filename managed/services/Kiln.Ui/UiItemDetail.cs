@@ -115,7 +115,11 @@ internal static unsafe class UiItemDetailBridge
             int rc;
             fixed (UiItemDetailNative.Line* p = buffer) rc = t->Copy(UiValueBridge.OwnerOf(caller), &q, &s, p, 64);
             if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(Ui.Values.ItemDetailCapability, "capture hooks unavailable");
-            if (rc == UiValuesNative.Revoked) throw new InvalidOperationException("the mod is unloading");
+            if (rc == UiValuesNative.Revoked)
+            {
+                UiModCalls.Refuse(caller);
+                return new(false, UiModCalls.Unloaded, null);
+            }
             if (rc != 0) throw new InvalidOperationException($"kiln.ui.item_detail: copy failed ({rc})");
             if (s.Ok == 0) return new(false, s.Reserved switch
             {

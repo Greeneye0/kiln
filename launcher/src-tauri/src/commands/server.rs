@@ -187,7 +187,7 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         // (0.2.0-dev.33.1) `detail.page` "runtime": the Runtime tab may be hidden, so the page that shows the error
         // offers a way there (ServerActivity, the new-server wizard)
         let runtime = || serde_json::json!({ "page": "runtime" });
-        let mut bundles = kiln_manage::bundle::list(&d)?.into_iter()
+        let mut bundles = crate::pair::bundles(&d)?.into_iter()
             .filter(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server));
         let bundle = match version {
             Some(version) => bundles
@@ -202,7 +202,13 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         if game.kind != kiln_manage::game::GameKind::Server {
             return Err(Error::invalid(format!("{} is a client folder. Choose a server folder containing enshrouded_server.exe.", game.path.display())));
         }
-        let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
+        // the launcher's own runtime may have to be downloaded first; the server may have been started meanwhile
+        let chosen = crate::pair::ready(&d, &bundle.version, p)?;
+        if chosen.fetched && kiln_manage::server::run::pid(&inst).is_some() {
+            return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
+        }
+        let (bundle, p) = (&chosen.bundle, &mut chosen.rest(p));
+        let opts = chosen.options(kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() });
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every
         // file of it); a player's server said "done" over a folder that then started without Kiln (lane win-deploy)

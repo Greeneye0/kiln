@@ -31,6 +31,10 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
 - Threads: server side, handlers run on the tick thread and sends must be made there; client side, handlers run on the
   main thread (client world tick) and `SendToServer` works from any thread. Handlers run as the channel's mod.
 - A channel belongs to the mod that opened it and closes when the mod unloads (clients get the new channel table).
+- Opening your own channel again with the same version gives you the same channel. A name another mod holds, or another
+  version, throws. One exception, as before 1.0: calls with no mod on their thread (a mod's own thread, a timer, the rest of
+  an `await`, or Kiln itself) that name the same channel and version share it, also between mods. Since 1.0 each mod's
+  handlers on it go when that mod unloads, and it closes when the last mod that opened it unloads.
 - **When a channel can be used** (since 0.2.0-dev.32.1): `ch.Ready += peer => …` is raised when the channel starts to
   reach a peer: on a client the server (`peer.IsServer`), once its WELCOME (or a later channel table) has the channel
   under the same version; on a server a client whose game has it (its handshake, or its game opening the channel

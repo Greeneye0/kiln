@@ -371,18 +371,22 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   member's "did nothing" value (void, false, null, an inert handle). Do not throw: the late caller is a thread, a timer or
   a pool continuation, where an exception faults a task nobody observes or ends the process. It logs one line per mod
   instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
-  dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. The existing "the mod is unloading" throws for a
-  call during the unload stay as they are.
+  dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. A member that has to know a caller with no mod on
+  its thread (the mod's own thread, a timer) passes `Assembly.GetCallingAssembly()` from its public, `NoInlining` entry, or
+  the delegate it was given: that may name the right mod where 33.23 had none, never another mod than the one on the thread.
 - **The retired instance's own call** (Kiln running the mod's code as it unloads, after its `OnUnload`: a `Retiring`
   handler, the rest of a cancelled Kiln task, the instance on the thread) is not a late call. It gets every check and throw
   0.2.0-dev.33.23 made for it, in 33.23's order (a tick refusal on a worker, an argument, a taken name, a capability, a
   documented "the mod retired", "live mod code" or "is unloading" throw), and only then does nothing, logged once. Read
   the caller with `ModContext.TryCallerOrRetired`, which lets that instance through (unlogged) and answers false for the
   late shapes (Kiln.Ui's `UiModCalls.TryCaller` is the same rule); make the checks; then
-  `if (ModContext.LateCall("Area.Member", mod)) return <nothing>;`. A refusal that only native code makes is not
+  `if (ModContext.LateCall("Area.Member", mod)) return <nothing>;`, before anything is taken, cached, sent or subscribed. A
+  live mod takes the same path, so keep the checks in 33.23's order: one moved up changes what a live mod's own thread is
+  told (its "call it from mod code" came after the tick refusal). Checks that sit in the code that acts are split out and
+  run from both places. Add none that 33.23 did not make. A refusal that only native code makes is not
   reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
   redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
-  and nothing while a reload of the mod runs, `ModContext.Replaced`).
+  and nothing while a reload of the mod runs).
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
   `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
   once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its
@@ -405,8 +409,9 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
   as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,
   and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but the kept
-  "has unloaded" refusal (an `InvalidOperationException` that says so). A member whose documented throw comes first (a
-  tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`;
+  "has unloaded" refusal (an `InvalidOperationException` that says so). A member whose 33.23 check throws for the retired
+  instance (a tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`, and a second
+  test compares that instance's exact answers with 33.23's, on the tick and on a worker;
   `LateCalls.IsUnloadingRefusal` passes "is unloading" only where the dead instance is on the thread, never with no mod
   on it. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
   `ModAttribution` uses and `Retiring +=` against `LateCallRatchet.tsv` beside it: lower the rows of a file you convert in

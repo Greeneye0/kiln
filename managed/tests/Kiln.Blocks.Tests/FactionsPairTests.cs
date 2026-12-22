@@ -146,6 +146,47 @@ public sealed unsafe class FactionsPairTests : IDisposable
         Assert.ThrowsAny<NotSupportedException>(() => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral));
     }
 
+    // A loaded mod's own thread (no mod on it) is told what 0.2.0-dev.33.23 told it: that kiln.npcai is missing, else that it is
+    // off the tick; "call it from mod code" is only for code on the tick that is no mod's.
+    [Fact]
+    public void A_live_mods_own_thread_is_told_that_kiln_npcai_is_missing_or_that_it_is_off_the_tick()
+    {
+        Install();
+        var live = Mod();
+        var previous = Backend.Current;
+        Backend.Current = new TickBackend(previous, Thread.CurrentThread);
+        try
+        {
+            (string Api, Action Call)[] members =
+            [
+                ("Factions.RelatePair", () => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30)),
+                ("Factions.ResetPairs", () => Factions.ResetPairs(new EntityId(10))),
+                ("Factions.Relate", () => Factions.Relate(Faction.Fogger, Faction.Vukah, Relation.Hostile)),
+                ("Factions.Reset", () => Factions.Reset()),
+            ];
+            static Exception Thrown(Action call) => Record.Exception(call) ?? throw new InvalidOperationException("it did not throw");
+            List<Exception> OwnThread()
+            {
+                var thrown = new List<Exception>();
+                var flow = ModAttribution.Enter(live);
+                var worker = new Thread(() => thrown.AddRange(members.Select(m => Record.Exception(m.Call)!)));
+                try { worker.Start(); }
+                finally { ModAttribution.Restore(flow); }
+                Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+                return thrown;
+            }
+            Assert.All(OwnThread(), e => Assert.Equal("This must run on the tick thread; use Scheduler.Post.", Assert.IsType<InvalidOperationException>(e).Message));
+            ModContext.CurrentMod = null;
+            Assert.All(members, m => Assert.Equal($"{m.Api}: call it from mod code (relations belong to a mod)",
+                Assert.IsType<InvalidOperationException>(Thrown(m.Call)).Message));
+            TableField.SetValue(null, Pointer.Box(null, typeof(AiNative.Table*)));
+            Assert.All(OwnThread(), e => Assert.Equal("kiln.npcai", Assert.IsType<KilnUnavailableException>(e).Capability));
+            Assert.All(members, m => Assert.Equal("kiln.npcai", Assert.IsType<KilnUnavailableException>(Thrown(m.Call)).Capability));
+            Assert.Empty(Calls);
+        }
+        finally { Backend.Current = previous; }
+    }
+
     // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to set and give back relations under the gone
     // mod's id (the owner a reload of the same mod gets), or, with no mod on its thread, to throw "call it from mod code".
     [Fact]

@@ -4062,6 +4062,58 @@
     "addBundle": "Runtime-Paket hinzufügen",
     "readingBundle": "Lese das Paket…",
     "bundleFilter": "Kiln-Runtime",
+    "download": {
+      "pill": "Nicht heruntergeladen ({size})",
+      "size": "{size} herunterzuladen",
+      "left": "Noch {left} von {size} herunterzuladen",
+      "again": "Die Datei auf diesem PC ist nicht die richtige und wird erneut heruntergeladen.",
+      "byHand": "Kein Internet auf diesem PC? Lade {file} ({size}) auf einem anderen herunter und füge die Datei hier hinzu.",
+      "error": {
+        "offline": "Kiln {kiln} konnte nicht heruntergeladen werden: Die Download-Server sind nicht erreichbar. Es wurde nichts installiert. Prüfe die Internetverbindung dieses PCs und versuche es dann erneut. Wenn ein Virenschutz oder eine Firewall es blockiert, findest du die Datei zum Selbstherunterladen auf der Seite Runtime.",
+        "stopped": "Der Download von Kiln {kiln} wurde unterbrochen, weil die Verbindung abbrach. Versuche es erneut: Er geht dort weiter, wo er aufgehört hat.",
+        "unavailable": "Kiln {kiln} kann gerade nicht heruntergeladen werden. Es wurde nichts installiert. Versuche es später erneut, oder lade {file} selbst herunter und füge die Datei auf der Seite Runtime hinzu.",
+        "full": "Für den Download von Kiln {kiln} ist nicht genug Platz: Auf dem Laufwerk mit Kilns Datenordner sind {free} frei, gebraucht werden {need}. Schaffe Platz und versuche es dann erneut.",
+        "unwritable": "Kiln konnte den Download nicht in {folder} speichern. Prüfe, ob auf dem Laufwerk Platz ist und kein Virenschutz den Ordner blockiert, und versuche es dann erneut. Es wurde nichts installiert.",
+        "gone": "Eine heruntergeladene Datei fehlt in {folder}. Vielleicht hat ein Virenschutz sie entfernt: Füge eine Ausnahme für diesen Ordner hinzu und versuche es dann erneut. Es wurde nichts installiert.",
+        "inTheWay": "{path} ist dem Download im Weg. Verschiebe es an einen anderen Ort und versuche es dann erneut.",
+        "wrongFile": "{name} ist nicht das Kiln {kiln}, das zu diesem Launcher gehört. Die Datei ist vielleicht beschädigt oder unvollständig. Lade {file} noch einmal herunter: {url}",
+        "changed": "Die Datei mit Kiln {kiln} hat sich während der Installation geändert. Es wurde nichts installiert. Versuche es erneut."
+      }
+    },
+    "old": {
+      "button": "Alte Runtimes entfernen",
+      "buttonSize": "Alte Runtimes entfernen ({size})",
+      "about": "Kiln kann eine Runtime, die ein älterer Launcher hinterlassen hat, nicht von einer unterscheiden, die du selbst hinzugefügt hast.",
+      "again": "Eine entfernte lässt sich wieder herunterladen oder hinzufügen.",
+      "againNexus": "Eine entfernte lässt sich wieder hinzufügen.",
+      "unread": "Kiln kann nicht lesen, welche Runtime hier benutzt wird: {names}. Was dazugehören könnte, wird nicht angeboten.",
+      "list": "Runtimes, die entfernt werden können",
+      "recent": "Eine der zwei neuesten, praktisch zum Zurückrollen",
+      "setAside": "Eine alte Kopie, die Kiln nicht mehr benutzt",
+      "none": "Es gibt nichts zu entfernen.",
+      "stay": "Diese bleiben",
+      "why": {
+        "launcher": "Gehört zu diesem Launcher",
+        "used": "Benutzt von {names}",
+        "installing": "Wird gerade installiert",
+        "unknown": "Vielleicht benutzt von {names}"
+      },
+      "remove": {
+        "one": "{count} Runtime entfernen ({size})",
+        "other": "{count} Runtimes entfernen ({size})"
+      },
+      "removeNone": "Entfernen",
+      "removed": {
+        "one": "{count} Runtime entfernt, {size} frei geworden",
+        "other": "{count} Runtimes entfernt, {size} frei geworden"
+      },
+      "notAll": "Nicht alles wurde entfernt",
+      "freed": "{size} frei geworden.",
+      "failed": "{file} konnte nicht entfernt werden. Vielleicht hat ein Virenscanner oder ein anderes Programm die Datei geöffnet.",
+      "changed": "{file} ist nicht mehr die Datei aus der Liste.",
+      "gone": "{file} war schon weg.",
+      "kept": "{file} bleibt. {reason}."
+    },
     "uninstallAsk": "Kiln deinstallieren?",
     "uninstallFiles": "Kilns unveränderte Dateien verlassen den Spielordner und die Dateien, die es ersetzt hat, kommen zurück, etwa die originale dinput8.dll, außer die Datei eines anderen Loaders hat inzwischen ihren Namen übernommen: Die bleibt, und das Ergebnis sagt, wo das Original liegt. Unveränderte Mod-Kopien, die es außerhalb von kiln/ abgelegt hat, gehen auch; geänderte bleiben und werden aufgelistet. kiln/ (Konfigurationen, Daten, Protokolle) bleibt.",
     "uninstallEml": "Spielarchive, die EML gepatcht hat, bleiben gepatcht. Um das rückgängig zu machen, schalte die EML-Mods aus und starte das Spiel zuerst einmal über Kiln; das stellt nur Archive wieder her, die Kilns EML-Plugin geschrieben hat und die seitdem unverändert sind. Archive, die ein anderer Loader gepatcht hat, bleiben, wie sie sind.",
@@ -5209,6 +5261,7 @@
       "switchBackDetail": "Dieses Spiel hatte Kiln {from} aus der Beta; das der Release-Version gehört zu diesem Launcher.",
       "profileNotReady": "Das Spiel wurde nicht gestartet. Prüfe dein Profil in den Einstellungen und versuche es erneut. {reason}",
       "switchBackFailed": "Kiln {to} ließ sich nicht installieren: Das Spiel startet mit Kiln {from} aus der Beta",
+      "halfInstalled": "Das Spiel wurde nicht gestartet: Kiln ist nur teilweise installiert. Repariere Kiln und starte das Spiel dann erneut",
       "directly": "Direkt gestartet."
     },
     "startProgress": {
@@ -5685,6 +5738,7 @@
         "other": "{files} fehlen im Ordner des Launchers. Ein Virenschutz hat sie vielleicht in Quarantäne verschoben. Hol sie aus der Quarantäne zurück und füge eine Ausnahme hinzu, oder installiere den Launcher neu."
       }
     },
+    "runtimeHalf": "Kiln ist in diesem Spiel nur teilweise installiert. Installiere oder repariere es noch einmal, bevor du spielst.",
     "runtimeBlocked": {
       "file": "Windows hat Kiln nicht erlaubt, {file} zu schreiben.",
       "why": "Ein Virenschutz oder ein anderes Programm blockiert es vielleicht.",
@@ -5768,7 +5822,8 @@
       "updatedTo": "Aktualisiert auf {build}",
       "switchBack": "Dieses Spiel hat Kiln {from} aus der Testversion; dies installiert Kiln {to}.",
       "closeGame": "Schließe zuerst das Spiel",
-      "updateGame": "Spiel aktualisieren"
+      "updateGame": "Spiel aktualisieren",
+      "afterDownload": "Kiln {version} wird heruntergeladen und kommt danach ins Spiel."
     },
     "useMods": {
       "notLoadedNow": "{name} ist jetzt nicht das geladene Profil",

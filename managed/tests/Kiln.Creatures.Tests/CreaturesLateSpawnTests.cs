@@ -76,6 +76,49 @@ public sealed class CreaturesLateSpawnTests
         other.Retire();
     }
 
+    // What Creatures.Spawn refuses before kiln.spawn is asked, the retired instance's own call is told as 33.23 told it (a throw
+    // for null, else a faulted task), the same as a live mod; nothing spawns, and no line says it did nothing. A name only
+    // kiln.spawn can refuse is not asked for: none.
+    [Fact]
+    public void The_retired_instances_spawn_gets_33_23s_refusals_of_a_name_and_spawns_nothing()
+    {
+        using var kiln = Start();
+        ModAttribution.ForgetLogged();
+        var other = TestMod("retired-spawn-other");
+        using var variant = kiln.Run(() => As(other, () => CreatureVariants.Register(new CreatureVariant { Id = "retired-spawn:gone", Base = "Enemy_Test_Base" })));
+        var entry = CreatureVariants.EntryOf("retired-spawn:gone")!;  // as a pack's variant whose clone never loaded
+        entry.Variant = new CreatureVariant { Id = "retired-spawn:gone", Base = "Enemy_Not_Loaded" };
+        entry.BaseId = Guid.Empty;
+        string[] names = [null!, "", " ", Guid.Empty.ToString(), "retired-spawn:gone"];
+        string[] Answers(ModContext mod) => kiln.Run(() => names.Select(n => RetiredInstance.Try(() => RetiredInstance.Under(mod, () =>
+        {
+            var task = Creatures.Spawn(n, At);
+            return task.IsFaulted ? $"faulted {task.Exception!.InnerException!.GetType().Name}: {task.Exception.InnerException.Message}" : $"{task.Result}";
+        }))).ToArray());
+
+        var live = TestMod("retired-spawn-live");
+        var old = TestMod("retired-spawn");
+        old.Retire();
+        var before = kiln.Spawned.Calls.Count;
+        var expected = Answers(live);
+        Assert.Equal(
+        [
+            "ArgumentNullException: Value cannot be null. (Parameter 'key')",
+            "faulted ArgumentException: The value cannot be an empty string or composed entirely of whitespace. (Parameter 'template')",
+            "faulted ArgumentException: The value cannot be an empty string or composed entirely of whitespace. (Parameter 'template')",
+            "faulted ArgumentException: empty template GUID (Parameter 'template')",
+            "faulted SpawnException: variant retired-spawn:gone: base template 'Enemy_Not_Loaded' is not loaded",
+        ], expected);
+        Assert.Equal(expected, Answers(old));
+        const string line = "retired-spawn: Creatures.Spawn was called after the mod unloaded, so it did nothing";
+        Assert.Empty(kiln.FindLogs(line));
+        Assert.Equal(EntityId.None, kiln.Run(() => RetiredInstance.Under(old, () => Creatures.Spawn("Enemy_Unknown", At).Result)));
+        Assert.Single(kiln.FindLogs(line));
+        Assert.Equal(before, kiln.Spawned.Calls.Count);
+        live.Retire();
+        other.Retire();
+    }
+
     // DespawnOnUnload false, the mod's own variant, and the mod's unload inside the spawn's handlers (Kiln's own handler: no
     // mod owns it). The creature stays, as the mod asked, but nothing of the gone mod's variant is applied to it: no record,
     // no saved mark, no CreatureVariantAppliedEvent (its layers were already refused one by one).

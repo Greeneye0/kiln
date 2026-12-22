@@ -681,8 +681,9 @@ public sealed partial class UiKit
     }
 
     // The rest of InspectorTop after the motif's picture: the warm rule under the motif, the caption, the heading. Without the
-    // motif (InspectorTopPlain) the caption starts where the motif would; with draw false only the body's start is answered.
-    private float InspectorHead(UiRect inspector, string caption, string heading, bool motif = true, bool draw = true)
+    // motif (InspectorTopPlain) the caption starts where the motif would, and without a caption (null) the heading does; with
+    // draw false only the body's start is answered.
+    private float InspectorHead(UiRect inspector, string? caption, string heading, bool motif = true, bool draw = true)
     {
         float x0 = inspector.X + U(35), x1 = inspector.X + inspector.Width - U(35), y = inspector.Y + U(30);
         if (motif)
@@ -690,26 +691,28 @@ public sealed partial class UiKit
             if (draw) Rule(x0, x1, y - U(4) + U(102), UiToken.Divider, 0.8f);
             y += U(102 + 12);
         }
-        if (draw) Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += LineHeight(GameTextStyle.UiCaption, 16) + U(9);
+        if (caption is not null)
+        {
+            if (draw) Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+            y += LineHeight(GameTextStyle.UiCaption, 16) + U(9);
+        }
         y += (draw ? Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f)
             : ParagraphHeight(heading, GameTextStyle.UiWindowTitle, 43, x1 - x0, 2, 1.1f)) + U(12);
         return y;
     }
 
     /// <summary><see cref="InspectorTop(UiRect, string, string, string)"/> without its motif (the picture, the warm rule under
-    /// it): the caption at the motif's top, for an inspector whose foot needs the room (a large Kiln size and text scale).
-    /// Answers where the body starts.</summary>
-    internal float InspectorTopPlain(UiRect inspector, string caption, string heading)
+    /// it): the caption at the motif's top, for an inspector whose foot needs the room (a large Kiln size and text scale);
+    /// null leaves the caption out too (the heading at the motif's top). Answers where the body starts.</summary>
+    internal float InspectorTopPlain(UiRect inspector, string? caption, string heading)
     {
-        ArgumentNullException.ThrowIfNull(caption);
         ArgumentNullException.ThrowIfNull(heading);
         return InspectorHead(inspector, caption, heading, motif: false);
     }
 
     /// <summary>Where <see cref="InspectorTop(UiRect, string, string, string)"/> (<paramref name="motif"/>) or
     /// <see cref="InspectorTopPlain"/> would start the body, drawing nothing.</summary>
-    internal float InspectorBodyTop(UiRect inspector, string caption, string heading, bool motif) =>
+    internal float InspectorBodyTop(UiRect inspector, string? caption, string heading, bool motif) =>
         InspectorHead(inspector, caption, heading, motif, draw: false);
 
     /// <summary>A gold caption in capitals with the diamond-tipped rule across (<paramref name="x0"/>, <paramref name="x1"/>)

@@ -10,6 +10,7 @@ use kiln_manage::install::{self, InstallOptions, InstallReceipt, InstallState};
 use kiln_manage::manifest::RunSide;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::{self, ProxyClass};
+use kiln_manage::runtime_cleanup::{Cleaned, OldRuntime, Pick};
 use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
 use tauri::path::BaseDirectory;
@@ -22,8 +23,12 @@ static SHIPPED_DONE: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 static SHIPPED_VERSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// (dev.29) The runtime this launcher ships: the game's Kiln follows it after a switch back from a test build
-/// (state::install_state, InstallState.switch_back).
+/// (state::install_state, InstallState.switch_back). A launcher that downloads its runtime knows which one it is from
+/// the start (crate::pair), so nothing waits for the download to be offered.
 pub fn shipped_version() -> Option<String> {
+    if let Some(v) = crate::pair::version() {
+        return Some(v.to_string());
+    }
     SHIPPED_VERSION.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -32,6 +37,12 @@ pub fn shipped_version() -> Option<String> {
 pub fn import_shipped(app: &AppHandle) {
     let mut done = SHIPPED_DONE.lock().unwrap_or_else(|e| e.into_inner());
     if std::mem::replace(&mut *done, true) {
+        return;
+    }
+    if crate::pair::version().is_some() {
+        // it carries none: one that lies there is an earlier launcher's
+        let app = app.clone();
+        std::thread::spawn(move || crate::pair::start(&app));
         return;
     }
     let Ok(zip) = app.path().resolve(SHIPPED_RUNTIME, BaseDirectory::Resource) else { return };
@@ -65,17 +76,42 @@ pub fn import_shipped(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub async fn runtime_list(app: AppHandle) -> Result<Vec<RuntimeBundle>, Error> {
+pub async fn runtime_list(app: AppHandle) -> Result<Vec<crate::pair::Listed>, Error> {
     blocking(move || {
         import_shipped(&app);
-        bundle::list(&dirs()?)
+        crate::pair::listed(&dirs()?)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn runtime_import(path: String) -> Result<RuntimeBundle, Error> {
-    blocking(move || bundle::import(&dirs()?, std::path::Path::new(&path))).await
+    blocking(move || crate::pair::import(&dirs()?, std::path::Path::new(&path))).await
+}
+
+/// What "Remove old runtimes" lists (kiln_manage::runtime_cleanup).
+#[tauri::command]
+pub async fn runtime_old(app: AppHandle) -> Result<Vec<OldRuntime>, Error> {
+    blocking(move || {
+        import_shipped(&app);
+        Ok(crate::pair::old_runtimes(&dirs()?, shipped_version()))
+    })
+    .await
+}
+
+/// Removes the runtimes the player ticked, each one looked at again first. What stays is in the answer, not an error.
+#[tauri::command]
+pub async fn runtime_remove_old(app: AppHandle, files: Vec<Pick>) -> Result<Cleaned, Error> {
+    blocking(move || {
+        import_shipped(&app);
+        let out = crate::pair::remove_old(&dirs()?, shipped_version(), &files)?;
+        let names = |v: Vec<&str>| if v.is_empty() { "none".to_string() } else { v.join(", ") };
+        super::app::launcher_log("runtime", &format!("the player removed old runtimes: {} ({} bytes); stayed: {}",
+            names(out.removed.iter().map(|f| f.file.as_str()).collect()), out.freed, names(out.stayed.iter().map(|f| f.file.as_str()).collect())));
+        crate::state::forget_install_states();
+        Ok(out)
+    })
+    .await
 }
 
 /// Always fresh (hashes the installed files to list changed ones).
@@ -170,8 +206,13 @@ pub(crate) fn add_resumed(v: &mut serde_json::Value, (resumed, activation, note)
 }
 
 /// An install only counts when the game folder says so afterwards: the receipt names the bundle's version and parts,
-/// and every file it lists has its bytes. Anything else fails the task with what is wrong.
+/// and every file it lists has its bytes. Anything else fails the task with what is wrong, as a half-installed Kiln
+/// (kiln_manage::install::half_installed).
 pub(crate) fn check_applied(g: &GameInstall, version: &str, receipt: &InstallReceipt, p: &mut dyn Progress) -> Result<(), Error> {
+    applied(g, version, receipt, p).map_err(install::half_installed)
+}
+
+fn applied(g: &GameInstall, version: &str, receipt: &InstallReceipt, p: &mut dyn Progress) -> Result<(), Error> {
     p.report(Some(0.95), "checking the game folder");
     let on_disk = install::read_receipt(&g.path)?
         .ok_or_else(|| Error::new(ErrorCode::Internal, format!("the install ended, but {} has no kiln/.install.json", g.path.display())))?;
@@ -229,27 +270,46 @@ fn refuse_game_busy_with(game_dir: &std::path::Path, stop: &dyn Fn() -> bool, ru
     Ok(())
 }
 
+/// The bundle of `version` for an install into `g`, with the game closed: the launcher's own runtime is downloaded first
+/// when it is not there ([`crate::pair::ready`]), and the game is looked at again after that (it may have been started
+/// meanwhile; the download is kept, so the next try goes straight on).
+fn ready_for(d: &DataDirs, g: &GameInstall, version: &str, p: &mut dyn Progress) -> Result<crate::pair::Chosen, Error> {
+    ready_for_with(d, g, p, |p| crate::pair::ready(d, version, p))
+}
+
+/// [`ready_for`] with the getting of the bundle given (tests: a download the game is started during).
+fn ready_for_with(d: &DataDirs, g: &GameInstall, p: &mut dyn Progress, get: impl FnOnce(&mut dyn Progress) -> Result<crate::pair::Chosen, Error>)
+                  -> Result<crate::pair::Chosen, Error> {
+    refuse_game_busy(d, g, &|| p.canceled())?;
+    let b = get(p)?;
+    if b.fetched {
+        refuse_game_busy(d, g, &|| p.canceled())?;
+    }
+    Ok(b)
+}
+
 #[tauri::command]
 pub async fn runtime_install(app: AppHandle, game_id: String, version: String, options: InstallOptions) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
-    let b = blocking({ let v = version.clone(); move || bundle::find(&dirs()?, &v) }).await?;
-    // parts this side cannot take fail now, before the bundle's verify (a minute's work on a slow disk). None: the
-    // installer keeps the player's parts and adds new or newly default ones not turned off (resolve_components).
-    if let Some(parts) = options.components.clone() {
-        let (file, side) = (b.file.clone(), side_of(&g));
-        blocking(move || install::select_components(&bundle::read(&file)?, side, Some(&parts)).map(|_| ())).await?;
+    let (b, manifest) = blocking({ let v = version.clone(); move || crate::pair::find(&dirs()?, &v) }).await?;
+    // parts this side cannot take fail now, before the download and the bundle's verify (a minute's work on a slow
+    // disk). None: the installer keeps the player's parts and adds new or newly default ones not turned off
+    // (resolve_components).
+    if let Some(parts) = options.components.as_deref() {
+        install::select_components(&manifest, side_of(&g), Some(parts))?;
     }
     let title = format!("Install Kiln {}", b.kiln);
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_install", title, move |p| {
         let d = dirs()?;
-        refuse_game_busy(&d, &g, &|| p.canceled())?;
-        let mut options = options;
-        options.installer = options.installer.or_else(|| installer(&b.version));
-        let r = install::install_report(&d, &g, &b.file, &options, p);
+        let b = ready_for(&d, &g, &version, p)?;
+        let p = &mut b.rest(p);
+        let mut options = b.options(options);
+        options.installer = options.installer.or_else(|| installer(&version));
+        let r = install::install_report(&d, &g, &b.bundle.file, &options, p);
         after_change(&a, &game_id);
         let (r, report) = r?;
-        check_applied(&g, &b.version, &r, p)?;
+        check_applied(&g, &version, &r, p)?;
         // A Greeneye-only offer must never activate a remembered, currently inactive profile.
         let resumed = if options.greeneye.is_none() { resume_profile(&d, &g, p) } else { (None, None, None) };
         let mut v = install_result(&r, &report)?;
@@ -290,16 +350,16 @@ pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) 
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_rollback", format!("Roll back to {version}"), move |p| {
         let d = dirs()?;
-        refuse_game_busy(&d, &g, &|| p.canceled())?;
         // install::rollback, with the launcher as the receipt's installer
-        let b = bundle::find(&d, &version)?;
+        let b = ready_for(&d, &g, &version, p)?;
+        let p = &mut b.rest(p);
         // the player's parts carry over by install::resolve_components (an older bundle without some of them leaves
         // them out instead of failing; their opt-outs stay recorded)
-        let options = InstallOptions { installer: installer(&version), ..Default::default() };
-        let r = install::install_report(&d, &g, &b.file, &options, p);
+        let options = b.options(InstallOptions { installer: installer(&version), ..Default::default() });
+        let r = install::install_report(&d, &g, &b.bundle.file, &options, p);
         after_change(&a, &game_id);
         let (r, report) = r?;
-        check_applied(&g, &b.version, &r, p)?;
+        check_applied(&g, &version, &r, p)?;
         let resumed = resume_profile(&d, &g, p);
         let mut v = install_result(&r, &report)?;
         add_resumed(&mut v, resumed);
@@ -412,6 +472,24 @@ mod tests {
         std::fs::remove_dir_all(g.path.join("kiln")).unwrap();
         started(&d, &g, std::time::Duration::ZERO);
         assert_eq!(refuse_game_busy(&d, &g, &|| false).unwrap_err().message, JUST_STARTED);
+    }
+
+    #[test]
+    fn a_game_started_during_the_runtimes_download_is_refused_after_it() {
+        let (_t, d, g) = kiln_game("download");
+        let chosen = |fetched| {
+            let bundle = RuntimeBundle { version: "0.2.0-dev+x".into(), kiln: "0.2.0-dev".into(), file: "x.zip".into(), sha256: String::new(),
+                created: None, sides: vec![], components: vec![], parts: vec![] };
+            crate::pair::Chosen::new(bundle, None, fetched)
+        };
+        let p = &mut kiln_manage::task::NoProgress;
+        // the game is closed the whole time
+        assert!(ready_for_with(&d, &g, p, |_| Ok(chosen(true))).unwrap().fetched);
+        // a start while it downloads: nothing is installed under the running game
+        let e = ready_for_with(&d, &g, p, |_| { started(&d, &g, std::time::Duration::ZERO); Ok(chosen(true)) }).err().unwrap();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::GameRunning, JUST_STARTED));
+        // and one that was started before is refused before anything is downloaded
+        assert_eq!(ready_for_with(&d, &g, p, |_| unreachable!("it downloaded")).err().unwrap().code, ErrorCode::GameRunning);
     }
 
     #[test]

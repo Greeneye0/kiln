@@ -34,6 +34,11 @@ control-server = ["control", "admin", "server", "dep:tokio", "tokio/rt-multi-thr
 # control-client: the launcher's client of a control port (TLS 1.3 with the key pin, the login, uploads, downloads, the
 # KAP WebSocket on sync tungstenite for the admin hub)
 control-client = ["control", "admin", "dep:rustls", "dep:tungstenite"]
+# runtime-pack: the runtime bundle as a .tar.zst and the pin a launcher build gets (tools/release), the bundle's zip built
+# again from it. runtime-fetch: the launcher downloads its paired runtime. Both stay out of `full`: a build that brings
+# its own runtime (the Nexus Mods one) must not have the code or the addresses.
+runtime-pack = ["zip", "dep:zstd", "dep:tar"]
+runtime-fetch = ["runtime-pack", "http"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
@@ -61,6 +66,8 @@ hmac = { version = "0.13", optional = true }
 getrandom = { version = "0.4", optional = true }
 jsonc-parser = { version = "0.34", optional = true, features = ["cst", "serde"] }
 zstd = { version = "0.14", optional = true }
+# runtime-pack: reading and writing plain USTAR entries (the tar the launcher's updater already uses)
+tar = { version = "0.4", optional = true, default-features = false }
 toml = { version = "1", optional = true }
 # gameart: BCn block decoder (MIT), lossless WebP encoder (MIT OR Apache-2.0)
 bcdec_rs = { version = "0.2", optional = true }
@@ -91,6 +98,16 @@ futures-util = { version = "0.3", optional = true, default-features = false, fea
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["crypto", "pem", "ring"] }
 sfi-package = { path = "../sfi/sfi-package", optional = true }
 sfi-policy = { path = "../sfi/sfi-policy", optional = true }
+
+# the release's tool for the runtime pack: built with --example, never shipped
+[[example]]
+name = "runtime-pack"
+required-features = ["runtime-pack"]
+
+# the paired runtime's download, pack and pin, over a transport inside the test
+[[test]]
+name = "runtime_fetch"
+required-features = ["runtime-fetch"]
 
 # a rented server's flow over a fake host: plans through the Mods page's logic, backups, Kiln from a bundle
 [[test]]

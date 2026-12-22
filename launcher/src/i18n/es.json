@@ -4062,6 +4062,58 @@
     "addBundle": "Añadir un paquete de runtime",
     "readingBundle": "Leyendo el paquete…",
     "bundleFilter": "Runtime de Kiln",
+    "download": {
+      "pill": "Sin descargar ({size})",
+      "size": "{size} por descargar",
+      "left": "Quedan {left} de {size} por descargar",
+      "again": "El archivo de este PC no es el correcto y se descarga de nuevo.",
+      "byHand": "¿Este PC no tiene internet? Descarga {file} ({size}) en otro y añádelo aquí.",
+      "error": {
+        "offline": "No se pudo descargar Kiln {kiln}: no se puede conectar con los servidores de descarga. No se instaló nada. Comprueba la conexión a internet de este PC y vuelve a intentarlo. Si lo bloquea un antivirus o un cortafuegos, en la página Runtime está el archivo para descargarlo a mano.",
+        "stopped": "La descarga de Kiln {kiln} se detuvo porque se perdió la conexión. Vuelve a intentarlo: sigue donde se quedó.",
+        "unavailable": "Kiln {kiln} no se puede descargar ahora mismo. No se instaló nada. Inténtalo más tarde, o descarga {file} tú mismo y añádelo en la página Runtime.",
+        "full": "No hay espacio para descargar Kiln {kiln}: el disco con la carpeta de datos de Kiln tiene {free} libres y hacen falta {need}. Libera espacio y vuelve a intentarlo.",
+        "unwritable": "Kiln no pudo guardar la descarga en {folder}. Comprueba que el disco tiene espacio y que ningún antivirus bloquea esa carpeta, y vuelve a intentarlo. No se instaló nada.",
+        "gone": "Un archivo descargado ya no está en {folder}. Puede que lo haya quitado un antivirus: añade una exclusión para esa carpeta y vuelve a intentarlo. No se instaló nada.",
+        "inTheWay": "{path} estorba a la descarga. Muévelo a otro sitio y vuelve a intentarlo.",
+        "wrongFile": "{name} no es el Kiln {kiln} que corresponde a este launcher. El archivo puede estar dañado o incompleto. Descarga {file} otra vez desde {url}.",
+        "changed": "El archivo con Kiln {kiln} cambió mientras se instalaba. No se instaló nada. Vuelve a intentarlo."
+      }
+    },
+    "old": {
+      "button": "Eliminar runtimes antiguos",
+      "buttonSize": "Eliminar runtimes antiguos ({size})",
+      "about": "Kiln no puede distinguir un runtime que dejó un launcher anterior de uno que añadiste tú.",
+      "again": "Uno eliminado se puede volver a descargar o añadir.",
+      "againNexus": "Uno eliminado se puede volver a añadir.",
+      "unread": "Kiln no puede leer qué runtime se usa aquí: {names}. No se ofrece nada que pueda ser suyo.",
+      "list": "Runtimes que se pueden eliminar",
+      "recent": "Uno de los dos más nuevos, útil para revertir",
+      "setAside": "Una copia antigua que Kiln ya no usa",
+      "none": "No hay nada que eliminar.",
+      "stay": "Estos se quedan",
+      "why": {
+        "launcher": "Pertenece a este launcher",
+        "used": "En uso por {names}",
+        "installing": "Se está instalando ahora",
+        "unknown": "Podría usarlo {names}"
+      },
+      "remove": {
+        "one": "Eliminar {count} runtime ({size})",
+        "other": "Eliminar {count} runtimes ({size})"
+      },
+      "removeNone": "Eliminar",
+      "removed": {
+        "one": "{count} runtime eliminado, {size} liberados",
+        "other": "{count} runtimes eliminados, {size} liberados"
+      },
+      "notAll": "No se eliminó todo",
+      "freed": "{size} liberados.",
+      "failed": "No se pudo eliminar {file}. Puede que un antivirus u otro programa lo tenga abierto.",
+      "changed": "{file} ya no es el archivo de la lista.",
+      "gone": "{file} ya no estaba.",
+      "kept": "{file} se queda. {reason}."
+    },
     "uninstallAsk": "¿Desinstalar Kiln?",
     "uninstallFiles": "Los archivos de Kiln sin cambios salen de la carpeta del juego y vuelven los archivos que reemplazó, como el dinput8.dll original, salvo que el archivo de otro cargador haya tomado ese nombre desde entonces: ese se queda, y el resultado indica dónde está el original. También se van las copias de mods sin cambios que puso fuera de kiln/; las modificadas se quedan y se listan. kiln/ (configuraciones, datos, registros) se queda.",
     "uninstallEml": "Los archivos del juego que EML parcheó siguen parcheados. Para deshacerlo, desactiva primero los mods de EML e inicia el juego una vez con Kiln; eso restaura solo los archivos que escribió el plugin EML de Kiln y que no han cambiado desde entonces. Los archivos que parcheó otro cargador se quedan como están.",
@@ -5209,6 +5261,7 @@
       "switchBackDetail": "Este juego tenía Kiln {from} de la beta; con este launcher va el de la versión publicada.",
       "profileNotReady": "El juego no se ha iniciado. Revisa tu perfil en Ajustes y vuelve a intentarlo. {reason}",
       "switchBackFailed": "No se pudo instalar Kiln {to}: el juego se inicia con Kiln {from} de la beta",
+      "halfInstalled": "El juego no se ha iniciado: Kiln solo está instalado en parte. Repara Kiln y vuelve a pulsar Jugar",
       "directly": "Iniciado directamente."
     },
     "startProgress": {
@@ -5685,6 +5738,7 @@
         "other": "{files} ya no están en la carpeta del launcher. Puede que un antivirus los haya puesto en cuarentena. Restáuralos desde la cuarentena y añade una exclusión, o vuelve a instalar el launcher."
       }
     },
+    "runtimeHalf": "Kiln solo está instalado en parte en este juego. Instálalo o repáralo otra vez antes de jugar.",
     "runtimeBlocked": {
       "file": "Windows no dejó que Kiln escribiera {file}.",
       "why": "Puede que un antivirus u otro programa lo esté bloqueando.",
@@ -5768,7 +5822,8 @@
       "updatedTo": "Actualizado a {build}",
       "switchBack": "Este juego tiene Kiln {from} de la versión de prueba; esto instala Kiln {to}.",
       "closeGame": "Primero cierra el juego",
-      "updateGame": "Actualizar juego"
+      "updateGame": "Actualizar juego",
+      "afterDownload": "Kiln {version} se está descargando. Se instalará en el juego cuando termine."
     },
     "useMods": {
       "notLoadedNow": "{name} ya no es el perfil cargado",

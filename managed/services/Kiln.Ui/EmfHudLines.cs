@@ -289,6 +289,7 @@ internal static class EmfHudLines
     {
         var fullId = Prefix + e.Id;
         if (UiEngine.FindHud(fullId) is { Owner: not null }) return null;  // another mod owns this id: leave it untouched
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own line, on whichever mod's thread
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         HudLine line;

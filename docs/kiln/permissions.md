@@ -24,6 +24,11 @@ Unregistered nodes count as `Admin`. Nodes are lower case, dot-separated `[a-z0-
 Nodes belong to the mod that registered them. Commands register `<mod>.command.<name>` (see `commands.md`);
 aliases, including `//` aliases, use the primary command's node and default level.
 
+A command that a mod registers from its own thread, a timer or the rest of an `await` had the node `kiln.command.<name>`
+before 1.0 and has the mod's own node now. A rule for the old node in `permissions.json` still decides, unless a rule names
+the new node exactly. A rule that names the old node also beats a pattern such as `mymod.*`, and any rule for the old node
+beats `*`. `Permissions.Explain` shows which rule decided. Use the new node in new rules.
+
 Subjects: `PermissionSubject.Console`, `.Remote(name, admin)`, `.ForPlayer(Player)`, `.ForPlayer(EntityId)` (looked up
 through Kiln.Players), `.ForSteamId(id, name, rights, userGroupId)` (offline players, the dashboard), and since dev.27
 `.ForPerson(PlayerRef)` with `Permissions.PersonHas(PlayerRef, node)`: asked by Steam id, so a ref kept from an

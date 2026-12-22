@@ -311,9 +311,9 @@ impl<'a> Client<'a> {
             return Err(Error::new(ErrorCode::Refused, format!("{} redirected to a host that is not allowed.", url.redacted())));
         }
         // The second request starts from nothing: no credential, no cookie, no referrer, only what a download needs
-        // (the type and encoding it accepts, the user agent).
+        // (the type and encoding it accepts, the part of the file it still wants, the user agent).
         let mut clean: Vec<(String, String)> = headers.into_iter()
-            .filter(|(k, _)| k.eq_ignore_ascii_case("accept") || k.eq_ignore_ascii_case("accept-encoding") || k.eq_ignore_ascii_case("user-agent"))
+            .filter(|(k, _)| ["accept", "accept-encoding", "range", "user-agent"].iter().any(|n| k.eq_ignore_ascii_case(n)))
             .collect();
         clean.retain(|(k, _)| !policy::is_credential_header(k));
         let second = self.wire(WireRequest { method: Method::Get, url: target.clone(), headers: clean, body: Body::Empty, max_response: req.max_response }, sink)?;

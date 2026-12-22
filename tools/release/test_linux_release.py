@@ -97,6 +97,7 @@ class LinuxReleaseTests(unittest.TestCase):
         return {"ok": True, "passed": 1, "failed": 0, "distribution": distribution,
                 "checks": [{"name": "fixture", "ok": True, "detail": "offline fixture"}],
                 "buildMarker": release.BUILD_MARKERS[distribution].decode(), "releaseBuild": True,
+                "runtimeMarker": release.RUNTIME_MARKERS[distribution].decode(),
                 "nexusOAuth": {"enabled": enabled, "configured": enabled,
                                "clientId": PUBLIC_CLIENT_ID if enabled else None,
                                "redirectUri": PUBLIC_REDIRECT_URI if enabled else None}}
@@ -180,10 +181,10 @@ class LinuxReleaseTests(unittest.TestCase):
         scan_dir.mkdir(parents=True)
         shutil.copy(HERE / "lib/release.py", scan_dir)
         path = self.dir / "nexus.zip"
-        for dist in ("nexus", "direct"):
+        for dist, runtime in (("nexus", "nexus"), ("direct", "direct"), ("nexus", "direct")):
             with zipfile.ZipFile(path, "w") as z:
-                z.writestr("kiln-launcher", b"\x7fELF" + bytes(60) + release.BUILD_MARKERS[dist])
-            if dist == "nexus":
+                z.writestr("kiln-launcher", b"\x7fELF" + bytes(60) + release.BUILD_MARKERS[dist] + release.RUNTIME_MARKERS[runtime])
+            if dist == runtime == "nexus":
                 nexus.validate_launcher_archive(str(path), str(repo))
             else:
                 with self.assertRaises(nexus.Fail):
@@ -195,6 +196,15 @@ class LinuxReleaseTests(unittest.TestCase):
             report["buildMarker"] = marker
             r = self.check_report(report)
             self.assertEqual(r.returncode == 0, ok, r.stderr)
+
+    def test_selftest_report_requires_the_distributions_own_runtime_marker(self):
+        for distribution, other in (("direct", "nexus"), ("nexus", "direct")):
+            for marker, ok in [(release.RUNTIME_MARKERS[distribution].decode(), True), (None, False),
+                               (release.RUNTIME_MARKERS[other].decode(), False)]:
+                report = self.selftest_report(distribution)
+                report["runtimeMarker"] = marker
+                r = self.check_report(report, distribution)
+                self.assertEqual(r.returncode == 0, ok, (distribution, marker, r.stderr))
 
     def test_official_selftest_report_refuses_missing_or_unconfigured_oauth(self):
         registered = self.selftest_report()["nexusOAuth"]
@@ -418,12 +428,14 @@ class LinuxReleaseTests(unittest.TestCase):
         # no crates/sfi in the tree: no kiln-sfi section
         self.assertEqual(notices.sfi_crates(str(src)), [])
 
-    def test_nexus_build_keeps_every_default_feature_but_self_update(self):
+    def test_nexus_build_keeps_every_default_feature_but_self_update_and_the_runtime_download(self):
         toml = self.dir / "launcher/src-tauri/Cargo.toml"
         toml.parent.mkdir(parents=True)
         script = HERE.parent / "launcher" / "shipped-runtime.sh"
         for default, want in (('["self-update"]', ""), ('["self-update", "sfi"]', "sfi"),
-                              ('["a", "self-update", "b"]  # c', "a,b"), ("[]", "")):
+                              ('["a", "self-update", "b"]  # c', "a,b"), ("[]", ""),
+                              ('["self-update", "runtime-fetch", "sfi"]', "sfi"), ('["runtime-fetch"]', ""),
+                              ('["sfi", "runtime-fetch", "runtime-fetch-x"]', "sfi,runtime-fetch-x")):
             toml.write_text(f'[package]\nname = "x"\n\n[features]\ndefault = {default}\nself-update = []\n\n'
                             '[dependencies]\ndefault = 1\n')
             r = subprocess.run(["bash", "-c", 'set -euo pipefail; repo=$1; source "$2"; nexus_features', "-", str(self.dir), str(script)],

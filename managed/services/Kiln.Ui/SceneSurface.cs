@@ -345,7 +345,12 @@ public sealed unsafe class SurfaceDraw : IDisposable
                 s.Replaces = 0;
                 rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
             }
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(Owner);
+                EndLocked(SurfaceDrawState.Ended, SurfaceDrawReason.OwnerUnloaded, UiModCalls.Unloaded);
+                return SurfaceDrawReason.OwnerUnloaded;
+            }
             if (rc == 1) throw new ArgumentOutOfRangeException(nameof(surface), "kiln.render refused the surface's values");
             if (rc != 0 || handle == 0)
             {

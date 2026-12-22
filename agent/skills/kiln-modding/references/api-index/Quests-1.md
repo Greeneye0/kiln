@@ -82,7 +82,7 @@ enum: Start, Stop
 - `Greetings { get; set; } -> List<DialogueGreeting>` — The game's menu: more greetings, shown before the plain one while their condition holds.
 - `Hint { get; set; } -> string?` — The game's menu: the marker over the NPC's head on the greeting (Hint, Attention, MainQuest).
 - `Id { get; init; } -> string` — The dialogue's id.
-- `ModId { get; } -> string` — The mod that defined it ("" for code outside a mod).
+- `ModId { get; } -> string` — The mod that defined it.
 - `Native { get; set; } -> bool` — The default: its lines are in the game's own NPC menu, with the game's voice playback.
 - `Nodes { get; set; } -> Dictionary<string, DialogueNode>` — The conversation's nodes by id.
 - `Start { get; set; } -> string` — The id of the node the conversation opens at (default `start`).
