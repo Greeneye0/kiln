@@ -91,9 +91,11 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
 // released rider's drop is over once this holds for a moment.
 bool grounded(const KilnAttachmentKey& rider, const Left& left = {});
 
-// One look at the rider's own body box where it is now (one placement volume): is a voxel or a live collider other than
-// the rider's own and the left creature's inside it? Unknown when the query cannot tell (budget, unverified cells).
-recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const char** why);
+// One look at the rider's own body box where it is now (one placement volume): is a voxel or a live collider inside it,
+// other than the rider's own, the left creature's and those of the first seven of `others` (the riders who left that
+// creature too)? Unknown when the query cannot tell (unverified cells), Busy when this step has no query left.
+recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const KilnAttachmentKey* others, uint32_t count,
+                         const char** why);
 
 // Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
 // check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the

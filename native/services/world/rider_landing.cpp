@@ -624,7 +624,8 @@ bool grounded(const KilnAttachmentKey& rider, const Left& left) {
     return movement[l.contact] && !in_the_air(rider, support, left);
 }
 
-recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const char** why) {
+recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const KilnAttachmentKey* others, uint32_t others_count,
+                         const char** why) {
     KilnTickInfo tick{};
     if (!now(&tick)) return *why = "WrongPhase", recover::Body::Unknown;
     const Frame frame;
@@ -638,13 +639,17 @@ recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const
     if (!body_for(rider, &width, &height) || position(rider.entity, &at) != KILN_OK ||
         !envelope(at, width, height, &body) || !upper_box(body, kPropFloorGap, &over))
         return *why = "BodyUnavailable", recover::Body::Unknown;
-    KilnEntity excluded[2]{rider.entity};
+    // One ID that names nobody now would refuse the whole query, so only bodies that are still there.
+    std::array<KilnEntity, 9> excluded{rider.entity};  // as many as kiln.queries takes
     uint32_t count = 1;
     if (still_there(left.creature)) excluded[count++] = left.creature.entity;
+    for (uint32_t i = 0; i < others_count && count < excluded.size(); ++i)
+        if (still_there(others[i])) excluded[count++] = others[i].entity;
     bool contact = false;
-    const auto v = volume(frame, realm, over.center, over.half_extents, kVoxels | kColliders, &contact, why, excluded, count);
+    const auto v = volume(frame, realm, over.center, over.half_extents, kVoxels | kColliders, &contact, why,
+                          excluded.data(), count);
     if (contact) return recover::Body::Stuck;
-    return v == Verdict::Clear ? recover::Body::Clear : recover::Body::Unknown;
+    return v == Verdict::Clear ? recover::Body::Clear : v == Verdict::Pending ? recover::Body::Busy : recover::Body::Unknown;
 }
 
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe, const Left& left) {

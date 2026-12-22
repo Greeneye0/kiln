@@ -41,7 +41,9 @@ struct RiderRecoveryDestinationsApi {
     // The game has the rider on the ground, in water or holding on to something now (its own state flags, no Kiln check
     // of that ground; `left` as in standing_here). A released rider's drop is over once this holds for a moment.
     bool(KILN_CALL* on_ground)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
-    // One look at the rider's own body box, without the rider and `left`: is something inside it? Unknown while the
-    // answer isn't in (ask again in the next step).
-    kw::recover::Body(KILN_CALL* look)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left);
+    // One look at the rider's own body box, without the rider, `left` and the `count` other riders who left it too: is
+    // something inside it? Unknown while the answer isn't in, Busy when the step's one query was not to be had (ask
+    // again in the next step after either).
+    kw::recover::Body(KILN_CALL* look)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left,
+                                       const KilnAttachmentKey* others, uint32_t count);
 };

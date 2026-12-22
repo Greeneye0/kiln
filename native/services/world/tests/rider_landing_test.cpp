@@ -246,6 +246,7 @@ std::vector<KilnEntity> fake_origin_excluded, fake_volume_excluded;  // what the
 uint32_t fake_origin_calls = 0;
 KilnEntity fake_origin_body = 0;  // an entity whose origin is in every origin box
 bool fake_exclusions_refused = false;  // a build without a qualified entity lifetime
+const char* fake_volume_refusal = nullptr;  // kiln.queries answers no volume at all, for this reason
 KilnResult KILN_CALL fake_placement_origins_by(KilnOwner, const KilnQueryEntityRequest*, const KilnEntity* excluded,
                                                uint32_t count, KilnQueryEntityResult* out) {
     ++fake_origin_calls;
@@ -265,6 +266,12 @@ KilnResult KILN_CALL fake_placement_volume_by(KilnOwner, uint32_t, const KilnQue
                                               KilnQueryEntityResult* out) {
     ++fake_volume_calls;
     fake_volume_excluded.assign(excluded, excluded + count);
+    if (fake_volume_refusal) {
+        out->ok = 0;
+        out->total = out->written = 0;
+        out->reason = {fake_volume_refusal, std::strlen(fake_volume_refusal)};
+        return KILN_OK;
+    }
     fake_last_vol_low_y = box->center.y - box->half_extents.y;
     fake_last_vol_high_y = box->center.y + box->half_extents.y;
     out->total = 0;
@@ -925,17 +932,34 @@ static void left_creature_and_body_look() {
     // The look: neither the rider's own colliders nor the creature's count; only a positive contact is "stuck".
     using kw::recover::Body;
     fake_uncertain_below_y = 0.0;
-    assert(clear_body(rider, {creature, true}, &why) == Body::Clear && fake_volume_excluded == both);
+    assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Clear && fake_volume_excluded == both);
     assert(fake_last_vol_low_y > fake_rider_pos.y);  // from just above the feet
-    assert(clear_body(rider, {later, true}, &why) == Body::Clear && fake_volume_excluded == only_rider);
+    assert(clear_body(rider, {later, true}, nullptr, 0, &why) == Body::Clear && fake_volume_excluded == only_rider);
     fake_collider_hit = true;
-    assert(clear_body(rider, {creature, true}, &why) == Body::Stuck);
+    assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Stuck);
     fake_collider_hit = false;
     fake_solid_torso = true;
-    assert(clear_body(rider, {creature, true}, &why) == Body::Stuck);
+    assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Stuck);
     fake_solid_torso = false;
     fake_uncertain_below_y = 1000.0;
-    assert(clear_body(rider, {creature, true}, &why) == Body::Unknown);
+    assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Unknown);
+    fake_uncertain_below_y = 0.0;
+    // The step's one query is gone, or ran out of its time: no answer, and not the rider's fault.
+    for (const char* spent : {"BudgetExceeded", "FrameBudget", "VoxelVolumeBudget"}) {
+        fake_volume_refusal = spent;
+        assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Busy);
+    }
+    fake_volume_refusal = "EntityLifetimeUnverified";
+    assert(clear_body(rider, {creature, true}, nullptr, 0, &why) == Body::Unknown);
+    fake_volume_refusal = nullptr;
+    // Riders who left the same creature don't count either: those who are still there, and as many as the query takes.
+    std::vector<KilnAttachmentKey> others;
+    for (uint32_t i = 0; i < 9; ++i) others.push_back({17 + i, 3, 11, 100 + i});
+    others[1].generation = 2;  // left the game; its ID is somebody else's now
+    assert(clear_body(rider, {creature, true}, others.data(), 3, &why) == Body::Clear);
+    assert(fake_volume_excluded == (std::vector<KilnEntity>{16, 900, 17, 19}));
+    assert(clear_body(rider, {creature, true}, others.data(), 9, &why) == Body::Clear);
+    assert(fake_volume_excluded == (std::vector<KilnEntity>{16, 900, 17, 19, 20, 21, 22, 23, 24}));
     fake_uncertain_below_y = 903.0;
     fake_origin_body = 0;
     std::puts("PASS the creature a rider left, ground contact on it, and the look at the rider's own body box");

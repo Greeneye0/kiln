@@ -311,8 +311,12 @@ bool grounded(const KilnAttachmentKey&, const Left& left) {
     last_left = left;
     return grounded_answer;
 }
-recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const char** why) {
+std::vector<KilnEntity> last_others;
+recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const KilnAttachmentKey* others, uint32_t count,
+                         const char** why) {
     last_left = left;
+    last_others.clear();
+    for (uint32_t i = 0; i < count; ++i) last_others.push_back(others[i].entity);
     *why = body_answer == recover::Body::Stuck ? "VoxelInBody" : "";
     return body_answer;
 }
@@ -798,12 +802,17 @@ int main() {
         provider->on_ground(&key, &mount, false);
         assert(told(false));
         kw::landing::body_answer = kw::recover::Body::Stuck;
-        assert(provider->look(&key, &mount) == kw::recover::Body::Stuck && told(true));
-        kw::landing::body_answer = kw::recover::Body::Unknown;
-        assert(provider->look(&key, &mount) == kw::recover::Body::Unknown);
-        assert(provider->look(nullptr, &mount) == kw::recover::Body::Unknown);
-        kw::landing::body_answer = kw::recover::Body::Clear;
-        assert(provider->look(&key, &mount) == kw::recover::Body::Clear);
+        assert(provider->look(&key, &mount, nullptr, 0) == kw::recover::Body::Stuck && told(true));
+        for (const auto answer : {kw::recover::Body::Unknown, kw::recover::Body::Busy, kw::recover::Body::Clear}) {
+            kw::landing::body_answer = answer;
+            assert(provider->look(&key, &mount, nullptr, 0) == answer && kw::landing::last_others.empty());
+        }
+        assert(provider->look(nullptr, &mount, nullptr, 0) == kw::recover::Body::Unknown);
+        const KilnAttachmentKey others[]{{17, 3, 11, 13}, {18, 3, 11, 14}};
+        provider->look(&key, &mount, others, 2);
+        assert(kw::landing::last_others == (std::vector<KilnEntity>{17, 18}));
+        provider->look(&key, &mount, nullptr, 2);
+        assert(kw::landing::last_others.empty());
         provider->forget(&key);
     }
     // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).

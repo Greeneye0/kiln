@@ -612,10 +612,11 @@ bool KILN_CALL on_ground(const KilnAttachmentKey* r, const KilnAttachmentKey* le
     return r && phase_ok() && landing::grounded(*r, left_of(left, left_in_air));
 }
 
-kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmentKey* left) {
+kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmentKey* left, const KilnAttachmentKey* others,
+                                 uint32_t count) {
     if (!r || !phase_ok()) return recover::Body::Unknown;
     const char* why = "";
-    const auto body = landing::clear_body(*r, left_of(left, true), &why);
+    const auto body = landing::clear_body(*r, left_of(left, true), others, others ? count : 0, &why);
     if (body == recover::Body::Stuck)
         KW_I("rider recovery: rider %u is inside something (%s): it is placed as on the ground", r->entity, why);
     return body;

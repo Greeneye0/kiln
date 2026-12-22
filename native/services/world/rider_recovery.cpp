@@ -12,6 +12,7 @@
 #include "world_internal.h"
 #include "wraps.h"
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -123,9 +124,11 @@ struct Frame {
         const auto rider = of(key), creature = of(left);
         return destinations->on_ground(&rider, &creature, left_in_air);
     }
-    Body look(const Key& key, const Key& left) const {
+    Body look(const Key& key, const Key& left, const Key* others, uint32_t count) const {
         const auto rider = of(key), creature = of(left);
-        return destinations->look(&rider, &creature);
+        std::array<KilnAttachmentKey, recover::MaxRiders> with{};
+        for (uint32_t i = 0; i < count; ++i) with[i] = of(others[i]);
+        return destinations->look(&rider, &creature, with.data(), count);
     }
     void forget(const Key& key) const {
         const auto rider = of(key);
