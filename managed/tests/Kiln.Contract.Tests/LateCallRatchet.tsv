@@ -81,7 +81,6 @@ Kiln.Blocks/World/Stations/BaseMembers.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseStockNet.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseVisits.cs	1	0	0
 Kiln.Blocks/World/Stations/CraftStock.cs	4	0	0
-Kiln.Blocks/World/Stations/CraftingSources.cs	1	0	1
 Kiln.Blocks/World/Stations/GemStock.cs	2	0	0
 Kiln.Blocks/World/Stations/LinkSources.cs	1	0	0
 Kiln.Blocks/World/Stations/LockStock.cs	1	0	0
