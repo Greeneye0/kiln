@@ -816,6 +816,46 @@ void edit_order_on_one_field() {
     eq(v.damage, 14.f, "the next world: x2 once over the edit");
 }
 
+// A joined client: what the server sent lies in the sync band (content.h kSyncSeq), over this game's own registry edit of the field
+// (the stack band), and an edited copy shows it like any rule. The order of field edits is the same as for rules: one made before
+// the world gives way to the server's value, one made while it runs stays on top. Leaving brings this game's own back.
+void servers_values_reach_the_copy() {
+    constexpr KilnOwner kSync = 505;
+    const KilnAssetKey k = key_of(21);
+    game(k);
+    Edits e(k);
+    check(edit(e, 0, 7.f) != 0, "damage 7 before the world: " + e.why);
+    const uint8_t* home = nullptr;
+    auto layer = [&](KilnOwner o, uint64_t seq, size_t at, float value) {
+        uint8_t b[4];
+        std::memcpy(b, &value, 4);
+        store_put(o, seq, 1, 1, 1, -1, reinterpret_cast<uintptr_t>(home) + at, 4, b, "layer");
+    };
+    world_start([&] {
+        home = served(k);
+        layer(kRuleX, stack_seq(1), 0, 14.f);     // this game's own registry edits
+        layer(kRuleX, stack_seq(1), 4, 3.f);
+    });
+    eq(view(served(k)).damage, 14.f, "this game's own edit");
+    layer(kSync, kSyncSeq | 1, 0, 20.f);          // the server's state
+    layer(kSync, kSyncSeq | 2, 4, 4.f);
+    flush();
+    View v = view(served(k));
+    eq(v.damage, 20.f, "the server's value over this game's registry edit and its earlier field edit");
+    eq(v.speed, 4.f, "the server's speed");
+    layer(kRuleX, stack_seq(1), 0, 28.f);
+    flush();
+    eq(view(served(k)).damage, 20.f, "this game's mod writes again: the server's value stays");
+    check(edit(e, 4, 5.f) != 0, "speed 5 while joined: " + e.why);
+    v = view(served(k));
+    eq(v.speed, 5.f, "a field edit made while joined stays on top");
+    eq(v.damage, 20.f, "and the server's other value stays");
+    unload(kSync);
+    v = view(served(k));
+    eq(v.damage, 28.f, "left: this game's own again");
+    eq(v.speed, 5.f, "left: the field edit");
+}
+
 // A resource whose list lies outside its block (no rule moved it), a rule on a value in that list and one on the block: the
 // edited copy brings the list along and keeps following both rules, and the next world applies them once.
 void list_outside_the_block() {
@@ -1100,6 +1140,7 @@ const Case kCases[] = {
     {"read without rules", read_without_rules, true},
     {"another override keeps precedence", another_override_keeps_precedence, false},
     {"edit before or during the world on one field", edit_order_on_one_field, false},
+    {"the server's values reach the copy", servers_values_reach_the_copy, true},
     {"a list outside the block", list_outside_the_block, false},
     {"the Gate's copy is what is served", gate_copy_is_what_is_served, true},
     {"a world end adds no block", world_end_adds_no_block, true},

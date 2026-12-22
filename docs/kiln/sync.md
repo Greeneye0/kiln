@@ -105,6 +105,8 @@ does not stop a lock.
      (step 2 aside), and leaving brings its own values back. An item's perks are one value: where the server changed them, its
      whole list, whatever the client's mods made of it. Texts of game entries are the one exception to "on top": a
      translation this game has for an entry stays, language by language, and the server's fills in the rest.
+     A mod's field edit of a resource (`ReflectedResource.Set`) is no layer: made before the world starts it gives way to the
+     server's value, made while joined it stays on top, as over a data rule (`services/gamedata.md`).
   4. It logs the result, posts `ContentSyncedEvent` and acknowledges to the server. The server logs the ack:
      `<player>: content state … applied: N change(s), … in X ms`. That ack also releases the Kiln-only entities the server was
      holding back from this client, so an entity never arrives before its template (docs/kiln/network.md, "A Kiln client that
