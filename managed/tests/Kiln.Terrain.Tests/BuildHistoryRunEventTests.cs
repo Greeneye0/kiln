@@ -193,4 +193,33 @@ public sealed partial class WaterTests
         await Assert.ThrowsAsync<BuildException>(() => undo);
         Assert.Single(heard);
     }
+
+    // A redo that had begun, then a run of it that has written nothing when an edit of the owner drops it from redo.
+    [Fact]
+    public async Task A_run_of_a_dropped_redo_that_wrote_nothing_says_nothing()
+    {
+        using var kiln = Start(out var f);
+        const string owner = "player:96342";
+        await kiln.Run(() => Water.Fill(Box, new() { Actor = new(96342) }));
+        await kiln.Run(() => Build.Undo(owner));
+        using CancellationTokenSource first = new(), second = new();
+        f.WaterWriting = first.Cancel;
+        var begun = (await kiln.Run(() => Build.RedoWith(owner, null, new() { CancellationToken = first.Token })))!;
+        Assert.Equal((BuildRefusal.Canceled, 1.0), (begun.Refusal, begun.WaterRestored));
+        f.WaterWriting = null;
+        var heard = new List<BuildEditEvent>();
+        using var listener = Listen(kiln, heard);
+        f.SampleRefusal = _ => "FrameBudget";
+        var wait = new TaskCompletionSource();
+        f.WaitTask = wait.Task;
+        var redo = kiln.Run(() => Build.RedoWith(owner, null, new() { CancellationToken = second.Token }));
+        Assert.False(redo.IsCompleted);
+        kiln.Run(() => Build.Write(new CellBox(96, 104, 64, 1, 1, 1), [Voxel.Of(2)], new() { Actor = new(96342) }));
+        second.Cancel();
+        wait.SetResult();
+        Assert.Equal(BuildRefusal.Canceled, (await redo)!.Refusal);
+        Assert.Empty(heard);
+        Assert.Empty(Build.RedoHistory(owner));
+        Assert.Equal(2, Build.History(owner).Count);  // the edit, and what the first run had put back
+    }
 }

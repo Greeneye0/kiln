@@ -25,7 +25,7 @@ internal sealed partial class JournalReversal
     internal void BeginRun() => _run = new(Inverse.Placed.Count, Inverse.Removed.Count, Inverse.States.Count);
 
     /// <summary>The current run as an event; null when it wrote nothing and has not finished.</summary>
-    internal BuildEditEvent? RunEvent(string origin)
+    internal BuildEditEvent? RunEvent(string origin, bool finished)
     {
         var placed = Inverse.Placed.Skip(_run.Placed).ToList();
         var removed = Inverse.Removed.Skip(_run.Removed).ToList();
@@ -37,7 +37,7 @@ internal sealed partial class JournalReversal
             _run.Reached(new(cell.X, cell.Y, cell.Z, 1, 1, 1));
         }
         var wrote = _run.Box is not null || placed.Count > 0 || removed.Count > 0 || Inverse.States.Count > _run.States;
-        if (!wrote && !Recorded) return null;
+        if (!wrote && !finished) return null;
         var cells = _run.CellsBox is { } box
             ? new BuildResult(_run.Cells, _run.Blocks, _run.Verified, _run.Kept, box, _run.Milliseconds) : null;
         return new(redo ? BuildEditKind.Redo : BuildEditKind.Undo, _run.Box ?? default, EntityId.None, origin,
@@ -53,10 +53,11 @@ public static partial class Build
     private static void Settle(HistoryRun run)
     {
         if (run.Reversal is not { } reversal || run.Overtaken) return;
+        var finished = reversal.Recorded;  // (recording a redo that the owner's edits have dropped does not finish it)
         Journal.Stopped(reversal);  // (nothing once recorded)
         // (another session: the listeners of this one have nothing to do with the old world)
         if (run.Session != Lifecycle.ServerSession || !Events.HasSubscribers<BuildEditEvent>()) return;
-        if (reversal.RunEvent(run.Origin) is { } e) Events.Post(e);
+        if (reversal.RunEvent(run.Origin, finished) is { } e) Events.Post(e);
     }
 
     // Once a run: when it returns or throws, or earlier when its continuation may never come back (HistoryRun.Retired,
