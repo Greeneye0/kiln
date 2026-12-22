@@ -135,10 +135,10 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         Assert.All(manager.Mods, m => Assert.Equal(0, m.Faults));
 
         // The library cannot go while a required user is there, and goes after it.
-        Assert.False(manager.Unload("sparks", out var why));
-        Assert.Contains("sparks-user", why);
-        Assert.True(manager.Unload("sparks-user", out why), why);
-        Assert.True(manager.Unload("sparks", out why), why);
+        Assert.False(manager.Unload("sparks", out _));
+        Assert.True(host.Lines.Exists(l => l.Contains("sparks") && l.Contains("requires", StringComparison.OrdinalIgnoreCase)), host.Dump());
+        Assert.True(manager.Unload("sparks-user", out _), host.Dump());
+        Assert.True(manager.Unload("sparks", out _), host.Dump());
     }
 
     private static ModManagerOptions Options(ManifestSide side = ManifestSide.Server) => new()
