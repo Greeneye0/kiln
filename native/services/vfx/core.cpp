@@ -27,7 +27,10 @@ namespace kvx {
 
 namespace {
 
-constexpr uint32_t kMaxLive = 1024;
+// Effects held at once, pending or playing. What one costs here: about 1 KB, and while it plays one lookup in the game's table each
+// update. Footprints and blood add up to thousands; the number bounds a mod that plays without ever stopping. The game has its own
+// pool for effects and sounds, which can fill first: such a play ends as StartFailed. (1,024 before 1.0.)
+constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
 constexpr uint64_t kPendingTimeoutMs = 10000;
 constexpr uint64_t kKeepFinishedMs = 60000;

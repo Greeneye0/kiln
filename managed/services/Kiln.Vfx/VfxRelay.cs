@@ -105,6 +105,7 @@ internal static class VfxRelay
     private static uint _nextToken;
     private static readonly Dictionary<uint, VfxHandle> HostLocal = new();   // server token -> the host's own VFX
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
+    private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
     private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet, Info and State read of a relayed effect (since 1.0)
     private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed loops, StopsPerTick a tick
@@ -153,11 +154,11 @@ internal static class VfxRelay
     internal const double KeepEndedSeconds = 60;
 
     /// <summary>How many relayed effects the server keeps at least for TryGet, the newest: no client tells the server an effect
-    /// ended, and a play's lifetime can be as long as a mod likes, so this bounds its memory. It matches the 1024 live effects a
+    /// ended, and a play's lifetime can be as long as a mod likes, so this bounds its memory. It matches the 16,384 live effects a
     /// client's kiln.vfx holds. Past twice as many, what ran out goes first, then the oldest beyond it of any kind (TryGet false;
     /// a Set or Stop of one still goes to every client). So the record never holds more than twice this, and the prune runs at
     /// most once per this many plays.</summary>
-    internal const int KeepNewest = 1024;
+    internal const int KeepNewest = 16384;
 
     /// <summary>The most names one relayed effect's record keeps: a VFX has at most 32 parameters kiln.vfx reads. Past it, the name
     /// set longest ago is forgotten.</summary>
@@ -785,7 +786,11 @@ internal static class VfxRelay
         var h = PlayHere(m.Kind, m.Vfx, m.At, m.Rotation, m.Scale, m.Entity, slot, new Offset(m.Local, m.World, m.OffsetRotation), m.LifetimeNs, ps);
         lock (Lock)
         {
-            if (Received.Count > 1024) Prune();
+            if (Received.Count > _pruneReceived)
+            {
+                Prune();
+                _pruneReceived = Math.Max(1024, 2 * Received.Count);   // thousands running: don't look at each of them for every message
+            }
             if (!h.IsNone) Received[m.Token] = h;
         }
         VfxLog.Debug($"server VFX {KindName(m.Kind)} {m.Vfx} -> {h}");

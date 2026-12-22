@@ -1334,11 +1334,11 @@ int main(int argc, char** argv) {
     // ---- too many ----
     auto p21 = at(known, -1);
     std::vector<KilnVfx> flood;
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 17000; ++i) {  // footprints and blood add up: room for thousands, and a bound on a mod that never stops
         const KilnVfx h = core_play(10, &p21);
         if (h) flood.push_back(h);
     }
-    check(flood.size() == 1024, "the 1,025th live handle is refused");
+    check(flood.size() == 16384, "the 16,385th live handle is refused");
     core_stop_owner(10, 1);
     ticks(30);
     check(status().live == 0, "the flood stops");

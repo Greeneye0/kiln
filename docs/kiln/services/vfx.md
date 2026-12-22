@@ -35,7 +35,9 @@ Vfx.Preload(Boom);                                                              
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
-  the request waits 10 s, then fails.
+  the request waits 10 s, then fails. kiln.vfx holds 16,384 effects at a time, pending or playing (before 1.0, 1,024): past that a play returns
+  `VfxHandle.None` and logs `vfx: play refused: 16384 VFX handles live`. The game has its own pool for effects and sounds, which can fill first: that
+  play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
   handle is remote: it can be stopped, set and moved, and since 1.0 read back as the server sent it: `Vfx.TryGet` its parameters,
@@ -97,8 +99,8 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
 - **Server.** On a relayed handle `TryGet` reads the last value the server sent under that name, at the play or with `Set`. It keeps
   it until `Stop`, the mod unloads or its hosted world closes for an effect that runs until stopped, for the lifetime the play gave,
   and for 60 s otherwise.
-  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 1,024 newest effects it relayed
-  (2,048 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
+  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 16,384 newest effects it relayed
+  (32,768 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
 - Without kiln.vfx, with one older than 1.0, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
   false and `ParametersOf` null. A late call from a mod that has unloaded reads false too.
 

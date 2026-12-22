@@ -662,8 +662,8 @@ public static unsafe partial class Vfx
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
     /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s; an effect of a VFX block with decals is
     /// the exception, whose length it knows). <c>age</c> of a Kiln VFX reads the age it has now here too: what the play gave plus the
-    /// time since. The server keeps at least the 1024
-    /// newest effects it relayed (2048 at most). It has no VFX: it does not know the defaults, and does not check the name
+    /// time since. The server keeps at least the 16,384
+    /// newest effects it relayed (32,768 at most). It has no VFX: it does not know the defaults, and does not check the name
     /// against the VFX.</para>
     /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),
     /// <see cref="VfxHandle.None"/>, an unknown or expired handle, an effect that has ended or been stopped (from the stop on, as
