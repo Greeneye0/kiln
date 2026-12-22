@@ -40,8 +40,8 @@ def digest(w, ticks):
     return h.hexdigest()
 
 
-def particles(age=None, **emitter):
-    w = World(pair(emitter_block(**emitter), sprite_block(life=(0.3, 0.6), speed=(1.0, 2.0), size=[0.2] * 8, color=[(1.0, 0.5, 0.2)] * 8)),
+def particles(age=None, life=(0.3, 0.6), **emitter):
+    w = World(pair(emitter_block(**emitter), sprite_block(life=life, speed=(1.0, 2.0), size=[0.2] * 8, color=[(1.0, 0.5, 0.2)] * 8)),
               position=(1.0, 2.0, 3.0))
     if age is not None:
         w.set_play(age=age)
@@ -90,7 +90,8 @@ class Emitter(unittest.TestCase):
         self.assertEqual(sum(seen), 8)
 
     def test_a_rate_runs_for_what_is_left_of_its_duration(self):
-        seen = spawned_per_tick(particles(0.5, duration=1.0, rate=60), 60)
+        # particles that outlive the run, so that none dies in a tick it is counted in
+        seen = spawned_per_tick(particles(0.5, life=(5.0, 5.0), duration=1.0, rate=60), 60)
         self.assertTrue(28 <= sum(seen) <= 31, seen)
 
     def test_a_loop_starts_where_it_would_be_without_a_salvo(self):
