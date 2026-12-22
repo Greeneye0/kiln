@@ -784,8 +784,8 @@ internal static partial class KilnApis
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.Network.LabStandIn(Kiln.NetPeer,Kiln.EntityId)", // Network.LabStandIn(NetPeer, EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
-        "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool)
-        "M:Kiln.NoClip.SetQuietly(Kiln.EntityId,System.Boolean)", // NoClip.SetQuietly(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool)
+        "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool, string)
+        "M:Kiln.NoClip.SetQuietly(Kiln.EntityId,System.Boolean)", // NoClip.SetQuietly(EntityId, bool): via NoClip.SetCore(EntityId, bool, bool, string)
         "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAllAt(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAllAt(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
