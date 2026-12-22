@@ -18,7 +18,8 @@
 // kiln#395: a game tree another mod made bigger than 256 nodes. The game has 256 mask bits, one per tree position, so only that mod
 // knows whether a character has learned a game node past position 255 ("unseen" here). Kiln never calls a tree disconnected, and
 // never takes a node out, for state it can't see: an unseen node counts as learned wherever a "no" would follow from it, and as
-// not learned wherever a "yes" would. A tree of 256 nodes or fewer has no unseen node, and nothing here differs for it.
+// not learned wherever a "yes" would. One exception, after the fact: the join check itself said "not linked" (rescue_plan), and
+// the alternative is its reset of the whole tree. A tree of 256 nodes or fewer has no unseen node, and nothing here differs for it.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -189,7 +190,7 @@ struct Plan {
 // shadow_unlocked answers false for every shadow node), this reduces exactly to the game's native-only walk.
 // kiln#395: the list holds ids, so an unseen node in it is known to be learned; one that isn't may still be (the other mod's own
 // store). unseen_learned true: it counts as learned, so only what is cut off either way is taken out. False: only what the list
-// says counts (could_shadow_bridge_any, and the login guard's log line about what it left).
+// says counts (could_shadow_bridge_any, rescue_plan, and the login guard's log line about what it left).
 template <class IsShadowUnlocked>
 inline Plan plan_combined(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, IsShadowUnlocked&& shadow_unlocked,
                           const uint32_t* ids, const uint8_t* level_bytes, int slots, bool unseen_learned = true) {
@@ -228,6 +229,17 @@ inline Plan plan_combined(const Graph& g, const ShadowGraph* sg, bool bridges_en
 // guard's strip takes out unknown ids before this; a shadow node's id is moved into the shadow table).
 inline Plan plan(const Graph& g, const uint32_t* ids, const uint8_t* level_bytes, int slots, bool unseen_learned = true) {
     return plan_combined(g, nullptr, false, [](uint32_t) { return false; }, ids, level_bytes, slots, unseen_learned);
+}
+
+// kiln#395: the join check itself said "not linked to a root" of a list the login repair passed: a node past position 255 that the
+// repair kept a branch for is not learned after all, or another mod's check knows none of Kiln's bridges. What to take out before
+// that check is asked again. `listed`: plan_combined with unseen_learned false, so what the list says alone (through Kiln's
+// bridges). When that takes out nothing: the game's own walk, without shadow nodes and unseen ones. When neither takes a node out:
+// empty, and the "no" stands. A plan that isn't empty takes at least one node out of the list, so asking again ends.
+inline Plan rescue_plan(const Graph& g, Plan listed, const uint32_t* ids, const uint8_t* level_bytes, int slots) {
+    if (listed.strip.empty()) listed = plan(g, ids, level_bytes, slots, false);
+    if (listed.strip.empty()) return {};
+    return listed;
 }
 
 // True when the character's native list currently has at least one unreached node that could be kept if carried shadow data
