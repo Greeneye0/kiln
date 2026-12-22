@@ -7,7 +7,7 @@ namespace Kiln;
 /// <summary>Kiln.Saves' engine room: the native pump, event dispatch, pending requests.</summary>
 /// <remarks>Started by the module initializer (any first use of this assembly: a mod subscribing to one of its events,
 /// or calling one of its classes), so mods that only use <c>[Subscribe]</c> need nothing else.</remarks>
-internal static unsafe class SavesRuntime
+internal static unsafe partial class SavesRuntime
 {
     private const uint PumpEverySteps = 25;  // ~1 s: EntityData's destroy checks and re-matching
     private static readonly object Gate = new();
@@ -242,6 +242,7 @@ internal static unsafe class SavesRuntime
         _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
         _savingRevision = 0;
         _loadedEventDeferred = null;
+        _loading = null;
         lock (Gate)
         {
             Requests.Clear();
@@ -261,7 +262,7 @@ internal static unsafe class SavesRuntime
             if (!Ensure()) return true;
             if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
             var st = SavesNative.ReadStatus();
-            var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
+            var hosted = Hosted;
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
             return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
         }
@@ -430,6 +431,7 @@ internal static unsafe class SavesRuntime
         try
         {
             DrainEvents();
+            HandleLoading();  // a LOADING that waited for the previous world's close
             if (Store.LoadDeferred && Store.RetryLoad()) LoadedAfterAll();
             Store.Entities.Tick();
             Store.Entities.HandOverServiceValues();
@@ -491,6 +493,13 @@ internal static unsafe class SavesRuntime
             return;
         switch (ev.Kind)
         {
+            case SavesNative.EvLoading:
+            {
+                if (id == null) break;
+                _loading = (ev.Seq, new LoadingSave(id, ev.Revision, ev.WorldUnix));
+                HandleLoading();
+                break;
+            }
             case SavesNative.EvSaving:
             {
                 _savingSeq = ev.Seq;
@@ -565,6 +574,7 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvLoaded:
             {
+                _loading = null;  // the game has read the save
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;

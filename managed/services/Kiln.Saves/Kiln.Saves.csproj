@@ -11,6 +11,7 @@
   <ItemGroup>
     <!-- The built-in gear keepers read the live instance capability and restore each item independently. -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <InternalsVisibleTo Include="Kiln.Content" />  <!-- the stand-ins of a missing mod hear Loading and Peek -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
     <!-- Character profiles ask the quest engine for journal and world operations. -->
