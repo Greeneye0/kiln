@@ -318,6 +318,7 @@ internal static unsafe class UiWindowChrome
         ModContext.CurrentMod = null;  // Kiln's own config, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _config = Config.Find(ConfigName + "-client") as ModConfig<GameLookSettings> ??
                       Config.Register<GameLookSettings>(ConfigKind.Client, ConfigName);
         }

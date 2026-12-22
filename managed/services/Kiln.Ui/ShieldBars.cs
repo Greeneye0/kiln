@@ -166,6 +166,7 @@ internal static unsafe class ShieldBarsRuntime
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _tick = ServiceTick.Add("kiln shield bars", static (in TickInfo t) => Tick(t.Step));
             if (!Network.Available) return;
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false)

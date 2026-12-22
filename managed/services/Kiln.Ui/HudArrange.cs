@@ -173,6 +173,7 @@ internal static class HudArrange
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _screen = Ui.Screen(KilnText.T("hudarrange.title") + "###kiln.hudarrange", Draw, new UiScreenOptions
             {
                 Width = Session.PanelWidth,
@@ -267,7 +268,11 @@ internal static class HudArrange
             // the wheel and + / - come as presses on the window thread (the wheel's notches are 0x100 up, 0x101 down)
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;
-            try { _listener = KeyInput.Listen(OnKey, KeyListenFlags.Mouse); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                _listener = KeyInput.Listen(OnKey, KeyListenFlags.Mouse);
+            }
             finally { ModContext.CurrentMod = outer; }
         }
 
