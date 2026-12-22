@@ -100,6 +100,9 @@ SPIR-V type and structure rules are `spirv-val`'s, run by `shader build` but not
 first played, which can end the game like any crash. These checks bound the supported instruction subset; they are not a complete SPIR-V validator or a guarantee about a driver's handling of malformed input. The instruction budget is not a wall-clock deadline or a guarantee against device loss on every GPU.
 
 ## When it isn't used
+The build warns first (KILN045) when a block file names a `.spv` that is not in the mod folder, is there in another letter case, or
+is a path outside it. `shaders/` is not copied by itself: `<None Include="shaders/build/*.spv" CopyToOutputDirectory="PreserveNewest" />`.
+
 `kiln.log` says why once at start:
 
 `vfx: my-fx: blocks/vfx.json: vfx.swirl.particles[0].shader: shaders/build/swirl.spv: <why>: Kiln's own sprite draws this particle instead`
