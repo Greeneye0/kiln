@@ -1105,7 +1105,7 @@ static void test_placement_volume_budget() {
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "FrameBudget" &&
           gate_charges == charges_before + 1);
     // Owner 0 (Kiln's own rider-recovery safety queries) skips Gate frame_charge even while strict budget refuses,
-    // and still consumes the shared 1/step placement volume quota.
+    // and still has a 1/step placement volume quota.
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok &&
           reason() == "ColliderQueryUnavailable" && gate_charges == charges_before + 1);
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");
@@ -1113,6 +1113,17 @@ static void test_placement_volume_budget() {
     gate_answer = KILN_OK;
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");
+    // The rescue's slot is its own: a flyer's check and a rescue's check in one step both get an answer, in either
+    // order. All other callers (flight, pets, mods) share the other one. The slots outlive service_start, so these steps
+    // are kept away from the ones the other tests use.
+    service_step += 1000;
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "ColliderQueryUnavailable");
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "ColliderQueryUnavailable");
+    CHECK(t_placement_volume_by(9, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "BudgetExceeded");
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "BudgetExceeded");
+    ++service_step;
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "ColliderQueryUnavailable");
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && reason() == "ColliderQueryUnavailable");
 }
 
 static void test_placement_voxel_coverage_with_unknown_collider_residency() {
