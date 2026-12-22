@@ -293,7 +293,8 @@ unload), or a job's rollback stops part way and keeps its history, a later undo 
 The game's Remove lowers a column's surface and its Add stacks on it, whatever cell they aim at, so a reversal takes
 removals from the top of each column down and additions from the bottom up. Undo, redo and a job's rollback all run in
 the same order: recorded water is drawn out first, then voxels, then props, and recorded water is poured back last
-(since 1.0; before, undo reversed all water first and redo reversed all water last). Reversal changes only the available recorded volume and preserves conflicts;
+(since 1.0; before, an undo or rollback moved all its water first and a redo moved all of it last). Reversal changes only
+the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water of at least 1% of what the edit
 recorded, or of a cell, makes `Complete` false with “some water had flowed or drained away since”, and so does nothing
 restored of recorded water (a small pour that flowed away). Less is within the sampling's precision (a full basin's
@@ -321,8 +322,10 @@ tried on up to 128 columns only.
 **Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
 the water run off. So a reversal (undo, redo or a job's rollback) that has cut cells waits 8 ticks before pouring water,
 and asks again, a tick later each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32
-in all) before that water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. A mod's
-own `Water.Pour` or `Water.Fill` does not wait: give it those ticks after cutting.
+in all) before that water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. What
+others pour or build there in those ticks stays: the pool is filled up to its old surface, and what no longer fits is in
+`WaterMissing`. In a job's rollback the wait does not count toward its `LoadTimeout`. A mod's own `Water.Pour` or
+`Water.Fill` does not wait: give it those ticks after cutting.
 
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
