@@ -303,6 +303,7 @@ typedef struct KilnFlightReading {
      * cancel_landing. A landing at a run that found no contact: NO_GROUND. */
     uint32_t landing_broken;
     uint32_t reserved;
+    float attitude[4]; /* x, y, z, w: the body's whole rotation as measured; all zero when nothing was read */
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {
@@ -420,9 +421,9 @@ static_assert(sizeof(KilnFlightAuthority) == 40 && offsetof(KilnFlightProfile, d
 static_assert(sizeof(KilnFlightTakeOff) == 48 && offsetof(KilnFlightTakeOff, profile) == 16 && sizeof(KilnFlightVelocity) == 88 &&
               offsetof(KilnFlightVelocity, authority) == 8 && offsetof(KilnFlightVelocity, velocity_x) == 48 &&
               offsetof(KilnFlightVelocity, attitude) == 72 && sizeof(KilnFlightLanding) == 40 && offsetof(KilnFlightLanding, site) == 16 &&
-              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 160 &&
+              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 176 &&
               offsetof(KilnFlightReading, step) == 16 && offsetof(KilnFlightReading, velocity) == 32 &&
               offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104 &&
-              offsetof(KilnFlightReading, landing_broken) == 152);
+              offsetof(KilnFlightReading, landing_broken) == 152 && offsetof(KilnFlightReading, attitude) == 160);
 #endif
 #endif
