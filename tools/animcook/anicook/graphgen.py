@@ -4,6 +4,7 @@
 The modder lists states. This module hides what the game's format wants: more than 34 states become nested machines, the way the
 game's player graph does it (an outer transition on a list of inner state ids). Rules and evidence: docs/re/npc-internals.md 2.4, 2.5."""
 import math
+import struct
 import uuid
 
 from kfc.animgraph import MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
@@ -39,6 +40,15 @@ class GraphError(Exception):
     pass
 
 
+def game_float(v):
+    """`v` as the game's 32-bit float holds it, or None: no number, not finite, or too large for one."""
+    try:
+        v = struct.unpack("<f", struct.pack("<f", float(v)))[0]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def _hash_of(v):
     return int(v, 16) if isinstance(v, str) and v.startswith("0x") else fnv1a32(guid_bytes(v))
 
@@ -62,14 +72,23 @@ class Compiler:
         return c
 
     def float_input(self, name, where):
-        if isinstance(name, str) and name.startswith("0x"):
-            h = int(name, 16)
+        if not isinstance(name, str) or not name.strip():
+            raise self.err(f"{where}: a float input is a name, not {name!r}")
+        if name.startswith("0x"):
+            try:
+                h = int(name, 16)
+            except ValueError:
+                h = 0
+            if not 0 < h <= 0xFFFFFFFF:
+                raise self.err(f"{where}: float input {name!r} is not a 32-bit id above 0")
         elif name in ENGINE_FLOATS:
             h = ENGINE_FLOATS[name]
         else:
             # "other-mod:turn" is that mod's number, as ActorAnimations.GraphInputId reads it
-            mod, _, own = str(name).rpartition(":")
-            h = fnv_guid(derive(mod or self.mod, "input", own))
+            mod, colon, own = name.partition(":")
+            if colon and not (mod and own):
+                raise self.err(f"{where}: float input {name!r}: write \"name\" or \"mod-id:name\"")
+            h = fnv_guid(derive(mod, "input", own) if colon else derive(self.mod, "input", name))
         if h not in self.floats:
             self.floats.append(h)
         extra = len(set(self.floats) - ENGINE_FLOATS_IN_USE)
@@ -116,16 +135,18 @@ class Compiler:
         an item (the player's own graph does; the game's graphs go three deep). -> (node id, duration, loop, every clip length under it)."""
         if not isinstance(b, dict) or "input" not in b or not isinstance(b.get("clips"), dict) or not b["clips"]:
             raise self.err(f"{where}: a blend needs input and clips")
+        smoothing = b.get("smoothing", 0.2)
+        if game_float(smoothing) is None:
+            raise self.err(f"{where}: smoothing {smoothing!r} is not a number the game can hold")
         rows = []
         for k, ref in b["clips"].items():
-            try:
-                v = float(k)
-            except ValueError:
-                v = math.nan
-            if not math.isfinite(v):
-                raise self.err(f"{where}: {k!r} is not a number: the clips of a blend are keyed by the input's value")
-            rows.append((v, k, ref))
+            if game_float(k) is None:
+                raise self.err(f"{where}: {k!r} is not a number the game can hold: the clips of a blend are keyed by the input's value")
+            rows.append((float(k), k, ref))
         rows.sort(key=lambda r: r[0])
+        for (v, k, _), (v2, k2, _) in zip(rows, rows[1:]):
+            if game_float(v) == game_float(v2):
+                self.warnings.append(f"{where}: {k!r} and {k2!r} are the same value: only one of the two can be seen")
         # where an additive layer blends blends, a clip beside them is sampled by a node of its own: every pose is made additive once, where it is sampled
         over_blends = any(isinstance(ref, dict) for _, _, ref in rows)
         items, found = [], {}
@@ -140,6 +161,8 @@ class Compiler:
                 else:
                     items.append((v, c["guid"], dur, bool(c.get("events"))))
             elif isinstance(ref, dict) and set(ref) == {"blend"}:
+                if isinstance(ref["blend"], dict) and isinstance(ref["blend"].get("clips"), dict) and len(ref["blend"]["clips"]) == 1:
+                    raise self.err(f"{here}: a blend mixes two clips or more: for one, write its name")
                 node, dur, loop, lengths = self.blend_source(f"{key}/{k}", st, ref["blend"], here, additive)
                 items.append((v, node))
             else:
@@ -152,7 +175,7 @@ class Compiler:
         loop = found[next(iter(b["clips"]))][1]
         # a state's speed plays the whole blend, so only the outermost space carries it
         node = self.n.blend(key, h, items, loop=st.get("loop", loop), circular=bool(b.get("circular", True)),
-                            smoothing=float(b.get("smoothing", 0.2)), additive=None if over_blends else additive, speed=speed)
+                            smoothing=float(smoothing), additive=None if over_blends else additive, speed=speed)
         return node, found[rows[0][1]][0], loop, under
 
     def leaf(self, name, st):

@@ -223,16 +223,20 @@ internal static partial class NpcCompiler
         if (c.Blend is { } b)
         {
             if (c.Name != null) throw new BlockError(ctx.Block, $"{path}.blend", "choose either a clip or a blend");
-            CheckBlend(ctx, b, $"{path}.blend");
+            CheckBlend(ctx, b, $"{path}.blend", []);
         }
     }
 
-    private static void CheckBlend(BlockContext ctx, BlendSpace b, string path)
+    // `outer`: the blends this one is inside of. C# can put a blend into its own dictionary, which would never end.
+    private static void CheckBlend(BlockContext ctx, BlendSpace b, string path, List<BlendSpace> outer)
     {
+        if (outer.Exists(o => ReferenceEquals(o, b))) throw new BlockError(ctx.Block, path, "a blend cannot be inside itself");
+        outer.Add(b);
         if (string.IsNullOrWhiteSpace(b.Input)) throw new BlockError(ctx.Block, $"{path}.input", "a blend needs a named input");
         if ((b.Clips?.Count ?? 0) + (b.Nested?.Count ?? 0) < 2) throw new BlockError(ctx.Block, $"{path}.clips", "a blend mixes two animations or more");
         if (b.Smoothing is { } smoothing && !float.IsFinite((float)smoothing))
             throw new BlockError(ctx.Block, $"{path}.smoothing", "the smoothing must be finite at game precision");
+        if (b.Smoothing is < -1) throw new BlockError(ctx.Block, $"{path}.smoothing", $"{b.Smoothing} must be at least -1 (none)");
         foreach (var k in (b.Clips?.Keys ?? []).Concat(b.Nested?.Keys ?? []))
         {
             // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
@@ -245,8 +249,9 @@ internal static partial class NpcCompiler
         {
             if (b.Clips?.ContainsKey(k) == true) throw new BlockError(ctx.Block, $"{path}.clips[{k}]", "a value has a clip or a blend, not both");
             if (inner == null) throw new BlockError(ctx.Block, $"{path}.clips[{k}]", "a blend is required");
-            CheckBlend(ctx, inner, $"{path}.clips[{k}].blend");
+            CheckBlend(ctx, inner, $"{path}.clips[{k}].blend", outer);
         }
+        outer.RemoveAt(outer.Count - 1);
     }
 
     private static void CheckAi(BlockContext ctx, AIBlock a, string path)

@@ -100,12 +100,27 @@ class Blocks(unittest.TestCase):
         for bad, words in [({"blend": {"clips": {"0": "Run"}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
                            ({"blend": {"input": "t", "clips": {}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
                            ({"clip": "Run"}, "states.x: blend 1: an animation's name or {\"blend\""),
-                           ({"blend": {"input": "t", "clips": {"9": 4}}}, "states.x: blend 1: blend 9: an animation's name or {\"blend\"")]:
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": 4}}}, "states.x: blend 1: blend 9: an animation's name or {\"blend\""),
+                           ({"blend": {"input": "t", "clips": {"5": "Run"}}}, "states.x: blend 1: a blend mixes two animations or more"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "1e39": "Run"}}}, "states.x: blend 1: '1e39' must be a finite blend position"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "1_0": "Run"}}}, "states.x: blend 1: '1_0' must be a finite blend position"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": "Run"}, "smoothing": -2}}, "states.x: blend 1: smoothing -2"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": "Run"}, "smoothing": 1e39}}, "states.x: blend 1: smoothing 1e+39")]:
             with self.subTest(bad=bad):
                 self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": {"input": "turn", "clips": {"0": "Run", "1": bad}}}})}})
                 with self.assertRaises(R.RecipeError) as e:
                     R.load(self.mod / "assets" / "cook.json")
                 self.assertIn(words, str(e.exception))
+        # Kiln.Blocks refuses a blend of one animation when the mod loads: so does the cook
+        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": {"input": "turn", "clips": {"0": "Run"}}}})}})
+        with self.assertRaises(R.RecipeError) as e:
+            R.load(self.mod / "assets" / "cook.json")
+        self.assertIn("states.x: a blend mixes two animations or more", str(e.exception))
+        # null is "not said", as Kiln.Blocks reads it
+        said = {"blend": {"input": "turn", "circular": None, "smoothing": None, "clips": {"0": "Run", "1": "Slam"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": said})}})
+        states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")["states"]
+        self.assertEqual(set(states["x"]["blend"]), {"input", "clips"})
 
     def test_a_comma_before_a_bracket_in_quotes_stays(self):
         self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, idle="Idle (low,] calm)")}})

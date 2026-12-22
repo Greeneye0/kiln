@@ -502,10 +502,20 @@ class Graphs(Base):
 
     def test_nested_blend_refusals(self):
         ok = self.by_speed("a", "b")
-        for bad, words in [({"blend": {"clips": {"0": "a"}}}, ("state run: blend 1", "input and clips")),
+        for bad, words in [({"blend": {"clips": {"0": "a", "1": "b"}}}, ("state run: blend 1", "input and clips")),
+                           ({"blend": {"input": "x", "clips": {}}}, ("state run: blend 1", "input and clips")),
+                           ({"blend": {"input": "x", "clips": {"0": "a"}}}, ("state run: blend 1", "two clips or more")),
+                           ({"blend": dict(ok, clips={"nan": "a", "1": "b"})}, ("state run: blend 1", "'nan' is not a number")),
+                           ({"blend": dict(ok, clips={"1e39": "a", "1": "b"})}, ("state run: blend 1", "'1e39' is not a number")),
+                           ({"blend": dict(ok, smoothing=float("nan"))}, ("state run: blend 1", "smoothing nan")),
+                           ({"blend": dict(ok, smoothing=None)}, ("state run: blend 1", "smoothing None")),
+                           ({"blend": dict(ok, input="0x1ffffffff")}, ("state run: blend 1", "32-bit id above 0")),
+                           ({"blend": dict(ok, input="0xZZ")}, ("state run: blend 1", "32-bit id above 0")),
+                           ({"blend": dict(ok, input="other-mod:")}, ("state run: blend 1", "mod-id:name")),
+                           ({"blend": dict(ok, input="")}, ("state run: blend 1", "a float input is a name")),
                            ({"blend": {"input": "x"}}, ("state run: blend 1", "input and clips")),
                            ({"blend": dict(ok, clips={"5.4": "a", "9": "zz"})}, ("state run: blend 1: blend 9", "no clip 'zz'")),
-                           ({"blend": dict(ok, clips={"fast": "a"})}, ("state run: blend 1", "'fast' is not a number")),
+                           ({"blend": dict(ok, clips={"fast": "a", "9": "b"})}, ("state run: blend 1", "'fast' is not a number")),
                            ({"clip": "a"}, ("state run: blend 1", "a clip's name or {\"blend\"")),
                            ({"blend": ok, "speed": 2}, ("state run: blend 1", "a clip's name or {\"blend\"")),
                            (7, ("state run: blend 1", "a clip's name or {\"blend\""))]:
@@ -522,6 +532,19 @@ class Graphs(Base):
             self.nested({"0": deep, "1": "c"})
         self.assertIn("4 are left", str(e.exception))
 
+    def test_nested_blend_twenty_deep(self):
+        """No depth of Kiln's own; the same number and the same clips at every level."""
+        deep = "b"
+        for _ in range(19):
+            deep = {"blend": {"input": "turn", "clips": {"0": "a", "1": deep}}}
+        v, info, _ = self.nested({"0": "a", "1": deep})
+        self.assertEqual(len(self.node(v, "BlendSpace_1D")), 20)
+        self.assertEqual((len(info["floatInputs"]), info["warnings"]), (1, []))
+
+    def test_two_clips_at_one_value_warn(self):
+        _, info, _ = self.nested({"0": {"blend": self.by_speed("a", "b")}, "1": "c", "1.0": "d"})
+        self.assertEqual([w for w in info["warnings"] if "same value" in w], ["state run: '1' and '1.0' are the same value: only one of the two can be seen"])
+
     def test_nested_blend_lengths_warn_where_they_differ(self):
         clips = dict(self.clips(["a", "b"]), **self.clips(["c", "d"], dur=0.5))
         turn = lambda *sides: {"s": {"blend": {"input": "turn", "clips": {str(i): {"blend": self.by_speed(*x)} for i, x in enumerate(sides)}}}}
@@ -534,6 +557,9 @@ class Graphs(Base):
     def test_input_of_another_mod(self):
         v, info, _ = self.compile({"s": {"blend": {"input": "other-mod:turn", "clips": {"0": "a", "1": "b"}}}})
         self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("other-mod", "input", "turn")))
+        # the first colon parts the two, as in ActorAnimations.GraphInputId
+        v, info, _ = self.compile({"s": {"blend": {"input": "other-mod:a:b", "clips": {"0": "a", "1": "b"}}}})
+        self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("other-mod", "input", "a:b")))
         v, info, _ = self.compile({"s": {"blend": {"input": "m:turn", "clips": {"0": "a", "1": "b"}}}})
         self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("m", "input", "turn")))
 
