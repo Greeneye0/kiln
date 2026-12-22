@@ -282,7 +282,7 @@ private:
         add("brightness", kSimFloatType, &one);
         add("count", kSimFloatType, &one);
         add("age", kSimFloatType, &zero);
-        std::memcpy(r + l.defaults + KX_MAGIC * 4, &magic, 4);
+        std::memcpy(r + l.defaults + KX_MAGIC, &magic, 4);  // KX_* are byte offsets
         std::memcpy(r + l.params, &rel, 4);
         std::memcpy(r + l.params + 4, &count, 4);
     }
