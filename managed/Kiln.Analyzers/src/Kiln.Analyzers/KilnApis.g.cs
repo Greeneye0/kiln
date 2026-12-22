@@ -410,6 +410,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot,Kiln.FlightVelocity)", // CreatureControl.DriveFlightVelocity(ControlLeaseSnapshot, FlightVelocity): Services.RequireTickThread
         "M:Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot,Kiln.GroundDriveCommand)", // CreatureControl.DriveGround(ControlLeaseSnapshot, GroundDriveCommand): Services.RequireTickThread
         "M:Kiln.CreatureControl.InspectFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.InspectFlight(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot)", // CreatureControl.Land(ControlLeaseSnapshot): via CreatureControl.Land(ControlLeaseSnapshot, FlightLanding)
         "M:Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot,Kiln.FlightLanding)", // CreatureControl.Land(ControlLeaseSnapshot, FlightLanding): via CreatureControl.Landing(string, ControlLeaseSnapshot, FlightLanding?, bool)
         "M:Kiln.CreatureControl.LandFlight(Kiln.ControlLeaseSnapshot,Kiln.WorldPosition)", // CreatureControl.LandFlight(ControlLeaseSnapshot, WorldPosition): Services.RequireTickThread
         "M:Kiln.CreatureControl.NewRequestId", // CreatureControl.NewRequestId(): via CreatureControl.Table(string)
@@ -420,6 +421,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile)", // CreatureControl.StartFlight(ControlLeaseSnapshot, FlightProfile): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
         "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot): Services.RequireTickThread
         "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile,Kiln.FlightMomentum)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot, FlightProfile, FlightMomentum): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
+        "M:Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot)", // CreatureControl.TakeOff(ControlLeaseSnapshot): via CreatureControl.TakeOff(ControlLeaseSnapshot, FlightTakeOff)
         "M:Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot,Kiln.FlightTakeOff)", // CreatureControl.TakeOff(ControlLeaseSnapshot, FlightTakeOff): Services.RequireTickThread
         "M:Kiln.CreatureControl.WaitActive(Kiln.ControlLeaseId,System.Double)", // CreatureControl.WaitActive(ControlLeaseId, double): via CreatureControl.Table(string)
         "M:Kiln.CreatureGaitDriver.Reset", // CreatureGaitDriver.Reset(): via CreatureGaitDriver.RequireOwner()
