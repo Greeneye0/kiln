@@ -346,9 +346,10 @@ names as its `input`:
 - `SetGraphInput(lease, value)`: a new value; cheap enough for every step;
 - `GraphInputOf(creature, id)` and `GraphStateOf(creature)`: what the graph was given in the last step, by the game or a mod.
 
-A number is sent to every player as the game's own are, so players without Kiln see the same picture. While held it also
-wins over a number the game writes itself (`leanYaw`); after the release the game's value is back with the next step. Of
-two holds of one number, the higher priority wins, and of equal ones the first.
+A number travels to the players in the game's own data, as the game's numbers do, and each player's game plays the graph
+it has by it: your mod's graph where the player has the mod; for a number the game's own graphs read (`leanYaw`), also a
+game without Kiln. While held it also wins over a number the game writes itself; after the release the game's value is
+back with the next step. Of two holds of one number, the higher priority wins, and of equal ones the first.
 
 A creature that leans into its turns, with a blend on the input `turn` from `-1` to `1`:
 
@@ -402,7 +403,8 @@ Which of `-1` and `1` is left is what your clips make it: if it leans outward, s
   for all mods together. With no place free, a hold is refused or waits (`Status` Waiting); Kiln never overwrites another
   number to make room.
 - Only bodies the game moves by itself (with Locomotion) take numbers: not props or puppets.
-- A hold is refused when the graph reads no number with that id, so a mistyped name is found at once.
+- A hold is refused when the creature's graph lists no number with that id (and the game gives it none), so a mistyped
+  name is found at once. Where Kiln cannot read the graph's list, the hold is taken and the graph simply never reads it.
 - The number goes to other players as it is, not smoothed in between: give the blend a `smoothing`, or change the value in
   small steps.
 
