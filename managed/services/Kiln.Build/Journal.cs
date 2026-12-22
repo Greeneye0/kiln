@@ -401,6 +401,16 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     internal bool StepWasWater { get; private set; }
     private bool _props;
     private long _restored, _kept;
+    // Since 1.0: for some ticks after the cells under it are cut the game's add takes nothing, or lets the water run off
+    // (measured on 33.26: 4 to 6 ticks). A reversal that has cut cells waits before its first water step, and asks again,
+    // a tick later each time, when an add into an open cell still takes nothing. One that cut nothing never waits.
+    private const int SettleTicks = 8, AsksPerCell = 8, AsksInAll = 32;
+    private int _settle, _asked, _askedInAll;
+    private bool _cut;
+    /// <summary>The last step did nothing: this tick is one to let pass (<see cref="Settled"/>).</summary>
+    internal bool WaitingToSettle { get; private set; }
+    internal void Settled() { if (_settle > 0) _settle--; }
+    private static bool Open(Voxel v) => v.IsAir && !v.IsBuilding;
     // The removed props this reversal has put back, by the id each had (a run that goes on puts none back twice).
     private readonly HashSet<EntityId> _done = new();
     // The last step wrote nothing because the gate refused its part.
@@ -484,7 +494,8 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     // gate: asked right before each write (null: a job's rollback, and calls without options).
     internal int Step(int budget, bool split = true, HistoryGate? gate = null)
     {
-        WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false; Denied = null;
+        WaitingForWater = false; WaitingForItems = false; WaitingToSettle = false;
+        NeedsRoom = false; StepWasWater = false; Denied = null;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
         if ((_waterPatch >= 0 || !_swept) && (!redo || _patch < 0 && _props)) return StepWaterTurn(gate);
         if (_patch >= 0)
@@ -520,6 +531,8 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 else if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
+                for (var k = 0; r.Changed && k < count; k++)
+                    if (mask[k] && Open(before[k]) && !Open(now[k])) { _cut = true; _settle = SettleTicks; break; }
             }
             _kept += left;
             _cells.Advance(box);
@@ -591,6 +604,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     // The water's turn: the recorded patches, then what the water level kept them from (JournalWaterSweep.cs).
     private int StepWaterTurn(HistoryGate? gate)
     {
+        if (_settle > 0) { WaitingToSettle = true; return 0; }
         StepWasWater = true;
         return _waterPatch >= 0 ? StepWater(gate) : StepSweep(gate);
     }
@@ -723,6 +737,13 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                     if (inverse is not null) Reversed(patch, inverse, cell, credit, now, 0);
                     WaitingForWater = true; return 0;
                 }
+                if (_cut && inverse is not null && credit < 0 && result is (WaterStatus.Ok, 0) && _asked < AsksPerCell
+                    && _askedInAll < AsksInAll && Open(Kiln.Water.World.Read(box)[0]))
+                {
+                    Reversed(patch, inverse, cell, credit, now, 0);
+                    _asked++; _askedInAll++;
+                    _settle = 1; WaitingToSettle = true; return 0;
+                }
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 if (inverse is not null) Reversed(patch, inverse, cell, credit, now, changed);
                 _waterRestored += changed; _waterMissing += amount - changed;
@@ -757,6 +778,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
 
     private void NextWaterCell()
     {
+        _asked = 0;
         if (_waterStep + 1 < entry.Water[_waterPatch].Before.Length) { _waterStep++; return; }
         AddWaterRecord();  // (first: should it fail, this patch is still the current one)
         _waterPatch--; _waterStep = 0; _waterOrder = null;
@@ -1017,6 +1039,15 @@ public static partial class Build
                         if (DateTime.UtcNow - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
                         else await ItemsTick(run);
+                        continue;
+                    }
+                    if (reversal.WaitingToSettle)
+                    {
+                        await new HistoryWait(run);
+                        reversal.Settled();
+                        waitStart = DateTime.UtcNow;
+                        left = pace?.PerTick ?? _jobSettings.CellsPerTick;
+                        started = pace?.Start() ?? 0;
                         continue;
                     }
                     if (reversal.WaitingForWater)

@@ -311,6 +311,12 @@ such water, above the old level and up to the missing volume, in place of the wa
 first and then written, at the water pace (128 steps a tick), in up to 8 passes while one still moves water; each write
 is checked and recorded like every other, so a redo takes it out again and a stopped run goes on where it was.
 
+**Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
+the water run off. So a redo that has cut cells waits 8 ticks before its first water, and asks again, a tick later each
+time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that water counts as
+missing. A reversal that cut nothing, or has no water, waits for nothing. A mod's own `Water.Pour` or `Water.Fill` does
+not wait: give it those ticks after cutting.
+
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),

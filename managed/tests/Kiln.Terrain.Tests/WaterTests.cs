@@ -25,6 +25,8 @@ public sealed partial class WaterTests
         internal Action? WaterWriting;
         internal Action? AfterRemove;  // runs when a removal has changed the water, before it answers
         internal bool ReadBackFails;
+        // The game's add answers Ok and takes nothing, as it does for some ticks after the cells under it were cut.
+        internal Func<bool>? TakesNothing;
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
         internal readonly List<double> Radii = new();
@@ -48,6 +50,7 @@ public sealed partial class WaterTests
         {
             Calls.Add("water add"); Radii.Add(radius);
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
             var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample
