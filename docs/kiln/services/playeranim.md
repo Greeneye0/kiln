@@ -189,6 +189,9 @@ Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A 
 The graph signature used at join includes only poses with a served animation sequence.
 
 A native hit, an emote or aiming can interrupt the pose. It resumes after the native action ends if the request is still live
-and has the highest priority. The cancel key does not end a pose (since 0.2.0-dev.33.27: it shares the right mouse button with
-aiming, and ended the pose before the aim could start). Releasing during the interruption prevents re-entry. A pose does not change movement,
+and has the highest priority. Releasing during the interruption prevents re-entry. A pose does not change movement,
 damage or boarding rules.
+
+Since 0.2.0-dev.33.27 the cancel key does not stop a pose. It shares the right mouse button with aiming, and it used to stop the
+pose without starting the aim. Only the mod ends a pose for good, by releasing its lease. A player who hangs on a wall can't let go
+with the cancel key while a pose plays, so release the pose when a player climbs.

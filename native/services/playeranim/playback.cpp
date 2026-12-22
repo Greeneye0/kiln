@@ -153,8 +153,8 @@ bool pose_ability_mask(const TypeDb& db, size_t mask_bytes, uint64_t* out) {
     // CanTriggerGlider, CanInteract, CanSprint, CanSneak, CanSit, CanClimb, CanMove, CanRotate): HasAbility checks
     // playbackContext.abilityMask alone for most of them, RideSeats does not hold Dodge, and StartSequence sets
     // AbortViaMovement by default (which makes CanMove abort poses on any move input).
-    // No CanCancel either: a player on foot has no such ability, and the right mouse button writes CancelAction beside Block. With it the game
-    // stopped the pose and used up Block in the same step, so a posed player (a rider) could not aim with the right mouse button.
+    // No CanCancel either (outside a sequence a player has it only on a wall, to let go): the right mouse button writes CancelAction beside
+    // Block, and with it the game stopped the pose and used up Block in one step, so a posed player (a rider) could not aim with that button.
     constexpr const char* required[] = {
         "CanTriggerPrimary",
         "CanTriggerHeavy",
