@@ -9826,7 +9826,7 @@
       "stops": "{other} ne marcherait plus, donc rien n'a changé."
     },
     "wait": {
-      "prefix": "Pas mis à jour tout seul : {why}",
+      "prefix": "Pas mis à jour automatiquement : {why}",
       "serverBound": "Ce profil appartient à un serveur.",
       "serverElsewhere": "Le serveur tourne sur un autre ordinateur.",
       "packBrings": "Un modpack apporte ce mod.",
@@ -9866,7 +9866,7 @@
       },
       "wentBack": "{name} est de nouveau en {version}",
       "wentBackMany": "Tout est redevenu comme avant",
-      "removed": "{name} a de nouveau été retiré",
+      "removed": "{name} a été retiré",
       "canceled": "Annulé. Rien ne change quand vous fermez le jeu.",
       "notWaiting": "La mise à jour n'attendait plus.",
       "afterClose": "Mis à jour après la fermeture du jeu : {names}",
@@ -9886,11 +9886,11 @@
       "asBefore": "{name} revient à son état d'avant.",
       "settingsGone": "La copie de ses réglages a été nettoyée : les réglages restent tels quels.",
       "dataOf": "Données de {name}",
-      "keepData": "Garder les données d'aujourd'hui",
+      "keepData": "Garder les données actuelles",
       "oldData": "Utiliser les données d'avant",
       "alsoFor": "Cela les change aussi pour {profiles}.",
-      "noCopy": "Il n'y a pas de copie de ses données d'avant : celles d'aujourd'hui restent.",
-      "leaves": "Retiré à nouveau, car la mise à jour l'avait ajouté : {names}"
+      "noCopy": "Il n'y a pas de copie de ses données d'avant : les données actuelles restent.",
+      "leaves": "Retiré, car la mise à jour l'avait ajouté : {names}"
     },
     "history": {
       "open": "Ce qui a changé",
@@ -9900,14 +9900,14 @@
       "undone": "Annulée"
     },
     "settings": {
-      "automatic": "Mettre les mods à jour tout seuls",
+      "automatic": "Mettre les mods à jour automatiquement",
       "automaticHint": "Kiln vérifie une fois par jour et met à jour les mods que vous réglez sur Automatiques dans leurs détails. Une nouvelle version attend d'abord un jour.",
       "shared": "Aussi les mods dont le serveur et ses joueurs ont besoin dans la même version",
       "sharedHint": "Laissez désactivé, sauf si vous savez que votre serveur accepte une autre version.",
       "newer": "Un Kiln Launcher plus récent a enregistré ces choix : les mises à jour automatiques sont désactivées.",
       "unreadable": "Kiln ne peut pas lire les choix enregistrés : les mises à jour automatiques sont désactivées. En changer un les enregistre à nouveau.",
       "notSaved": "Le choix n'a pas été enregistré",
-      "checkMore": "Désactivé : Kiln cherche quand vous appuyez sur « Rechercher des mises à jour » au-dessus de vos mods, et quand même une fois par jour tant que les mises à jour automatiques sont activées. La recherche lit seulement les pages que vos mods indiquent."
+      "checkMore": "Désactivé : Kiln cherche quand vous appuyez sur « Rechercher des mises à jour » au-dessus de vos mods, et quand même une fois par jour tant que les mises à jour automatiques sont activées. La recherche elle-même ne fait que chercher des versions plus récentes."
     },
     "server": {
       "live": "Prêt. Actif au prochain redémarrage.",
@@ -9923,7 +9923,7 @@
       "says": "Le serveur dit à propos de {name} : {why}",
       "takeAll": "Annuler toute la mise à jour",
       "planStaged": "Le serveur continue de tourner. La mise à jour s'active à son prochain redémarrage.",
-      "auto": "Mettre à jour tout seuls les mods de ce serveur",
+      "auto": "Mettre à jour automatiquement les mods de ce serveur",
       "autoHint": "Seulement les mods réglés sur Automatiques, et jamais un mod dont les joueurs ont aussi besoin. Kiln ne redémarre jamais le serveur pour ça.",
       "autoUpdated": {
         "one": "{server} : {count} mod s'est mis à jour tout seul.",
@@ -9935,10 +9935,10 @@
       },
       "playersToo": "Les joueurs mettent aussi à jour",
       "settingsAsk": "Les réglages ont changé depuis la mise à jour. Lesquels le serveur doit-il avoir ?",
-      "settingsKeep": "Garder les réglages d'aujourd'hui",
+      "settingsKeep": "Garder les réglages actuels",
       "settingsBefore": "Utiliser les réglages d'avant",
       "settingsKept": "Kiln garde l'autre jeu de réglages. Les mondes et les sauvegardes ne sont pas touchés.",
-      "settingsByHand": "Les réglages ont changé depuis la mise à jour. Le serveur garde ceux d'aujourd'hui. Kiln ne peut pas remettre ceux d'avant sur un serveur qui est sur un autre ordinateur. Ils sont sur ce PC, dans ce dossier :",
+      "settingsByHand": "Les réglages ont changé depuis la mise à jour. Le serveur garde les réglages actuels. Kiln ne peut pas remettre ceux d'avant sur un serveur qui est sur un autre ordinateur. Ils sont sur ce PC, dans ce dossier :",
       "why": {
         "needsStop": "{name} ne peut changer que serveur arrêté. Arrêtez-le, puis mettez à jour.",
         "byHand": "{name} a été mis à la main sur ce serveur. Mettez-le à jour depuis la liste des mods du serveur, qui demande d'abord.",
@@ -9965,6 +9965,6 @@
       },
       "unknownFit": "Kiln ne peut pas savoir si {name} {version} convient à ce serveur."
     },
-    "whereHint": "Kiln y cherche les nouvelles versions, et télécharge de là quand le mod est mis à jour."
+    "whereHint": "Kiln y cherche les nouvelles versions et les télécharge depuis cet endroit quand il met le mod à jour."
   }
 }

@@ -9853,9 +9853,9 @@
     "why": {
       "notChecked": "无法检查 {name}。请重新检查。",
       "sourceMoved": "{name} 的更新来源已变更。需要先确认新来源。",
-      "notNewer": "{name} 没有更新的版本。",
+      "notNewer": "{name} 没有新版本。",
       "noChecksum": "Kiln 无法核对 {name} 的下载文件。请从它的页面获取。",
-      "needsNewerKiln": "{name} {version} 需要更新版本的 Kiln。",
+      "needsNewerKiln": "{name} {version} 需要更高版本的 Kiln。",
       "notPremium": "在这里下载 {name} 需要 Nexus Mods Premium。请从它的页面获取。",
       "pinned": "{name} 来自整合包，会随整合包一起更新。",
       "stays": "你选择了让 {name} 停留在此版本。",
@@ -9866,7 +9866,7 @@
       "notChecked": "无法检查",
       "notNewer": "没有新版本",
       "noChecksum": "Kiln 无法核对它的下载文件",
-      "needsNewerKiln": "需要更新版本的 Kiln",
+      "needsNewerKiln": "需要更高版本的 Kiln",
       "notPremium": "需要 Nexus Mods Premium",
       "pinned": "来自整合包",
       "stays": "你选择停留在此版本",
@@ -9933,10 +9933,10 @@
       "network": "下载中断了。",
       "hashMismatch": "下载的文件与页面上列出的不一致，因此没有做任何更改。",
       "refused": "Kiln 没有安装它，因此没有任何更改。",
-      "needsKiln": "需要更新版本的 Kiln。",
+      "needsKiln": "需要更高版本的 Kiln。",
       "unsupported": "Kiln 无法使用此文件。",
       "changed": "在此期间你的模组发生了变化。",
-      "gone": "配置或新版本已经不在了。",
+      "gone": "配置方案或新版本已经不在了。",
       "disk": "Kiln 无法写入文件。请确认磁盘未满。",
       "canceled": "你已取消。",
       "unknown": "没有生效。",
@@ -9948,7 +9948,7 @@
       "serverElsewhere": "服务器运行在另一台电脑上。",
       "packBrings": "此模组由整合包带来。",
       "packCopy": "它是从 Crucible 整合包复制来的。",
-      "fromNexus": "来自 Nexus Mods 的更新需要你按下“更新”。",
+      "fromNexus": "来自 Nexus Mods 的更新需要你按下「更新」。",
       "gameOpen": "等待游戏关闭。",
       "busy": "Kiln 正忙于其他任务。",
       "notChecked": "上次检查更新未完成。",
@@ -9982,7 +9982,7 @@
       },
       "wentBack": "{name} 已回到 {version}",
       "wentBackMany": "已恢复原状",
-      "removed": "{name} 已再次移除",
+      "removed": "已移除 {name}",
       "canceled": "已取消。关闭游戏时不会有任何改动。",
       "notWaiting": "它已不在等待中。",
       "afterClose": "关闭游戏后已更新：{names}",
@@ -10006,7 +10006,7 @@
       "oldData": "使用之前的数据",
       "alsoFor": "这也会改变 {profiles} 的数据。",
       "noCopy": "没有之前数据的副本，因此保留现在的数据。",
-      "leaves": "这是更新时添加的，会再次移除：{names}"
+      "leaves": "更新时添加的，一并移除：{names}"
     },
     "history": {
       "open": "改动记录",
@@ -10017,13 +10017,13 @@
     },
     "settings": {
       "automatic": "自动更新模组",
-      "automaticHint": "Kiln 每天检查一次，并更新你在详情中设为“自动”的模组。新版本会先等待一天。",
+      "automaticHint": "Kiln 每天检查一次，并更新你在详情中设为「自动」的模组。新版本会先等待一天。",
       "shared": "也更新服务器和玩家必须版本一致的模组",
       "sharedHint": "除非你确定服务器接受其他版本，否则请保持关闭。",
-      "newer": "这些选择由更新版本的 Kiln Launcher 保存，因此自动更新已关闭。",
+      "newer": "这些选择由更高版本的 Kiln Launcher 保存，因此自动更新已关闭。",
       "unreadable": "Kiln 无法读取已保存的选择，因此自动更新已关闭。修改任意一项会重新保存。",
       "notSaved": "选择未保存",
-      "checkMore": "关闭后，只在你点击模组列表上方的「检查更新」时检查；开启自动更新时仍会每天检查一次。检查只读取模组指定的页面。"
+      "checkMore": "关闭后，只在你点击模组列表上方的「检查更新」时检查；开启自动更新时仍会每天检查一次。检查本身只查找新版本。"
     },
     "server": {
       "live": "已就绪。下次重启后生效。",
@@ -10040,7 +10040,7 @@
       "takeAll": "撤回整个更新",
       "planStaged": "服务器会继续运行，更新在下次重启后生效。",
       "auto": "自动更新这个服务器的模组",
-      "autoHint": "只更新设为“自动”的模组，玩家也需要的模组绝不自动更新。Kiln 从不为此重启服务器。",
+      "autoHint": "只更新设为「自动」的模组，玩家也需要的模组绝不自动更新。Kiln 从不为此重启服务器。",
       "autoUpdated": {
         "other": "{server}：{count} 个模组已自动更新。"
       },
@@ -10078,6 +10078,6 @@
       },
       "unknownFit": "Kiln 无法判断 {name} {version} 是否适合此服务器。"
     },
-    "whereHint": "Kiln 在这里查找新版本，更新模组时也从这里下载。"
+    "whereHint": "Kiln 会在那里查找新版本，更新模组时也从那里下载。"
   }
 }

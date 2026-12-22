@@ -10932,7 +10932,7 @@
       "stops": "{other} smetterebbe di funzionare, quindi non è cambiato nulla."
     },
     "wait": {
-      "prefix": "Non aggiornata da sola: {why}",
+      "prefix": "Non aggiornata automaticamente: {why}",
       "serverBound": "Questo profilo appartiene a un server.",
       "serverElsewhere": "Il server è su un altro computer.",
       "packBrings": "La porta un modpack.",
@@ -10972,7 +10972,7 @@
       },
       "wentBack": "{name} è tornata alla {version}",
       "wentBackMany": "Tutto è tornato come prima",
-      "removed": "{name} è stata di nuovo rimossa",
+      "removed": "{name} è stata rimossa",
       "canceled": "Annullato. Chiudendo il gioco non cambia nulla.",
       "notWaiting": "Non era più in attesa.",
       "afterClose": "Aggiornamento eseguito dopo la chiusura del gioco: {names}",
@@ -10992,11 +10992,11 @@
       "asBefore": "{name} torna com’era.",
       "settingsGone": "La copia delle sue impostazioni è stata ripulita, quindi le impostazioni restano come sono.",
       "dataOf": "Dati di {name}",
-      "keepData": "Tieni i dati di oggi",
+      "keepData": "Tieni i dati attuali",
       "oldData": "Usa i dati di prima",
       "alsoFor": "Questo li cambia anche per {profiles}.",
-      "noCopy": "Non c’è una copia dei dati di prima, quindi restano quelli di oggi.",
-      "leaves": "Tolta di nuovo, perché l’aveva aggiunta l’aggiornamento: {names}"
+      "noCopy": "Non c’è una copia dei dati di prima, quindi restano quelli attuali.",
+      "leaves": "Rimossa, perché l’aveva aggiunta l’aggiornamento: {names}"
     },
     "history": {
       "open": "Cosa è cambiato",
@@ -11006,14 +11006,14 @@
       "undone": "Annullato"
     },
     "settings": {
-      "automatic": "Aggiorna le mod da sole",
+      "automatic": "Aggiorna le mod automaticamente",
       "automaticHint": "Kiln controlla una volta al giorno e aggiorna le mod che imposti su Automatici nei loro dettagli. Una nuova versione aspetta prima un giorno.",
       "shared": "Anche le mod che il server e i suoi giocatori devono avere nella stessa versione",
       "sharedHint": "Lascialo disattivato, a meno che tu non sappia che il tuo server accetta un’altra versione.",
       "newer": "Un Kiln Launcher più recente ha salvato queste scelte, quindi gli aggiornamenti automatici sono disattivati.",
       "unreadable": "Kiln non riesce a leggere le scelte salvate, quindi gli aggiornamenti automatici sono disattivati. Cambiandone una vengono salvate di nuovo.",
       "notSaved": "La scelta non è stata salvata",
-      "checkMore": "Spento: Kiln controlla quando premi Cerca aggiornamenti sopra le tue mod, e comunque una volta al giorno finché gli aggiornamenti automatici sono attivi. Il controllo legge soltanto le pagine che le tue mod indicano."
+      "checkMore": "Spento: Kiln controlla quando premi Cerca aggiornamenti sopra le tue mod, e comunque una volta al giorno finché gli aggiornamenti automatici sono attivi. Il controllo in sé cerca soltanto versioni più nuove."
     },
     "server": {
       "live": "Pronto. Attivo al prossimo riavvio.",
@@ -11029,7 +11029,7 @@
       "says": "Il server dice di {name}: {why}",
       "takeAll": "Ritira tutto l'aggiornamento",
       "planStaged": "Il server resta acceso. L'aggiornamento si attiva al prossimo riavvio.",
-      "auto": "Aggiorna da sole le mod di questo server",
+      "auto": "Aggiorna automaticamente le mod di questo server",
       "autoHint": "Solo le mod impostate su Automatici, e mai una che serve anche ai giocatori. Kiln non riavvia mai il server per questo.",
       "autoUpdated": {
         "one": "{server}: {count} mod si è aggiornata da sola.",
@@ -11041,10 +11041,10 @@
       },
       "playersToo": "Aggiornano anche i giocatori",
       "settingsAsk": "Le impostazioni sono cambiate dopo l'aggiornamento. Quali deve avere il server?",
-      "settingsKeep": "Tieni le impostazioni di oggi",
+      "settingsKeep": "Tieni le impostazioni attuali",
       "settingsBefore": "Usa le impostazioni di prima",
       "settingsKept": "Kiln conserva l'altro gruppo. Mondi e salvataggi non vengono toccati.",
-      "settingsByHand": "Le impostazioni sono cambiate dopo l'aggiornamento. Il server tiene quelle di oggi. Kiln non può rimettere quelle di prima su un server che sta su un altro computer. Sono su questo PC, in questa cartella:",
+      "settingsByHand": "Le impostazioni sono cambiate dopo l'aggiornamento. Il server tiene quelle attuali. Kiln non può rimettere quelle di prima su un server che sta su un altro computer. Sono su questo PC, in questa cartella:",
       "why": {
         "needsStop": "{name} può cambiare solo a server fermo. Fermalo, poi aggiorna.",
         "byHand": "{name} è stata messa a mano su questo server. Aggiornala dall'elenco mod del server, che prima chiede.",
@@ -11071,6 +11071,6 @@
       },
       "unknownFit": "Kiln non può sapere se {name} {version} va bene per questo server."
     },
-    "whereHint": "Kiln cerca lì le versioni più nuove e scarica da lì quando la mod viene aggiornata."
+    "whereHint": "Kiln cerca lì le versioni più nuove e scarica da lì quando aggiorna la mod."
   }
 }

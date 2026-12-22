@@ -9553,10 +9553,10 @@
     "checkAgain": "Verificar de novo",
     "tryAgain": "Tentar de novo",
     "updateKiln": "Atualizar o Kiln",
-    "updateKilnThenMod": "Atualize o Kiln e depois o mod",
+    "updateKilnThenMod": "Atualizar o Kiln e depois o mod",
     "noKilnYet": "Ainda não saiu um Kiln que rode este mod.",
     "updatesWith": "Atualiza junto com {pack}",
-    "manageMyself": "Eu mesmo cuido",
+    "manageMyself": "Cuidar por conta própria",
     "letPack": "Deixar {pack} cuidar",
     "goBack": "Voltar para {version}",
     "staysOn": "Fica na {version}",
@@ -9663,7 +9663,7 @@
       "stops": "{other} pararia de funcionar, então nada mudou."
     },
     "wait": {
-      "prefix": "Não atualizou sozinho: {why}",
+      "prefix": "Não atualizou automaticamente: {why}",
       "serverBound": "Este perfil pertence a um servidor.",
       "serverElsewhere": "O servidor roda em outro computador.",
       "packBrings": "Este mod vem de um modpack.",
@@ -9703,7 +9703,7 @@
       },
       "wentBack": "{name} voltou para {version}",
       "wentBackMany": "Voltou a ser como era",
-      "removed": "{name} foi removido de novo",
+      "removed": "{name} foi removido",
       "canceled": "Cancelado. Nada muda quando você fechar o jogo.",
       "notWaiting": "Já não estava esperando.",
       "afterClose": "Atualizado depois que você fechou o jogo: {names}",
@@ -9723,11 +9723,11 @@
       "asBefore": "{name} volta a ser como era.",
       "settingsGone": "A cópia das configurações dele foi limpa, então as configurações ficam como estão.",
       "dataOf": "Dados de {name}",
-      "keepData": "Manter os dados de hoje",
+      "keepData": "Manter os dados atuais",
       "oldData": "Usar os dados de antes",
       "alsoFor": "Isso também muda para {profiles}.",
-      "noCopy": "Não há cópia dos dados de antes, então ficam os de hoje.",
-      "leaves": "Removido de novo, porque a atualização tinha adicionado: {names}"
+      "noCopy": "Não há cópia dos dados de antes, então ficam os atuais.",
+      "leaves": "Removido, porque a atualização tinha adicionado: {names}"
     },
     "history": {
       "open": "O que mudou",
@@ -9737,14 +9737,14 @@
       "undone": "Desfeita"
     },
     "settings": {
-      "automatic": "Atualizar os mods sozinhos",
+      "automatic": "Atualizar os mods automaticamente",
       "automaticHint": "O Kiln verifica uma vez por dia e atualiza os mods que você colocar em Automáticas nos detalhes deles. Uma versão nova espera um dia antes.",
       "shared": "Também os mods que o servidor e os jogadores precisam ter na mesma versão",
       "sharedHint": "Deixe desligado, a não ser que você saiba que o seu servidor aceita outra versão.",
       "newer": "Um Kiln Launcher mais novo salvou estas escolhas, então as atualizações automáticas estão desligadas.",
       "unreadable": "O Kiln não consegue ler as escolhas salvas, então as atualizações automáticas estão desligadas. Mudar uma salva tudo de novo.",
       "notSaved": "A escolha não foi salva",
-      "checkMore": "Desativado: o Kiln verifica quando você aperta Procurar atualizações acima dos seus mods, e mesmo assim uma vez por dia enquanto as atualizações automáticas estiverem ligadas. A verificação só lê as páginas que seus mods indicam."
+      "checkMore": "Desativado: o Kiln verifica quando você aperta Procurar atualizações acima dos seus mods, e mesmo assim uma vez por dia enquanto as atualizações automáticas estiverem ligadas. A verificação em si só procura versões mais novas."
     },
     "server": {
       "live": "Pronto. Passa a valer na próxima reinicialização.",
@@ -9760,7 +9760,7 @@
       "says": "O servidor diz sobre {name}: {why}",
       "takeAll": "Retirar a atualização inteira",
       "planStaged": "O servidor continua ligado. A atualização passa a valer na próxima reinicialização.",
-      "auto": "Atualizar sozinhos os mods deste servidor",
+      "auto": "Atualizar automaticamente os mods deste servidor",
       "autoHint": "Só os mods colocados em Automáticas, e nunca um de que os jogadores também precisem. O Kiln nunca reinicia o servidor por isso.",
       "autoUpdated": {
         "one": "{server}: {count} mod se atualizou sozinho.",
@@ -9772,10 +9772,10 @@
       },
       "playersToo": "Os jogadores também atualizam",
       "settingsAsk": "As configurações mudaram desde a atualização. Quais o servidor deve ter?",
-      "settingsKeep": "Manter as configurações de hoje",
+      "settingsKeep": "Manter as configurações atuais",
       "settingsBefore": "Usar as configurações de antes",
       "settingsKept": "O Kiln guarda o outro conjunto. Mundos e saves não são tocados.",
-      "settingsByHand": "As configurações mudaram desde a atualização. O servidor fica com as de hoje. O Kiln não consegue colocar as de antes em um servidor que está em outro computador. Elas estão neste PC, nesta pasta:",
+      "settingsByHand": "As configurações mudaram desde a atualização. O servidor fica com as atuais. O Kiln não consegue colocar as de antes em um servidor que está em outro computador. Elas estão neste PC, nesta pasta:",
       "why": {
         "needsStop": "{name} só pode mudar com o servidor parado. Pare-o e depois atualize.",
         "byHand": "{name} foi colocado à mão neste servidor. Atualize pela lista de mods do servidor, que pergunta antes.",
@@ -9802,6 +9802,6 @@
       },
       "unknownFit": "O Kiln não sabe dizer se {name} {version} serve para este servidor."
     },
-    "whereHint": "O Kiln procura ali versões mais novas e baixa de lá quando o mod é atualizado."
+    "whereHint": "O Kiln procura lá versões mais novas e baixa de lá quando atualiza o mod."
   }
 }

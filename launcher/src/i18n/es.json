@@ -9553,7 +9553,7 @@
     "checkAgain": "Comprobar de nuevo",
     "tryAgain": "Reintentar",
     "updateKiln": "Actualizar Kiln",
-    "updateKilnThenMod": "Actualiza Kiln y luego el mod",
+    "updateKilnThenMod": "Actualizar Kiln y luego el mod",
     "noKilnYet": "Todavía no ha salido un Kiln que lo ejecute.",
     "updatesWith": "Se actualiza con {pack}",
     "manageMyself": "Gestionarlo yo",
@@ -9703,7 +9703,7 @@
       },
       "wentBack": "{name} vuelve a estar en {version}",
       "wentBackMany": "Todo vuelve a estar como antes",
-      "removed": "{name} se quitó de nuevo",
+      "removed": "{name} se ha quitado",
       "canceled": "Cancelado. Al cerrar el juego no cambia nada.",
       "notWaiting": "Ya no estaba esperando.",
       "afterClose": "Actualizado al cerrar el juego: {names}",
@@ -9723,11 +9723,11 @@
       "asBefore": "{name} vuelve a como estaba.",
       "settingsGone": "La copia de sus ajustes se limpió, así que los ajustes se quedan como están.",
       "dataOf": "Datos de {name}",
-      "keepData": "Conservar los datos de hoy",
+      "keepData": "Conservar los datos actuales",
       "oldData": "Usar los datos de antes",
       "alsoFor": "Esto también los cambia para {profiles}.",
-      "noCopy": "No hay copia de sus datos de antes, así que se quedan los de hoy.",
-      "leaves": "Se quita de nuevo, porque lo añadió la actualización: {names}"
+      "noCopy": "No hay copia de sus datos de antes, así que se quedan los actuales.",
+      "leaves": "Se quita, porque lo añadió la actualización: {names}"
     },
     "history": {
       "open": "Qué cambió",
@@ -9744,7 +9744,7 @@
       "newer": "Un Kiln Launcher más nuevo guardó estas opciones, así que las actualizaciones automáticas están desactivadas.",
       "unreadable": "Kiln no puede leer las opciones guardadas, así que las actualizaciones automáticas están desactivadas. Al cambiar una se guardan de nuevo.",
       "notSaved": "La opción no se guardó",
-      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así una vez al día mientras estén activadas las actualizaciones automáticas. La comprobación solo lee las páginas que indican tus mods."
+      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así una vez al día mientras estén activadas las actualizaciones automáticas. La comprobación en sí solo busca versiones más nuevas."
     },
     "server": {
       "live": "Listo. Se activa en el próximo reinicio.",
@@ -9760,7 +9760,7 @@
       "says": "El servidor dice sobre {name}: {why}",
       "takeAll": "Retirar toda la actualización",
       "planStaged": "El servidor sigue en marcha. La actualización se activa en su próximo reinicio.",
-      "auto": "Actualizar solos los mods de este servidor",
+      "auto": "Actualizar automáticamente los mods de este servidor",
       "autoHint": "Solo los mods puestos en Automáticas, y nunca uno que también necesiten los jugadores. Kiln nunca reinicia el servidor para ello.",
       "autoUpdated": {
         "one": "{server}: {count} mod se actualizó solo.",
@@ -9772,10 +9772,10 @@
       },
       "playersToo": "Los jugadores también actualizan",
       "settingsAsk": "Los ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
-      "settingsKeep": "Conservar los ajustes de hoy",
+      "settingsKeep": "Conservar los ajustes actuales",
       "settingsBefore": "Usar los ajustes de antes",
       "settingsKept": "Kiln guarda el otro juego de ajustes. No toca mundos ni partidas.",
-      "settingsByHand": "Los ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
+      "settingsByHand": "Los ajustes han cambiado desde la actualización. El servidor conserva los actuales. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
       "why": {
         "needsStop": "{name} solo puede cambiar con el servidor parado. Páralo y luego actualiza.",
         "byHand": "{name} se puso a mano en este servidor. Actualízalo desde la lista de mods del servidor, que pregunta antes.",
@@ -9802,6 +9802,6 @@
       },
       "unknownFit": "Kiln no puede saber si {name} {version} sirve para este servidor."
     },
-    "whereHint": "Kiln busca ahí versiones más nuevas y descarga desde ahí cuando se actualiza el mod."
+    "whereHint": "Kiln busca ahí versiones más nuevas y descarga desde ahí cuando actualiza el mod."
   }
 }

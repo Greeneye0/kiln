@@ -11294,7 +11294,7 @@
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
       "notSaved": "The choice wasn't saved",
-      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. A check only reads the pages your mods name."
+      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. The check itself only looks for newer versions."
     },
     "server": {
       "live": "Ready. Live at the next restart.",
@@ -11352,6 +11352,6 @@
       },
       "unknownFit": "Kiln can't tell whether {name} {version} fits this server."
     },
-    "whereHint": "Kiln looks there for newer versions, and downloads from there when the mod is updated."
+    "whereHint": "Kiln looks there for newer versions, and downloads from there when it updates the mod."
   }
 }

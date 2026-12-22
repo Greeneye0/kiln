@@ -9703,9 +9703,9 @@
       },
       "wentBack": "{name} ist wieder auf {version}",
       "wentBackMany": "Alles ist wieder wie vorher",
-      "removed": "{name} wurde wieder entfernt",
+      "removed": "{name} wurde entfernt",
       "canceled": "Abgebrochen. Beim Schließen des Spiels ändert sich nichts.",
-      "notWaiting": "Es hat nicht mehr gewartet.",
+      "notWaiting": "Das Update hat nicht mehr gewartet.",
       "afterClose": "Nach dem Schließen des Spiels aktualisiert: {names}",
       "notApplied": "{names} wurde nicht aktualisiert",
       "notAppliedAll": "Die wartenden Updates wurden nicht installiert",
@@ -9723,10 +9723,10 @@
       "asBefore": "{name} wird wieder wie vorher.",
       "settingsGone": "Die Kopie der Einstellungen wurde aufgeräumt, die Einstellungen bleiben also, wie sie sind.",
       "dataOf": "Daten von {name}",
-      "keepData": "Heutige Daten behalten",
+      "keepData": "Jetzige Daten behalten",
       "oldData": "Daten von vorher verwenden",
       "alsoFor": "Das ändert sie auch für {profiles}.",
-      "noCopy": "Von den Daten von vorher gibt es keine Kopie, die heutigen bleiben also.",
+      "noCopy": "Von den Daten von vorher gibt es keine Kopie, die jetzigen bleiben also.",
       "leaves": "Wieder entfernt, weil durch das Update dazugekommen: {names}"
     },
     "history": {
@@ -9744,7 +9744,7 @@
       "newer": "Ein neuerer Kiln Launcher hat diese Auswahl gespeichert, deshalb sind automatische Updates aus.",
       "unreadable": "Kiln kann die gespeicherte Auswahl nicht lesen, deshalb sind automatische Updates aus. Wenn du etwas änderst, wird sie neu gespeichert.",
       "notSaved": "Die Auswahl wurde nicht gespeichert",
-      "checkMore": "Aus: Kiln sucht, wenn du über deinen Mods auf Nach Updates suchen drückst, und trotzdem einmal am Tag, solange automatische Updates an sind. Die Suche liest nur die Seiten, die deine Mods nennen."
+      "checkMore": "Aus: Kiln sucht, wenn du über deinen Mods auf Nach Updates suchen drückst, und trotzdem einmal am Tag, solange automatische Updates an sind. Die Suche selbst schaut nur nach neueren Versionen."
     },
     "server": {
       "live": "Bereit. Aktiv nach dem nächsten Neustart.",
@@ -9772,10 +9772,10 @@
       },
       "playersToo": "Spieler müssen auch aktualisieren",
       "settingsAsk": "Die Einstellungen haben sich seit dem Update geändert. Welche soll der Server haben?",
-      "settingsKeep": "Heutige Einstellungen behalten",
+      "settingsKeep": "Jetzige Einstellungen behalten",
       "settingsBefore": "Einstellungen von vorher verwenden",
       "settingsKept": "Die anderen Einstellungen hebt Kiln auf. Welten und Spielstände bleiben unberührt.",
-      "settingsByHand": "Die Einstellungen haben sich seit dem Update geändert. Der Server behält die heutigen. Auf einen Server auf einem anderen Computer kann Kiln die von vorher nicht zurücklegen. Sie sind auf diesem PC, in diesem Ordner:",
+      "settingsByHand": "Die Einstellungen haben sich seit dem Update geändert. Der Server behält die jetzigen. Auf einen Server auf einem anderen Computer kann Kiln die von vorher nicht zurücklegen. Sie sind auf diesem PC, in diesem Ordner:",
       "why": {
         "needsStop": "{name} lässt sich nur bei gestopptem Server ändern. Stoppe ihn und aktualisiere dann.",
         "byHand": "{name} wurde von Hand auf diesen Server gelegt. Aktualisiere die Mod in der Modliste des Servers, die vorher fragt.",
@@ -9802,6 +9802,6 @@
       },
       "unknownFit": "Kiln kann nicht sagen, ob {name} {version} zu diesem Server passt."
     },
-    "whereHint": "Kiln sucht dort nach neueren Versionen und lädt von dort, wenn die Mod aktualisiert wird."
+    "whereHint": "Kiln sucht dort nach neueren Versionen und lädt von dort, wenn es die Mod aktualisiert."
   }
 }
