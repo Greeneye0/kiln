@@ -29,6 +29,7 @@ internal static class CommandIndexNetwork
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: CommandIndexProtocol.MaxBytes)
                     .Register<CommandIndexRequest>(1, CommandIndexRequest.Encode, CommandIndexRequest.Decode,
                         (m, ctx) => Request(ctx.Player, m, ctx.Sender), NetDirection.ToServer)

@@ -838,6 +838,7 @@ public static class Commands
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var root = build();
             if (!string.Equals(root.Name, name, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"the tree of '{name}' is named '{root.Name}'", nameof(build));
