@@ -29,6 +29,7 @@ g++ -std=c++20 -O2 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-init
     "$here/gamedata_gate_writes_test.cpp" "$here/gamedata_api_host.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" \
     "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" \
     "$here/../registry/report.cpp" "$here/../registry/live_table.cpp" "$here/../code_frontend.cpp" \
+    "$here/../registry_entries.cpp" "$here/../registry/entry_compat.cpp" \
     -Wl,--gc-sections -o "$out/gamedata-gate-writes-cost-test"
 KILN_GD_COST_N=${KILN_GD_COST_N:-300,1000,3000} KILN_TEST_ONLY=gd_gate_writes_cost "$out/gamedata-gate-writes-cost-test" 2>/dev/null
 KILN_GD_LOOP_N=${KILN_GD_LOOP_N:-300,1000,3000} KILN_TEST_ONLY=gd_gate_writes_read_loop "$out/gamedata-gate-writes-cost-test" 2>/dev/null

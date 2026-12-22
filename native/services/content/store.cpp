@@ -97,9 +97,11 @@ std::vector<SkippedRaw> g_skipped;
 
 bool excluded(const Slot& s, const Layer& l) { return s.foreign && is_registry_layer_seq(l.seq); }
 // The layer of owner on a slot that a put of seq replaces: one per owner, and the registry's own owner one more in the stack band
-// (its generation-1 rows over its generation-0 rows and code). No other owner puts stack-band layers, so for every other
-// owner this is exactly "the owner's layer", as before the Gate.
-bool same_layer(const Layer& x, KilnOwner owner, uint64_t seq) { return x.owner == owner && is_stack_seq(x.seq) == is_stack_seq(seq); }
+// (its generation-1 rows over its generation-0 rows and code). The content sync's owner has one in the sync band the same way (what
+// its server sent) over its code layer (matchServer's put-back). No other owner puts layers there, so for every other owner this is
+// exactly "the owner's layer", as before the Gate.
+int layer_band(uint64_t seq) { return is_sync_seq(seq) ? 2 : is_stack_seq(seq) ? 1 : 0; }
+bool same_layer(const Layer& x, KilnOwner owner, uint64_t seq) { return x.owner == owner && layer_band(x.seq) == layer_band(seq); }
 
 // The originals of the store's slots, mirrored under a leaf lock (review4 NS1): a registry base decoded at first use holds
 // the stage runner's lock and may not take g_mu (store -> runner is the lock order), but it must take Kiln's own writes
@@ -679,6 +681,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
     for (const Layer& l : s.layers) {
         if (is_registry_layer_seq(l.seq)) continue;  // the registry's own layers are replaced by the reader's evaluations
         if (l.seq >= kRegistrySeq) apply_registry();  // code above the registry band still wins
+        if (is_sync_seq(l.seq)) apply_stack();         // what the server sent wins over both
         if (l.eval) {
             uint8_t r[kSlotBytes] = {};
             std::string why;

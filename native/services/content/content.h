@@ -214,7 +214,13 @@ inline bool is_registry_seq(uint64_t seq) { return (seq & (kCodeSeq | kRegistryS
 // own owner puts layers here; it may hold one layer in the registry band and one in the stack band of the same slot.
 constexpr uint64_t kStackSeq = kCodeSeq | kRegistrySeq;
 inline uint64_t stack_seq(uint32_t ordinal) { return kStackSeq | ordinal; }
-inline bool is_stack_seq(uint64_t seq) { return (seq & kStackSeq) == kStackSeq; }
+// The sync band, above every other: the values a joined client's server sent (the content sync's owner, sync_seq_base). The server's
+// value already holds what the server's mods did to the field, so on a client that has the same mod it lies over that mod's own
+// edit instead of under it: a relative edit there is counted once, and a value the client's config makes different gives way. Only
+// what the server sent lies here; matchServer's put-backs ("back to the game's") stay code layers, below the stack band.
+constexpr uint64_t kSyncSeq = kStackSeq | (1ull << 61);
+inline bool is_sync_seq(uint64_t seq) { return (seq & kSyncSeq) == kSyncSeq; }
+inline bool is_stack_seq(uint64_t seq) { return (seq & kSyncSeq) == kStackSeq; }
 // A registry layer of either generation (the registry band or the stack band): what compare-before-write and another writer's
 // slot (Slot::foreign) treat as the registry's.
 inline bool is_registry_layer_seq(uint64_t seq) { return is_registry_seq(seq) || is_stack_seq(seq); }
@@ -489,6 +495,12 @@ void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn);
 std::string owner_label(KilnOwner owner);
 void set_owner_label(KilnOwner owner, const std::string& label);
 uint64_t next_code_seq();
+// The seq_base of a document the content sync applies on a joined client: the sync band for the owner labelled "server sync", 0 (a
+// code layer, as for every other owner) for its matchServer document, which names itself by this source (ContentSync.cs PutBackSource).
+constexpr const char* kSyncPutBack = "server sync: put back";
+inline uint64_t sync_seq_base(KilnOwner owner, const std::string& source) {
+    return owner_label(owner) == "server sync" && source != kSyncPutBack ? kSyncSeq : 0;
+}
 bool owner_has_layers(KilnOwner owner);
 std::vector<KilnOwner> store_owners();
 // The world is going away: takes every layer off (revert: writes the originals back first) and forgets every slot.
@@ -648,7 +660,7 @@ struct ApplyResult {
     std::vector<std::string> errors, warnings;
 };
 // Parses and applies one pack document as owner's layers (seq_base: data packs give their load order, code
-// passes 0 = code layers). Drop-table rules are kept and applied when tables appear.
+// passes 0 = code layers, the content sync sync_seq_base). Drop-table rules are kept and applied when tables appear.
 bool apply_pack(KilnOwner owner, uint64_t seq_base, const std::string& text, const std::string& source,
                 ApplyResult* out);
 // Drop-table rules: (re)apply every rule to one table (hook / reload).

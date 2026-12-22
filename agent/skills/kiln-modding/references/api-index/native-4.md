@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
-### KilnUiApi — 1160 bytes
+### KilnUiApi — 1168 bytes
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
@@ -148,6 +148,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.mod_keys_blocked` @1136 `0.2.57` — Any thread.
 - kiln_ui.h `KilnUiApi.table_sort_specs` @1144 `upcoming` — Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and...
 - kiln_ui.h `KilnUiApi.wheel_open_tree` @1152 `upcoming` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) +...
+- kiln_ui.h `KilnUiApi.wheel_rings_shown` @1160 `upcoming` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) +...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16

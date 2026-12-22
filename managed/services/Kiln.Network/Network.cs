@@ -155,6 +155,10 @@ public sealed class NetPeer
     internal string? HelloLanguage;  // client role: the game language the last HELLO named (PlayerLanguage, kiln.language)
     internal bool BootShared;          // server role: its boot content is compared without personal resource patches (BootGate, EMBER #11)
     internal bool OfferLeftOutLogged;  // client role: a HELLO went without that offer (the frame) and the log said so
+    internal bool BadHelloLogged;      // server role: its HELLO could not be read, and the log said so (once)
+    internal bool BadWelcomeLogged;    // client role: the server's WELCOME could not be read, and the log said so (once)
+    internal bool LeftOutLogged;       // the log named what was left out of its handshake (once)
+    internal bool TooBigLogged;        // this side's HELLO or WELCOME to it was over the frame, and the log said so (once)
     internal DateTime NextHelloAt, LastHelloAt;
     internal DateTime? InGameSince;
     internal DateTime? HeldSince;  // server role: its Gameplay Ready waits in the gate (docs/kiln/network.md)
@@ -258,6 +262,7 @@ public sealed class NetChannel : IDisposable
     /// owner unloads it is the next one's, not closed. Under <see cref="NetEngine.Lock"/>.</summary>
     internal readonly List<ModContext> Sharers = [];
     internal ushort ServerId;  // id the server assigned (server role)
+    internal bool LocalOnly;   // its name or version is over the handshake's limit: open here, announced to nobody
     internal bool Closed;
     internal readonly Dictionary<ushort, MessageType> ById = new();
     internal readonly Dictionary<Type, MessageType> ByType = new();
@@ -548,7 +553,10 @@ public static class Network
     /// registered on it is kept), as the mod's own channels were closed at its unload. Since 1.0 (before, with no mod on the
     /// thread, it opened the channel as Kiln's own, which nothing closed). A channel a mod opens from its own thread, a timer or
     /// after an await is that mod's since 1.0; another mod that opens the same name and version that way, or Kiln, still gets the
-    /// same channel, and it closes when the last of them unloads.</summary>
+    /// same channel, and it closes when the last of them unloads.
+    /// <para>The handshake carries a name of up to 128 bytes and a version of up to 64 (UTF-8). A longer one opens too, but only inside
+    /// this game (single player, and the hosting player's own game): no other game or server learns of it, nobody is refused for
+    /// lacking it, and kiln.log says so once.</para></summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly tells Kiln's own services
     public static NetChannel Channel(string name, string version = "1", bool required = true, int maxMessageBytes = 0) =>
         NetEngine.Open(name, version, required, maxMessageBytes, System.Reflection.Assembly.GetCallingAssembly());

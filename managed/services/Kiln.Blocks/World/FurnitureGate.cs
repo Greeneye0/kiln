@@ -13,7 +13,7 @@ namespace Kiln;
 
 internal static class FurnitureGate
 {
-    internal const string KeyHash = "kiln.furniture", KeyCount = "kiln.furniture.count", KeyList = "kiln.furniture.list";
+    internal const string KeyHash = "kiln.furniture", KeyCount = "kiln.furniture.count", KeyList = HandshakeFit.DoorList;
 
     /// <summary>What the list may take: a HELLO is one frame with every other service's properties, and one too big never arrives.</summary>
     internal const int MaxListBytes = 1024;

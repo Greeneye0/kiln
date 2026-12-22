@@ -996,7 +996,7 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
         const nlohmann::ordered_json value = v->type == KILN_CV_BOOL ? nlohmann::ordered_json(v->i != 0)
                                            : v->type == KILN_CV_INT  ? nlohmann::ordered_json(v->i)
                                                                      : nlohmann::ordered_json(v->f);
-        if (codefront::set_field(owner, mod, "items", en->name, field, value, &gwhy)) {  // (its deferred writes land first)
+        if (codefront::set_field(owner, mod, "items", en->name, field, value, &gwhy, en->guid)) {  // (its deferred writes land first)
             g_modified_stale = true;
             return KILN_OK;
         }
@@ -1017,9 +1017,9 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
             const KilnContentValue cv = *v;
             auto fallback = [owner, kind, id, p, cv, mod](const std::string& why) { gate_fallback(owner, kind, id, p, cv, mod, why); };
             // (gate-writes-loops: nothing in the store changed; its turn's flush moves the store's generation, MODIFIED follows it)
-            if (codefront::defer(owner, mod, gate_registry(kind), e.name, p, value, codefront::Spot{f->offset, f->bytes}, std::move(fallback), &gwhy))
+            if (codefront::defer(owner, mod, gate_registry(kind), e.name, p, value, codefront::Spot{f->offset, f->bytes}, std::move(fallback), &gwhy, e.guid))
                 return KILN_OK;
-        } else if (!value.is_null() && codefront::set(owner, mod, gate_registry(kind), e.name, p, value, &gwhy)) {
+        } else if (!value.is_null() && codefront::set(owner, mod, gate_registry(kind), e.name, p, value, &gwhy, e.guid)) {
             g_modified_stale = true;
             return KILN_OK;
         }
@@ -1050,14 +1050,14 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t kind, uint32_t id, KilnSt
         std::string mod;
         const auto* en = reg(kind).get(id);
         if (!en || !codefront::gate_owner(owner, &mod)) return KILN_ERR_NOT_FOUND;
-        const size_t n = codefront::reset_fields(owner, "items", en->name, std::vector<std::string>(std::begin(kGearKeyFields), std::end(kGearKeyFields)));
+        const size_t n = codefront::reset_fields(owner, "items", en->name, std::vector<std::string>(std::begin(kGearKeyFields), std::end(kGearKeyFields)), en->guid);
         g_modified_stale = true;
         return n ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     if (KilnResult rc = locate(kind, id, str(path), &e, &f, &sub)) return rc;
     // the Gate: a mod built for it takes its registry edit of the path off (and any code-band layer it has there)
     bool gate_had = false;
-    if (std::string mod; gate_registry(kind) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(kind), e.name, str(path));
+    if (std::string mod; gate_registry(kind) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(kind), e.name, str(path), e.guid);
     const bool had = store_drop(owner, e.addr + f->offset) || gate_had;
     std::string err;
     store_flush(&err);
@@ -1158,7 +1158,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
                 ok = apply_pack(owner, 0, str(text), src, &r);
             }
         } else {
-            ok = apply_pack(owner, 0, str(text), src, &r);
+            ok = apply_pack(owner, sync_seq_base(owner, src), str(text), src, &r);
         }
         g_modified_stale = true;
     }

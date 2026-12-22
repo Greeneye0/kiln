@@ -206,8 +206,8 @@ replication) builds its filters and its own messages on this service and this ha
 
 ## Sidecars (since 0.2.0-dev.31, package 15)
 `Replication.Extension<T>(name, version)` sends a mod's own small value on entities to every Kiln client that has the same
-extension (same name, version, size and layout hash, advertised in the join handshake as `repl.ext`; a later change is
-announced with kiln:repl message 4). `On<TComponent>(provider)` (server) runs the provider on the tick thread for the
+extension (same name, version, size and layout hash, advertised in the join handshake as `repl.ext`; a later change, and
+the whole list when it is over that property's 4,096 bytes, is announced with kiln:repl message 4). `On<TComponent>(provider)` (server) runs the provider on the tick thread for the
 entities with that component that a peer with the extension was sent; a value that changed travels on Kiln's channel
 `kiln:repl` v1 (DEFS 0, UPDATE 1, CLEAR 2, RESYNC 3, ANNOUNCE 4), keyed by (entity, the tick of the create that peer got),
 so a value can never land on a reused id. A client reads it with `TryGet` (any thread) and `Changed` (main thread); a

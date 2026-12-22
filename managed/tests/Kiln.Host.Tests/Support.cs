@@ -76,6 +76,9 @@ public abstract class ModsFixture : IDisposable
             .Where(l => l.Length > 0)
             .ToDictionary(l => Path.GetFileNameWithoutExtension(l), l => Path.GetDirectoryName(l)!));
 
+    /// <summary>The output folder of a project the tests build and never reference.</summary>
+    protected static string SampleOutput(string project) => Samples.Value[project];
+
     /// <summary>Copies a built sample's mod folder (its output minus shared Kiln assemblies) into kiln/mods/<paramref name="folder"/>.</summary>
     protected string Install(string project, string folder)
     {

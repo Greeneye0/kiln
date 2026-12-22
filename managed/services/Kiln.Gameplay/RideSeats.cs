@@ -223,6 +223,9 @@ public static class RideSeats
     public static RideSnapshot End(RideSessionId id) =>
         LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
 
+    /// <summary>The body a player sits on in an active ride seat, or null (tick thread).</summary>
+    internal static EntityId? BodyOf(EntityId rider) => Seats.BodyOf(rider);
+
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
     {

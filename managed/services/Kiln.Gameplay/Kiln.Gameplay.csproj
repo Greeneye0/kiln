@@ -24,6 +24,8 @@
     <InternalsVisibleTo Include="Kiln.Build" />
     <!-- 33.x: Kiln.TestKit's GrappleFake puts its scripted world behind GrappleTargets (GrappleTargets.WorldOverride) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- Kiln.Pets asks which body an owner rides (RideSeats.BodyOf): no catch-up while the mount is in the air -->
+    <InternalsVisibleTo Include="Kiln.Pets" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />

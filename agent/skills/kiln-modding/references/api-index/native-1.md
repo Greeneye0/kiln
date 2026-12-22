@@ -535,7 +535,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 456 bytes
+### KilnCreaturesApi — 512 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -592,10 +592,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.control_target` @432 `upcoming` — Tick thread (since 1.0; CreatureRef.ControlledTarget): the target 'entity' holds through...
 - kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `upcoming` — What rules_job_handler holds, by the same id.
 - kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` `upcoming` — A creature's animation graph reads float inputs by id (FNV-1a-32 of the input's GUID bytes): the game's...
-- kiln_creatures.h `KilnCreaturesApi.graph_input_set` `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_release` `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_get` `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_state_get` `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_of` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` @456 `upcoming` — A creature's animation graph reads float inputs by id (FNV-1a-32 of the input's GUID bytes): the game's...
+- kiln_creatures.h `KilnCreaturesApi.graph_input_set` @464 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_release` @472 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` @480 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_get` @488 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_state_get` @496 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_of` @504 `upcoming`

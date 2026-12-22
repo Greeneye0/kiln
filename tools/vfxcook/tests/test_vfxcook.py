@@ -1218,10 +1218,20 @@ class GameSpriteModule(Base):
         self.assertIn("is not in this game", "\n".join(c.report["errors"]))
         self.assertEqual(c.report["served"]["resources"], [])
 
+    # kGameSpriteModules in cook/vfxcook.h: one per game build it was read from, newest first
+    GAME_SPRITES = ((25472, 3784673541, 3277134358, 3282807596), (25472, 2458470088, 2128813632, 3226514388))
+
     def test_built_when_the_game_has_it(self):
-        h = (25472, 3784673541, 3277134358, 3282807596)
-        kfc = self.fake_kfc([(1, 2, 3, 4), h])
-        c = cook(Mod(self.tmp / "m", "m", {"x": self.BLOCK}, files={"t.png": png(8, 8)}), extra=["--kfc", kfc], tmp=self.tmp / "o")
+        for i, h in enumerate(self.GAME_SPRITES):
+            with self.subTest(game_module=h):
+                self.built_on([(1, 2, 3, 4), h], h, self.tmp / str(i))
+
+    def test_a_game_with_both_gets_the_newest(self):
+        self.built_on([*reversed(self.GAME_SPRITES)], self.GAME_SPRITES[0], self.tmp / "both")
+
+    def built_on(self, listed, h, tmp):
+        kfc = self.fake_kfc(listed)
+        c = cook(Mod(tmp / "m", "m", {"x": self.BLOCK}, files={"t.png": png(8, 8)}), extra=["--kfc", kfc], tmp=tmp / "o")
         v = c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")
         self.assertEqual(checks.check_vfx(v, strict=True), [])
         kid = v["particles"][1]
@@ -1233,7 +1243,11 @@ class GameSpriteModule(Base):
         d = checks.resource_data(v)
         self.assertEqual(struct.unpack_from("<I", d, P["KE_BLOCK_SIZE"] + 36)[0], 0xff102030)
         self.assertEqual(struct.unpack_from("<f", d, P["KE_BLOCK_SIZE"] + 44)[0], 0.5)
-        self.assertNotIn("6380-" + "9281d4c8", "".join(b["hash"] for b in c.report["served"]["blobs"]), "the game's blob is not served by Kiln")
+        served = [b["hash"] for b in c.report["served"]["blobs"]]
+        text = lambda words: "-".join(f"{x:x}" for x in words)  # as the report writes a content hash
+        emitter = v["particles"][0]["strippedCode"]["hash"]
+        self.assertIn(text(emitter[k] for k in ("size", "hash0", "hash1", "hash2")), served, "Kiln's own module is, in this spelling")
+        self.assertNotIn(text(h), served, "the game's blob is not served by Kiln")
         self.assertEqual(len(c.report["served"]["blobs"]), 5, "3 starter modules, the quad, the texture")
         self.assertIn("a diagnostic", "\n".join(c.report["notes"]))
         self.assertNotIn("a diagnostic", "\n".join(c.report["warnings"]))

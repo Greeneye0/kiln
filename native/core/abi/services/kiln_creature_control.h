@@ -129,7 +129,7 @@ typedef struct KilnControlRequest {
     KilnControlBodyKey body;  /* from bind_body */
     uint64_t request_id;      /* nonzero, from next_request; monotonic per owner. The same id with the same payload
                                  returns the same lease (also a terminal one); with another payload: RequestConflict */
-    uint32_t flags;           /* 0 in v1 */
+    uint32_t flags;           /* 0 in v1 (bit 0 is for Kiln's own services) */
     uint32_t reserved;        /* 0 */
 } KilnControlRequest;
 

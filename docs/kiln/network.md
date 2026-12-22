@@ -28,6 +28,7 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   remark on that method), `OnRaw((ctx, id, bytes) => …)` for unregistered ids.
 - `required: true` (default): a client without the channel (or with another version) counts as missing it in mod
   sync. A peer that lacks a channel never receives its messages; sends to it return false.
+- Keep the name within 128 bytes and the version within 64 (UTF-8): a longer one works only inside this game ("Limits").
 - Threads: server side, handlers run on the tick thread and sends must be made there; client side, handlers run on the
   main thread (client world tick) and `SendToServer` works from any thread. Handlers run as the channel's mod.
 - A channel belongs to the mod that opened it and closes when the mod unloads (clients get the new channel table).
@@ -686,6 +687,31 @@ and the 10 s timeout, interest sets and the byte budget, the client's side) and 
 client's store, the table on the core's seams). Not shown in a real game yet.
 
 ## Limits
+- A handshake property (HELLO, WELCOME) is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
+  Every released Kiln refuses the whole frame for one over that, and the player then gets no Kiln at all. So a property
+  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent, and kiln.log names it and its size once;
+  past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once per
+  connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists stay
+  inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the doors' list 1024, the building
+  materials' ids and pools 4096.
+- The handshake carries a channel's name up to 128 bytes and its version up to 64. `Network.Channel` opens a longer one
+  too, but only inside this game: single player and the hosting player's own game have it, no other game or server learns
+  of it, nobody is refused for lacking it (`required`), and kiln.log says so once. Until 0.2.0-dev.33.27 it threw past 128
+  characters, and one between 128 bytes and 128 characters cost every player the handshake.
+- A mod's version over 64 bytes goes as its start and a digest of the whole (`1.0.0+...~1a2b3c4d`), so two builds that only
+  differ past the cut are still two versions. A warning or a refusal's reason is cut to 2048 bytes, at most 256 lines.
+- A HELLO is one frame. Over it go, in this order: the registry's field names (cut to what fits), the name lists (the
+  largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
+  patches, and last of all the list of doors with an animation of their own (since 1.0). Only the last two can change a
+  decision: the server then compares boot content with those patches counted, and refuses a player whose doors are not all the
+  same as its own, because it cannot tell which differ. A WELCOME over it goes without name lists, with fewer warnings and last
+  without the list of doors; a REJECT with fewer details.
+- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
+  one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22 letters and a channel name
+  of 31). One over that cannot be sent: the player's kiln.log says so once per connection, with the number of mods and
+  channels, and Kiln stays off on that server. A server whose WELCOME is too big says it once per player.
+- A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
+  only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
 - Frames up to kiln.net's `max_frame` (8000 bytes, under the game's 8192 per message on channel 12). Bigger messages
   are split into FRAGMENT frames and reassembled.
