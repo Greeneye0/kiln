@@ -298,16 +298,16 @@ public partial class ReflectedResourceTests
             inApply.Set();
             inner = shield.Set("stack", 7);
         }, () => { })));
-        object? original;
+        bool released;
         using (rules.SectionRuns())                                                // this thread: a section's code, under the store lock
         {
             other.Start();
             Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
-            original = Res(Sword).Original("stack");                                // Overrides' Gate: the Claim holds it
+            released = Overrides.Release("section:probe");                         // Overrides' Gate: the Claim holds it
         }
         Assert.True(other.Join(TimeSpan.FromSeconds(20)));
         Assert.False(rules.StoreWaitTimedOut, "a Set in a Claim's apply waited for the store lock a pack section held while it waited for Overrides");
-        Assert.Equal(1L, original);
+        Assert.False(released);
         Assert.True(claim!.Ok, claim.Message);
         Assert.Equal(OverrideStatus.Unavailable, inner!.Status);
         Assert.Contains("waits for Overrides", inner.Message);
@@ -344,7 +344,7 @@ public partial class ReflectedResourceTests
         {
             other.Start();
             Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
-            Res(Sword).Original("stack");                                           // Overrides' Gate: the Claim holds it
+            Overrides.Release("section:probe");                                    // Overrides' Gate: the Claim holds it
         }
         Assert.True(other.Join(TimeSpan.FromSeconds(20)));
         Assert.False(rules.StoreWaitTimedOut, "a change in a Claim's apply waited for the store lock a pack section held while it waited for Overrides");
@@ -393,7 +393,7 @@ public partial class ReflectedResourceTests
         {
             other.Start();
             Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
-            Res(Sword).Original("stack");
+            Overrides.Release("section:probe");
         }
         Assert.True(other.Join(TimeSpan.FromSeconds(20)));
         Assert.False(rules.StoreWaitTimedOut);
@@ -519,6 +519,100 @@ public partial class ReflectedResourceTests
             Assert.True(ok.Ok, ok.Message);
         }
         finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public void Pure_reads_do_not_block_on_Overrides_Gate_during_a_Claim_apply_or_restore()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var modA = NewMod("claim-a");
+        try
+        {
+            var sword = As(modA, () => Res(Sword));
+            Assert.True(sword.Set("stack", 5).Ok);
+
+            using var inApply = new ManualResetEventSlim();
+            using var releaseApply = new ManualResetEventSlim();
+            using var inRestore = new ManualResetEventSlim();
+            using var releaseRestore = new ManualResetEventSlim();
+
+            OverrideResult? claimResult = null;
+            var claimer = new Thread(() => claimResult = As(modA, () => Overrides.Claim("claim-a:hold",
+                () =>
+                {
+                    inApply.Set();
+                    if (!releaseApply.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release apply");
+                },
+                () =>
+                {
+                    inRestore.Set();
+                    if (!releaseRestore.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release restore");
+                })));
+            claimer.Start();
+            try
+            {
+                Assert.True(inApply.Wait(TimeSpan.FromSeconds(5)), "Claim did not enter apply");
+                string? holder = null, fieldHolder = null;
+                IReadOnlyList<OverrideInfo>? active = null;
+                object? original = null;
+                var readDone = Task.Run(() =>
+                {
+                    using (rules.SectionRuns())
+                    {
+                        holder = Overrides.HolderOf("claim-a:hold");
+                        active = Overrides.Active;
+                        fieldHolder = Res(Sword).HeldBy("stack");
+                        original = Res(Sword).Original("stack");
+                    }
+                });
+                Assert.True(readDone.Wait(TimeSpan.FromSeconds(1)),
+                    "Pure Overrides reads blocked on Overrides.Gate while Claim.apply was running");
+                Assert.False(rules.StoreWaitTimedOut);
+                Assert.Equal("claim-a", holder);
+                Assert.Equal("claim-a", fieldHolder);
+                Assert.Equal(1L, original);
+                Assert.Contains(active!, i => i.Target == "claim-a:hold");
+                Assert.Contains(active!, i => i.Detail == "stack = 5");
+            }
+            finally
+            {
+                releaseApply.Set();
+                Assert.True(claimer.Join(TimeSpan.FromSeconds(5)));
+            }
+            Assert.True(claimResult!.Ok, claimResult.Message);
+
+            var released = false;
+            var releaser = new Thread(() => released = As(modA, () => Overrides.Release("claim-a:hold")));
+            releaser.Start();
+            try
+            {
+                Assert.True(inRestore.Wait(TimeSpan.FromSeconds(5)), "Release did not enter restore");
+                string? holder = "stale", fieldHolder = null;
+                IReadOnlyList<OverrideInfo>? active = null;
+                object? original = null;
+                var readDone = Task.Run(() =>
+                {
+                    holder = Overrides.HolderOf("claim-a:hold");
+                    active = Overrides.Active;
+                    fieldHolder = Res(Sword).HeldBy("stack");
+                    original = Res(Sword).Original("stack");
+                });
+                Assert.True(readDone.Wait(TimeSpan.FromSeconds(1)),
+                    "Pure Overrides reads blocked on Overrides.Gate while Claim.restore was running");
+                Assert.Null(holder);
+                Assert.Equal("claim-a", fieldHolder);
+                Assert.Equal(1L, original);
+                Assert.DoesNotContain(active!, i => i.Target == "claim-a:hold");
+                Assert.Contains(active!, i => i.Detail == "stack = 5");
+            }
+            finally
+            {
+                releaseRestore.Set();
+                Assert.True(releaser.Join(TimeSpan.FromSeconds(5)));
+            }
+            Assert.True(released);
+        }
+        finally { modA.Retire(); }
     }
 
     private sealed partial class FakeGame

@@ -79,6 +79,48 @@ public static class Overrides
     private static readonly Dictionary<ResourceId, ResourceState> Resources = new();
     private static readonly HashSet<ModContext> Hooked = new();
 
+    private sealed record ResourceSnapshot(byte[] Original, byte[]? Shown, FieldClaim[] Claims);
+    private sealed record ReadSnapshot(
+        Dictionary<string, string> GenericHolders,
+        Dictionary<ResourceId, ResourceSnapshot> Resources,
+        IReadOnlyList<OverrideInfo> Active);
+
+    private static readonly ReadSnapshot EmptySnapshot = new(
+        new Dictionary<string, string>(StringComparer.Ordinal),
+        new Dictionary<ResourceId, ResourceSnapshot>(),
+        Array.Empty<OverrideInfo>());
+    private static ReadSnapshot _snapshot = EmptySnapshot;
+
+    // Called under Gate after any mutation to Generic or Resources so pure reads (HolderOf, Active, FieldHolder,
+    // OriginalBytes) never need Gate, including while a Claim's apply or restore runs.
+    private static void PublishSnapshot()
+    {
+        if (Generic.Count == 0 && Resources.Count == 0)
+        {
+            Volatile.Write(ref _snapshot, EmptySnapshot);
+            return;
+        }
+        var generic = new Dictionary<string, string>(Generic.Count, StringComparer.Ordinal);
+        var all = new List<(long Seq, OverrideInfo Info)>(Generic.Count + Resources.Count);
+        foreach (var (target, c) in Generic)
+        {
+            generic[target] = c.Holder.Mod;
+            all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, c.Target, "")));
+        }
+        var resources = new Dictionary<ResourceId, ResourceSnapshot>(Resources.Count);
+        foreach (var (id, st) in Resources)
+        {
+            var claims = st.Claims.ToArray();
+            resources[id] = new ResourceSnapshot(st.Original, st.Shown, claims);
+            foreach (var c in claims)
+                all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, id.Describe(st.Type), $"{c.Path} = {c.Value}")));
+        }
+        all.Sort(static (a, b) => a.Seq.CompareTo(b.Seq));
+        var active = new OverrideInfo[all.Count];
+        for (var i = 0; i < all.Count; i++) active[i] = all[i].Info;
+        Volatile.Write(ref _snapshot, new ReadSnapshot(generic, resources, Array.AsReadOnly(active)));
+    }
+
     // ---- Gate and kiln.content's store lock -------------------------------------------------------------------------
     // A field change puts through kiln.content (ResourceRules), which takes its store lock. A pack section's code runs under the
     // store lock and may call Overrides (Gate). A mod's own code runs under Gate (a Claim's apply or restore) and may take the store
@@ -290,6 +332,7 @@ public static class Overrides
             {
                 if (!Hook(api, who)) return Late($"'{target}'");
                 Generic[target] = new GenericClaim(who, target, restore, ++_seq);
+                PublishSnapshot();
             }
             if (refused != null)
             {
@@ -303,7 +346,11 @@ public static class Overrides
             }
             catch
             {
-                if (!again) Generic.Remove(target);
+                if (!again)
+                {
+                    Generic.Remove(target);
+                    PublishSnapshot();
+                }
                 throw;
             }
             Say(who, LogLevel.Debug, $"overrides: {who.Mod} {(again ? "updated" : "claimed")} '{target}'");
@@ -322,6 +369,7 @@ public static class Overrides
         {
             if (!Generic.TryGetValue(target, out claim) || claim.Holder != who) return false;
             Generic.Remove(target);
+            PublishSnapshot();
             RestoreGeneric(claim);
             return true;
         }
@@ -336,26 +384,11 @@ public static class Overrides
             ? ReleaseHeldBy(who, unloading: false) : 0;
 
     /// <summary>The id of the mod that holds <paramref name="target"/> (a <see cref="Claim"/> name), or null.</summary>
-    public static string? HolderOf(string target)
-    {
-        using (EnterGate()) return Generic.TryGetValue(target, out var c) ? c.Holder.Mod : null;
-    }
+    public static string? HolderOf(string target) =>
+        Volatile.Read(ref _snapshot).GenericHolders.TryGetValue(target, out var mod) ? mod : null;
 
     /// <summary>Every claim in force, by every mod, oldest first.</summary>
-    public static IReadOnlyList<OverrideInfo> Active
-    {
-        get
-        {
-            using (EnterGate())
-            {
-                var all = new List<(long Seq, OverrideInfo Info)>();
-                foreach (var c in Generic.Values) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, c.Target, "")));
-                foreach (var (id, st) in Resources)
-                    foreach (var c in st.Claims) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, id.Describe(st.Type), $"{c.Path} = {c.Value}")));
-                return all.OrderBy(x => x.Seq).Select(x => x.Info).ToList();
-            }
-        }
-    }
+    public static IReadOnlyList<OverrideInfo> Active => Volatile.Read(ref _snapshot).Active;
 
     private static int ReleaseHeldBy(Holder who, bool unloading)
     {
@@ -370,6 +403,7 @@ public static class Overrides
             using (var locks = EnterFields())
                 if (locks.Refused) problems.Add(NotGivenBack(FieldsLeft((_, _, c) => c.Holder == who)));
                 else
+                {
                     foreach (var (id, st) in Resources.ToList())
                     {
                         var n = st.Claims.RemoveAll(c => c.Holder == who);
@@ -386,6 +420,8 @@ public static class Overrides
                         }
                         if (st.Claims.Count == 0) Resources.Remove(id);
                     }
+                    if (fields > 0) PublishSnapshot();
+                }
         using (EnterGate())
         {
             foreach (var c in Generic.Values.Where(c => c.Holder == who).ToList())
@@ -393,6 +429,7 @@ public static class Overrides
                 Generic.Remove(c.Target);
                 generics.Add(c);
             }
+            if (generics.Count > 0) PublishSnapshot();
             foreach (var c in generics.OrderByDescending(c => c.Seq)) RestoreGeneric(c);
         }
         var count = fields + generics.Count;
@@ -573,6 +610,7 @@ public static class Overrides
             return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed };
         }
         Resources[id] = state;
+        PublishSnapshot();
         return new(OverrideStatus.Applied, $"{what} = {shown} (was {Was(state, path, spot, bytes.Length)})");
     }
 
@@ -664,8 +702,10 @@ public static class Overrides
                         $"overrides: {left} {(left.Contains(", ") ? "stay" : "stays")} on the bytes from before the resource was registered again: {FieldsRefused}");
                 return;
             }
+            var rebased = false;
             foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
             {
+                rebased = true;
                 if (st.Composed) ResourceRules.Remove(SharedOwner, id, forget: true);
                 else ResourceStore.Remove(SharedOwner, id);              // now a read gives what is registered
                 byte[]? now = null;
@@ -702,6 +742,7 @@ public static class Overrides
                 if (st.Claims.Count == 0) Resources.Remove(id);
                 else if (Recompose(id, st) is { } problem && problem != NotServed) gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: {problem}"));
             }
+            if (rebased) PublishSnapshot();
         }
         foreach (var (who, text) in gone) Say(who, LogLevel.Warn, "overrides: " + text);
     }
@@ -727,6 +768,7 @@ public static class Overrides
                 {
                     if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {path} of {id.Describe(type)}: {problem}";
                     if (st.Claims.Count == 0) Resources.Remove(id);
+                    PublishSnapshot();
                 }
             }
         }
@@ -754,6 +796,7 @@ public static class Overrides
                 {
                     if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {id.Describe(st.Type)}: {problem}";
                     if (st.Claims.Count == 0) Resources.Remove(id);
+                    PublishSnapshot();
                 }
             }
         }
@@ -765,20 +808,15 @@ public static class Overrides
 
     internal static string? FieldHolder(ResourceId id, GameType type, string path)
     {
-        using (EnterGate())
-        {
-            if (!Resources.TryGetValue(id, out var st)) return null;
-            var spot = ResourceLayout.Locate(st.Original, type, path);
-            return st.Claims.FirstOrDefault(c => Overlaps(c, spot.Offset, spot.Type.Size))?.Holder.Mod;
-        }
+        if (!Volatile.Read(ref _snapshot).Resources.TryGetValue(id, out var st)) return null;
+        var spot = ResourceLayout.Locate(st.Original, type, path);
+        return st.Claims.FirstOrDefault(c => Overlaps(c, spot.Offset, spot.Type.Size))?.Holder.Mod;
     }
 
     /// <summary>What the game served before the first claim on the resource (the data rules' values of that moment in), or null
     /// when nobody holds a field of it.</summary>
-    internal static byte[]? OriginalBytes(ResourceId id)
-    {
-        using (EnterGate()) return Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
-    }
+    internal static byte[]? OriginalBytes(ResourceId id) =>
+        Volatile.Read(ref _snapshot).Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
 
     /// <summary>Drops every claim (tests).</summary>
     internal static void ResetForTests()
@@ -789,6 +827,7 @@ public static class Overrides
             Resources.Clear();
             Hooked.Clear();
             _followsReloads = false;
+            PublishSnapshot();
         }
     }
 }
