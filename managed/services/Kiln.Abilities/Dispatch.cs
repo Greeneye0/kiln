@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -357,19 +358,24 @@ internal static unsafe class AbilitiesDispatch
     private static long _order;
     private static readonly StrongBox<long> InFlight = new(0);
 
-    internal static IDisposable AddWrap(uint hash, NativeWrapHandler handler, int priority)
+    // api, calling, code: how the public member's caller is told (the mod on the thread, else the handler's or the calling
+    // code's mod; 1.0 late calls)
+    internal static IDisposable AddWrap(uint hash, NativeWrapHandler handler, int priority, string api = "Abilities.Natives.Wrap",
+        Assembly? calling = null, Delegate? code = null)
     {
+        if (!ModContext.TryCallerOrRetired(api, calling, out var mod, code ?? handler)) return NothingHandle.Instance;
         Game.AssertTickThread();
         Ensure();
         var t = AbilitiesNative.Require("Abilities.Natives.Wrap");
-        var mod = ModContext.CurrentMod;
+        if (ModContext.LateCall(api, mod)) return NothingHandle.Instance;
+        // watched before anything is kept: false for a mod that is gone, whose wrap would never come off
+        if (mod is not null && !Watch(mod)) return NothingHandle.Instance;
         // since 0.2.0-dev.29: a wrap is a Before attachment that takes every call, at its priority (the same order as
         // the global dispatcher's); an older kiln.abilities keeps the global dispatcher
         if (AbilitiesNative.V2(nameof(AbilitiesNative.TableV2.NativeDetach)) != null)
         {
             var r = Attach(hash, 0, 0, NativeStage.Before, priority, handler, mod, wrap: true);
             if (!r.Ok) throw new InvalidOperationException($"Natives.Wrap(0x{hash:x8}): {r.Reason} (not a vanilla native?)");
-            if (mod is not null) Watch(mod);
             mod?.Log.Info($"abilities: wraps native {Abilities.Natives.NameOf(hash)} (job thread)");
             return r.Handle!;
         }
@@ -380,7 +386,6 @@ internal static unsafe class AbilitiesDispatch
             RemoveWrap(e);
             throw new InvalidOperationException($"Natives.Wrap(0x{hash:x8}): {AbilitiesNative.Describe(rc)} (not a vanilla native?)");
         }
-        if (mod is not null) Watch(mod);
         mod?.Log.Info($"abilities: wraps native {Abilities.Natives.NameOf(hash)} (job thread)");
         return new WrapHandle(e);
     }
@@ -832,20 +837,22 @@ internal static unsafe class AbilitiesDispatch
 
     private static readonly List<HoldFilter> Holds = new();
 
-    internal static IDisposable AddHoldFilter(uint[] ids)
+    internal static IDisposable AddHoldFilter(uint[] ids, Assembly? calling = null)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var f = new HoldFilter(ModContext.CurrentMod, ids.ToArray());
+        const string api = "Abilities.HoldPrograms";
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller)) return NothingHandle.Instance;
+        var f = new HoldFilter(caller, ids.ToArray());
         // A late call of a mod that already unloaded (an await resuming after its unload) holds nothing: its filters
         // went with it, and one added now would stay for good and narrow every mod's holds. Its handle disposes as any
         // other. The mod's cleanup is subscribed before the filter goes in, and the check is made again under the lock
         // RemoveHoldFilters takes: the mod stops being alive before its Retiring handlers run, so a call racing the unload
         // (HoldPrograms is not tick-only: a Kiln task's segment runs as its mod) is either seen by that cleanup or adds
         // nothing. Watched after the add, a mod's first call could add its filter while the unload ran without it.
-        if (f.Mod is { } mod)
+        if (f.Mod is { } mod && (!mod.Alive || !Watch(mod)))
         {
-            if (!mod.Alive) return f;
-            Watch(mod);
+            ModContext.LateCall(api, mod);
+            return f;
         }
         lock (Gate)
         {
