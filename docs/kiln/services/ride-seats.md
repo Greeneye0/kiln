@@ -59,7 +59,7 @@ data, which the cook adds to a ground creature when its animation has
 | `RideSeats.TakeOff(ride, FlightTakeOff)` | the same with a mode (hover or momentum), limits and a style: `Lift` from a stand, or `Running` |
 | `RideSeats.ReadFlight(ride)` | phase, velocity, height, whether it can land here or take off here. Also valid on the ground |
 | `RideSeats.Land(ride)` / `Land(ride, FlightLanding)` | lands and rides on; the rider stays seated. `FlightLanding` picks a place and `Settle` or `Running` |
-| `RideSeats.End(ride, RideExit)` | ends the ride in a chosen way, on the ground or in the air |
+| `RideSeats.EndAs(ride, RideExit)` | ends the ride in a chosen way, on the ground or in the air |
 
 All of them run on the server tick, work only on the calling mod's ride, and answer with a refusal when called late.
 `TakeOff` needs `creature_control.flight.ridden`; `Land` needs `creature_control.flight.landing`. An empty or refused
@@ -73,8 +73,8 @@ of `TakeOff` on. A new creature can take off once it has stood on the ground for
 
 **Steering.** Kiln's seat steers by default: the rider's `Move` input, turned by their camera, with `Jump` to climb and
 `Sneak` to descend. A mod's own order for a step wins over the seat's. Use the lease of the ride
-(`CreatureControl.Inspect(snapshot.Lease)`) with `CreatureControl.DriveFlight`, by direction or by
-[velocity](creature-control.md#flight-velocities-and-readings). `RideSeats.SetDrive(ride, RideDrive.Mod)`, or
+(`CreatureControl.Inspect(snapshot.Lease)`) with `CreatureControl.DriveFlight` (by direction) or
+[`DriveFlightVelocity`](creature-control.md#flight-velocities-and-readings). `RideSeats.SetDrive(ride, RideDrive.Mod)`, or
 `RideSeat.Drive` at boarding, makes the seat steer nothing: the creature stands on the ground and hovers in the air
 (in momentum flight it coasts and doesn't sink) until the mod orders something.
 
@@ -89,7 +89,7 @@ needs a creature whose animation leaves the `touchdown` role empty.
 
 **When a landing isn't possible, offer `SafeFall`.** Over deep water, a forest or a slope there may be nowhere to set
 down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only that leaves its player stuck in the
-saddle. `RideSeats.End(ride, RideExit.SafeFall)` lets go at once: the rider falls at the game's speed, the glider works,
+saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at the game's speed, the glider works,
 and there is no fall damage until they stand, swim or hang on something.
 
 ```csharp
@@ -104,7 +104,7 @@ private void TakeOffAtARun(RideSessionId ride, Vector3 way)
     if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return;
     var state = RideSeats.TakeOff(ride, new FlightTakeOff { Mode = FlightMode.Momentum, Style = TakeOffStyle.Running });
     if (state.Result == FlightResult.Accepted)
-        _ = CreatureControl.DriveFlight(lease, new FlightVelocity(way, way));  // counts from this step on
+        _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way));  // counts from this step on
 }
 
 private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
@@ -114,7 +114,7 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
     if (!check.Ok) _ = Chat.Tell(rider, $"Can't land here: {check.Reason}. Sneak and jump to let go.");
 }
 
-private void LetGo(RideSessionId ride) => _ = RideSeats.End(ride, RideExit.SafeFall);
+private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
 ```
 
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
@@ -137,8 +137,8 @@ The creature's lease is released in every case.
 |---|---|---|---|
 | `End(ride)`, a landing is possible | lands, gets off | on the ground | `Ended`, `Voluntary` |
 | `End(ride)`, no landing possible | stays seated, flies on | flies on | `Active` with the reason; `ReadFlight(ride).Landing.Refusal` says why |
-| `End(ride, RideExit.SafeFall)` | `SafeFall` | stays in the air, without a rider | `Ended`, `Voluntary` |
-| `End(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
+| `EndAs(ride, RideExit.SafeFall)` | `SafeFall` | stays in the air, without a rider | `Ended`, `Voluntary` |
+| `EndAs(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
 | The creature dies or disappears | `SafeFall` | drops, or is gone | `Ended`, `Stale` |
 | The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
 | An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |

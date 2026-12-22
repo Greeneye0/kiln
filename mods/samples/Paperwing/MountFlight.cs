@@ -129,7 +129,7 @@ public sealed partial class PaperwingMod
         // The way out when a landing isn't possible: let go in the air. Kiln keeps the fall from hurting.
         if (flying && sneak && jump)
         {
-            RideSeats.End(run.Ride, RideExit.SafeFall);
+            RideSeats.EndAs(run.Ride, RideExit.SafeFall);
             return;
         }
         if (run.Sky) Rise(run, lease, now);
@@ -148,7 +148,7 @@ public sealed partial class PaperwingMod
             run.Way = Glide.Launch(now.Velocity, input.Look);
             var state = RideSeats.TakeOff(run.Ride, new FlightTakeOff { Mode = FlightMode.Momentum, Style = TakeOffStyle.Running });
             // A velocity order counts from this step on, so the run goes over into flight without a dip.
-            if (state.Result == FlightResult.Accepted) CreatureControl.DriveFlight(lease, new FlightVelocity(run.Way, run.Way));
+            if (state.Result == FlightResult.Accepted) CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(run.Way, run.Way));
         }
         run.Sneaked = sneaking is { } step ? run.Sneaked + step : TimeSpan.Zero;
         if (run.Sneaked > TimeSpan.FromSeconds(1)) RideSeats.End(run.Ride);
@@ -165,7 +165,7 @@ public sealed partial class PaperwingMod
             return;
         }
         run.Way = Glide.Next(run.Way, input.Look, seconds);
-        CreatureControl.DriveFlight(lease, new FlightVelocity(run.Way, run.Way));
+        CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(run.Way, run.Way));
         Show(run, Glide.Look(run.Way));
     }
 
@@ -186,7 +186,7 @@ public sealed partial class PaperwingMod
         if (now.Phase != FlightPhase.Airborne || run.AtTop || World.Position(run.Body) is not { } at) return;
         if (at.Y - run.GroundY < SkyHeight)
         {
-            CreatureControl.DriveFlight(lease, new FlightVelocity(new Vector3(0, 6, 0), Vector3.Zero));
+            CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(new Vector3(0, 6, 0), Vector3.Zero));
             Show(run, "Flap");
             return;
         }

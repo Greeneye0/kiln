@@ -243,10 +243,10 @@ before using them.
 
 ### Flight velocities and readings
 
-Since 1.0, `DriveFlight(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
+Since 1.0, `DriveFlightVelocity(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
 metres per second in the world, for one server step. Kiln passes it on as it is: no smoothing, no gravity, and no limit
 of speed, sink or height, so a mod can write its own flight model. It works in every flight mode, and needs no known
-ground below. Zero `look` keeps the facing. The last order of a step wins, whichever `DriveFlight` it came through.
+ground below. Zero `look` keeps the facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
 gives it back).
@@ -364,7 +364,7 @@ Native callers check the table size before `land_flight` (offset 144) and the 1.
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState InspectFlight(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff);
-    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightResult DriveFlight(ControlLeaseSnapshot authority, FlightVelocity velocity);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity);
     [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightReading ReadFlight(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck CheckLanding(ControlLeaseSnapshot authority);
     [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing);
@@ -388,7 +388,8 @@ Native callers check the table size before `land_flight` (offset 144) and the 1.
   `KilnUnavailableException` naming `kiln.creature_control`.
 - Check the result of the newer calls even when the base table is available. With a missing table or missing
   operation, `DriveGround` returns `GroundDriveResult.Unavailable`, `SpawnGroundMover` returns a failed result
-  with a reason, and `GroundMover.Retire()` returns false. `DriveFlight` returns `FlightResult.Unavailable`.
+  with a reason, and `GroundMover.Retire()` returns false. `DriveFlight` and `DriveFlightVelocity` return
+  `FlightResult.Unavailable`.
   For flight starts, inspection and landing, check `FlightState.Result` for that value before reading `Phase`.
   An unavailable result also carries `Grounded`, which by itself does not confirm a landing. `TakeOff` and
   `CancelLanding` answer the same way, `ReadFlight` says `Result` and `TakeOff` `Unavailable`, and `CheckLanding` and

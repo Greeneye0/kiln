@@ -44,7 +44,7 @@ center, radius, action, out zone)`). Page `docs/kiln/services/terrain.md` "Terra
 drives and comes back on `Release`. Roles decide who wins; refusals are results. Sample `CreatureControlSample`.
 dev.33.21+: players ride creatures on seats (`RideSeats`, page `docs/kiln/services/ride-seats.md`).
 1.0+: they fly on them. `RideSeats.TakeOff` (from a stand, a gallop or a jump), `Land`, `ReadFlight`, `Move`, `SetDrive`
-and `End(ride, RideExit)`; on any lease `CreatureControl.TakeOff`, `DriveFlight(authority, FlightVelocity)` (metres per
+and `EndAs(ride, RideExit)`; on any lease `CreatureControl.TakeOff`, `DriveFlightVelocity(authority, FlightVelocity)` (metres per
 second, no Kiln limits), `ReadFlight`, `CheckLanding`/`Land`/`CancelLanding`, `FlightPhaseChangedEvent`. Check
 `creature_control.flight.ridden`. When a landing isn't possible, offer `RideExit.SafeFall`, or the player is stuck in the
 saddle. A ground creature flies when its animation has `flightRoles`

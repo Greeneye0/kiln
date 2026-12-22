@@ -56,6 +56,7 @@
         "CreatureControl.StartFlight",
         "CreatureControl.StartMomentumFlight",
         "CreatureControl.DriveFlight",
+        "CreatureControl.DriveFlightVelocity",
         "CreatureControl.InspectFlight",
         "CreatureControl.TakeOff",
         "CreatureControl.ReadFlight"
