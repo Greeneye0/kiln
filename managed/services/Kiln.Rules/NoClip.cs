@@ -41,15 +41,16 @@ public static class NoClip
     /// asks anew. Off moves the character back to its last free position first when it is inside something (the result
     /// says so; <see cref="PlayerNoClipEndedEvent"/> follows when collision is back).</summary>
     /// <returns><see cref="NoClipResult.Ok"/> false with a reason when it is refused: the server's <c>rules.json</c>
-    /// does not allow it, the player's game has no Kiln or has not confirmed the hook, or another rule set turns NoClip
-    /// off for the player.</returns>
+    /// does not allow it, the player's game has no Kiln or has not confirmed the hook, another rule set turns NoClip
+    /// off for the player, or (since 1.0) the mod that asks has already unloaded: its own unload code, or a thread, timer or
+    /// await of it that still runs. Turning it off still works then.</returns>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off (turning it off never throws this).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoClipResult Set(EntityId player, bool on) => SetCore(player, on, notify: true);
+    public static NoClipResult Set(EntityId player, bool on) => SetCore(player, on, notify: true, "NoClip.Set");
 
     /// <summary>Turns Kiln's NoClip switch on or off without the routine activation and deactivation chat notices
     /// (<see cref="Set(EntityId, bool)"/> and <c>/noclip</c> keep theirs). It follows the same permission, policy,
@@ -64,10 +65,14 @@ public static class NoClip
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoClipResult SetQuietly(EntityId player, bool on) => SetCore(player, on, notify: false);
+    public static NoClipResult SetQuietly(EntityId player, bool on) => SetCore(player, on, notify: false, "NoClip.SetQuietly");
 
-    private static NoClipResult SetCore(EntityId player, bool on, bool notify)
+    private static NoClipResult SetCore(EntityId player, bool on, bool notify, string api)
     {
+        // on, asked by a mod that already unloaded: nothing is turned on, and the answer says so. Before the tick check: a late
+        // call never throws from its thread. The retired instance's own call gets every 33.23 check below first.
+        ModContext? asker = null;
+        if (on && !ModContext.TryCallerOrRetired(api, out asker)) return Unloaded(player);
         Game.AssertTickThread();
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));
         var name = NameOf(player);
@@ -119,6 +124,7 @@ public static class NoClip
             });
         if (!RulesRuntime.CanPredictNoClip(player))
             return new(false, false, "client", $"NoClip stays off for {name}: their game has not confirmed the collision hook (an older Kiln, or a game build without it).");
+        if (asker is { Alive: false } && ModContext.LateCall(api, asker)) return Unloaded(player);
         if (!Turning.TryAdd(player, false))
             return new(true, RulesRuntime.Fresh(player).NoClip, null, $"NoClip is being turned on for {name}.");
         var offAsked = false;
@@ -161,6 +167,11 @@ public static class NoClip
         if (notify) Tell(player, "NoClip is on: you fly through terrain and walls. Jump climbs, sneak sinks, sprint is faster. It ends when you die or teleport; /noclip off ends it.");
         return new(true, true, null, $"NoClip on for {name}.");
     }
+
+    // The answer to a mod that already unloaded (its reads are the tick thread's: elsewhere On is false).
+    private static NoClipResult Unloaded(EntityId player) =>
+        new(false, Game.IsTickThread && !player.IsNone && RulesRuntime.Fresh(player).NoClip, "unloaded",
+            $"NoClip stays as it is for {NameOf(player)}: the mod that asked has unloaded.");
 
     // Ends a rule set during the cleanup after a failure: the failure that is already on its way out is the one to report.
     private static void Quietly(RuleSet? set)
@@ -310,7 +321,8 @@ public sealed record NoClipState(EntityId Player, bool On, bool Active, ulong St
 /// <param name="Ok">False when turning it on was refused.</param>
 /// <param name="On">Whether the player's rules carry NoClip now.</param>
 /// <param name="Reason">Null when <paramref name="Ok"/>; else <c>policy</c> (the server's rules.json), <c>client</c> (the
-/// player's game) or <c>denied</c> (another rule set turns it off).</param>
+/// player's game), <c>denied</c> (another rule set turns it off) or <c>unloaded</c> (since 1.0: the mod that asked has
+/// already unloaded).</param>
 /// <param name="Message">One line for the one who asked.</param>
 public sealed record NoClipResult(bool Ok, bool On, string? Reason, string Message) : IKilnResult;
 

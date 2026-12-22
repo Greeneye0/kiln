@@ -52,6 +52,10 @@ public sealed class RulesApplyLateCallTests
     [Fact]
     public void A_boot_authors_rule_set_and_trip_after_its_OnBoot_do_nothing() =>
         Isolated(nameof(RulesApplyLateCallScenario.BootAuthorAfterOnBoot));
+
+    [Fact]
+    public void NoClip_and_creative_mode_are_not_turned_on_for_a_mod_that_already_unloaded() =>
+        Isolated(nameof(RulesApplyLateCallScenario.LateNoClipAndCreative));
 }
 
 // The scenarios, run in a StartupContext of their own (above).
@@ -158,6 +162,70 @@ public static class RulesApplyLateCallScenario
         Assert.Contains("is not finite or is outside the world", thrown[1]);
         Assert.Equal(["False retired-rules", available ? "the mod has unloaded" : ProtectedTeleport.Capability], answers);
         Assert.Equal((0, true), k.Run(state));
+    }
+
+    // NoClip.Set, NoClip.SetQuietly and Creative.Set turn on a set of Kiln's own, whoever asked. Asked by a mod that already
+    // unloaded (its own unload code, a boot author after its OnBoot, a thread of it) they turn nothing on and say so: Ok
+    // false, a reason, a message, the late line. Turning off is a clean-up and still acts, and a live mod's call is as before.
+    public static void LateNoClipAndCreative()
+    {
+        using var k = new KilnHarness();
+        File.WriteAllText(Path.Combine(k.ConfigDirectory, "rules.json"), """{ "allowNoClip": true }""");
+        k.Capabilities.Override(NoClip.Capability, true);
+        var ada = k.Players.Join("Ada", rights: PlayerPermissions.KickBan);
+        k.Step();
+        // the synthetic native rules and hosting-client tables of the Unlimited Flight tests
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [ada.Entity, uint.MaxValue, ClientState.Hosting])!;
+        k.Run(() => RulesRuntime.TrackCharacter(ada.Entity, true));
+        var state = () => (rulesapi::Kiln.Rules.Active.Count, Creative.IsOn(ada.Entity), ada.Chat.Count);
+        (string Name, string Reason, Func<bool, IKilnResult> Set)[] calls =
+        [
+            ("NoClip.Set", "unloaded", on => NoClip.Set(ada.Entity, on)),
+            ("NoClip.SetQuietly", "unloaded", on => NoClip.SetQuietly(ada.Entity, on)),
+            ("Creative.Set", "Creative mode stays as it is for Ada: the mod that asked has unloaded.", on => Creative.Set(ada.Entity, on)),
+        ];
+        var boot = HostAccess.CreateContext(new ModInfo("boot-switch", "boot-switch", "1.0.0", Path.GetTempPath()), 0x7206, Path.GetTempPath());
+        boot.EndBoot();
+        foreach (var (name, reason, set) in calls)
+        {
+            var answers = new System.Collections.Concurrent.ConcurrentQueue<IKilnResult>();
+            var ticks = 0;
+            void On()
+            {
+                try { answers.Enqueue(set(true)); }
+                catch (InvalidOperationException e) when (e.Message.Contains("must run on the tick thread", StringComparison.Ordinal)) { Interlocked.Increment(ref ticks); }
+            }
+            var old = HostAccess.CreateContext(new ModInfo("late-switch", "late-switch", "1.0.0", Path.GetTempPath()), 0x7207, Path.GetTempPath());
+            k.Run(() => LateCalls.LateCall(old, On, state));
+            k.Run(() => As(boot, () => { On(); return 0; }));
+            // the retired instance on a worker keeps 0.2.0-dev.33.23's tick assertion; the other three shapes answer
+            Assert.Equal((3, 1), (answers.Count, ticks));
+            Assert.All(answers, a => Assert.Equal((false, reason), (a.Ok, a.Reason)));
+            Assert.All(answers.OfType<NoClipResult>(), a => Assert.Equal((false, "the mod that asked has unloaded"), (a.On, a.Message.Split(": ")[1].TrimEnd('.'))));
+            Assert.All(answers.OfType<CreativeResult>(), a => Assert.False(a.On));
+            Assert.Equal((0, false), k.Run(() => (rulesapi::Kiln.Rules.Active.Count, Creative.IsOn(ada.Entity))));
+
+            // a live mod turns it on, and its unload code still turns it off
+            var live = HostAccess.CreateContext(new ModInfo("live-switch", "live-switch", "1.0.0", Path.GetTempPath()), 0x7208, Path.GetTempPath());
+            var on = k.Run(() => As(live, () => set(true)));
+            Assert.True(on.Ok, name + ": " + on.Reason);
+            Assert.Equal(1, k.Run(() => rulesapi::Kiln.Rules.Active.Count));
+            live.Retire();
+            Assert.Equal(1, k.Run(() => rulesapi::Kiln.Rules.Active.Count));  // Kiln's own: it outlives the mod
+            // while it is on, NoClip's answer says it is
+            if (name != "Creative.Set") Assert.True(((NoClipResult)k.Run(() => As(live, () => set(true)))).On);
+            Assert.True(k.Run(() => As(live, () => set(false))).Ok);
+            Assert.Equal(0, k.Run(() => rulesapi::Kiln.Rules.Active.Count));
+        }
+
+        static T As<T>(ModContext mod, Func<T> call)
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;
+            try { return call(); }
+            finally { ModContext.CurrentMod = outer; }
+        }
     }
 
     // A boot-time author's code after its OnBoot (a handler it left, on the tick) is late too: in 33.23 its Apply and To

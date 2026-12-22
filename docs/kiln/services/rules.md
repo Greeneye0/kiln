@@ -185,7 +185,8 @@ only this waiver stays off, its reason is logged once, and the other Creative ru
   (`ClientOf` says `Simulated`).
 - **Creative mode** is this service's too: `Creative.Set(player, on)` → `CreativeResult(Ok, On, Message)`,
   `Creative.IsOn`, `Creative.Players`, `Creative.Status()`, and the `/creative` command (docs/kiln/commands.md). It is
-  the `creative` preset as one Kiln-owned rule set per player; it ends with off, a leave, or the world closing.
+  the `creative` preset as one Kiln-owned rule set per player; it ends with off, a leave, or the world closing. Since 1.0
+  a mod that has already unloaded cannot turn it on (`Ok` false, the message says so); it can still turn it off.
 - **NoClip** has its own switch here: `NoClip.Set(player, on)` and `NoClip.SetQuietly(player, on)` (no routine chat
   notices; since 0.2.0-dev.32.9) → `NoClipResult(Ok, On, Reason, Message)`, `NoClip.Of(player)` → `NoClipState`,
   `NoClip.Available`, `PlayerNoClipEndedEvent`, and the `/noclip` command (see "NoClip" below).
@@ -1375,9 +1376,10 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
   notices. Both return the same `NoClipResult`, including its message, and follow the same permission, policy, rule
   ownership and collision-restoration rules. Safety notices that come with `PlayerNoClipEndedEvent` (death, teleport or
   being returned to open space, including after rejoining) are still sent after a silent toggle.
-- `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client` or `denied`) when the server's rules.json does not
-  allow it, when the player's game has no Kiln or has not confirmed the hook, or when another rule set says
-  `NoClip = false` for the player. Turning it off never throws.
+- `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client`, `denied` or `unloaded`) when the server's rules.json does
+  not allow it, when the player's game has no Kiln or has not confirmed the hook, when another rule set says
+  `NoClip = false` for the player, or (since 1.0) when the mod that asks has already unloaded. Turning it off never throws,
+  and still works from a mod's unload code.
 - `/noclip` (toggles for the one who runs it), `/noclip on|off [player]`, `/noclip status`: Kiln's command, permission
   node `kiln.command.noclip`, level Admin (a hosted world's host and the console have it).
 
