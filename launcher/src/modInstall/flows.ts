@@ -7,6 +7,7 @@ import type { GameId, KilnError, ProfileId, TaskId } from "../api/commands";
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
 import { sk } from "../pages/servers/serverApi";
+import { checkModUpdates } from "../shell/modUpdates";
 import { runTask, toast, undoAction } from "../ui";
 import * as api from "./api";
 import { keyOf, serverOf, type Outcome, type Plan, type Ready, type ServerPreview, type Switched, type UndoPreview, type UpdateResult } from "./api";
@@ -343,6 +344,17 @@ export async function applyWaitingBeforePlay(gameId: GameId, qc?: QueryClient): 
   }
 }
 
+/** The desktop's address that opens a mod's details, beside the main list. */
+export const detailsOf = (key: string) => `/?inspect=${encodeURIComponent(key)}`;
+
+/** The player's yes to the new place a mod's update source names; the check then asks there. */
+export async function acceptSource(qc: QueryClient, kind: api.Blocked["kind"], id: string) {
+  try {
+    await checkModUpdates(qc, { source: { action: "confirm", kind, id } });
+    toast.ok(t("shell.modUpdates.sourceAccepted"));
+  } catch (e) { toast.error(e); }
+}
+
 /** After the daily check: the mods set to Automatic that may go in by themselves. Play cancels it. */
 export async function runAutomatic(qc: QueryClient, gameId: GameId) {
   try {
@@ -350,9 +362,15 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     // (also without a profile: the servers on this PC that update by themselves)
     const report = await runTask<api.AutoReport>(() => api.automatic(gameId, profile ?? ""), { quiet: true });
     const servers = report.servers ?? [];
-    // (one message, however many servers)
-    if (servers.length === 1) toast.info(t("modInstall.server.autoUpdated", { server: servers[0].name, count: servers[0].count }));
-    else if (servers.length) toast.info(t("modInstall.server.autoUpdatedMany", { count: servers.length }), servers.map((s) => s.name).join(", "));
+    // (one message, however many servers; the Deck's bar draws only a title, so there the names are in it)
+    const opts = onDeck() ? { ms: 8000 } : undefined;
+    if (servers.length === 1) toast.info(t("modInstall.server.autoUpdated", { server: servers[0].name, count: servers[0].count }), undefined, opts);
+    else if (servers.length) {
+      const said = t("modInstall.server.autoUpdatedMany", { count: servers.length });
+      const names = servers.map((s) => s.name).join(", ");
+      if (onDeck()) toast.info(`${said} ${names}`, undefined, opts);
+      else toast.info(said, names);
+    }
     for (const s of servers) await refresh(qc, api.serverProfile(s.id));
     if (report.updated.length && profile) await refresh(qc, profile);
     else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
