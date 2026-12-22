@@ -148,12 +148,12 @@ public sealed class DuplicateInstallTests : IDisposable
         var target = _root.CreateSubdirectory("elsewhere");
         File.WriteAllText(Path.Combine(target.FullName, "kiln.mod.json"), """{"id":"map","version":"1.0.0"}""");
         var link = Path.Combine(kiln, "mods", "linked");
-        Directory.CreateSymbolicLink(link, target.FullName);
+        TestLinks.Directory(link, target.FullName);
         Assert.Null(DuplicateInstalls.Archive(kiln, copy with { Folder = link }, loaded, () => true));
         Assert.True(File.Exists(Path.Combine(target.FullName, "kiln.mod.json")));
         // a manifest that is a link
         File.Delete(Path.Combine(dir.FullName, "kiln.mod.json"));
-        File.CreateSymbolicLink(Path.Combine(dir.FullName, "kiln.mod.json"), Path.Combine(target.FullName, "kiln.mod.json"));
+        TestLinks.File(Path.Combine(dir.FullName, "kiln.mod.json"), Path.Combine(target.FullName, "kiln.mod.json"));
         Assert.Null(DuplicateInstalls.Archive(kiln, copy, loaded, () => true));
         Assert.True(Directory.Exists(dir.FullName));
     }
@@ -163,7 +163,7 @@ public sealed class DuplicateInstallTests : IDisposable
     {
         var (kiln, dir, loaded, copy) = Setup();
         var away = _root.CreateSubdirectory("away");
-        Directory.CreateSymbolicLink(Path.Combine(kiln, "backups"), away.FullName);
+        TestLinks.Directory(Path.Combine(kiln, "backups"), away.FullName);
         Assert.Null(DuplicateInstalls.Archive(kiln, copy, loaded, () => true));
         Untouched(dir);
         Assert.Empty(away.EnumerateFileSystemInfos());

@@ -246,7 +246,7 @@ public sealed class BootFingerprintTests : ModsFixture
         // spelling of the same folder
         var real = Mod("library/frost");
         var link = Path.Combine(ModsDir, "frost-link");
-        Directory.CreateSymbolicLink(link, real);
+        TestLinks.Directory(link, real);
         var viaLink = BootFingerprint.Of("frost", link, Envelope(("content", "frost", "token#1",
             "{\"definition\":{\"icon\":" + JsonValue.Create(Path.Combine(real, "icon.png"))!.ToJsonString() + "}}")));
         var plain = Mod("elsewhere/frost");
@@ -260,7 +260,7 @@ public sealed class BootFingerprintTests : ModsFixture
     {
         var real = Mod("library-parent/frost");
         var parentLink = Path.Combine(ModsDir, "linked-parent");
-        Directory.CreateSymbolicLink(parentLink, Path.GetDirectoryName(real)!);
+        TestLinks.Directory(parentLink, Path.GetDirectoryName(real)!);
         var via = Path.Combine(parentLink, "frost") + Path.DirectorySeparatorChar;
         JsonObject Docs(string icon) => Envelope(("skills", "frost", "talent#1",
             new JsonObject { ["iconFile"] = icon }.ToJsonString()));
@@ -757,7 +757,7 @@ public sealed class BootFingerprintTests : ModsFixture
             var (a, hashedA) = Run();
             Directory.Delete(plain, recursive: true);
             var library = Install(Path.Combine(Root, "library", "icon-boot"));
-            Directory.CreateSymbolicLink(Path.Combine(ModsDir, "icon-boot"), library);
+            TestLinks.Directory(Path.Combine(ModsDir, "icon-boot"), library);
             var (b, hashedB) = Run();
             Assert.Contains("\"icon\":\"$mod/icons/token.png\"", hashedA);
             Assert.DoesNotContain(BootFingerprint.NormalizeRoot(Root), hashedA, StringComparison.OrdinalIgnoreCase);

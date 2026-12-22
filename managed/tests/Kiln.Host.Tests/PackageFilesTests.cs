@@ -63,8 +63,8 @@ public sealed class PackageFilesTests : ModsFixture
         var root = Directory.CreateDirectory(Path.Combine(Root, "aliases")).FullName;
         var nested = Directory.CreateDirectory(Path.Combine(root, "nested")).FullName;
         File.WriteAllText(Path.Combine(nested, "value"), "content");
-        Directory.CreateSymbolicLink(Path.Combine(root, "alias"), "nested");
-        File.CreateSymbolicLink(Path.Combine(root, "broken"), "missing");
+        TestLinks.Directory(Path.Combine(root, "alias"), "nested");
+        TestLinks.File(Path.Combine(root, "broken"), "missing");
         using var strict = ModFileDirectory.Open(root, "")!;
         Assert.Throws<IOException>(() => strict.Named("alias", directory: true));
         Assert.Throws<IOException>(() => strict.Named("broken", directory: false));
@@ -204,7 +204,7 @@ public sealed class PackageFilesTests : ModsFixture
     public void An_unresolvable_folder_mod_link_is_not_a_file(bool loop)
     {
         var link = Path.Combine(ModsDir, "missing");
-        File.CreateSymbolicLink(link, loop ? link : Path.Combine(Root, "missing-target"));
+        TestLinks.File(link, loop ? link : Path.Combine(Root, "missing-target"));
         var files = new ModFiles(ModsDir, "folder");
         Assert.False(files.Exists("missing"));
         Assert.Empty(files.Enumerate());
@@ -217,9 +217,9 @@ public sealed class PackageFilesTests : ModsFixture
         var checkout = Directory.CreateDirectory(Path.Combine(Root, "checkout")).FullName;
         var sub = Directory.CreateDirectory(Path.Combine(checkout, "sub")).FullName;
         File.WriteAllText(Path.Combine(sub, "value"), "yes");
-        Directory.CreateSymbolicLink(Path.Combine(sub, "again"), sub);
-        Directory.CreateSymbolicLink(Path.Combine(dir, "a"), checkout);
-        Directory.CreateSymbolicLink(Path.Combine(dir, "b"), checkout);
+        TestLinks.Directory(Path.Combine(sub, "again"), sub);
+        TestLinks.Directory(Path.Combine(dir, "a"), checkout);
+        TestLinks.Directory(Path.Combine(dir, "b"), checkout);
         var files = new ModFiles(dir, "folder");
         Assert.Equal(["a/sub/value", "b/sub/value"], files.Enumerate());
     }
@@ -233,9 +233,9 @@ public sealed class PackageFilesTests : ModsFixture
         var files = new ModFiles(folder, "test");
         try
         {
-            Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
-            File.CreateSymbolicLink(Path.Combine(folder, "file"), Path.Combine(target, "value"));
-            Directory.CreateSymbolicLink(Path.Combine(target, "loop"), target);
+            TestLinks.Directory(Path.Combine(folder, "linked"), target);
+            TestLinks.File(Path.Combine(folder, "file"), Path.Combine(target, "value"));
+            TestLinks.Directory(Path.Combine(target, "loop"), target);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         { Assert.Skip("this platform or account cannot create links: " + e.Message); }
@@ -245,7 +245,7 @@ public sealed class PackageFilesTests : ModsFixture
         Assert.Empty(files.Enumerate("missing"));
         Assert.Equal(["file", "linked/value"], files.Enumerate());
         Directory.Delete(folder, true);
-        Directory.CreateSymbolicLink(folder, target);
+        TestLinks.Directory(folder, target);
         Assert.Equal("test", files.ReadText("value"));
         Assert.Equal(["value"], files.Enumerate());
         Assert.Throws<ArgumentException>(() => files.Open("../other/value"));
