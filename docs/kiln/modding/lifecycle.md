@@ -222,8 +222,9 @@ that it requires a live Kiln mod context). When the checks pass, a member that w
 does nothing instead, and Kiln logs one line per mod and member. A refusal that only Kiln's native code makes is not
 repeated.
 
-Saving a player's data is the exception. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData`,
-`CharacterData.Carried` and `EntityData`, `EntityData.Clear`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still
+What is kept with the world or a player is the exception. `RuleZones.Set` and `Remove` and `AltarClasses.Set` and `Remove`
+still act from that code, so a zone your mod takes away as it unloads is gone from the world. `Set` and `Remove` on
+`WorldData`, `PlayerData`, `CharacterData`, `CharacterData.Carried` and `EntityData`, `EntityData.Clear`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still
 save from that code, so nothing written there is lost and what you delete there stays deleted. The value is stored as JSON
 at once, and what you read there is a copy: change it and `Set` it again to save it. Once a later load of the mod has
 started, its data wins and the old instance writes and deletes nothing, also after that load has unloaded in its turn.

@@ -347,6 +347,13 @@ internal sealed class RuleZoneCore(IRuleZoneGame game)
 
     // ---------------------------------------------------------------------------------------- the API ------
 
+    /// <summary>The argument checks of <see cref="Set"/> alone (<paramref name="zone"/> null: of <see cref="Remove"/>).</summary>
+    internal void Check(string key, RuleZone? zone)
+    {
+        CheckKey(key);
+        if (zone is not null) Checked(zone, out _);
+    }
+
     public RuleZoneResult Set(string owner, string key, RuleZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);

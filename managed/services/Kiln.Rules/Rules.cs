@@ -116,7 +116,7 @@ public static unsafe class Rules
     /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) defines nothing and returns a handle that
     /// holds nothing (since 1.0).</summary>
     public static IDisposable DefinePreset(string name, PlayerRules rules) =>
-        ModContext.TryCaller("Rules.DefinePreset", out var mod) ? RulesPresets.Define(name, rules, mod) : RulesPresets.NothingDefined;
+        ModContext.TryCallerOrRetired("Rules.DefinePreset", out var mod) ? RulesPresets.Define(name, rules, mod) : RulesPresets.NothingDefined;
 
     /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second), from the first
     /// read, before any rule set (since 0.2.0-dev.33.24; before, the defaults until a rule set, NoClip or Unlimited Flight ran). Any
