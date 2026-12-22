@@ -383,7 +383,7 @@ class Graphs(Base):
 
     @staticmethod
     def by_speed(slow, fast, **kw):
-        return dict({"input": "0x251ea4f4", "clips": {"5.4": slow, "9": fast}, "circular": False, "smoothing": -1}, **kw)
+        return dict({"input": "groundSpeed", "clips": {"5.4": slow, "9": fast}, "circular": False, "smoothing": -1}, **kw)
 
     def nested(self, clips, extra=None, **blend):
         b = dict({"input": "turn", "clips": clips, "circular": False, "smoothing": -1}, **blend)

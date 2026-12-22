@@ -272,7 +272,7 @@ its name.
 | `then` | moves on to that state when its clip ends |
 | `loop`, `speed`, `blendIn`, `restart` | playback and how it is entered |
 
-A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, ...), a name of your own, another mod's
+A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, `groundSpeed`, ...), a name of your own, another mod's
 (`other-mod:turn`) or a literal `0x...` id. Your own numbers are set [from C#](#a-creatures-numbers-from-c), or by a
 sequence's `SetAnimationFloatInputEvent` (with a `duration`, on a body with Locomotion).
 
@@ -287,13 +287,14 @@ a creature turns and how fast it goes. In a recipe and in [`blocks/animations.js
 
 ```json
 "run": { "engine": "Run", "blend": { "input": "turn", "circular": false, "clips": {
-    "-1": { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow_left", "9": "canter_fast_left" } } },
-    "0":  { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow", "9": "canter_fast" } } },
-    "1":  { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow_right", "9": "canter_fast_right" } } } } } }
+    "-1": { "blend": { "input": "groundSpeed", "circular": false, "clips": { "5.4": "canter_slow_left", "9": "canter_fast_left" } } },
+    "0":  { "blend": { "input": "groundSpeed", "circular": false, "clips": { "5.4": "canter_slow", "9": "canter_fast" } } },
+    "1":  { "blend": { "input": "groundSpeed", "circular": false, "clips": { "5.4": "canter_slow_right", "9": "canter_fast_right" } } } } } }
 ```
 
-`0x251ea4f4` is the game's smoothed ground speed in metres per second, which it fills on every creature that moves. In
-blocks, `AnimationBlock` in C# writes the inner blends as `BlendSpace.Nested`.
+`groundSpeed` is the game's smoothed ground speed in metres per second, which it fills on every creature that moves (id
+`0x251ea4f4`; the name is known since 1.0). In blocks, `AnimationBlock` in C# writes the inner blends as
+`BlendSpace.Nested`.
 
 - A blend inside has its own `input` (required), `circular` and `smoothing`. A value without a blend beside it stays a
   clip's name. A state's `speed`, `loop` and `blendIn` stay the state's: they cover the whole blend.

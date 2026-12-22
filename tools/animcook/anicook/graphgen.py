@@ -26,7 +26,8 @@ ENGINE_GUIDS = {"Idle": "2e701760-3fb1-4e08-b14a-4e012cac15d0", "Walk": "a26eaa6
                 "Dead": "7e2728b2-32b2-4481-a470-5d5848409427", "Stun": "1477d689-8d8c-424c-bb5e-6f4cf42b2ac8"}
 # Float inputs locomotion_animation writes (hash = FNV-1a of a GUID in the exe). Unknown names are the mod's own inputs.
 ENGINE_FLOATS = {"moveDirection": 0x28BB2FF6, "hitDirection": 0x232A4502, "leanYaw": 0x399D81A5, "leanPitch": 0xA6A829B0, "lookYaw": 0x6728F981,
-                 "lookPitch": 0x3C857884, "targetLookYaw": 0x8A0FF150, "targetLookPitch": 0xE8AAD2A8, "headYaw": 0x198E319E, "headPitch": 0x85218118}
+                 "lookPitch": 0x3C857884, "targetLookYaw": 0x8A0FF150, "targetLookPitch": 0xE8AAD2A8, "headYaw": 0x198E319E, "headPitch": 0x85218118,
+                 "groundSpeed": 0x251EA4F4}  # smoothed, metres per second
 OVERLAYS = {"hit": 0xC6B6F9D4}  # HitReactionConfig.hitReactionOverlay of the game's creatures
 SLOTS = ["Root", "Head", "Chest", "Pelvis", "FootL", "FootR", "FootRL", "FootRR", "HandR", "HandL", "KneeR", "KneeL", "ArmL", "Block", "HandPalmR",
          "HandPalmL"] + [f"Generic{i:02d}" for i in range(20)]

@@ -21,6 +21,7 @@ public static unsafe partial class ActorAnimations
         ["moveDirection"] = 0x28BB2FF6u, ["hitDirection"] = 0x232A4502u, ["leanYaw"] = 0x399D81A5u, ["leanPitch"] = 0xA6A829B0u,
         ["lookYaw"] = 0x6728F981u, ["lookPitch"] = 0x3C857884u, ["targetLookYaw"] = 0x8A0FF150u,
         ["targetLookPitch"] = 0xE8AAD2A8u, ["headYaw"] = 0x198E319Eu, ["headPitch"] = 0x85218118u,
+        ["groundSpeed"] = 0x251EA4F4u,
     };
 
     private static readonly Dictionary<AnimationLease, GraphHold> GraphHolds = new();
@@ -36,7 +37,7 @@ public static unsafe partial class ActorAnimations
     /// written as a graph file writes a blend's <c>input</c>: the calling mod's own (<c>"turn"</c>), another mod's
     /// (<c>"other-mod:turn"</c>), one of the game's (<c>moveDirection</c>, <c>hitDirection</c>, <c>leanYaw</c>,
     /// <c>leanPitch</c>, <c>lookYaw</c>, <c>lookPitch</c>, <c>targetLookYaw</c>, <c>targetLookPitch</c>, <c>headYaw</c>,
-    /// <c>headPitch</c>) or a literal id (<c>"0x1A2B3C4D"</c>). Any thread. A late call of a mod's own name (code of a mod
+    /// <c>headPitch</c>, <c>groundSpeed</c>) or a literal id (<c>"0x1A2B3C4D"</c>). Any thread. A late call of a mod's own name (code of a mod
     /// that already unloaded) answers 0, which no hold takes. Since 1.0.</summary>
     /// <param name="name">The input's name.</param>
     /// <exception cref="ArgumentException"><paramref name="name"/> is null or empty, half of <c>mod:name</c>, or a literal

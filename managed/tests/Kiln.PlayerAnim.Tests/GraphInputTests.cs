@@ -192,6 +192,7 @@ public sealed unsafe class GraphInputTests : IDisposable
     {
         Assert.Equal(0x399D81A5u, ActorAnimations.GraphInputId("leanYaw"));
         Assert.Equal(0x28BB2FF6u, ActorAnimations.GraphInputId("moveDirection"));
+        Assert.Equal(0x251EA4F4u, ActorAnimations.GraphInputId("groundSpeed"));
         // animcook's derive for <mod>:input:<name>, then FNV-1a of the GUID's bytes (computed with tools/kfc)
         Assert.Equal(0xDFA8E4B5u, _kiln.As(_mod, () => ActorAnimations.GraphInputId("turn")));
         Assert.Equal(0xDFA8E4B5u, ActorAnimations.GraphInputId("graph-mod:turn"));
