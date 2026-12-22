@@ -578,7 +578,8 @@ double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
 
-void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16])) {
+void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16]),
+                          bool (*)(const uint8_t guid[16])) {
     g_build_update.store(update, std::memory_order_release);
     g_build_refuses.store(refuses, std::memory_order_release);
     g_build_one_shot.store(one_shot, std::memory_order_release);
