@@ -261,6 +261,7 @@ struct Harness {
     double cell_surface = -1e9;  // the voxel surface: a box that reaches into its 0.5 m cell isn't certain
     std::vector<KilnEntity> last_volume_exclusions;
     const char* volume_reason = nullptr;  // set: the answer isn't ok, for this reason
+    uint32_t game_reads = 0;  // components, rays and world bounds the service asked for
     uint32_t volume_calls = 0;
     bool volume_quota = false;  // one answer a step for everybody, as the real query
     uint64_t volume_step = 0;
@@ -423,6 +424,7 @@ struct Harness {
         return 0;
     }
     static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
+        ++g_h->game_reads;
         auto it = g_h->entities.find(e);
         if (it == g_h->entities.end() || !it->second.exists) return nullptr;
         auto& ent = it->second;
@@ -512,6 +514,7 @@ struct Harness {
     }
 
     static KilnResult KILN_CALL queries_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
+        ++g_h->game_reads;
         out->ok = 1;
         out->hit = 0;
         if (g_h->ray_reason) {
@@ -557,6 +560,7 @@ struct Harness {
         return KILN_OK;
     }
     static KilnResult KILN_CALL queries_playable_bounds(KilnQueryPlayableBounds* out) {
+        ++g_h->game_reads;
         CHECK(out->size == sizeof *out);
         out->ok = g_h->bounds_known;
         out->min = {0, 0, 0};
@@ -4192,6 +4196,36 @@ void test_no_looks_for_an_older_flight() {
     CHECK(h.check(a).refusal == KILN_LANDING_OK && h.volume_calls == 1);
 }
 
+// While nobody flies, a server step of the flight service reads nothing of the game: no component, ray, bounds, water or
+// volume, however many creatures mods hold.
+void test_nobody_flies_reads_nothing() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.bounds_known = true;
+    for (KilnEntity id = 3330; id < 3340; ++id) {
+        auto& body = h.add_entity(id);
+        body.actor_flags = kReadyBit | (id % 2 ? kGroundedBit : kFlyingBit);
+        h.grant_lease(id, id % 3 ? KILN_CONTROL_ROLE_PET_FOLLOW : KILN_CONTROL_ROLE_RIDDEN);
+    }
+    h.tick(3);
+    const auto steps = [&](int count) {
+        const uint32_t before = h.game_reads + h.volume_calls + h.water_calls;
+        for (int i = 0; i < count; ++i) {
+            KilnTickInfo info{};
+            info.size = sizeof info;
+            info.world_kind = KILN_WORLD_SERVER;
+            info.step = ++h.step;
+            info.clock_delta = 1;
+            flight_pre(h.epoch, h.broker_program_id, &info, h.sim_ns += kSecond / 60);
+        }
+        return h.game_reads + h.volume_calls + h.water_calls - before;
+    };
+    CHECK(steps(100) == 0);
+    h.add_entity(3340).position = {500, 20, 500};
+    flying(h, 3340, h.hover_profile());
+    CHECK(steps(1) > 0);  // the count counts
+}
+
 // A mod that knows only the calls of 33.27 sees what it saw there, also while Kiln follows its flight in every step for
 // another mod's phase event or for the gaits.
 void test_older_calls_keep_their_rules(bool followed) {
@@ -4514,6 +4548,7 @@ int main() {
     test_no_looks_for_an_older_flight();
     test_older_calls_keep_their_rules(false);
     test_older_calls_keep_their_rules(true);
+    test_nobody_flies_reads_nothing();
     test_landing_through_a_hiccup();
     test_running_goes_down_to_the_ground();
     test_running_looks_one_step_ahead();
