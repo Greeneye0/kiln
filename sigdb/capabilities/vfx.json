@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:922"
+          "at": "native/services/vfx/boot.cpp:924"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:922",
-        "native/services/vfx/boot.cpp:1872"
+        "native/services/vfx/boot.cpp:924",
+        "native/services/vfx/boot.cpp:1887"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -128,8 +128,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:921",
-        "native/services/vfx/boot.cpp:1871",
+        "native/services/vfx/boot.cpp:923",
+        "native/services/vfx/boot.cpp:1886",
         "native/services/vfx/game.cpp:631-633"
       ],
       "confidence": "guess",
@@ -151,11 +151,11 @@
       "writes": [
         {
           "what": "a Kiln VFX decal entry runs kiln_decal, which appends keen::ForwardDecalData records to the VFX update's decal list (set 1 bindings 35-36), as the vanilla decal modules do",
-          "at": "native/services/vfx/shaders/kiln_decal.hlsl:35"
+          "at": "native/services/vfx/shaders/kiln_decal.hlsl:47"
         },
         {
           "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
-          "at": "native/services/vfx/cook/build.cpp:508"
+          "at": "native/services/vfx/cook/build.cpp:509"
         }
       ],
       "api": [
@@ -164,8 +164,8 @@
         "DecalSurfaces"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:514",
-        "native/services/vfx/boot.cpp:892",
+        "native/services/vfx/cook/pack.cpp:529",
+        "native/services/vfx/boot.cpp:894",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
       "confidence": "guess",
@@ -264,7 +264,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:495-504"
+          "at": "native/services/vfx/cook/build.cpp:496-505"
         }
       ],
       "api": [
@@ -272,7 +272,7 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:365-388",
+        "native/services/vfx/cook/pack.cpp:371-394",
         "native/services/vfx/model_particle.cpp:98",
         "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
@@ -408,7 +408,7 @@
       "evidence": [
         "native/services/vfx/surface.cpp:29",
         "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1328",
+        "native/services/vfx/boot.cpp:1331",
         "native/services/vfx/surface.cpp:241",
         "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",
@@ -468,7 +468,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1039"
+        "docs/re/vfx.md:1060"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -508,7 +508,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:94",
-        "docs/re/vfx.md:1065"
+        "docs/re/vfx.md:1086"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -527,7 +527,7 @@
       },
       "evidence": [
         "native/services/vfx/game.cpp:487",
-        "docs/re/vfx.md:1065"
+        "docs/re/vfx.md:1086"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }
