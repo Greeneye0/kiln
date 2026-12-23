@@ -247,8 +247,9 @@ fn cooks_what_is_due_takes_in_a_mod_added_meanwhile_and_then_does_nothing() {
 fn a_mod_removed_while_another_cooks_is_not_cooked() {
     let Some(w) = world("removed") else { return };
     let ahead = Ahead::default();
-    // Fill every background place with smaller held mods so `b` stays queued behind them.
-    let slots = (kiln_manage::cook_pool::host_threads() / 2).max(1);
+    // Fill more than every possible concurrent place (even if a sibling test holds `PlayHold` at `threads - 1`)
+    // with smaller held mods so `b` stays queued behind them.
+    let slots = kiln_manage::cook_pool::host_threads().max(1);
     let held_owned: Vec<String> = (0..slots).map(|i| format!("a{i}")).collect();
     let held_refs: Vec<&str> = held_owned.iter().map(String::as_str).collect();
     let mut all_refs = held_refs.clone();
