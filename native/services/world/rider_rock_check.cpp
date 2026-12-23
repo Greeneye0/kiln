@@ -40,6 +40,8 @@ void arm(KilnOwner owner, const Config& config, Missing missing) {
                 "this game build (world.rider_rock_check)");
 }
 
+bool holds() { return static_cast<bool>(g_before); }
+
 void disarm() {
     g_before.reset();
     g_armed = false;

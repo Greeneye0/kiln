@@ -170,6 +170,7 @@ The creature's lease is released in every case.
 | `End(ride)`, no landing possible | stays seated, flies on | flies on | `Active` with the reason; `ReadFlight(ride).Landing.Refusal` says why |
 | `EndAs(ride, RideExit.SafeFall)` | `SafeFall`; placed if they are stuck in something | stays in the air, without a rider | `Ended`, `Voluntary` |
 | `EndAs(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
+| A teleport of the rider (a mod, a command, fast travel) | arrives at the target; no fall damage until they stand | stays in the air | `Ended`, `Voluntary` |
 | The creature dies or disappears | `SafeFall`; placed if they are stuck in something | drops, or is gone | `Ended`, `Stale` |
 | The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
 | An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |
@@ -252,6 +253,14 @@ five seconds. A longer fall can still hurt. Ordinary damage still applies.
 
 `EndAs(ride, RideExit.SafeFall)` (since 0.2.0-dev.33.28) lets go of them at once, on the ground too: they walk or fall as the
 game has it, without fall damage until they stand, swim, climb or hang on a hook, for at most 150 seconds.
+
+**A teleport takes the rider off the seat** (since 0.2.0-dev.33.28), on the ground and in the air. It doesn't matter who
+asked for it: a mod's `Teleport.To`, a command or the game's own fast travel. The rider arrives at the target and isn't
+hurt by the height they came from. The ride is `Ended` with `Voluntary` a step later, and kiln.log names the rider. A
+teleport that is cancelled (`TeleportEvent`) or fails leaves them on the seat. Before 0.2.0-dev.33.28 the seat put the
+rider back in the same step, and the mod got `Moved` with `OffTarget` for it. Only the game's return home when its
+countdown outside the playable area is over still leaves a rider on the seat. During that a fast travel can't be told
+from it and does the same; `Teleport.To` works there too.
 
 If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
 creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases

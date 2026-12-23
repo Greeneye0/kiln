@@ -234,6 +234,26 @@ The same private service resolves the engine-supported alternate's exact spawn p
 `PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
 still require a separate realm, grounding and whole-volume check.
 
+## A teleport of a seated rider
+
+In a step of the server the game runs `teleport` first and the seat programs (`server_entity_attachment`,
+`server_slot_attachment`, `server_slot_attachment_write`) long after it. A seated rider was teleported and put back on the
+creature in the same step, with the teleport used up. Removing the seat's component afterwards comes a step too late.
+
+Kiln lists in Pre the seated riders with a `Teleport` that isn't applied yet (`Lifecycle::leaving`). Its wrap of the
+`teleport` program compares `applied` before and after the game's own update. For a rider the game has just moved it
+writes a parent that no entity has into the seat's component (`rider_departures.h`). Both seat programs look the parent up
+and leave the child where it is if there is none. The next Pre ends the relation as a voluntary exit in the air, whose
+recovery never places anybody, and removes the component. A mod that cancels the teleport sets `applied` before the update,
+in whatever order the mods' Pre run, so the rider keeps the seat. The game's search for ground at the target also takes
+some steps before it applies the teleport.
+
+The game's return home is a teleport too, and must leave a rider on the seat above the top of the world. It is known by
+`PlayerState.outsideSafeZoneCountdown`, which has run out when the game starts it, and for 2 seconds after that, because
+its action sequence teleports about a second later. A teleport asked for through `kiln.world` counts at any time. Without
+the hook on the game's rock check the emergency return below can't be told from fast travel either; then only a teleport
+through `kiln.world` takes a rider off the seat.
+
 ## Stock emergency return
 
 On verified dedicated server build 27054986, `player_control_not_predicted` at RVA `0xd1730` calls the stock

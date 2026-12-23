@@ -678,9 +678,10 @@ static void player_service_path() {
         assert(kw::airborne::set(8000, 1, 0) == KILN_OK);
         // SafeFall and LetGo through the safety table: the first frees the velocity, the second drops the hold.
         assert(svc_safety->prepare_exit);
-        for (uint32_t exit : {KILN_ATTACH_EXIT_SAFE_FALL, KILN_ATTACH_EXIT_LET_GO}) {
+        // A teleport off a creature on the ground comes to the same as SafeFall here, and nothing is placed.
+        for (uint32_t exit : {uint32_t{KILN_ATTACH_EXIT_SAFE_FALL}, uint32_t{KILN_ATTACH_EXIT_LET_GO}, KILN_ATTACH_EXIT_TELEPORTED}) {
             KilnHandle chosen = 0;
-            assert(svc_safety->begin(7, 207 + exit, &r, &chosen) == KILN_OK && chosen);
+            assert(svc_safety->begin(7, 209 + exit, &r, &chosen) == KILN_OK && chosen);
             svc_falling.clear();
             const auto released = svc_releases;
             assert(svc_safety->prepare_exit(chosen, exit) == KILN_OK && !svc_safety->valid(chosen));
@@ -689,7 +690,13 @@ static void player_service_path() {
             else assert(svc_falling == std::vector<bool>{true} && svc_releases == released);
             for (uint32_t i = 0; i < kw::recover::FallClocks / 2 + 1; ++i) pre();
             assert(svc_releases == released + 1);  // one hold, released once
+            assert(svc_places == placed);
         }
+        KilnHandle refused = 0;
+        assert(svc_safety->begin(7, 212, &r, &refused) == KILN_OK && refused);
+        assert(svc_safety->prepare_exit(refused, 3) == KILN_ERR_INVALID_ARGUMENT && svc_safety->valid(refused));
+        assert(svc_safety->prepare_end(refused, KILN_ATTACH_DISCONNECTED) == KILN_OK);
+        svc_safety->complete_end(refused, KILN_ATTACH_DISCONNECTED);
     }
     // The world stops while a rider is getting off: the removal it confirms touches no game memory any more.
     {
@@ -1006,6 +1013,31 @@ static void flight_protection_cases() {
         assert(game.falls.empty());
         service.tick(101 + LookWaits, game);
         assert(game.falls == std::vector<bool>{true} && game.moves.empty());
+    }
+    // A teleport took the rider off, from a creature high up or on the ground: protected until they stand at the target
+    // or the longest hold is over, the velocity is the game's at once, and no recovery moves them, not even out of rock.
+    for (const bool air : {false, true}) for (const bool stands : {false, true}) {
+        Recovery service;
+        Game game;
+        game.air = air;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare_exit(token, KILN_ATTACH_EXIT_TELEPORTED, 100, game));
+        service.tick(101, game);
+        assert(game.falls.empty());
+        service.detached(token, game);
+        assert(game.falls == std::vector<bool>{true});
+        for (uint32_t clock = 102; clock < 100 + 2 * LandingClocks; ++clock) {
+            service.tick(clock, game);
+            assert(service.outcome(token) == Outcome::None && !game.releases);
+        }
+        // The creature went on with a forced end of its own (it died): that one places nobody either.
+        assert(service.prepare(token, true, 100 + 2 * LandingClocks, game));
+        game.here = stands;
+        if (stands) service.tick(101 + 2 * LandingClocks, game);
+        else service.tick(100 + FallClocks, game);
+        assert(service.outcome(token) == (stands ? Outcome::Standing : Outcome::Released) && game.releases == 1);
+        assert(!game.looks && game.moves.empty() && game.falls.size() == 1 && !service.faulted());
     }
     several_riders();
     // Stuck in something: placed as on the ground, held while it is checked.

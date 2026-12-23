@@ -32,6 +32,8 @@ struct Config {
 // (its signature wasn't found, or the hook was refused), `missing` is told once and riding goes on without it.
 using Missing = void (*)(const char* text);
 void arm(KilnOwner owner, const Config& config, Missing missing);
+// Whether the game's test is hooked. Tick thread.
+bool holds();
 // Removes the hook and forgets that arm ran. Only while no job runs (the host test).
 void disarm();
 

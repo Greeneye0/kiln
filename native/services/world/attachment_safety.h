@@ -9,6 +9,10 @@
 #define KILN_ATTACHMENT_SAFETY_SERVICE "kiln.internal.attachments.safety"
 #define KILN_ATTACHMENT_SAFETY_VERSION 1u
 
+// A teleport took the rider off the seat: they come down where it put them, at the game's speed and protected as off a
+// creature in the air, and are never moved.
+inline constexpr uint32_t KILN_ATTACH_EXIT_TELEPORTED = ~0u;
+
 struct KilnAttachmentSafetyApi {
     KilnServiceHeader header;
     // KILN_OK and a nonzero token only after protection and a qualified bounded recovery are secured.
@@ -27,6 +31,6 @@ struct KilnAttachmentSafetyApi {
     // This does not release recovery protection. The provider completes recovery under its own lifetime.
     void(KILN_CALL* complete_end)(KilnHandle protection, uint32_t reason);
     // The exit a mod chose (KILN_ATTACH_EXIT_*), in place of prepare_end(VOLUNTARY). As there, a refusal changes no
-    // protection. Appended to v1 (header.size tells).
+    // protection. Also takes KILN_ATTACH_EXIT_TELEPORTED. Appended to v1 (header.size tells).
     KilnResult(KILN_CALL* prepare_exit)(KilnHandle protection, uint32_t exit);
 };

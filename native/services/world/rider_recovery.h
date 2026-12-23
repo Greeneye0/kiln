@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "attachment_safety.h"
 #include "kiln_api.h"
 #include "rider_identity.h"
-#include "services/kiln_attachments.h"
 
 #include <array>
 #include <atomic>
@@ -105,7 +105,7 @@ class Recovery {
         uint32_t moves = 0;
         bool detached = false;
         bool voluntary = false;
-        bool airborne = false;  // the creature was in the air when the ride's end was asked for
+        bool airborne = false;  // the creature was in the air when the ride's end was asked for, or a teleport ended it
         bool let_go = false;    // the exit asked for no protection
         bool safe_fall = false;  // the exit was SafeFall
         bool freed = false;     // the velocity is the game's again
@@ -491,8 +491,8 @@ public:
         return true;
     }
 
-    // The exit a mod chose (KILN_ATTACH_EXIT_*). Each is the player getting off (prepare, not forced); LET_GO also drops
-    // the hold with the detach. An end already under way keeps what it has.
+    // The exit a mod chose (KILN_ATTACH_EXIT_*), or a teleport. Each is the player getting off (prepare, not forced);
+    // LET_GO also drops the hold with the detach. An end already under way keeps what it has.
     template <typename Game>
     bool prepare_exit(KilnHandle token, uint32_t exit, uint32_t clock, Game& game) {
         auto* slot = find(token);
@@ -502,6 +502,8 @@ public:
         if (starts) {
             slot->let_go = exit == KILN_ATTACH_EXIT_LET_GO;
             slot->safe_fall = exit == KILN_ATTACH_EXIT_SAFE_FALL;
+            // The creature's ground is not where the rider is now: nothing holds them up there.
+            if (exit == KILN_ATTACH_EXIT_TELEPORTED) slot->airborne = true;
         }
         return true;
     }

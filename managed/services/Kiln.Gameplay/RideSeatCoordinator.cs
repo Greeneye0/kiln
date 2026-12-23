@@ -441,7 +441,10 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
             {
                 case AttachmentStatus.Pending: return;
                 case AttachmentStatus.Active: break;
-                default: Close(entry, ReasonFromAttachment(currentAttachment.Reason), Relation(currentAttachment.Reason)); return;
+                default:
+                    Close(entry, ReasonFromAttachment(currentAttachment.Reason), Relation(currentAttachment.Reason),
+                          detach: currentAttachment.Reason != AttachmentReason.Voluntary);
+                    return;
             }
             current = entry.Binding.Validate(checkRange: true);
             if (current == RideReason.None && entry.Binding.Authority != RideAuthority.Ready) current = RideReason.AuthorityLost;
@@ -454,7 +457,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
             if (currentAttachment is not { Status: AttachmentStatus.Active })
             {
                 var why = currentAttachment is { } snap ? snap.Reason : AttachmentReason.None;
-                Close(entry, currentAttachment is null ? RideReason.AttachmentRefused : ReasonFromAttachment(why), Relation(why));
+                // Voluntary: a teleport took the rider off, and the seat is ending as if they had got off.
+                Close(entry, currentAttachment is null ? RideReason.AttachmentRefused : ReasonFromAttachment(why), Relation(why),
+                      detach: why != AttachmentReason.Voluntary);
                 return;
             }
             Follow(entry, currentAttachment.Value);

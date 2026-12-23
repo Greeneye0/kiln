@@ -125,7 +125,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
-            "native/services/world/teleport.cpp:37 Teleport size 80"
+            "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
           "at": "native/services/world/world.cpp:540",
           "layouts": [
@@ -427,7 +427,7 @@
           "world.teleport"
         ],
         "literals": [
-          "native/services/world/teleport.cpp:294 actor state bit 7 = dead"
+          "native/services/world/teleport.cpp:299 actor state bit 7 = dead"
         ]
       },
       "writes": [
@@ -440,15 +440,15 @@
             "world/actor.state"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:294 actor state bit 7 = dead"
+            "native/services/world/teleport.cpp:299 actor state bit 7 = dead"
           ],
-          "at": "native/services/world/teleport.cpp:290-297"
+          "at": "native/services/world/teleport.cpp:295-302"
         }
       ],
       "evidence": [
         "native/services/world/world.cpp:87",
         "native/services/world/world.cpp:189",
-        "native/services/world/teleport.cpp:290-297"
+        "native/services/world/teleport.cpp:295-302"
       ],
       "confidence": "checked",
       "note": "A read that picks a write path: it gates world.teleport's write. The dead bit is compiled in."
@@ -927,7 +927,7 @@
         {
           "symbol": "world/GuardedTeleportUpdate",
           "mode": "steer",
-          "at": "native/services/world/teleport.cpp:211-213"
+          "at": "native/services/world/teleport.cpp:216-218"
         }
       ],
       "writes": [
@@ -944,20 +944,20 @@
           ],
           "enums": ["keen::ecs::PlayerSpawnType.StartLocation", "keen::ecs::PlayerSpawnType.SavePoint", "keen::ecs::PlayerSpawnType.Base"],
           "literals": [
-            "native/services/world/teleport.cpp:37 Teleport size 80",
+            "native/services/world/teleport.cpp:39 Teleport size 80",
             "native/services/world/rider_teleport_permit.h:16-21 two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"
           ],
-          "at": "native/services/world/teleport.cpp:166-172"
+          "at": "native/services/world/teleport.cpp:168-174"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/rider-teleport.json:21-24",
-        "native/services/world/teleport.cpp:139-145",
-        "native/services/world/teleport.cpp:175-190",
-        "native/services/world/teleport.cpp:219-232",
-        "native/services/world/teleport.cpp:339",
-        "native/services/world/teleport.cpp:362-377",
-        "native/services/world/teleport.cpp:438-451"
+        "native/services/world/teleport.cpp:141-147",
+        "native/services/world/teleport.cpp:177-192",
+        "native/services/world/teleport.cpp:224-237",
+        "native/services/world/teleport.cpp:344",
+        "native/services/world/teleport.cpp:367-382",
+        "native/services/world/teleport.cpp:443-456"
       ],
       "confidence": "checked",
       "note": "The declaration is shared. Only a qualified hosted or dedicated server world with the expected stock program, writable Teleport slot and matching layout can publish the private recovery service. Rider admission is checked separately."
@@ -1097,12 +1097,12 @@
             "world/record.data"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:31 keen::ecs::Teleport hash 0x23384d40",
-            "native/services/world/teleport.cpp:37 Teleport size 80",
-            "native/services/world/teleport.cpp:714 checkpoint record kind 0x10, size 0x10, entity at +0xC",
-            "native/services/world/teleport.cpp:285 CurrentTransform at least 52 bytes"
+            "native/services/world/teleport.cpp:33 keen::ecs::Teleport hash 0x23384d40",
+            "native/services/world/teleport.cpp:39 Teleport size 80",
+            "native/services/world/teleport.cpp:727 checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp:290 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:697-713",
+          "at": "native/services/world/teleport.cpp:710-726",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",
@@ -1122,8 +1122,8 @@
       "evidence": [
         "native/services/world/world.cpp:86",
         "native/services/world/world.cpp:126-130",
-        "native/services/world/teleport.cpp:318-336",
-        "native/services/world/teleport.cpp:697-713",
+        "native/services/world/teleport.cpp:323-341",
+        "native/services/world/teleport.cpp:710-726",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
@@ -1825,7 +1825,7 @@
         "sigdb/symbols/server.d/world.json:443",
         "native/services/world/rider_rock_check.cpp:21-26",
         "native/services/world/rider_recovery.h:159-163",
-        "docs/re/rider-recovery.md:251"
+        "docs/re/rider-recovery.md:271"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."

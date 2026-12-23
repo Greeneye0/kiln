@@ -228,10 +228,11 @@ void voluntary_refused(uint32_t rider, const char* why) {
     KW_I("rider recovery: rider %u voluntary exit refused: %s", rider, why);
 }
 
-// The exit a mod chose through kiln.attachments end_as: the player gets off, as with VOLUNTARY, and LetGo keeps no hold.
+// The exit a mod chose through kiln.attachments end_as, or a teleport: the player gets off, as with VOLUNTARY, and LetGo
+// keeps no hold.
 KilnResult KILN_CALL prepare_exit(KilnHandle token, uint32_t exit) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
-    if (exit > KILN_ATTACH_EXIT_LET_GO) return KILN_ERR_INVALID_ARGUMENT;
+    if (exit > KILN_ATTACH_EXIT_LET_GO && exit != KILN_ATTACH_EXIT_TELEPORTED) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t rider = recovery.rider_of(token);
     KilnTickInfo tick{};
     auto game = frame();
