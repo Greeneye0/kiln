@@ -50,6 +50,13 @@ const SAVE: &str = "savegame/3ad85aea";
 const WORLD: &str = "kiln/data/worlds/3ad85aea/7/world.json";
 const ADMIN: &str = "kiln/data/kiln-admin/config.json";
 const CHESTS: &str = "kiln/data/chestmod/chests.json";
+const REGIONS: &str = "kiln/data/kiln.build/regions/3ad85aea.json";
+const SPAWNED: &str = "kiln/data/spawn/3ad85aea.json";
+/// A file in each folder that holds Kiln's records of the world.
+const RECORDS: [&str; 6] = [WORLD, "kiln/data/worldtables/worlds/3ad85aea.json", REGIONS, "kiln/data/kiln.terrain/3ad85aea/mod.json",
+    "kiln/data/kiln.build/transient/3ad85aea.log", SPAWNED];
+/// Beside two of them, and not a record of the world.
+const DEBUG: &str = "kiln/data/kiln.build/debug.json";
 
 /// A stopped server with a world and mod data, in a folder of its own that goes with it.
 struct Server {
@@ -243,6 +250,8 @@ fn a_damaged_archive_changes_nothing() {
     s.assert_refused(&name, &["tar failed", "nothing was changed"]);
 }
 
+const LACKS: &str = "Kiln's records of the world that the backup lacks were put aside";
+
 /// Restores `name`, a backup with a save and without Kiln's world records, over [`Server::play_on`]: today's records
 /// leave with today's save, the admin's settings stay, and a failure while moving puts both back.
 fn assert_records_put_aside(s: &Server, name: &str) {
@@ -251,7 +260,7 @@ fn assert_records_put_aside(s: &Server, name: &str) {
     FAIL_PLACING.set(None);
     let (r, last) = s.restore(name);
     r.unwrap();
-    assert!(last.contains("holds no world records: today's were put aside"), "{last}");
+    assert!(last.contains(LACKS), "{last}");
     assert!(!s.dir.join("kiln/data/worlds").exists());
     assert_eq!(s.get(ADMIN), b"admin settings of today");
     let kept = s.kept();
@@ -271,22 +280,56 @@ fn a_tarball_without_kiln_data_puts_todays_world_records_aside() {
     assert_eq!(s.get(SAVE), b"world of the backup");
 }
 
+/// Today has all of Kiln's records of the world, the backup two of the six folders: all six are exchanged with the save.
 #[test]
-fn a_tarball_without_world_records_puts_todays_aside() {
+fn a_tarball_exchanges_every_record_of_the_world_with_the_save() {
     let s = Server::empty();
     s.put(SAVE, b"world of the backup");
     s.put(CHESTS, b"chests of the backup");
+    s.put(REGIONS, b"records of the backup");
+    s.put(SPAWNED, b"records of the backup");
     let name = s.backup();
     s.play_on();
+    for rel in RECORDS {
+        s.put(rel, b"records of today");
+    }
+    s.put("kiln/data/spawn/ffff0000.json", b"a world the backup lacks");
+    s.put(DEBUG, b"no record");
     s.put(CHESTS, b"chests of today");
-    assert_records_put_aside(&s, &name);
+    // all of today's records are out; the save is in; the first of the backup's records is in; all of them are
+    for at in ["savegame", "kiln/data/kiln.build/regions", "kiln/data/spawn", CHESTS] {
+        FAIL_PLACING.set(Some(at.into()));
+        s.assert_refused(&name, &["everything was put back"]);
+    }
+    FAIL_PLACING.set(None);
+    let (r, last) = s.restore(&name);
+    r.unwrap();
+    assert!(last.contains(LACKS), "{last}");
     assert_eq!(s.get(SAVE), b"world of the backup");
     assert_eq!(s.get(CHESTS), b"chests of the backup");
+    assert_eq!(s.get(ADMIN), b"admin settings of today");
+    assert_eq!(s.get(DEBUG), b"no record");
+    assert!(!s.dir.join("kiln/data/spawn/ffff0000.json").exists());
+    let kept = s.kept();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    for rel in RECORDS {
+        if [REGIONS, SPAWNED].contains(&rel) {
+            assert_eq!(s.get(rel), b"records of the backup", "{rel}");
+        } else {
+            assert!(!s.dir.join(rel).exists(), "{rel}");
+        }
+        let aside = kept[0].join("kiln-data").join(rel.strip_prefix("kiln/data/").unwrap());
+        assert_eq!(std::fs::read(&aside).unwrap(), b"records of today", "{rel}");
+    }
+    s.assert_no_staging();
 }
 
 #[test]
 fn a_restore_onto_a_server_without_a_world_brings_everything() {
     let s = Server::new();
+    // one folder with a record of the world and something else
+    s.put(REGIONS, b"records of the backup");
+    s.put(DEBUG, b"no record");
     let name = s.backup();
     std::fs::remove_dir_all(s.dir.join("savegame")).unwrap();
     std::fs::remove_dir_all(s.dir.join("kiln")).unwrap();
@@ -295,6 +338,8 @@ fn a_restore_onto_a_server_without_a_world_brings_everything() {
     // nothing was replaced: no folder of replaced files is left
     assert_eq!(last, format!("restored {name}"));
     assert!(s.kept().is_empty());
+    assert_eq!(s.get(REGIONS), b"records of the backup");
+    assert_eq!(s.get(DEBUG), b"no record");
     assert_eq!(s.get(SAVE), noise(1));
     assert_eq!(s.get(WORLD), b"records of the backup");
     assert_eq!(s.get(ADMIN), b"admin settings of the backup");
@@ -585,7 +630,7 @@ fn a_tarball_that_holds_only_a_link_to_the_world_records_has_none() {
     s.put(WORLD, b"records of today");
     let (r, last) = s.restore(&name);
     r.unwrap();
-    assert!(last.contains("holds no world records: today's were put aside"), "{last}");
+    assert!(last.contains(LACKS), "{last}");
     assert_eq!(s.get(SAVE), b"world of the backup");
     assert!(!is_link(&s.dir.join("kiln/data/worlds")));
     assert_eq!(std::fs::read(elsewhere.join("3ad85aea/7/world.json")).unwrap(), b"records of today");
@@ -668,12 +713,19 @@ fn a_damaged_kiln_backup_changes_nothing() {
     s.assert_refused(&name, &["lists no files", "nothing was changed"]);
 }
 
+/// Of Kiln's records of the world a Kiln.Saves backup only ever holds `worlds`: the others stay.
 #[test]
 fn a_kiln_backup_without_world_records_puts_todays_aside() {
     let s = Server::new();
     let name = saves_backup(&s, &[SAVES_WORLD]);
     s.play_on();
+    for rel in RECORDS {
+        s.put(rel, b"records of today");
+    }
     assert_records_put_aside(&s, &name);
+    for rel in &RECORDS[1..] {
+        assert_eq!(s.get(rel), b"records of today", "{rel}");
+    }
     assert_eq!(s.get("savegame/world0.ksd"), SAVES_WORLD.1);
 }
 
