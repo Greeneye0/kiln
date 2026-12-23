@@ -1,5 +1,8 @@
 # Quests (Kiln.Quests): part 3 of 3
 
+## QuestFailedEvent — A quest is about to fail.
+- `Reason { get; } -> string` — Why it fails (may be empty).
+
 ## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
 - `QuestHolder()`
 - `QuestHolder(string Key, ulong Account, EntityId Entity)`
