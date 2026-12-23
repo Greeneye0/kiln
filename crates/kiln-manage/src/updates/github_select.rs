@@ -498,6 +498,7 @@ pub(super) fn compatibility_for_kind(declared: Option<&Declared>, api_version: &
 }
 
 /// The candidate does not load here ([`compatibility_for_kind`]), and an update of Kiln would bring one that loads it.
+#[cfg(feature = "mod-updates")]
 pub(crate) fn asks_newer_kiln(declared: &Declared, api_version: &str, kind: ModKind) -> bool {
     let Some(current) = SemVersion::try_parse(api_version) else { return false };
     let Ok(requirement) = ApiRequirement::try_parse(&declared.api_version) else { return false };
@@ -509,6 +510,7 @@ pub(crate) fn asks_newer_kiln(declared: &Declared, api_version: &str, kind: ModK
 }
 
 /// It does not load here either, and an update of Kiln is no help: it is made for an older one.
+#[cfg(feature = "mod-updates")]
 pub(crate) fn asks_older_kiln(declared: &Declared, api_version: &str, kind: ModKind) -> bool {
     compatibility_for_kind(Some(declared), api_version, None, kind) == Compatibility::Incompatible && !asks_newer_kiln(declared, api_version, kind)
 }
