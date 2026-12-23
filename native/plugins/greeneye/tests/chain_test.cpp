@@ -66,7 +66,7 @@ __declspec(noinline) uint64_t touch(uint64_t v) { return v ^ 0x5A5Aull; }
     __declspec(noinline) uint64_t site##K(uint64_t a, uint64_t b) { return game##K(a, b) + 1; }
 GAME(1) GAME(2) GAME(3) GAME(4) GAME(5) GAME(6) GAME(7) GAME(8) GAME(9) GAME(10) GAME(11) GAME(12) GAME(13) GAME(14)
 GAME(15) GAME(16) GAME(17) GAME(18) GAME(19) GAME(20) GAME(21) GAME(22) GAME(23) GAME(24) GAME(25) GAME(26) GAME(27)
-GAME(28) GAME(29) GAME(30) GAME(31) GAME(32) GAME(33)
+GAME(28) GAME(29) GAME(30) GAME(31) GAME(32) GAME(33) GAME(34)
 }
 // A function Greeneye's loader finds by the pattern of the game's UiCommandLoop (hot::InstallSafePoint), and one with a long
 // body of nops that is never run (a place inside a function to hook).
@@ -231,10 +231,11 @@ uint8_t* const g_game[] = {nullptr, (uint8_t*)&game1, (uint8_t*)&game2, (uint8_t
                            (uint8_t*)&game16, (uint8_t*)&game17, (uint8_t*)&game18, (uint8_t*)&game19, (uint8_t*)&game20,
                            (uint8_t*)&game21, (uint8_t*)&game22, (uint8_t*)&game23, (uint8_t*)&game24, (uint8_t*)&game25,
                            (uint8_t*)&game26, (uint8_t*)&game27, (uint8_t*)&game28, (uint8_t*)&game29, (uint8_t*)&game30,
-                           (uint8_t*)&game31, (uint8_t*)&game32, (uint8_t*)&game33};
+                           (uint8_t*)&game31, (uint8_t*)&game32, (uint8_t*)&game33, (uint8_t*)&game34};
 const Fn g_site[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11, &site12,
                      &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22, &site23, &site24,
-                     &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33};
+                     &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33,
+                     &site34};
 uintptr_t at(int k) { return reinterpret_cast<uintptr_t>(g_game[k]); }
 // What game function K gives for (a, b), and what its call site gives.
 uint64_t want(int k, uint64_t a, uint64_t b) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
@@ -1125,7 +1126,7 @@ void scenario_held_registers() {
 
 // 21. The game's function raises an exception behind the redirect: the mod's detour can catch it, and the site runs on
 __declspec(noinline) uint64_t game_raises(uint64_t a, uint64_t b) {
-    ++g_real[34];
+    ++g_real[47];
     if (a == 9) RaiseException(0xE0004B49, 0, 0, nullptr);
     return touch(a + b) + 34;
 }
@@ -1157,6 +1158,61 @@ void scenario_held_exception() {
           "the mod redirects it");
     check(site_raises(9, 1) == 78 && site_raises(9, 2) == 78, "the detour catches what the game's function raises");
     check(site_raises(2, 3) == ((2 + 3) ^ 0x5A5Aull) + 34 + 1, "and the next call runs as before");
+}
+
+// 22. Four threads make the call while Kiln's link goes and comes back and a second mod joins: no call is lost or run
+// twice, and from the moment a mod's redirect is in, every call goes through it
+void scenario_held_churn() {
+    std::puts("== 22 Kiln's link goes and comes under threads that make the call");
+    uint8_t* const call = site_call(34);
+    const auto site = reinterpret_cast<uintptr_t>(call);
+    check(M<36>::install(call), "a Kiln mid link is on the call");
+    gh::g_owners["h1"] = 72;
+    gh::g_owners["h2"] = 73;
+    gh::Mod one("h1"), two("h2");
+    D<55>::tag = '1';
+    D<56>::tag = '2';
+    check(one.start([](const GreeneyeHost* h) { return redirect<55>(h, site_call(34)); }), "a mod redirects it");
+    uintptr_t now = 0;
+    check(chain::redirect_call(1, site, 0, 0, &now) == KILN_OK && now != at(34), "asked, the registry names the mod's thunk");
+    const uintptr_t thunk = now;
+    check(chain::redirect_call(1, site, at(34), at(1), &now) == KILN_ERR_UNAVAILABLE && now == thunk,
+          "a redirect from what the call no longer goes to is refused");
+    check(chain::redirect_call(1, site, 0, at(1), &now) == KILN_ERR_INVALID_ARGUMENT, "so is one that names no from");
+    check(chain::redirect_call(72, site, at(34), thunk, &now) == KILN_OK && now == thunk, "the same redirect again changes nothing");
+    static std::atomic<bool> stop{false};
+    static std::atomic<int> issued{0}, wrong{0};
+    stop = false;
+    issued = 0;
+    wrong = 0;
+    const int real = g_real[34], first = D<55>::calls;
+    std::vector<std::thread> callers;
+    for (int t = 0; t < 4; ++t)
+        callers.emplace_back([] {
+            for (unsigned n = 1; !stop; ++n) {
+                if (n % 64 == 0) Sleep(1);
+                const uint64_t v = site34(3, 4);
+                if (v != want(34, 3, 4) + 1001 && v != want(34, 3, 4) + 2001) ++wrong;
+                ++issued;
+            }
+        });
+    while (issued < 200) Sleep(1);
+    bool ok = true, joined = false;
+    for (int i = 0; i < 400; ++i) {
+        ok = chain::revoke(M<36>::handle) == KILN_OK && M<36>::install(site_call(34)) && ok;
+        if (i == 200) joined = two.start([](const GreeneyeHost* h) { return redirect<56>(h, site_call(34)); });
+    }
+    const int after = issued;
+    while (issued < after + 300) Sleep(1);
+    stop = true;
+    for (auto& t : callers) t.join();
+    check(ok && joined, "the link goes and comes back 400 times, a second mod joins in between");
+    check(g_real[34] - real == issued && D<55>::calls - first == issued && wrong == 0,
+          "every call ran the first mod's detour and the game once",
+          std::to_string(g_real[34] - real) + " game, " + std::to_string(D<55>::calls - first) + " detour, " +
+              std::to_string(issued.load()) + " calls, " + std::to_string(wrong.load()) + " wrong");
+    check(D<56>::calls > 0 && D<56>::calls < issued, "the second mod's ran from when it joined", std::to_string(D<56>::calls.load()));
+    call_site_check<34>("in the end all three run", "K21", 2);
 }
 }  // namespace
 
@@ -1198,8 +1254,9 @@ int main(int argc, char** argv) {
                      {"held-during-start", scenario_held_during_start},
                      {"held-owner-gone", scenario_held_owner_gone}, {"held-twice", scenario_held_twice},
                      {"held-race", scenario_held_race},         {"held-skip", scenario_held_skip},
-                     {"held-registers", scenario_held_registers}, {"held-exception", scenario_held_exception}};
-    for (int k = 21; k <= 33; ++k) site_call(k);
+                     {"held-registers", scenario_held_registers}, {"held-exception", scenario_held_exception},
+                     {"held-churn", scenario_held_churn}};
+    for (int k = 21; k <= 34; ++k) site_call(k);
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {
