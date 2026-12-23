@@ -84,13 +84,17 @@ public readonly record struct AnimationStart
     /// <param name="delay">From this server step on.</param>
     /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
     [ServerOnly, TickThreadOnly]
-    public static AnimationStart In(TimeSpan delay) => new() { At = ActorAnimations.ServerClock() + delay };
+    public static AnimationStart In(TimeSpan delay) => FromNow(delay.Ticks);
 
     /// <summary>A while ago: the animation begins that far in.</summary>
     /// <param name="played">How much of it is over by this server step.</param>
     /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
     [ServerOnly, TickThreadOnly]
-    public static AnimationStart Ago(TimeSpan played) => In(-played);
+    public static AnimationStart Ago(TimeSpan played) => FromNow(-(Int128)played.Ticks);
+
+    // Past the ends of a TimeSpan it stays at them: TimeSpan.MaxValue waits until the mod sets another start.
+    private static AnimationStart FromNow(Int128 ticks) =>
+        new() { At = ActorAnimations.ServerClock() is { } now ? new TimeSpan((long)Int128.Clamp(now.Ticks + ticks, long.MinValue, long.MaxValue)) : null };
 }
 
 public static unsafe partial class PlayerAnimStates
@@ -378,7 +382,9 @@ public static unsafe partial class ActorAnimations
         public long? Start;  // nanoseconds of the server's clock, as a ticket's Time
         public bool Fixed;   // the mod gave the start, or the actor has played it
 
-        public void BeginAt(TimeSpan at) => (Start, Fixed, Changed) = (at.Ticks * TimeSpan.NanosecondsPerTick, true, true);
+        // A TimeSpan reaches a hundred times further than nanoseconds do: beyond them it stays at the last one.
+        public void BeginAt(TimeSpan at) =>
+            (Start, Fixed, Changed) = ((long)Int128.Clamp((Int128)at.Ticks * TimeSpan.NanosecondsPerTick, long.MinValue, long.MaxValue), true, true);
 
         public int IndexOf(ModContext owner, string input) =>
             Array.IndexOf(Ids, PlayerAnimStates.IdOf(PlayerAnimStates.Derive(owner.Info.Id, "input", input)));

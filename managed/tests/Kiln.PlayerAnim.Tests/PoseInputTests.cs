@@ -269,6 +269,23 @@ public sealed unsafe class PoseInputTests
     });
 
     [Fact]
+    public void A_start_beyond_the_clock_stays_at_its_end() => Run((kiln, mod) =>
+    {
+        _clock = 10_000_000_000;
+        kiln.As(mod, () =>
+        {
+            Assert.Equal(TimeSpan.MaxValue, AnimationStart.In(TimeSpan.MaxValue).At);
+            Assert.Equal(TimeSpan.MaxValue, AnimationStart.Ago(TimeSpan.MinValue).At);
+            Assert.Equal(TimeSpan.MinValue + TimeSpan.FromSeconds(10), AnimationStart.In(TimeSpan.MinValue).At);
+        });
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPoseFrom(Rider, "fall", AnimationStart.In(TimeSpan.MaxValue)).Lease!);
+        kiln.Step(2);
+        LastStart((float)(long.MaxValue / 1e9)); // not a moment long ago
+        Assert.True(kiln.As(mod, () => ActorAnimations.SetStart(pose, new AnimationStart { At = TimeSpan.MinValue })));
+        LastStart((float)(long.MinValue / 1e9));
+    });
+
+    [Fact]
     public void Without_a_start_it_is_known_once_the_pose_plays() => Run((kiln, mod) =>
     {
         _clock = 4_000_000_000;
