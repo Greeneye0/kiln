@@ -760,7 +760,7 @@ clip from `Play`. A state cooked with `"restart": false` stays as it is.
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
-    public static bool Again(EntityId pegasus) => ActorAnimations.Restart(pegasus);
+    public static bool Again(EntityId flyer) => ActorAnimations.Restart(flyer);
 }
 ```
 

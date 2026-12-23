@@ -83,6 +83,7 @@ class RenderModel:
     guid: str
     desc: dict          # decoded keen::RenderModel
     data: bytes         # the renderData content blob
+    groups: dict = None  # decoded vertex groups, kept for a caller that reads them more than once (decode_group)
 
     @property
     def lods(self):
@@ -136,11 +137,13 @@ def unpack_pos21(lo, hi, scale, offset):
 
 
 def pack_pos21(p, scale, offset):
-    q = []
-    for i in range(3):
-        u = (p[i] - offset[i]) / scale[i] if scale[i] else 0.0
-        q.append(max(0, min(Q21, int(round(u * Q21)))))
-    x, y, z = q
+    sx, sy, sz = scale[0], scale[1], scale[2]
+    x = round((p[0] - offset[0]) / sx * Q21) if sx else 0
+    y = round((p[1] - offset[1]) / sy * Q21) if sy else 0
+    z = round((p[2] - offset[2]) / sz * Q21) if sz else 0
+    x = 0 if x < 0 else Q21 if x > Q21 else x
+    y = 0 if y < 0 else Q21 if y > Q21 else y
+    z = 0 if z < 0 else Q21 if z > Q21 else z
     lo = (x << 11) | (y >> 10)
     hi = z | ((y & 0x3FF) << 21)
     return lo, hi
@@ -160,18 +163,45 @@ def unpack_1010102(u):
 
 
 def pack_1010102(x, y, z, w):
-    def e(f):
-        i = int(round(max(-1.0, min(1.0, f)) * 511))
-        return i & 0x3FF
-    return e(x) | (e(y) << 10) | (e(z) << 20) | ((int(w) & 3) << 30)
+    # min(1.0, f) then max(-1.0, ...), written out; "f < 1.0" keeps what min() does with a NaN
+    x = x if x < 1.0 else 1.0
+    y = y if y < 1.0 else 1.0
+    z = z if z < 1.0 else 1.0
+    return ((round((x if x > -1.0 else -1.0) * 511) & 0x3FF) | ((round((y if y > -1.0 else -1.0) * 511) & 0x3FF) << 10)
+            | ((round((z if z > -1.0 else -1.0) * 511) & 0x3FF) << 20) | ((int(w) & 3) << 30))
 
 
 def _half(b, o):
     return struct.unpack_from("<e", b, o)[0]
 
 
+# The same values as unpack_pos21 and unpack_1010102, a whole stream at a time: tables for what has few values, one struct per element.
+_SNORM10 = tuple(_sn10(v) for v in range(1024))
+_SNORM_W = (0.0, 1.0, -2.0, -1.0)
+_UNORM8 = tuple(c / 255.0 for c in range(256))
+_U32X2, _U32, _F16X2, _F16X4, _U8X4, _U8X8 = (struct.Struct(f) for f in ("<II", "<I", "<ee", "<eeee", "<4B", "<8B"))
+
+
+def _elements_of(element, buf, n):
+    """The first n elements of a stream, as `element` unpacks them. A stream cut short fails the way reading element by element does."""
+    if len(buf) != n * element.size:
+        return (element.unpack_from(buf, element.size * i) for i in range(n))
+    return element.iter_unpack(buf)
+
+
 def decode_group(m, mesh):
-    """Vertex attributes of the group a mesh belongs to -> dict of lists."""
+    """Vertex attributes of the group a mesh belongs to -> dict of lists. A model with a `groups` dict (validate) keeps what it decoded there."""
+    cache = m.groups
+    if cache is None:
+        return _decode_group(m, mesh)
+    key = (mesh["vertexDataByteOffset"], mesh["vertexCount"], mesh["vertexFormat"], mesh["positionQuantization"])
+    got = cache.get(key)
+    if got is None:
+        got = cache[key] = _decode_group(m, mesh)
+    return dict(got)  # the caller adds keys; the lists are read only
+
+
+def _decode_group(m, mesh):
     d = m.desc
     fmt = mesh["vertexFormat"]
     if fmt not in STREAMS:
@@ -186,16 +216,21 @@ def decode_group(m, mesh):
         buf = m.data[o:o + n * size]
         if attr == "position":
             if mesh["positionQuantization"] == "x21y21z21_unorm":
-                out["positions"] = [unpack_pos21(*struct.unpack_from("<II", buf, 8 * i), sc, of) for i in range(n)]
+                sx, sy, sz = sc
+                ox, oy, oz = of
+                out["positions"] = [(ox + (lo >> 11) / Q21 * sx, oy + (((lo & 0x7FF) << 10) | ((hi >> 21) & 0x3FF)) / Q21 * sy, oz + (hi & 0x1FFFFF) / Q21 * sz)
+                                    for lo, hi in _elements_of(_U32X2, buf, n)]
             else:
-                out["positions"] = [(_half(buf, 8 * i), _half(buf, 8 * i + 2), _half(buf, 8 * i + 4)) for i in range(n)]
+                out["positions"] = [(x, y, z) for x, y, z, _ in _elements_of(_F16X4, buf, n)]
         elif attr in ("normal", "tangent"):
-            vals = [unpack_1010102(struct.unpack_from("<I", buf, 4 * i)[0]) for i in range(n)]
-            out[attr + "s"] = vals
+            out[attr + "s"] = [(_SNORM10[u & 0x3FF], _SNORM10[(u >> 10) & 0x3FF], _SNORM10[(u >> 20) & 0x3FF], _SNORM_W[u >> 30])
+                               for u, in _elements_of(_U32, buf, n)]
         elif attr == "color":
-            out["colors"] = [tuple(c / 255.0 for c in buf[4 * i:4 * i + 4]) for i in range(n)]
+            c = _UNORM8
+            out["colors"] = [(c[r], c[g], c[b], c[a]) for r, g, b, a in _elements_of(_U8X4, buf, n)] if len(buf) == 4 * n \
+                else [tuple(x / 255.0 for x in buf[4 * i:4 * i + 4]) for i in range(n)]
         elif attr == "texcoord":
-            out["uvs"] = [(_half(buf, 4 * i), _half(buf, 4 * i + 2)) for i in range(n)]
+            out["uvs"] = list(_elements_of(_F16X2, buf, n))
         o += n * size
     if o - base != n * mesh["vertexStride"]:
         raise ValueError(f"streams {o - base} B != vertexCount x stride {n * mesh['vertexStride']}")
@@ -213,11 +248,17 @@ def skin_of(m, mesh):
     d = m.desc
     st = d["skinningData"]["start"] + 8 * mesh["skinVertexOffset"]
     smap = d["skinningMap"]
+    n = mesh["vertexCount"]
+    jm = tuple(smap[i] if i < len(smap) else 0 for i in range(256))
+    w = _UNORM8
+    stream = m.data[st:st + 8 * n]
+    if len(stream) != 8 * n:  # a stream cut short: what is there, as vertex by vertex reads it
+        rows = [m.data[st + 8 * v:st + 8 * v + 8] for v in range(n)]
+        return [tuple(jm[i] for i in b[:4]) for b in rows], [tuple(w[x] for x in b[4:8]) for b in rows]
     joints, weights = [], []
-    for v in range(mesh["vertexCount"]):
-        b = m.data[st + 8 * v:st + 8 * v + 8]
-        joints.append(tuple(smap[i] if i < len(smap) else 0 for i in b[:4]))
-        weights.append(tuple(w / 255.0 for w in b[4:8]))
+    for a, b, c, e, f, g, h, i in _U8X8.iter_unpack(stream):
+        joints.append((jm[a], jm[b], jm[c], jm[e]))
+        weights.append((w[f], w[g], w[h], w[i]))
     return joints, weights
 
 
@@ -346,16 +387,18 @@ def winding_check(tri):
         P, N, I = s["positions"], s.get("normals"), s["indices"]
         if not N:
             continue
-        for t in range(0, len(I) - 2, 3):
-            a, b, c = P[I[t]], P[I[t + 1]], P[I[t + 2]]
-            u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
-            v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
-            fn = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-            if fn == (0, 0, 0):
+        for i0, i1, i2 in zip(I[0::3], I[1::3], I[2::3]):
+            ax, ay, az = P[i0][:3]
+            bx, by, bz = P[i1][:3]
+            cx, cy, cz = P[i2][:3]
+            ux, uy, uz = bx - ax, by - ay, bz - az
+            vx, vy, vz = cx - ax, cy - ay, cz - az
+            fx, fy, fz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            if fx == 0 and fy == 0 and fz == 0:
                 continue
-            vn = [sum(N[I[t + k]][j] for k in range(3)) for j in range(3)]
+            n0, n1, n2 = N[i0], N[i1], N[i2]
             total += 1
-            agree += (fn[0] * vn[0] + fn[1] * vn[1] + fn[2] * vn[2]) > 0
+            agree += (fx * sum((n0[0], n1[0], n2[0])) + fy * sum((n0[1], n1[1], n2[1])) + fz * sum((n0[2], n1[2], n2[2]))) > 0
     return agree / total if total else None
 
 

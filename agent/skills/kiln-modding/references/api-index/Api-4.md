@@ -1,11 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## LibrarySubscription `0.2.64` — An owner-bound contribution.
-- `Dispose() -> void` — Stop future delivery.
-- `Readiness { get; } -> LibraryReadiness` — AcceptedPending transfers ownership.
-- `Reason { get; } -> string` — Human-readable explanation of the registration status.
-- `Status { get; } -> LibraryStatus` — Current registration status or the original reason a request was refused.
-
 ## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
 enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
 
@@ -278,6 +272,7 @@ enum: None, LoopWait, MessageWait, ServerWait, TaskWorkers
 
 ## PersonalAttribute `0.2.56` — The author's hint that an entry (or a whole section or config class) is the player's own choice, such as something that only changes what that player sees.
 - `PersonalAttribute(string? why = null)`
+- `ServerReads { get; set; } -> bool` `upcoming` — The server this player joins may read the entry (`ConfigFile.PlayerValue`): the player's game sends its value there...
 - `Why { get; } -> string` — The reason as given, trimmed; "" when there is none.
 
 ## PickupReevaluationResult `0.2.4` — What `Decisions.ReevaluatePickup` did.
@@ -299,6 +294,17 @@ enum: None, LoopWait, MessageWait, ServerWait, TaskWorkers
 - `static Of(EntityId player) -> PlayerRef` — The player whose session entity this is; `PlayerRef.None` when it is not a player in game.
 - `Resolve() -> PlayerRef` — The same person, with their current session entity (`EntityRef.None` when offline).
 - `SteamId { get; init; } -> ulong` — SteamID64; 0 when unknown.
+
+## PlayerSettingChangedEvent `upcoming` — Server: what a player has for an entry marked `[Personal(ServerReads = true)]` changed (`ConfigFile.PlayerValue` answers something new): their game's values arrived...
+- `Config { get; } -> ConfigFile` — The config that holds the entry.
+- `ModId { get; } -> string` — The id of the mod that owns `PlayerSettingChangedEvent.Config`.
+- `Path { get; } -> string` — The entry's dotted key path ("flight.camera").
+- `Player { get; } -> EntityId` — The player's entity in the server world.
+- `Source { get; } -> PlayerSettingSource` — Where `PlayerSettingChangedEvent.Value` came from.
+- `Value { get; } -> object?` — The value now, of the entry's own type.
+
+## PlayerSettingSource `upcoming` — Where the value `ConfigFile.PlayerValue` answers came from.
+enum: Default, Player, Locked
 
 ## `Point<TIn, TOut>` — A point a mod defined: it asks it with `Point.Decide` whenever its rule applies.
 - `AllowRefuse { get; } -> bool` — Whether a link may refuse: a `PointVerdict.Refuse` then ends the chain with `PointOutcome.Refused`.

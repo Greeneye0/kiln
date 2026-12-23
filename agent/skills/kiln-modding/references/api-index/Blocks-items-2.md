@@ -1,5 +1,14 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
+## LootPick — What one roll of a `LootTableBlock` does.
+enum: Each, One
+
+## LootStack — What a roll gave: an item, by the name the game and `Items.Give` know it by, and how many.
+- `LootStack()`
+- `LootStack(string Item, int Count)`
+- `Count { get; init; } -> int` — How many, 1..65535.
+- `Item { get; init; } -> string` — The item's name in the game.
+
 ## LootTableBlock — A table of what drops.
 - `DropsLike { get; init; } -> ItemRef?` — Not a field of a loot table: see `DropPlace.DropsLike`.
 - `Entries { get; init; } -> IReadOnlyList<LootEntry>` — What can come up.
@@ -110,6 +119,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `Sheltered { get; init; } -> bool?` — A player crafts it only under a roof, the game's rule for most bench recipes.
 - `Station { get; init; } -> StationRef` — `Stations.Hand`, a `GameWorkshops` constant, or a `StationBlock` of this mod.
 - `TrackCrafted { get; init; } -> bool` `0.2.14` — Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a `KnowledgeBlock` with...
+- `Unlock { get; init; } -> string?` `upcoming` — Who has it in the crafting menu.
 
 ## StationRef — Where a recipe is crafted: `"hand"`, a workshop's `"0x..."` id, or a station block by handle or name.
 - `StationRef()`
@@ -192,6 +202,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 
 ## VisualBlock — What an item looks like.
 - `Animated { get; init; } -> AnimatedModel?` — A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip.
+- `Carry { get; init; } -> CarryStyle?` `upcoming` — How the item is carried: the pose a player takes with it, as with the game's weapons of that family (...
 - `Dropped { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose model this item shows lying on the ground.
 - `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder (then `clients: mod`).
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection...

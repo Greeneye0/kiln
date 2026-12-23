@@ -6742,6 +6742,7 @@
       "reasonModChanged": "the mod changed since its last cook",
       "reasonGameChanged": "the game was updated since its last cook",
       "reasonLastFailed": "its last cook failed",
+      "reasonNewerKiln": "it needs a newer Kiln than the one it was cooked with",
       "reasonFilesGone": "its cooked files are gone or were changed",
       "reasonAsked": "you asked",
       "notCookedText": "{name}:\n{error}",

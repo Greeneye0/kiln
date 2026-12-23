@@ -2,7 +2,9 @@
 
 ## Audio `0.2.56` — The game's audio as events: what the game's sounds do that a mod may follow.
 - `static GamepadVibrationAvailable { get; } -> bool` — True where `Audio.OnGamepadVibration` reports: a game client whose Kiln has kiln.audio's vibration report...
+- `static GameSoundsAvailable { get; } -> bool` `upcoming` — True where `Audio.OnGameSound` reports: a game client whose Kiln has kiln.audio's game-sound report...
 - `static OnGamepadVibration(Action<GamepadVibrationEvent> handler) -> IDisposable` — Calls `handler` for every sound the game sends to a controller's vibration output (a hit, a heavy landing, a...
+- `static OnGameSound(Action<GameSoundEvent> handler) -> IDisposable` `upcoming` — Calls `handler` for every sound the game is about to start on this client, before it starts: footsteps and hooves...
 
 ## AudioStatus — kiln.audio's state (client side), from `Sound.Status`.
 - `AudioStatus(bool Available, bool SoundSystem, bool Voiceover, bool Narration, bool VoiceoverManager, bool Frames, int MainThread, uint VoiceLanguageId, string VoiceLanguage, float VoiceoverVolume, uint LoreMode, uint LoreQueued, uint Live, ulong Played, ulong Failed, ulong GameStarts, ulong GameStartsOffMainThread, uint GameThreads, IReadOnlyList<uint> Scenes)`
@@ -54,25 +56,39 @@
 - `Positional { get; init; } -> bool` — The sound plays at `Position` (with the distances below); else it plays at the listener (a 2D sound).
 - `Sound { get; init; } -> Guid` — The sound resource played as vibration (the container's sound, or its extra-rumble clip; see `ExtraRumble`).
 
+## GameSoundEvent `upcoming` — A sound the game is about to start on this client (`Audio.OnGameSound`): which cue, whose it is, where, and how loud.
+- `AttachedTo { get; } -> EntityId` — The entity the sound is attached to and moves with; `EntityId.None` for a sound played at a place.
+- `DisplayName { get; } -> string` — The cue's GUID as text (the game keeps no name for it on a client); never null.
+- `Entity { get; } -> EntityId` — Whose sound it is, as the client world numbers entities (what `Sound.PlayOn` takes): the entity the game names as...
+- `FromAnimation { get; } -> bool` — The sound comes from an animation's notifier event (a clip's or an action's).
+- `Position { get; } -> WorldPosition?` — Where it starts, in metres; null for a sound with no place.
+- `Scene { get; } -> SoundScene?` — The game's sound scene it plays in; null for one Kiln does not know (character creation, voice chat).
+- `Sound { get; } -> SoundId` — The cue the game starts (a SoundContainerResource).
+- `Volume { get; set; } -> float` — How loud the game is about to start it, 0 to 1.
+
 ## Sound — Play sounds and music: 2D (UI), at a world position, attached to an entity, or in Kiln's music slot.
 - `static Available { get; } -> bool` — Client: kiln.audio runs and the game's sound system is captured (capabilities `kiln.audio`, `audio.play`).
 - `static Describe(SoundId cue) -> CueInfo?` — What a mod's cook says about a cue (null: not a cooked cue of a loaded mod, e.g. vanilla).
 - `static Info(SoundHandle h) -> SoundInfo?` — Details of a handle (client), null when unknown.
 - `static IsPlaying(SoundHandle h) -> bool` — True while the sound is queued or playing (false once a one-shot ended, after `Sound.Stop`, for unknown handles, and...
+- `static PitchOf(SoundHandle h) -> float?` `upcoming` — The pitch set on a playing sound (`Sound.SetPitch`), during a fade the point it has reached.
 - `static Play2D(SoundId cue, float volume = 1, SoundScene? scene = null) -> SoundHandle` — A sound without a position (UI style).
 - `static PlayAt(SoundId cue, WorldPosition at, float volume = 1, float radius = 0) -> SoundHandle` — A positional sound at `at` (Game scene).
 - `static PlayFor(EntityId player, SoundId cue, float volume = 1) -> SoundHandle` — Server: a 2D sound for one player (their Kiln client).
+- `static PlayLoopOn(SoundId cue, EntityId entity, float volume = 1, float radius = 0) -> SoundHandle` `upcoming` — A looping sound that stays on `entity` for whoever comes near (a creature's wind, a burning golem).
 - `static PlayMusic(SoundId cue, float volume = 1, TimeSpan fadeIn = default(TimeSpan)) -> SoundHandle` — Music (the Music scene, the player's music slider) in Kiln's music slot: starting one stops the previous Kiln track...
 - `static PlayOn(SoundId cue, EntityId entity, float volume = 1) -> SoundHandle` — A positional sound that follows `entity` (client: a client-world entity; on a host the ids equal the server's).
 - `static Replace(SoundId cue, SoundId replacement) -> bool` — Makes the vanilla (or any) cue `cue` play `replacement`'s takes and settings: the replacement's...
 - `static Restore(SoundId cue) -> void` — Undoes `Sound.Replace` for `cue` (the calling mod's override).
+- `static SetPitch(SoundHandle h, float pitch, TimeSpan fade = default(TimeSpan)) -> void` `upcoming` — Changes a playing sound's pitch, which is its speed: 1 is the sound as recorded, 2 is twice as fast and an octave...
 - `static SetPosition(SoundHandle h, WorldPosition at) -> void` — Moves a playing sound (ends following an entity).
-- `static SetVolume(SoundHandle h, float volume, TimeSpan fade = default(TimeSpan)) -> void` — Changes a playing sound's volume (0..1), optionally fading.
+- `static SetVolume(SoundHandle h, float volume, TimeSpan fade = default(TimeSpan)) -> void` — Changes a sound's volume (0..1, clamped; a value that is not a number is ignored), optionally fading: Kiln moves it...
 - `static State(SoundHandle h) -> SoundState` — The handle's state (client).
 - `static Status { get; } -> AudioStatus?` — kiln.audio's state (client), null on a server or unsupported build.
 - `static StatusJson() -> string` — Diagnostics as JSON (status, recent handles, the game's own SoundStart threads).
 - `static Stop(SoundHandle h, TimeSpan fade = default(TimeSpan)) -> void` — Stops a sound (any thread on a client; tick thread for server handles).
 - `static StopAll(TimeSpan fade = default(TimeSpan)) -> int` — Stops every sound the calling mod started (client).
+- `static VolumeOf(SoundHandle h) -> float?` `upcoming` — The sound's volume now, 0 to 1, in the terms `Sound.SetVolume` and the play calls take (not times the cue's own...
 
 ## SoundEndReason — Why a sound is `SoundState.Stopped` or `SoundState.Failed`.
 enum: None, Finished, Stopped, EntityGone, StartFailed, NoSoundSystem, TimedOut, Replaced, Silent, Refused, WorldEnded, NotFound, Remote

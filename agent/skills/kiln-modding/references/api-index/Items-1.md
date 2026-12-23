@@ -112,7 +112,7 @@ enum: One, Half, All, CustomAmount, Destroy
 enum: None, Exact, WearWaivedByWorld, ModifiedByOtherMod, Partial
 
 ## CostKind `0.2.33` — What a cost does.
-enum: StackTake, GearWear, StackRefund, GearRestore
+enum: StackTake, GearWear, StackRefund, GearRestore, StackGive `upcoming`
 
 ## CostReceipt `0.2.33` — A cost's receipt: what was asked, what moved, and whether it happened.
 - `CostReceipt(ItemId Item, int Requested, int Taken, bool Committed)`

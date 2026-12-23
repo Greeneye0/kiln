@@ -45,6 +45,24 @@ enum: Own, Loading, Chosen, Refused
 ## CreatureModelStates `upcoming` — Display names of `CreatureModelState` values.
 - `static DisplayName(CreatureModelState state) -> string` — A readable name of `state`, never null or empty.
 
+## ModelColors `upcoming` — Colour and glow of one creature's own model (`Visuals.SetModelColors`).
+- `Duration { get; init; } -> TimeSpan?` — How long they stay; null (the default) until cleared.
+- `FadeSeconds { get; init; } -> float` — Seconds each client takes from what it shows to these colours, 0 to 60.
+- `Glow { get; init; } -> Color` — Multiplies the light the model's materials give off (their emissive).
+- `Priority { get; init; } -> int` — Between mods on one creature the higher priority shows, at the same priority the later call.
+- `Pulse { get; init; } -> ModelPulse?` — A beat of the glow that each client works out by itself; null (the default): steady.
+- `Tint { get; init; } -> Color` — Multiplies the model's colour.
+
+## ModelPulse `upcoming` — A beat of the glow (`ModelColors.Pulse`): it swells and falls between all of `ModelColors.Glow` and `Low` of it, once every `Seconds`.
+- `ModelPulse()`
+- `ModelPulse(float Low, float Seconds)`
+- `Low { get; init; } -> float` — The share of the glow at the bottom, 0 to 1.
+- `Seconds { get; init; } -> float` — One beat, 0.1 to 60.
+
+## ShownModelColors `upcoming` — What one creature is shown with (`Visuals.ModelColorsOf`).
+- `Colors { get; init; } -> ModelColors` — The colours that show.
+- `Mine { get; init; } -> bool` — True when they are the calling mod's; false when another mod's show, and always on a joined client.
+
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
 - `VisualColors(Color Color0, Color Color1, Color Color2)`
@@ -84,6 +102,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ClearItemColors(ItemInstanceRef item) -> bool` `0.2.54` — Removes the tint colours `Visuals.SetItemColors` kept on `item`; its wearer goes back to the item's dye within a...
 - `static ClearLocalHeldGlowPreview() -> void` `0.2.65` — Clears the calling mod's client-only local held-weapon glow preview on the local player, revealing any underlying...
 - `static ClearLocalPreview(VisualSlot slot) -> void` — Clears the calling mod's client-only local preview override for `slot` on the local player, revealing any underlying...
+- `static ClearModelColors(EntityId entity, float fadeSeconds = 0) -> void` `upcoming` — Ends the calling mod's colours on `entity`.
 - `static ColorsAvailable { get; } -> bool` `0.2.54` — True when tint colours (`Visuals.ColorsCapability`) are available in this process.
 - `const ColorsCapability = "visuals.colors" -> string` `0.2.54` — Capability row for tint colours (`VisualOverride.Colors`, `Visuals.SetItemColors`): kiln.visuals v2 with its...
 - `static Effective(EntityId entity, VisualSlot slot) -> VisualOverride?` — Returns the current effective winning visual override for `slot` on `entity` across all active layers (including...
@@ -96,6 +115,9 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `const HeldGlowCapability = "visuals.held_glow" -> string` `0.2.65` — Capability row for held-weapon mesh glows (`Visuals.SetHeldGlow`, `Visuals.SetLocalHeldGlowPreview`): active on...
 - `static HeldGlowChanged -> Action<EntityId, WeaponGlow?>?` `0.2.65` — Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity changes (from...
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
+- `static ModelColorsAvailable { get; } -> bool` `upcoming` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
+- `const ModelColorsCapability = "visuals.model_colors" -> string` `upcoming` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
+- `static ModelColorsOf(EntityId entity) -> ShownModelColors?` `upcoming` — The colours that show on `entity` now, and whether they are the calling mod's; null when it is drawn as the game...
 - `static Set(EntityId entity, VisualOverride entry) -> void` — Sets or clears the calling mod's server-authoritative visual override for one slot on `entity` and syncs any change...
 - `static Set(EntityId entity, ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of the calling mod's server-authoritative visual overrides on `entity` and syncs...
 - `static SetHeldGlow(EntityId entity, WeaponGlow glow) -> void` `0.2.65` — Sets or updates the calling mod's server-authoritative emissive glow on `entity`'s held weapon mesh(es) and...
@@ -103,6 +125,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static SetLocalHeldGlowPreview(WeaponGlow glow) -> void` `0.2.65` — Sets a client-only local preview glow on the local player's held weapon.
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.
 - `static SetLocalPreview(ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of client-only local preview overrides on the local player.
+- `static SetModelColors(EntityId entity, ModelColors colors) -> void` `upcoming` — Gives one creature's own model a colour and glow of its own, for every player with this Kiln; a game without Kiln...
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
 - `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 

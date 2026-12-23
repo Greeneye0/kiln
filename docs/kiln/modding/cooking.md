@@ -74,7 +74,10 @@ what it says.
 - **The launcher**, for a player: before the game starts (Play, on the desktop and on the Deck), it applies the active
   profile if it changed, then cooks every enabled Kiln mod of that profile that needs it, in the folder the game loads it
   from (the Library entry, or Kiln's copy in the game). A mod needs a cook when it was never cooked for this game (it
-  was installed or switched on), it was updated, the game was updated, its last cook failed, or a file its last cook
+  was installed or switched on), it was updated, the game was updated, its last cook failed, its manifest asks for a
+  newer Kiln than the one that cooked it (0.2.0-dev.33.28: a mod that uses something new in the cook tools says so with
+  `"kiln": ">=…"` in `dependencies`, and is cooked again once after the player's update; while the game's Kiln is
+  older than that it is not cooked, and a notice says which Kiln it needs), or a file its last cook
   made is gone or changed (checked against its receipt). Each such mod is cooked from nothing: its `assets/cooked` is
   emptied first and every recipe runs, whatever the recipe's own up-to-date check says (that check reads the mod's files,
   not the game). A failed cook (a missing source, a cancel, a tool that fails) stops neither the other mods nor the start, and
@@ -97,7 +100,8 @@ what it says.
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
   cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
+  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer. `--check` works without a zstd decoder, as do sound and animation steps
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
@@ -112,6 +116,35 @@ what it says.
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.
+
+## Many models and clips
+
+A mod with many model steps or many clips cooks them faster since 0.2.0-dev.33.28, and nothing about what is written
+changes: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
+
+- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
+  `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
+  the first.
+- **Different meshes are made side by side**, by helper processes. The cook takes as many as the machine carries while
+  it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at
+  once, at a lowered priority, and none for a small mod. In a container its own limits count, not the machine's. If a
+  helper cannot be started, the cook makes the models one after the other; one that dies, or does not answer for four
+  minutes, leaves its models to the cook.
+- **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
+  file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
+- **Clips are made side by side** by the same helpers, under the same limits. A clip with `"from"` is made after the clip
+  it comes from, by the cook itself.
+
+`modelcook.py recipe` and `modelcook.py looks` take `--jobs N` to say the number (`1`: one after the other). For a cook
+that `kiln cook` or the launcher starts, and for `animcook.py`, the environment variable `KILN_COOK_JOBS` says it:
+
+```sh
+KILN_COOK_JOBS=1 kiln cook my-mod
+python3 tools/modelcook/modelcook.py recipe my-mod/assets/cook.json --jobs 4
+```
+
+While it works, a cook with several models or clips prints a line before each: `modelcook: model 41 of 228`,
+`animcook: clip 120 of 449`.
 
 ## For authors
 

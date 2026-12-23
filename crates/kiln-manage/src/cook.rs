@@ -13,10 +13,11 @@
 //!   Every tool runs within [`CookOptions::limits`]; one that passes them is stopped with every process it started.
 //! - [`needs_cook`] is the one rule for when the launcher cooks a mod before the game starts: the mod was never cooked
 //!   for this game (it was installed or switched on), its files changed (it was updated), the game's build changed
-//!   since its last cook (cooked files are made from game data), its last cook failed, or the files its last cook made
-//!   are gone or changed.
+//!   since its last cook (cooked files are made from game data), its last cook failed, it asks for a newer Kiln than
+//!   the one whose tools cooked it (a new word of a recipe or block they did not know), or the files its last cook made
+//!   are gone or changed. A mod that asks for a newer Kiln than the game has waits for the update: it is not cooked.
 //! - [`CookedState`] (`<game>/kiln/state/cooked.json`) is the record that rule reads: per mod, what was cooked for
-//!   which game build, and how it ended.
+//!   which game build and by which Kiln's tools, and how it ended.
 //! - [`plan`] lists the mods of the game's profile that need a cook; [`cook_mods`] cooks them one after the other. One
 //!   mod's failed cook stops neither the others nor the start of the game: it is reported as not cooked, with the
 //!   tool's own text. [`cook_due`] is the launcher's whole cook: the active profile applied first, the game's lock held
@@ -24,6 +25,7 @@
 
 use crate::cooktools::CookTools;
 use crate::game::GameInstall;
+use crate::semver::{SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -1240,6 +1242,41 @@ pub struct CookedMod {
     /// A failed cook: the last lines the tools said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The Kiln whose cook tools made this cook ([`CookTools::version`]: the launcher's own copy, whatever Kiln the game
+    /// has). None: a record from before 0.2.0-dev.33.28, or tools that do not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<String>,
+}
+
+/// The first Kiln whose launcher kept [`CookedMod::kiln`]: a record without it was made by older tools than this.
+const KILN_KEPT_FROM: &str = "0.2.0-dev.33.28";
+
+/// Whether the `kiln` range `range` asks for a newer Kiln than the tools of version `by` (None: a record from before the
+/// version was kept, so tools older than [`KILN_KEPT_FROM`]). Read as the loader reads it (a plain range takes a dev
+/// build as its release); a range that also takes an older Kiln asks for nothing newer. Never for a cook this build's own
+/// tools made: they would make the same again, at every start, for a mod that asks for more than they are.
+fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
+    if by == Some(crate::VERSION) {
+        return false;
+    }
+    let Ok(range) = VersionRange::try_parse(range) else { return false };
+    match by.and_then(SemVersion::try_parse) {
+        Some(by) => asks_more_than(&range, &by),
+        None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
+    }
+}
+
+/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it.
+fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
+    !range.satisfies_kiln(has) && !range.admits_kiln_before(has)
+}
+
+/// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
+/// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
+fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
+    let (text, has) = (range?, has?);
+    asks_more_than(&VersionRange::try_parse(text).ok()?, has)
+        .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
 }
 
 /// Why a mod is cooked before the game starts ([`needs_cook`]).
@@ -1254,6 +1291,8 @@ pub enum CookReason {
     GameChanged,
     /// Its last cook failed.
     LastFailed,
+    /// Its manifest asks for a newer Kiln than the one whose tools cooked it: they may not have known what it uses.
+    NewerKiln,
     /// The files its last cook made are gone, or are not the bytes that cook made.
     FilesGone,
     /// The player asked ("Cook again").
@@ -1268,6 +1307,7 @@ impl CookReason {
             CookReason::ModChanged => "the mod changed since its last cook",
             CookReason::GameChanged => "the game was updated since its last cook",
             CookReason::LastFailed => "its last cook failed",
+            CookReason::NewerKiln => "it needs a newer Kiln than the one it was cooked with",
             CookReason::FilesGone => "its cooked files are gone or were changed",
             CookReason::Asked => "you asked",
         }
@@ -1276,13 +1316,15 @@ impl CookReason {
 
 /// The one rule for "this mod needs a cook before the game starts". `last`: its record in [`CookedState`] (None: never
 /// cooked for this game); `identity`: the mod's identity now; `game_build`: the game's build now ([`game_build`]);
+/// `kiln`: the `kiln` range of its manifest's `dependencies` (None: it asks for none, and is never cooked again for one);
 /// `files_intact`: every file its receipts in the game list is there with the bytes that cook made ([`check_receipts`],
 /// whatever the record says); with no receipt, the last cook made nothing and no cooked file is in the folder ([`plan`]).
 ///
 /// In this order: never cooked (installed, or switched on for the first time); the mod's files changed (updated); the
-/// game's build changed; the last cook failed (tried again at every start: it stops nothing); the files its last cook
-/// made are gone or changed. Else None: the tools are not even started.
-pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, files_intact: bool) -> Option<CookReason> {
+/// game's build changed; the last cook failed (tried again at every start: it stops nothing); it asks for a newer Kiln
+/// than the one whose tools cooked it (not: Kiln was updated, which would cook every mod of every player again); the
+/// files its last cook made are gone or changed. Else None: the tools are not even started.
+pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, kiln: Option<&str>, files_intact: bool) -> Option<CookReason> {
     let Some(last) = last else { return Some(CookReason::NotCooked) };
     if last.identity != identity {
         Some(CookReason::ModChanged)
@@ -1290,6 +1332,8 @@ pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, fi
         Some(CookReason::GameChanged)
     } else if !last.ok {
         Some(CookReason::LastFailed)
+    } else if kiln.is_some_and(|k| asks_newer_kiln(k, last.kiln.as_deref())) {
+        Some(CookReason::NewerKiln)
     } else if !files_intact {
         Some(CookReason::FilesGone)
     } else {
@@ -1357,6 +1401,9 @@ pub struct CookJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<PathBuf>,
     pub identity: String,
+    /// The `kiln` range its manifest asks for in `dependencies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<String>,
     /// None: cooked for this build, nothing to do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<CookReason>,
@@ -1429,7 +1476,13 @@ pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false))
 }
 
-/// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here.
+/// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
+fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
+    crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version))
+}
+
+/// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here. A mod
+/// that waits for an update of Kiln ([`waits_for_kiln`]) is none of them: "Cook again" does nothing for it.
 pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileFile) -> Vec<String> {
     let path = state_file(&install.path);
     if crate::engine_mods::refuse_symlink_path(&install.path, &path).is_err()
@@ -1441,8 +1494,10 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
     if !state.mods.values().any(|last| !last.ok && last.game_build == build) {
         return Vec::new();
     }
+    let installed = installed_kiln(install);
     profile_jobs(install, file, &state, &build, true).into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
+        .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
@@ -1452,16 +1507,17 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
         if failures_only && !state.mods.get(&m.id).is_some_and(|last| !last.ok && last.game_build == build) {
             continue;
         }
-        let (folder, identity, name, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
+        let (folder, identity, name, kiln, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
             let Some((c, content)) = cookable_package(install, file, &folder) else { continue };
-            (content, c.identity.clone(), Some(c.name.clone()), Some((folder, c)))
+            (content, c.identity.clone(), Some(c.name.clone()), c.kiln.clone(), Some((folder, c)))
         } else {
             if !folder.join(crate::hash::MOD_MANIFEST).is_file() || !has_recipe(&folder) {
                 continue;
             }
             let Ok(identity) = crate::hash::mod_identity(&folder) else { continue };
-            let name = crate::manifest::read_kiln(&folder).map(|k| k.name).ok();
-            (folder, identity, name, None)
+            let manifest = crate::manifest::read_kiln(&folder).ok();
+            let kiln = manifest.as_ref().and_then(|m| m.kiln_range()).map(str::to_owned);
+            (folder, identity, manifest.map(|m| m.name), kiln, None)
         };
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
         let last = state.mods.get(&m.id).cloned();
@@ -1478,8 +1534,8 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             }
             _ => true,
         };
-        let reason = needs_cook(last.as_ref(), &identity, build, intact);
-        jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, reason, last });
+        let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact);
+        jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     jobs
 }
@@ -1514,33 +1570,45 @@ impl CookRun {
     }
 }
 
-/// The end of what the tools said, as a player reads it: the last lines, without the lines that only count clips.
+/// A line that only counts what a tool makes: `modelcook: model 41 of 228`, `animcook: clip 120 of 449`.
+fn only_counts(line: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    line.split_once(": ").is_some_and(|(_, rest)| {
+        matches!(rest.split(' ').collect::<Vec<_>>()[..], ["model" | "clip", n, "of", all] if number(n) && number(all))
+    })
+}
+
+/// The end of what the tools said, as a player reads it: the last lines, without the lines that only count models or clips.
 pub fn error_text(text: &str, why: &str) -> String {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty() && !only_counts(l)).collect();
     let tail: Vec<&str> = lines.iter().rev().take(12).rev().copied().collect();
     if tail.is_empty() { why.to_string() } else { tail.join("\n") }
 }
 
 /// Cooks the jobs that have a reason, one after the other, and records each in the game's [`CookedState`]. `cook` runs
 /// one mod's cook (the launcher: [`cook_folder_watched`] with the tools it located; tests: anything) and returns
-/// whether it ended well and what the tools said. `tools`: Err when no tool can run (no Python, no zstd): every mod is
-/// then reported as not cooked with that one sentence, and nothing else happens. `on_event(index, total, job, line)`
+/// whether it ended well and what the tools said; the record names this build's Kiln as the tools'. `tools`: Err when
+/// no tool can run (no Python, no zstd): every mod is then reported as not cooked with that one sentence, and nothing
+/// else happens. `on_event(index, total, job, line)`
 /// gets the start of each mod (`line` None) and every line its tools print. When `stop()` says stop, the mod being
 /// cooked is recorded as not cooked and no other starts: Err(`Canceled`).
 pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
                  cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                  on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    cook_mods_unless(install, jobs, tools, &|_| None, cook, on_event, stop)
+    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop)
 }
 
-/// [`cook_mods`] that first asks `refuse(job)` of each package job (a 32.25 review leftover): Some(why) leaves the mod
-/// as it is, not even unpacked, and records it as not cooked with that sentence. The launcher asks whether another game
-/// that shares the package's data folder runs ([`used_elsewhere`]) there: unpacking a package whose folder is not
-/// complete replaces that folder under the other game.
-pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
+/// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say). A mod that asks for a
+/// newer Kiln than the game has is not cooked ([`waits_for_kiln`]); of each other package job it first asks
+/// `refuse(job)` (a 32.25 review leftover): Some(why) leaves the mod as it is, not even unpacked, and records it as not
+/// cooked with that sentence. The launcher asks whether another game that shares the package's data folder runs
+/// ([`used_elsewhere`]) there: unpacking a package whose folder is not complete replaces that folder under the other
+/// game.
+pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<Option<String>, String>,
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
                                cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                                on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
+    let installed = installed_kiln(install);
     let due: Vec<&CookJob> = jobs.iter().filter(|j| j.reason.is_some()).collect();
     let mut run = CookRun::default();
     if due.is_empty() {
@@ -1555,17 +1623,21 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
         let reason = job.reason.expect("filtered above");
         on_event(i, due.len(), job, None);
         // asked before the package is unpacked: only a package, and only when a tool can run at all
-        let refused = if tools.is_ok() && job.package.is_some() { refuse(job) } else { None };
+        let refused = if tools.is_ok() {
+            waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).or_else(|| job.package.is_some().then(|| refuse(job)).flatten())
+        } else {
+            None
+        };
         let (ok, error) = match &tools {
             Err(why) => (false, Some(why.clone())),
-            Ok(()) if refused.is_some() => {
+            Ok(_) if refused.is_some() => {
                 let why = refused.unwrap_or_default();
                 on_event(i, due.len(), job, Some(&format!("kiln: {why}")));
                 (false, Some(why))
             }
             // a package is cooked in the folder its host unpacks it into: unpacked first when it is not there as the
             // package holds it (what a cook made there stays), and checked after the cook (package_changed)
-            Ok(()) => match job.package.as_deref().map(|p| crate::mod_package::content(p).and_then(|c| c.unpack(p, &job.folder))) {
+            Ok(_) => match job.package.as_deref().map(|p| crate::mod_package::content(p).and_then(|c| c.unpack(p, &job.folder))) {
                 Some(Err(e)) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message))),
                 _ => {
                     let (mut ok, mut text) = cook(job, &mut |line| on_event(i, due.len(), job, Some(line)));
@@ -1584,7 +1656,8 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
         // so the mod is not cooked again at every start; the Library and a server still see that it is another mod.
         let identity = crate::hash::mod_identity(&job.folder).unwrap_or_else(|_| job.identity.clone());
         let files = check_receipts(&install.path, &job.folder).0 > 0;
-        state.mods.insert(job.id.clone(), CookedMod { identity, game_build: build.clone(), at: crate::util::now_rfc3339(), ok, files, error: error.clone() });
+        let kiln = tools.as_ref().ok().cloned().flatten();
+        state.mods.insert(job.id.clone(), CookedMod { identity, game_build: build.clone(), at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln });
         write_state(&install.path, &state)?;
         run.mods.push(ModCook { id: job.id.clone(), name: job.name.clone(), reason, ok, error });
         if !ok && stop() {
@@ -1642,7 +1715,7 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
         return Ok(CookRun { mods: Vec::new(), activation });
     }
     let tools = crate::cooktools::locate(locate);
-    let ready = tools.as_ref().map(|_| ()).map_err(|e| e.message.clone());
+    let ready = tools.as_ref().map(CookTools::version).map_err(|e| e.message.clone());
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, ..CookOptions::default() };
     // the game started from Steam while the mods are cooked: looked at every two seconds, it stops the cook like a cancel
     let seen = std::cell::Cell::new(Instant::now() - Duration::from_secs(10));
@@ -1723,31 +1796,128 @@ mod tests {
     use sha2::Digest;
 
     fn last(identity: &str, build: &str, ok: bool) -> CookedMod {
-        CookedMod { identity: identity.into(), game_build: build.into(), at: "2026-11-12T10:00:00Z".into(), ok, files: true, error: (!ok).then(|| "boom".into()) }
+        CookedMod { identity: identity.into(), game_build: build.into(), at: "2026-11-12T10:00:00Z".into(), ok, files: true, error: (!ok).then(|| "boom".into()), kiln: None }
+    }
+
+    /// [`needs_cook`] of a mod whose manifest asks for no Kiln.
+    fn needs(last: Option<&CookedMod>, identity: &str, build: &str, files_intact: bool) -> Option<CookReason> {
+        needs_cook(last, identity, build, None, files_intact)
     }
 
     #[test]
     fn needs_cook_is_the_one_rule() {
         // installed, or switched on for the first time: no record for this game
-        assert_eq!(needs_cook(None, "kdh1:a", "steam:1", false), Some(CookReason::NotCooked));
-        assert_eq!(needs_cook(None, "kdh1:a", "steam:1", true), Some(CookReason::NotCooked), "cooked files nobody recorded are not trusted");
+        assert_eq!(needs(None, "kdh1:a", "steam:1", false), Some(CookReason::NotCooked));
+        assert_eq!(needs(None, "kdh1:a", "steam:1", true), Some(CookReason::NotCooked), "cooked files nobody recorded are not trusted");
         // cooked for this mod and this game: nothing to do
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:1", true), None);
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:1", true), None);
         // updated: its files are others
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", true)), "kdh1:b", "steam:1", true), Some(CookReason::ModChanged));
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", true)), "kdh1:b", "steam:1", true), Some(CookReason::ModChanged));
         // the game was updated
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:2", true), Some(CookReason::GameChanged));
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:2", true), Some(CookReason::GameChanged));
         // both: the mod's change is named
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", true)), "kdh1:b", "steam:2", true), Some(CookReason::ModChanged));
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", true)), "kdh1:b", "steam:2", true), Some(CookReason::ModChanged));
         // the last cook failed: again at the next start
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", false)), "kdh1:a", "steam:1", true), Some(CookReason::LastFailed));
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", false)), "kdh1:a", "steam:1", true), Some(CookReason::LastFailed));
         // a file its last cook made is gone or changed (a copy made again, a folder cleaned by hand, a file swapped)
-        assert_eq!(needs_cook(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:1", false), Some(CookReason::FilesGone));
+        assert_eq!(needs(Some(&last("kdh1:a", "steam:1", true)), "kdh1:a", "steam:1", false), Some(CookReason::FilesGone));
         // a mod whose cook had nothing to make (blocks without looks) made no file: plan calls it intact while no
         // cooked file is there, and it is not cooked again for that
         let nothing = CookedMod { files: false, ..last("kdh1:a", "steam:1", true) };
-        assert_eq!(needs_cook(Some(&nothing), "kdh1:a", "steam:1", true), None);
-        assert_eq!(needs_cook(Some(&nothing), "kdh1:a", "steam:1", false), Some(CookReason::FilesGone), "the record says nothing was made, the folder says otherwise");
+        assert_eq!(needs(Some(&nothing), "kdh1:a", "steam:1", true), None);
+        assert_eq!(needs(Some(&nothing), "kdh1:a", "steam:1", false), Some(CookReason::FilesGone), "the record says nothing was made, the folder says otherwise");
+    }
+
+    /// The mod asks for a newer Kiln than the one whose tools cooked it: cooked again. A Kiln update alone never is.
+    #[test]
+    fn a_mod_is_cooked_again_when_it_asks_for_a_newer_kiln_than_cooked_it() {
+        let by = |kiln: Option<&str>| CookedMod { kiln: kiln.map(str::to_owned), ..last("kdh1:a", "steam:1", true) };
+        let due = |record: Option<&str>, floor: &str| needs_cook(Some(&by(record)), "kdh1:a", "steam:1", Some(floor), true);
+        // a record from before the version was kept: made by tools older than 33.28
+        for floor in [">=0.2.0-dev.33.28", ">= 0.2.0-dev.33.28", ">=0.2.0-dev.33.28 <0.3", ">=0.2.0-dev.34", ">=0.2.0-dev.33.28.local", ">=0.3"] {
+            assert_eq!(due(None, floor), Some(CookReason::NewerKiln), "{floor}");
+        }
+        // one that those tools had what it asks for: no player cooks every mod again for this update
+        for floor in [">=0.2.0-dev.33.27", ">=0.2.0-dev.33.25", ">=0.2.0-dev.30", ">=0.2.0-dev.33.27.local", ">=0.2", "^0.2", "<0.3", "*"] {
+            assert_eq!(due(None, floor), None, "{floor}");
+        }
+        assert_eq!(needs_cook(Some(&by(None)), "kdh1:a", "steam:1", None, true), None, "no floor");
+        assert_eq!(due(None, "not a range"), None, "nothing to compare with: the loader says what is wrong with it");
+        // a record with a version: only what that one did not have
+        assert_eq!(due(Some("0.2.0-dev.33.28"), ">=0.2.0-dev.33.28"), None);
+        assert_eq!(due(Some("0.2.0-dev.33.29"), ">=0.2.0-dev.33.28"), None, "the same floor, a newer Kiln");
+        assert_eq!(due(Some("0.2.0"), ">=0.2.0-dev.33.28"), None, "the release is newer than its dev builds");
+        assert_eq!(due(Some("0.2.0-dev.33.1"), ">=0.2.0-dev.33.29"), Some(CookReason::NewerKiln));
+        // asks for more than the tools that cooked it, which are the ones that would cook it again: not at every start
+        assert_eq!(due(Some(crate::VERSION), ">=999.0.0"), None);
+        // a local test build (VERSION with build metadata, or the tree's current release + ".local")
+        assert_eq!(due(Some("0.2.0-dev.33.27.local+20261223.ee07f6f"), ">=0.2.0-dev.33.28"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("0.2.0-dev.33.28.local+20261223.abc1234"), ">=0.2.0-dev.33.28"), None);
+        assert_eq!(due(Some("0.2.0-dev.33.28+20261223.abc1234"), ">=0.2.0-dev.33.28"), None);
+        assert_eq!(due(Some("garbage"), ">=0.2.0-dev.33.28"), Some(CookReason::NewerKiln), "as a record without one");
+        // the other reasons come first
+        let failed = CookedMod { ok: false, ..by(None) };
+        assert_eq!(needs_cook(Some(&failed), "kdh1:a", "steam:1", Some(">=0.2.0-dev.33.28"), true), Some(CookReason::LastFailed));
+        assert_eq!(needs_cook(Some(&by(None)), "kdh1:b", "steam:1", Some(">=0.2.0-dev.33.28"), true), Some(CookReason::ModChanged));
+        assert_eq!(needs_cook(Some(&by(None)), "kdh1:a", "steam:1", Some(">=0.2.0-dev.33.28"), false), Some(CookReason::NewerKiln));
+    }
+
+    /// Exactly the mods the loader refuses for a floor above the game's Kiln wait (Resolver.KilnRefusal: satisfies_kiln);
+    /// one it loads is always cooked, however its range is written.
+    #[test]
+    fn a_mod_waits_only_for_a_kiln_the_game_has_not() {
+        let v = |s: &str| SemVersion::try_parse(s).unwrap();
+        let waits = |range: &str, has: &str| waits_for_kiln(Some(range), Some(&v(has))).is_some();
+        for (range, has) in [
+            (">=0.2.0-dev.33.27", "0.2.0-dev.33.27"),
+            (">=0.2.0-dev.33.27", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
+            (">=0.2.0-dev.33.9", "0.2.0-dev.33.28"),
+            (">=0.2.0-dev.33.28", "0.2.0"),
+            (">=0.2.0-dev.33.28", "1.0.0-beta.1"),
+            (" >=  0.2.0-dev.33.28 ", "0.2.0-dev.33.28"),
+            ("^0.2.0-dev.33.28", "0.2.0-dev.33.28"),
+            ("~0.2.0-dev.33.28", "0.2.0-dev.33.28.local"),
+            ("=0.2.0-dev.33.28", "0.2.0-dev.33.28"),
+            ("0.2.0-dev.33.28", "0.2.0-dev.33.28+20261223.abc1234"),
+            ("[0.2.0-dev.33.28,0.3)", "0.2.0-dev.33.28"),
+            (">=0.1 || >=0.2.0-dev.33.29", "0.2.0-dev.33.28"),
+            (">=0.2", "0.2.0-dev.33.28"),
+            ("0.2.x", "0.2.0-dev.33.28"),
+            ("*", "0.2.0-dev.33.28"),
+        ] {
+            assert!(VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader takes {range} on {has}");
+            assert!(!waits(range, has), "{range} on {has}");
+        }
+        for (range, has) in [
+            (">=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            (">=0.2.0-dev.33.28", "0.2.0-dev.33.9"),
+            (">= 0.2.0-dev.33.28", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
+            ("^0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            ("~0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            ("=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            (">=0.3", "0.2.0-dev.33.28"),
+            (">=1.0.0-beta.1", "0.2.0-dev.33.28"),
+        ] {
+            assert!(!VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader refuses {range} on {has}");
+            assert!(waits(range, has), "{range} on {has}");
+        }
+        // a mod for an older Kiln only waits for nothing (the loader says what is wrong), nor does one without a range, a
+        // broken one, or a game whose Kiln nobody knows
+        assert!(!waits("<0.2.0-dev.33.20", "0.2.0-dev.33.28"));
+        assert!(!waits("not a range", "0.2.0-dev.33.28"));
+        assert!(waits_for_kiln(None, Some(&v("0.2.0-dev.33.27"))).is_none());
+        assert!(waits_for_kiln(Some(">=0.2.0-dev.33.28"), None).is_none());
+    }
+
+    /// The record an older launcher wrote, or writes back after reading a newer one (it drops what it does not know).
+    #[test]
+    fn a_record_without_a_version_is_read_and_written_as_before() {
+        let old = r#"{ "identity": "kdh1:a", "gameBuild": "steam:1", "at": "2026-12-22T10:00:00Z", "ok": true, "files": true }"#;
+        let m: CookedMod = serde_json::from_str(old).unwrap();
+        assert_eq!(m.kiln, None);
+        assert!(serde_json::to_value(&m).unwrap().get("kiln").is_none());
+        let new: CookedMod = serde_json::from_str(r#"{ "identity": "kdh1:a", "gameBuild": "steam:1", "at": "x", "ok": true, "kiln": "0.2.0-dev.33.28", "later": 1 }"#).unwrap();
+        assert_eq!(new.kiln.as_deref(), Some("0.2.0-dev.33.28"));
     }
 
     #[test]
@@ -1757,6 +1927,10 @@ mod tests {
         assert!(e.ends_with("modelcook: input bronze: not in the game (game update or wrong side?)"), "{e}");
         assert_eq!(e.lines().count(), 12);
         assert_eq!(error_text("  \n", "the cook failed without a word"), "the cook failed without a word");
+        // the lines that count models and clips are progress: they would push out what helps
+        let counted = "modelcook: warning: no uv set\n".to_string() + &(1..=40).map(|i| format!("modelcook: model {i} of 228\nanimcook: clip {i} of 449\n")).collect::<String>()
+            + "modelcook: model 9 of the horse has no material\nmodelcook: src/a.glb: no such file\n";
+        assert_eq!(error_text(&counted, "x"), "modelcook: warning: no uv set\nmodelcook: model 9 of the horse has no material\nmodelcook: src/a.glb: no such file");
     }
 
     #[test]

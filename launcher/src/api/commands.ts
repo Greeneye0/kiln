@@ -3228,8 +3228,9 @@ export const foundAdd = (gameId: GameId, profileId: ProfileId, path: string) => 
 
 // ---- cooking mods (kiln_manage::cook) ----
 /** Why a mod is cooked before the game starts (cook::needs_cook; "filesGone": a file its last cook made is gone or was
- *  changed, by the cook's receipt in the game). */
-export type CookReason = "notCooked" | "modChanged" | "gameChanged" | "lastFailed" | "filesGone" | "asked";
+ *  changed, by the cook's receipt in the game; "newerKiln": the mod's manifest asks for a Kiln newer than the one that
+ *  cooked it). */
+export type CookReason = "notCooked" | "modChanged" | "gameChanged" | "lastFailed" | "newerKiln" | "filesGone" | "asked";
 /** The last cook of a mod for a game (`<game>/kiln/state/cooked.json`). */
 export interface CookedMod {
   identity: string;
@@ -3239,6 +3240,8 @@ export interface CookedMod {
   files?: boolean;
   /** A failed cook: the last lines the tools said. */
   error?: string | null;
+  /** The Kiln version whose cook tools made it. Absent: cooked before 0.2.0-dev.33.28. */
+  kiln?: string | null;
 }
 /** A mod of the game's profile that has something to cook. */
 export interface CookJob {
@@ -3247,6 +3250,8 @@ export interface CookJob {
   /** The folder the game loads the mod from: where its `assets/cooked` is made. */
   folder: string;
   identity: string;
+  /** The Kiln its manifest asks for (`dependencies.kiln`), absent: none. */
+  kiln?: string | null;
   /** Absent: cooked for this game build, nothing to do. */
   reason?: CookReason | null;
   last?: CookedMod | null;
