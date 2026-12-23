@@ -602,4 +602,122 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
         Assert.True(orderedCrossLinkRuleOne > 0, "Rule 1 for look-alikes in two links made in the loader's order was not exercised");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
+
+    // ---- saves before the player's extra storage is restored: they read the player's own inventory whole, not the storage ----
+
+    [Theory]
+    [InlineData(20261223, 6000)]
+    [InlineData(1337, 6000)]
+    [InlineData(9001, 6000)]
+    public void NoValueGoesToAnotherItemWhenSavesReadOnlyTheOwnInventory(int seed, int joins)
+    {
+        int[] own = [0, 1, 2, 3, 4, 5], storage = [1024, 1025, 1026];
+        var storageGroup = LoadOrder.LinkGroup(1024);
+        var rng = new Random(seed);
+        int back = 0, backAfterNothingLikeIt = 0, aside = 0;
+        var failures = new List<string>();
+        for (var j = 0; j < joins && failures.Count < 20; j++)
+        {
+            var next = 0;
+            var slots = rng.NextDouble() < 0.5 ? own : [.. own, .. storage];
+            Thing New() => new() { Identity = next++, Fields = Pool[rng.Next(Pool.Length)] with { Durability = 100, DurabilityMax = 100 } };
+            var state = new Dictionary<int, Thing>();
+            for (var n = rng.Next(0, 5); n > 0; n--) state.TryAdd(slots[rng.Next(slots.Length)], New());
+            var story = new List<string>();
+            var saves = new List<(Dictionary<int, Thing> Items, bool OwnOnly)>();
+            for (var n = rng.Next(2, 6); n > 0; n--)
+            {
+                for (var ops = saves.Count == 0 ? 0 : rng.Next(0, 3); ops > 0; ops--)
+                {
+                    var a = slots[rng.Next(slots.Length)];
+                    var b = slots[rng.Next(slots.Length)];
+                    switch (rng.Next(4))
+                    {
+                        case 0:     // move or swap
+                            var (x, y) = (state.GetValueOrDefault(a), state.GetValueOrDefault(b));
+                            if (x is null) state.Remove(b); else state[b] = x;
+                            if (a != b) { if (y is null) state.Remove(a); else state[a] = y; }
+                            story.Add($"swap {a}<->{b}");
+                            break;
+                        case 1:
+                            state.Remove(a);
+                            story.Add($"take {a}");
+                            break;
+                        case 2:     // a new level, gem or dye: the same item, of another kind now
+                            if (state.GetValueOrDefault(a) is not { } changed) break;
+                            state[a] = new() { Identity = changed.Identity, Fields = New().Fields };
+                            story.Add($"change {a}");
+                            break;
+                        default:
+                            if (state.TryAdd(a, New())) story.Add($"put {a}");
+                            break;
+                    }
+                }
+                saves.Add((new(state), rng.NextDouble() < 0.5));
+                story.Add(saves[^1].OwnOnly ? $"save {saves.Count} (own only)" : $"save {saves.Count}");
+            }
+
+            var witnesses = new Dictionary<uint, Witness>();
+            for (var i = 0; i < saves.Count; i++)
+                if (!saves[i].OwnOnly)
+                    witnesses[(uint)i + 1] = new(saves[i].Items.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), rng.NextDouble() < 0.85);
+            var records = new List<MatchRecord>();
+            var identity = new List<int>();
+            foreach (var (now, thing) in state)
+            {
+                if (rng.NextDouble() < 0.3) continue;
+                uint seen = 0;
+                var at = now;
+                var all = new List<(uint Seen, int Slot)>();
+                for (var i = 0; i < saves.Count; i++)
+                {
+                    // as InstanceStore keeps a save's state and writes a record's slot for it
+                    var (items, ownOnly) = saves[i];
+                    var read = ownOnly ? items.Where(kv => !LoadOrder.IsStorageSlot(kv.Key)).ToDictionary() : items;
+                    var kept = new InventoryState((uint)i + 1, new EntityId(1), ownOnly ? null : read.ToDictionary(kv => (uint)kv.Value.Identity, kv => kv.Key),
+                        ownOnly ? read.ToDictionary(kv => (uint)kv.Value.Identity, kv => (kv.Key, kv.Value.Fields.Stable)) : null, OwnWhole: ownOnly);
+                    var slot = kept.SlotFor((uint)thing.Identity, thing.Fields.Stable);
+                    all.Add((kept.Id, slot));
+                    if (!ownOnly && slot >= 0) (seen, at) = (kept.Id, slot);
+                }
+                records.Add(new MatchRecord(at, thing.Fields.Stable, seen, Alt: all.Where(o => o.Seen != seen).ToList()));
+                identity.Add(thing.Identity);
+            }
+
+            // the client is back with the file of any of the saves; the loader makes the items in slot order, the storage's later;
+            // and until their storage is there and the values are matched, the player can move items and throw some away
+            var file = rng.Next(saves.Count);
+            var made = saves[file].Items.OrderBy(kv => kv.Key)
+                .Select((kv, i) => (Slot: kv.Key, Thing: kv.Value, Id: (uint)(LoadOrder.IsStorageSlot(kv.Key) ? 20001 + i : 10000 + i))).ToList();
+            story.Add($"back with save {file + 1}");
+            for (var ops = rng.NextDouble() < 0.4 ? rng.Next(1, 3) : 0; ops > 0 && made.Count > 0; ops--)
+            {
+                var a = rng.Next(made.Count);
+                var b = own[rng.Next(own.Length)];
+                if (LoadOrder.IsStorageSlot(made[a].Slot)) continue;
+                story.Add(made.Any(m => m.Slot == b) ? $"throw {made[a].Slot} away" : $"then {made[a].Slot}->{b}");
+                if (made.Any(m => m.Slot == b)) made.RemoveAt(a);
+                else made[a] = made[a] with { Slot = b };
+            }
+            var loaded = made.OrderBy(m => m.Slot).Select(m => KeyValuePair.Create(m.Slot, m.Thing)).ToArray();
+            var ids = made.OrderBy(m => m.Slot).Select(m => (m.Slot, m.Id, m.Thing.Fields)).ToList();
+            var holders = slots.Length > own.Length ? new Dictionary<int, EntityId> { [storageGroup] = new(20000) } : null;
+            var asMade = LoadOrder.AsMadeByLinks(ids, out _, out var cross, holders);
+            var outcomes = InstanceMatcher.Match(records, witnesses, loaded.Select(kv => new MatchItem(kv.Key, kv.Value.Fields)).ToArray(), null, asMade,
+                world: false, activeStorageGroups: holders is null ? null : new HashSet<int> { storageGroup }, crossGroupLookAlikes: cross);
+            foreach (var o in outcomes)
+            {
+                if (o.Kind == MatchKind.SetAside) aside++;
+                if (!o.Attached) continue;
+                back++;
+                if (records[o.Record].Alt!.Any(a => a.Slot == InstanceMatcher.NothingLikeItSlot)) backAfterNothingLikeIt++;
+                if (loaded[o.Item].Value.Identity != identity[o.Record])
+                    failures.Add($"seed {seed} join {j} ({string.Join("; ", story)}): the value of #{identity[o.Record]} went to " +
+                                 $"#{loaded[o.Item].Value.Identity} in slot {loaded[o.Item].Key} [{o.Kind}: {o.Reason}]");
+            }
+        }
+        output.WriteLine($"own-inventory saves, seed {seed}: {back} values back ({backAfterNothingLikeIt} on items got after such a save), {aside} set aside");
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+        Assert.True(backAfterNothingLikeIt > 0 && aside > 0, "a value on an item got after such a save, and one set aside, were not both reached");
+    }
 }

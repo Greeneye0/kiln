@@ -209,7 +209,8 @@ Bytes light_block(const LightDef& l) {
 // `seed`: what picks the yaw together with the place. KD_MATERIAL stays 0: the loader writes the RenderDecal's index there.
 Bytes decal_block(const DecalDef& decal, uint32_t seed) {
     constexpr float kRadians = 0.017453292519943295f;
-    Bytes d(KD_BLOCK_SIZE, 0);
+    Bytes d(decal.flatten_grass > 0 ? KD_GRASS_BLOCK_SIZE : KD_BLOCK_SIZE, 0);   // the grass module reads one word more
+    if (decal.flatten_grass > 0) put_f(d, KD_FLATTEN, decal.flatten_grass);
     put_u(d, KD_VERSION, KILN_VFX_ABI);
     put_f(d, KD_LIFETIME, decal.lifetime);
     put_f(d, KD_FADE_IN, decal.fade_in);
@@ -370,7 +371,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     }
     for (size_t i = 0; i < def.decals.size(); ++i) {
         Entry d;
-        d.module = Module::Decal;
+        d.module = def.decals[i].flatten_grass > 0 ? Module::DecalGrass : Module::Decal;
         d.state = KD_STATE_SIZE;
         d.members = &kDecalState;
         uint32_t seed = 0x811c9dc5u;

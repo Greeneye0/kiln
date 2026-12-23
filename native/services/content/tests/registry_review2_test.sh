@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # kiln.content registry stage: the second review's findings (registry/ir.cpp, compose.cpp, report.cpp) on the host, under
-# ASan/UBSan and a 1 MiB stack; then at -O2 without sanitizers, where the plan's budget (under 100 ms) is asserted.
+# ASan/UBSan and a 1 MiB stack; then at -O2 without sanitizers, where the plan's budget is asserted (as multiples of a yardstick timed beside it).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"

@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 names=("$@")
-[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_decal kiln_sprite_hooked kiln_surface_linkable)
+[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_decal kiln_decal_grass kiln_sprite_hooked kiln_surface_linkable)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # A module with link points for mods' hook modules (cook/spvlink.cpp). glslangValidator -Od keeps the link points apart (glslc's HLSL
@@ -17,14 +17,20 @@ linkable() {
     python3 noinline.py "$tmp/od.spv" "$tmp/ni.spv" "$@"
     spirv-opt -O --target-env=vulkan1.2 "$tmp/ni.spv" -o "$to"
 }
+compile() {
+    local source=$1 to=$2
+    shift 2
+    glslc --target-env=vulkan1.2 --target-spv=spv1.5 -O -x hlsl -fshader-stage=compute -fentry-point=cs_main "$@" \
+        -I . "$source.hlsl" -o "$to"
+}
 # The surface module is no particle module: its own folder, so what reads build/*.spv as those (tests/fixtures/gpc_fixtures.py) never sees it.
 for name in "${names[@]}"; do
     to=build/$name.spv
     case $name in
         kiln_sprite_hooked) linkable "$name" "$to" ;;
         kiln_surface_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_surface_hook kiln_surface_case kiln_surface_call kiln_surface_dispatch ;;
-        *) glslc --target-env=vulkan1.2 --target-spv=spv1.5 -O -x hlsl -fshader-stage=compute -fentry-point=cs_main \
-               -I . "$name.hlsl" -o "$to" ;;
+        kiln_decal_grass) compile kiln_decal "$to" -DKILN_DECAL_GRASS ;;   # kiln_decal.hlsl, with the grass list
+        *) compile "$name" "$to" ;;
     esac
     spirv-val --target-env vulkan1.2 --scalar-block-layout "$to"
     echo "$name: $(stat -c %s "$to") bytes"

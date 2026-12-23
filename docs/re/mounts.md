@@ -54,7 +54,7 @@ Real-player character save/restore of carries remains untested; synthetic player
 - `client_entity_attachment` (flags 0x201; read `EntityAttachment`, write and other-read `RenderTransform`; the same contract
   on all six stored client builds) puts the child at the target's `RenderTransform` with the newest `Offset` applied, in every
   client step. Nothing eases between two offsets. The server sends at most one change through every two of its steps, so a
-  rider who is moved at 4 m/s is drawn in jumps of about 13 cm. War Horse saw this in game as jitter while getting on.
+  rider who is moved at 4 m/s is drawn in jumps of about 13 cm. A creature mod saw this in game as jitter while getting on.
 - It is the only program of the client world that reads `EntityAttachment` (`sigdb/programs/client`; the other reader,
   `server_entity_attachment`, has flags 0x200 and doesn't run there). So a wrap can swap `Offset` for the place of this
   frame right before the program and put the server's back right after it, and nothing else sees it. The drawn models, held

@@ -65,8 +65,8 @@ Confirm words (common.confirmWord.*): clean 정리, delete 삭제, forget 잊기
 - **Game terms.** I did not have Enshrouded's official Korean strings. Please compare: the Shroud (안개), the Flame and
   Flame level (불꽃 / 불꽃 레벨; Flame Altar and Embervale do not appear in these texts), crafting station (제작대),
   survivors roster (생존자 명단), perk (특전), tombstone (묘비), glider (글라이더), body heat (체온), stamina (기력),
-  rarities (일반 / 고급 / 희귀 / 영웅 / 전설), the server-settings labels in `admin.gameSettings.*` (e.g. "Startling a
-  tame" = 길들인 동물 놀래키기, "Threat bonus" = 위협 보너스, "Pacify all enemies" = 모든 적 진정).
+  rarities (일반 / 고급 / 희귀 / 영웅 / 전설). The world settings in `admin.gameSettings.*` carry the game's own names
+  (which say 어둠의 장막 for the Shroud and 화염 for the Flame).
 - **The flame wordplay.** English uses "lit / put out / light it" for mods switched on and off (servers.mods.*,
   ui.form.flame*, profiles.modList.lit). Korean has no natural equivalent, so these are plain 켜짐 / 꺼짐 / 켜기 /
   끄기, and "The flame decides what loads" became "스위치가 정합니다".

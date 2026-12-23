@@ -108,6 +108,11 @@ Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English 
 | Keep / Reset / Set (a part of a character profile) | Conservar / Reiniciar / Fijar |
 | Locked for players (tab) | Bloqueos |
 | New zone here… (the map's menu) | Nueva zona aquí… |
+| rarities (the game's words, agreeing with *rareza*) | Común, Extraordinaria (Uncommon), Poco común (Rare), Épica, Legendaria |
+| Beastmaster / Trickster (classes) | Maestro de las bestias / Estafador (the game's words) |
+| grappling hook; wildlife; weapon gems; cosmetic (category) | Gancho; Fauna; Gemas para armas; Cosmética (the game's words) |
+| rights (a player's) / permissions | permisos |
+| Remove server (activity list) | Retirada (the button says Quitar) |
 
 Names stay as they are: Kiln, ShroudForge, EMF, EML, SET, Flame (the loader), Greeneye, Enshwick, XHL-Core,
 shroudlink, Shroudtopia, Ember, Steam, Proton, Wine, Discord, Nexus Mods, GitHub, DLSS, FSR, XeSS, file names, keys.
@@ -123,8 +128,15 @@ Answered in review 1 (SantiagoAgudelo369 on #93, and the game's own es-ES texts)
   la Llama, supervivientes, Calor corporal, Mochila and estación de fabricación (it says both "estaciones de
   fabricación" and "mesas de creación"). World settings named as in the game: Tiempo en el Velo, Vigor, Vigor / Daño /
   Salud de los enemigos, Daño / Salud de los jefes, Daño de extracción, XP de extracción, Duración de ventajas de la
-  comida, Mantener progreso, Poco común. "Penalización por inanición", "Ventajas" and "Bonificación de amenaza" have no
-  label of the same English in the game and stay. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
+  comida, Mantener progreso, Poco común. "Ventajas" has no label of the same English in
+  the game and stays. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
+- **World settings, rarities and classes.** Answered from the game's own texts: a world setting has the label of the
+  game's server settings even where Kiln's English words it differently: Turbulencias al planear, Fenómenos
+  meteorológicos adversos, Cantidad de enemigos, Velocidad de crecimiento de plantas, Cantidad de botín, Velocidad de
+  producción del taller, Rendimiento de reciclaje de equipo mejorado, Coste de mejora de arma, XP de misiones y
+  exploración, Ataques simultáneos de enemigos, Distancia de percepción de los enemigos, Aplacar enemigos,
+  Consecuencia de asustar al domesticar. **Open**: the game also calls buffs *ventajas*; Kiln keeps *efectos* so that
+  buffs and perks stay apart where both are listed.
 - **"Flame" alone.** **Open**: it is either the loader's name (kept) or the game's Flame ("la Llama").
 - **Steam menu names.** **Open** (the reviewer did not check them): these guess Steam's Spanish UI: "Propiedades",
   "Opciones de lanzamiento" (Spain may show "Parámetros de lanzamiento"), "Archivos instalados", "Verificar la

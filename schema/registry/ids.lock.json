@@ -36258,7 +36258,7 @@
         },
         "characters.decodeEntity": {
           "id": 652,
-          "since": "0.1.48",
+          "since": "0.1.49",
           "kind": "function",
           "side": "server",
           "stability": "internal",
@@ -36285,7 +36285,7 @@
         },
         "decisions.buildBlockLoop": {
           "id": 653,
-          "since": "0.1.48",
+          "since": "0.1.49",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36330,7 +36330,7 @@
         },
         "decisions.buildPropLoop": {
           "id": 654,
-          "since": "0.1.48",
+          "since": "0.1.49",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36374,7 +36374,7 @@
         },
         "decisions.buildCursorTransform": {
           "id": 655,
-          "since": "0.1.48",
+          "since": "0.1.49",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36400,7 +36400,7 @@
         },
         "render.allocateBindlessRange": {
           "id": 656,
-          "since": "0.1.48",
+          "since": "0.1.49",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -36810,6 +36810,34 @@
               "order": null
             }
           ]
+        },
+        "items.slotTransferAmount": {
+          "id": 673,
+          "since": "0.1.48",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "items/SlotTransferAmount",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "tx:opaquePtr@rdx",
+            "dstSlot:slotId@r8",
+            "srcSlot:slotId@r9",
+            "amount:u16@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "items.move",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

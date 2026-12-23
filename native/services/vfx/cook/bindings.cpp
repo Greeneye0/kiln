@@ -230,7 +230,7 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
     std::set<std::pair<uint32_t, uint32_t>> used, declared;
     const ModuleInfo& hooked = linkable_sprite();
     for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
-                                &starter_module(Module::Decal), &hooked})
+                                &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &hooked})
         for (const auto& sb : module_bindings(m->data, m->size)) used.insert(sb);
     for (const auto& [number, set] : made->sets)
         for (const auto& [name, slot] : set.slots) declared.emplace(number, slot.binding);
@@ -275,19 +275,34 @@ const Committed& committed() {
     return c;
 }
 
-// The set-1 bindings only the decal module uses: a change to one of them turns off decals, never the particles.
+// The set-1 bindings of `of` that no module in `besides` (nor a particle module) uses.
+std::set<uint32_t> set1_beyond(const ModuleInfo& of, std::initializer_list<Module> besides) {
+    std::set<std::pair<uint32_t, uint32_t>> others;
+    const ModuleInfo& hooked = linkable_sprite();
+    std::vector<const ModuleInfo*> rest = {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light),
+                                           &starter_module(Module::Model), &hooked};
+    for (Module m : besides) rest.push_back(&starter_module(m));
+    for (const ModuleInfo* m : rest)
+        for (const auto& sb : module_bindings(m->data, m->size)) others.insert(sb);
+    std::set<uint32_t> out;
+    for (const auto& sb : module_bindings(of.data, of.size))
+        if (sb.first == 1 && !others.count(sb)) out.insert(sb.second);
+    return out;
+}
+
+// The set-1 bindings only the decal modules use: a change to one of them turns off decals, never the particles.
 const std::set<uint32_t>& decal_only_bindings() {
     static const std::set<uint32_t> only = [] {
-        std::set<std::pair<uint32_t, uint32_t>> others;
-        const ModuleInfo& hooked = linkable_sprite();
-        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
-            for (const auto& sb : module_bindings(m->data, m->size)) others.insert(sb);
-        std::set<uint32_t> out;
-        const ModuleInfo& decal = starter_module(Module::Decal);
-        for (const auto& sb : module_bindings(decal.data, decal.size))
-            if (sb.first == 1 && !others.count(sb)) out.insert(sb.second);
+        std::set<uint32_t> out = set1_beyond(starter_module(Module::Decal), {});
+        out.merge(set1_beyond(starter_module(Module::DecalGrass), {}));
         return out;
     }();
+    return only;
+}
+
+// Of those, the grass list's, which kiln_decal does not use: a change to one turns off flattening grass only.
+const std::set<uint32_t>& grass_only_bindings() {
+    static const std::set<uint32_t> only = set1_beyond(starter_module(Module::DecalGrass), {Module::Decal});
     return only;
 }
 }  // namespace
@@ -386,7 +401,8 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
                     *why = bad;
                     return false;
                 }
-                if (s.decals_off.empty()) s.decals_off = bad;
+                std::string& off = grass_only_bindings().count(from.binding) ? s.grass_off : s.decals_off;
+                if (off.empty()) off = bad;
                 continue;
             }
             const BindingSlot& to = target->second.slots.at(name);
@@ -399,23 +415,24 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
     // Every descriptor of every module served must have a contract, not just the set-1 bindings that can be moved.
     const ModuleInfo& hooked = linkable_sprite();
     for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
-                                &starter_module(Module::Decal), &hooked})
+                                &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &hooked})
         for (const auto& [set, binding] : module_bindings(m->data, m->size))
             if (!declared.count({set, binding})) {
                 *why = std::string(m->name) + " binds set " + std::to_string(set) + " binding " + std::to_string(binding) + ", which is no slot of bindings.json";
                 return false;
             }
     if (!s.moves.empty())
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
             if (m == Module::Decal && !s.decals_off.empty()) continue;  // not served
+            if (m == Module::DecalGrass && !(s.decals_off.empty() && s.grass_off.empty())) continue;
             const int i = static_cast<int>(m);
             const ModuleInfo& c = starter_module(m);
             s.code[i].assign(c.data, c.data + c.size);
             std::string w;
             if (!move_bindings(&s.code[i], s.moves, s.slots, &w) || !(w = check_module(s.code[i].data(), s.code[i].size())).empty()) {
                 w = std::string(c.name) + ": " + w;
-                if (m == Module::Decal) {  // decals alone
-                    s.decals_off = w;
+                if (m == Module::Decal || m == Module::DecalGrass) {  // decals alone, or their grass alone
+                    (m == Module::Decal ? s.decals_off : s.grass_off) = w;
                     s.code[i].clear();
                     continue;
                 }
@@ -459,12 +476,13 @@ BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, 
         c.why = "layout " + h + " has " + std::to_string(c.count) + " bindings, Kiln's list says " + std::to_string(c.layout->count);
         return c;
     }
-    // the decal slots by name, as made for: judged alone
-    std::set<std::string> decal_slots;
+    // the decal slots by name, as made for: judged alone, the grass list's apart from the decal list's
+    std::set<std::string> decal_slots, grass_slots;
     if (const BindingLayout* made = all.find(all.made_for))
         if (const auto it = made->sets.find(1); it != made->sets.end())
             for (const auto& [name, s] : it->second.slots)
-                if (decal_only_bindings().count(s.binding)) decal_slots.insert(name);
+                if (grass_only_bindings().count(s.binding)) grass_slots.insert(name);
+                else if (decal_only_bindings().count(s.binding)) decal_slots.insert(name);
     for (const auto& [number, set] : c.layout->sets) {
         const auto served = built->sets.find(number);
         const auto actual = lists.find(number);
@@ -480,8 +498,9 @@ BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, 
                      s.binding >= list.size() || list[s.binding].name != name || list[s.binding].type != s.type || list[s.binding].stride != s.stride)
                 bad = where + " of layout " + h + " does not match the number, name, type and stride in bindings.json";
             if (bad.empty()) continue;
-            if (number == 1 && decal_slots.count(name)) {
-                if (c.decals_why.empty()) c.decals_why = bad;
+            if (number == 1 && (decal_slots.count(name) || grass_slots.count(name))) {
+                std::string& off = decal_slots.count(name) ? c.decals_why : c.grass_why;
+                if (off.empty()) off = bad;
                 continue;
             }
             c.why = bad;
@@ -490,6 +509,7 @@ BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, 
     }
     c.ok = true;
     c.decals_ok = c.decals_why.empty();
+    c.grass_ok = c.decals_ok && c.grass_why.empty();
     return c;
 }
 

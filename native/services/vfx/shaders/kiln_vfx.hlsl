@@ -25,6 +25,10 @@
 [[vk::binding(17, 1)]] ByteAddressBuffer   g_vfxMeshes;                        // VfxMeshLayout, stride 32
 [[vk::binding(35, 1)]] RWByteAddressBuffer g_decalList;                        // ForwardDecalData, stride 112 (kiln_decal)
 [[vk::binding(36, 1)]] RWByteAddressBuffer g_decalSortData;                    // {u32 key, u32 index}; a higher key paints on top
+#ifdef KILN_DECAL_GRASS
+[[vk::binding(11, 1)]] RWByteAddressBuffer g_grassDecalSortData;               // {u32 key, u32 index} (kiln_decal_grass)
+[[vk::binding(12, 1)]] RWByteAddressBuffer g_grassDecalList;                   // ForwardDecalData: the decals that flatten scattered grass
+#endif
 [[vk::binding(39, 1)]] ByteAddressBuffer   g_chunkUpdate;                      // VfxChunkUpdateBuffer, stride 68
 [[vk::binding(40, 1)]] ByteAddressBuffer   g_instanceParameters;               // VfxCombinedEffectParameters, stride 128
 [[vk::binding(41, 1)]] ByteAddressBuffer   g_resourceDataBuffer;
@@ -51,7 +55,10 @@ struct KilnPush { uint data; uint breadcrumbMarkerOffset; };
 #define KU_POINT_LIGHT_COUNT      0x260
 #define KU_DECAL_CAP              0x264
 #define KU_DECAL_COUNT            0x268
+#define KU_GRASS_DECAL_CAP        0x26c   // detailScatterDecalBufferCapacity
+#define KU_GRASS_DECAL_COUNT      0x270
 #define KU_EXPOSURE_CORRECTION    0x288
+#define KU_GRASS_DECAL_SIZE_OFFSET 0x28c  // detailScatteringSizeOffset: added to a grass decal's sphere
 #define KU_CAMERA_POSITION        0x294
 #define KU_CAMERA_WORLD_POSITION  0x2a4
 #define KU_WIND_DIRECTION         0x2b4
@@ -149,18 +156,20 @@ float3 kCameraRelative(float3 world)
 // One 32-bit half float from f.
 uint kHalf(float f) { return f32tof16(f) & 0xffffu; }
 
+// A float that is neither NaN nor infinite. A comparison, not isnan/isinf: a driver's fast-math can't fold it away.
+bool kFinite1(float x) { return abs(x) <= 3.4028234e38f; }
 // Per-play parameters (KX_*), read from the instance's user block. They are factors on what the block says, all 1 (white) when the
 // block isn't Kiln's: a start that passed no block can't make a Kiln effect vanish.
 float kPlayFactor(uint inst, uint off)
 {
     float f = kInstF(inst, KX_BASE + off);
-    return (isnan(f) || isinf(f)) ? 1.0f : clamp(f, 0.0f, (float)KX_MAX_FACTOR);
+    return kFinite1(f) ? clamp(f, 0.0f, (float)KX_MAX_FACTOR) : 1.0f;
 }
 // The effect's own numbers (KX_NUMBERS): four of them from "first" on. 0 when the block isn't Kiln's, and for one that isn't finite.
 float kNumber(uint inst, uint i)
 {
     float f = kInstF(inst, KX_BASE + KX_NUMBERS + i * 4);
-    return (isnan(f) || isinf(f)) ? 0.0f : f;
+    return kFinite1(f) ? f : 0.0f;
 }
 float4 kNumbers(uint inst, uint first)
 {
@@ -197,7 +206,7 @@ float kPlayAge(uint inst)
     if (kInstU(inst, KX_BASE + KX_MAGIC) != KX_MAGIC_VALUE)
         return 0.0f;
     float a = kInstF(inst, KX_BASE + KX_AGE);
-    return (isnan(a) || isinf(a) || a <= 0.0f) ? 0.0f : min(a, (float)KX_MAX_AGE);
+    return kFinite1(a) && a > 0.0f ? min(a, (float)KX_MAX_AGE) : 0.0f;
 }
 
 // The working set of one particle: what every entry reads first.

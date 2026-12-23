@@ -91,9 +91,9 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 
 ## Please check (native speaker)
 - Game words (things of the game, the world settings and their choices) are the ones of the game's own pt-BR texts. Not found
-  there, and so still a translator's choice: "respec" (redistribuir), "server characters" (personagens), and the labels of
-  the world settings the game words differently from the launcher (Resource drops, Random enemy spawns, Starving debuff,
-  Simultaneous attackers, Curse strength).
+  there, and so still a translator's choice: "respec" (redistribuir), "server characters" (personagens) and the Flame Altar's
+  abandon and reclaim (abandonar, retomar).
+- World settings (`admin.gameSettings.*`) carry the game's names.
 - The glossary above is what the launcher's texts use. Kiln's in-game texts (`runtime/locales/pt-BR.json`) still have some
   earlier words ("Névoa" for the Shroud, "Projetos" for blueprints, "gema", "Jornada").
 - "Runtime" (nav tab and the Kiln runtime) and "loader" are kept as English loanwords; "Saves", "Logs", "Mods",
@@ -130,7 +130,8 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 - English typos left out: `servers.head.stoppedKiln` / `head.stopped` have a space before a comma.
 
 ## Labels over about 130% of English
-- admin: "Salvar ponto de rota", "Nível da Chama para remover a Mortalha", "Ocorrências climáticas severas", "Velocidade de produção da oficina".
+- admin: "Salvar ponto de rota", "Nível da Chama para remover a Mortalha", "Ocorrências climáticas severas", "Velocidade de produção da oficina",
+  "Rendimento da reciclagem de aprimoramento de equipamento", "Frequência de ataque de inimigos", "Inventário perdido ao morrer".
 - game: "Só o que já encontrei", "Mostrar o painel de desempenho", "O QUE ELE ESPERA", "CHAVE E CONFIGURAÇÕES" (about 120-140%).
 - launcher: "Estatísticas de tick" (Tick stats), "Configurações de mods" (server nav Configs, to tell it from Settings),
   "Ativar mostrados ({count})" / "Desativar mostrados ({count})" (Shown on/off), "Ordem de carregamento" (Load order),

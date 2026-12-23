@@ -2,7 +2,7 @@
 
 Write an effect from nothing, in `blocks/*.json` or in C#, and attach it to whatever starts it. No compiler, no game data, no GUIDs. Or use one of the game's by name.
 
-**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. Additive particles with a light, on the head and in the hand, and images on the ground have been seen in the game on Windows. For anything else, dark or `"blend": "alpha"` smoke above all, say "needs a client check" until you've seen it. [What's proven](../services/vfx-cook.md).
+**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. In the game, players of the public mod More Spells have seen them on Windows and Linux, and a mod author saw additive particles and point lights following a player's head and hand, and images on the ground, on Windows. Not every kind of effect has been seen there, and a dark `"blend": "alpha"` smoke without a picture was reported as not showing ([Textures](#textures) says what smoke needs), so say "needs a client check" until you've seen yours. [What's proven](../services/vfx-cook.md).
 
 ## Start
 ```sh
@@ -171,6 +171,16 @@ module can't be used, Kiln's sprite draws the particle and kiln.log says why.
 ## Textures
 A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 2048. Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
 
+**Smoke and dust need a picture of their own.** The glow is good for things that give off light. All its fade is in its alpha and little of it is solid (half or more only across the middle quarter of the quad's width, a tenth on average), so a dark `"blend": "alpha"` smoke made of it is very faint. Give smoke a PNG, white with alpha over most of its width, let its `alpha` reach about 0.5, and don't count on the part that starts inside a body, which is hidden:
+```jsonc
+"smoke": { "particles": [ {
+  "rate": 8, "lifetime": [1.6, 2.6], "speed": [0.15, 0.35], "shape": { "sphere": 0.06 }, "spread": { "cone": 14 },
+  "acceleration": [0, 0.25, 0], "drag": 0.4, "size": { "linear": [0.2, 0.5] }, "color": ["#3a3530", "#1c1a18"],
+  "alpha": { "keys": [[0, 0], [0.15, 0.5], [0.6, 0.3], [1, 0]] }, "roll": [0, 360], "spin": [-25, 25],
+  "texture": "vfx/smoke.png", "blend": "alpha", "lit": true, "depthFade": 0.1 } ] }
+```
+Computed from the alphas, not yet seen in the game: in the middle of its column this hides most of what is behind it, where the glow at 6 a second, 0.1 to 0.42 m and `alpha` 0.4 hides about a fifth.
+
 `"flipbook": { "columns": 2, "rows": 2 }` plays a grid of frames, once over a particle's life, or at `fps`. The PNG has to divide evenly into the grid.
 
 ## Decals: an image on the ground
@@ -203,8 +213,10 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
 | `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
 | `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
+| `flattenGrass` | 0 to 1: how far the grass under the painted part of the image goes down, so it doesn't cover the decal. A pixel at least half opaque counts as painted. 0 leaves the grass alone | 1; 0 when `surfaces` leaves out `terrain` |
 
 - **Which way it lies.** The image lies flat, its top along the effect's forward (+z) and its right along +x, not mirrored. Turn the effect (`Vfx.PlayAt` takes a rotation) to put it on a wall.
+- **Grass.** Grass would cover a decal in a meadow, so by default the grass under the painted part goes down while the decal is there, tall grass included, and comes back as it fades: a ring clears the ring, not its middle. It works by the box and the image alone: `alpha` and `maxSlope` change what is painted, not which grass goes down, so give a decal meant for a wall beside grass `"flattenGrass": 0`. That keeps the grass. A decal whose `surfaces` leave out `terrain` keeps it by itself. This part has been checked against the game's own shaders, not yet seen in a running game.
 - **`Vfx.PlayOn` makes it follow the entity** (a ring under a player). A pool that should stay where someone fell takes `Vfx.PlayAt` at their position.
 - **Per play:** `color`, `size` and `brightness` apply as to particles; `size` and the effect's scale multiply width, length and depth. `age` starts the effect that many seconds into its life.
 - **How long.** With a `lifetime` the pool is gone after it, however long the rest of the effect lasts. Without one it lasts as long as the effect: a splash of particles ends in a second or two, and takes a pool without a lifetime with it, so give the pool one.
@@ -212,7 +224,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 - **Several.** Each play is a decal of its own, and they blend. The newest is on top, above the game's own.
 - **One block may hold several decals**, and particles and a light beside them: the splash and the pool in one effect.
 - **Images.** Blocks that differ only in `color` share the image. About 1.4 MB of video memory for a 1,024 px image, 0.35 MB for 512 px, streamed as textures are.
-- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why.
+- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals still draw, without the grass going down, and the log says so.
 
 ## Attach it
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
