@@ -73,7 +73,8 @@
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file", "nowarn": ["KILNX033: the display tags are the in-game UI rebuild's experimental surface, as the page says"] },
-      "3": { "wrap": "file" }
+      "3": { "wrap": "file" },
+      "4": { "wrap": "file" }
     } },
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
