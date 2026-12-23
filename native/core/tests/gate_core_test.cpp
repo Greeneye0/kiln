@@ -1007,6 +1007,34 @@ void test_ticketed_hold_limit_release() {
           "a release can take the handle lock while the hold refusal is recorded");
 }
 
+// kiln.gate hold_status (GateHold.Ok): a hold is there from hold() until it is released, replaced, or its thing is gone
+void test_hold_status() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    const KilnHandle first = f.hold(a, 0, 1, KILN_GATE_MIN, vi(900));
+    check(first && f.g->hold_status(a, first) == KILN_OK, "hold_status: held from the call on, before its turn");
+    f.turn();
+    check(f.g->hold_status(a, first) == KILN_OK, "hold_status: held after it applied");
+    check(f.g->hold_status(b, first) == KILN_ERR_NOT_FOUND, "hold_status: another mod's hold is not found");
+    check(f.g->hold_status(0, first) == KILN_ERR_INVALID_ARGUMENT && f.g->hold_status(a, 0) == KILN_ERR_INVALID_ARGUMENT,
+          "hold_status: owner 0 and handle 0");
+    const KilnHandle second = f.hold(a, 0, 1, KILN_GATE_MIN, vi(800));
+    f.turn();
+    check(f.g->hold_status(a, first) == KILN_ERR_NOT_FOUND && f.g->hold_status(a, second) == KILN_OK,
+          "hold_status: a second hold of the field replaces the first");
+    f.g->release(a, second, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(f.g->hold_status(a, second) == KILN_ERR_NOT_FOUND, "hold_status: released");
+    const KilnHandle gone = f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+    f.turn();
+    {
+        std::lock_guard l(f.cr.mu);
+        f.cr.ents.erase(2);
+    }
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.g->hold_status(a, gone) == KILN_ERR_NOT_FOUND, "hold_status: dropped when its creature is gone");
+}
+
 void test_holds_composition() {
     Fixture f;
     f.g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
@@ -4646,6 +4674,7 @@ int main() {
     test_binder_owner_revoked();
     test_resolve();
     test_ticketed_hold_limit_release();
+    test_hold_status();
     test_holds_composition();
     test_cadences();
     test_budget_round_robin();

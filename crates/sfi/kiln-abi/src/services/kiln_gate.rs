@@ -203,4 +203,5 @@ pub struct KilnGateApi {
     pub request: Option<unsafe extern "C" fn(KilnOwner, *const KilnGateWrite, *mut u64) -> KilnResult>,
     pub declare_generation: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
     pub bind_foreign: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, *mut KilnOwner) -> KilnResult>,
+    pub hold_status: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
 }

@@ -355,30 +355,51 @@ public readonly struct GateTicket : IKilnResult
 [Experimental("KILNX032")]
 public sealed class GateHold : IDisposable, IKilnResult
 {
-    internal GateHold(ulong handle, ulong ticket, string? reason)
+    private const string Over =
+        "gate:no_hold: the Gate holds this no longer (a newer hold of the field replaced it, its creature or item is gone, or the world stopped)";
+
+    private readonly ulong _owner;
+    private readonly string? _refused;
+    private bool _over;
+
+    internal GateHold(ulong handle, ulong ticket, string? reason, ulong owner = 0)
     {
         Handle = handle;
         Ticket = new GateTicket(ticket, reason);
-        Reason = reason;
+        _refused = reason;
+        _owner = owner;
     }
 
     internal ulong Handle { get; private set; }
 
+    // the Gate ended the hold itself: asked while the handle is ours, remembered once
+    private bool Ended()
+    {
+        if (!_over && Handle != 0 && Gate.HoldOver(_owner, Handle))
+        {
+            _over = true;
+            Handle = 0;
+        }
+        return _over;
+    }
+
     /// <summary>The hold's first application (its result says whether the field took it).</summary>
     public GateTicket Ticket { get; }
 
-    /// <summary>True while the Gate holds the field for this hold.</summary>
-    public bool Ok => Handle != 0;
+    /// <summary>True while the Gate holds the field for this hold: false once it was released, and once the Gate dropped it
+    /// (a newer hold of the field replaced it, its creature or item is gone, the world stopped).</summary>
+    public bool Ok => !Ended() && Handle != 0;
 
-    /// <summary>Why the hold was refused; null when it holds.</summary>
-    public string? Reason { get; }
+    /// <summary>Why the hold was refused, or that the Gate dropped it since; null while it holds and after your own
+    /// <see cref="Release"/>.</summary>
+    public string? Reason => _refused ?? (Ended() ? Over : null);
 
     /// <summary>Ends the hold. <paramref name="removal"/>: the hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep.</summary>
     [AnyThread]
     public bool Release(GateRemoval removal = GateRemoval.Default)
     {
         if (Handle == 0) return false;
-        var ok = Gate.ReleaseHold(Handle, removal);
+        var ok = Gate.ReleaseHold(_owner, Handle, removal);
         Handle = 0;
         return ok;
     }
@@ -399,10 +420,13 @@ public sealed record GateAction(string Ref, string Arguments);
 [Experimental("KILNX032")]
 public sealed class GateTransaction : IDisposable
 {
-    internal GateTransaction(ulong txn, string? reason)
+    private readonly ulong _owner;
+
+    internal GateTransaction(ulong txn, string? reason, ulong owner = 0)
     {
         Txn = txn;
         Reason = reason;
+        _owner = owner;
     }
 
     internal ulong Txn { get; private set; }
@@ -414,14 +438,15 @@ public sealed class GateTransaction : IDisposable
     [AnyThread]
     public GateTicket Write<T>(GateField<T> field, GateKey key, T value, GateOp op = GateOp.Set, GateRemoval removal = GateRemoval.Default,
         string? source = null) =>
-        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over") : Gate.WriteIn(field, key, value, op, removal, source, Txn);
+        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over")
+            : Gate.WriteIn(Gate.OwnerOr(_owner), field, key, value, op, removal, source, Txn);
 
     /// <summary>Queues every write of the transaction for one turn; the ticket's result is the whole transaction's.</summary>
     [AnyThread]
     public GateTicket Commit()
     {
         if (Txn == 0) return new GateTicket(0, Reason ?? "gate:txn: the transaction is over");
-        var t = Gate.CommitTxn(Txn, out var queueFull);
+        var t = Gate.CommitTxn(Gate.OwnerOr(_owner), Txn, out var queueFull);
         if (!queueFull) Txn = 0;
         return t;
     }
@@ -430,7 +455,7 @@ public sealed class GateTransaction : IDisposable
     public void Dispose()
     {
         if (Txn == 0) return;
-        Gate.AbortTxn(Txn);
+        Gate.AbortTxn(Gate.OwnerOr(_owner), Txn);
         Txn = 0;
     }
 }

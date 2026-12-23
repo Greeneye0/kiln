@@ -104,7 +104,7 @@ internal static unsafe class GateNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct Api  // KilnGateApi (200)
+    public struct Api  // KilnGateApi (208)
     {
         public uint Size, Version;
         public delegate* unmanaged[Cdecl]<Status*, int> Status;
@@ -131,6 +131,7 @@ internal static unsafe class GateNative
         public delegate* unmanaged[Cdecl]<ulong, Write*, ulong*, int> Request;
         public delegate* unmanaged[Cdecl]<ulong, uint, int> DeclareGeneration;
         public delegate* unmanaged[Cdecl]<ulong, Str, Str, ulong*, int> BindForeign;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> HoldStatus;
     }
 
     public static string Text(byte* p, int cap)
@@ -151,6 +152,7 @@ internal interface IGateBackend
     int Write(ulong owner, in GateWriteArgs w, out ulong ticket);
     int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket);
     int Release(ulong owner, ulong handle, uint removal);
+    int HoldStatus(ulong owner, ulong handle);  // 0: held; 2 (KILN_ERR_NOT_FOUND): over
     int Result(ulong ticket, out GateResult? result);
     int TxnBegin(ulong owner, out ulong txn);
     int TxnCommit(ulong owner, ulong txn, out ulong ticket);
@@ -270,6 +272,7 @@ internal sealed unsafe class NativeGateBackend(GateNative.Api* t) : IGateBackend
     }
 
     public int Release(ulong owner, ulong handle, uint removal) => _t->Release(owner, handle, removal);
+    public int HoldStatus(ulong owner, ulong handle) => _t->HoldStatus(owner, handle);
 
     public int Result(ulong ticket, out GateResult? result)
     {

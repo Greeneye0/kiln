@@ -5184,6 +5184,7 @@
             "frame_open": 104,
             "header": 0,
             "hold": 48,
+            "hold_status": 200,
             "journal_json": 144,
             "raw_read": 128,
             "read": 24,
@@ -5202,7 +5203,7 @@
             "unsubscribe": 168,
             "write": 40
           },
-          "size": 200
+          "size": 208
         },
         "KilnGateField": {
           "align": 4,
@@ -5318,7 +5319,7 @@
           "size": 144
         }
       },
-      "sha256": "cb1647bae5ac47c7549c8af382e216b8395ec1f2f119cb564dc11670ab9b3d2a"
+      "sha256": "92d52d37a489ee57c4aa968af85e59de73d3ba64b882e190e212190dc0448de7"
     },
     "native/core/abi/services/kiln_gate_actions.h": {
       "function_macros": [],
@@ -17421,7 +17422,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "e7d59dcea29235beea9d945fcaaf24fe1205ff94844add8b5d15dcb5eecda479",
+    "src/layout.rs": "10e0a22167612fab7e4d679edb4a7fb5429d76d71d05d32ac8ae7afb88bbf537",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17468,7 +17469,7 @@
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
     "src/services/kiln_gameplay_protect.rs": "cf43aa4d732e3bdb496616dc5944bf4132e3b6f09f73bdbdb9c283089a3995c3",
-    "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
+    "src/services/kiln_gate.rs": "9b1a2beb7d06d3888e5a2fadf1e6f66e1376e8b08ff38a61a5fe4fbb9978e848",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "faf1b4b790531b9fe115eae8e7afbb9dbbfe1a0b7da9e0e0203abc215a5ac383",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",

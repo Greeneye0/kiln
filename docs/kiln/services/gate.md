@@ -119,6 +119,14 @@ has one hold per (field, key): a second hold replaces the first. Bounds are 1,02
 (`gate:hold_limit`). A definitions field takes no hold (`gate:use_a_layer`). The hold's ticket carries its first
 application.
 
+`hold_status(owner, handle)` (since 1.0, any thread) answers `KILN_OK` while the Gate holds it, also while its key is away, and
+`KILN_ERR_NOT_FOUND` once it is over: released, replaced, its creature or item gone, the world stopped. In C#, `GateHold.Ok` asks
+it, so it turns false when the Gate drops a hold, and `GateHold.Reason` says so.
+
+`Gate.Write`, `Hold`, `Act` and `Begin`, `GateActions.Act` and `GateRaw` are called from the mod's callbacks or from the mod's
+own threads, Tasks and timers (since 1.0): off a callback the owner is the mod whose code calls. A `GateHold` and a
+`GateTransaction` keep the mod that made them for their later calls.
+
 Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
 default they are):
 - **step**: checked every step at the kind's hold point. For plain memory that is the turn. For ECS components

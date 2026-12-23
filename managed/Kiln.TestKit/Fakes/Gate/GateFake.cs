@@ -332,6 +332,11 @@ internal sealed class KitGate : IGateBackend
         }
     }
 
+    public int HoldStatus(ulong owner, ulong handle)
+    {
+        lock (_lock) return _holds.Any(h => h.Handle == handle && h.Owner == owner) ? Ok : NotFound;
+    }
+
     public int Result(ulong ticket, out GateResult? result) =>
         _results.TryGetValue(ticket, out result) ? Ok : NotFound;
 

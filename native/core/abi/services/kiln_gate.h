@@ -42,7 +42,7 @@
  * the same mod keeps its holds through the reload.
  *
  * Threads:
- *  - resolve, status, result, journal_json, report_json, read_json of a published value: any thread;
+ *  - resolve, status, result, journal_json, report_json, hold_status, read_json of a published value: any thread;
  *  - read: any thread (the last turn's published value); on the field's world thread: live through its binder;
  *  - write, hold, release, set_removal, txn_*, request, subscribe, unsubscribe, declare_generation, bind_foreign: any
  *    thread (they queue; the Gate applies at the next turn of the field's world, on that world's thread);
@@ -329,6 +329,10 @@ typedef struct KilnGateApi {
      * revoking the host revokes it */
     KilnResult(KILN_CALL* declare_generation)(KilnOwner owner, uint32_t generation);
     KilnResult(KILN_CALL* bind_foreign)(KilnOwner host, KilnStr loader, KilnStr package, KilnOwner* out);
+    /* since 1.0: KILN_OK while the Gate holds this hold of the owner's (from hold() on, also while its key is away);
+     * KILN_ERR_NOT_FOUND once it is over: released, replaced by a newer hold of the field, its thing gone, the world
+     * stopped. Any thread */
+    KilnResult(KILN_CALL* hold_status)(KilnOwner owner, KilnHandle hold);
 } KilnGateApi;
 
 #ifdef __cplusplus
@@ -368,7 +372,7 @@ KILN_GATE_ASSERT(sizeof(KilnGateStatus) == 88 && offsetof(KilnGateStatus, world_
     offsetof(KilnGateStatus, hold_lag_max) == 60 && offsetof(KilnGateStatus, side) == 64 &&
     offsetof(KilnGateStatus, flags) == 68 && offsetof(KilnGateStatus, journal_dropped) == 72 &&
     offsetof(KilnGateStatus, refused) == 80, "KilnGateStatus v1");
-KILN_GATE_ASSERT(sizeof(KilnGateApi) == 200 && offsetof(KilnGateApi, status) == 8 && offsetof(KilnGateApi, resolve) == 16 &&
+KILN_GATE_ASSERT(sizeof(KilnGateApi) == 208 && offsetof(KilnGateApi, status) == 8 && offsetof(KilnGateApi, resolve) == 16 &&
     offsetof(KilnGateApi, read) == 24 && offsetof(KilnGateApi, read_json) == 32 && offsetof(KilnGateApi, write) == 40 &&
     offsetof(KilnGateApi, hold) == 48 && offsetof(KilnGateApi, release) == 56 && offsetof(KilnGateApi, set_removal) == 64 &&
     offsetof(KilnGateApi, result) == 72 && offsetof(KilnGateApi, txn_begin) == 80 && offsetof(KilnGateApi, txn_commit) == 88 &&
@@ -378,6 +382,6 @@ KILN_GATE_ASSERT(sizeof(KilnGateApi) == 200 && offsetof(KilnGateApi, status) == 
     offsetof(KilnGateApi, journal_json) == 144 && offsetof(KilnGateApi, report_json) == 152 &&
     offsetof(KilnGateApi, subscribe) == 160 && offsetof(KilnGateApi, unsubscribe) == 168 &&
     offsetof(KilnGateApi, request) == 176 && offsetof(KilnGateApi, declare_generation) == 184 &&
-    offsetof(KilnGateApi, bind_foreign) == 192, "KilnGateApi v1");
+    offsetof(KilnGateApi, bind_foreign) == 192 && offsetof(KilnGateApi, hold_status) == 200, "KilnGateApi v1");
 #undef KILN_GATE_ASSERT
 #endif

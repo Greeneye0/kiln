@@ -6,6 +6,8 @@
 // kiln_gate_actions.h): the catalog, receipts, the action records. Docs: docs/kiln/services/gate.md "Actions".
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -193,8 +195,9 @@ public static class GateActions
     }
 
     /// <summary>Asks an action at the Gate's next turn (<see cref="Gate.Act"/>).</summary>
-    [AnyThread]
-    public static GateTicket Act(string registry, GateKey key, string action, GateArgs? args = null) => Gate.Act(Of(registry, key, action, args));
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateTicket Act(string registry, GateKey key, string action, GateArgs? args = null) =>
+        Gate.ActAs(Gate.OwnerFor("GateActions.Act", Assembly.GetCallingAssembly()), Of(registry, key, action, args));
 
     /// <summary>Every action Kiln's binders offer now (empty in a Kiln without the framework).</summary>
     [AnyThread]

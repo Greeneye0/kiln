@@ -2305,6 +2305,16 @@ struct Gate::Impl {
         return push(worlds[wk], std::move(e), false);
     }
 
+    // is the hold still there (GateHold.Ok): every way a hold ends takes its handle out of hold_handles
+    KilnResult hold_status(KilnOwner owner, KilnHandle h) {
+        if (!owner || !h) return KILN_ERR_INVALID_ARGUMENT;
+        if (const KilnResult rc = owner_ok(owner)) return rc;
+        const OwnerSnap o = snap(owner);
+        std::lock_guard l(hmu);
+        auto it = hold_handles.find(h);
+        return it != hold_handles.end() && it->second.mod == o.mod ? KILN_OK : KILN_ERR_NOT_FOUND;
+    }
+
     KilnResult set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal) {
         if (!owner || !field || !key || removal > KILN_GATE_REMOVAL_KEEP) return KILN_ERR_INVALID_ARGUMENT;
         const uint32_t submission_epoch = txn_epoch.load(std::memory_order_relaxed);
@@ -5412,6 +5422,7 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
 KilnResult Gate::write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) { return impl_->write(owner, w, ticket, Impl::Route::Write, {}); }
 KilnResult Gate::hold(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket) { return impl_->hold(owner, h, out, ticket); }
 KilnResult Gate::release(KilnOwner owner, KilnHandle h, uint32_t removal) { return impl_->release(owner, h, removal); }
+KilnResult Gate::hold_status(KilnOwner owner, KilnHandle h) { return impl_->hold_status(owner, h); }
 KilnResult Gate::set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal) {
     return impl_->set_removal(owner, field, key, removal);
 }

@@ -3723,7 +3723,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateStatus, flags) == 68);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateStatus, journal_dropped) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateStatus, refused) == 80);
-    assert!(core::mem::size_of::<crate::services::kiln_gate::KilnGateApi>() == 200);
+    assert!(core::mem::size_of::<crate::services::kiln_gate::KilnGateApi>() == 208);
     assert!(core::mem::align_of::<crate::services::kiln_gate::KilnGateApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, status) == 8);
@@ -3750,6 +3750,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, request) == 176);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, declare_generation) == 184);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, bind_foreign) == 192);
+    assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateApi, hold_status) == 200);
     assert!(core::mem::size_of::<crate::services::kiln_gate_actions::KilnGateActionArg>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_gate_actions::KilnGateActionArg>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gate_actions::KilnGateActionArg, name) == 0);

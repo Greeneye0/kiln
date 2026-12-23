@@ -72,6 +72,7 @@ internal sealed unsafe class FakeGate : IGateBackend
     public int ResultReads;
     public int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket)
     {
+        LastOwner = owner;
         if (HoldRc != 0)
         {
             // kiln.gate's hold(): a refusal gives a ticket refused with its reason (gate_core.cpp); a full queue gives none
@@ -89,8 +90,16 @@ internal sealed unsafe class FakeGate : IGateBackend
 
     public int Release(ulong owner, ulong handle, uint removal)
     {
+        LastOwner = owner;
         Released.Add((handle, removal));
         return 0;
+    }
+
+    public readonly HashSet<ulong> Dropped = [];  // holds the Gate has ended itself (its thing gone, replaced, ...)
+    public int HoldStatus(ulong owner, ulong handle)
+    {
+        LastOwner = owner;
+        return Dropped.Contains(handle) ? 2 : 0;
     }
 
     public int Result(ulong ticket, out GateResult? result)
@@ -99,14 +108,14 @@ internal sealed unsafe class FakeGate : IGateBackend
         return Results.TryGetValue(ticket, out result) ? 0 : 4;
     }
     public int TxnBeginRc;
-    public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
+    public int TxnBegin(ulong owner, out ulong txn) { LastOwner = owner; txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
     public int TxnCommitRc;
-    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
-    public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
+    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { LastOwner = owner; ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
+    public int TxnAbort(ulong owner, ulong txn) { LastOwner = owner; Aborted = txn; return 0; }
     public ulong Aborted;
     public int ReportJson(out string json) { json = "{\"gate\": 1}"; return 0; }
     public int JournalJson(string text, out string json) { json = $"{{\"field\": \"{text}\"}}"; return 0; }
-    public int RawRead(ulong owner, string text, nuint address, Span<byte> into) { into.Fill(0xab); return 0; }
+    public int RawRead(ulong owner, string text, nuint address, Span<byte> into) { LastOwner = owner; into.Fill(0xab); return 0; }
     public int DeclareGeneration(ulong owner, uint generation) => 0;
     public bool Subscribe(ulong owner) => Notices;
 
@@ -160,7 +169,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(272, sizeof(GateNative.Result));
         Assert.Equal(40, sizeof(GateNative.Frame));
         Assert.Equal(88, sizeof(GateNative.Status));
-        Assert.Equal(200, sizeof(GateNative.Api));
+        Assert.Equal(208, sizeof(GateNative.Api));
         var w = default(GateNative.Write);
         byte* b = (byte*)&w;
         Assert.Equal(16, (int)((byte*)&w.Ref - b));
@@ -341,6 +350,101 @@ public sealed class GateTests : IDisposable
         Gate.SetBackend(null);
         Gate.TestOwner = 0x501;
         Assert.StartsWith("gate:no_binder", Gate.Write(Health, GateKey.World, 1).Reason);
+    }
+
+    // 1.0: the any-thread calls take a mod's own Task for the mod's, as the other any-thread APIs do
+    [Fact]
+    public async Task AModsOwnTaskWritesHoldsAndActsAsTheMod()
+    {
+        Gate.TestOwner = null;
+        var backend = Backend.Current;
+        Backend.Current = new OneTickThread(backend);
+        var mod = HostAccess.CreateContext(new ModInfo("gate-own-task", "Own task", "1.0.0", "."), 0x702, ".");
+        try
+        {
+            var key = GateKey.Of(new EntityId(4711));
+            var seen = new List<ulong>();
+            await OnItsOwnTask(mod, () =>
+            {
+                Assert.Null(ModContext.CurrentMod);
+                void Saw() => seen.Add(_fake.LastOwner);
+                Assert.True(Gate.Write(Health, key, 1).Ok);
+                Saw();
+                var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+                Assert.True(hold.Ok, hold.Reason);
+                Saw();
+                Assert.True(hold.Release());
+                Saw();
+                Assert.True(Gate.Act(GateActions.Of("creatureState", key, "heal")).Ok);
+                Saw();
+                Assert.True(GateActions.Act("creatureState", key, "heal").Ok);
+                Saw();
+                using (var txn = Gate.Begin())
+                {
+                    Assert.Null(txn.Reason);
+                    Saw();
+                    Assert.True(txn.Write(Health, key, 2).Ok);
+                    Assert.True(txn.Commit().Ok);
+                    Saw();
+                }
+                using (var left = Gate.Begin()) Assert.Null(left.Reason);  // aborted by Dispose
+                Saw();
+                Assert.True(GateRaw.Write(new GateRawRef("addr:0x1000:4"), [1, 2, 3, 4]).Ok);
+                Saw();
+                Assert.True(GateRaw.Read(new GateRawRef("addr:0x1000:4"), new byte[4]));
+                Saw();
+            });
+            Assert.Equal(10, seen.Count);
+            Assert.All(seen, o => Assert.Equal(0x702ul, o));
+        }
+        finally
+        {
+            Backend.Current = backend;
+        }
+    }
+
+    [Fact]
+    public void AHoldTheGateDroppedIsNotOk()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.True(hold.Ok, hold.Reason);
+        Assert.Null(hold.Reason);
+        _fake.Dropped.Add(hold.Handle);
+        Assert.False(hold.Ok);
+        Assert.StartsWith("gate:no_hold", hold.Reason);
+        Assert.False(hold.Release());
+        Assert.Empty(_fake.Released);
+        // the mod's own release leaves no reason, as before
+        var mine = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.True(mine.Release());
+        Assert.False(mine.Ok);
+        Assert.Null(mine.Reason);
+    }
+
+    // what Kiln does at a mod's entry, so that the Task carries the mod
+    private static Task OnItsOwnTask(ModContext mod, Action what)
+    {
+        var previous = ModAttribution.Enter(mod);
+        try
+        {
+            return Task.Run(what);
+        }
+        finally
+        {
+            ModAttribution.Restore(previous);
+        }
+    }
+
+    // the test's thread is the tick thread; a pool thread is not
+    private sealed class OneTickThread(IKilnBackend inner) : IKilnBackend
+    {
+        private readonly int _tick = Environment.CurrentManagedThreadId;
+        public string Version => inner.Version;
+        public bool IsTickThread => Environment.CurrentManagedThreadId == _tick;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
     }
 
     [Fact]
