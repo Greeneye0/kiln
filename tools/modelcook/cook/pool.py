@@ -9,6 +9,9 @@ fails, and a machine where no helper starts cooks one after the other.
 A helper is started the same way on every system, as `python [-I] helper.py`, and shares nothing with the cook but its two pipes: what Windows does when it
 starts a process, and what works with the Python the launcher brings.
 
+A helper may hang (a virus scanner that holds it, a machine out of memory): the cook waits STUCK seconds for one answer, ends that helper and makes the job
+itself. No cook waits for ever.
+
 How many (the cook's --jobs, or KILN_COOK_JOBS): 1 is none. A number above that is what the author or the server said. Without one (0) it is what this
 machine can carry while it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at once, and none
 for a small mod. Helpers run at a lowered priority."""
@@ -18,25 +21,82 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections import Counter, deque
-from pathlib import Path
+import time
+from collections import deque
+from pathlib import Path, PurePosixPath
 
 HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
-PER_HELPER = 700 << 20   # the free memory each helper asks for
+PER_HELPER = 700 << 20   # the free memory each helper asks for, at least
+PER_BYTE = 60            # and for each byte of numbers in the largest mesh one is handed (a vertex is a few hundred bytes in Python): 45 measured
 RESERVE = 1536 << 20     # and what is left free beside them, for the person at the machine
 WORTH = 1 << 20          # bytes of source files under which a cook is done sooner than its helpers have started
+STUCK = 240.0            # seconds the cook waits for one answer; the launcher ends a cook that says nothing for 600
 CHUNK = 64               # a mesh with more looks than this may be shared out (a look of a made mesh costs a hundredth of making it)
 
 
 # ---------------------------------------------------------------------------------------------------- how many ----
 
+def _read(file):
+    try:
+        with open(file, encoding="ascii") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
+def _number(text):
+    try:
+        return int(text)
+    except ValueError:
+        return None  # not there, or "max"
+
+
+def _groups(controller, root="/sys/fs/cgroup", of="/proc/self/cgroup"):
+    """The control groups of Linux this process is in, inner first: a container's limits are written there, while /proc and the thread count are the whole
+    machine's. A game server in a container is where that matters: too many helpers there, and the system ends the largest process, the server."""
+    out = []
+    for line in _read(of).splitlines():
+        _, _, rest = line.partition(":")
+        names, _, path = rest.partition(":")
+        if names and controller not in names.split(","):
+            continue
+        at = PurePosixPath(path.lstrip("/"))
+        out += [Path(root, controller if names else "", x) for x in (at, *at.parents)]
+    return out
+
+
+def _group_threads(groups):
+    """How many threads' worth of time the control groups allow, or None."""
+    out = []
+    for g in groups:
+        quota, _, period = _read(g / "cpu.max").strip().partition(" ")
+        quota, period = _number(quota or _read(g / "cpu.cfs_quota_us")), _number(period or _read(g / "cpu.cfs_period_us"))
+        if quota and period and quota > 0 and period > 0:
+            out.append(max(1, quota // period))
+    return min(out, default=None)
+
+
+def _group_memory(groups):
+    """The bytes the control groups still allow, or None. What they hold of files is let go when it is needed."""
+    out = []
+    for g in groups:
+        limits = [x for x in (_number(_read(g / f)) for f in ("memory.max", "memory.high", "memory.limit_in_bytes")) if x is not None]
+        used = _number(_read(g / "memory.current") or _read(g / "memory.usage_in_bytes"))
+        if limits and used is not None:
+            stat = dict(x.split(" ", 1) for x in _read(g / "memory.stat").splitlines() if " " in x)
+            files = sum(_number(stat.get(x, "0")) or 0 for x in ("inactive_file", "active_file"))
+            out.append(max(0, min(limits) - max(0, used - files)))
+    return min(out, default=None)
+
+
 def threads():
     """The threads this process may run on."""
     try:
-        return len(os.sched_getaffinity(0))
+        n = len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
-        return os.cpu_count() or 1
+        n = os.cpu_count() or 1
+    return min(n, _group_threads(_groups("cpu")) or n)
 
 
 def free_memory():
@@ -49,11 +109,15 @@ def free_memory():
                 _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [(n, ctypes.c_uint64) for n in
                             ("total", "available", "total_page", "available_page", "total_virtual", "available_virtual", "available_extended")]
             s = Status(length=ctypes.sizeof(Status))
-            return s.available if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else None
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+                return None
+            return min(s.available, s.available_page)  # what Windows still promises can be less than what is free: a small page file, a game running
         with open("/proc/meminfo", encoding="ascii") as f:
             for line in f:
                 if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
+                    free = int(line.split()[1]) * 1024
+                    allowed = _group_memory(_groups("memory"))
+                    return free if allowed is None else min(free, allowed)
     except (OSError, ValueError, AttributeError, ImportError):
         pass
     return None
@@ -122,9 +186,9 @@ def setting(asked=None):
     return n
 
 
-def plan(jobs, most, source_bytes, slots=None):
+def plan(jobs, most, source_bytes, slots=None, each=PER_HELPER):
     """How many helpers for a cook with `most` pieces of work that can run at once, made of `source_bytes` of sources, asked for with --jobs `jobs` (0: as
-    the machine carries). -> (helpers, the Slots to give back or None). 0 helpers: the cook makes everything itself."""
+    the machine carries). each: the memory one takes. -> (helpers, the Slots to give back or None). 0 helpers: the cook makes everything itself."""
     if jobs == 1 or most < 1:
         return 0, None
     if jobs > 1:
@@ -132,7 +196,7 @@ def plan(jobs, most, source_bytes, slots=None):
     if most < 2 or source_bytes < WORTH:
         return 0, None
     free = free_memory()
-    wanted = 0 if free is None else min(threads() // 2, most, int((free - RESERVE) // PER_HELPER))
+    wanted = 0 if free is None else min(threads() // 2, most, int((free - RESERVE) // max(each, PER_HELPER)))
     if wanted < 2:
         return 0, None
     slots = slots or Slots()
@@ -171,14 +235,24 @@ class Farm:
         todo = list(pieces)
         self.todo = deque(todo)
         self.done = {}
+        self.at = {}  # job -> the helper that was handed it
         self.cond = threading.Condition()
         self.procs = []
-        self.closed = False
+        self.closed = False  # no helper is handed anything more
         self.warned = False
-        self.alive = min(helpers, len(todo))
-        self.threads = [threading.Thread(target=self._drive, daemon=True) for _ in range(self.alive)]
-        for th in self.threads:
-            th.start()
+        self.alive = 0
+        self.threads = []
+        for _ in range(min(helpers, len(todo))):
+            th = threading.Thread(target=self._drive, daemon=True)
+            with self.cond:
+                self.alive += 1
+            try:
+                th.start()
+            except RuntimeError:  # the system gives no more threads: as many helpers as there are
+                with self.cond:
+                    self.alive -= 1
+                break
+            self.threads.append(th)
 
     def _start(self):
         cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
@@ -203,6 +277,7 @@ class Farm:
                     if self.closed or not self.todo:
                         return
                     piece = list(self.todo.popleft())
+                    self.at.update(dict.fromkeys(piece, proc))
                 pickle.dump([self.jobs[n] for n in piece], proc.stdin, pickle.HIGHEST_PROTOCOL)
                 proc.stdin.flush()
                 state = {}
@@ -227,38 +302,67 @@ class Farm:
                 self.cond.notify_all()
 
     def result(self, n):
-        """What a helper made of job n, or None when the cook has to make it itself."""
+        """What a helper made of job n, or None when the cook has to make it itself. A helper that does not answer for STUCK seconds is ended; when that
+        does not help either, all are."""
         with self.cond:
+            waited, ended = 0.0, False
             while n not in self.done:
-                if not self.alive:
+                if not self.alive or self.closed:
                     return None
+                t = time.monotonic()
                 self.cond.wait(0.5)  # not for good: Ctrl+C gets through on every system
+                waited += min(time.monotonic() - t, 1.0)  # a machine that slept has not waited
+                if n in self.done or waited < (10.0 if ended else STUCK):
+                    continue
+                proc = self.at.get(n)
+                self.warned = True
+                if proc is not None and not ended:
+                    self.warn(f"{self.tool}: a helper process did not answer for {STUCK:.0f} seconds: going on without it")
+                    proc.kill()
+                    waited, ended = 0.0, True
+                else:  # none of them was free for this job in all that time, or one does not even end
+                    self.warn(f"{self.tool}: the helper processes do not answer: one after the other from here")
+                    self._end()
+                    return None
             return self.done.pop(n)
 
-    def close(self):
-        """Every helper ends, whatever it is doing: it writes no file, so nothing is left half done."""
-        with self.cond:
-            self.closed = True
-            procs = list(self.procs)
-        for proc in procs:
+    def _end(self):
+        """With self.cond held: no helper gets anything more, and those that run are ended."""
+        self.closed = True
+        for proc in self.procs:
             proc.kill()
+
+    def close(self):
+        """Every helper ends, whatever it is doing: it writes no file, so nothing is left half done. Waits for them, but not for ever."""
+        with self.cond:
+            self._end()
+            procs = list(self.procs)
+        until = time.monotonic() + 10
+        ended = True
         for th in self.threads:
-            th.join(10)
+            th.join(max(0.0, until - time.monotonic()))
+            ended = ended and not th.is_alive()
         for proc in procs:
-            proc.wait()
-            for pipe in (proc.stdin, proc.stdout):
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
+            try:
+                proc.wait(max(0.1, until - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                ended = False
+        if ended:  # a pipe someone still reads cannot be closed; it goes with this process
+            for proc in procs:
+                for pipe in (proc.stdin, proc.stdout):
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
         if self.slots:
             self.slots.release()
 
 
-def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None):
-    """A Farm for these jobs when --jobs `wanted` and this machine call for one, else None. pieces: by default every job alone."""
+def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None, each=PER_HELPER):
+    """A Farm for these jobs when --jobs `wanted` and this machine call for one, else None. pieces: by default every job alone. each: the memory one
+    helper takes, if that is more than PER_HELPER."""
     pieces = pieces if pieces is not None else [[n] for n in range(len(jobs))]
-    helpers, slots = plan(wanted, len(pieces), source_bytes)
+    helpers, slots = plan(wanted, len(pieces), source_bytes, each=each)
     if not helpers:
         return None
     try:
@@ -270,9 +374,13 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
         return None
 
 
-def start_models(k, t, jobs, wanted, source_bytes, warn=None):
-    """start() for model steps: jobs [(args, kwargs, mesh id)] of steps.model, in step order."""
-    return start(models, (k, t), jobs, wanted, source_bytes, pieces=chunks(jobs, max(1, threads() // 2)) if jobs else [], unpack=_whole_blobs, warn=warn)
+def start_models(k, t, jobs, wanted, mesh_bytes, warn=None):
+    """start() for model steps: jobs [(args, kwargs, mesh id)] of steps.model, in step order. mesh_bytes: {glTF file: the bytes of numbers in it}."""
+    if not jobs or wanted == 1:
+        return None
+    largest = max(sum(mesh_bytes.get(f, 0) for f in args[0]) for args, _, _ in jobs)
+    return start(models, (k, t), jobs, wanted, sum(mesh_bytes.values()), pieces=chunks(jobs, wanted or max(1, threads() // 2)), unpack=_whole_blobs, warn=warn,
+                 each=(100 << 20) + PER_BYTE * largest)
 
 
 def _whole_blobs(answer, state):

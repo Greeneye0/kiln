@@ -384,7 +384,8 @@ class Run:
             return None, {}  # a clip that is not written as one: said in its turn
         if not wanted and len(jobs) < 8:  # a few clips are made sooner than helpers start
             return None, {}
-        self.farm = pool.start(C.helper_clips, (str(self.dir / st["gltf"]), sk, rt), jobs, wanted, sum(map(len, doc.buffers)), tool=TOOL)
+        size = sum(map(len, doc.buffers))
+        self.farm = pool.start(C.helper_clips, (str(self.dir / st["gltf"]), sk, rt), jobs, wanted, size, tool=TOOL, each=pool.PER_HELPER + size)
         return self.farm, at
 
     def clip_source(self, ref, sk):

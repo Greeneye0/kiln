@@ -21,6 +21,11 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is the cook's: it ends its helpers
     if hasattr(os, "nice"):
         os.nice(10)  # the person at this machine comes first (Windows: the cook starts its helpers below normal)
+    try:
+        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
+            f.write("800")  # a Linux out of memory ends this helper, whose work the cook then does, and not the game or the server beside it
+    except OSError:
+        pass
     # the cook's own: -I, and a Python with a ._pth, add nothing of it by themselves
     sys.path[:] = pickle.load(inp)
     from cook import pool, steps  # noqa: F401  (all of the cook, before a thread waits on a pipe)

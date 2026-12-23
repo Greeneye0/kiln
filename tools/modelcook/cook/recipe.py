@@ -461,15 +461,24 @@ def _json_list(file, key):
         return []
 
 
-def _source_bytes(jobs):
-    """The size of the glTF files the model steps read, each once: what says whether helpers are worth starting."""
-    total = 0
-    for f in {f for args, _, _ in jobs for f in args[0]}:
+def _mesh_bytes(jobs):
+    """{glTF file the model steps read: the bytes of numbers in it}, wherever they are kept (in it, or in a .bin beside it), without its pictures: what
+    says whether helpers are worth starting, and how much memory one needs."""
+    sizes, numbers = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}, {5120: 1, 5121: 1, 5122: 2, 5123: 2}
+    out = {}
+    for f in dict.fromkeys(f for args, _, _ in jobs for f in args[0]):
         try:
-            total += os.path.getsize(f)
-        except OSError:
-            pass  # the step that reads it says so
-    return total
+            size = os.path.getsize(f)
+            with open(f, "rb") as r:
+                head = r.read(20)
+                if head[:4] != b"glTF" and size > 8 << 20:  # its numbers are written out in it: not worth reading twice
+                    out[f] = size
+                    continue
+                doc = json.loads(r.read(int.from_bytes(head[12:16], "little")) if head[:4] == b"glTF" else head + r.read())
+            out[f] = sum(a["count"] * sizes.get(a["type"], 1) * numbers.get(a["componentType"], 4) for a in doc.get("accessors", []))
+        except Exception:  # not there, or no glTF: the step that reads it says so
+            out[f] = 0
+    return out
 
 
 def _make_models(k, t, plan, jobs, say):
@@ -477,7 +486,7 @@ def _make_models(k, t, plan, jobs, say):
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result."""
     models = [x["model"] for x in plan if "model" in x]
     shared = RU.Shared(mesh for _, _, mesh in models)
-    farm = pool.start_models(k, t, models, jobs, _source_bytes(models)) if models else None
+    farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
     n = 0
     try:
         for step in plan:

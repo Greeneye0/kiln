@@ -123,9 +123,9 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   the first.
 - **Different meshes are made side by side**, by helper processes. The cook takes as many as the machine carries while
   it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at
-  once, at a lowered priority, and none for a small mod. If a helper cannot be started, the cook makes the models one
-  after the other.
-
+  once, at a lowered priority, and none for a small mod. In a container its own limits count, not the machine's. If a
+  helper cannot be started, the cook makes the models one after the other; one that dies, or does not answer for four
+  minutes, leaves its models to the cook.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side** by the same helpers, under the same limits. A clip with `"from"` is made after the clip

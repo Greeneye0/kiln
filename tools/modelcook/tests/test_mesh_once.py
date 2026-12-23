@@ -4,6 +4,7 @@ files. Made-up game (tests/fakegame.py).
 
     python3 -m unittest discover -s tools/modelcook/tests -p test_mesh_once.py -v
 """
+import inspect
 import json
 import shutil
 import sys
@@ -76,6 +77,7 @@ class Base(unittest.TestCase):
         self.assertTrue(report["ok"], json.dumps(report, indent=1)[:3000])
         return report, snapshot(mod)
 
+
 class OneMeshOnce(Base):
     def reads(self):
         return mock.patch.object(R.S.gltf, "read", wraps=R.S.gltf.read)
@@ -95,6 +97,30 @@ class OneMeshOnce(Base):
         by = {s["bin"]: s for s in report["steps"] if s["op"] == "model"}
         self.assertEqual(len({by[f"cooked/{x}.bin"]["materials"][0]["material"] for x in "abc"}), 3)
         self.assertEqual(by["cooked/a.bin"]["content_hash"], by["cooked/c.bin"]["content_hash"])
+
+    def test_steps_that_look_alike_but_are_not_one_mesh(self):
+        """Every input of steps.model that the vertex data, or what is checked and reported about them, follows from."""
+        S = R.S
+
+        def target(**more):
+            m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+            return S.SK.Target(**dict(dict(guid=GUIDS[0], names=["a", "b"], bind=[m, m], source="gltf", parents=[None, 0]), **more))
+
+        moved = [[1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+        cases = [dict(), dict(gltf_files=["b.glb"]), dict(gltf_files=["a.glb", "b.glb"]), dict(gltf_files=["b.glb", "a.glb"]), dict(base=GUIDS[1]), dict(base=GUIDS[2]),
+                 dict(target=target()), dict(target=target(names=["b", "a"])), dict(target=target(bind=[moved, moved])), dict(target=target(parents=None)),
+                 dict(target=target(guid=GUIDS[3])), dict(target=target(), attach="a"), dict(target=target(), attach="b"), dict(pixel_sizes=[0.0]), dict(pixel_sizes=[1.0]),
+                 dict(bounds={"min": [0, 0, 0], "max": [1, 1, 1]}), dict(bounds={"min": [0, 0, 0], "max": [1, 1, 2]}), dict(global_scale=1.0), dict(global_scale=2.0),
+                 dict(features=frozenset(["cloth"])), dict(mod="m"), dict(animated={"a": ["walk"]})]
+        ids = [S.mesh_id(**dict(dict(gltf_files=["a.glb"]), **c)) for c in cases]
+        for i, x in enumerate(ids):
+            for j, y in enumerate(ids):
+                self.assertEqual(x == y, i == j, (cases[i], cases[j]))
+        self.assertEqual(ids[6], S.mesh_id(["a.glb"], target=target()))
+        given = set(inspect.signature(S.model).parameters)
+        known = set(inspect.signature(S.mesh_id).parameters)
+        self.assertEqual(given - known, {"k", "t", "guid", "mode", "name", "material", "material_map", "own_materials", "stem", "subdir", "shared", "mesh"},
+                         "a new input of steps.model: does the mesh follow from it? Then it belongs in mesh_id")
 
     def test_a_mesh_is_let_go_after_its_last_look(self):
         kept = []

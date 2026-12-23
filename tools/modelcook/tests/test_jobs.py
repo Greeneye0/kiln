@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -96,6 +97,99 @@ class SideBySide(Base):
         said = self.fallback(mock.patch.object(type(self.k), "__reduce__", side_effect=TypeError("not this one")))
         self.assertIn("modelcook: no helper processes (TypeError: not this one)", said)
 
+    def odd_helper(self, first):
+        """A helper.py whose first process does `first` once it was handed work; the others are the real one."""
+        script, mark = self.root / "odd.py", self.root / "odd.mark"
+        mark.unlink(missing_ok=True)
+        script.write_text(f"""import os, runpy, sys, time
+try:
+    os.close(os.open({str(mark)!r}, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+except FileExistsError:
+    runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
+else:
+    sys.path.insert(0, {str(HERE.parent)!r})
+    from cook import pool
+    pool.serve = lambda messages, out: (messages(), messages(), {first})
+    runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
+""", encoding="utf-8")
+        return mock.patch.object(pool, "HELPER", script)
+
+    def ended(self):
+        """Every helper this test starts, to look at after the cook."""
+        procs, popen = [], subprocess.Popen
+        self.addCleanup(lambda: [self.assertIsNotNone(p.poll(), "a helper still runs") for p in procs])
+
+        def start(*a, **kw):
+            procs.append(popen(*a, **kw))
+            return procs[-1]
+
+        return mock.patch.object(pool.subprocess, "Popen", side_effect=start), procs
+
+    def test_a_helper_that_never_answers_is_ended_and_the_others_go_on(self):
+        watch, procs = self.ended()
+        t = time.monotonic()
+        with watch, mock.patch.object(pool, "STUCK", 3.0), mock.patch.object(R.S, "model", wraps=R.S.model) as made:
+            said = self.fallback(self.odd_helper("time.sleep(600)"))
+        self.assertIn("modelcook: a helper process did not answer for 3 seconds: going on without it", said)
+        self.assertLess(time.monotonic() - t, 120)
+        self.assertEqual(len(procs), 3)
+        self.assertLess(made.call_count, 2 * MODELS, "the other helpers' models are theirs")
+
+    def test_no_helper_answers(self):
+        watch, procs = self.ended()
+        script = self.root / "silent.py"
+        script.write_text("import time; time.sleep(600)")
+        with watch, mock.patch.object(pool, "STUCK", 1.0):
+            said = self.fallback(mock.patch.object(pool, "HELPER", script))
+        self.assertIn("modelcook: the helper processes do not answer: one after the other from here", said)
+        self.assertEqual(len(procs), 3)
+
+    def test_a_helper_that_dies_at_its_work(self):
+        with mock.patch.object(R.S, "model", wraps=R.S.model) as made:
+            said = self.fallback(self.odd_helper("os._exit(9)"))
+        self.assertEqual(said.count("modelcook: a helper process failed ("), 1, said)
+        self.assertLess(made.call_count, 2 * MODELS, "the other helpers' models are theirs")
+
+    def test_the_helpers_of_a_cook_that_is_killed_end(self):
+        """Each holds a lock while it works, which goes with it (as the places of pool.Slots do)."""
+        (self.root / "slowwork.py").write_text("""import os, time
+from cook import pool
+
+
+def work(folder):
+    def piece(jobs):
+        for n in jobs:
+            print("locked", pool._lock(os.open(f"{folder}/held{n}", os.O_RDWR | os.O_CREAT)))
+            yield n
+            time.sleep(600)
+    return piece
+""", encoding="utf-8")
+        driver = self.root / "killed.py"
+        driver.write_text(f"""import sys, time
+sys.path[:0] = {[str(self.root), str(HERE.parent), str(HERE.parent.parent / "kfc")]!r}
+import slowwork
+from cook import pool
+farm = pool.Farm(slowwork.work, {str(self.root)!r}, [0, 1, 2, 3], [[0, 1], [2, 3]], 2)
+print(farm.result(0), farm.result(2), flush=True)
+time.sleep(600)
+""", encoding="utf-8")
+
+        def free(n):
+            fd = os.open(self.root / f"held{n}", os.O_RDWR)
+            try:
+                return pool._lock(fd)
+            finally:
+                os.close(fd)
+
+        with subprocess.Popen([sys.executable, "-I", str(driver)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as p:
+            self.assertEqual(p.stdout.readline().strip(), "0 2")
+            self.assertEqual([free(0), free(2)], [False, False])
+            p.kill()
+        until = time.monotonic() + 30
+        while not (free(0) and free(2)):
+            self.assertLess(time.monotonic(), until, "helpers outlive the cook")
+            time.sleep(0.1)
+
     def command(self, script, *args, **env):
         return subprocess.run([sys.executable, "-I", str(script), *map(str, args)], capture_output=True, text=True, timeout=600,
                               env=dict(os.environ, KILN_OUT=str(self.root / "out"), **env))
@@ -129,7 +223,7 @@ def no(*a, **kw):
 
 steps.model = no
 print(recipe.run({str(r)!r}, Kfc({str(self.root / "client")!r}), fakegame.types(), update_manifest=True, jobs=2)["ok"])
-""")
+""", encoding="utf-8")
         p = self.command(driver)
         self.assertEqual((p.returncode, p.stdout.strip(), p.stderr), (0, "True", ""), p.stdout + p.stderr)
 
@@ -161,6 +255,66 @@ class HowMany(unittest.TestCase):
         self.assertEqual(self.plan(free=pool.RESERVE + pool.PER_HELPER), 0)
         self.assertEqual(self.plan(free=1 << 20), 0)
         self.assertEqual(self.plan(free=None), 0)
+
+    def test_large_meshes_get_fewer_helpers(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pool, "threads", return_value=16), \
+                mock.patch.object(pool, "free_memory", return_value=pool.RESERVE + (8 << 30)):
+            for each, want in ((0, 8), (2 << 30, 4), (5 << 30, 0)):
+                n, slots = pool.plan(0, 20, self.BIG, slots=pool.Slots(d), each=each)
+                self.assertEqual(n, want)
+                if slots:
+                    slots.release()
+
+    def test_a_mesh_is_measured_by_its_numbers(self):
+        accessors = [{"count": 100, "type": "VEC3", "componentType": 5126}, {"count": 300, "type": "SCALAR", "componentType": 5123}]
+        js = json.dumps({"accessors": accessors}).encode()
+        with tempfile.TemporaryDirectory() as d:
+            beside, glb, broken = Path(d, "a.gltf"), Path(d, "a.glb"), Path(d, "b.gltf")
+            beside.write_bytes(js)  # its numbers are in a .bin
+            glb.write_bytes(b"glTF" + bytes(8) + len(js).to_bytes(4, "little") + b"JSON" + js + bytes(1 << 20))  # and a picture
+            broken.write_text("{")
+            files = [str(x) for x in (beside, glb, broken, Path(d, "none.glb"))]
+            self.assertEqual(list(R._mesh_bytes([((files, None), {}, 0)]).values()), [1800, 1800, 0, 0])
+
+    def test_a_containers_limits(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+
+            def put(name, text):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+
+            put("of", "0::/pod/server\n")
+            put("pod/server/memory.max", "max\n")
+            put("pod/server/memory.current", "100\n")
+            put("pod/server/cpu.max", "max 100000\n")
+            groups = pool._groups("memory", root, root / "of")
+            self.assertEqual((pool._group_memory(groups), pool._group_threads(groups)), (None, None))
+            put("pod/memory.max", f"{4 << 30}\n")
+            put("pod/memory.current", f"{3 << 30}\n")
+            put("pod/memory.stat", f"anon 5\ninactive_file {1 << 30}\nactive_file 0\n")
+            put("pod/cpu.max", "250000 100000\n")
+            self.assertEqual((pool._group_memory(groups), pool._group_threads(groups)), (2 << 30, 2))
+            put("old", "7:cpu,cpuacct:/x\n5:memory:/docker/abc\n1:name=systemd:/x\n")  # the older kind, seen from in a container
+            put("memory/memory.limit_in_bytes", "1000\n")
+            put("memory/memory.usage_in_bytes", "400\n")
+            put("cpu/cpu.cfs_quota_us", "-1\n")
+            put("cpu/cpu.cfs_period_us", "100000\n")
+            self.assertEqual(pool._group_memory(pool._groups("memory", root, root / "old")), 600)
+            self.assertIsNone(pool._group_threads(pool._groups("cpu", root, root / "old")))
+            self.assertEqual(pool._groups("memory", root, root / "nothing"), [])
+
+    def test_the_memory_windows_still_promises(self):
+        import ctypes
+
+        def status(ref):
+            ref._obj.available, ref._obj.available_page = 9 << 30, 3 << 30
+            return 1
+
+        windll = mock.Mock()
+        windll.kernel32.GlobalMemoryStatusEx = status
+        with mock.patch.object(pool.os, "name", "nt"), mock.patch.object(ctypes, "windll", windll, create=True):
+            self.assertEqual(pool.free_memory(), 3 << 30)
 
     def test_none_for_a_small_cook(self):
         self.assertEqual(self.plan(most=1), 0)
