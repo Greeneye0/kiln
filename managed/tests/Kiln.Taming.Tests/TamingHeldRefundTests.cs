@@ -179,6 +179,160 @@ public sealed class TamingHeldRefundTests
     }
 
     [Fact]
+    public void A_held_refund_returns_to_a_player_whose_Steam_id_is_unknown_by_character_id_once()
+    {
+        var f = new TamingFixture().With(Escrow());
+        var ada = new PlayerRef(0, Guid.NewGuid(), new EntityRef(new EntityId(20), 1));
+        var bea = new PlayerRef(0, Guid.NewGuid(), new EntityRef(new EntityId(21), 1));
+        f.World.Owners[ada] = new TamingOwner(ada, ada.Entity, 10, new WorldPosition(0, 0, 0));
+        f.World.Owners[bea] = new TamingOwner(bea, bea.Entity, 11, new WorldPosition(0, 0, 0));
+
+        var pAda = f.Begin(target: f.Wolf, who: ada).Progress!;
+        Assert.True(f.Advance(pAda, f.Stack(Bait, owner: ada), who: ada).Ok);
+        var pBea = f.Begin(target: f.Dog, who: bea).Progress!;
+        Assert.True(f.Advance(pBea, f.Stack(Bait, owner: bea), who: bea).Ok);
+        f.World.Owners.Remove(ada);
+        f.World.Owners.Remove(bea);
+        f.Tick();
+        Assert.Equal(2, f.Engine.HeldRefunds);
+
+        // another unknown-SteamId character must receive neither hold
+        var stranger = new PlayerRef(0, Guid.NewGuid(), new EntityRef(new EntityId(22), 2));
+        Back(f, stranger);
+        f.Pass(2);
+        Assert.Empty(f.Costs.RefundsTo);
+        Assert.Equal(2, f.Engine.HeldRefunds);
+
+        // Bea returns first: only Bea's refund goes to Bea, once
+        var beaBack = new TamingOwner(bea with { Entity = new EntityRef(new EntityId(41), 9) }, new EntityRef(new EntityId(41), 9), 78, default);
+        f.World.Back.Add(beaBack);
+        f.Pass(2);
+        f.Tick();
+        Assert.Equal(beaBack.Entity, Assert.Single(f.Costs.RefundsTo).Holder);
+        Assert.Equal(pBea.Id, Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>()).Attempt);
+        Assert.Equal(1, f.Engine.HeldRefunds);
+
+        // Ada returns later: Ada's refund goes to Ada, once, and neither is returned a second time
+        var adaBack = new TamingOwner(ada with { Entity = new EntityRef(new EntityId(42), 10) }, new EntityRef(new EntityId(42), 10), 79, default);
+        f.World.Back.Add(adaBack);
+        f.Pass(2);
+        f.Tick();
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.Equal(adaBack.Entity, f.Costs.RefundsTo[1].Holder);
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        f.Pass(5);
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+    }
+
+    [Fact]
+    public void A_hold_with_a_known_Steam_id_returns_when_rejoin_lacks_Steam_id_without_erasing_its_Steam_id()
+    {
+        var store = new RecordingStore();
+        var f = new TamingFixture(store).With(Escrow(hold: 600));
+        var p = f.Begin().Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait)).Ok);
+        f.World.Owners.Remove(f.A);
+        f.Tick();
+
+        // another Steam account with the same character id must never receive the refund
+        Back(f, new PlayerRef(f.B.SteamId, f.A.CharacterId, EntityRef.None));
+        f.Pass(2);
+        Assert.Empty(f.Costs.RefundsTo);
+        Assert.Equal(1, f.Engine.HeldRefunds);
+        f.World.Back.Clear();
+
+        // the paying character rejoins while Steam id is temporarily unknown and has a full inventory:
+        // try 1 fails NoRoom, and the saved hold keeps its known Steam id (never downgraded to 0)
+        var room = false;
+        f.Costs.RefundToAnswer = (paid, holder, id) => room
+            ? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund }
+            : new CostReceipt(paid.Item, paid.Taken, 0, false) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Refusal = CostRefusal.NoRoom };
+        var noSteam = new TamingOwner(new PlayerRef(0, f.A.CharacterId, new EntityRef(new EntityId(43), 9)), new EntityRef(new EntityId(43), 9), 80, default);
+        f.World.Back.Add(noSteam);
+        f.Pass(2);
+        f.Tick();
+        Assert.Single(f.Costs.RefundsTo);
+        Assert.Equal(1, f.Engine.HeldRefunds);
+        Assert.Equal(f.A.SteamId, Assert.Single(store.Load()).Owner.SteamId);
+
+        // another Steam account with the same character id is still refused even after the NoRoom try
+        f.World.Back.Clear();
+        room = true;
+        Back(f, new PlayerRef(f.B.SteamId, f.A.CharacterId, EntityRef.None));
+        f.Pass(5);
+        f.Tick();
+        Assert.Single(f.Costs.RefundsTo);
+        Assert.Equal(1, f.Engine.HeldRefunds);
+
+        // once the owner has room (even still with SteamId 0), the refund returns once and reports the preserved Steam id
+        f.World.Back.Clear();
+        f.World.Back.Add(noSteam);
+        f.Pass(5);
+        f.Tick();
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.Equal(noSteam.Entity, f.Costs.RefundsTo[1].Holder);
+        var returned = Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>());
+        Assert.Equal(f.A.SteamId, returned.Owner.SteamId);
+        Assert.Equal(0, f.Engine.HeldRefunds);
+    }
+
+    [Fact]
+    public void An_expired_held_refund_is_no_longer_marked_Held_on_the_attempt()
+    {
+        var (f, p) = PaidThenLeft(Escrow(hold: 10));
+        var warnings = new List<string>();
+        f.Engine.Warn = warnings.Add;
+        Assert.True(Assert.Single(f.Engine.Inspect(p.Id)!.Refunds).Held);
+        f.Pass(11);
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        var after = Assert.Single(f.Engine.Inspect(p.Id)!.Refunds);
+        Assert.False(after.Held);
+        Assert.Null(after.Refund);
+        Assert.Contains(warnings, w => w.Contains("forfeited (Expired)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_hold_without_a_paying_character_logs_a_warning_and_TickHeld_rejects_a_mismatched_Steam_id()
+    {
+        var warnings = new List<string>();
+        var f = new TamingFixture().With(Escrow());
+        f.Engine.Warn = warnings.Add;
+        var unknown = f.A with { CharacterId = Guid.Empty };
+        f.World.Owners[unknown] = f.World.Owners[f.A] with { Player = unknown };
+        var p = f.Begin(who: unknown).Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait), who: unknown).Ok);
+        f.World.Owners.Clear();
+        f.Tick();
+        Assert.Contains(warnings, w => w.Contains("no paying character id", StringComparison.Ordinal));
+
+        // Even if a world seam returns another Steam account with the same CharacterId, TickHeld refuses it
+        var baseWorld = new FakeTamingWorld();
+        var costs = new FakeTamingCosts();
+        var engine = new TamingEngine(new MismatchedSteamWorld(baseWorld, f.B.SteamId), costs) { Tell = _ => { }, Ask = ev => ev };
+        engine.Define(Escrow(), "mod-a");
+        baseWorld.Owners[f.A] = new TamingOwner(f.A, f.A.Entity, 5, new WorldPosition(0, 0, 0));
+        baseWorld.Targets[f.Wolf.Id] = new TamingTarget(true, false, new WorldPosition(2, 0, 0), 1.0, "game:enemy_wildbeast_wolf", 0, false);
+        var q = engine.Begin(f.A, f.Wolf, "mod-a:wolf", Guid.NewGuid()).Progress!;
+        Assert.True(Done(engine.Advance(f.A, q.Id, Token(q), f.Stack(Bait))).Ok);
+        baseWorld.Owners.Remove(f.A);
+        engine.Tick();
+        baseWorld.Now += 2;
+        engine.Tick();
+        Assert.Empty(costs.RefundsTo);
+        Assert.Equal(1, engine.HeldRefunds);
+    }
+
+    private sealed class MismatchedSteamWorld(FakeTamingWorld inner, ulong otherSteam) : ITamingWorld
+    {
+        public double Now => inner.Now;
+        public ulong WorldEpoch => inner.WorldEpoch;
+        public TamingOwner? Owner(PlayerRef player, out string? reason) => inner.Owner(player, out reason);
+        public TamingTarget? Target(EntityRef target) => inner.Target(target);
+        public TamingOwner? Returned(PlayerRef person) =>
+            new(new PlayerRef(otherSteam, person.CharacterId, new EntityRef(new EntityId(49), 9)), new EntityRef(new EntityId(49), 9), 99, default);
+    }
+
+    [Fact]
     public void A_full_inventory_keeps_the_refund_held_and_it_is_tried_again()
     {
         var (f, _) = PaidThenLeft(Escrow());
