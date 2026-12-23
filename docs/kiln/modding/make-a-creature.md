@@ -26,6 +26,8 @@ Export glTF 2.0 (`.glb`) with Blender's defaults (+Y up).
   "animations": {
     "elk-moves": {
       "clips": "models/elk-clips.glb",
+      "skeleton": "elk",
+      "retarget": {},
       "idle": "idle",
       "walk": "walk",
       "run": "run",
@@ -42,8 +44,30 @@ Export glTF 2.0 (`.glb`) with Blender's defaults (+Y up).
 }
 ```
 
+`skeleton` and `retarget` put the clips on the body's skeleton, the one the model is bound to: the game poses a model only by
+the skeleton its animation names. Clips in a file of their own need both, also when the armature is the very same (joints
+pair by name).
+
 The fields are in [npc-blocks.md](npc-blocks.md); a creature that leans into its turns and takes hills is
 [creature-turns.md](creature-turns.md).
+
+### Feet on the ground
+
+With `feet` in the animation, the game's foot solver stands the creature's feet on the ground that is there. An elk has
+four legs, each from its top joint down to the hoof, and rests them while it bellows:
+
+```json
+{
+  "feet": {
+    "legs": [ ["arm_L", "forearm_L", "frontshank_L", "fronthoof_L"], ["arm_R", "forearm_R", "frontshank_R", "fronthoof_R"],
+              ["thigh_L", "shin_L", "hindshank_L", "hindhoof_L"], ["thigh_R", "shin_R", "hindshank_R", "hindhoof_R"] ],
+    "off": ["bellow"]
+  }
+}
+```
+
+`feet` goes into `"elk-moves"`, beside `states`. Each leg bone's -x axis has to aim at the next joint, which is not how
+Blender lays a bone by itself: read [Foot solvers](animations.md#foot-solvers) before you rig the legs.
 
 ## 3. Sounds and footfalls
 
@@ -110,4 +134,5 @@ model of its own needs the mod on every player's game; the build works that out 
 | `... is not a file of the mod: nothing of it is cooked` | a `clips` or `model` path in the blocks is wrong, or the file is not there |
 | `no recipe here runs the animation cook` | your `assets/cook.json` runs other tools only: set `"tool": "animcook"` in it and give its other steps a `"tool"` each |
 | `clip ... is cooked twice with different events` | the same clip is played in two places with different `events`: make them equal, or export the action twice |
+| `feet: the bone ... does not lie along ...'s x axis` | turn that joint so that its -x axis aims at the next one ([Foot solvers](animations.md#foot-solvers)) |
 | `the cook reads your installed game; none found` | pass `--game <folder>` or set `KILN_GAME` |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Creatures and NPCs as blocks: a body, how it moves, how it sees, what it does. Each part is a block of its own, inline or defined once and named, and
 // the premades (Bodies.Vukah, Animations.Vukah, AIs.Vukah, Behaviours.VukahMelee) are plain instances of them. docs/kiln/modding/npc-blocks.md.
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -240,6 +241,9 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public RetargetBlock? Retarget { get; init; }
     /// <summary>A game creature whose graph this is (the premades).</summary>
     public string? Template { get; init; }
+    /// <summary>The game's own foot solver under the creature: its feet stand on the ground that is there (since 0.2.0-dev.33.28). The cook reads
+    /// it into the graph, and the creature's template gets the solver's component by itself. Needs clips of your own.</summary>
+    public FeetBlock? Feet { get; init; }
 
     /// <summary>The clip the engine's Idle state plays. Needed on an animation of your own.</summary>
     public Clip? Idle { get; init; }
@@ -293,6 +297,20 @@ public static class Animations
     /// <summary>A villager's graph: the fisher trader's.</summary>
     public static readonly AnimationBlock Villager = Fisher with { Key = "villager" };
     internal static readonly AnimationBlock[] All = [Vukah, Scavenger, Fisher, Villager];
+}
+
+/// <summary>A creature's feet for the game's foot solver (<see cref="AnimationBlock.Feet"/>, since 0.2.0-dev.33.28). Kiln's cook reads it from
+/// <c>blocks/*.json</c>; "Foot solvers" in the animation docs says what each word means and what a rig needs.</summary>
+public sealed record FeetBlock
+{
+    /// <summary>Each leg: its joints from the one the solver starts with down to the foot, <c>["thigh_L", "shin_L", "toe_L"]</c>.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Legs { get; init; } = [];
+    /// <summary>Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: <c>{ "hoof_L": "toe_L" }</c>.</summary>
+    public IReadOnlyDictionary<string, string>? Along { get; init; }
+    /// <summary>States in which the solver rests, such as a jump.</summary>
+    public IReadOnlyList<string>? Off { get; init; }
+    /// <summary>The game's <c>FeetIKSettings</c>, field by field; what you leave out is Kiln's for a four-legged creature.</summary>
+    public JsonObject? Settings { get; init; }
 }
 
 // ------------------------------------------------------------------------------------------------------- bodies -----

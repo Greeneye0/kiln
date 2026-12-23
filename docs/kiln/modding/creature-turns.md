@@ -21,6 +21,8 @@ So the run below reads three numbers: `turn` first, then `slope`, then the speed
   "animations": {
     "elk-moves": {
       "clips": "models/elk-clips.glb",
+      "skeleton": "elk",
+      "retarget": {},
       "idle": "idle",
       "walk": { "blendIn": 0.3, "blend": { "input": "moveDirection", "clips": {
           "-180": "walk_back",

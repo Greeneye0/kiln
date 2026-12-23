@@ -278,6 +278,175 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "animationFeet": {
+      "type": "object",
+      "required": [
+        "legs"
+      ],
+      "additionalProperties": false,
+      "description": "The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See \"Foot solvers\" in the animation docs. Since 0.2.0-dev.33.28.",
+      "properties": {
+        "legs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 255,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "Each leg: its joints from the one the solver starts with down to the foot."
+        },
+        "along": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on."
+        },
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "States in which the solver rests: your states' names, or the engine's fields (\"fall\")."
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod; what a field does is read from its name.",
+          "properties": {
+            "computeSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How the solver moves legs and body.",
+              "properties": {
+                "blendInTime": {
+                  "type": "number",
+                  "description": "Seconds the solver comes in over. Default 0.3."
+                },
+                "blendOutTime": {
+                  "type": "number",
+                  "description": "Seconds it goes out over. Default 0."
+                },
+                "blendPlaneVelocity": {
+                  "type": "number",
+                  "description": "How fast it follows the plane under the feet; unit not known. Default 0.4."
+                },
+                "pelvisVerticalVelocity": {
+                  "type": "number",
+                  "description": "How fast the body goes up and down to keep the feet reaching; taken for metres a second. Default 10."
+                },
+                "floatGroundBlendingVelocity": {
+                  "type": "number",
+                  "description": "How fast a foot goes between in the air and on the ground; unit not known. Default 5."
+                },
+                "reachTolerance": {
+                  "type": "number",
+                  "description": "Metres: how close to its full length a leg is asked to reach. Default 0.01."
+                },
+                "poleDistance": {
+                  "type": "number",
+                  "description": "Metres to the point a knee bends towards. Default 0.4."
+                },
+                "angleValidityThreshold": {
+                  "type": "number",
+                  "description": "Degrees of slope beyond which a place is not stood on. Default 45."
+                },
+                "flatGroundMaxAngle": {
+                  "type": "number",
+                  "description": "Degrees of slope up to which ground counts as flat. Default 10."
+                },
+                "heightDifferenceSettings": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Metres the feet may stand apart in height.",
+                  "properties": {
+                    "maxFootHeightDifferenceAllowedStand": {
+                      "type": "number",
+                      "description": "Metres, standing. Default 1."
+                    },
+                    "maxFootHeightDifferenceAllowedCrouch": {
+                      "type": "number",
+                      "description": "Metres, crouched. Default 1."
+                    }
+                  }
+                },
+                "disableIKFootMinDistance": {
+                  "type": "number",
+                  "description": "Metres a clip holds a foot over the ground at which the solver begins to let it go. Default 0.15."
+                },
+                "disableIKFootMaxDistance": {
+                  "type": "number",
+                  "description": "Metres at which the solver has let it go. Default 0.35."
+                },
+                "maxSpeedForPelvisMotionBlending": {
+                  "type": "number",
+                  "description": "Metres a second up to which the body's up and down is blended. Default 5."
+                }
+              }
+            },
+            "raycastSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How it looks for the ground.",
+              "properties": {
+                "updateRate": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255,
+                  "description": "How often it looks for the ground, a count: 1 is every time. Default 1."
+                },
+                "startOffset": {
+                  "type": "number",
+                  "description": "Metres above a foot it looks down from. Default 0.7."
+                },
+                "distanceThreshold": {
+                  "type": "number",
+                  "description": "Metres of movement from which it looks again. Default 0.01."
+                }
+              }
+            },
+            "advancedFootPositionSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The ankle and heel. The game's solver for any number of feet has no chain of its own for them: these may change nothing.",
+              "properties": {
+                "minFootAnkleAngle": {
+                  "type": "number",
+                  "description": "Degrees: the least the ankle is bent to. Default 115."
+                },
+                "maxFootAnkleAngle": {
+                  "type": "number",
+                  "description": "Degrees: the most. Default 125."
+                },
+                "horizontalHeelMaxOffset": {
+                  "type": "number",
+                  "description": "How far the heel may be moved level; unit not known. Default 11."
+                },
+                "verticalHeelMaxOffset": {
+                  "type": "number",
+                  "description": "How far the heel may be moved up; unit not known. Default 10."
+                },
+                "blendInVelocity": {
+                  "type": "number",
+                  "description": "How fast that comes in; unit not known. Default 10."
+                },
+                "blendOutVelocity": {
+                  "type": "number",
+                  "description": "How fast it goes; unit not known. Default 25."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "terrainBrush": {"type": "object", "required": ["name", "radius"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 1024}, "description": {"type": "string", "maxLength": 16384}, "identity": {"$ref": "#/$defs/identity"}, "was": {"$ref": "#/$defs/name"}, "shape": {"const": "sphere"}, "radius": {"type": "number", "minimum": 0.25, "maximum": 8}}},
     "toolMaterialPool": {"type": "object", "required": ["name", "entries"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 1024}, "was": {"$ref": "#/$defs/name"}, "entries": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "object", "required": ["item", "terrainMaterial", "voxelsPerItem"], "additionalProperties": false, "properties": {"item": {"$ref": "#/$defs/ref"}, "terrainMaterial": {"type": "integer", "minimum": 1, "maximum": 127}, "voxelsPerItem": {"type": "integer", "minimum": 1, "maximum": 1000000}}}}}},
     "terrainToolAction": {"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {"mode": {"enum": ["remove", "add"]}, "removeMaterials": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 127}}, "terrainOnly": {"const": true}}},
@@ -1897,6 +2066,7 @@
           }
         },
         "template": { "type": "string", "description": "A game creature whose graph this is." },
+        "feet": { "$ref": "#/$defs/animationFeet" },
         "states": { "type": "object", "description": "States of your own, by name.", "additionalProperties": { "$ref": "#/$defs/animClip" }, "propertyNames": {"not": {"anyOf": [{"pattern": "^(?:[iI][dD][lL][eE]|[wW][aA][lL][kK]|[rR][uU][nN]|[sS][pP][rR][iI][nN][tT]|[iI][dD][lL][eE][cC][oO][mM][bB][aA][tT]|[fF][aA][lL][lL]|[iI][dD][lL][eE][sS][nN][eE][aA][kK]|[sS][nN][eE][aA][kK]|[dD][eE][aA][dD]|[sS][tT][uU][nN])$"}, {"pattern": "^(?:0[xX]|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$)"}, {"const": "Stagger"}]}} },
         "flightRoles": {
           "type": "object",
@@ -1928,7 +2098,7 @@
         "stun": { "$ref": "#/$defs/animClip" },
         "hit": { "$ref": "#/$defs/animClip" },
         "stagger": { "$ref": "#/$defs/animClip", "description": "What a hit reaction, a stun or a parry plays over the whole body. Default: the hit clip once, else Idle." }
-      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}, {"required": ["flightRoles"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}, "gaits": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}, {"required": ["flightRoles"]}, {"required": ["feet"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}, "gaits": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
     "animationGait": {
       "type": "object", "required": ["state", "enterAt", "leaveBelow"], "additionalProperties": false,
       "properties": {

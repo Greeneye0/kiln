@@ -225,8 +225,17 @@ Animations mixed by an input.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `circular` | boolean |  |  |
-| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names. kiln lint checks finite values. |
-| `input` | string |  | moveDirection, hitDirection, lookYaw, ..., or a name of your own. |
+| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { "blend": ... } with an input of its own. kiln lint checks finite values. |
+| `input` | string |  | moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's). |
+| `smoothing` | number |  | The engine's smoothing of the input, 0.2 without it; -1: none. min -1 |
+
+## animBlendItem
+
+A blend as an item of a blend.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `blend` |  | yes |  |
 
 ## animClip
 
@@ -271,6 +280,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `feet` | [animationFeet](#animationfeet) |  |  |
 | `flightRoles` | object |  | Exact cooked state names for native flight animation roles. |
 | `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
@@ -289,6 +299,17 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
+
+## animationFeet
+
+The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See "Foot solvers" in the animation docs. Since 0.2.0-dev.33.28.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. min items 1 max items 255 |
+| `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod; what a field does is read from its name. |
 
 ## animationGait
 
@@ -611,6 +632,17 @@ How a spell or an ability is cast: animation, timing, costs.
 | `releaseAt` | number |  | Seconds into the animation the spell leaves the staff. |
 | `staminaCost` | integer |  | min 0 |
 | `vfx` | [vfx](#vfx) |  |  |
+
+## chainSphere
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows (name or j<index>). min length 1 |
+| `radius` | number | yes | Metres. max 8 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `z` | number | yes |  |
 
 ## characterColor
 
@@ -1262,6 +1294,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28. max items 4 |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
@@ -1404,6 +1437,7 @@ A pet: its creature, name, level, movement, revive, targets, what it becomes whe
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `alsoTakes` | array of string or [ref](#ref) or [creature](#creature) |  | Further creatures whose living body this pet also takes (Pets.SummonInto, Pets.Adopt), each named as creature is. A taken body stays what it is; the next one is made of creature. Default none. |
 | `comment` | string |  |  |
 | `creature` | string or [ref](#ref) or [creature](#creature) | yes | The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or "other-mod:name"), or one written here. |
 | `downed` | [petDowned](#petdowned) |  |  |

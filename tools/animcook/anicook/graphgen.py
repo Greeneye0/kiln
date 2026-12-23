@@ -11,6 +11,8 @@ import uuid
 from kfc.animgraph import CURVES, MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
 from kfc.util import fnv1a32, guid_bytes
 
+from . import feet as F
+
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds: the same rule, so C# handles get the same ids
 
 
@@ -68,9 +70,11 @@ def _hash_of(v):
 
 
 class Compiler:
-    def __init__(self, mod, name, spec, skeleton, clips):
-        """`clips`: {name: {guid, duration, loop, rootMotion, rootRotation, events}}. `skeleton`: a Skeleton with .guid."""
+    def __init__(self, mod, name, spec, skeleton, clips, feet=None, make_legs=False):
+        """`clips`: {name: {guid, duration, loop, rootMotion, rootRotation, events}}. `skeleton`: a Skeleton with .guid. `feet`: the step's "feet"
+        as feet.read gave it; `make_legs`: its skeleton's joints were hung on each other by the cook, so the graph's pose has to be too."""
         self.mod, self.name, self.spec, self.skeleton, self.clips = mod, name, spec, skeleton, clips
+        self.feet, self.make_legs = feet, make_legs
         self.n = Nodes(f"{mod}.{name}")
         self.floats = []
         self.starts = {}  # timed state -> its id: its start and the number its clip reads come from it
@@ -444,6 +448,8 @@ class Compiler:
         top, nested = self.base_machine(leaves, entry)
         for ls in spec.get("layers") or []:
             top = self.layer(top, ls)
+        if self.make_legs:  # after everything is mixed: clips and layers say where each joint stands in the body
+            top = self.n.character_to_local("legs.local", top)
         root = self.n.pose("pose.root", top)
         slots = {}
         for slot, joint in (spec.get("slots") or {}).items():
@@ -461,6 +467,9 @@ class Compiler:
         used = [x[0] for x in self.state_ids.values()]
         self.check_places()
         value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
+        solver = F.add(self, value, self.feet) if self.feet else None
+        if solver:
+            value["feetIKSettingsReference"] = derive(self.mod, "feet-settings", self.feet["solver"] or self.name)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
@@ -468,6 +477,8 @@ class Compiler:
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
         if self.starts:
             info["starts"] = {k: f"0x{start_id(v):08x}" for k, v in self.starts.items()}
+        if solver:
+            info["feet"] = solver
         return value, info
 
 

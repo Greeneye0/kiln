@@ -436,7 +436,7 @@
             "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves.",
             "required": ["name", "skeleton"],
             "anyOf": [ { "required": ["states"] }, { "required": ["raw"] } ],
-            "not": { "required": ["raw", "flightRoles"] },
+            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] } ] },
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -446,6 +446,19 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
+              "feet": {
+                "type": "object",
+                "description": "The game's own foot solver on the graph, and the legs it needs: kiln-blocks.schema.json's animationFeet, where each setting is listed. Not for a raw graph. Since 0.2.0-dev.33.28.",
+                "required": ["legs"],
+                "additionalProperties": false,
+                "properties": {
+                  "legs": { "type": "array", "minItems": 1, "maxItems": 255, "items": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 1 } } },
+                  "along": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
+                  "off": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                  "settings": { "type": "object" },
+                  "solver": { "type": "string", "minLength": 1, "description": "The solver's name, one for every graph of a creature. Default: the graph's name." }
+                }
+              },
               "flightRoles": {
                 "type": "object",
                 "description": "Exact cooked state names for native flight animation roles. Requires a graph compiled from declared states.",
