@@ -151,6 +151,22 @@ class Blocks(unittest.TestCase):
             R.load(self.mod / "assets" / "cook.json")
         self.assertIn("states.Idle", str(e.exception))
 
+    def test_a_layer_by_your_own_number(self):
+        """A head that turns: an additive layer with a bone mask, its pose a blend on the mod's own input, over whatever the states play."""
+        look = {"name": "look", "reference": "Ref", "bones": ["head"],
+                "blend": {"input": "watchYaw", "circular": False, "clips": {"-1": "Slam", "0": "Ref", "1": "Flinch"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[look])}})
+        graph = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")
+        layer = next(x for x in graph["layers"] if x["name"] == "look")
+        self.assertEqual((layer["mode"], layer["bones"], layer["blend"]["input"]), ("additive", ["head"], "watchYaw"))
+        self.assertNotIn("overlay", layer, "it plays all the time")
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        cooked = self.mod / "assets" / "cooked"
+        side = json.loads((cooked / "a.graph.json").read_text())
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'watchYaw')):08x}", side["floatInputs"])
+        self.assertTrue((cooked / "mask_a.look.bin").exists(), "the layer moves only the joints it names")
+
     def write_rig(self):
         """The golem's animations on a rig of other joint names (models/rig.gltf), as an animation pack from another tool would be."""
         import base64

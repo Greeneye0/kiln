@@ -435,6 +435,107 @@ Which of `-1` and `1` is left is what your clips make it: if it leans outward, s
 - The number goes to other players as it is, not smoothed in between: give the blend a `smoothing`, or change the value in
   small steps.
 
+## A head that watches somebody
+
+Since 0.2.0-dev.33.28. No call turns a joint: a creature turns its head with a layer of your own clips over whatever it
+is playing, and your mod moves the layer's numbers. Make short clips of one standing pose: head and neck as usual
+(`LookAhead`), turned all the way to one side and to the other, bent all the way down and up. In `blocks/*.json`, beside
+`states`:
+
+```json
+"layers": [
+  { "name": "look", "reference": "LookAhead", "bones": ["neck", "head", "jaw"],
+    "blend": { "input": "watchYaw", "circular": false, "clips": { "-1": "LookLeft", "0": "LookAhead", "1": "LookRight" } } },
+  { "name": "nod", "reference": "LookAhead", "bones": ["neck", "head", "jaw"],
+    "blend": { "input": "watchPitch", "circular": false, "clips": { "-1": "LookDown", "0": "LookAhead", "1": "LookUp" } } } ]
+```
+
+The layer adds the difference between its clip and the reference to whatever the states play, on the joints in `bones`
+only (not their children: name everything that sits on the head). How far the head turns is what the outer clips hold,
+how fast is how fast your mod moves the number.
+
+```csharp
+public sealed class Watching : Mod
+{
+    // What the outer clips hold, and how fast the head moves.
+    private const double MostAside = 70, MostUp = 30, DegreesASecond = 120;
+
+    private sealed class Head { public required AnimationLease Aside; public required AnimationLease Up; public double NowAside, NowUp; }
+
+    private readonly Dictionary<EntityId, Head> _heads = new();
+    private uint _aside, _up;
+
+    public override void OnLoad()
+    {
+        _aside = ActorAnimations.GraphInputId("watchYaw");
+        _up = ActorAnimations.GraphInputId("watchPitch");
+        Context.Tick.Pre += (in TickInfo tick) => Step(tick.ClockDeltaTime.TotalSeconds);
+    }
+
+    // On the server tick, once for each creature that should watch people.
+    private void Start(EntityId creature)
+    {
+        if (ActorAnimations.HoldGraphInput(creature, _aside, 0).Lease is not { } aside) return;
+        if (ActorAnimations.HoldGraphInput(creature, _up, 0).Lease is { } up) _heads[creature] = new() { Aside = aside, Up = up };
+        else ActorAnimations.Release(aside);
+    }
+
+    private void Step(double seconds)
+    {
+        foreach (var (creature, head) in _heads)
+        {
+            if (head.Aside.Status == AnimationPlaybackStatus.Unavailable || World.Transform(creature) is not { } at)
+            {
+                ActorAnimations.Release(head.Aside);
+                ActorAnimations.Release(head.Up);
+                _heads.Remove(creature);
+                continue;
+            }
+            var (aside, up) = Toward(at, Nearest(at.Position));
+            head.NowAside = Closer(head.NowAside, aside, DegreesASecond * seconds);
+            head.NowUp = Closer(head.NowUp, up, DegreesASecond * seconds);
+            ActorAnimations.SetGraphInput(head.Aside, (float)(head.NowAside / MostAside));
+            ActorAnimations.SetGraphInput(head.Up, (float)(head.NowUp / MostUp));
+        }
+    }
+
+    // The nearest player within 12 metres.
+    private static WorldPosition? Nearest(WorldPosition from)
+    {
+        WorldPosition? best = null;
+        var bestSquared = 12.0 * 12.0;
+        foreach (var player in Players.All)
+        {
+            if (player.Position is not { } at) continue;
+            double x = at.X - from.X, z = at.Z - from.Z;
+            if (x * x + z * z < bestSquared) (best, bestSquared) = (at, x * x + z * z);
+        }
+        return best;
+    }
+
+    // Degrees aside and up from where the body faces. Straight ahead with nobody there, or with somebody far behind.
+    private static (double Aside, double Up) Toward(EntityTransform body, WorldPosition? target)
+    {
+        if (target is not { } to) return (0, 0);
+        double x = to.X - body.Position.X, z = to.Z - body.Position.Z;
+        var aside = Math.IEEERemainder(Math.Atan2(x, z) * 180 / Math.PI - body.YawDegrees, 360);
+        if (Math.Abs(aside) > 120) return (0, 0);
+        // positions are at the feet: the player's eyes against the creature's head
+        var up = Math.Atan2(to.Y + 1.7 - (body.Position.Y + 1.8), Math.Sqrt(x * x + z * z)) * 180 / Math.PI;
+        return (Math.Clamp(aside, -MostAside, MostAside), Math.Clamp(up, -MostUp, MostUp));
+    }
+
+    private static double Closer(double now, double to, double most) => now + Math.Clamp(to - now, -most, most);
+}
+```
+
+Which of `-1` and `1` is which side is what your clips make it: if the head turns away, swap them.
+
+- The layer lies over every state, a death clip too: put the numbers back to 0 when the creature dies.
+- The two numbers are two of the four a graph has of its own.
+- A skeleton whose head and jaw hang under the neck turns cleanly. Where every joint hangs on the root, each clip has to
+  place every joint itself, and a turn made for a standing pose is only roughly right with the head down at the grass.
+
 ## The same look again
 
 Since 0.2.0-dev.33.28. A graph changes its look when the state it is asked for changes, so asking for the same state
