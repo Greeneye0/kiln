@@ -16,6 +16,7 @@ enum: Alpha, Additive
 - `Depth { get; init; } -> float?` — Metres the decal reaches above and below its plane, so that it still lies on uneven ground.
 - `FadeIn { get; init; } -> float?` — Seconds it takes to appear.
 - `FadeOut { get; init; } -> float?` — Seconds it takes to disappear, at the end of the `DecalBlock.Lifetime` or after the effect is stopped.
+- `FlattenGrass { get; init; } -> float?` — 0 to 1: how far the grass under the painted part of the image goes down, so that it does not hide the decal.
 - `Length { get; init; } -> float?` — Metres from bottom to top.
 - `Lifetime { get; init; } -> float?` — Seconds it stays, `DecalBlock.FadeOut` included.
 - `MaxSlope { get; init; } -> float?` — Degrees, 5 to 180: how steep a surface may be, against the decal's plane, before nothing is painted on it.
