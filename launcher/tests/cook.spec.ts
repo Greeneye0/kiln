@@ -181,6 +181,17 @@ test("a mod the background cook could not cook is said once, and its row says it
   // not tried again by itself
   expect(await cookAhead(page)).toBeNull();
   await expect(notice).toHaveCount(1);
+  // closed, it does not come back with the Deck view and the way back: the task list still has the ended cook
+  await notice.getByRole("button", { name: /Dismiss|Close/ }).first().click();
+  await expect(notice).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/deck/mods"; });
+  await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.getByText("New Items was not cooked")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await expect(notice).toHaveCount(0);
   // "Cook again", with the tools willing this time: the row is quiet again
   await setCook(page, "new-items", { fails: null });
   await row(page, "New Items").getByLabel("More for New Items").click();
@@ -218,6 +229,18 @@ test.describe("in the Deck view", () => {
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 800, JSON.stringify(box)).toBeTruthy();
     await pad("b");
     await expect(notice).toHaveCount(0);
+  });
+
+  test("a mod's row says that it is cooked in the background, and that it was not", async ({ page }) => {
+    await page.goto("/?deck=steamdeck#/deck/mods");
+    const mod = page.getByRole("list", { name: "Mods" }).locator('[data-deck-id="mod-kiln-new-items"]');
+    await expect(mod).toBeEnabled({ timeout: 10_000 });
+    await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(1500));
+    await setCook(page, "new-items", { reason: "notCooked", fails: TOOL_TEXT });
+    await cookAhead(page);
+    await expect(mod).toContainText("Cooking");
+    await expect(mod).toContainText("Not cooked", { timeout: 10_000 });
+    await expect(mod).not.toContainText("Cooking");
   });
 
   test("Y on a mod that has something to cook cooks it again, and says so or says why not", async ({ page }) => {
