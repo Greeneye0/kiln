@@ -435,6 +435,11 @@ engines' mods") and 5.8.
   holding code the player added (a DLL or Lua file of their own) stays as it is: it is none of Kiln's files, and would
   stop running without the folder. Stopping to manage the game (Deactivate, uninstall) keeps a changed folder where it
   is, as before.
+- **A ShroudForge or EML copy the player replaced by hand** (0.2.0-dev.33.30; KR-64BE: hand-replaced copies stayed
+  switched off without a word). When Kiln keeps a folder where it placed a copy because the player replaced it by hand
+  or changed it, ShroudForge's `enabled` switch in that folder still follows the profile (or `retained` says why it was
+  left as it is: another mod id, an unreadable manifest, or another side). Kiln's own copy (its marker is still there)
+  whose switch file says off is left off and named instead.
 - **A ShroudForge mod that is an XHL-Core plugin too** (0.2.0-dev.29.18; Building Tools for ShroudForge: its DLL and
   XHL-Core's `native-plugin.ini`, which ShroudForge's DLL manager also reads). ShroudForge's switch does not stop
   XHL-Core: XHL-Core 2.1.0 opens `<mods>\<folder>\native-plugin.ini` in every folder of `mods/` and loads the DLL it
