@@ -244,6 +244,7 @@ public sealed partial class ResourceRulesTestMod
     private string? _holder;
     private long _holderMs = -1;
     private const string Target12 = "resource-rules-test:lab12";
+    private const string Section12 = "resource-rules-test:lab12-section";
 
     private ContentSectionResult OnSection(ContentSectionCall call)
     {
@@ -262,7 +263,7 @@ public sealed partial class ResourceRulesTestMod
                 case 12:
                     _sectionEntered!.Set();
                     var sw = Stopwatch.StartNew();
-                    _holder = Overrides.HolderOf(Target12);
+                    _holder = Overrides.Claim(Section12, () => { }, () => { }).ToString();   // a claim waits for Overrides; a pure read (HolderOf) no longer does
                     _holderMs = sw.ElapsedMilliseconds;
                     break;
             }
@@ -526,7 +527,7 @@ public sealed partial class ResourceRulesTestMod
                     {
                         applyEntered.Set();
                         if (!_sectionEntered.Wait(20000)) waitError = "the section did not run while the apply held Overrides (20 s)";
-                        Thread.Sleep(500);   // the section's HolderOf now waits for Overrides, under kiln.content's store lock
+                        Thread.Sleep(500);   // the section's Claim now waits for Overrides, under kiln.content's store lock
                         nested = v.Set(scaleP, 1.3f);
                         restored = v.Restore(sightP);
                         restoredAll = v.RestoreAll();
@@ -554,8 +555,8 @@ public sealed partial class ResourceRulesTestMod
         _dog.Arm("lab 12", 600);
         Check(joined && bgError is null && waitError is null && claim is not null,
             $"the reload finished in {ms} ms and the background Claim ended: {claim?.ToString() ?? "no result"}{(bgError is null ? "" : $"; threw: {bgError}")}{(waitError is null ? "" : $"; {waitError}")}");
-        Check(_holder == "resource-rules-test" && _sectionError is null,
-            $"the section's Overrides.HolderOf returned {_holder ?? "null"} after {_holderMs} ms (want resource-rules-test){(_sectionError is null ? "" : $"; threw: {_sectionError}")}");
+        Check(Overrides.HolderOf(Section12) == "resource-rules-test" && _holderMs >= 100 && _sectionError is null,
+            $"the section's Overrides.Claim waited for the background one: {_holder ?? "null"} after {_holderMs} ms (want claimed, after some 500 ms){(_sectionError is null ? "" : $"; threw: {_sectionError}")}");
         Check(nested is { Status: OverrideStatus.Unavailable } && nested.Message.Contains("waits for Overrides", StringComparison.Ordinal),
             $"the nested Set returned Unavailable with the \"waits for Overrides\" message: {nested?.ToString() ?? "no result"}");
         Check(restored == false && restoredAll == 0, $"Restore and RestoreAll in the same apply gave nothing back: Restore {restored?.ToString() ?? "-"}, RestoreAll {restoredAll?.ToString() ?? "-"}");
@@ -573,6 +574,7 @@ public sealed partial class ResourceRulesTestMod
         Check(notGiven == 2, $"kiln.log has one line each for the refused Restore and RestoreAll naming {sightP} and {guid}: {notGiven} (want 2)");
         Check(lines.Count == 3, $"three refusals, three lines with \"waits for Overrides\": {lines.Count}");
         Overrides.Release(Target12);
+        Overrides.Release(Section12);
         v.RestoreAll();
     }
 }

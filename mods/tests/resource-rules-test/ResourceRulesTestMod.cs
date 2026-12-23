@@ -389,7 +389,7 @@ public sealed partial class ResourceRulesTestMod : Mod
                 var isFloat = false;
                 foreach (var f in t.AllFields)
                 {
-                    if (f.Name is "configId" or "type" or "configGuid" or "objectId") continue;
+                    if (f.Name is "configId" or "type" or "configGuid" or "objectId" or "valueFormat") continue;   // valueFormat: an enum, not the value
                     object? v;
                     try { v = r[$"{ep}.{f.Name}"]; } catch { continue; }
                     if (v is float or double or int or uint or long or ulong or short or ushort or byte or sbyte)
