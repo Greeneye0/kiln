@@ -1889,21 +1889,33 @@ internal static class SettingsDraw
     public static string Fit(UiDraw ui, string text, GameTextStyle style, float width)
     {
         if (width <= 0 || ui.MeasureStyledText(text, style).Width <= width) return text;
-        int lo = 0, hi = text.Length;
-        while (lo < hi)
-        {
-            var mid = (lo + hi + 1) / 2;
-            if (ui.MeasureStyledText(text[..mid] + "…", style).Width <= width) lo = mid;
-            else hi = mid - 1;
-        }
-        return text[..lo].TrimEnd() + "…";
+        return Cut(ui, text, style, width);  // (apart: the measuring closure is made only for a text that is cut)
     }
+
+    private static string Cut(UiDraw ui, string text, GameTextStyle style, float width) =>
+        TextFit.Ellipsize(text, width, t => ui.MeasureStyledText(t, style).Width);
+
+    private static readonly Dictionary<(string Text, GameTextStyle Style, int Width, int Whole), IReadOnlyList<string>> Wraps = [];
+
+    /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> pixels, made once per text, style, width
+    /// and the text's whole measured width (another font, size or text scale: made again; the game's faces arrive a few frames
+    /// after the first one).</summary>
+    public static IReadOnlyList<string> Lines(UiDraw ui, string text, GameTextStyle style, float width)
+    {
+        var key = (text, style, (int)width, (int)MathF.Round(ui.MeasureStyledText(text, style).Width * 4));
+        if (Wraps.TryGetValue(key, out var hit)) return hit;
+        if (Wraps.Count >= 256) Wraps.Clear();  // bounded: typed values and other widths leave the old ones here
+        return Wraps[key] = Broken(ui, text, style, width);
+    }
+
+    private static IReadOnlyList<string> Broken(UiDraw ui, string text, GameTextStyle style, float width) =>
+        SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
 
     /// <summary>A wrapped paragraph from (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> pixels wide, one
     /// line under the other at the style's line advance; answers where it ends.</summary>
     public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken ink, float x, float y, float width, float s)
     {
-        var lines = SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
+        var lines = Lines(ui, text, style, width);
         var lh = LineHeight(ui, t, style, s);
         foreach (var line in lines)
         {

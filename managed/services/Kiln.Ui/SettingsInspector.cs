@@ -342,7 +342,7 @@ internal sealed class SettingsInspector
     private static float Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float y, float s)
     {
         var maxW = (x1 - x0) * 0.7f;
-        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiControl).Width);
+        var lines = SettingsDraw.Lines(ui, value, GameTextStyle.UiControl, maxW);
         if (lines.Count <= 1)
         {
             ui.PlaceNextWidget(x0, y, x1, y + 42 * s);
