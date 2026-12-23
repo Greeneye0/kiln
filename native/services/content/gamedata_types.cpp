@@ -16,6 +16,88 @@ std::recursive_mutex g_mu;
 std::unordered_map<uintptr_t, std::unique_ptr<TType>> g_by_rec;
 std::unordered_map<uint32_t, const TType*> g_by_hash;
 
+// Lock-free open-addressed lookup tables for published, immutable TType* records.
+// Writers only insert while holding g_mu, AFTER the TType is completely populated (release store);
+// readers probe with acquire loads and fall back to g_mu on misses or table saturation.
+constexpr size_t kFastSlots = 1u << 15;  // 32,768 slots (game has ~11.2k reflection types)
+constexpr size_t kFastMask = kFastSlots - 1;
+constexpr size_t kFastMax = (kFastSlots * 3) / 4;
+std::atomic<const TType*> g_hash_fast[kFastSlots]{};
+size_t g_hash_fast_count = 0;  // guarded by g_mu
+std::atomic<const TType*> g_rec_fast[kFastSlots]{};
+size_t g_rec_fast_count = 0;   // guarded by g_mu
+
+uint32_t mix32(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x85ebca6bu;
+    x ^= x >> 13;
+    x *= 0xc2b2ae35u;
+    x ^= x >> 16;
+    return x;
+}
+
+size_t mix_ptr(uintptr_t p) {
+    uint64_t x = static_cast<uint64_t>(p);
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdull;
+    x ^= x >> 33;
+    x *= 0xc4ceb9fe1a85ec53ull;
+    x ^= x >> 33;
+    return static_cast<size_t>(x);
+}
+
+const TType* hash_fast_find(uint32_t hash) {
+    size_t idx = mix32(hash) & kFastMask;
+    for (size_t step = 0; step < kFastSlots; ++step) {
+        const TType* t = g_hash_fast[idx].load(std::memory_order_acquire);
+        if (!t) return nullptr;
+        if (t->hash == hash) return t;
+        idx = (idx + 1) & kFastMask;
+    }
+    return nullptr;
+}
+
+void hash_fast_insert(const TType* raw) {
+    if (!raw || g_hash_fast_count >= kFastMax) return;
+    size_t idx = mix32(raw->hash) & kFastMask;
+    for (size_t step = 0; step < kFastSlots; ++step) {
+        const TType* cur = g_hash_fast[idx].load(std::memory_order_relaxed);
+        if (!cur) {
+            g_hash_fast[idx].store(raw, std::memory_order_release);
+            ++g_hash_fast_count;
+            return;
+        }
+        if (cur->hash == raw->hash) return;
+        idx = (idx + 1) & kFastMask;
+    }
+}
+
+const TType* rec_fast_find(uintptr_t rec) {
+    size_t idx = mix_ptr(rec) & kFastMask;
+    for (size_t step = 0; step < kFastSlots; ++step) {
+        const TType* t = g_rec_fast[idx].load(std::memory_order_acquire);
+        if (!t) return nullptr;
+        if (t->rec == rec) return t;
+        idx = (idx + 1) & kFastMask;
+    }
+    return nullptr;
+}
+
+void rec_fast_insert(const TType* raw) {
+    if (!raw || g_rec_fast_count >= kFastMax) return;
+    size_t idx = mix_ptr(raw->rec) & kFastMask;
+    for (size_t step = 0; step < kFastSlots; ++step) {
+        const TType* cur = g_rec_fast[idx].load(std::memory_order_relaxed);
+        if (!cur) {
+            g_rec_fast[idx].store(raw, std::memory_order_release);
+            ++g_rec_fast_count;
+            return;
+        }
+        if (cur->rec == raw->rec) return;
+        idx = (idx + 1) & kFastMask;
+    }
+}
+
 std::string brief_of(const std::string& q) {
     // "keen::ecs::LifeTime" -> "LifeTime"; templates keep their arguments: "keen::BlobArray<keen::X>" -> "BlobArray<keen::X>"
     const size_t lt = q.find('<');
@@ -102,19 +184,38 @@ TType* load(uintptr_t rec) {
         }
         own_fields(rec, raw->count, &raw->fields);
     }
+    // Publish to lock-free lookup tables only after raw is fully initialized and immutable.
+    rec_fast_insert(raw);
+    hash_fast_insert(raw);
     return raw;
 }
 
 }  // namespace
 
-const TType* TField::type() const { return load(type_rec); }
+const TType* TField::type() const {
+    if (const TType* p = cached_type.ptr.load(std::memory_order_acquire)) return p;
+    if (!type_rec) return nullptr;
+    const TType* p = type_at(type_rec);
+    if (p) cached_type.ptr.store(p, std::memory_order_release);
+    return p;
+}
 
-const TType* TType::inner() const { return load(inner_rec); }
+const TType* TType::inner() const {
+    if (const TType* p = cached_inner.ptr.load(std::memory_order_acquire)) return p;
+    if (!inner_rec) return nullptr;
+    const TType* p = type_at(inner_rec);
+    if (p) cached_inner.ptr.store(p, std::memory_order_release);
+    return p;
+}
 
 const TType* TType::resolved() const {
+    if (kind != K_TYPEDEF) return this;
+    if (const TType* p = cached_resolved.ptr.load(std::memory_order_acquire)) return p;
     const TType* t = this;
     for (int i = 0; i < 12 && t && t->kind == K_TYPEDEF; ++i) t = t->inner();
-    return t && t->kind != K_TYPEDEF ? t : nullptr;
+    const TType* r = t && t->kind != K_TYPEDEF ? t : nullptr;
+    if (r) cached_resolved.ptr.store(r, std::memory_order_release);
+    return r;
 }
 
 const TField* TType::field(const std::string& n) const {
@@ -126,9 +227,14 @@ const TField* TType::field(const std::string& n) const {
     return nullptr;
 }
 
-const TType* type_at(uintptr_t rec) { return load(rec); }
+const TType* type_at(uintptr_t rec) {
+    if (!rec) return nullptr;
+    if (const TType* t = rec_fast_find(rec)) return t;
+    return load(rec);
+}
 
 const TType* type_hash(uint32_t hash) {
+    if (const TType* t = hash_fast_find(hash)) return t;
     {
         std::lock_guard lock(g_mu);
         if (auto it = g_by_hash.find(hash); it != g_by_hash.end()) return it->second;
