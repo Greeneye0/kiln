@@ -818,9 +818,11 @@
             "budget": 8,
             "header": 0,
             "resource_put": 24,
-            "set_capacity": 16
+            "set_capacity": 16,
+            "set_live_capacity": 40,
+            "set_room_request": 32
           },
-          "size": 32
+          "size": 48
         },
         "KilnAssetsVfxBudget": {
           "align": 4,
@@ -833,7 +835,7 @@
           "size": 16
         }
       },
-      "sha256": "27b5407b4867bc0c306b093806960ed265bdc4f7acb8087e66e5d56b242d34a0"
+      "sha256": "ea7120a9f88ef2ff343ede34278d8f2d6bcf260e2bbac1edbf2af79532260cd4"
     },
     "native/core/abi/services/kiln_attachments.h": {
       "function_macros": [],
@@ -15964,7 +15966,7 @@
           "size": 40
         }
       },
-      "sha256": "8f9292b75b4cb922a8f8e1ee044da284e3dfb6013b04e7d9a2a0bd5a4ce36947"
+      "sha256": "c6ea6baebd553922d3d04f529364da33e0858d3ade997dc3ebab34eafaba6de1"
     },
     "native/core/abi/services/kiln_villager_guard.h": {
       "function_macros": [],
@@ -17188,11 +17190,11 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "492087f73c1d66affa9ad6c314e8e2b6d699aae95b72988a44a8c152bcd98de3",
+    "src/layout.rs": "cfc39f3f467416583e478b4a31e19b3d0701d31b922f429a48c70d2d1926874d",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
-    "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
+    "src/services/kiln_assets_vfx.rs": "0bc0b6bac3b56f79f0609293a0661050fdfc1deadffc111f030ac8be44946e26",
     "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
     "src/services/kiln_audio.rs": "beb367b8be755bda98392cee66b92bca88faff6b1c7c7711fe25a833733be64b",
