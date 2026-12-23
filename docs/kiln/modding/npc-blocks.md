@@ -253,7 +253,7 @@ content is ready and wins). The game's creature stays as it is, so no resource p
 ```
 
 In C#: `AddComponents = ["SlopeAlignment"]`, `Tweak = { ... }`. A graph with [`feet`](animations.md#foot-solvers) brings `GenericFeetIKComponent` by itself.
- A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
+A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
 Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
 
 ### Model physics

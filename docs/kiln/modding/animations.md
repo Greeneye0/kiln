@@ -395,7 +395,8 @@ that needs more than fit only when the graph has a blend inside a blend; every g
 
 Since 0.2.0-dev.33.28. `"feet"` on a graph puts the game's own foot solver behind it, so that a creature's feet stand on
 the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#animation) beside `states`, or on a recipe's
-`graph` step, with the same keys:
+`graph` step, with the same keys. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
+[`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release).
 
 ```json
 "feet": {
@@ -407,18 +408,27 @@ the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#an
 
 | Key | Meaning |
 |---|---|
-| `legs` | each leg's joints, from the one the solver starts with down to the foot: two or more, up to 255 legs |
+| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs, and 256 joints in all of them together (a top joint that legs share counts for each) |
 | `along` | joints that hang on a leg's joint and go where it goes, such as a sole: `{ "joint": "the one it hangs on" }`. For a rig whose legs the cook makes |
 | `off` | states in which the solver rests, by your names or the engine's |
 | `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
 | `settings` | the game's `FeetIKSettings`, field by field, each optional |
 
+**What it does.** Each leg bends until its foot is as high over the ground there as the clip has it over level ground, and
+the foot tilts with the ground. The body stays at its height. So a foot goes down only as far as its leg still
+stretches: let the creature stand and walk with its knees a little bent.
+
 **The legs.** The solver wants joints that hang on each other. A skeleton whose legs hang like that stays as it is. In a
 skeleton whose **joints all hang on the root** (each clip says where each joint stands in the body, and so they mix, which
 keeps a foot on its spot in a blend), the cook makes the legs after all mixing: the cooked skeleton says what hangs on
 what, and the graph works out each joint from the one it hangs on. Your model and clips stay as they are. For that the
-root is neither moved nor turned, a joint comes after the one it hangs on among the root's children, and a joint that
-others hang on has no scale. A skeleton with some joints hung and others not is refused.
+root is neither moved nor turned, and a joint comes after the one it hangs on among the root's children. A skeleton with
+some joints hung and others not is refused. Name every joint that belongs to a leg: a twist joint or a sole that is in
+neither `legs` nor `along` stays where the clip has it while the leg moves, and the mesh between stretches. The cook
+warns of one that stands on a leg.
+
+**No scale.** No joint of a leg, and none above it, has a scale of its own: the solver does not know of it and puts the
+foot where no ground is. Apply the armature's scale in the model.
 
 **The axis.** The solver builds a leg's joints anew along their x axis, so each joint's x axis has to run down its bone.
 As the glTF file has it, that is the joint's **-x** (the game mirrors x): the next joint of the leg lies on the -x axis of
@@ -427,49 +437,50 @@ and the export keeps that, so a leg bone that ends at the next joint does not fi
 connected, with its -x aimed at the next joint's head (Armature > Viewport Display > Axes shows them).
 
 **`off`** goes by the state the game or your mod asked for. A state reached by `then` counts as the one its chain began
-with, so name that one; the cook warns when you name only a later one.
+with, so name that one; the cook warns when you name only a later one. The solver goes out over `blendOutTime`, at once
+by default, and is back at once.
 
 **`strength`.** Without it the solver shows all of itself. With it, 0 leaves the clips as they are, 1 is the solver's work,
 and between them is a blend of the two. **A number nobody set reads 0**, so the solver does nothing until your mod holds
 it on each creature: `ActorAnimations.HoldGraphInput(creature, ActorAnimations.GraphInputId("hooves"), 1)`
-([A creature's numbers from C#](#a-creatures-numbers-from-c)). It is one of the graph's 4 numbers of its own. The blend
-has not been tried in the game.
+([A creature's numbers from C#](#a-creatures-numbers-from-c)). It is one of the graph's 4 numbers of its own. The game's
+code does this outside the game; in the game it has not been tried.
 
 **The creature.** A creature with a body of your own and such a graph gets the game's `GenericFeetIKComponent`, with the
 solver's name and the number of legs, and `hasPostProcessGraph`, by itself. What you set yourself in `ai.tune`,
-`addComponents` or `tweak` stays. An NPC, and any creature of a game body, has the game's template, which lacks the
-component: its solver may not run, and the log says so. A graph from a `template` or a `raw` step takes no `feet`.
+`addComponents` or `tweak` stays. An NPC has the game's template, which lacks the component: its feet stay as the clips
+have them, and the log says so. A creature with a game body plays the game's graph, and a graph from a `template` or a
+`raw` step takes no `feet`.
 
 The solver costs one pose more, and `strength` one more.
 
 **`settings`.** What you leave out is Kiln's for a four-legged creature, the values the War Horse mod is played with. The
-names are the game's. What a field does is read from its name, not measured; a unit with `?` is not known.
+names are the game's. What each does was measured with the game's own solver outside the game, on a four-legged rig that
+stood, walked and fell on level ground, slopes and steps.
 
-| `computeSettings` | Default | Meaning |
+| `computeSettings` | Default | What it does |
 |---|---|---|
-| `blendInTime`, `blendOutTime` | 0.3, 0 s | the time the solver comes in and goes out over |
-| `blendPlaneVelocity` | 0.4 ? | how fast it follows the plane under the feet |
-| `pelvisVerticalVelocity` | 10 m/s ? | how fast the body goes up and down to keep the feet reaching |
-| `floatGroundBlendingVelocity` | 5 ? | how fast a foot goes between in the air and on the ground |
-| `reachTolerance` | 0.01 m | how close to its full length a leg is asked to reach |
-| `poleDistance` | 0.4 m | how far off the point is that a knee bends towards |
-| `angleValidityThreshold` | 45 degrees | a slope beyond which a place is not stood on |
-| `flatGroundMaxAngle` | 10 degrees | a slope up to which ground counts as flat |
-| `heightDifferenceSettings`: `maxFootHeightDifferenceAllowedStand`, `maxFootHeightDifferenceAllowedCrouch` | 1, 1 m | how far apart in height the feet may stand |
-| `disableIKFootMinDistance`, `disableIKFootMaxDistance` | 0.15, 0.35 m | a foot the clip holds this high is let go: from the first on, wholly at the second |
-| `maxSpeedForPelvisMotionBlending` | 5 m/s | the speed up to which the body's up and down is blended |
+| `blendPlaneVelocity` | 0.4 | the share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, and **from 2 on the legs fly apart** |
+| `blendOutTime` | 0 s | the time the solver goes out over when a state of `off` begins |
+| `reachTolerance` | 0.01 m | how far from its place a foot may end: a larger value leaves it that much off |
+| `angleValidityThreshold` | 45 degrees | steeper ground is not followed |
+| `heightDifferenceSettings`: `maxFootHeightDifferenceAllowedStand` | 1 m | how far the ground may lie below the feet and still be followed, counted from the foot's joint. Higher ground is always followed |
 
-| `raycastSettings` | Default | Meaning |
+| `raycastSettings` | Default | What it does |
 |---|---|---|
-| `updateRate` | 1 | a count, 0 to 255: how often it looks for the ground, 1 is every time |
-| `startOffset` | 0.7 m | how far above a foot it looks down from |
-| `distanceThreshold` | 0.01 m | the movement from which it looks again |
+| `updateRate` | 1 | a count, 0 to 255: 1 looks for the ground in each frame, 5 in about every fifth |
+| `startOffset` | 0.7 m | how far above a foot it looks down from: ground higher than that is not found |
+| `distanceThreshold` | 0.01 m | how far a foot has to move before it looks again |
 
-`advancedFootPositionSettings` is for the ankle and heel: `minFootAnkleAngle` 115 and `maxFootAnkleAngle` 125 (degrees),
-`horizontalHeelMaxOffset` 11, `verticalHeelMaxOffset` 10, `blendInVelocity` 10, `blendOutVelocity` 25 (units not known).
-The solver for any number of feet has no chain of its own for them, and they may change nothing.
+The others changed nothing there, which does not say that they never do: `blendInTime` 0.3, `pelvisVerticalVelocity` 10,
+`floatGroundBlendingVelocity` 5, `poleDistance` 0.4, `flatGroundMaxAngle` 10,
+`heightDifferenceSettings.maxFootHeightDifferenceAllowedCrouch` 1, `disableIKFootMinDistance` 0.15,
+`disableIKFootMaxDistance` 0.35 and `maxSpeedForPelvisMotionBlending` 5, and all of `advancedFootPositionSettings`:
+`minFootAnkleAngle` 115, `maxFootAnkleAngle` 125, `horizontalHeelMaxOffset` 11, `verticalHeelMaxOffset` 10,
+`blendInVelocity` 10, `blendOutVelocity` 25.
 
-A field the game does not have is an error. Only four legs with these values have been seen in the game (War Horse).
+A field the game does not have is an error. Only four legs with these values have been seen in the game (War Horse);
+outside the game, 1 to 60 legs of 3 to 12 joints work.
 
 ### What it writes
 

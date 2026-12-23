@@ -67,7 +67,8 @@ four legs, each from its top joint down to the hoof, and rests them while it bel
 ```
 
 `feet` goes into `"elk-moves"`, beside `states`. Each leg bone's -x axis has to aim at the next joint, which is not how
-Blender lays a bone by itself: read [Foot solvers](animations.md#foot-solvers) before you rig the legs.
+Blender lays a bone by itself: read [Foot solvers](animations.md#foot-solvers) before you rig the legs. It needs
+`"kiln": ">=0.2.0-dev.33.28"` under `dependencies` in `kiln.mod.json`.
 
 ## 3. Sounds and footfalls
 
@@ -135,4 +136,6 @@ model of its own needs the mod on every player's game; the build works that out 
 | `no recipe here runs the animation cook` | your `assets/cook.json` runs other tools only: set `"tool": "animcook"` in it and give its other steps a `"tool"` each |
 | `clip ... is cooked twice with different events` | the same clip is played in two places with different `events`: make them equal, or export the action twice |
 | `feet: the bone ... does not lie along ...'s x axis` | turn that joint so that its -x axis aims at the next one ([Foot solvers](animations.md#foot-solvers)) |
+| `feet ... has a scale of its own` | apply the scale: in Blender, the armature in Object Mode, Object > Apply > Scale |
+| `feet: on a leg, but in neither "legs" nor "along"` | name each joint it lists in `along`, with the leg's joint it goes with |
 | `the cook reads your installed game; none found` | pass `--game <folder>` or set `KILN_GAME` |
