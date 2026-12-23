@@ -68,6 +68,14 @@ For a creature that Kiln follows and that has the state flag `Flying`:
 Kiln first checks that the frame holds what the descriptor says. If it doesn't, nothing is written and
 `creature_control.flight.body` goes off for the session. Sliding, pushing out and the cut of the velocity stay the game's.
 
+**About which point it turns.** The engine turns a creature about its origin, between the feet, and has no other point. For
+`FlightVelocity.Pivot` P Kiln adds `(R_before * P - R_after * P) / dt` to the velocity of the step in which it writes
+`R_after`, with `dt` as the engine moves the body: the step's length, at most 0.05 s. The capsule needs nothing of its own for
+that: at the end of the step it stands at the new origin with the new rotation, so it has turned about P too. On the way
+there it begins at the old origin with the new rotation, because the sweep has one rotation for both poses. That is away
+from its real place by the feet's swing of one step: with P 2 m up, 5 cm at 90 degrees a second and 21 cm at 360. When the body
+can't be turned (no stage, or its write refused), nothing is added.
+
 One capsule and not two: each further one costs one more cast in each pass. The landing check goes on using the template's
 size, because that is what the creature stands with.
 

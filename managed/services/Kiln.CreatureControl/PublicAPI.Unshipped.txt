@@ -32,6 +32,8 @@
 [KILNX038]Kiln.FlightVelocity.Look.init -> void
 [KILNX038]Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
 [KILNX038]Kiln.FlightVelocity.Attitude.init -> void
+[KILNX038]Kiln.FlightVelocity.Pivot.get -> System.Numerics.Vector3?
+[KILNX038]Kiln.FlightVelocity.Pivot.init -> void
 [KILNX038]Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
 [KILNX038]override Kiln.FlightVelocity.GetHashCode() -> int
 [KILNX038]static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
@@ -196,3 +198,5 @@
 [KILNX038]Kiln.FlightReading.Body.init -> void
 [KILNX038]Kiln.FlightReading.Contact.get -> Kiln.FlightContact?
 [KILNX038]Kiln.FlightReading.Contact.init -> void
+[KILNX038]Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
+[KILNX038]Kiln.FlightReading.Pivot.init -> void

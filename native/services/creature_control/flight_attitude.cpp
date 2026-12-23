@@ -207,6 +207,12 @@ void attitude_commit() {
     logf(KILN_LOG_WARN, "flight attitude is off in this world: no stage on actor_rotation with its CurrentTransform write");
 }
 
+void attitude_want() {
+    if (can_write && !refused) wanted = true;
+}
+
+bool attitude_turns() { return wrap && !write_failed.load(std::memory_order_relaxed); }
+
 void attitude_read(KilnEntity entity, float (&out)[4]) {
     if (!transform_hash) return;
     uint32_t size = 0;
