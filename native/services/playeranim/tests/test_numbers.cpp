@@ -733,7 +733,7 @@ void many_creatures() {
     step();
     walked.clear();
     step();
-    check(walked["locomotion_animation"] == 4 && !walked.contains(kSending), "with nobody on the clock the server walks its two players and none of 3,000 creatures: " +
+    check(walked["locomotion_animation"] == 4 && walked[kSending] == 0, "with nobody on the clock the server walks its two players and none of 3,000 creatures: " +
               std::to_string(walked["locomotion_animation"]) + " and " + std::to_string(walked[kSending]) + " rows");
     constexpr KilnEntity kTenth = kWolf + 9;
     server.at(kTenth).pending = buck(10);
