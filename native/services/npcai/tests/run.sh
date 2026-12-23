@@ -28,7 +28,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 "$KILN_OUT/npcai-tests/sight-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     "$here/sight_race_test.cpp" -o "$KILN_OUT/npcai-tests/sight-race-test"
-TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$KILN_OUT/npcai-tests/sight-race-test"
+TSAN_OPTIONS=halt_on_error=1:exitcode=66 setarch "$(uname -m)" -R "$KILN_OUT/npcai-tests/sight-race-test"
 # Static input files only; it never launches or modifies a game executable.
 if python3 -I -c 'import capstone' 2>/dev/null; then python3 -I "$here/sight_sigdb_test.py"; else echo "sight_sigdb_test.py: skipped, no capstone here"; fi
 python3 -I "$here/swim_depth_test.py"
