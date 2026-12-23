@@ -4,8 +4,11 @@
 // brain has him. Who goes before the brain, in every order they come and go:
 //   a Follow, a Stay, a HoldAt, a WalkTo, a fight    while one runs his hold is that one's, without resting: the brain waits
 //   a routine that is not suspended                  kiln.routines runs his worker for it and says so (HoldsNative.Rests)
-//   a GoTo, a Teleport, the game's own commands      his worker wakes in the same update, takes it and does it to its end (a player's
-//   (a player's summon), a talk with a player        summon too, which managed code never sees); he stands in Idle again: the brain's
+//   a GoTo, a Teleport, the game's own commands      he is the brain's no more from that step on; his worker takes it and does it to its
+//   (a player's summon), a talk with a player        end (a player's summon too, which managed code never sees); he stands in Idle again:
+//                                                    the brain's
+// The game doesn't call his worker at all while a brain drives him (the worker needs the SteeringAgent the movement lease takes away), so
+// kiln.routines watches him itself then, and keeps the commands sent to him until his worker runs again (docs/kiln/services/routines.md).
 // The brain may act in a step only while BrainHas says so. A villager the game left in a seat, at work, in a bed or on the way there is
 // got up once the brain is to have him, as a Follow's first look does: the game's GoTo to where he stands; from a bed his hold's GET_UP.
 // One in Start (no player near him since he loaded) stays the game's until a player comes near: it takes no command there.
@@ -24,7 +27,7 @@ internal sealed partial class VillagerHolds
     /// <summary>The brain's layer on his private copy: bedRadius = the value. False when refused.</summary>
     internal Func<Villager, double, bool> WidenBrain = static (v, r) => BrainLeash.Widen(v, r);
     internal Func<Villager, bool> NarrowBrain = static v => BrainLeash.Narrow(v);
-    /// <summary>kiln.routines says his worker rested in the last step and nothing since wakes it.</summary>
+    /// <summary>kiln.routines says his worker rested when it last ran and nothing since wants him (worker_rests).</summary>
     internal Func<uint, bool> NativeRests = static npc => HoldsNative.Rests(npc);
     /// <summary>A routine decides for him now: what he is doing is his routine's.</summary>
     internal Func<uint, bool> RoutineDecides = static npc => HoldsNative.RoutineDecides(npc);

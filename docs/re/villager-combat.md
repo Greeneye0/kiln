@@ -196,6 +196,12 @@ Server 27410843 (`8fbc801b…`) and its game data. Nothing in this section was r
   and `player_target_selector` [data] [static].
 - A mod's brain needs no enemy brain: Kiln's movement lease works on any body with the input components. Both it and the worker write the same
   movement, so the worker rests meanwhile ([routines.md](../kiln/services/routines.md)).
+- **The movement lease stops his worker by itself.** `SteeringAgent` is in the required write list of `npc_active_behavior`, so the game
+  calls the worker only for a villager who has one, and the lease takes it away. [rt server] in a lab of 2026-12-23: a brain whose hold
+  counted only the updates the worker was called in lost him two steps after it had him, about four times a second, for as long as leases
+  lasted. So while he is driven, whatever wants him has to be seen without the worker (1.9).
+- What else writes to him [static], from the server's program list: `npc_socializing` writes his state (`DynamicActiveNpcState`), and
+  `npc_behavior` the talk bits (`NpcCommon`); neither needs his `SteeringAgent`. His bed is read only by the worker's own day.
 
 ### 1.8 The chase leash [static] [data]
 Server 27410843 and client 27410447. Nothing in this section was run in a game.
@@ -224,6 +230,9 @@ Server 27410843.
 - Calling the game's own command function (`routines/ProcessCommands`) by itself is no way to do it: the worker seeds its random numbers from
   the entity id and the frame first, so on its own it would draw from a generator that was never set.
 - A talk is read from his interaction state (turning, greeting, playing a sequence), which the worker also ends.
+- **While a brain drives him the worker isn't called** (1.7), and a command is an event that is gone after its step. Kiln's own program
+  `kiln_routines_commands` reads `NpcCommandEvent` in those steps. The worker takes only the first command for a villager in an update, and
+  in Start only a Reset, so Kiln keeps the first of each step and hands the kept ones to `ProcessCommands` one an update.
 
 ## 2. The lab proof (server only, no player, readiness forced)
 
