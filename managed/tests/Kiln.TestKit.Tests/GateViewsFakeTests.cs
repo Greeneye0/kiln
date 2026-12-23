@@ -56,6 +56,70 @@ public sealed class GateViewsFakeTests
         Assert.Contains(Coverage.All, r => r.Area.StartsWith("Kiln.Gate", StringComparison.Ordinal) && r.Kind == CoverageKind.RecordingFake);
     }
 
+    // 1.0: holds are the mod's: a release or an unload gives the field back the value beneath them (Keep keeps the value),
+    // another mod's holds stay; a range whose max is below its min is refused, as kiln.gate refuses it
+    [Fact]
+    public void Gate_holds_come_back_on_a_release_and_on_an_unload_each_for_its_own_mod()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<GateMod>(new ModManifest("gate-kit"));
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step();
+        var wolf = GateKey.Of(new EntityId(4711));
+        var bear = GateKey.Of(new EntityId(4712));
+        kiln.Gate.Set(Health, wolf, 100);
+        kiln.Gate.Set(Health, bear, 100);
+        var low = kiln.As(first, () => Gate.Hold(Health, wolf, GateHoldKind.Min, 200));
+        var high = kiln.As(second, () => Gate.Hold(Health, wolf, GateHoldKind.Min, 900));
+        var kept = kiln.As(second, () => Gate.Hold(Health, bear, GateHoldKind.Pin, 5, removal: GateRemoval.Keep));
+        kiln.Step();
+        Assert.Equal(900, kiln.Gate.Get(Health, wolf));
+        Assert.Equal(5, kiln.Gate.Get(Health, bear));
+        kiln.Unload(second);
+        kiln.Step();
+        Assert.Equal(200, kiln.Gate.Get(Health, wolf));
+        Assert.Equal(5, kiln.Gate.Get(Health, bear));  // Keep
+        Assert.False(high.Ok);
+        Assert.False(kept.Ok);
+        Assert.Single(kiln.Gate.Holds);
+        Assert.True(kiln.As(first, () => low.Release()));
+        kiln.Step();
+        Assert.Equal(100, kiln.Gate.Get(Health, wolf));
+
+        // a relative write under a hold computes on the value beneath, which comes back with the release
+        var floor = kiln.As(first, () => Gate.Hold(Health, wolf, GateHoldKind.Min, 500));
+        kiln.Step();
+        kiln.As(first, () => Gate.Write(Health, wolf, 10, GateOp.Add));
+        kiln.Step();
+        Assert.Equal(500, kiln.Gate.Get(Health, wolf));
+        kiln.As(first, () => floor.Dispose());
+        kiln.Step();
+        Assert.Equal(110, kiln.Gate.Get(Health, wolf));
+
+        var wrong = kiln.As(first, () => Gate.Hold(Health, wolf, GateHoldKind.Range, 50, 2));
+        Assert.False(wrong.Ok);
+        Assert.StartsWith("gate:range", wrong.Reason);
+        Assert.Empty(kiln.Gate.Holds);
+    }
+
+    // a field the test never set reads as before the hold when it ends: unavailable, no value of the kit's own
+    [Fact]
+    public void A_hold_on_a_field_the_test_never_set_leaves_no_value_behind()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<GateMod>(new ModManifest("gate-kit-unset"));
+        kiln.Step();
+        var wolf = GateKey.Of(new EntityId(4713));
+        Assert.Null(kiln.Gate.Get(Health, wolf));  // the kit has a Gate from here on
+        var hold = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Pin, 5));
+        kiln.Step();
+        Assert.Equal(5, kiln.Gate.Get(Health, wolf));
+        kiln.As(mod, () => hold.Release());
+        kiln.Step();
+        Assert.Null(kiln.Gate.Get(Health, wolf));
+        Assert.Throws<KilnUnavailableException>(() => kiln.As(mod, () => Gate.Read(Health, wolf)));
+    }
+
     // review of INT3a: the kit's holds answer as kiln.gate's do: a hold's ticket is Applied at its first step (it stayed Queued
     // for good), and a mod's second hold of the same field and key replaces its first (one hold per mod per field and key: the
     // kit kept both, so the first one's max still capped the field)

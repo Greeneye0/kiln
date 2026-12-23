@@ -12,6 +12,26 @@ native mods and hosted loaders read and write through the Gate (directly, throug
 became a front-end of it). The Gate holds the policy: owners, order, the queue, holds, the journal, removal, the report,
 budgets and sides. It knows no game layout.
 
+## From C# (`Kiln.Gate`, experimental KILNX032)
+
+A field, a key and a value. Every call answers with a result to check; nothing here throws for a refusal.
+
+```csharp
+// write once: the game carries on from the value
+var ticket = Gate.Write(CreatureState.Health, GateKey.Of(wolf), 250);
+if (!ticket.Ok) Log.Warn($"not written: {ticket.Reason}");
+
+// hold: the Gate applies it again and again until the mod releases it or unloads
+var hold = Gate.HoldRange(CreatureState.Attributes.Stamina, GateKey.Of(wolf), 100, 400);
+if (!hold.Ok) Log.Warn($"not held: {hold.Reason}");
+Log.Info($"{hold.Field} of {hold.Key}: {hold.Value} to {hold.Max}, active: {hold.Active}");
+if (!hold.Release()) Log.Info(hold.Reason ?? "the hold was gone already");   // the creature went, or a newer hold replaced it
+```
+
+A `GateHold` says what it holds (since 1.0): `Field`, `Key`, `Kind`, `Value`, `Max` (a range's upper end) and `Active`.
+`Gate.Hold` pins at a value or holds a floor or a ceiling; `Gate.HoldRange(field, key, min, max)` holds between two
+(since 1.0; with `Gate.Hold` and `GateHoldKind.Range`, a number's `max` left out is 0).
+
 ## Fields and refs
 
 Every value is a field of a space, named by one text form (the report uses it too):
@@ -118,6 +138,17 @@ the field cannot take is not queued: `KILN_ERR_UNAVAILABLE` or `KILN_ERR_NOT_FOU
 has one hold per (field, key): a second hold replaces the first. Bounds are 1,024 holds per mod and 16,384 per world
 (`gate:hold_limit`). A definitions field takes no hold (`gate:use_a_layer`). The hold's ticket carries its first
 application.
+
+`hold_status(owner, handle)` (since 1.0, any thread) answers `KILN_OK` while the Gate holds it, also while its key is away, and
+`KILN_ERR_NOT_FOUND` once it is over: released, replaced, its creature or item gone, the world stopped (`KILN_ERR_REVOKED`: its
+owner is gone). In C#, `GateHold.Ok` asks it, so it turns false when the Gate drops a hold or the mod unloads (a Task of the mod
+that still runs sees it end), and `GateHold.Reason` says so. It costs two lookups and allocates nothing: ask it each step, on any
+thread. The Gate drops holds in its turn, at the start of the world's step, so another thread can read true for the rest of it.
+
+`Gate.Write`, `Hold`, `Act` and `Begin`, `GateActions.Act` and `GateRaw` are called from the mod's callbacks or from the mod's
+own threads, Tasks and timers (since 1.0): off a callback the owner is the mod whose code calls. A `GateHold` and a
+`GateTransaction` stay the mod's that made them, whoever's code calls them later: a library's hold can be released inside the
+mod that uses the library. A Task that outlives its mod gets `Ok` false and `gate:revoked` from its next call; nothing is written.
 
 Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
 default they are):
@@ -530,8 +561,9 @@ server thread and its client world on the main thread at the same time.
 `report_json` (any thread, consistent between turns) gives `{"format": 1, "gate": {<world>: {step, turns, queued, holds,
 journal, journalDropped, applied, clamped, refused, dropped, turnUsLast, turnUsMax, holdsUsLast, holdLag, holdChecks,
 gameChanges, frameReads, frameOver}}, "holdsEnabled", "owners": [...], "instance": [{registry, field, keys, gameChanges,
-holdLag, sample, writers: [{who, kind, generation, keys, removal}]}], "raw": [...], "events": [...], "actions": [...],
-"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. Lane G14 turns these into registry.json's
+holdLag, sample, writers: [{who, kind, generation, keys, removal, cadence, removed}]}], "raw": [...], "events": [...], "actions": [...],
+"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. A writer with `"removed": true` (since 1.0) is
+a mod that was removed and of which nothing is in the value any more: Conflicts leaves it out. Lane G14 turns these into registry.json's
 `instance`, `raw`, `events`, `loaders` and `gate` sections, kilnctl `gate` and the launcher's Conflicts page. Each distinct
 (mod, refusal token, space) is written to kiln.log once per world.
 

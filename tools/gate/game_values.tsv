@@ -285,6 +285,7 @@ managed/services/Kiln.Skills/SkillTreeCanvas.cs	float	NodeUnits=72f	1	not a game
 managed/services/Kiln.Skills/TreeScreen.cs	bytes	0x36,0x32,0x46,0xc8	1	not a game value: colours (UI colours; GV-0060)
 managed/services/Kiln.Systems/EntityView.cs	offset	+4	1	pending kiln.types field of the attribute block (attribute block storage offset +4; read; GV-0061)
 managed/services/Kiln.Systems/Systems.cs	layout	NotPredicted=0x1	1	pending kiln.types enum bits of the program descriptor flags (program descriptor flags 0x1|0x10|0x40 (client, HOST_ONLY, engine); write; GV-0062)
+managed/services/Kiln.Time/Weather.cs	layout	WeatherEveryone=0x08	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (Kiln ABI flag/status bits; GV-0066)
 managed/services/Kiln.Time/Weather.cs	layout	WeatherHold=0x01	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (Kiln ABI flag/status bits; GV-0066)
 managed/services/Kiln.Time/Weather.cs	layout	WeatherNow=0x04	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (Kiln ABI flag/status bits; GV-0066)
 managed/services/Kiln.Time/Weather.cs	layout	WeatherRelease=0x02	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (Kiln ABI flag/status bits; GV-0066)

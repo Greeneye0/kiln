@@ -1,1 +1,7 @@
 #nullable enable
+Kiln.TamingAdvancingEvent.Reason.get -> string!
+Kiln.TamingAdvancingEvent.Reason.set -> void
+Kiln.TamingBeginningEvent.Reason.get -> string!
+Kiln.TamingBeginningEvent.Reason.set -> void
+Kiln.TamingCommittingEvent.Reason.get -> string!
+Kiln.TamingCommittingEvent.Reason.set -> void

@@ -501,6 +501,8 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
 }
 ```
 
+- **A released class never changes** (since 1.0): after a game update that changes its function's shape it is refused, and
+  the new shape is a new class ([contract, "Typed game functions"](../modding/contract.md#6-typed-game-functions-kilnsigs)).
 - **`Call`** (a `ref struct`, valid during the handler): one typed property per argument (a narrow integer is masked
   to its type: the upper bytes of a `u8` on the stack are the caller's garbage), `Result` (a scalar: get and set; a
   struct: a `ref`), `CallOriginal()`, `OriginalCalled`, `Skip()`. The result is zero when the first handler starts.

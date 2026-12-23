@@ -258,7 +258,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.held_decide` @96 `0.2.46` — Judges one held action of held_input 'index': 'payload' = the action's struct as the client sent it...
 
 ## services/kiln_gate.h — service `kiln.gate`
-### KilnGateApi — 200 bytes
+### KilnGateApi — 208 bytes
 - kiln_gate.h `KilnGateApi.status` @8 `0.2.33` — where one world's Gate stands (set out->size and out->world_kind).
 - kiln_gate.h `KilnGateApi.resolve` @16 `0.2.33` — a text ref -> its field (out, size set by the caller) and, when the ref names a key, the key (key_out may...
 - kiln_gate.h `KilnGateApi.read` @24 `0.2.33` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
@@ -283,6 +283,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate.h `KilnGateApi.request` @176 `0.2.33` — a client's write request for a server-owned field (write() on a client does this itself): sent to the...
 - kiln_gate.h `KilnGateApi.declare_generation` @184 `0.2.33` — declare_generation: plugins and native mods say which generation they are (KILN_GATE_GEN_*); others are...
 - kiln_gate.h `KilnGateApi.bind_foreign` @192 `0.2.33`
+- kiln_gate.h `KilnGateApi.hold_status` @200 `upcoming` — since 1.0: KILN_OK while the Gate holds this hold of the owner's (from hold() on, also while its key is...
 
 ## services/kiln_gate_actions.h — service `kiln.gate.actions`
 ### KilnGateActionsApi — 40 bytes

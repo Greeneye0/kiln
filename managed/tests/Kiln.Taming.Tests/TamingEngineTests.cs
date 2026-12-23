@@ -208,6 +208,40 @@ public sealed class TamingEngineTests
         Assert.Equal(["reserve", "preflight", "bind", "release", "committed"], f.Binder.Calls);
     }
 
+    // 1.0: a mod's veto can say why; the call that was refused reads it after the word
+    [Fact]
+    public void A_vetos_reason_is_the_refusal_the_caller_reads()
+    {
+        var f = new TamingFixture().With(FeedTwice());
+        f.Refuse = e => { if (e is TamingBeginningEvent b) b.Reason = "wait for night"; return e is TamingBeginningEvent; };
+        var r = f.Begin();
+        Assert.Equal(("RefusedByMod: wait for night", TamingRefusal.RefusedByMod), (r.Reason, r.Refusal));
+        f.Refuse = e => { if (e is TamingAdvancingEvent a) a.Reason = "feed it slower"; return e is TamingAdvancingEvent; };
+        var p = f.Begin().Progress!;
+        Assert.Equal("RefusedByMod: feed it slower", f.Advance(p, f.Stack(Bait)).Reason);
+        f.Refuse = _ => false;
+        p = f.Advance(p, f.Stack(Bait)).Progress!;
+        f.Refuse = e => { if (e is TamingCommittingEvent c) c.Reason = "no room at home"; return e is TamingCommittingEvent; };
+        Assert.Equal("RefusedByMod: no room at home", f.Advance(p, f.Stack(Bait)).Reason);
+    }
+
+    [Fact]
+    public void A_vetos_reason_is_read_on_a_retry_too_and_without_one_the_text_is_as_before()
+    {
+        var f = new TamingFixture().With(FeedTwice());
+        var p = f.Advance(f.Begin().Progress!, f.Stack(Bait)).Progress!;
+        f.Binder.Result = new TamingBindResult(false, null, "Capacity: the roster is full", true);
+        var waiting = f.Advance(p, f.Stack(Bait)).Progress!;
+        f.Binder.Result = new TamingBindResult(true, null, null, false);
+        f.Refuse = e => e is TamingCommittingEvent;
+        Assert.Equal("RefusedByMod: a mod refused the tame", Done(f.Engine.Retry(f.A, p.Id, Token(waiting))).Reason);
+        f.Refuse = e => { if (e is TamingCommittingEvent c) c.Reason = "not today"; return e is TamingCommittingEvent; };
+        Assert.Equal("RefusedByMod: not today", Done(f.Engine.Retry(f.A, p.Id, Token(waiting))).Reason);
+        f.Refuse = e => { if (e is TamingCommittingEvent c) c.Reason = "  "; return e is TamingCommittingEvent; };
+        Assert.Equal("RefusedByMod: a mod refused the tame", Done(f.Engine.Retry(f.A, p.Id, Token(waiting))).Reason);
+        Assert.Equal("refused", f.Events.OfType<TamingCommittingEvent>().First().Reason);   // the default, as TalentUnlockingEvent
+    }
+
     // ---------------------------------------------------------------------------------------- 4. finalization -----
 
     [Fact]

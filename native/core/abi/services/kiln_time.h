@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 #define KILN_TIME_SERVICE "kiln.time"
-#define KILN_TIME_VERSION 4u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
+#define KILN_TIME_VERSION 5u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
                                  weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; v4
-                                 (0.2.0-dev.32.12): client_get; check header.size */
+                                 (0.2.0-dev.32.12): client_get; v5 (1.0): a hold for each owner; check header.size */
 
 /* set_time_of_day modes */
 enum {
@@ -66,7 +66,14 @@ typedef struct KilnTimeState {
  *
  * Persistence: none. After a restart the layers run what the game rolls anew (lab: a two-hour phenomenon left before an
  * autosave was gone after the load; the load also restarts the game clock in its first cycle). A hold
- * (KILN_TIME_WEATHER_HOLD) is Kiln's and ends with the process. */
+ * (KILN_TIME_WEATHER_HOLD) is Kiln's and ends with the process.
+ *
+ * Holds have an owner (since 1.0, of the clock's speed and of each weather layer): one hold per owner; the newest wins,
+ * and when it ends (released, or its owner revoked: a mod unloading) the one beneath comes back. A release ends only the
+ * caller's own (weather_set's owner, set_time_scale_by's; set_time_scale's and a weather_set of owner 0 count as one
+ * owner 0); release_time_scales and KILN_TIME_WEATHER_EVERYONE end everyone's. A timed weather choice replaces the
+ * caller's own hold alone and runs its time, then another owner's hold takes the layer again. The Gate's holds of
+ * worldState lie above all of them. */
 
 /* KilnTimeWeatherRequest.flags */
 enum {
@@ -74,7 +81,10 @@ enum {
                                           (each run lasts the phenomenon's own duration) until a release */
     KILN_TIME_WEATHER_RELEASE = 0x02u, /* hand the layer back: the hold ends; `phenomenon` and `duration_ns` unused */
     KILN_TIME_WEATHER_NOW = 0x04u,     /* with RELEASE: the layer's phenomenon ends and the game rolls a new one in the
-                                          same update; without it the running one finishes its time first */
+                                          same update; without it the running one finishes its time first (nothing ends
+                                          now while another owner's hold stays on the layer) */
+    KILN_TIME_WEATHER_EVERYONE = 0x08u,/* with RELEASE (since 1.0): every owner's hold on the layer ends, not only the
+                                          caller's */
 };
 
 #define KILN_TIME_WEATHER_NOTHING (-1) /* KilnTimeWeatherRequest.phenomenon: the layer's own "nothing" */
@@ -199,8 +209,9 @@ typedef struct KilnTimeApi {
     KilnResult(KILN_CALL* reset_weather)(void);
     /* Later additions: check header.size before calling. */
     /* Holds the day/night clock's speed: scale 0 stops the clock, 1 is the game's normal speed, more runs it faster
-     * (at most 1000). While held, the game's own speed changes (sleeping) are refused. A negative scale gives the
-     * speed back to the game. Session state: it ends when the world closes. Clients follow through the game's own
+     * (at most 1000). While held, the game's own speed changes (sleeping) are refused. A negative scale ends the caller's
+     * own hold (since 1.0; the newest other one comes back, or the game decides again). Session state: it ends when the
+     * world closes, and an owner's ends with the owner. Clients follow through the game's own
      * daytime sync. Tick thread only. KILN_ERR_UNAVAILABLE when this build has no feature time.scale. */
     KilnResult(KILN_CALL* set_time_scale)(float scale);
     /* The speed Kiln holds; -1 when the game decides; -2 when this build cannot hold it. Any thread. */
@@ -239,7 +250,8 @@ typedef struct KilnTimeApi {
 
     /* set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's journal of
      * worldState.timeOfDay / timeScale names `owner` (docs/kiln/services/worldstate.md): Conflicts shows who set them,
-     * and when the owner's mod is removed its value comes back off if the field still holds it. The v1 members are
+     * and when the owner's mod is removed its time of day comes back off if the field still holds it (its speed is a
+     * hold, see v5: the one beneath comes back). The v1 members are
      * journaled under kiln.time itself. KILN_ERR_INVALID_ARGUMENT for owner 0. weather_set already takes its owner. */
     KilnResult(KILN_CALL* set_time_of_day_by)(KilnOwner owner, double hours, uint32_t mode);
     KilnResult(KILN_CALL* set_time_scale_by)(KilnOwner owner, float scale);
@@ -253,6 +265,28 @@ typedef struct KilnTimeApi {
      * unavailable). game_client still reports the process side; the clock fields are zero. Starting or leaving a client
      * world clears the copy. KILN_ERR_INVALID_ARGUMENT: out is null or out->size is smaller than v4's. */
     KilnResult(KILN_CALL* client_get)(KilnTimeClientState* out);
+
+    /* ---- v5, since 1.0: a hold for each owner (see "Holds have an owner"; check header.size) ---- */
+
+    /* The owner the held speed comes from: the newest hold's, or the Gate pin's over it. *out_owner = 0 when nothing is
+     * held, or the holder named none. Any thread. KILN_ERR_UNAVAILABLE when this build cannot hold the speed. */
+    KilnResult(KILN_CALL* time_scale_holder)(KilnOwner* out_owner);
+    /* What `owner` holds itself: its speed, -1 when it holds none, -2 when this build cannot hold it. Any thread. */
+    float(KILN_CALL* time_scale_held_by)(KilnOwner owner);
+    /* Ends every owner's speed hold, for admin tools (`owner`: who asked, for the Gate's journal). A Gate pin stays.
+     * Tick thread; errors as set_time_scale. */
+    KilnResult(KILN_CALL* release_time_scales)(KilnOwner owner);
+    /* A weather layer's hold: *out_holder = the owner it comes from (0: none held, or the holder named none),
+     * *out_own = what `owner` holds there itself (a table index, KILN_TIME_WEATHER_NOTHING, or -2: nothing). Any thread.
+     * KILN_ERR_INVALID_ARGUMENT: a layer past the limit, or a null pointer. */
+    KilnResult(KILN_CALL* weather_holder)(uint32_t layer, KilnOwner owner, KilnOwner* out_holder, int32_t* out_own);
+    /* Who made the weather change `seq` (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held roll
+     * follows, or of the release with now or the reset that had the game roll. *out_owner = 0 for the game's own roll
+     * (by_kiln 0) and for a caller that named none. Any thread. KILN_ERR_NOT_FOUND: no such change among the newest 512.
+     * KILN_ERR_INVALID_ARGUMENT: a null pointer. */
+    KilnResult(KILN_CALL* weather_change_owner)(uint64_t seq, KilnOwner* out_owner);
+    /* reset_weather naming its caller, so that the changes its rolls make name it. Errors as reset_weather. */
+    KilnResult(KILN_CALL* reset_weather_by)(KilnOwner owner);
 } KilnTimeApi;
 
 #ifdef __cplusplus

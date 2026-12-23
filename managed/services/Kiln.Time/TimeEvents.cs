@@ -35,8 +35,11 @@ public sealed class TimeSetEvent : KilnEvent
 /// Code changed the speed Kiln holds the day/night clock at (<see cref="Time.SetSpeed"/>, <see cref="Time.SetCycle"/>).
 /// Posted on the tick thread right after the change took, and only when the held speed changed; a change made while this
 /// event is being dispatched (a handler that sets it again) is posted at the start of the next step instead, once per mod
-/// (the newest wins), so such a handler cannot loop. Observe only. Built only while someone subscribes. The game's own
-/// speed-up while players sleep does not raise it. Since 0.2.0-dev.27.
+/// (the newest wins), so such a handler cannot loop. Since 1.0 also when a mod that unloads or reloads ends the hold the
+/// clock ran at (<see cref="By"/> is that mod). Observe only. Built only while someone subscribes. The game's own speed-up
+/// while players sleep does not raise it, nor does a <c>Gate</c> hold of <c>worldState.timeScale</c>, nor the end of the world
+/// that takes every hold with it (read <see cref="Time.HeldSpeed"/> and <see cref="Time.SpeedHolder"/> for what holds now).
+/// Since 0.2.0-dev.27.
 /// </summary>
 [ServerOnly]
 public sealed class TimeSpeedChangedEvent : KilnEvent
@@ -54,7 +57,8 @@ public sealed class TimeSpeedChangedEvent : KilnEvent
     /// <summary>The held speed now (null: the game decides again).</summary>
     public double? After { get; }
 
-    /// <summary>Id of the mod whose code set it ("kiln" for Kiln itself).</summary>
+    /// <summary>Id of the mod whose code set it, or whose unload ended its hold ("kiln" for Kiln itself). The hold the clock
+    /// runs at now may be another mod's: <see cref="Time.SpeedHolder"/>.</summary>
     public string By { get; }
 
     /// <summary>A one-line description: the old and new held speed ("game" when the game decides) and who set

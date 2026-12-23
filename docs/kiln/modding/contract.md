@@ -14,7 +14,7 @@ A call can fail in three ways, and each way has one shape.
 | What happened | What you get |
 |---|---|
 | The game refused (player left, slot full, already set) | a result with `Ok = false` and a `Reason` |
-| Your argument is wrong (unknown id, out of range, null) | `ArgumentException` (or a subclass) is thrown |
+| Your argument is wrong (out of range, null, a malformed or unknown id) | `ArgumentException` (or a subclass) is thrown; an id that names nothing registered is a `KeyNotFoundException` in many services (`Skills.LevelOf` on an unknown tree) |
 | The capability is off (service not loaded, this game build lacks it, wrong side) | `KilnUnavailableException` is thrown |
 
 A refusal by the game is normal play, so it is a value you check, not an exception:
@@ -212,3 +212,22 @@ there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`
 `Ui.GameHints.Get`, `Hud.Find`, `VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more). The
 dos that shipped before the rule and still have no read are listed in the 0.2.0-dev.33.23 release notes; Kiln 1.0 adds
 their reads.
+
+## 6. Typed game functions (`Kiln.Sigs`)
+
+`Kiln.Sigs` is generated from sigdb descriptors, so its types are the game's signatures. **A released `Kiln.Sigs` type
+never changes** (since 1.0): not its name, its members, their types, or where its values travel. When a game update
+changes a function's shape:
+
+- the released descriptor stays as it is, and the released type refuses on that build: `Detour` answers `Ok` false,
+  `Invoke` throws `KilnUnavailableException` naming `sig/<symbol>`. The core's fingerprint check does this; where it
+  cannot tell the two shapes apart (f32 against f64, say), the build's record holds `sig/<symbol>`
+  ([sigport.md](../sigport.md#holds));
+- the new shape gets a new symbol name (the released one with `2` behind it, `items/GetItemVolume2`), which becomes a new
+  type beside the old one. A changed struct gets a new name in `"structs"` the same way, and so does every function that
+  uses the new layout.
+
+A mod that wants both builds asks each type's `Capability` and uses the one that is on. The released types and their
+shapes are listed in `managed/services/Kiln.Sigs/Sigs.released.txt`; `Kiln.Sigs.Generator.Tests` compares every line
+with the descriptors and says what to do when one differs, before `Sigs.g.cs` is written again. A release adds the types
+it ships to the list (`KILN_SIGS_REGEN=1`); a line that is there is not edited.

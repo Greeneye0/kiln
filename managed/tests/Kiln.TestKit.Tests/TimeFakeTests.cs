@@ -96,11 +96,95 @@ public sealed class TimeFakeTests
         Assert.Empty(next.Time.Calls);
     }
 
+    // 1.0: a speed hold is the mod's own, as on a server: the newest wins, a release or an unload ends only that mod's
+    [Fact]
+    public void TwoModsHoldTheSpeedAndAnUnloadEndsOnlyItsOwn()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<TkFakesMod>();
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step(2);
+        kiln.As(second, () => Time.SetSpeed(null));  // holds nothing
+        kiln.As(first, () => Time.SetSpeed(2));
+        kiln.As(second, () => Time.SetSpeed(0));
+        Assert.Equal(0, kiln.Time.Speed);
+        Assert.Equal(2, kiln.As(first, () => Time.OwnSpeed));
+        Assert.Equal(second.Id, kiln.Run(() => Time.SpeedHolder));
+        kiln.Unload(second);
+        Assert.Equal(2, kiln.Time.Speed);
+        Assert.Equal(first.Id, kiln.Run(() => Time.SpeedHolder));
+        kiln.As(first, () => Time.SetSpeed(null));
+        Assert.Equal(1, kiln.Time.Speed);
+        Assert.Null(kiln.Run(() => Time.SpeedHolder));
+        // an admin tool's release ends everyone's; Kiln's own hold (no mod) is one more owner
+        kiln.As(first, () => Time.SetSpeed(3));
+        kiln.Run(() => Time.SetSpeed(4));
+        Assert.Equal("kiln", kiln.Run(() => Time.SpeedHolder));
+        kiln.As(first, () => Time.ReleaseAllSpeed());
+        Assert.Equal(1, kiln.Time.Speed);
+    }
+
+    // 1.0: an unload that changes the held speed is told as a call's change is, by the mod that went
+    [Fact]
+    public void AnUnloadThatChangesTheHeldSpeedIsTold()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<TkFakesMod>();
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step(2);
+        kiln.As(first, () => Time.SetSpeed(2));
+        kiln.As(first, () => Time.SetSpeed(3));
+        kiln.As(second, () => Time.SetSpeed(0));
+        var seen = new List<string>();
+        using var sub = kiln.Run(() => Events.On<TimeSpeedChangedEvent>(e => seen.Add(e.ToString())));
+        var calls = kiln.Time.Calls.Count;
+        kiln.Unload(second);
+        Assert.Equal([$"clock speed 0 -> 3 by {second.Id}"], seen);
+        kiln.Unload(first);
+        Assert.Equal([$"clock speed 0 -> 3 by {second.Id}", $"clock speed 3 -> game by {first.Id}"], seen);
+        Assert.Equal(calls, kiln.Time.Calls.Count);  // an unload is no call of the mod's
+        Assert.Null(kiln.Run(() => Time.HeldSpeed));
+    }
+
+    [Fact]
+    public void AnUnloadBeneathTheNewestHoldChangesNothingAndTellsNothing()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<TkFakesMod>();
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step(2);
+        kiln.As(first, () => Time.SetSpeed(2));
+        kiln.As(second, () => Time.SetSpeed(0));
+        var seen = new List<string>();
+        using var sub = kiln.Run(() => Events.On<TimeSpeedChangedEvent>(e => seen.Add(e.ToString())));
+        kiln.Unload(first);
+        Assert.Empty(seen);
+        Assert.Equal(0, kiln.Run(() => Time.HeldSpeed));
+        Assert.Equal(second.Id, kiln.Run(() => Time.SpeedHolder));
+    }
+
+    // setting it again makes a mod's hold the newest, also with the same speed (docs/kiln/services/time.md)
+    [Fact]
+    public void SettingTheSpeedAgainMakesTheHoldTheNewest()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<TkFakesMod>();
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step(2);
+        kiln.As(first, () => Time.SetSpeed(2));
+        kiln.As(second, () => Time.SetSpeed(0));
+        kiln.As(first, () => Time.SetSpeed(2));
+        Assert.Equal(2, kiln.Run(() => Time.HeldSpeed));
+        Assert.Equal(first.Id, kiln.Run(() => Time.SpeedHolder));
+        kiln.As(first, () => Time.SetSpeed(null));
+        Assert.Equal(0, kiln.Run(() => Time.HeldSpeed));
+    }
+
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServiceReadsIt()
     {
-        Assert.Equal((104, 48), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
+        Assert.Equal((104, 168), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
         Assert.Equal(Unsafe.SizeOf<TimeAbi.State>(), Mirror.Size(typeof(Time), "NativeState"));
-        Assert.Equal(Unsafe.SizeOf<TimeAbi.Table>(), Mirror.Size(typeof(Time), "TableV2"));
+        Assert.Equal(Unsafe.SizeOf<TimeAbi.Table>(), Mirror.Size(typeof(Time), "TableV5"));
     }
 }

@@ -476,6 +476,11 @@ Without `--fptool` it only says whether each described symbol resolves. To write
 run the check, and copy `reads`, `stack` and `ret` from the line it prints.
 
 ### Descriptors across a port
+A descriptor of the core's (`Kiln.Sigs`) that a release has shipped is not edited when the function changed its shape:
+it stays, and the new shape gets a new symbol name ([contract, "Typed game
+functions"](modding/contract.md#6-typed-game-functions-kilnsigs)). `port.py`'s "sig needs review" line is where that
+shows.
+
 `port.py` carries every descriptor as it is (it edits patterns only, so a `sig` in a symbol's entry and a file's
 `"sigs"` and `"structs"` sections reach the patched tree unchanged) and checks each one on the new build: it takes the
 described function's fingerprint on both exes with `tools/sigport/abifp.py` (the core's pass in Python, on capstone)

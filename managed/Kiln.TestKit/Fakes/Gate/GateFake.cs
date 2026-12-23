@@ -4,9 +4,11 @@
 // the order it was asked, the relative ops on the value beneath; holds (pin, min, max, range) are applied over it at every
 // step, in the order they were taken, and a write a hold changes is Clamped. As in kiln.gate, a hold's ticket is Applied at its
 // first step, and a mod's new hold of a field and key replaces its earlier one there (one hold per mod per field and key; an
-// earlier ticket not answered yet is Dropped, replaced). Values are the test's (HarnessGate.Set) or a write's; a key the test
-// never set reads as unavailable. Not modelled: actions, transactions, raw memory, frames, the
-// report and the journal (refused, as kiln.gate does without them), removal reverts, client requests.
+// earlier ticket not answered yet is Dropped, replaced). A hold that goes (released, or its mod unloaded) gives its field back
+// the value beneath the holds at the next step, unless it keeps its value (GateRemoval.Keep); a range with its max below its min
+// is refused. Values are the test's (HarnessGate.Set) or a write's; a key the test never set reads as unavailable. Not
+// modelled: actions, transactions, raw memory, frames, the report and the journal (refused, as kiln.gate does without them),
+// an unload's revert of one-time writes, client requests.
 #pragma warning disable KILNX031, KILNX032
 using System.Collections.Concurrent;
 
@@ -22,14 +24,14 @@ internal sealed class GateFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Kiln.Gate (KilnHarness.Gate)", CoverageKind.RecordingFake,
         ["kiln.gate"],
-        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step (one per mod per field and key, Applied at the first), results and reads over the test's values; no actions, transactions, raw memory, frames, report or journal (refused), no removal reverts"));
+        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step (one per mod per field and key, Applied at the first; given back on a release or an unload), results and reads over the test's values; no actions, transactions, raw memory, frames, report or journal (refused), no revert of one-time writes at an unload"));
 }
 
 /// <summary>kiln.gate in memory: one value per (field, key), the writes waiting for the next step, the holds.</summary>
 internal sealed class KitGate : IGateBackend
 {
     internal sealed record WriteRec(ulong Owner, string Field, GateNative.Key Key, GateOp Op, GateNative.Value Value, ulong Ticket);
-    internal sealed record HoldRec(ulong Owner, string Field, GateNative.Key Key, GateHoldKind Kind, GateNative.Value Lo, GateNative.Value Hi, ulong Handle, ulong Ticket);
+    internal sealed record HoldRec(ulong Owner, string Field, GateNative.Key Key, GateHoldKind Kind, GateNative.Value Lo, GateNative.Value Hi, ulong Handle, ulong Ticket, uint Removal);
 
     private const int Ok = 0, NotFound = 2, Unavailable = 3;  // KilnResult
 
@@ -41,6 +43,10 @@ internal sealed class KitGate : IGateBackend
     private readonly List<WriteRec> _waiting = [];
     private readonly List<HoldRec> _holds = [];
     private readonly HashSet<ulong> _armed = [];  // holds a step took already (the others were asked since the last step)
+    // the value beneath the holds of each held cell, and the holds that went since the last step (released, or their mod
+    // unloaded) with what becomes of their field
+    private readonly Dictionary<(uint, uint, ulong, ulong), GateNative.Value> _beneath = [];
+    private readonly List<(HoldRec Hold, uint Removal)> _gone = [];
     private readonly ConcurrentDictionary<ulong, GateResult> _results = new();
     private readonly Dictionary<string, string> _refusals = new(StringComparer.Ordinal); // "registry.field" -> reason
     private ulong _next = 1;
@@ -88,7 +94,12 @@ internal sealed class KitGate : IGateBackend
     internal void Set(string field, GateKey key, GateNative.Value value)
     {
         var k = BinaryOf(key);
-        lock (_lock) _values[(HandleOf(field), k.Kind, k.A, k.B)] = value;
+        lock (_lock)
+        {
+            var slot = (HandleOf(field), k.Kind, k.A, k.B);
+            _values[slot] = value;
+            if (_beneath.ContainsKey(slot)) _beneath[slot] = value;  // the game's own value: the holds compose over it
+        }
     }
 
     internal GateNative.Value? Get(string field, GateKey key)
@@ -118,6 +129,18 @@ internal sealed class KitGate : IGateBackend
         lock (_lock)
         {
             StepNow = step;
+            // the holds that went: their fields get back the value beneath (Keep: what they hold stays, as plain data)
+            foreach (var (gone, removal) in _gone)
+            {
+                var slot = SlotOf(gone);
+                if (!_beneath.TryGetValue(slot, out var under)) continue;
+                if (removal == (uint)GateRemoval.Keep) _beneath[slot] = under = _values.GetValueOrDefault(slot);
+                var held = _holds.Any(h => SlotOf(h) == slot);
+                if (held || under.Type != GateNative.CvNone) _values[slot] = Held(gone.Field, gone.Key, under);
+                else _values.Remove(slot);  // the test never set it: unavailable again
+                if (!held) _beneath.Remove(slot);
+            }
+            _gone.Clear();
             // the holds asked since the last step, in order: each replaces the same mod's hold of its field and key (kiln.gate's
             // arm_hold: one hold per mod per field and key; an earlier ticket not answered yet is Dropped), before this step's
             // writes and holds apply
@@ -137,13 +160,17 @@ internal sealed class KitGate : IGateBackend
                 _armed.Add(n.Handle);
                 fresh.Add(n);
             }
+            foreach (var n in fresh) _beneath.TryAdd(SlotOf(n), _values.GetValueOrDefault(SlotOf(n)));
             foreach (var w in _waiting)
             {
                 var h = HandleOf(w.Field);
                 var k = w.Key;
                 var slot = (h, k.Kind, k.A, k.B);
                 _values.TryGetValue(slot, out var before);
-                var after = Apply(before, w.Op, w.Value);
+                // under a hold a relative write computes on the value beneath, and lands there (kiln.gate, generation 1)
+                var under = _beneath.TryGetValue(slot, out var beneath);
+                var after = Apply(under ? beneath : before, w.Op, w.Value);
+                if (under) _beneath[slot] = after;
                 var held = Held(w.Field, k, after);
                 _values[slot] = held;
                 var clamped = !Same(held, after);
@@ -154,10 +181,8 @@ internal sealed class KitGate : IGateBackend
             var befores = fresh.Select(n => _values.TryGetValue((HandleOf(n.Field), n.Key.Kind, n.Key.A, n.Key.B), out var v) ? v : default).ToList();
             foreach (var hold in _holds)
             {
-                var k = hold.Key;
-                var slot = (HandleOf(hold.Field), k.Kind, k.A, k.B);
-                _values.TryGetValue(slot, out var v);
-                _values[slot] = Held(hold.Field, k, v);
+                var slot = SlotOf(hold);
+                _values[slot] = Held(hold.Field, hold.Key, _beneath.GetValueOrDefault(slot));
             }
             // a new hold's ticket: Applied with the value it leaves (kiln.gate answers its first application)
             for (var i = 0; i < fresh.Count; ++i)
@@ -171,6 +196,33 @@ internal sealed class KitGate : IGateBackend
 
     private static bool SameKey(GateNative.Key a, GateNative.Key b) => a.Kind == b.Kind && a.A == b.A && a.B == b.B;
 
+    private (uint, uint, ulong, ulong) SlotOf(HoldRec h) => (HandleOf(h.Field), h.Key.Kind, h.Key.A, h.Key.B);
+
+    // a hold that leaves the list: a step took it, so the next one gives its field back
+    private void Went(HoldRec h, uint removal)
+    {
+        if (_armed.Remove(h.Handle)) _gone.Add((h, removal));
+        _holds.Remove(h);
+    }
+
+    // the owner is gone (a mod unloading): its holds go with their removal, its waiting writes and unanswered holds drop
+    internal void Revoke(ulong owner)
+    {
+        const string why = "gate:revoked: its owner was revoked";
+        lock (_lock)
+        {
+            foreach (var h in _holds.Where(h => h.Owner == owner).ToList())
+            {
+                if (_results.TryGetValue(h.Ticket, out var r) && r.Outcome == GateOutcome.Queued)
+                    _results[h.Ticket] = new GateResult(GateOutcome.Dropped, h.Ticket, StepNow, default, default, why);
+                Went(h, h.Removal);
+            }
+            foreach (var w in _waiting.Where(w => w.Owner == owner))
+                _results[w.Ticket] = new GateResult(GateOutcome.Dropped, w.Ticket, StepNow, default, default, why);
+            _waiting.RemoveAll(w => w.Owner == owner);
+        }
+    }
+
     internal void End()
     {
         lock (_lock)
@@ -178,6 +230,8 @@ internal sealed class KitGate : IGateBackend
             _waiting.Clear();
             _holds.Clear();
             _armed.Clear();
+            _beneath.Clear();
+            _gone.Clear();
             _values.Clear();
             _results.Clear();
         }
@@ -315,9 +369,15 @@ internal sealed class KitGate : IGateBackend
         {
             handle = ticket = 0;
             if (!_names.TryGetValue(h.Field, out var name)) return NotFound;
+            if ((GateHoldKind)h.Kind == GateHoldKind.Range && D(h.Lo) > D(h.Hi))
+            {
+                ticket = ++_next;
+                _results[ticket] = new GateResult(GateOutcome.Refused, ticket, StepNow, default, default, "gate:range: a range hold needs lo <= hi");
+                return Unavailable;
+            }
             handle = ++_next;
             ticket = ++_next;
-            _holds.Add(new HoldRec(owner, name, Normal(h.Key), (GateHoldKind)h.Kind, h.Lo, h.Hi, handle, ticket));
+            _holds.Add(new HoldRec(owner, name, Normal(h.Key), (GateHoldKind)h.Kind, h.Lo, h.Hi, handle, ticket, h.Removal));
             _results[ticket] = new GateResult(GateOutcome.Queued, ticket, StepNow, default, default, "");
         }
         return Ok;
@@ -327,9 +387,15 @@ internal sealed class KitGate : IGateBackend
     {
         lock (_lock)
         {
-            _armed.Remove(handle);
-            return _holds.RemoveAll(h => h.Handle == handle && h.Owner == owner) > 0 ? Ok : NotFound;
+            if (_holds.FirstOrDefault(h => h.Handle == handle && h.Owner == owner) is not { } hold) return NotFound;
+            Went(hold, removal == (uint)GateRemoval.Default ? hold.Removal : removal);
+            return Ok;
         }
+    }
+
+    public int HoldStatus(ulong owner, ulong handle)
+    {
+        lock (_lock) return _holds.Any(h => h.Handle == handle && h.Owner == owner) ? Ok : NotFound;
     }
 
     public int Result(ulong ticket, out GateResult? result) =>

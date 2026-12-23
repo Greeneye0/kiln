@@ -38,17 +38,53 @@
 #include "game_functions/time.g.h"
 #include "world_state.h"
 #endif
+#include "../owner_retire.h"
 #include "services/kiln_time.h"
 #include "include/kiln_worldstate.h"  // kiln_worldstate_float_value (portable)
 
 namespace {
 
+// A hold for each owner (1.0): Time.SetSpeed and a held weather layer are one entry per owner. The newest wins; when it
+// ends (released, or its owner revoked: a mod unloading) the one beneath comes back. Owner 0: callers that name none
+// (Kiln's own, a native caller of the old setters).
+template <class V>
+struct OwnerHolds {
+    struct Entry {
+        KilnOwner owner;
+        V value;
+    };
+    std::vector<Entry> list;  // oldest first: the last one wins
+    const Entry* top() const { return list.empty() ? nullptr : &list.back(); }
+    const Entry* of(KilnOwner owner) const {
+        for (const Entry& e : list)
+            if (e.owner == owner) return &e;
+        return nullptr;
+    }
+    const Entry* top_without(KilnOwner owner) const {  // the one that comes back when this owner's hold ends
+        for (size_t i = list.size(); i-- > 0;)
+            if (list[i].owner != owner) return &list[i];
+        return nullptr;
+    }
+    bool erase(KilnOwner owner) {
+        return std::erase_if(list, [owner](const Entry& e) { return e.owner == owner; }) != 0;
+    }
+    void set(KilnOwner owner, const V& value) {
+        erase(owner);
+        list.push_back({owner, value});
+    }
+};
+std::mutex g_holds_mu;  // the stacks below; never held while calling the game
+
 // Session state for the bound server clock; negative means the game decides, including sleep acceleration.
-std::atomic<float> g_scale_hold{-1.0f};
+OwnerHolds<float> g_speed_holds;
+std::atomic<float> g_scale_hold{-1.0f};  // the top of g_speed_holds (-1: none), for reads without the lock
+// The holder's owner went and the speed to follow changed: the next Pre applies it (0: nothing to follow).
+std::atomic<KilnOwner> g_scale_retired{0};
+std::atomic<KilnOwner> g_gate_scale_owner{0};
 std::atomic<uint64_t> g_scale_refused{0};
 std::atomic<bool> g_scale_logged_refusal{false};
 // The Gate's pin of worldState.timeScale (lane G9; generation 1, inline cadence: ARM/DISARM). It sits above the old API's
-// hold (g_scale_hold, Time.SetSpeed of any mod: the old stack, DESIGN 2.4); the clock follows the top one. Negative: none.
+// holds (g_scale_hold, the newest Time.SetSpeed: the old stack, DESIGN 2.4); the clock follows the top one. Negative: none.
 std::atomic<float> g_gate_scale{-1.0f};
 
 bool valid_scale(float scale) { return std::isfinite(scale) && scale <= 1000.0f; }
@@ -60,7 +96,13 @@ float effective_scale_hold() {
 }
 
 void reset_scale_state() {
-    g_scale_hold.store(-1.0f);
+    {
+        std::lock_guard lock(g_holds_mu);
+        g_speed_holds.list.clear();
+        g_scale_hold.store(-1.0f);
+    }
+    g_scale_retired.store(0);
+    g_gate_scale_owner.store(0);
     g_gate_scale.store(-1.0f);
     g_scale_refused.store(0);
     g_scale_logged_refusal.store(false);
@@ -71,25 +113,77 @@ void scale_world_event(uint32_t event, uint64_t session, bool closed) {
 }
 
 // Publish a hold only after the game accepted the change. Failed changes/releases preserve the previous state.
-// The old API's hold (Time.SetSpeed, set_time_scale): under a Gate pin it is kept beneath it, and the clock stays at the pin.
+// The old API's holds (Time.SetSpeed, set_time_scale), one per owner: `scale` < 0 ends this owner's alone, and the clock
+// takes the newest that is left. Under a Gate pin they are kept beneath it, and the clock stays at the pin.
 template <typename Apply>
-bool change_scale(float scale, Apply apply) {
+bool change_scale(float scale, Apply apply, KilnOwner owner = 0) {
     if (!valid_scale(scale)) return false;
+    float target = scale;  // the newest wins
+    if (scale < 0.0f) {
+        std::lock_guard lock(g_holds_mu);
+        const auto* next = g_speed_holds.top_without(owner);
+        target = next ? next->value : -1.0f;
+    }
     const bool pinned = g_gate_scale.load() >= 0.0f;
-    if (!pinned && !(scale < 0.0f && g_scale_hold.load() < 0.0f) && !apply(scale < 0.0f ? 1.0f : scale)) return false;
-    g_scale_hold.store(scale < 0.0f ? -1.0f : scale);
+    if (!pinned && !(target < 0.0f && g_scale_hold.load() < 0.0f) && !apply(target < 0.0f ? 1.0f : target)) return false;
+    {
+        std::lock_guard lock(g_holds_mu);
+        if (scale < 0.0f) g_speed_holds.erase(owner);
+        else if (!kiln::retire::gone(owner)) g_speed_holds.set(owner, scale);  // under the lock: no hold for a removed owner
+        g_scale_hold.store(g_speed_holds.top() ? g_speed_holds.top()->value : -1.0f);
+    }
     g_scale_logged_refusal.store(false);
     g_scale_refused.store(0);
     return true;
 }
 
+// release_time_scales: every owner's hold ends (admin tools). A Gate pin stays.
+template <typename Apply>
+bool release_all_scales(Apply apply) {
+    if (g_gate_scale.load() < 0.0f && g_scale_hold.load() >= 0.0f && !apply(1.0f)) return false;
+    {
+        std::lock_guard lock(g_holds_mu);
+        g_speed_holds.list.clear();
+        g_scale_hold.store(-1.0f);
+    }
+    g_scale_logged_refusal.store(false);
+    g_scale_refused.store(0);
+    return true;
+}
+
+// The owner is gone (a mod unloaded): its hold goes, no game call here (the next Pre follows). True: it held one.
+bool retire_scale_hold(KilnOwner owner) {
+    std::lock_guard lock(g_holds_mu);
+    const float before = g_scale_hold.load();
+    if (!g_speed_holds.erase(owner)) return false;
+    const float now = g_speed_holds.top() ? g_speed_holds.top()->value : -1.0f;
+    g_scale_hold.store(now);
+    if (now != before) g_scale_retired.store(owner);
+    return true;
+}
+
+// Who the clock's held speed comes from: the Gate pin's mod, else the newest holder's (0: none, or one that names none).
+KilnOwner scale_holder() {
+    if (g_gate_scale.load() >= 0.0f) return g_gate_scale_owner.load();
+    std::lock_guard lock(g_holds_mu);
+    return g_speed_holds.top() ? g_speed_holds.top()->owner : 0;
+}
+
+// What this owner holds itself (-1: nothing).
+float scale_held_by(KilnOwner owner) {
+    std::lock_guard lock(g_holds_mu);
+    const auto* e = g_speed_holds.of(owner);
+    return e ? e->value : -1.0f;
+}
+
 // The Gate's pin (BIND_ARM of worldState.timeScale): the clock runs at it from now on. False: not 0..1000, or the game's
 // call failed (nothing armed).
 template <typename Apply>
-bool gate_scale_arm(float scale, Apply apply) {
+bool gate_scale_arm(float scale, Apply apply, KilnOwner owner = 0) {
     if (!std::isfinite(scale) || scale < 0.0f || scale > 1000.0f) return false;
     if (effective_scale_hold() != scale && !apply(scale)) return false;
     g_gate_scale.store(scale);
+    g_gate_scale_owner.store(owner);
     g_scale_logged_refusal.store(false);
     g_scale_refused.store(0);
     return true;
@@ -100,6 +194,7 @@ bool gate_scale_arm(float scale, Apply apply) {
 template <typename Apply>
 bool gate_scale_disarm(Apply apply) {
     g_gate_scale.store(-1.0f);
+    g_gate_scale_owner.store(0);
     const float old = g_scale_hold.load();
     return old < 0.0f || apply(old);
 }
@@ -259,10 +354,118 @@ int64_t weather_fade(const uint8_t* res, const WeatherTableOffsets& o, uint32_t 
 }
 
 bool weather_request_flags_ok(uint32_t flags, int64_t duration) {
-    if (flags & ~(KILN_TIME_WEATHER_HOLD | KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW)) return false;
+    if (flags & ~(KILN_TIME_WEATHER_HOLD | KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW | KILN_TIME_WEATHER_EVERYONE))
+        return false;
+    if ((flags & KILN_TIME_WEATHER_EVERYONE) && !(flags & KILN_TIME_WEATHER_RELEASE)) return false;
     if (duration < 0) return false;
     if (flags & KILN_TIME_WEATHER_RELEASE) return !(flags & KILN_TIME_WEATHER_HOLD);
     return !(flags & KILN_TIME_WEATHER_NOW);
+}
+
+// The held weather, one hold per owner and layer (as the speed). choice: the offset in the layer's range the roll starts;
+// phenomenon: the same as a table index (or nothing), for reads without the game's table. g_hold is the top of each
+// stack, what the held roll follows; g_gate_hold (the Gate's pins) lies above it.
+struct WeatherPick {
+    int16_t choice;
+    int32_t phenomenon;
+};
+OwnerHolds<WeatherPick> g_weather_holds[kMaxWeatherLayers];
+std::atomic<int16_t> g_hold[kMaxWeatherLayers];
+std::atomic<int16_t> g_gate_hold[kMaxWeatherLayers];
+std::atomic<KilnOwner> g_gate_weather_owner[kMaxWeatherLayers];
+std::atomic<uint64_t> g_reroll{0};  // layers whose holder went and the hold beneath comes back: rolled at the next update
+int16_t g_reroll_from[kMaxWeatherLayers];  // under g_holds_mu: the choice of the hold that ended, which the layer ran
+int16_t effective_hold(uint32_t layer) {
+    const int16_t g = g_gate_hold[layer].load();
+    return g != kNoHold ? g : g_hold[layer].load();
+}
+
+void weather_top_locked(uint32_t layer) {
+    const auto* t = g_weather_holds[layer].top();
+    g_hold[layer].store(t ? t->value.choice : kNoHold);
+}
+
+void weather_hold_set(uint32_t layer, KilnOwner owner, int16_t choice, int32_t phenomenon) {
+    std::lock_guard lock(g_holds_mu);
+    if (kiln::retire::gone(owner)) return;  // under the lock: no hold for a removed owner
+    g_weather_holds[layer].set(owner, {choice, phenomenon});
+    weather_top_locked(layer);
+}
+
+// After one owner's hold on a layer ended. Free: nobody holds the layer. Beneath: the ended hold was the one followed,
+// and the one beneath it comes back (at the next update). Other: another owner's hold is followed as before.
+enum class WeatherAfter : uint8_t { Free, Beneath, Other };
+// reroll false: the caller's own timed choice runs its time first, then the roll follows the hold beneath
+WeatherAfter weather_hold_release(uint32_t layer, KilnOwner owner, bool reroll = true) {
+    std::lock_guard lock(g_holds_mu);
+    auto& h = g_weather_holds[layer];
+    const auto* top = h.top();
+    const bool was_top = top && top->owner == owner;
+    const int16_t ended = was_top ? top->value.choice : kNoHold;
+    h.erase(owner);
+    weather_top_locked(layer);
+    if (!h.top()) return WeatherAfter::Free;
+    if (!was_top) return WeatherAfter::Other;
+    if (reroll && g_gate_hold[layer].load() == kNoHold) {
+        const uint64_t bit = uint64_t{1} << layer;
+        if (!(g_reroll.fetch_or(bit) & bit)) g_reroll_from[layer] = ended;  // several ended since the last update: the first one's runs
+    }
+    return WeatherAfter::Beneath;
+}
+
+// The layers to roll before their time, and what each ran for the hold that ended (the weather update; no lock when none).
+uint64_t take_rerolls(int16_t (&from)[kMaxWeatherLayers]) {
+    if (!g_reroll.load()) return 0;
+    std::lock_guard lock(g_holds_mu);
+    std::copy(std::begin(g_reroll_from), std::end(g_reroll_from), from);
+    return g_reroll.exchange(0);
+}
+
+// Rolled before its time: the layer still runs what the ended hold chose. Anything else there is a choice with a duration
+// (another owner's, over the holds): it runs its time, and its end follows the hold that is left.
+bool reroll_due(uint64_t forced, uint32_t layer, const int16_t* from, uint64_t current) {
+    return ((forced >> layer) & 1) && from[layer] >= 0 && current == static_cast<uint64_t>(from[layer]);
+}
+
+void weather_hold_release_all(uint32_t layer) {
+    std::lock_guard lock(g_holds_mu);
+    g_weather_holds[layer].list.clear();
+    weather_top_locked(layer);
+}
+
+// The owner is gone: its holds on every layer go. Returns how many it had.
+uint32_t retire_weather_holds(KilnOwner owner) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < kMaxWeatherLayers; ++i) {
+        {
+            std::lock_guard lock(g_holds_mu);
+            if (!g_weather_holds[i].of(owner)) continue;
+        }
+        weather_hold_release(i, owner);
+        ++n;
+    }
+    return n;
+}
+
+// Who the layer's hold comes from (0: nobody, or a caller that names none), and what `owner` itself holds there (a table
+// index, KILN_TIME_WEATHER_NOTHING, or -2: nothing of its own).
+void weather_holder_of(uint32_t layer, KilnOwner owner, KilnOwner* holder, int32_t* own) {
+    std::lock_guard lock(g_holds_mu);
+    const auto* top = g_weather_holds[layer].top();
+    *holder = g_gate_hold[layer].load() != kNoHold ? g_gate_weather_owner[layer].load() : top ? top->owner : 0;
+    const auto* mine = g_weather_holds[layer].of(owner);
+    *own = mine ? mine->value.phenomenon : -2;
+}
+
+void clear_holds() {
+    std::lock_guard lock(g_holds_mu);
+    for (uint32_t i = 0; i < kMaxWeatherLayers; ++i) {
+        g_weather_holds[i].list.clear();
+        g_hold[i].store(kNoHold);
+        g_gate_hold[i].store(kNoHold);
+        g_gate_weather_owner[i].store(0);
+    }
+    g_reroll.store(0);
 }
 
 constexpr uint32_t kWeatherQueueMax = 256;
@@ -277,7 +480,8 @@ public:
     static constexpr size_t kKeep = 512;
 
     // A layer as it is now. The first look at a layer (or after forget) only remembers it. True: a change was recorded.
-    bool note(uint32_t layer, int32_t phen, uint32_t instance, bool by_kiln, bool held, int64_t now) {
+    // `by`: the owner whose request made Kiln's change (kept only with by_kiln; weather_change_owner reads it).
+    bool note(uint32_t layer, int32_t phen, uint32_t instance, bool by_kiln, bool held, int64_t now, KilnOwner by = 0) {
         if (layer >= kMaxWeatherLayers) return false;
         std::lock_guard lock(mu_);
         Seen& was = seen_[layer];
@@ -297,7 +501,12 @@ public:
         c.instance_after = instance;
         c.now_ns = now;
         ring_.push_back(c);
-        if (ring_.size() > kKeep) ring_.erase(ring_.begin(), ring_.begin() + static_cast<std::ptrdiff_t>(ring_.size() - kKeep));
+        by_.push_back(by_kiln ? by : 0);
+        if (ring_.size() > kKeep) {
+            const auto over = static_cast<std::ptrdiff_t>(ring_.size() - kKeep);
+            ring_.erase(ring_.begin(), ring_.begin() + over);
+            by_.erase(by_.begin(), by_.begin() + over);
+        }
         return true;
     }
 
@@ -333,6 +542,16 @@ public:
         return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     }
 
+    // Who made change `seq`: the ring's seqs are one after another.
+    KilnResult by_of(uint64_t seq, KilnOwner* out) {
+        if (!out) return KILN_ERR_INVALID_ARGUMENT;
+        *out = 0;
+        std::lock_guard lock(mu_);
+        if (ring_.empty() || seq < ring_.front().seq || seq > ring_.back().seq) return KILN_ERR_NOT_FOUND;
+        *out = by_[static_cast<size_t>(seq - ring_.front().seq)];
+        return KILN_OK;
+    }
+
 private:
     struct Seen {
         int32_t phen = kUnseen;
@@ -341,6 +560,7 @@ private:
     std::mutex mu_;
     Seen seen_[kMaxWeatherLayers];
     std::vector<KilnTimeWeatherChange> ring_;
+    std::vector<KilnOwner> by_;  // as ring_, one each
     uint64_t seq_ = 0;
 };
 
@@ -350,24 +570,27 @@ private:
 // recorded at once, and the game's next roll of it is the game's own. A release without now leaves them as they are.
 class WeatherMarks {
 public:
-    void after_request(uint32_t layer, uint32_t flags) {
+    void after_request(uint32_t layer, uint32_t flags, KilnOwner by = 0) {
         if (layer >= kMaxWeatherLayers) return;
         if (!(flags & KILN_TIME_WEATHER_RELEASE)) {
             resync_[layer].store(false);
             kiln_next_[layer].store(false);
         } else if (flags & KILN_TIME_WEATHER_NOW) {
             resync_[layer].store(true);
+            next_by_[layer].store(by);
             kiln_next_[layer].store(true);
         }
     }
-    void after_reset(uint32_t layers) {
+    void after_reset(uint32_t layers, KilnOwner by = 0) {
         for (uint32_t i = 0; i < layers && i < kMaxWeatherLayers; ++i) {
             resync_[i].store(true);
+            next_by_[i].store(by);
             kiln_next_[i].store(true);
         }
     }
     bool take_resync(uint32_t layer) { return layer < kMaxWeatherLayers && resync_[layer].exchange(false); }
     bool kiln_next(uint32_t layer) const { return layer < kMaxWeatherLayers && kiln_next_[layer].load(); }
+    KilnOwner next_by(uint32_t layer) const { return layer < kMaxWeatherLayers ? next_by_[layer].load() : 0; }
     void roll_seen(uint32_t layer) {
         if (layer < kMaxWeatherLayers) kiln_next_[layer].store(false);
     }
@@ -379,6 +602,7 @@ public:
 private:
     std::atomic<bool> resync_[kMaxWeatherLayers]{};
     std::atomic<bool> kiln_next_[kMaxWeatherLayers]{};
+    std::atomic<KilnOwner> next_by_[kMaxWeatherLayers]{};
 };
 
 // The queue of weather_set requests: at most kWeatherQueueMax; a full queue takes nothing (a refusal for now).
@@ -799,7 +1023,6 @@ std::atomic<bool> g_choose_broken{false};
 std::atomic<uint8_t*> g_res{nullptr};
 std::atomic<int64_t> g_weather_now{0};
 std::atomic<uint64_t> g_step{0};
-std::atomic<int16_t> g_hold[kMaxWeatherLayers];
 std::atomic<uint32_t> g_kiln_changes[kMaxWeatherLayers];
 std::atomic<uint64_t> g_next_ticket{1};
 std::atomic<uint64_t> g_held_rolls{0};
@@ -818,13 +1041,6 @@ struct WeatherOp {
     uint8_t gate;
     uint64_t gate_ticket;
 };
-// The Gate's pins of weather layers (worldState.weather.layer<N>, inline cadence): the layer-local choice, above g_hold (the
-// old API's holds of Time.SetWeather: the old stack); the held roll follows the top one.
-std::atomic<int16_t> g_gate_hold[kMaxWeatherLayers];
-int16_t effective_hold(uint32_t layer) {
-    const int16_t g = g_gate_hold[layer].load();
-    return g != kNoHold ? g : g_hold[layer].load();
-}
 void gate_weather_foreign(uint32_t layer, int32_t now_phen);  // a change the game made: the Gate's journal (if it keeps one)
 std::mutex g_wmu;  // the finished list; never held while calling the game or a callback
 WeatherQueue<WeatherOp> g_wq;
@@ -853,9 +1069,11 @@ bool read_layer_states(uint8_t* ws, uint8_t* res, int32_t* phen, uint32_t* inst,
     }
 }
 
-// Records what changed since the last look. only < 0: every layer; else that one. kiln: Kiln's change; with
-// kiln_next the layers whose next roll is Kiln's doing count as Kiln's (the game's roll after a release now or a reset).
-void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bool kiln_next) {
+// Records what changed since the last look. only < 0: every layer; else that one. kiln: Kiln's change, made by `by`'s
+// request, or with held_roll by the owner whose hold each layer follows. With kiln_next the layers whose next roll is
+// Kiln's doing count as Kiln's (the game's roll after a release now or a reset).
+void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bool kiln_next, KilnOwner by = 0,
+                 bool held_roll = false) {
     if (!g_can_choose) return;
     int32_t phen[kMaxWeatherLayers];
     uint32_t inst[kMaxWeatherLayers], n = 0;
@@ -867,16 +1085,18 @@ void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bo
             continue;
         }
         const bool by_kiln = kiln || (kiln_next && g_marks.kiln_next(i));
-        if (g_changes.note(i, phen[i], inst[i], by_kiln, effective_hold(i) != kNoHold, now)) {
+        KilnOwner maker = by;
+        if (held_roll) {
+            int32_t own = 0;
+            weather_holder_of(i, 0, &maker, &own);
+        } else if (!kiln && by_kiln) {
+            maker = g_marks.next_by(i);
+        }
+        if (g_changes.note(i, phen[i], inst[i], by_kiln, effective_hold(i) != kNoHold, now, maker)) {
             if (kiln_next) g_marks.roll_seen(i);
             if (!by_kiln) gate_weather_foreign(i, phen[i]);
         }
     }
-}
-
-void clear_holds() {
-    for (auto& h : g_hold) h.store(kNoHold);
-    for (auto& h : g_gate_hold) h.store(kNoHold);
 }
 
 KilnTimeWeatherResult weather_result_of(const WeatherOp& op, int32_t status) {
@@ -902,7 +1122,9 @@ void phen_name(const uint8_t* res, int32_t index, char* out, size_t cap) {
 }
 
 // One queued request, inside the weather update. Plain data only (SEH).
-bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op, KilnTimeWeatherResult* r, char* log, size_t logcap) {
+// *marks: the request's flags as WeatherMarks takes them (a release that leaves another hold on the layer ends nothing now)
+bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op, KilnTimeWeatherResult* r, char* log,
+                    size_t logcap, uint32_t* marks) {
     __try {
         const uint64_t layers_p = at<uint64_t>(ws, W.layers), n = at<uint64_t>(ws, W.count);
         KilnTimeWeatherLayer tl{};
@@ -914,15 +1136,22 @@ bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op,
         uint8_t* L = reinterpret_cast<uint8_t*>(layers_p) + static_cast<uint64_t>(op.r.layer) * W.stride;
         const uint32_t prev = at<uint32_t>(L, W.prev), cur = at<uint32_t>(L, W.cur);
         if (op.r.flags & KILN_TIME_WEATHER_RELEASE) {
-            if (!op.gate) g_hold[op.r.layer].store(kNoHold);
-            if (op.r.flags & KILN_TIME_WEATHER_NOW) {  // what reset_weather does for one layer: the game rolls it now
+            WeatherAfter after = WeatherAfter::Free;
+            if (!op.gate) {  // the caller's own hold alone, unless it asked for everyone's
+                if (op.r.flags & KILN_TIME_WEATHER_EVERYONE) weather_hold_release_all(op.r.layer);
+                else after = weather_hold_release(op.r.layer, op.owner);
+            }
+            if (after != WeatherAfter::Free) *marks &= ~static_cast<uint32_t>(KILN_TIME_WEATHER_NOW);
+            if (after == WeatherAfter::Free && (op.r.flags & KILN_TIME_WEATHER_NOW)) {  // what reset_weather does for one layer: the game rolls it now
                 if (prev && !g_call_remove(ws, prev)) return false;
                 if (cur && !g_call_remove(ws, cur)) return false;
                 at<uint32_t>(L, W.prev) = 0;
                 at<uint32_t>(L, W.cur) = 0;
                 at<int64_t>(L, 0) = 0;
             }
-            std::snprintf(log, logcap, "released%s", (op.r.flags & KILN_TIME_WEATHER_NOW) ? ", the game rolls it now" : "");
+            std::snprintf(log, logcap, "released%s", after == WeatherAfter::Beneath ? ", the hold beneath comes back"
+                          : after == WeatherAfter::Other ? ", another hold stays"
+                          : (op.r.flags & KILN_TIME_WEATHER_NOW) ? ", the game rolls it now" : "");
         } else {
             // the game's SetPhenomenon (0xa22f50 for a state configuration): both instances end, the layer is cleared,
             // then the start of a phenomenon with the choice and the optional override duration
@@ -935,7 +1164,11 @@ bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op,
             const int64_t asked = op.r.duration_ns > 0 ? op.r.duration_ns + weather_fade(res, WT, op.r.layer, op.choice) : 0;
             const OptTime duration{asked, static_cast<uint8_t>(asked > 0 ? 1 : 0), {}};
             if (!g_call_start(ws, res, now, op.r.layer, op.choice, &duration)) return false;
-            if (!op.gate) g_hold[op.r.layer].store((op.r.flags & KILN_TIME_WEATHER_HOLD) ? op.choice : kNoHold);
+            if (!op.gate) {  // this choice replaces the caller's own hold, no one else's (none left for a caller that went)
+                if (!(op.r.flags & KILN_TIME_WEATHER_HOLD)) weather_hold_release(op.r.layer, op.owner, false);
+                else
+                    weather_hold_set(op.r.layer, op.owner, static_cast<int16_t>(op.choice), op.r.phenomenon);
+            }
             char name[64];
             phen_name(res, op.r.phenomenon, name, sizeof name);
             std::snprintf(log, logcap, "started %s (table %d) %s%s", name, op.r.phenomenon,
@@ -955,7 +1188,8 @@ bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op,
 }
 
 // Held layers whose time is up: the game's roll, with Kiln's choice. Returns the layers rolled; -1 on a fault.
-int roll_held(uint8_t* ws, uint8_t* res, int64_t now) {
+// `forced`, `from` (take_rerolls): layers whose hold beneath comes back, rolled before their time is up
+int roll_held(uint8_t* ws, uint8_t* res, int64_t now, uint64_t forced, const int16_t* from) {
     __try {
         const uint64_t layers_p = at<uint64_t>(ws, W.layers), n = at<uint64_t>(ws, W.count);
         int rolled = 0;
@@ -963,7 +1197,7 @@ int roll_held(uint8_t* ws, uint8_t* res, int64_t now) {
             const int16_t h = effective_hold(static_cast<uint32_t>(i));
             if (h == kNoHold) continue;
             uint8_t* L = reinterpret_cast<uint8_t*>(layers_p) + i * static_cast<uint64_t>(W.stride);
-            if (at<int64_t>(L, 0) > now) continue;
+            if (at<int64_t>(L, 0) > now && !reroll_due(forced, static_cast<uint32_t>(i), from, at<uint64_t>(L, WT.layer_phenomenon))) continue;
             // as WeatherUpdateLayers when a layer's time is up: the previous instance ends, the current one becomes the
             // previous (it fades out by its own despawn time), then the start of the next phenomenon
             if (const uint32_t prev = at<uint32_t>(L, W.prev)) {
@@ -989,6 +1223,7 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
         KilnTimeWeatherResult r = weather_result_of(op, KILN_TIME_WEATHER_DONE);
         char log[160] = "";
         int32_t before = -2;
+        uint32_t marks = op.r.flags;
         {
             int32_t phen[kMaxWeatherLayers];
             uint32_t inst[kMaxWeatherLayers], n = 0;
@@ -997,7 +1232,7 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
         if (g_choose_broken.load()) {
             r.status = KILN_TIME_WEATHER_FAILED;
             std::snprintf(r.message, sizeof r.message, "choosing the weather was switched off (see kiln.log)");
-        } else if (!run_weather_op(ws, res, now, op, &r, log, sizeof log)) {
+        } else if (!run_weather_op(ws, res, now, op, &r, log, sizeof log, &marks)) {
             r.status = KILN_TIME_WEATHER_FAILED;
             std::snprintf(r.message, sizeof r.message, "the game's start of a phenomenon faulted");
             g_choose_broken.store(true);
@@ -1007,8 +1242,8 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
             logf(KILN_LOG_INFO, "time: weather layer %u: %s; now runs %d (instance %u), next roll at game time %lld ns "
                  "(clock %lld ns)", op.r.layer, log, r.current, r.instance, static_cast<long long>(r.next_ns),
                  static_cast<long long>(now));
-            g_marks.after_request(op.r.layer, op.r.flags);
-            note_layers(ws, res, now, static_cast<int>(op.r.layer), true, false);
+            g_marks.after_request(op.r.layer, marks, op.owner);
+            note_layers(ws, res, now, static_cast<int>(op.r.layer), true, false, op.owner);
             // the old API's start (Time.SetWeather, weather_set): the Gate's journal names its caller (lane G9)
             if (!op.gate && !(op.r.flags & KILN_TIME_WEATHER_RELEASE)) gate_weather_note(op, before, r.current);
         }
@@ -1016,13 +1251,15 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
         g_wdone.emplace_back(r, op);
     }
     if (g_choose_broken.load()) return;
-    const int rolled = roll_held(ws, res, now);
+    int16_t from[kMaxWeatherLayers] = {};
+    const uint64_t forced = take_rerolls(from);
+    const int rolled = roll_held(ws, res, now, forced, from);
     if (rolled < 0) {
         g_choose_broken.store(true);
         clear_holds();
         logf(KILN_LOG_ERROR, "time: a held weather roll faulted; holds dropped, choosing the weather is off until a restart");
     } else if (rolled > 0) {
-        note_layers(ws, res, now, -1, true, false);
+        note_layers(ws, res, now, -1, true, false, 0, true);
         g_held_rolls.fetch_add(static_cast<uint64_t>(rolled));
         logf(KILN_LOG_INFO, "time: %d held weather layer(s) rolled with Kiln's choice at game time %lld ns", rolled,
              static_cast<long long>(now));
@@ -1334,9 +1571,10 @@ KilnContentValue cv_bool(bool v) {
 uint32_t g_f_tod = 0, g_f_scale = 0, g_f_layer0 = 0;  // hub field indexes + 1 (0: the hub has no such field)
 constexpr uint32_t kGateLayers = 16;                   // worldState.weather.layer0 .. layer15
 
-void gate_note(KilnOwner owner, uint32_t field, const KilnContentValue& before, const KilnContentValue& after, const char* source) {
+void gate_note(KilnOwner owner, uint32_t field, const KilnContentValue& before, const KilnContentValue& after, const char* source,
+               uint32_t kind = KILN_GATE_ONCE) {
     if (!field) return;
-    kiln::worldstate::hub().note(owner, field, &before, &after, KILN_GATE_ONCE, KilnStr{source, std::strlen(source)});
+    kiln::worldstate::hub().note(owner, field, &before, &after, kind, KilnStr{source, std::strlen(source)});
 }
 
 bool tod_seconds_now(double* out) {
@@ -1374,19 +1612,28 @@ bool apply_scale_hold(uint8_t* d, float hold) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+// The speed's journal row: the caller's action, not a write the Gate takes back. kiln.time gives a removed mod's hold back
+// itself and the one beneath returns; a Gate revert to the value from before the mod would undo that.
+// A plain Gate.Write of worldState.timeScale is not put back either when the last hold ends: the clock then runs at 1. By the
+// Gate's rules a write is one write, not a hold, and the game's sleep program sets the speed it wants (1, faster while
+// everyone sleeps) at its next run whenever the clock runs at another one, so that write was over long before
+// (docs/re/time.md). A speed that must last is a hold: Time.SetSpeed or Gate.Hold.
+void note_scale(KilnOwner owner, float before, const char* source) {
+    const ScaleNote n = scale_note(before, g_scale_hold.load());  // the old stack's top, beneath any Gate pin
+    gate_note(owner, g_f_scale, cv_float(n.before), cv_float(n.after), source, KILN_GATE_ACTION);
+}
+
 KilnResult set_scale_for(KilnOwner owner, float scale, const char* source) {
     if (!valid_scale(scale)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t* d = g_server_daytime.load();
     if (!g_can_scale || !d) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     float before = 0;
     const bool had = read_scale(d, &before);
-    if (!change_scale(scale, [d](float v) { return apply_scale_hold(d, v); })) return KILN_ERR_INTERNAL;
-    // the old hold's value is this mod's write of the field, beneath any Gate pin (a release: the game's speed, 1)
-    if (had) {
-        const ScaleNote n = scale_note(before, scale);
-        gate_note(owner, g_f_scale, cv_float(n.before), cv_float(n.after), source);
-    }
+    const bool nothing = scale < 0.0f && scale_held_by(owner) < 0.0f;  // a release of nothing is no write of the caller's
+    if (!change_scale(scale, [d](float v) { return apply_scale_hold(d, v); }, owner)) return KILN_ERR_INTERNAL;
+    if (had && !nothing) note_scale(owner, before, source);
     return KILN_OK;
 }
 
@@ -1400,7 +1647,44 @@ KilnResult KILN_CALL set_time_scale_by(KilnOwner owner, float scale) {
 
 float KILN_CALL time_scale_hold() { return g_can_scale ? effective_scale_hold() : -2.0f; }
 
-KilnResult KILN_CALL reset_weather() {
+// ---- v5: a hold for each owner ----
+KilnResult KILN_CALL time_scale_holder(KilnOwner* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (!g_can_scale) return KILN_ERR_UNAVAILABLE;
+    if (effective_scale_hold() >= 0.0f) *out = scale_holder();
+    return KILN_OK;
+}
+float KILN_CALL time_scale_held_by(KilnOwner owner) { return g_can_scale ? scale_held_by(owner) : -2.0f; }
+KilnResult KILN_CALL release_time_scales(KilnOwner owner) {
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    uint8_t* d = g_server_daytime.load();
+    if (!g_can_scale || !d) return KILN_ERR_UNAVAILABLE;
+    float before = 0;
+    const bool had = read_scale(d, &before) && g_scale_hold.load() >= 0.0f;
+    if (!release_all_scales([d](float v) { return apply_scale_hold(d, v); })) return KILN_ERR_INTERNAL;
+    if (had) note_scale(owner, before, "Time.ReleaseAllSpeed");
+    return KILN_OK;
+}
+KilnResult KILN_CALL weather_holder(uint32_t layer, KilnOwner owner, KilnOwner* holder, int32_t* own) {
+    if (holder) *holder = 0;
+    if (own) *own = -2;
+    if (layer >= kMaxWeatherLayers || !holder || !own) return KILN_ERR_INVALID_ARGUMENT;
+    weather_holder_of(layer, owner, holder, own);
+    return KILN_OK;
+}
+
+// kiln.hooks' owner-retiring path (any thread, no game call): a revoked owner's holds go, its alone. The clock follows
+// at the next Pre, a weather layer at the next weather update.
+void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    const bool speed = retire_scale_hold(owner);
+    const uint32_t layers = retire_weather_holds(owner);
+    if (speed || layers)
+        logf(KILN_LOG_INFO, "time: a removed owner's holds ended (clock speed: %s; weather layers: %u)", speed ? "yes" : "none", layers);
+}
+
+KilnResult KILN_CALL reset_weather_by(KilnOwner owner) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t* ws = g_ws.load();
     if (!g_can_weather || !ws) return KILN_ERR_UNAVAILABLE;
@@ -1426,12 +1710,16 @@ KilnResult KILN_CALL reset_weather() {
              static_cast<unsigned long long>(i), static_cast<long long>(next), cur, prev);
     }
     // emptied here, outside the update: not a change of its own; the game's roll in the next update is (by Kiln)
-    g_marks.after_reset(static_cast<uint32_t>(n));
+    g_marks.after_reset(static_cast<uint32_t>(n), owner);
     g_reset_pending.store(true);
     logf(KILN_LOG_INFO, "time: weather reset: %llu layers re-roll, %u instances removed", static_cast<unsigned long long>(n),
          removed);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL reset_weather() { return reset_weather_by(0); }
+
+KilnResult KILN_CALL weather_change_owner(uint64_t seq, KilnOwner* out_owner) { return g_changes.by_of(seq, out_owner); }
 
 // ---- the Gate's worldState: kiln.time's part (lane G9; docs/kiln/services/worldstate.md) ----
 // timeOfDay, timeScale, dayLength, nightLength, isDay and weather.layer0..15 of the one worldState kind the hub
@@ -1538,7 +1826,7 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
     if (w->bind == KILN_GATE_BIND_ARM) {
         const double v = value_f(w->value);
         if (value_f(w->hi) != v) return gate_refuse(out, "gate:range: timeScale is held by a pin only"), KILN_OK;
-        if (!gate_scale_arm(static_cast<float>(v), apply)) return gate_refuse(out, "gate:refused: the game's speed setter failed"), KILN_OK;
+        if (!gate_scale_arm(static_cast<float>(v), apply, w->owner)) return gate_refuse(out, "gate:refused: the game's speed setter failed"), KILN_OK;
         out->outcome = KILN_GATE_APPLIED;
         out->after = cv_float(scale_value(static_cast<float>(v)));
         logf(KILN_LOG_INFO, "time: the Gate pins the clock's speed at %.2f", v);
@@ -1554,16 +1842,12 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
     const float v = static_cast<float>(value_f(w->value));
     float cur = 0;
     read_scale(d, &cur);
-    // a removal: the old hold this mod made goes with it while it still holds the mod's value (compare-before-write)
-    if (w->bind == KILN_GATE_BIND_REVERT && !(w->flags & KILN_GATE_BIND_F_TXN) && g_gate_scale.load() < 0.0f &&
-        g_scale_hold.load() >= 0.0f && g_scale_hold.load() == cur)
-        g_scale_hold.store(-1.0f);
     const float held = effective_scale_hold();
     if (held >= 0.0f && held != v) {
         out->outcome = KILN_GATE_CLAMPED;
         out->after = cv_float(scale_value(held));
         std::snprintf(out->reason, sizeof out->reason, "gate:range: held at %.2f by %s", held,
-                      g_gate_scale.load() >= 0.0f ? "a pin" : "an older mod's Time.SetSpeed (kiln.time's hold)");
+                      g_gate_scale.load() >= 0.0f ? "a pin" : "a Time.SetSpeed hold");
         return KILN_OK;
     }
     if (cur != v && !g_call_set_scale(d, v, ecs_now())) return gate_refuse(out, "gate:refused: the game's speed setter faulted"), KILN_OK;
@@ -1585,6 +1869,7 @@ KilnResult gate_write_layer(uint32_t layer, const KilnGateBindWrite* w, KilnGate
     }
     if (w->bind == KILN_GATE_BIND_DISARM) {
         g_gate_hold[layer].store(kNoHold);
+        g_gate_weather_owner[layer].store(0);
         out->outcome = KILN_GATE_APPLIED;
         return KILN_OK;
     }
@@ -1596,17 +1881,14 @@ KilnResult gate_write_layer(uint32_t layer, const KilnGateBindWrite* w, KilnGate
     const auto table_index = [&l](int16_t h) { return h == kNoHold ? -2 : (h == l.count ? -1 : l.first + h); };
     if (w->bind == KILN_GATE_BIND_ARM) {
         g_gate_hold[layer].store(static_cast<int16_t>(choice));
+        g_gate_weather_owner[layer].store(w->owner);
     } else {
-        // a removal: the old hold this mod made goes with it while the layer still runs it (compare-before-write)
-        if (w->bind == KILN_GATE_BIND_REVERT && g_gate_hold[layer].load() == kNoHold && g_hold[layer].load() != kNoHold &&
-            table_index(g_hold[layer].load()) == cur)
-            g_hold[layer].store(kNoHold);
         const int16_t h = effective_hold(layer);
         if (h != kNoHold && table_index(h) != v) {
             out->outcome = KILN_GATE_CLAMPED;
             out->after = cv_int(table_index(h));
             std::snprintf(out->reason, sizeof out->reason, "gate:range: layer %u is held by %s", layer,
-                          g_gate_hold[layer].load() != kNoHold ? "a pin" : "an older mod's Time.SetWeather (kiln.time's hold)");
+                          g_gate_hold[layer].load() != kNoHold ? "a pin" : "a Time.SetWeather hold");
             return KILN_OK;
         }
     }
@@ -1787,9 +2069,19 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
                  s.change_counter, static_cast<long long>(s.game_time_ns), static_cast<long long>(s.ecs_time_ns));
         }
     }
+    // a removed mod's hold: the one beneath, or the game's speed. Taken before the speed is read: an owner that goes in
+    // between (any thread) leaves its mark for the next Pre
+    const KilnOwner retired = g_scale_retired.load(std::memory_order_acquire) ? g_scale_retired.exchange(0) : 0;
     const float hold = effective_scale_hold();
-    if (hold >= 0.0f) {
-        if (uint8_t* d = g_server_daytime.load(); g_can_scale && d) apply_scale_hold(d, hold);
+    if (hold >= 0.0f || retired) {
+        if (uint8_t* d = g_server_daytime.load(); g_can_scale && d) {
+            float before = 0;
+            const bool had = retired && read_scale(d, &before);
+            apply_scale_hold(d, hold >= 0.0f ? hold : 1.0f);
+            // the Gate keeps what lies beneath its pins from these notes: it must not bring the removed mod's speed back.
+            // In the removed owner's name: kiln.time set nothing, and Conflicts shows no removed mod
+            if (had) note_scale(retired, before, "kiln.time: a removed mod's Time.SetSpeed ended");
+        }
     }
     const int64_t want = g_pending_sync.load();
     if (want >= 0 && g_can_probe && GetTickCount64() - static_cast<uint64_t>(g_pending_since.load()) > 30000) {
@@ -1834,7 +2126,8 @@ KilnResult KILN_CALL client_get(KilnTimeClientState* out) {
 const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set_time_of_day, &reset_weather,
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
                             &weather_room, &weather_change_seq, &weather_changes, &set_time_of_day_by, &set_time_scale_by,
-                            &client_get};
+                            &client_get, &time_scale_holder, &time_scale_held_by, &release_time_scales,
+                            &weather_holder, &weather_change_owner, &reset_weather_by};
 
 bool cst(const char* name, int64_t* out) {
     return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
@@ -1852,9 +2145,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gf::bind_from(api);
     g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     info->id = KilnStr{KILN_TIME_SERVICE, sizeof(KILN_TIME_SERVICE) - 1};
-    info->version = KilnStr{"4", 1};
+    info->version = KilnStr{"5", 1};
     clear_holds();
     start_world_state(api, owner);
+    if (!kiln::retire::attach(api, owner, &on_owner_retiring))
+        logf(KILN_LOG_WARN, "time: this core does not say when a mod goes; its holds stay until released or the world closes");
 
     const uintptr_t set_fn = gf::time::setTimeOfDay::address();
     if (!feat("time.read") || !set_fn || !gf::time::getGameTime::is_resolved() ||

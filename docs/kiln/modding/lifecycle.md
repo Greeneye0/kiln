@@ -216,8 +216,9 @@ not made, a component watch that has ended) never throws later: each of its memb
 
 Some calls that do one thing and keep nothing still go through, or throw off the tick thread, as before 1.0: one spawn, one
 block or water edit, one item moved, equipped, renamed, changed or upgraded, a buff, a station's start or stop, a pet request, the
-preferred respawn altar, a load or unload of another mod, and setting the time, the weather or a game setting. Don't count on Kiln to stop
-those.
+preferred respawn altar, a load or unload of another mod, and setting the time of day, a one-off weather change or a game
+setting. Don't count on Kiln to stop those. A held clock speed or held weather is not one of them (since 1.0): it is the
+mod's own, an unload ends it, and a late call takes none.
 
 Kiln can still run some of your code after `OnUnload` returns, while it takes the mod down (the rest of a Kiln task it
 cancelled, a `finally`, something it disposes). A call from that code gets every check 0.2.0-dev.33.23 made for it, in the

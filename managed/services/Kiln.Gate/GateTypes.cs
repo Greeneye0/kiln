@@ -355,32 +355,79 @@ public readonly struct GateTicket : IKilnResult
 [Experimental("KILNX032")]
 public sealed class GateHold : IDisposable, IKilnResult
 {
-    internal GateHold(ulong handle, ulong ticket, string? reason)
+    private const string Over =
+        "gate:no_hold: the Gate holds this no longer (a newer hold of the field replaced it, its creature or item is gone, its mod unloaded, or the world stopped)";
+
+    private readonly ulong _owner;
+    private readonly string? _refused;
+    private ulong _handle;        // 0: refused, released or over. Whoever takes it out ends the hold (any thread)
+    private volatile bool _over;
+
+    internal GateHold(ulong handle, ulong ticket, string? reason, ulong owner = 0)
     {
-        Handle = handle;
+        _handle = handle;
         Ticket = new GateTicket(ticket, reason);
-        Reason = reason;
+        _refused = reason;
+        _owner = owner;
     }
 
-    internal ulong Handle { get; private set; }
+    internal ulong Handle => Volatile.Read(ref _handle);
+
+    // the Gate ended the hold itself: asked while the handle is ours, remembered once. A Release on another thread that took
+    // the handle meanwhile is the mod's own end of it, no drop
+    private bool Ended()
+    {
+        var handle = Handle;
+        if (handle != 0 && Gate.HoldOver(_owner, handle) && Interlocked.CompareExchange(ref _handle, 0, handle) == handle) _over = true;
+        return _over;
+    }
+
+    /// <summary>The field as <c>registry.name</c> (<c>creatureState.health</c>), as asked: readable from a refused and
+    /// from an ended hold too, as <see cref="Key"/>, <see cref="Kind"/> and the values are. Since 1.0.</summary>
+    public string Field { get; internal init; } = "";
+
+    /// <summary>Whose value of the field. Since 1.0.</summary>
+    public GateKey Key { get; internal init; }
+
+    /// <summary>Pin, min, max or range. Since 1.0.</summary>
+    public GateHoldKind Kind { get; internal init; }
+
+    /// <summary>The value asked for: what a pin holds, the floor of a min, the ceiling of a max, the low end of a range.
+    /// Since 1.0.</summary>
+    public GateValue Value { get; internal init; }
+
+    /// <summary>The upper end of a <see cref="GateHoldKind.Range"/>; no value for the other kinds. Since 1.0.</summary>
+    public GateValue Max { get; internal init; }
+
+    /// <summary>True while the Gate holds the field, as <see cref="Ok"/>: false for a refused hold, after
+    /// <see cref="Release"/>, and once the Gate dropped it. Since 1.0.</summary>
+    [AnyThread]
+    public bool Active => Ok;
 
     /// <summary>The hold's first application (its result says whether the field took it).</summary>
     public GateTicket Ticket { get; }
 
-    /// <summary>True while the Gate holds the field for this hold.</summary>
-    public bool Ok => Handle != 0;
+    /// <summary>True while the Gate holds the field for this hold: false once it was released, and once the Gate dropped it
+    /// (a newer hold of the same mod on the field replaced it, its creature or item is gone, its mod unloaded, the world
+    /// stopped).</summary>
+    /// <remarks>It asks the Gate each time (two lookups, nothing allocated), so a mod can ask it for each hold every step, on
+    /// any thread. The Gate drops a hold in its turn, at the start of the world's step: read on another thread it can still
+    /// be true for the rest of that step.</remarks>
+    [AnyThread]
+    public bool Ok => !Ended() && Handle != 0;
 
-    /// <summary>Why the hold was refused; null when it holds.</summary>
-    public string? Reason { get; }
+    /// <summary>Why the hold was refused, or that the Gate dropped it since; null while it holds and after your own
+    /// <see cref="Release"/>.</summary>
+    [AnyThread]
+    public string? Reason => _refused ?? (Ended() ? Over : null);
 
-    /// <summary>Ends the hold. <paramref name="removal"/>: the hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep.</summary>
+    /// <summary>Ends the hold, from any mod's code: it stays the hold of the mod that made it. <paramref name="removal"/>: the
+    /// hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep. False: it was over already.</summary>
     [AnyThread]
     public bool Release(GateRemoval removal = GateRemoval.Default)
     {
-        if (Handle == 0) return false;
-        var ok = Gate.ReleaseHold(Handle, removal);
-        Handle = 0;
-        return ok;
+        var handle = Interlocked.Exchange(ref _handle, 0);
+        return handle != 0 && Gate.ReleaseHold(_owner, handle, removal);
     }
 
     /// <summary>Release with the hold's own removal choice.</summary>
@@ -399,10 +446,13 @@ public sealed record GateAction(string Ref, string Arguments);
 [Experimental("KILNX032")]
 public sealed class GateTransaction : IDisposable
 {
-    internal GateTransaction(ulong txn, string? reason)
+    private readonly ulong _owner;
+
+    internal GateTransaction(ulong txn, string? reason, ulong owner = 0)
     {
         Txn = txn;
         Reason = reason;
+        _owner = owner;
     }
 
     internal ulong Txn { get; private set; }
@@ -414,14 +464,15 @@ public sealed class GateTransaction : IDisposable
     [AnyThread]
     public GateTicket Write<T>(GateField<T> field, GateKey key, T value, GateOp op = GateOp.Set, GateRemoval removal = GateRemoval.Default,
         string? source = null) =>
-        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over") : Gate.WriteIn(field, key, value, op, removal, source, Txn);
+        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over")
+            : Gate.WriteIn(Gate.MakerOr(_owner), field, key, value, op, removal, source, Txn);
 
     /// <summary>Queues every write of the transaction for one turn; the ticket's result is the whole transaction's.</summary>
     [AnyThread]
     public GateTicket Commit()
     {
         if (Txn == 0) return new GateTicket(0, Reason ?? "gate:txn: the transaction is over");
-        var t = Gate.CommitTxn(Txn, out var queueFull);
+        var t = Gate.CommitTxn(Gate.MakerOr(_owner), Txn, out var queueFull);
         if (!queueFull) Txn = 0;
         return t;
     }
@@ -430,7 +481,7 @@ public sealed class GateTransaction : IDisposable
     public void Dispose()
     {
         if (Txn == 0) return;
-        Gate.AbortTxn(Txn);
+        Gate.AbortTxn(Gate.MakerOr(_owner), Txn);
         Txn = 0;
     }
 }

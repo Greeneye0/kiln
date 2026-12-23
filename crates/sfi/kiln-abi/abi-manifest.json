@@ -5184,6 +5184,7 @@
             "frame_open": 104,
             "header": 0,
             "hold": 48,
+            "hold_status": 200,
             "journal_json": 144,
             "raw_read": 128,
             "read": 24,
@@ -5202,7 +5203,7 @@
             "unsubscribe": 168,
             "write": 40
           },
-          "size": 200
+          "size": 208
         },
         "KilnGateField": {
           "align": 4,
@@ -5318,7 +5319,7 @@
           "size": 144
         }
       },
-      "sha256": "cb1647bae5ac47c7549c8af382e216b8395ec1f2f119cb564dc11670ab9b3d2a"
+      "sha256": "7665620a74bed0e616cc6e0b398531002a4a380d8f751080f69b61b031e5e940"
     },
     "native/core/abi/services/kiln_gate_actions.h": {
       "function_macros": [],
@@ -12769,20 +12770,26 @@
             "client_get": 112,
             "get": 8,
             "header": 0,
+            "release_time_scales": 136,
             "reset_weather": 24,
+            "reset_weather_by": 160,
             "set_time_of_day": 16,
             "set_time_of_day_by": 96,
             "set_time_scale": 32,
             "set_time_scale_by": 104,
+            "time_scale_held_by": 128,
             "time_scale_hold": 40,
+            "time_scale_holder": 120,
+            "weather_change_owner": 152,
             "weather_change_seq": 80,
             "weather_changes": 88,
+            "weather_holder": 144,
             "weather_layers": 56,
             "weather_room": 72,
             "weather_set": 64,
             "weather_table": 48
           },
-          "size": 120
+          "size": 168
         },
         "KilnTimeClientState": {
           "align": 8,
@@ -12912,7 +12919,7 @@
           "size": 176
         }
       },
-      "sha256": "d59ebd710248d7e085193fd13ba45e7a4e2718b2c60d9f9bd09e7a7a81a0787e"
+      "sha256": "2398400b065f61b74d51800c6fa8202073ea8e8f398999323d1ff45e9ca0bbe6"
     },
     "native/core/abi/services/kiln_tools.h": {
       "function_macros": [],
@@ -17417,7 +17424,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "71c681df23a40bc720fb59de24d1010e3e96c13740aaaeef1574df69d16a4d8a",
+    "src/layout.rs": "6cfadd783338fc3e0ed3b9e9e26c4a3d3fbaca6144aab500411f805dbad53c7e",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17464,7 +17471,7 @@
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
     "src/services/kiln_gameplay_protect.rs": "cf43aa4d732e3bdb496616dc5944bf4132e3b6f09f73bdbdb9c283089a3995c3",
-    "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
+    "src/services/kiln_gate.rs": "9b1a2beb7d06d3888e5a2fadf1e6f66e1376e8b08ff38a61a5fe4fbb9978e848",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "faf1b4b790531b9fe115eae8e7afbb9dbbfe1a0b7da9e0e0203abc215a5ac383",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
@@ -17527,7 +17534,7 @@
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
     "src/services/kiln_survivors.rs": "e5983b5613fffc247942d8734be58019a7c97c0c66f64d32d756a257de2b7b1c",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
-    "src/services/kiln_time.rs": "4945417f889d684d38eb475f769edd14bfe335bb620e7b4b0aecb1471ea70082",
+    "src/services/kiln_time.rs": "f207811a63f1b3b18ace0d5c2e5ce8ef7c6e07b35bc0370f3b70e61ae8abf1f3",
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",

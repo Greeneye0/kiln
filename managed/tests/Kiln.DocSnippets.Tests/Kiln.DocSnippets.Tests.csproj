@@ -12,9 +12,9 @@
     <!-- what a snippet may leave out without being wrong: docs, unused names, an async body without await, unreachable
          code after an early return, experimental API (the pages say so), and the same block name on two pages (KILN110:
          every snippet is a mod of its own; KILN150, a window that does not say ClassicLook: the pages teach the game look) -->
-    <NoWarn>$(NoWarn);CS1591;CS0168;CS0169;CS0219;CS0162;CS0414;CS0649;CS1998;CS4014;CS8321;KILN110;KILN150;KILNX001;KILNX002;KILNX031;KILNX033;KILNX037;KILNX038</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS0168;CS0169;CS0219;CS0162;CS0414;CS0649;CS1998;CS4014;CS8321;KILN110;KILN150;KILNX001;KILNX002;KILNX031;KILNX032;KILNX033;KILNX037;KILNX038</NoWarn>
     <!-- what the Kiln.Sdk passes to the analyzers for a mod: every service these snippets use -->
-    <KilnServicesList>Abilities,Audio,Blocks,Build,Chat,Client,Combat,Content,CreatureControl,Creatures,Gameplay,Items,Map,Markers,Network,Pets,PlayerAnim,Players,Queries,Registry,Rules,Saves,Settings,Spawn,Taming,Terrain,Ui,Vfx,Visuals,World</KilnServicesList>
+    <KilnServicesList>Abilities,Audio,Blocks,Build,Chat,Client,Combat,Content,CreatureControl,Creatures,Gameplay,Gate,Items,Map,Markers,Network,Pets,PlayerAnim,Players,Queries,Registry,Rules,Saves,Settings,Spawn,Taming,Terrain,Ui,Vfx,Visuals,World</KilnServicesList>
     <KilnModId>doc-snippets</KilnModId>
     <!-- a snippet with an OnBoot is of a mod with "boot": true (KILN034), as its page says -->
     <KilnBoot>true</KilnBoot>
@@ -38,6 +38,7 @@
     <ProjectReference Include="../../services/Kiln.Blocks/Kiln.Blocks.csproj" />
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
     <ProjectReference Include="../../services/Kiln.Chat/Kiln.Chat.csproj" />
+    <ProjectReference Include="../../services/Kiln.Gate/Kiln.Gate.csproj" />
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../services/Kiln.Content/Kiln.Content.csproj" />
     <ProjectReference Include="../../services/Kiln.CreatureControl/Kiln.CreatureControl.csproj" />

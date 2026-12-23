@@ -96,7 +96,7 @@ public static partial class Coverage
         Row("Time", CoverageKind.RecordingFake,
             "Kiln.Time's own code on the kit's kiln.time: the day/night clock runs on the harness's virtual time from the first step " +
             "(a new world at 06:00; day 06:00 to 18:00 in KilnHarness.Time.DayLength, 30 min by default, night in NightLength, 12 min), " +
-            "times the speed a mod holds (Time.SetSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
+            "times the speed a mod holds (Time.SetSpeed: a hold for each mod, the newest wins, a release or an unload ends its own; OwnSpeed, SpeedHolder, ReleaseAllSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
             "TimeSetEvent and the day and night events as Kiln.Time polls the clock; KilnHarness.Time.Calls records mods' changes. " +
             "Offline: the weather (its table, layers, choice and reset), the sync probe, sleeping, saving the time with the world",
             [TimeAbi.Service, .. TimeFake.Features, .. TimeFake.OfflineRows]);

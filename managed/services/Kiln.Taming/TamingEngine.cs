@@ -429,6 +429,10 @@ internal sealed class TamingEngine
         return r;
     }
 
+    // a veto's answer: the handler's own words, else who refused what
+    private static string Vetoed(CancelableEvent e, string? given, string what) =>
+        $"RefusedByMod: {given ?? $"{e.CanceledBy ?? "a mod"} {what}"}";
+
     private TamingResult BeginCore(PlayerRef player, EntityRef target, string definition, Guid requestId)
     {
         if (RateLimited(player)) return Refuse(requestId, "RateLimited: 10 a second");
@@ -444,7 +448,7 @@ internal sealed class TamingEngine
         if (_attempts.Values.Count(a => !Terminal(a.State)) >= MaxActive) return Refuse(requestId, "Capacity: 512 attempts run in this world");
         if (_tombstones.Count >= MaxTombstones) return Refuse(requestId, "Capacity: this world's closed attempts are at their limit");
         var asked = (TamingBeginningEvent)Ask(new TamingBeginningEvent(new TamingBeginContext(requestId, player, target, def.Id, def.Steps.Count)));
-        if (asked.Canceled) return Refuse(requestId, $"RefusedByMod: {asked.CanceledBy ?? "a mod"} refused it");
+        if (asked.Canceled) return Refuse(requestId, Vetoed(asked, asked.Given, "refused it"));
         // a handler may have begun another attempt on this target meanwhile: one claimant per target, the first one wins
         if (_claims.TryGetValue(target.Id, out claimant) && _attempts.TryGetValue(claimant, out other) && !Terminal(other.State))
             return Refuse(requestId, "Busy: another taming of this target began meanwhile");
@@ -557,7 +561,7 @@ internal sealed class TamingEngine
         if (advancing.Canceled)
         {
             a.State = TamingState.Active;
-            return Task.FromResult(Refuse(request, $"RefusedByMod: {advancing.CanceledBy ?? "a mod"} refused the step (nothing was spent)", View(a)));
+            return Task.FromResult(Refuse(request, Vetoed(advancing, advancing.Given, "refused the step (nothing was spent)"), View(a)));
         }
         if (last)
         {
@@ -572,7 +576,7 @@ internal sealed class TamingEngine
             if (committing.Canceled)
             {
                 a.State = TamingState.Active;
-                return Task.FromResult(Refuse(request, $"RefusedByMod: {committing.CanceledBy ?? "a mod"} refused the tame (nothing more was spent)", View(a)));
+                return Task.FromResult(Refuse(request, Vetoed(committing, committing.Given, "refused the tame (nothing more was spent)"), View(a)));
             }
         }
         a.StepToken = token;
@@ -818,7 +822,7 @@ internal sealed class TamingEngine
                 var end = EndAfterSettle(a, "NoCost")!;
                 task = Task.FromResult(new TamingResult(false, end.Reason, end.Progress, null, request.RequestId, false, a.Spent.ToArray()));
             }
-            else if (asked.Canceled) task = Task.FromResult(Refuse(request.RequestId, $"RefusedByMod: {asked.CanceledBy ?? "a mod"} refused the tame", View(a)));
+            else if (asked.Canceled) task = Task.FromResult(Refuse(request.RequestId, Vetoed(asked, asked.Given, "refused the tame"), View(a)));
             else
             {
                 var tcs = new TaskCompletionSource<TamingResult>(TaskCreationOptions.RunContinuationsAsynchronously);

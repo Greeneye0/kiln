@@ -61,8 +61,11 @@
 - `static readonly MaxWeatherDuration -> TimeSpan` `0.2.2` — The longest duration `Time.SetWeather` takes (game time).
 - `static NightLength { get; } -> TimeSpan` — Real time the night phase lasts (game setting `nightTimeDuration`; `DayTimeState.NightLength`).
 - `static OfDay { get; set; } -> double` — Time of day in hours, 0..24 (e.g. 13.5 = 13:30).
+- `static OwnSpeed { get; } -> double?` `upcoming` — The speed the calling mod holds itself (what its `Time.SetSpeed` asked), or null when it holds none.
 - `static Ready { get; } -> bool` — True once the server world exists and its clock can be read.
-- `static ReleaseWeather(int? layer = null, bool now = false) -> Task<WeatherResult>` `0.2.2` — Hands the weather back to the game: Kiln's holds end on `layer` (null: every layer).
+- `static ReleaseAllSpeed() -> void` `upcoming` — Ends every mod's speed hold, and Kiln's: the game decides the clock's speed again.
+- `static ReleaseAllWeather(int? layer = null, bool now = false) -> Task<WeatherResult>` `upcoming` — Ends every mod's holds on `layer` (null: every layer), and Kiln's, and hands the weather back to the game, for admin...
+- `static ReleaseWeather(int? layer = null, bool now = false) -> Task<WeatherResult>` `0.2.2` — Ends the calling mod's own holds on `layer` (null: every layer).
 - `static ResetWeather() -> void` — Ends all weather and lets every weather layer pick a new phenomenon on the server's next weather update (in the same...
 - `static Set(TimeSpan timeOfDay, TimeSetMode mode = TimeSetMode.Forward) -> void` — Sets the time of day from a clock time (e.g. `TimeSpan.FromHours(7.5)` = 07:30).
 - `static Set(double hours, TimeSetMode mode = TimeSetMode.Forward) -> void` — Sets the time of day (hours; wrapped into 0..24).
@@ -71,6 +74,7 @@
 - `static SetSpeed(double? speed) -> void` — Holds the day/night clock at a speed: 0 stops it (sleeping doesn't move it either), 1 is the game's normal speed...
 - `static SetWeather(WeatherPhenomenon phenomenon, TimeSpan? duration = null) -> Task<WeatherResult>` `0.2.2` — Starts one phenomenon of `Time.WeatherPhenomena` (or a layer's "nothing" from `WeatherLayer.Choices`) on its layer.
 - `static SetWeather(string phenomenon, TimeSpan? duration = null, int? layer = null) -> Task<WeatherResult>` `0.2.2` — Starts a weather phenomenon by its name, on every layer that has one of that name (`"rain"`: every region's rain...
+- `static SpeedHolder { get; } -> string?` `upcoming` — Whose hold `Time.HeldSpeed` is: the id of the mod ("kiln" when no C# mod is behind it: Kiln's own code, a native...
 - `static State { get; } -> DayTimeState` — The current clock state.
 - `static TryGetState(out DayTimeState state) -> bool` — Like `Time.State`, without throwing.
 - `static TryParse(string? text, out double hours) -> bool` — Parses "7", "7.5", "07:30", "7:30:15", "7pm", "7:30 am", "noon", "midnight", "dawn" (6:00), "dusk" (18:00).
@@ -93,11 +97,12 @@ enum: Forward, GameReset
 ## TimeSpeedChangedEvent `0.2.2` — Code changed the speed Kiln holds the day/night clock at (`Time.SetSpeed`, `Time.SetCycle`).
 - `After { get; } -> double?` — The held speed now (null: the game decides again).
 - `Before { get; } -> double?` — The held speed before (`Time.HeldSpeed`; null: the game decided).
-- `By { get; } -> string` — Id of the mod whose code set it ("kiln" for Kiln itself).
+- `By { get; } -> string` — Id of the mod whose code set it, or whose unload ended its hold ("kiln" for Kiln itself).
 
 ## WeatherChangedEvent `0.2.2` — What runs on a weather layer changed: the game rolled the next phenomenon, or Kiln started or released one.
 - `After { get; } -> WeatherPhenomenon?` — What runs now.
 - `Before { get; } -> WeatherPhenomenon?` — What ran before (null: nothing was set, after a reset).
+- `By { get; } -> string?` `upcoming` — Id of the mod whose call made this change: its choice, its held roll, or the release or reset that had the game roll...
 - `ByKiln { get; } -> bool` — Kiln made this change: a mod's choice, a held roll, or the game's roll that a release with `now` or...
 - `Held { get; } -> bool` — Kiln holds a choice on the layer now.
 - `Layer { get; } -> int` — The layer.
@@ -110,9 +115,11 @@ enum: None, Rain, Blizzard
 - `Choices { get; init; } -> IReadOnlyList<WeatherPhenomenon>` — What the layer's roll can pick: its phenomena and its "nothing".
 - `Current { get; init; } -> WeatherPhenomenon?` — What runs now (a layer's "nothing" when nothing does); null right after a reset, until the game rolls.
 - `Guid { get; init; } -> Guid` — Its GUID in the game's data.
-- `Held { get; init; } -> bool` — Kiln holds a choice here (`Time.SetWeather` without a duration).
+- `Held { get; init; } -> bool` — Kiln holds a choice here (`Time.SetWeather` without a duration, or a `Gate` hold).
+- `HeldBy { get; init; } -> string?` `upcoming` — Whose hold `WeatherLayer.HeldPhenomenon` is: the id of the mod ("kiln" when no C# mod is behind it), or null when...
 - `HeldPhenomenon { get; init; } -> WeatherPhenomenon?` — The held choice.
 - `Index { get; init; } -> int` — The layer (0 is the clouds over the whole world on 26430253; the others are regions).
+- `OwnHold { get; init; } -> WeatherPhenomenon?` `upcoming` — What the calling mod holds on this layer itself, or null when it holds nothing here; another mod's newer hold may be...
 - `Remaining { get; init; } -> TimeSpan` — Game time until the layer's next roll.
 
 ## WeatherPhenomenon `0.2.2` — One phenomenon of the game's weather table (its `WeatherSystemResource`), or a layer's "nothing".

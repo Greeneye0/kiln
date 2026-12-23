@@ -11,7 +11,7 @@ public static class WorldState
     public const string Name = "worldState";
     /// <summary>The time of day in seconds after midnight, 0 to 86400 (the day/night clock moves it every step). A write jumps forward to the next time the clock shows it (wrapped into one day: add 3600 is an hour later); the game clock keeps counting, so weather keeps running. Not held: hold timeScale at 0 to stop the sun.</summary>
     public static readonly global::Kiln.GateField<double> TimeOfDay = new("worldState", "timeOfDay");
-    /// <summary>The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin). (holds pin (inline))</summary>
+    /// <summary>The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once: the game puts its own speed back at its next step (1, faster while everyone sleeps), so hold a speed that must last. A pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin). (holds pin (inline))</summary>
     public static readonly global::Kiln.GateField<double> TimeScale = new("worldState", "timeScale");
     /// <summary>Real seconds the day phase lasts now (write settings.dayTimeDuration to change it). (read-only)</summary>
     public static readonly global::Kiln.GateField<double> DayLength = new("worldState", "dayLength");

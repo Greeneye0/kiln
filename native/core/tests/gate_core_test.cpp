@@ -1007,6 +1007,34 @@ void test_ticketed_hold_limit_release() {
           "a release can take the handle lock while the hold refusal is recorded");
 }
 
+// kiln.gate hold_status (GateHold.Ok): a hold is there from hold() until it is released, replaced, or its thing is gone
+void test_hold_status() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    const KilnHandle first = f.hold(a, 0, 1, KILN_GATE_MIN, vi(900));
+    check(first && f.g->hold_status(a, first) == KILN_OK, "hold_status: held from the call on, before its turn");
+    f.turn();
+    check(f.g->hold_status(a, first) == KILN_OK, "hold_status: held after it applied");
+    check(f.g->hold_status(b, first) == KILN_ERR_NOT_FOUND, "hold_status: another mod's hold is not found");
+    check(f.g->hold_status(0, first) == KILN_ERR_INVALID_ARGUMENT && f.g->hold_status(a, 0) == KILN_ERR_INVALID_ARGUMENT,
+          "hold_status: owner 0 and handle 0");
+    const KilnHandle second = f.hold(a, 0, 1, KILN_GATE_MIN, vi(800));
+    f.turn();
+    check(f.g->hold_status(a, first) == KILN_ERR_NOT_FOUND && f.g->hold_status(a, second) == KILN_OK,
+          "hold_status: a second hold of the field replaces the first");
+    f.g->release(a, second, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(f.g->hold_status(a, second) == KILN_ERR_NOT_FOUND, "hold_status: released");
+    const KilnHandle gone = f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+    f.turn();
+    {
+        std::lock_guard l(f.cr.mu);
+        f.cr.ents.erase(2);
+    }
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.g->hold_status(a, gone) == KILN_ERR_NOT_FOUND, "hold_status: dropped when its creature is gone");
+}
+
 void test_holds_composition() {
     Fixture f;
     f.g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
@@ -2724,6 +2752,55 @@ void test_persistence_seams() {
     c.g->set_view(c.cr.field(1), Creatures::key(1), {v});
     check(has(journal(*c.g, "creatureState[e:1.1].stamina"), R"("who":"srvmod","generation":0,"hold":"pin","lo":9)"),
           "set_view: the server's hold of a key shows in the client's journal");
+}
+
+// The writers of one field in the report, as text.
+std::string writers_of(const std::string& rep, const char* field) {
+    const std::string at = std::string("\"instance\":[");
+    size_t i = rep.find(at);
+    if (i == std::string::npos) return {};
+    i = rep.find(std::string("\"field\":\"") + field + "\"", i);
+    if (i == std::string::npos) return {};
+    i = rep.find("\"writers\":[", i);
+    return i == std::string::npos ? std::string() : rep.substr(i, rep.find("]}", i) - i);
+}
+
+// review of 1.0's trial fixes: a removed mod stayed a writer of what it had set through an old API (Time.SetSpeed, an
+// ACTION note), so Conflicts showed it against the mod that sets the value now. The row stays (the usage counts of the
+// launcher read who wrote what after a game) and says "removed".
+void test_report_removed_writers() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b"), k = f.mod("k"), h = f.mod("h");
+    const KilnGateKey key = Creatures::key(1);
+    const auto action = [&](KilnOwner o, int64_t before, int64_t after) {
+        const KilnContentValue v0 = vi(before), v1 = vi(after);
+        f.g->note(o, f.cr.field(0), &key, &v0, &v1, KILN_GATE_ACTION, ks("Time.SetSpeed"));
+    };
+    action(a, 100, 50);
+    action(b, 50, 60);
+    f.put(k, 1, 1, vf(5), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+    f.hold(h, 1, 1, KILN_GATE_MIN, vf(1));
+    f.turn();
+    check(!has(writers_of(report(*f.g), "health"), "removed") && !has(writers_of(report(*f.g), "stamina"), "removed"),
+          "report: a running mod's row is not removed");
+    f.core.revoke(a);
+    f.core.revoke(k);
+    f.core.revoke(h);
+    for (int i = 0; i < 4; ++i) f.turn();
+    const std::string health = writers_of(report(*f.g), "health"), stamina = writers_of(report(*f.g), "stamina");
+    check(has(health, R"({"who":"a","kind":"action","generation":0,"keys":1,"removal":"revert","removed":true})"),
+          "report: a removed mod's action says removed");
+    check(has(health, R"({"who":"b","kind":"action","generation":0,"keys":1,"removal":"revert"})"), "report: ... and the one that runs does not");
+    check(has(stamina, R"("who":"k")") && !has(stamina.substr(stamina.find(R"("who":"k")")), "removed"),
+          "report: a removed mod's value that stays (KEEP) is still its");
+    check(has(stamina.substr(0, stamina.find(R"("who":"k")")), R"("removed":true)"), "report: a removed mod's hold that ended says removed");
+    const KilnOwner a2 = f.mod("a");  // the mod is back and sets it again
+    f.turn();
+    check(has(writers_of(report(*f.g), "health"), R"("who":"a","kind":"action","generation":0,"keys":1,"removal":"revert","removed":true)"),
+          "report: a reloaded mod that did not set it again");
+    action(a2, 60, 70);
+    f.turn();
+    check(!has(writers_of(report(*f.g), "health"), "removed"), "report: ... and that did");
 }
 
 void test_report_json_and_misc() {
@@ -4646,6 +4723,7 @@ int main() {
     test_binder_owner_revoked();
     test_resolve();
     test_ticketed_hold_limit_release();
+    test_hold_status();
     test_holds_composition();
     test_cadences();
     test_budget_round_robin();
@@ -4667,6 +4745,7 @@ int main() {
     test_pending_notices_lists();
     test_session_once_save();
     test_persistence_seams();
+    test_report_removed_writers();
     test_report_json_and_misc();
     return finish("gate_core_test");
 }

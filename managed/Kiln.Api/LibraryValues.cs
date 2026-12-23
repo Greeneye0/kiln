@@ -153,8 +153,8 @@ internal static class LibraryReasons
         LibraryStatus.ContractMismatch or LibraryStatus.Unavailable => "Check the dependency, member range and pinned contract.",
         LibraryStatus.Reentrant => ReentryRemedy,
         LibraryStatus.DepthExceeded => DepthRemedy,
-        LibraryStatus.StaleGeneration => "Obtain a new binding and world at an authorized entry.",
+        LibraryStatus.StaleGeneration => "Call again from your Context.Tick in the current world; if the library's provider was reloaded, reload this mod too.",
         LibraryStatus.QueueFull => "Reduce the number of pending scoped actions.",
-        _ => "Wait for an authorized tick in the correct world and role.",
+        _ => "Call from your Context.Tick, in a world and on the side (server or client) the library is for.",
     };
 }

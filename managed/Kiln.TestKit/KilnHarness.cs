@@ -513,6 +513,8 @@ public sealed partial class KilnHarness : IDisposable
         {
             lock (Revoked) Revoked.Add(owner);
             if (harness.EntitiesFake is { } world) EcsWritesLogic.Retire(world.Reads, owner);  // kiln.world's owner-retiring observer
+            harness.TimeFake?.Revoke(owner);   // kiln.time's: the owner's speed hold goes
+            harness.GateIfUsed?.Revoke(owner);  // kiln.gate's: its holds go, the fields get back the values beneath
         }
 
         public void Log(LogLevel level, string text)

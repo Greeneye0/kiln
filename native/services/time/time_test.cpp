@@ -128,6 +128,28 @@ void weather_tests() {
               out[0].seq == c.last_seq() - WeatherChanges::kKeep + 1, "the newest 512 are kept: a slow reader sees a gap");
         check(!c.note(64, 1, 1, false, false, 0), "no layer past the table");
     }
+    // 1.0: who made each change (weather_change_owner; WeatherChangedEvent.By)
+    {
+        WeatherChanges c;
+        c.note(1, 2, 10, false, false, 1);          // the first look
+        c.note(1, 3, 11, true, false, 2, 11);       // an owner's choice
+        c.note(1, 4, 12, false, false, 3, 11);      // the game's own roll, whatever is passed
+        KilnOwner by = 99;
+        check(c.by_of(1, &by) == KILN_OK && by == 11, "a change names the owner whose request made it");
+        check(c.by_of(2, &by) == KILN_OK && by == 0, "the game's own roll names none");
+        by = 99;
+        check(c.by_of(3, &by) == KILN_ERR_NOT_FOUND && by == 0 && c.by_of(0, &by) == KILN_ERR_NOT_FOUND, "no such change");
+        check(c.by_of(1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "a null owner is refused");
+        for (int i = 0; i < 600; ++i) c.note(0, i % 2, static_cast<uint32_t>(i), true, false, i, 22);
+        check(c.by_of(1, &by) == KILN_ERR_NOT_FOUND && c.by_of(c.last_seq(), &by) == KILN_OK && by == 22,
+              "kept with the newest 512, and no longer");
+        WeatherMarks m;
+        m.after_request(0, KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW, 33);
+        m.after_reset(2, 44);
+        check(m.next_by(0) == 44 && m.next_by(1) == 44, "the roll a reset asks for is the resetting owner's");
+        m.after_request(1, KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW, 33);
+        check(m.next_by(1) == 33, "and the one a release with now asks for is the releasing owner's");
+    }
     uint8_t c = 0;
     check(weather_choice(5, 5, 1, &c) && c == 0, "a phenomenon in the layer's range is its offset in the range");
     check(weather_choice(-1, 5, 1, &c) && c == 1, "nothing is the range's count");
@@ -247,8 +269,7 @@ struct FakeDaytime {
 };
 
 void client_clock_tests() {
-    static_assert(offsetof(KilnTimeApi, client_get) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*) &&
-                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, client_get) + sizeof(void*),
+    static_assert(offsetof(KilnTimeApi, client_get) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*),
                   "v4 appends client_get after set_time_scale_by");
     static_assert(sizeof(KilnTimeClientState) == 160 && offsetof(KilnTimeClientState, is_day) == 4 &&
                   offsetof(KilnTimeClientState, game_client) == 5 &&
@@ -256,7 +277,6 @@ void client_clock_tests() {
                   offsetof(KilnTimeClientState, change_counter) == 52 && offsetof(KilnTimeClientState, step) == 56 &&
                   offsetof(KilnTimeClientState, detail) == 64,
                   "the client record Kiln.Time mirrors");
-    static_assert(KILN_TIME_VERSION == 4u, "v4 is the client clock");
 
     FakeDaytime d;
     d.set(19.5, 6.0, 18.0, 1800, 720, 1.0f, 0, 7);
@@ -358,6 +378,134 @@ void client_clock_tests() {
           "concurrent client reads observe one whole snapshot, never mixed fields");
 }
 }
+// 1.0: a hold for each owner, of the clock's speed and of each weather layer. The newest wins; when it ends the one
+// beneath comes back; a release or an unload ends only the caller's own.
+void owner_hold_tests() {
+    static_assert(offsetof(KilnTimeApi, time_scale_holder) == offsetof(KilnTimeApi, client_get) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, time_scale_held_by) == offsetof(KilnTimeApi, time_scale_holder) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, release_time_scales) == offsetof(KilnTimeApi, time_scale_held_by) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, weather_holder) == offsetof(KilnTimeApi, release_time_scales) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, weather_change_owner) == offsetof(KilnTimeApi, weather_holder) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, reset_weather_by) == offsetof(KilnTimeApi, weather_change_owner) + sizeof(void*) &&
+                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, reset_weather_by) + sizeof(void*),
+                  "v5 appends the owner functions after client_get");
+    static_assert(KILN_TIME_VERSION == 5u, "v5 is the holds with an owner");
+    constexpr KilnOwner A = 11, B = 22, C = 33, D = 44;
+    reset_scale_state();
+    float applied = -99;
+    int calls = 0;
+    auto apply = [&](float v) { applied = v; ++calls; return true; };
+    check(change_scale(0.5f, apply, A) && change_scale(3, apply, B) && applied == 3 && g_scale_hold == 3 && scale_holder() == B,
+          "two owners hold the clock: the newest wins");
+    check(scale_held_by(A) == 0.5f && scale_held_by(B) == 3 && scale_held_by(C) == -1, "each owner's own hold is read back");
+    check(change_scale(-1, apply, B) && applied == 0.5f && g_scale_hold == 0.5f && scale_holder() == A,
+          "the newest one's release brings the one beneath back");
+    change_scale(3, apply, B);
+    calls = 0;
+    check(change_scale(-1, apply, C) && g_scale_hold == 3 && scale_held_by(A) == 0.5f && applied == 3,
+          "a release by an owner that holds nothing ends no one else's");
+    check(change_scale(-1, apply, A) && g_scale_hold == 3 && scale_holder() == B, "a release beneath the top ends the caller's only");
+    change_scale(0.5f, apply, A);
+    check(g_scale_hold == 0.5f && scale_holder() == A, "holding again makes it the newest");
+    change_scale(3, apply, B);
+    change_scale(3, apply, C);
+    change_scale(0.5f, apply, A);  // three owners: B, C, A
+    check(change_scale(-1, apply, C) && g_scale_hold == 0.5f && scale_held_by(B) == 3 && scale_held_by(C) == -1,
+          "three owners, the middle one released: the newest stays");
+    check(change_scale(-1, apply, A) && applied == 3 && scale_holder() == B, "... and the oldest comes back after it");
+    change_scale(0.5f, apply, A);
+    check(!change_scale(-1, [](float) { return false; }, A) && g_scale_hold == 0.5f && scale_held_by(A) == 0.5f,
+          "a release the game refused keeps the hold");
+
+    // an unload: its own hold goes, the one beneath is followed from the next step
+    g_scale_retired = 0;
+    check(retire_scale_hold(A) && g_scale_hold == 3 && scale_holder() == B && g_scale_retired.load() == A,
+          "the newest owner is removed: the one beneath comes back");
+    g_scale_retired = 0;
+    change_scale(2, apply, C);
+    check(retire_scale_hold(B) && g_scale_hold == 2 && !g_scale_retired.load(), "removing an owner beneath changes nothing on the clock");
+    check(!retire_scale_hold(B) && !retire_scale_hold(D) && g_scale_hold == 2, "removing an owner that holds nothing: nothing");
+    check(retire_scale_hold(C) && g_scale_hold == -1 && g_scale_retired.load() == C && scale_holder() == 0,
+          "the last holder is removed: the game decides again, from the next step");
+
+    // everyone's (admin tools)
+    change_scale(0, apply, A);
+    change_scale(7, apply, B);
+    check(!release_all_scales([](float) { return false; }) && g_scale_hold == 7, "a refused release of all keeps them");
+    check(release_all_scales(apply) && applied == 1 && g_scale_hold == -1 && scale_held_by(A) == -1 && scale_held_by(B) == -1,
+          "release_time_scales ends every owner's");
+
+    // under a Gate pin: the owners' holds are kept beneath it
+    reset_scale_state();
+    change_scale(0.5f, apply, A);
+    gate_scale_arm(5, apply, C);
+    calls = 0;
+    change_scale(3, apply, B);
+    check(calls == 0 && effective_scale_hold() == 5 && scale_holder() == C, "under a pin the pin's owner is the holder");
+    check(retire_scale_hold(B) && g_scale_hold == 0.5f && effective_scale_hold() == 5, "a removal beneath the pin leaves the clock");
+    check(gate_scale_disarm(apply) && applied == 0.5f && scale_holder() == A, "the pin goes: the newest hold that is left");
+    check(release_all_scales(apply) && g_scale_hold == -1, "none left");
+
+    // a removed owner takes no new hold (a call that raced its removal)
+    kiln::retire::mark(D);
+    change_scale(9, apply, D);
+    check(g_scale_hold == -1 && scale_held_by(D) == -1, "no hold for a removed owner");
+    reset_scale_state();
+
+    // weather layers: the same, per layer
+    constexpr uint32_t L = 2;
+    clear_holds();
+    weather_hold_set(L, A, 0, 10);
+    weather_hold_set(L, B, 1, 11);
+    weather_hold_set(L + 1, A, 2, 12);
+    KilnOwner holder = 0;
+    int32_t own = 0;
+    weather_holder_of(L, A, &holder, &own);
+    check(g_hold[L] == 1 && holder == B && own == 10, "two owners hold a layer: the newest wins, each reads its own");
+    weather_holder_of(L, C, &holder, &own);
+    check(holder == B && own == -2, "an owner that holds nothing there");
+    check(weather_hold_release(L, C) == WeatherAfter::Other && g_hold[L] == 1 && g_reroll == 0,
+          "a release by an owner that holds nothing changes nothing");
+    check(weather_hold_release(L, B) == WeatherAfter::Beneath && g_hold[L] == 0 && g_reroll == (uint64_t{1} << L),
+          "the newest release brings the hold beneath back at the next update");
+    g_reroll = 0;
+    weather_hold_set(L, B, 1, 11);
+    check(weather_hold_release(L, A) == WeatherAfter::Other && g_hold[L] == 1 && g_hold[L + 1] == 2 && g_reroll == 0,
+          "a release beneath the top, on its layer only");
+    weather_hold_set(L, A, 0, 10);
+    check(weather_hold_release(L, A, false) == WeatherAfter::Beneath && g_hold[L] == 1 && g_reroll == 0,
+          "a timed choice of the owner runs its time before the hold beneath returns");
+    weather_hold_set(L, A, 0, 10);
+    check(retire_weather_holds(A) == 2 && g_hold[L] == 1 && g_hold[L + 1] == kNoHold && g_reroll == (uint64_t{1} << L),
+          "an owner is removed: its holds alone, on every layer; the one beneath comes back");
+    // what the ended hold chose is rolled away at once; a choice with a duration that runs over the holds is not
+    int16_t from[kMaxWeatherLayers] = {};
+    uint64_t forced = take_rerolls(from);
+    check(forced == (uint64_t{1} << L) && g_reroll == 0 && reroll_due(forced, L, from, 0) && !reroll_due(forced, L, from, 3) &&
+              !reroll_due(forced, L + 1, from, 0) && !reroll_due(forced, L, from, ~uint64_t{0}),
+          "the hold beneath returns at once only where the ended hold's choice still runs");
+    check(take_rerolls(from) == 0, "a reroll is taken once");
+    weather_hold_set(L, C, 2, 12);
+    weather_hold_set(L, A, 0, 10);
+    weather_hold_release(L, A);
+    weather_hold_release(L, C);
+    forced = take_rerolls(from);
+    check(g_hold[L] == 1 && reroll_due(forced, L, from, 0) && !reroll_due(forced, L, from, 2),
+          "two holds end between two updates: the layer still runs the first one's choice");
+    weather_hold_release_all(L);
+    weather_holder_of(L, B, &holder, &own);
+    check(g_hold[L] == kNoHold && holder == 0 && own == -2, "release of everyone's ends every hold of the layer");
+    weather_hold_set(L, D, 1, 11);
+    check(g_hold[L] == kNoHold, "no weather hold for a removed owner");
+    weather_hold_set(L, B, 1, 11);
+    clear_holds();
+    check(g_hold[L] == kNoHold && g_reroll == 0, "a closed world ends them all");
+    check(weather_request_flags_ok(KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_EVERYONE, 0) &&
+              !weather_request_flags_ok(KILN_TIME_WEATHER_EVERYONE, 0) &&
+              !weather_request_flags_ok(KILN_TIME_WEATHER_HOLD | KILN_TIME_WEATHER_EVERYONE, 0),
+          "everyone's goes with a release only");
+}
+
 int main() {
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
     struct OldApi { KilnServiceHeader header; decltype(KilnTimeApi::get) get;
@@ -406,5 +554,6 @@ int main() {
     gate_stack_tests();
     gate_scale_journal_tests();
     client_clock_tests();
+    owner_hold_tests();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

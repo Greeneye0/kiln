@@ -659,7 +659,7 @@ public sealed class SkillsTestMod : Mod
             return;
         }
         Skills.Respec(T, h, force: true);
-        s.Granted = 0;
+        if (s.Granted != 0) Skills.Grant(T, h, -s.Granted);  // the state read is a copy: points go back through Grant
         var p0 = Skills.Points(T, h);
         Check(p0.Total == 1 && p0.Available == 1, $"points: start 1, nothing spent: {p0}");
         var b0 = Skills.Unlock(T, "b", h);

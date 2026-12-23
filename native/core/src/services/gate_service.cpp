@@ -92,6 +92,7 @@ KilnResult KILN_CALL t_read_json(KilnOwner o, KilnStr ref, char* b, size_t c, si
 KilnResult KILN_CALL t_write(KilnOwner o, const KilnGateWrite* w, uint64_t* t) { return G(g_gate->write(o, w, t)); }
 KilnResult KILN_CALL t_hold(KilnOwner o, const KilnGateHold* h, KilnHandle* out, uint64_t* t) { return G(g_gate->hold(o, h, out, t)); }
 KilnResult KILN_CALL t_release(KilnOwner o, KilnHandle h, uint32_t r) { return G(g_gate->release(o, h, r)); }
+KilnResult KILN_CALL t_hold_status(KilnOwner o, KilnHandle h) { return G(g_gate->hold_status(o, h)); }
 KilnResult KILN_CALL t_set_removal(KilnOwner o, uint32_t f, const KilnGateKey* k, uint32_t r) { return G(g_gate->set_removal(o, f, k, r)); }
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return G(g_gate->result(t, out)); }
 KilnResult KILN_CALL t_txn_begin(KilnOwner o, uint64_t* t) { return G(g_gate->txn_begin(o, t)); }
@@ -123,7 +124,7 @@ const KilnGateApi kTable = {
     &t_status, &t_resolve, &t_read, &t_read_json, &t_write, &t_hold, &t_release, &t_set_removal, &t_result,
     &t_txn_begin, &t_txn_commit, &t_txn_abort, &t_frame_open, &t_frame_component, &t_frame_close, &t_raw_read,
     &t_event_write, &t_journal_json, &t_report_json, &t_subscribe, &t_unsubscribe, &t_request,
-    &t_declare_generation, &t_bind_foreign,
+    &t_declare_generation, &t_bind_foreign, &t_hold_status,
 };
 
 // ---- kiln.internal.gate v1 ----
