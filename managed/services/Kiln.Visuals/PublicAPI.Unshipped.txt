@@ -1,6 +1,31 @@
 #nullable enable
 [KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+const Kiln.CreatureModels.Capability = "visuals.creature_model" -> string!
 const Kiln.Visuals.OverlayCapability = "visuals.overlay" -> string!
+Kiln.CreatureModelChangedEvent
+Kiln.CreatureModelChangedEvent.Before.get -> Kiln.GameModelRef
+Kiln.CreatureModelChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.CreatureModelChangedEvent.Now.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo
+Kiln.CreatureModelInfo.Chosen.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.CreatureModelInfo() -> void
+Kiln.CreatureModelInfo.DisplayName.get -> string!
+Kiln.CreatureModelInfo.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelInfo.Model.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.OwnModel.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.Reason.get -> string!
+Kiln.CreatureModelInfo.State.get -> Kiln.CreatureModelState
+Kiln.CreatureModelInfo.Template.get -> System.Guid
+Kiln.CreatureModelInfo.TemplateName.get -> string!
+Kiln.CreatureModelInfo.Variant.get -> string?
+Kiln.CreatureModels
+Kiln.CreatureModelState
+Kiln.CreatureModelState.Chosen = 2 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Loading = 1 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Own = 0 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Refused = 3 -> Kiln.CreatureModelState
+Kiln.CreatureModelStates
 Kiln.OverlayGrowth
 Kiln.OverlayGrowth.Fade = 1 -> Kiln.OverlayGrowth
 Kiln.OverlayGrowth.Spread = 0 -> Kiln.OverlayGrowth
@@ -55,6 +80,9 @@ override Kiln.OverlayLayer.ToString() -> string!
 override Kiln.OverlayState.Equals(object? obj) -> bool
 override Kiln.OverlayState.GetHashCode() -> int
 override Kiln.OverlayState.ToString() -> string!
+static Kiln.CreatureModels.Available.get -> bool
+static Kiln.CreatureModels.TryGet(Kiln.EntityId creature, out Kiln.CreatureModelInfo info) -> bool
+static Kiln.CreatureModelStates.DisplayName(Kiln.CreatureModelState state) -> string!
 static Kiln.OverlayLayer.operator !=(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
 static Kiln.OverlayLayer.operator ==(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
 static Kiln.OverlayState.operator !=(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool

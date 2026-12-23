@@ -248,7 +248,7 @@ internal static unsafe class VisualsNative
     public static bool TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max)
     {
         min = max = default;
-        if (!model.IsPortable) return false;
+        if (model.Kind is not (GameModelRefKind.Item or GameModelRefKind.Prop)) return false;
         var t = T;
         if (t == null || t->Header.Version < 2 || t->Header.Size < sizeof(TableModels)) return false;
         var read = ((TableModels*)t)->ModelBounds;
@@ -307,6 +307,71 @@ internal static unsafe class VisualsNative
             var t = T;
             return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableBodies) &&
                    ((TableBodies*)t)->BodyShapes != null ? (TableBodies*)t : null;
+        }
+    }
+
+    /// <summary>KilnVisualsCreatureModel: one creature's model. A zero model takes the row away.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CreatureModelRowData
+    {
+        public uint Entity;
+        public GuidBytes Template;
+        public GuidBytes Model;
+    }
+
+    /// <summary>KilnVisualsCreatureModelState.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CreatureModelStateData
+    {
+        public uint Size;
+        public uint State;
+        public uint Reason;
+        public uint Revision;
+        public GuidBytes OwnModel;
+        public GuidBytes DrawnModel;
+    }
+
+    /// <summary>16 bytes in the game's order (Guid.ToByteArray's). Packed to 4: inside a row it follows a u32 with no
+    /// gap, as the C struct's byte array does.</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct GuidBytes
+    {
+        public ulong Low, High;
+
+        public static GuidBytes Of(Guid g)
+        {
+            GuidBytes b;
+            g.TryWriteBytes(new Span<byte>(&b, sizeof(GuidBytes)));
+            return b;
+        }
+
+        public readonly Guid ToGuid()
+        {
+            var copy = this;
+            return new Guid(new ReadOnlySpan<byte>(&copy, sizeof(GuidBytes)));
+        }
+    }
+
+    public const uint CreatureModelsReplace = 1, CreatureModelsDrop = 2;
+
+    /// <summary>The table with creature models (appended at 136 in 0.2.0-dev.33.28; the version stays 2).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableCreatures
+    {
+        public TableBodies Bodies;
+        public delegate* unmanaged[Cdecl]<ulong, CreatureModelRowData*, uint, uint, uint, int> CreatureModels;
+        public delegate* unmanaged[Cdecl]<uint, CreatureModelStateData*, int> CreatureModelState;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, byte*, int> ModelGuid;
+    }
+
+    /// <summary>The table with creature models, or null when kiln.visuals is missing or older.</summary>
+    public static TableCreatures* TCreatures
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableCreatures) &&
+                   ((TableCreatures*)t)->CreatureModels != null ? (TableCreatures*)t : null;
         }
     }
 

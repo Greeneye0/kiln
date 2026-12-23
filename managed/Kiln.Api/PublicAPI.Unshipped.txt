@@ -20,6 +20,8 @@ Kiln.EmfLuaExportInfo.Name.get -> string!
 Kiln.EmfLuaExportInfo.Name.init -> void
 Kiln.EmfLuaExportInfo.Role.get -> Kiln.LibraryRole
 Kiln.EmfLuaExportInfo.Role.init -> void
+Kiln.GameModelRef.ModelId.get -> System.Guid
+Kiln.GameModelRefKind.Model = 5 -> Kiln.GameModelRefKind
 Kiln.NamedCodeInfo
 Kiln.NamedCodeInfo.<Clone>$() -> Kiln.NamedCodeInfo!
 Kiln.NamedCodeInfo.DisplayName.get -> string!
@@ -42,5 +44,6 @@ static Kiln.EmfLua.AllExports.get -> System.Collections.Generic.IReadOnlyList<Ki
 static Kiln.EmfLua.FindExport(string! name, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaExportInfo?
 static Kiln.EmfLuaExportInfo.operator !=(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
 static Kiln.EmfLuaExportInfo.operator ==(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
+static Kiln.GameModelRef.Model(System.Guid model) -> Kiln.GameModelRef
 static Kiln.NamedCodeInfo.operator !=(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
 static Kiln.NamedCodeInfo.operator ==(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool

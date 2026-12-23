@@ -427,6 +427,7 @@ internal static unsafe partial class VisualsRuntime
                 try { VisualsOverlayRuntime.OpenChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"overlay sync unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
+                CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)
@@ -1504,6 +1505,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnServerStopping()
     {
+        CreatureModelSync.ClearAll();
         List<uint>? all = null;
         lock (StateLock)
         {

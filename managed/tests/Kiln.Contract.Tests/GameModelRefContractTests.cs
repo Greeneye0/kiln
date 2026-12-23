@@ -64,6 +64,30 @@ public sealed class GameModelRefContractTests
     }
 
     [Fact]
+    public void GameModelRef_ModelIsPortableByItsGuid()
+    {
+        var id = new Guid("c6e8e512-0b1a-4f6e-9d2a-9b3a2d1c0e11");
+        var r = GameModelRef.Model(id);
+        Assert.Equal(GameModelRefKind.Model, r.Kind);
+        Assert.True(r.IsPortable);
+        Assert.False(r.IsNone);
+        Assert.Equal(id, r.ModelId);
+        Assert.True(r.ItemId.IsNone);
+        Assert.Null(r.PropKey);
+        Assert.Equal("model:c6e8e512-0b1a-4f6e-9d2a-9b3a2d1c0e11", r.Key);
+        Assert.Equal("Model c6e8e512", r.DisplayName);
+        Assert.True(GameModelRef.TryParse(r.Key, out var back));
+        Assert.Equal(r, back);
+        Assert.Equal(r.GetHashCode(), back.GetHashCode());
+        Assert.NotEqual(r, GameModelRef.Model(Guid.Parse("c6e8e512-0b1a-4f6e-9d2a-9b3a2d1c0e12")));
+        Assert.Equal(Guid.Empty, GameModelRef.Prop("Prop_A").ModelId);
+        Assert.Throws<ArgumentException>(() => GameModelRef.Model(Guid.Empty));
+        foreach (var bad in new[] { "model:", "model:00000000-0000-0000-0000-000000000000", "model:c6e8e5120b1a4f6e9d2a9b3a2d1c0e11",
+                     "model:{c6e8e512-0b1a-4f6e-9d2a-9b3a2d1c0e11}", "model:c6e8e512-0b1a-4f6e-9d2a-9b3a2d1c0e11 " })
+            Assert.False(GameModelRef.TryParse(bad, out _), bad);
+    }
+
+    [Fact]
     public void GameModelRef_RejectsLossyOrUnstampedIdentities()
     {
         Assert.False(GameModelRef.TryParse("item:1\0", out _));
@@ -131,6 +155,7 @@ public sealed class GameModelRefContractTests
         Assert.Equal(1, (int)GameModelRefKind.Item);
         Assert.Equal(2, (int)GameModelRefKind.Prop);
         Assert.Equal(3, (int)GameModelRefKind.LiveVisual);
+        Assert.Equal(5, (int)GameModelRefKind.Model);
     }
 
     [Fact]

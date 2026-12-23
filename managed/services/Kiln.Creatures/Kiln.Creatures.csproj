@@ -37,5 +37,7 @@
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Time/Kiln.Time.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Combat/Kiln.Combat.csproj" Private="false" />
+    <!-- since 0.2.0-dev.33.28: CreatureRef.Model (kiln.visuals draws it) -->
+    <ProjectReference Include="../Kiln.Visuals/Kiln.Visuals.csproj" Private="false" />
   </ItemGroup>
 </Project>

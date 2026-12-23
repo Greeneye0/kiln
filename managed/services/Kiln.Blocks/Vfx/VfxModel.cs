@@ -526,14 +526,15 @@ internal sealed class ModelKeyConverter : JsonConverter<GameModelRef?>
         if (r.TokenType != JsonTokenType.String) throw new JsonException(Shape);
         var text = r.GetString();
         if (text == "live") throw new JsonException("a live model belongs to one entity and is never stored: give an item: or prop: key");
-        if (!GameModelRef.TryParse(text, out var model)) throw new JsonException($"{Shape}, got \"{text}\"");
+        if (!GameModelRef.TryParse(text, out var model) || model.Kind == GameModelRefKind.Model)
+            throw new JsonException($"{Shape}, got \"{text}\"");
         if (model.IsNone) throw new JsonException("\"none\" names no model: leave \"model\" out for a quad");
         return model;
     }
 
     public override void Write(Utf8JsonWriter w, GameModelRef? v, JsonSerializerOptions o)
     {
-        if (v is not { IsPortable: true } model)
+        if (v is not { Kind: GameModelRefKind.Item or GameModelRefKind.Prop } model)
             throw new JsonException($"a model particle names an item or prop model; {v?.DisplayName ?? "no model"} has no key to write");
         w.WriteStringValue(model.Key);
     }

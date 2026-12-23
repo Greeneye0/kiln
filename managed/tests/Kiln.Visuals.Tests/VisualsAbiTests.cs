@@ -30,7 +30,20 @@ public sealed unsafe class VisualsAbiTests
         Assert.Contains("offsetof(KilnVisualsApi, status) == 56", header);
         Assert.Contains("offsetof(KilnVisualsApi, set_ex) == 64", header);
         Assert.Contains("offsetof(KilnVisualsApi, body_shapes) == 128", header);  // after the portable model bounds tail
-        Assert.Contains("sizeof(KilnVisualsApi) == 136", header);  // body shapes tail
+        Assert.Contains("sizeof(KilnVisualsApi) == 160", header);  // the creature models tail
+        Assert.Contains("offsetof(KilnVisualsApi, creature_models) == 136", header);
+        Assert.Contains("offsetof(KilnVisualsApi, creature_model_state) == 144", header);
+        Assert.Contains("offsetof(KilnVisualsApi, model_guid) == 152", header);
+        Assert.Contains("sizeof(KilnVisualsCreatureModel) == 36", header);
+        Assert.Contains("sizeof(KilnVisualsCreatureModelState) == 48", header);
+        Assert.Equal(160, sizeof(VisualsNative.TableCreatures));
+        Assert.Equal(136, (int)Marshal.OffsetOf<VisualsNative.TableCreatures>(nameof(VisualsNative.TableCreatures.CreatureModels)));
+        Assert.Equal(152, (int)Marshal.OffsetOf<VisualsNative.TableCreatures>(nameof(VisualsNative.TableCreatures.ModelGuid)));
+        Assert.Equal(36, sizeof(VisualsNative.CreatureModelRowData));
+        Assert.Equal(48, sizeof(VisualsNative.CreatureModelStateData));
+        Assert.Equal(4, (int)Marshal.OffsetOf<VisualsNative.CreatureModelRowData>(nameof(VisualsNative.CreatureModelRowData.Template)));
+        Assert.Equal(20, (int)Marshal.OffsetOf<VisualsNative.CreatureModelRowData>(nameof(VisualsNative.CreatureModelRowData.Model)));
+        Assert.Equal(32, (int)Marshal.OffsetOf<VisualsNative.CreatureModelStateData>(nameof(VisualsNative.CreatureModelStateData.DrawnModel)));
 
         Assert.Equal(32, sizeof(VisualsNative.OverrideEntry));
         Assert.Equal(148, sizeof(VisualsNative.StatusData));

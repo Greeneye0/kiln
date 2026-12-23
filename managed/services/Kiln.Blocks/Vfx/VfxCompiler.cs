@@ -353,7 +353,7 @@ internal static partial class Compiler
         if (p.Model is { } model)
         {
             if (model.IsNone) fail($"{at}.model", "names no model: leave \"model\" out for a quad");
-            if (!model.IsPortable) fail($"{at}.model", "a live model belongs to one entity and is never stored: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
+            if (!model.IsNone && model.Kind is not (GameModelRefKind.Item or GameModelRefKind.Prop)) fail($"{at}.model", "takes an item's or a template's model: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
         }
         var isModel = p.Model != null;
         if (p.FallbackTexture is { } fallback)

@@ -364,6 +364,7 @@ public static unsafe partial class Creatures
         try { Arsenals.Retire(mod); } catch (Exception) { }
         ForgetHolds(mod.Owner);
         DeathLoot.Retire(mod.Owner);
+        try { CreatureModelLayers.Retire(mod.Owner); } catch (Exception) { }
         var t = CreaturesNative.T;
         if (t != null) t->ReleaseOwner(mod.Owner);
     }
