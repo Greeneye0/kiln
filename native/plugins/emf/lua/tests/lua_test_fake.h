@@ -511,7 +511,9 @@ bool f_tree_open(const EmfWheel* w, const int32_t* parents) {
     g->wheels.push_back(x);
     return true;
 }
-const emf::lua::WheelTreeApi kFakeWheelTree{sizeof(emf::lua::WheelTreeApi), 1, &f_tree_rings, &f_tree_open};
+inline bool g_fake_rings_shown = true;  // the player's switch
+bool f_tree_shown() { return g_fake_rings_shown; }
+const emf::lua::WheelTreeApi kFakeWheelTree{sizeof(emf::lua::WheelTreeApi), 1, &f_tree_rings, &f_tree_open, &f_tree_shown};
 struct WheelRings {
     WheelRings() { emf::lua::g_wheel_tree.store(&kFakeWheelTree); }
     ~WheelRings() { emf::lua::g_wheel_tree.store(nullptr); }

@@ -2059,12 +2059,14 @@ void push_path(lua_State* L, const std::vector<int>& path) {
     }
 }
 
-// emf.wheel_rings(): how many rings a wheel shows on this core (lua 1.44): 3 with Kiln's wheel, 1 where entries cannot
-// have sub-entries.
+// emf.wheel_rings(): how many rings a wheel can have on this core (lua 1.44): 3 with Kiln's wheel, 1 where entries
+// cannot have sub-entries. Its second result: whether the outer rings are drawn now (false with one ring, and with the
+// player's "Wheel rings" switch off, where the same entries are in one ring).
 int l_wheel_rings(lua_State* L) {
     const WheelTreeApi* t = wheel_tree();
     lua_pushinteger(L, t ? static_cast<lua_Integer>(std::max<uint32_t>(t->rings(), 1)) : 1);
-    return 1;
+    lua_pushboolean(L, wheel_rings_shown(t));
+    return 2;
 }
 
 struct WheelSlot {

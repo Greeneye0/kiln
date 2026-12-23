@@ -3,6 +3,7 @@
 // GPU, no Wine. Run: run.sh
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -250,6 +251,97 @@ static void test_model_hold() {
     }
 }
 
+// The hold key's down that reaches the wheel after it opened (HoldStart): Model and TreeModel alike.
+template <class M>
+static void hold_start_cases(const std::function<M()>& open) {
+    auto down = [](uint64_t ms, bool repeat) {
+        Inputs in = ptr(0, 10);
+        in.hold_pressed = true;
+        in.hold_repeat = repeat;
+        in.press_ms = ms;
+        return in;
+    };
+    auto up = [](float deg, float dist, uint64_t ms) {
+        Inputs in = ptr(deg, dist);
+        in.hold_released = true;
+        in.release_ms = ms;
+        return in;
+    };
+    // a new press just after the opening turns hold mode on: a late release in the middle then cancels
+    {
+        M m = open();
+        CHECK(!m.hold_mode());
+        CHECK(m.step(down(1000 + kTapMs - 1, false)).kind == Step::None && m.hold_mode());
+        CHECK(m.step(up(0, 10, 2000)).kind == Step::Cancel);
+    }
+    // ... and a release over an entry picks it
+    {
+        M m = open();
+        m.step(down(1050, false));
+        const Step st = m.step(up(135, 150, 2000));
+        CHECK(st.kind == Step::Pick && st.choice == 3);
+    }
+    // a new press 300 ms or more after the opening does not: the wheel was opened for clicking
+    {
+        M m = open();
+        CHECK(m.step(down(1000 + kTapMs, false)).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(down(1000 + kTapMs + 500, true)).kind == Step::None && !m.hold_mode());  // nor do its repeats
+        CHECK(m.step(up(0, 10, 3000)).kind == Step::None);  // the release means nothing
+        Inputs click = ptr(90, 150);
+        click.left_click = true;
+        const Step st = m.step(click);
+        CHECK(st.kind == Step::Pick && st.choice == 2);
+    }
+    // a repeat counts however late: the key was down before
+    {
+        M m = open();
+        CHECK(m.step(down(9000, true)).kind == Step::None && m.hold_mode());
+        CHECK(m.step(up(0, 10, 9500)).kind == Step::Cancel);
+    }
+    // after a release nothing turns it on again: a tap leaves the wheel open for a click
+    {
+        M m = open();
+        CHECK(m.step(up(0, 10, 1050)).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(down(1100, false)).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(down(1200, true)).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(up(135, 150, 1300)).kind == Step::None);
+    }
+    // the down and the release before the same frame: the down goes first, so a quick one is a tap (open, click mode)
+    // and one over an entry picks
+    {
+        M m = open();
+        Inputs both = down(1050, false);
+        both.hold_released = true;
+        both.release_ms = 1100;
+        CHECK(m.step(both).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(down(1150, false)).kind == Step::None && !m.hold_mode());  // released since: stays a click wheel
+        M m2 = open();
+        Inputs over = down(1050, false);
+        over.dx = ptr(135, 150).dx, over.dy = ptr(135, 150).dy;
+        over.hold_released = true;
+        over.release_ms = 1100;
+        const Step st = m2.step(over);
+        CHECK(st.kind == Step::Pick && st.choice == 3);
+    }
+    // a wheel that opened with the key held is not changed by its repeats, and a tap still ends hold mode for good
+    {
+        M m = open();
+        m.set_hold(true);
+        CHECK(m.step(down(1100, true)).kind == Step::None && m.hold_mode());
+        CHECK(m.step(up(0, 10, 1200)).kind == Step::None && !m.hold_mode());
+        CHECK(m.step(down(1250, false)).kind == Step::None && !m.hold_mode());
+    }
+}
+
+static void test_hold_start() {
+    hold_start_cases<Model>([] { return Model(8, false, 1000, 40); });
+    hold_start_cases<TreeModel>([] {
+        RingSet rs;
+        rs.r[0] = 40, rs.r[1] = rs.r[2] = rs.r[3] = 200;
+        return TreeModel(flat_tree(8), false, 1000, rs);
+    });
+}
+
 static void test_model_pages() {
     Model m(20, false, 0, 40);  // pages of 8, 8, 4
     CHECK(m.pages() == 3 && m.page_items() == 8);
@@ -390,6 +482,9 @@ static void test_tree_flat_same() {
             in.turn = what == 3 ? 1 : what == 4 ? -1 : 0;
             in.hold_released = what == 5 || what == 6;
             in.release_ms = what == 5 ? 1100 : 5000;
+            in.hold_pressed = what >= 8 && what <= 11;
+            in.hold_repeat = what == 9 || what == 11;
+            in.press_ms = what <= 9 ? 1100 : 5000;
             if (what == 7) in.dx = NAN;
             const Step a = m.step(in), b = t.step(in);
             CHECK(a.kind == b.kind && a.choice == b.choice && a.highlight == b.highlight && a.page == b.page);
@@ -664,6 +759,7 @@ int main() {
     test_tree_build();
     test_ring_set();
     test_tree_flat_same();
+    test_hold_start();
     test_tree_open();
     test_tree_pick();
     test_tree_back();
