@@ -111,11 +111,9 @@ public static partial class Water
     }
     /// <summary>Clears water inside the box with the game's altar operation, sliced by column. Since 0.2.0-dev.32.17.</summary>
     /// <remarks>Water flows while a multi-tick clear sweeps across a large pool, so one pass can leave water that flowed
-    /// into already-cleared columns (repeat until dry) and the game's simulation loses volume while water moves and
-    /// spreads. Because the game's clear returns no removed volume, Kiln records each column from its pre-clear sample
-    /// (quantized downward in ~1.6 cm / 8-of-256-cell steps); across a large multi-pass drain, simulation loss and
-    /// sampling precision together can leave an undo restoring noticeably less water than the pool started with (up to
-    /// about 11% on a 30 m pool drained over several passes).</remarks>
+    /// into already-cleared columns (repeat until dry). Because the game's clear returns no removed volume, Kiln records
+    /// each column from its pre-clear sample (in 1/256-cell units); the game's own simulation still loses volume while
+    /// water moves and spreads, so undoing a large multi-pass drain can restore less water than the pool started with.</remarks>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static async Task<WaterResult> Clear(CellBox box, WaterOptions? options = null)
     {
@@ -157,7 +155,7 @@ public static partial class Water
         { return WaterBehaviour.Unknown; }
     }
 
-    // A cell sampled this full counts as full: a sample reads a full cell up to a few units short.
+    // A cell sampled this full counts as full when checking whether an Add that took nothing means a recent cut.
     private const int Full = UnitsPerCell - UnitsPerCell / 16;
     private const string TookNothing = "the game took no water though there is room for it; if the ground there was just dug, try again in a moment";
     private const string StillCut = "the ground there was just cut and the game's water is not ready for it yet (timed out)";

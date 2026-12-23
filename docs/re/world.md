@@ -852,8 +852,13 @@ system, which his code does not use).
 (`queries/WaterServerUpdate`, the server's pointer at `queries/water.server_sim`), and the game's in-water test
 `queries/WaterInside(resource, const i64 fixed[3])` answers true under the surface. Town Portals calls it right after
 the update, on the update's thread; Kiln does the same (an observer on the update records the server and its thread;
-a read on another thread answers `OtherThread`). The depth search is his `LevelAt` (0.25 m steps, then four halvings),
-with Kiln's own rise limit (and, until 0.2.0-dev.32.17, a per-step budget). **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
+a read on another thread answers `OtherThread`). The depth search follows his `LevelAt` (0.25 m steps, then eight halvings
+since 1.0, raised from four so 0.5 m cells resolve to 1/1024 m, half a 1/256-cell unit; lower bound),
+with Kiln's own rise limit (and, until 0.2.0-dev.32.17, a per-step budget). **[dis]** On server 27410843 (`0x8c8f40`,
+tail identical on 27235125 `0x8c8d60`), `WaterInside` shifts the 32.32 fixed-point position by `origin * 0.5f * 2^32`,
+converts to float32 `rel` metres, computes `cell_y = floor(rel_y * 2.0f)`, reads exact integer `cell_units` (`0..256`)
+from `0x8b90f0` (`256` below a layer's top cell, `((volume - 1) & 0xff) + 1` in the top cell of LOD-0 active chunks),
+and tests `(cell_units / 256.0f) * 0.5f > rel_y - cell_y * 0.5f` (`comiss` + `seta`). **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
 tick thread (never `OtherThread` on this dedicated server), dry in the air; one step answered 4096 in-water tests and
 refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs a test, on dry points). No water was found
 within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet

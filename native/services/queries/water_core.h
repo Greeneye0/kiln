@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries water without the game (water.cpp asks the game; tests/water_test.cpp runs this on the host): the
 // request's checks and the level search over an in-water test. The search is Town Portals 2.0.4's LevelAt (GreeneyeDS /
-// Greeneye0, MIT; src/portal_water.cpp): 0.25 m steps up, then four halvings. Kiln counts no tests or writes a step
+// Greeneye0, MIT; src/portal_water.cpp): 0.25 m steps up, then eight halvings (four originally). Kiln counts no tests or writes a step
 // (since 0.2.0-dev.32.17): the checks here are only what the game's own types and Kiln's own memory need.
 #pragma once
 #include <cfloat>
@@ -14,7 +14,7 @@
 namespace kq {
 
 constexpr double kWaterStep = 0.25;  // metres a step up (Town Portals 2.0.4)
-constexpr int kWaterHalvings = 4;    // the last step halved four times: about 1.6 cm
+constexpr int kWaterHalvings = 8;    // the last step halved eight times: 1/1024 m (~1 mm, half a 1/256-cell unit)
 
 // Safety, not a cap: NaN and infinity are refused, and a coordinate must fit the game's 32.32 fixed point (an int64 with
 // 32 fraction bits, water_fixed): past 2^31 m the conversion would overflow the int64.

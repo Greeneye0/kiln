@@ -34,12 +34,10 @@ public sealed record JournalInfo(long Id, string Owner, string Label, BuildEditK
 /// <param name="CellsKept">Conflicting cells left alone.</param>
 /// <param name="PropsRemoved">Props removed by this reversal.</param>
 /// <param name="PropsRestored">Props restored by this reversal.</param>
-/// <param name="Complete">All changes succeeded without conflicts. For water edits, live simulation flow and sampling
-/// precision (~2 cm, 8 of 256 cell units) mean water can settle or lose volume while flowing or draining; any shortfall
-/// of at least 1% of recorded water or 1 full cell (or nothing restored of recorded water) sets <see cref="Complete"/>
-/// to false even when the area is visually dry or refilled. Check <see cref="WaterRestored"/>,
-/// <see cref="WaterMissing"/>, <see cref="Refusal"/> and <see cref="Reason"/> rather than treating false as a failed
-/// undo.</param>
+/// <param name="Complete">All changes succeeded without conflicts. For water edits, live simulation flow can lose volume
+/// while water moves or drains; any shortfall of at least 1% of recorded water or 1 full cell (or nothing restored of
+/// recorded water) sets <see cref="Complete"/> to false. Check <see cref="WaterRestored"/>, <see cref="WaterMissing"/>,
+/// <see cref="Refusal"/> and <see cref="Reason"/> rather than treating false as a failed undo.</param>
 public sealed record UndoResult(long Id, string Label, long CellsRestored, long CellsKept, int PropsRemoved, int PropsRestored,
     bool Complete)
 {
@@ -52,8 +50,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
     /// <summary>Recorded full-cell volume that could not be restored after flow, drainage or a refusal. A shortfall under
-    /// 1% of the water the edit recorded and under one cell is within the water sampling's precision and still counts
-    /// as <see cref="UndoResult.Complete"/>; any larger one, or nothing restored of recorded water, does not.
+    /// 1% of the water the edit recorded and under one cell still counts as <see cref="UndoResult.Complete"/>; any larger
+    /// one, or nothing restored of recorded water, does not.
     /// Since 0.2.0-dev.32.17.</summary>
     public double WaterMissing { get; init; }
     /// <summary>Why the reversal was refused or stopped (<see cref="BuildHistoryOptions"/>): <see cref="BuildRefusal.Zone"/>,
@@ -502,9 +500,9 @@ internal sealed partial class JournalReversal
         {
             var why = new List<string>();
             if (_kept > 0) why.Add($"{_kept} cells changed since and were left alone");
-            // Short by less than 1% of the recorded water and less than a cell is within the water sampling's precision
-            // (kw-lab: a filled basin's top cell read 248 of 256 after the game reported it full); WaterMissing still says
-            // how much. Nothing restored of recorded water is never complete (a small pour that flowed away)
+            // Short by less than 1% of the recorded water and less than a cell still counts as complete (allows for tiny
+            // leveling remainders and older undo records); WaterMissing still says how much. Nothing restored of recorded
+            // water is never complete (a small pour that flowed away).
             var shortfall = WaterShort(_waterMissing, _waterRecorded) || _waterRestored == 0 && _waterRecorded > 0;
             if (shortfall) why.Add("some water had flowed or drained away since, or could not be restored");
             why.AddRange(_why);
