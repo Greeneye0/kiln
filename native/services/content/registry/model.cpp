@@ -376,12 +376,23 @@ class LiveSource final : public Source {
         last_arr_ = nullptr;
         arrays_.clear();
         types_.clear();
+        hashes_.clear();
         bytes_.clear();
     }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read_; }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override {
         const std::string* b = nullptr;
         return load(key, type, &b, why);
+    }
+    bool resource_hash(const KilnAssetKey& key, const std::string& type, std::array<uint8_t, 32>* out, std::string* why) override {
+        const std::string* b = nullptr;
+        if (!load(key, type, &b, why)) return false;
+        const AssetKey k = asset_key(key);
+        if (const auto it = hashes_.find(k); it != hashes_.end()) return *out = it->second, true;
+        const auto sha = kiln::boot_gd::sha256(*b);
+        hashes_.emplace(k, sha);
+        *out = sha;
+        return true;
     }
 
    private:
@@ -457,6 +468,7 @@ class LiveSource final : public Source {
     bool released_ = false;
     std::string digest_;
     std::unordered_map<AssetKey, std::string, AssetKeyHash> bytes_;             // key -> the bytes (pointer-stable)
+    std::unordered_map<AssetKey, std::array<uint8_t, 32>, AssetKeyHash> hashes_;
     std::unordered_map<std::string, CachedType> types_;                         // type name -> resolved gd::TType
     std::unordered_map<ArrayKey, std::vector<rbytes::Node>, ArrayKeyHash> arrays_;  // (key, array) -> its elements
     AssetKey last_key_{};
@@ -549,12 +561,23 @@ class TreeSource final : public Source {
         released_ = true;
         view_.release();
         last_val_ = nullptr;
+        hashes_.clear();
         values_.clear();
     }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read_; }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override {
         const json* v = nullptr;
         return value_of(Place{key, type, "", -1}, &v, why);
+    }
+    bool resource_hash(const KilnAssetKey& key, const std::string& type, std::array<uint8_t, 32>* out, std::string* why) override {
+        const json* v = nullptr;
+        if (!value_of(Place{key, type, "", -1}, &v, why)) return false;
+        const AssetKey k = asset_key(key);
+        if (const auto it = hashes_.find(k); it != hashes_.end()) return *out = it->second, true;
+        const auto sha = kiln::boot_gd::sha256(v->dump());
+        hashes_.emplace(k, sha);
+        *out = sha;
+        return true;
     }
 
    private:
@@ -605,6 +628,7 @@ class TreeSource final : public Source {
     bool released_ = false;
     std::string digest_;
     std::unordered_map<AssetKey, json, AssetKeyHash> values_;
+    std::unordered_map<AssetKey, std::array<uint8_t, 32>, AssetKeyHash> hashes_;
     AssetKey last_key_{};
     const json* last_val_ = nullptr;
     std::vector<std::pair<KilnAssetKey, std::string>> read_;
@@ -1133,6 +1157,7 @@ struct Model::Impl {
     std::set<std::string> noted;
     std::set<std::string> decoded;
     std::optional<std::map<std::string, double>> constants;
+    std::map<std::string, std::vector<std::pair<KilnAssetKey, std::string>>> name_from_refs;
     std::vector<std::string> details;  // take_details()
     // The Advanced tier's raw members as read (raw()), and the ids that find them (every registry read: its entries' ids, one
     // key per registry in regs). Owned apart from the model: fill's BaseModel::raw shares it, and that base outlives the model
@@ -1286,11 +1311,15 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         std::string comp = dot == std::string::npos ? s.name_from : s.name_from.substr(0, dot);
         if (const size_t ns = comp.rfind("::"); ns != std::string::npos) comp = comp.substr(ns + 2);
         const std::string path = comp + (dot == std::string::npos ? "" : s.name_from.substr(dot));
+        auto& nf_out = d_->name_from_refs[s.name_from];
+        nf_out.clear();
         for (const Entry& t : templates ? *templates : std::vector<Entry>()) {
             json ref;
             std::string e;
             if (!src_.member(t.place, path, &ref, &e) || is_none_ref(ref)) continue;
-            users[lc(ref.get<std::string>())].push_back(t.id.substr(t.id.find(':') + 1));
+            const std::string target = lc(ref.get<std::string>());
+            users[target].push_back(t.id.substr(t.id.find(':') + 1));
+            nf_out.emplace_back(t.place.key, target);
         }
     }
     std::map<uint32_t, std::string> by_item;
@@ -1702,6 +1731,295 @@ void reward_dependencies(Need& n) {
     }
 }
 
+std::vector<std::string> Model::built_registries() const {
+    std::vector<std::string> out;
+    for (const auto& [reg, R] : d_->regs)
+        if (R.built && !R.failed) out.push_back(reg);
+    return out;
+}
+
+const std::vector<Entry>* Model::cached_entries(const std::string& registry) const {
+    const auto it = d_->regs.find(registry);
+    if (it == d_->regs.end() || !it->second.built || it->second.failed) return nullptr;
+    return &it->second.entries;
+}
+
+bool Model::is_unavailable(const std::string& registry) const {
+    const auto it = d_->regs.find(registry);
+    return it != d_->regs.end() && it->second.built && it->second.unavailable;
+}
+
+bool Model::has_balance_constants() const { return d_->constants.has_value(); }
+
+const std::map<std::string, double>* Model::cached_balance_constants() const {
+    return d_->constants ? &*d_->constants : nullptr;
+}
+
+const std::map<std::string, std::vector<std::pair<KilnAssetKey, std::string>>>& Model::name_from_refs() const {
+    return d_->name_from_refs;
+}
+
+void Model::seed_entries(const std::string& registry, std::vector<Entry> entries, bool unavailable) {
+    auto& R = d_->regs[registry];
+    R.built = true;
+    R.failed = false;
+    R.unavailable = unavailable;
+    R.why.clear();
+    if (const auto it = d_->rm.registries.find(registry); it != d_->rm.registries.end())
+        R.map = &it->second, R.src = &it->second.entries;
+    else
+        R.src = builtin(registry);
+    R.by_id = &d_->raws->ids[registry];
+    R.by_id->clear();
+    R.by_guid.clear();
+    R.by_num.clear();
+    R.field_cache.clear();
+    R.entries = std::move(entries);
+    for (size_t i = 0; i < R.entries.size(); ++i) {
+        R.by_id->emplace(R.entries[i].id, i);
+        if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
+        const bool keep_zero_num =
+            R.src && (R.src->kind == map::EntryKind::Arrays || (R.src->kind == map::EntryKind::Array && !R.src->id.empty()));
+        if (R.entries[i].num || keep_zero_num) R.by_num.emplace(R.entries[i].num, i);
+    }
+}
+
+void Model::seed_balance_constants(std::map<std::string, double> constants) { d_->constants = std::move(constants); }
+
+void Model::seed_decoded(const std::set<std::string>& decoded) { d_->decoded.insert(decoded.begin(), decoded.end()); }
+
+void Model::fill_selected(const std::string& reg, const Need& requested, const std::vector<size_t>& indices,
+                          std::vector<BaseModel::Entry>* decoded_entries) {
+    decoded_entries->clear();
+    const RegistrySpec* rs = d_->schema.registry(reg);
+    if (!rs || declared::is_declared_name(reg)) return;
+    Need need = requested;
+    reward_dependencies(need);
+    std::string why;
+    const std::vector<Entry>* es = entries(reg, &why);
+    if (!es || d_->regs[reg].unavailable) return;
+    std::set<std::string> fields;
+    if (need.all)
+        for (const auto& [fn, f] : rs->fields)
+            if (fn.find("[]") == std::string::npos) fields.insert(fn);
+    if (const auto it = need.fields.find(reg); it != need.fields.end()) fields.insert(it->second.begin(), it->second.end());
+    const auto rm = d_->rm.registries.find(reg);
+    std::vector<std::string> maps;
+    for (const std::string& fn : fields)
+        if (const FieldSpec* f = rs->field(fn); f && f->type == FieldType::Map) maps.push_back(fn);
+    if (!maps.empty() && rm != d_->rm.registries.end())
+        for (const auto& [fn, row] : rm->second.rows)
+            if (row.conv == "impactConfig" && rs->field(fn)) fields.insert(fn);
+    const auto whole = need.whole.find(reg);
+    const bool traits = need.all || need.traits.count(reg);
+    std::vector<std::string> active_fields;
+    active_fields.reserve(fields.size());
+    for (const std::string& fn : fields) {
+        const FieldSpec* fs = rs->field(fn);
+        if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
+            active_fields.push_back(fn);
+    }
+    std::vector<std::string> all_active_fields;
+    if (whole != need.whole.end() && !whole->second.empty()) {
+        std::set<std::string> all_set = fields;
+        for (const auto& [fn, f] : rs->fields)
+            if (fn.find("[]") == std::string::npos) all_set.insert(fn);
+        for (const std::string& fn : all_set) {
+            const FieldSpec* fs = rs->field(fn);
+            if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
+                all_active_fields.push_back(fn);
+        }
+    }
+    std::map<std::string, std::pair<size_t, std::string>> missing;
+    size_t read_whole = 0;
+    decoded_entries->reserve(indices.size());
+    for (const size_t i : indices) {
+        if (i >= es->size()) continue;
+        BaseModel::Entry e;
+        e.id = (*es)[i].id;
+        const bool is_whole = whole != need.whole.end() && whole->second.count(e.id);
+        if (is_whole) ++read_whole;
+        const std::vector<std::string>& want = is_whole ? all_active_fields : active_fields;
+        for (const std::string& fn : want) {
+            std::string w;
+            if (auto v = value(reg, i, fn, &w)) {
+                e.fields[fn] = std::move(*v);
+                continue;
+            }
+            auto& m = missing[fn];
+            if (m.first++ == 0) m.second = w;
+            else if (w == m.second) continue;
+            d_->details.push_back(std::move(w));
+        }
+        for (const std::string& mf : maps)
+            if (const auto it = e.fields.find(mf); it != e.fields.end() && rm != d_->rm.registries.end())
+                map_covers(rm->second, (*es)[i].place, mf, it->second, &e.covers, rs->field(mf) && rs->field(mf)->adds_keys);
+        if (reg == "drops" && e.fields.count("entries")) {
+            const auto mapping = d_->rm.registries.find(reg);
+            if (mapping != d_->rm.registries.end()) {
+                const auto row = mapping->second.rows.find("entries");
+                json root; std::string error; size_t cursor = 0;
+                std::function<bool(const json&, size_t)> groups = [&](const json& node, size_t depth) {
+                    if (!node.is_object() || depth > 8) return false;
+                    const auto* stacks = member_ci(node, "stacks");
+                    const auto* children = member_ci(node, "groups");
+                    if ((stacks && !stacks->is_array()) || (children && !children->is_array())) return false;
+                    const size_t n = stacks ? stacks->size() : 0;
+                    if (cursor + n > kMaxWalk) return false;
+                    e.drop_groups.emplace_back(cursor, n); cursor += n;
+                    if (children) for (const auto& child : *children) if (!groups(child, depth + 1)) return false;
+                    return true;
+                };
+                if (row == mapping->second.rows.end() || row->second.paths.empty() ||
+                    !src_.member((*es)[i].place, row->second.paths.front(), &root, &error) || !groups(root, 0) ||
+                    e.fields.at("entries").list.size() != cursor) e.drop_groups.clear();
+            }
+        }
+        if (traits) {
+            std::string w;
+            auto has = [&](const char* f) {
+                auto v = value(reg, i, f, &w);
+                return v && ((v->kind == Value::Bool && v->b) || (v->numeric() && v->as_double() > 1));
+            };
+            if (reg == "items") {
+                if (has("hasDamage")) e.traits.insert("weapon");
+                if (has("hasArmor")) e.traits.insert("armor");
+                if (has("maxStack")) e.traits.insert("stackable");
+            } else if (reg == "recipes") {
+                json j;
+                if (src_.member((*es)[i].place, "isCookingRecipe", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("cooking");
+                if (src_.member((*es)[i].place, "isUpgrade", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("upgrade");
+            } else if (reg == "creatures" || reg == "impacts") {
+                if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text) e.traits.insert(v->t);
+            } else if (reg == "skills") {
+                if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
+                if (auto v = value(reg, i, "maxLevel", &w); v && v->numeric() && v->as_double() > 0) e.traits.insert("leveled");
+                if (auto v = value(reg, i, "amountPerLevel", &w); v && v->numeric()) e.traits.insert("grows");
+                if (auto v = value(reg, i, "amount", &w); v && v->numeric()) e.traits.insert("gives");
+            } else if (reg == "stations") {
+                if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
+            }
+            if (const auto ck = need.components.find(reg); ck != need.components.end() && !ck->second.empty() &&
+                (*es)[i].place.type == "keen::ecs::TemplateResource" && (*es)[i].place.element < 0) {
+                json comps;
+                std::string cw;
+                if (src_.member((*es)[i].place, "components", &comps, &cw) && comps.is_array())
+                    for (const json& c : comps) {
+                        if (!c.is_object() || !c.contains("$type") || !c["$type"].is_string()) continue;
+                        std::string t = c["$type"].get<std::string>();
+                        if (const size_t ns = t.rfind("::"); ns != std::string::npos) t = t.substr(ns + 2);
+                        const std::string key = kind_key(t);
+                        for (const std::string& want_c : ck->second)
+                            if (kind_key(want_c) == key) e.traits.insert("component:" + want_c);
+                    }
+            }
+            if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
+                for (const auto& [trait, comps] : rit->second.entries.trait_components)
+                    for (const std::string& c : comps) {
+                        if (src_.has_member((*es)[i].place, c, &w)) {
+                            e.traits.insert(trait);
+                            break;
+                        }
+                    }
+        }
+        decoded_entries->push_back(std::move(e));
+    }
+    for (const auto& [fn, m] : missing)
+        d_->note(reg + "." + fn + " has no value in " + std::to_string(m.first) + " of " + std::to_string(fields.count(fn) ? es->size() : read_whole) +
+                 " entries on this build (the first: " + m.second + "); an edit of those composes over no value (each is in kiln.log with "
+                 "\"log_level\": \"debug\")");
+}
+
+void Model::fill_registry_meta(const std::string& reg, BaseModel* out) {
+    const RegistrySpec* rs = d_->schema.registry(reg);
+    if (!rs) return;
+    auto& dst = out->registries[reg];
+    const auto it = d_->regs.find(reg);
+    const bool has_reg = it != d_->regs.end();
+    if (has_reg && it->second.by_id) {
+        for (const auto& [rid, build] : d_->rm.build.aliases.removed) {
+            const size_t bar = rid.find('|');
+            if (bar == std::string::npos || rid.substr(0, bar) != reg) continue;
+            BaseModel::Entry e;
+            e.id = rid.substr(bar + 1);
+            e.removed_in = build;
+            if (!it->second.by_id->count(e.id)) dst.push_back(std::move(e));
+        }
+    }
+    if (const auto rm = d_->rm.registries.find(reg); rm != d_->rm.registries.end()) {
+        for (const auto& [fn, r] : rm->second.rows) {
+            const FieldSpec* spec = rs->field(fn);
+            if (spec && !side_available(spec->side, d_->rm.side)) continue;
+            if (r.paths.empty() || r.backend == map::Backend::None || fn.find("[]") != std::string::npos) continue;
+            std::string key, err;
+            if (!raw_key(r.paths[0], &key, &err)) continue;
+            const bool converted = r.conv == "formula" || r.conv == "enum" || r.conv == "optionalEnum" || r.conv == "flags" || r.conv == "impactConfig" ||
+                                   r.conv == "ref" || r.conv == "refList" || r.conv == "unlock" || r.conv == "stackCount" || r.conv == "list" ||
+                                   r.conv == "inventoryWalk" || r.conv == "eventTime" || r.conv == "position";
+            out->raw_cover[reg][key] = {fn, converted};
+        }
+        for (const auto& [fn, r] : rm->second.rows)
+            if (!r.same_as.empty() && r.state == map::RowState::Mapped && rs->field(fn) && rs->field(r.same_as))
+                if (const auto t = rm->second.rows.find(r.same_as); t != rm->second.rows.end() && t->second.state == map::RowState::Mapped)
+                    out->same_as[reg][fn] = r.same_as;
+    }
+}
+
+void Model::attach_raw_resolver(BaseModel* out) {
+    out->raw = [kept = std::shared_ptr<const Impl::Raws>(d_->raws)](const std::string& registry, const std::string& id, const std::string& key,
+                                                                    std::string* why) -> std::optional<RawMember> {
+        const auto r = kept->ids.find(registry);
+        if (r == kept->ids.end()) return *why = "no game data was read for " + registry, std::nullopt;
+        const auto e = r->second.find(id);
+        if (e == r->second.end()) return *why = "no game entry " + id, std::nullopt;
+        const auto k = std::make_tuple(registry, e->second, key);
+        const auto it = kept->members.find(k);
+        if (it == kept->members.end()) return *why = "not read in this start", std::nullopt;
+        if (!it->second)
+            if (const auto f = kept->failed.find(k); f != kept->failed.end()) *why = f->second;
+        return it->second;
+    };
+}
+
+const map::EntrySource* builtin_entry_source(const std::string& registry) { return builtin(registry); }
+
+bool read_resource_identity(Source& src, const map::EntrySource& es, const KilnAssetKey& key,
+                            const std::vector<std::string>& name_from_paths, ResourceIdentity* out, std::string* why) {
+    *out = ResourceIdentity{};
+    const Place p{key, es.resource_type, "", -1};
+    bool holds = es.with_component.empty();
+    for (size_t c = 0; !holds && c < es.with_component.size(); ++c) {
+        std::string w;
+        holds = src.has_member(p, es.with_component[c], &w);
+    }
+    out->included = holds;
+    if (!holds) return true;
+    json j;
+    std::string e1;
+    if (!es.name.empty() && src.member(p, es.name, &j, &e1) && j.is_string()) out->name = j.get<std::string>();
+    if (!es.guid.empty()) {
+        if (src.member(p, es.guid, &j, &e1) && !is_none_ref(j)) out->guid = lc(j.get<std::string>());
+    } else {
+        out->guid = lc(guid_text(key.guid));
+    }
+    double n = 0;
+    if (!es.id.empty() && src.member(p, es.id, &j, &e1) && number_of(j, &n)) out->num = static_cast<uint32_t>(n);
+    else if (es.id.empty()) out->num = fnv1a(key.guid, 16);
+    if (!es.key_member.empty() && src.member(p, es.key_member, &j, &e1) && number_of(j, &n)) out->key_member = static_cast<uint32_t>(n);
+    for (const std::string& nf : name_from_paths) {
+        const size_t dot = nf.find('.');
+        std::string comp = dot == std::string::npos ? nf : nf.substr(0, dot);
+        if (const size_t ns = comp.rfind("::"); ns != std::string::npos) comp = comp.substr(ns + 2);
+        const std::string path = comp + (dot == std::string::npos ? "" : nf.substr(dot));
+        json ref;
+        std::string e;
+        if (src.member(p, path, &ref, &e) && !is_none_ref(ref))
+            out->name_from_refs.emplace_back(nf, lc(ref.get<std::string>()));
+    }
+    (void)why;
+    return true;
+}
+
 void Model::fill(const Need& requested, BaseModel* out) {
     Need need = requested;
     reward_dependencies(need);
@@ -1719,157 +2037,10 @@ void Model::fill(const Need& requested, BaseModel* out) {
             continue;
         }
         if (d_->regs[reg].unavailable) { out->registries[reg]; continue; }
-        std::set<std::string> fields;
-        if (need.all)
-            for (const auto& [fn, f] : rs->fields)
-                if (fn.find("[]") == std::string::npos) fields.insert(fn);
-        if (const auto it = need.fields.find(reg); it != need.fields.end()) fields.insert(it->second.begin(), it->second.end());
-        // dev.32 R2d: a raw map's keys that are a named field's place compose as that field, so its base is decoded with the map
-        const auto rm = d_->rm.registries.find(reg);
-        std::vector<std::string> maps;
-        for (const std::string& fn : fields)
-            if (const FieldSpec* f = rs->field(fn); f && f->type == FieldType::Map) maps.push_back(fn);
-        if (!maps.empty() && rm != d_->rm.registries.end())
-            for (const auto& [fn, row] : rm->second.rows)
-                if (row.conv == "impactConfig" && rs->field(fn)) fields.insert(fn);
-        const auto whole = need.whole.find(reg);
-        const bool traits = need.all || need.traits.count(reg);
-        auto& dst = out->registries[reg];
-        // fields an entry has no value of (an item without a cost or an armor value): one note per field with the count and the
-        // first entry's reason, never one per entry (31.18 logged 34,207 such lines at a start with registry content); out of
-        // the entries the field was read for: every entry for `fields`, else only the entries read whole
-        std::vector<std::string> active_fields;
-        active_fields.reserve(fields.size());
-        for (const std::string& fn : fields) {
-            const FieldSpec* fs = rs->field(fn);
-            if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
-                active_fields.push_back(fn);
-        }
-        std::vector<std::string> all_active_fields;
-        if (whole != need.whole.end() && !whole->second.empty()) {
-            std::set<std::string> all_set = fields;
-            for (const auto& [fn, f] : rs->fields)
-                if (fn.find("[]") == std::string::npos) all_set.insert(fn);
-            for (const std::string& fn : all_set) {
-                const FieldSpec* fs = rs->field(fn);
-                if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
-                    all_active_fields.push_back(fn);
-            }
-        }
-        std::map<std::string, std::pair<size_t, std::string>> missing;
-        size_t read_whole = 0;
-        dst.reserve(es->size());
-        for (size_t i = 0; i < es->size(); ++i) {
-            BaseModel::Entry e;
-            e.id = (*es)[i].id;
-            const bool is_whole = whole != need.whole.end() && whole->second.count(e.id);
-            if (is_whole) ++read_whole;
-            const std::vector<std::string>& want = is_whole ? all_active_fields : active_fields;
-            for (const std::string& fn : want) {
-                std::string w;
-                if (auto v = value(reg, i, fn, &w)) {
-                    e.fields[fn] = std::move(*v);
-                    continue;
-                }
-                auto& m = missing[fn];
-                if (m.first++ == 0) m.second = w;
-                else if (w == m.second) continue;  // the field's own reason (no regmap row), the same for every entry: the note's
-                d_->details.push_back(std::move(w));  // the entry's: kiln.log at debug level
-            }
-            for (const std::string& mf : maps)  // dev.32 R2d: which of the map's keys are a named field's place on this entry
-                if (const auto it = e.fields.find(mf); it != e.fields.end() && rm != d_->rm.registries.end())
-                    map_covers(rm->second, (*es)[i].place, mf, it->second, &e.covers, rs->field(mf) && rs->field(mf)->adds_keys);
-            if (reg == "drops" && e.fields.count("entries")) {
-                // Safety metadata only: preserve grouping while the schema's list remains a flat walk.
-                // An empty/missing span vector makes an item removal fail closed, never assume an old cache had it.
-                const auto mapping = d_->rm.registries.find(reg);
-                if (mapping != d_->rm.registries.end()) {
-                    const auto row = mapping->second.rows.find("entries");
-                    json root; std::string error; size_t cursor = 0;
-                    std::function<bool(const json&, size_t)> groups = [&](const json& node, size_t depth) {
-                        if (!node.is_object() || depth > 8) return false;
-                        const auto* stacks = member_ci(node, "stacks");
-                        const auto* children = member_ci(node, "groups");
-                        if ((stacks && !stacks->is_array()) || (children && !children->is_array())) return false;
-                        const size_t n = stacks ? stacks->size() : 0;
-                        if (cursor + n > kMaxWalk) return false;
-                        e.drop_groups.emplace_back(cursor, n); cursor += n;
-                        if (children) for (const auto& child : *children) if (!groups(child, depth + 1)) return false;
-                        return true;
-                    };
-                    if (row == mapping->second.rows.end() || row->second.paths.empty() ||
-                        !src_.member((*es)[i].place, row->second.paths.front(), &root, &error) || !groups(root, 0) ||
-                        e.fields.at("entries").list.size() != cursor) e.drop_groups.clear();
-                }
-            }
-            if (traits) {
-                std::string w;
-                auto has = [&](const char* f) {
-                    auto v = value(reg, i, f, &w);
-                    return v && ((v->kind == Value::Bool && v->b) || (v->numeric() && v->as_double() > 1));
-                };
-                if (reg == "items") {
-                    if (has("hasDamage")) e.traits.insert("weapon");
-                    if (has("hasArmor")) e.traits.insert("armor");
-                    if (has("maxStack")) e.traits.insert("stackable");
-                } else if (reg == "recipes") {
-                    json j;
-                    if (src_.member((*es)[i].place, "isCookingRecipe", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("cooking");
-                    if (src_.member((*es)[i].place, "isUpgrade", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("upgrade");
-                } else if (reg == "creatures" || reg == "impacts") {  // its kind is its trait: "@has": ["enemy"], ["projectile"]
-                    if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text) e.traits.insert(v->t);
-                } else if (reg == "skills") {
-                    if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
-                    if (auto v = value(reg, i, "maxLevel", &w); v && v->numeric() && v->as_double() > 0) e.traits.insert("leveled");
-                    if (auto v = value(reg, i, "amountPerLevel", &w); v && v->numeric()) e.traits.insert("grows");  // dev.32 R3c
-                    // review of R3c: a node with an amount (six of the game's attribute nodes have none, so a selector by kind alone
-                    // would take a relative amount edit to a node without a number, which refuses the whole edit)
-                    if (auto v = value(reg, i, "amount", &w); v && v->numeric()) e.traits.insert("gives");
-                } else if (reg == "stations") {
-                    if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
-                }
-                // EMBER #10: the template components a selector names ("component:<kind>"), by the kind's Kiln name: the
-                // component type's last name in lower camel case, as the template view names its kinds (compared without case
-                // and without the characters a Kiln name leaves out). Only a template entry has components; others get none.
-                if (const auto ck = need.components.find(reg); ck != need.components.end() && !ck->second.empty() &&
-                    (*es)[i].place.type == "keen::ecs::TemplateResource" && (*es)[i].place.element < 0) {
-                    json comps;
-                    std::string cw;
-                    if (src_.member((*es)[i].place, "components", &comps, &cw) && comps.is_array())
-                        for (const json& c : comps) {
-                            if (!c.is_object() || !c.contains("$type") || !c["$type"].is_string()) continue;
-                            std::string t = c["$type"].get<std::string>();
-                            if (const size_t ns = t.rfind("::"); ns != std::string::npos) t = t.substr(ns + 2);
-                            const std::string key = kind_key(t);
-                            for (const std::string& want : ck->second)
-                                if (kind_key(want) == key) e.traits.insert("component:" + want);
-                        }
-                }
-                // a template entry's traits by the components it holds (regmap entries.traits: storage's container, station)
-                if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
-                    for (const auto& [trait, comps] : rit->second.entries.trait_components)
-                        for (const std::string& c : comps) {
-                            if (src_.has_member((*es)[i].place, c, &w)) {
-                                e.traits.insert(trait);
-                                break;
-                            }
-                        }
-            }
-            dst.push_back(std::move(e));
-        }
-        for (const auto& [fn, m] : missing)
-            d_->note(reg + "." + fn + " has no value in " + std::to_string(m.first) + " of " + std::to_string(fields.count(fn) ? es->size() : read_whole) +
-                     " entries on this build (the first: " + m.second + "); an edit of those composes over no value (each is in kiln.log with "
-                     "\"log_level\": \"debug\")");
-        // ids the ledger says a game build removed: every edit naming one is refused "removed by game build ..."
-        for (const auto& [rid, build] : d_->rm.build.aliases.removed) {
-            const size_t bar = rid.find('|');
-            if (bar == std::string::npos || rid.substr(0, bar) != reg) continue;
-            BaseModel::Entry e;
-            e.id = rid.substr(bar + 1);
-            e.removed_in = build;
-            if (!d_->regs[reg].by_id->count(e.id)) dst.push_back(std::move(e));
-        }
+        std::vector<size_t> all_idx(es->size());
+        for (size_t i = 0; i < es->size(); ++i) all_idx[i] = i;
+        fill_selected(reg, need, all_idx, &out->registries[reg]);
+        fill_registry_meta(reg, out);
         // the Advanced tier's raw members, resolved now (the source is released before compose asks)
         if (const auto rk = need.raw.find(reg); rk != need.raw.end())
             for (size_t i = 0; i < es->size(); ++i)
@@ -1877,40 +2048,8 @@ void Model::fill(const Need& requested, BaseModel* out) {
                     std::string w;
                     raw(reg, i, k, &w);
                 }
-        // raw paths that are a Kiln field's member on this build
-        if (const auto* m = d_->regs[reg].map)
-            for (const auto& [fn, r] : m->rows) {
-                const FieldSpec* spec = rs->field(fn);
-                if (spec && !side_available(spec->side, d_->rm.side)) continue;
-                if (r.paths.empty() || r.backend == map::Backend::None || fn.find("[]") != std::string::npos) continue;
-                std::string key, err;
-                if (!raw_key(r.paths[0], &key, &err)) continue;
-                const bool converted = r.conv == "formula" || r.conv == "enum" || r.conv == "optionalEnum" || r.conv == "flags" || r.conv == "impactConfig" ||
-                                       r.conv == "ref" || r.conv == "refList" || r.conv == "unlock" || r.conv == "stackCount" || r.conv == "list" ||
-                                       r.conv == "inventoryWalk" || r.conv == "eventTime" || r.conv == "position";
-                out->raw_cover[reg][key] = {fn, converted};
-            }
-        // attr-gear: fields that are one value with another (regmap "sameAs"), where both rows are mapped on this build
-        if (const auto* m = d_->regs[reg].map)
-            for (const auto& [fn, r] : m->rows)
-                if (!r.same_as.empty() && r.state == map::RowState::Mapped && rs->field(fn) && rs->field(r.same_as))
-                    if (const auto t = m->rows.find(r.same_as); t != m->rows.end() && t->second.state == map::RowState::Mapped)
-                        out->same_as[reg][fn] = r.same_as;
     }
-    // stage-raw-uaf: it shares what it reads (Impl::Raws), never the model: the base it is in outlives this model
-    out->raw = [kept = std::shared_ptr<const Impl::Raws>(d_->raws)](const std::string& registry, const std::string& id, const std::string& key,
-                                                                    std::string* why) -> std::optional<RawMember> {
-        const auto r = kept->ids.find(registry);
-        if (r == kept->ids.end()) return *why = "no game data was read for " + registry, std::nullopt;
-        const auto e = r->second.find(id);
-        if (e == r->second.end()) return *why = "no game entry " + id, std::nullopt;
-        const auto k = std::make_tuple(registry, e->second, key);
-        const auto it = kept->members.find(k);
-        if (it == kept->members.end()) return *why = "not read in this start", std::nullopt;
-        if (!it->second)
-            if (const auto f = kept->failed.find(k); f != kept->failed.end()) *why = f->second;
-        return it->second;
-    };
+    attach_raw_resolver(out);
 }
 
 void Model::id_table(std::map<std::string, std::string>* ids, std::map<std::string, uint32_t>* nums) const {

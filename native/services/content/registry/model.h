@@ -15,6 +15,7 @@
 // then release() lets the source go, so the stage does not hold a second copy of the game's data for the whole start.
 // Plain data in and out: the game is reached only through the Source; no lock (one stage thread).
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -79,6 +80,14 @@ class Source {
     // then covers the same bytes the cached base was decoded from).
     virtual std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const = 0;
     virtual bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) = 0;
+    // SHA-256 (32 raw bytes) of one resource's current bytes/tree, loading it into the view so digest() covers it.
+    virtual bool resource_hash(const KilnAssetKey& key, const std::string& type, std::array<uint8_t, 32>* out, std::string* why) {
+        (void)key;
+        (void)type;
+        (void)out;
+        if (why) *why = "per-resource hash unsupported";
+        return false;
+    }
     // The reads are over: what the source holds for them is let go (later reads fail).
     virtual void release() = 0;
 };
@@ -164,6 +173,21 @@ class Model {
     // The balance registry's gear constants (formulas.h constants_of), from the base.
     std::map<std::string, double> balance_constants();
 
+    // Inspection and incremental seeding helpers for the per-resource base cache (base_parts).
+    std::vector<std::string> built_registries() const;
+    const std::vector<Entry>* cached_entries(const std::string& registry) const;
+    bool is_unavailable(const std::string& registry) const;
+    bool has_balance_constants() const;
+    const std::map<std::string, double>* cached_balance_constants() const;
+    const std::map<std::string, std::vector<std::pair<KilnAssetKey, std::string>>>& name_from_refs() const;
+    void seed_entries(const std::string& registry, std::vector<Entry> entries, bool unavailable = false);
+    void seed_balance_constants(std::map<std::string, double> constants);
+    void seed_decoded(const std::set<std::string>& decoded);
+    void fill_selected(const std::string& registry, const Need& need, const std::vector<size_t>& indices,
+                       std::vector<BaseModel::Entry>* decoded_entries);
+    void fill_registry_meta(const std::string& registry, BaseModel* out);
+    void attach_raw_resolver(BaseModel* out);
+
    private:
     const std::map<std::string, double>& balance_constants_ref();
     // dev.32 R2d: the keys of an entry's raw map that are a named field's place there (BaseModel::Entry::covers)
@@ -173,6 +197,21 @@ class Model {
     std::unique_ptr<Impl> d_;
     Source& src_;
 };
+
+// Builtin reference-only entry source ("templates", "perks", "inputCategories"), or nullptr.
+const map::EntrySource* builtin_entry_source(const std::string& registry);
+
+// Per-resource identity metadata extracted from one EntryKind::Resource resource (matching Model::entries()).
+struct ResourceIdentity {
+    bool included = true;  // matched with_component (always true when with_component is empty)
+    std::string guid;      // lower-case GUID text
+    std::string name;      // debugName / name
+    uint32_t num = 0;      // 32-bit id
+    uint32_t key_member = 0;
+    std::vector<std::pair<std::string, std::string>> name_from_refs;  // name_from -> lower-case referenced GUID
+};
+bool read_resource_identity(Source& src, const map::EntrySource& es, const KilnAssetKey& key,
+                            const std::vector<std::string>& name_from_paths, ResourceIdentity* out, std::string* why);
 
 // The GUID of an entry a mod adds (P1-PLAN 9.2): UUIDv5 of Kiln.Blocks' namespace 6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77 and
 // "registry:<registry>:<kiln id>", as GUID text. Fixed forever (saves keep it).
