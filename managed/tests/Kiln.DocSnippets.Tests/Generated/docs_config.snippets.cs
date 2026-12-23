@@ -4,7 +4,6 @@
 
 namespace DocSnippets.docs_config_2
 {
-#pragma warning disable KILNX033
 #line 78 "docs/kiln/config.md"
 public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
 
@@ -27,7 +26,6 @@ public sealed class AltarSettings
     public int TrackingRadius { get; set; } = 160;                             // the slider reads "180 m"
 }
 #line default
-#pragma warning restore KILNX033
 }
 
 namespace DocSnippets.docs_config_3

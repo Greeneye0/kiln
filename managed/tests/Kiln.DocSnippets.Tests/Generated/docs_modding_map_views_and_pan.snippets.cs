@@ -8,8 +8,6 @@ namespace DocSnippets.docs_modding_map_views_and_pan_2
 #line 67 "docs/kiln/modding/map-views-and-pan.md"
 
 
-#pragma warning disable KILNX002 // round canvases are experimental
-
 public static class MinimapLimit
 {
     // Call it from your mod's update: a round canvas the frame has no room for becomes a rectangle.
