@@ -51,7 +51,8 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
                 CreatureAttachments.ListCapability,
-                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref");
+                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
+                CreatureModels.Capability);
         }
         else if (VisualsNative.T2 == null)
         {
@@ -90,6 +91,10 @@ internal static unsafe class VisualsCaps
             ServiceCaps.TakeBackOff(CreatureAttachments.VisibilityCapability);
             ServiceCaps.TakeBackOff("visuals.attachment_draw");
         }
+        if (here && VisualsNative.TCreatures == null)
+            ServiceCaps.LowerOff(CreatureModels.Capability, CapabilityReason.ServiceOlder,
+                "kiln.visuals is older than creature models (0.2.0-dev.33.28)");
+        else if (here) ServiceCaps.TakeBackOff(CreatureModels.Capability);
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);

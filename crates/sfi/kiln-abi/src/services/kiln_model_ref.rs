@@ -19,6 +19,7 @@ pub const KILN_MODEL_REASON_NO_MODEL_DATA: i32 = 1;
 pub const KILN_MODEL_REASON_STALE: i32 = 4;
 pub const KILN_MODEL_REF_ITEM: i32 = 1;
 pub const KILN_MODEL_REF_LIVE: i32 = 3;
+pub const KILN_MODEL_REF_MODEL: i32 = 5;
 pub const KILN_MODEL_REF_NONE: i32 = 0;
 pub const KILN_MODEL_REF_PROP: i32 = 2;
 pub const KILN_MODEL_REF_SERVICE: &[u8] = b"kiln.internal.model_ref\0";

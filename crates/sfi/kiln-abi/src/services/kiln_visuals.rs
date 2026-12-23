@@ -14,6 +14,19 @@ pub const KILN_VISUALS_ATTACH_RIGID: i32 = 4;
 pub const KILN_VISUALS_ATTACH_SERVER_SLOT: i32 = 16;
 pub const KILN_VISUALS_ATTACH_SERVICES: i32 = 4;
 pub const KILN_VISUALS_BODY_REPLACE: u32 = 1;
+pub const KILN_VISUALS_CREATURE_MODELS_DROP: u32 = 2;
+pub const KILN_VISUALS_CREATURE_MODELS_REPLACE: u32 = 1;
+pub const KILN_VISUALS_MODEL_CHOSEN: i32 = 2;
+pub const KILN_VISUALS_MODEL_LOADING: i32 = 1;
+pub const KILN_VISUALS_MODEL_OWN: i32 = 0;
+pub const KILN_VISUALS_MODEL_REASON_LOAD_FAILED: i32 = 4;
+pub const KILN_VISUALS_MODEL_REASON_NONE: i32 = 0;
+pub const KILN_VISUALS_MODEL_REASON_NOT_LOADED: i32 = 3;
+pub const KILN_VISUALS_MODEL_REASON_NOT_SWAPPED: i32 = 5;
+pub const KILN_VISUALS_MODEL_REASON_NO_OWN_MODEL: i32 = 6;
+pub const KILN_VISUALS_MODEL_REASON_SKELETON: i32 = 2;
+pub const KILN_VISUALS_MODEL_REASON_UNKNOWN_MODEL: i32 = 1;
+pub const KILN_VISUALS_MODEL_REFUSED: i32 = 3;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
 pub const KILN_VISUALS_VERSION: u32 = 2;
 pub const KILN_VISUAL_ARMS: i32 = 2;
@@ -144,6 +157,25 @@ pub struct KilnVisualsBodyShape {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsCreatureModel {
+    pub entity_id: u32,
+    pub template_guid: [u8; 16],
+    pub model_guid: [u8; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsCreatureModelState {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub revision: u32,
+    pub own_model: [u8; 16],
+    pub drawn_model: [u8; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualOverride) -> KilnResult>,
@@ -162,4 +194,7 @@ pub struct KilnVisualsApi {
     pub hide_attachments: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsAttachmentHide, u32) -> KilnResult>,
     pub model_bounds: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnVisualsModelBox) -> KilnResult>,
     pub body_shapes: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsBodyShape, u32, u32, u32) -> KilnResult>,
+    pub creature_models: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsCreatureModel, u32, u32, u32) -> KilnResult>,
+    pub creature_model_state: Option<unsafe extern "C" fn(u32, *mut KilnVisualsCreatureModelState) -> KilnResult>,
+    pub model_guid: Option<unsafe extern "C" fn(u32, KilnStr, *mut u8) -> KilnResult>,
 }

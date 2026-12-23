@@ -19,6 +19,9 @@ public enum GameModelRefKind
     /// Kiln service creates one; it is valid while that exact entity lives in the world session it came from. Not
     /// portable: never store or send one.</summary>
     LiveVisual = 3,
+    /// <summary>A model by its own GUID (a <c>keen::RenderModel</c> resource, for example a mod's cooked model). Portable.
+    /// Since 0.2.0-dev.33.28.</summary>
+    Model = 5,
 }
 
 /// <summary>Display names of <see cref="GameModelRefKind"/> values.</summary>
@@ -32,13 +35,14 @@ public static class GameModelRefKinds
         GameModelRefKind.Item => "Item model",
         GameModelRefKind.Prop => "Prop model",
         GameModelRefKind.LiveVisual => "Live visual",
+        GameModelRefKind.Model => "Model",
         _ => "Unknown model reference",
     };
 }
 
 /// <summary>
 /// A typed reference to a game model (since 0.2.0-dev.33.3). A <em>portable</em> reference (<see cref="Item(ItemId)"/>,
-/// <see cref="Prop(string)"/>) names a model by a stable Kiln key, never by memory: store it, put it in a definition or
+/// <see cref="Prop(string)"/>, <see cref="Model(Guid)"/>) names a model by a stable Kiln key, never by memory: store it, put it in a definition or
 /// send it to another player, and each game resolves it against its own copy of the same build. A
 /// <see cref="GameModelRefKind.LiveVisual"/> reference is borrowed from one live visual entity (Kiln's services hand them
 /// out, for example <c>CreatureAttachment.Model</c>): it carries that entity's exact incarnation and world session
@@ -58,6 +62,9 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
     private readonly EntityRef _instance; // LiveVisual
     private readonly ulong _session;      // LiveVisual
     private readonly byte _world;         // LiveVisual: the native world kind, 0 server world, 2 client world
+    private readonly Guid _model;         // Model
+
+    private GameModelRef(Guid model) : this(GameModelRefKind.Model, 0, null, default, 0, 0) => _model = model;
 
     private GameModelRef(GameModelRefKind kind, uint item, string? key, EntityRef instance, ulong session, byte world)
     {
@@ -78,9 +85,13 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
     /// <summary>True for <see cref="None"/>.</summary>
     public bool IsNone => Kind == GameModelRefKind.None;
 
-    /// <summary>True for an item or prop reference: safe to store, serialize and send to another player.
+    /// <summary>True for an item, prop or model reference: safe to store, serialize and send to another player.
     /// False for <see cref="None"/> and a live visual.</summary>
-    public bool IsPortable => Kind is GameModelRefKind.Item or GameModelRefKind.Prop;
+    public bool IsPortable => Kind is GameModelRefKind.Item or GameModelRefKind.Prop or GameModelRefKind.Model;
+
+    /// <summary>The model's GUID of a <see cref="GameModelRefKind.Model"/> reference; <see cref="Guid.Empty"/> otherwise.
+    /// Since 0.2.0-dev.33.28.</summary>
+    public Guid ModelId => Kind == GameModelRefKind.Model ? _model : Guid.Empty;
 
     /// <summary>The item of an <see cref="GameModelRefKind.Item"/> reference; <see cref="Kiln.ItemId.None"/> otherwise.</summary>
     public ItemId ItemId => Kind == GameModelRefKind.Item ? new ItemId(_item) : default;
@@ -88,14 +99,15 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
     /// <summary>The template name of a <see cref="GameModelRefKind.Prop"/> reference; null otherwise.</summary>
     public string? PropKey => Kind == GameModelRefKind.Prop ? _key : null;
 
-    /// <summary>The stable text form of a portable reference: <c>item:0x&lt;8 hex digits&gt;</c> or
-    /// <c>prop:&lt;template name&gt;</c>. <c>none</c> for <see cref="None"/> and <c>live</c> for a live visual (which has no
-    /// portable form). <see cref="TryParse"/> reads the first two back.</summary>
+    /// <summary>The stable text form of a portable reference: <c>item:0x&lt;8 hex digits&gt;</c>,
+    /// <c>prop:&lt;template name&gt;</c> or <c>model:&lt;GUID&gt;</c>. <c>none</c> for <see cref="None"/> and <c>live</c> for a
+    /// live visual (which has no portable form). <see cref="TryParse"/> reads all but <c>live</c> back.</summary>
     public string Key => Kind switch
     {
         GameModelRefKind.Item => $"item:0x{_item:x8}",
         GameModelRefKind.Prop => "prop:" + _key,
         GameModelRefKind.LiveVisual => "live",
+        GameModelRefKind.Model => "model:" + _model.ToString("D"),
         _ => "none",
     };
 
@@ -106,6 +118,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
         GameModelRefKind.Item => NameOrFallback(DisplayNames.Item(_item, null).Name, $"Item model 0x{_item:x8}"),
         GameModelRefKind.Prop => NameOrFallback(DisplayNames.FromDebugName(_key), "Prop model"),
         GameModelRefKind.LiveVisual => NameOrFallback(_key, "Live visual"),
+        GameModelRefKind.Model => "Model " + _model.ToString("N")[..8],
         _ => GameModelRefKinds.DisplayName(Kind),
     };
 
@@ -129,8 +142,18 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
         return new(GameModelRefKind.Prop, 0, propKey, default, 0, 0);
     }
 
+    /// <summary>The model with this GUID (a <c>keen::RenderModel</c>: one of the game's, or a mod's cooked model). The
+    /// GUID is checked when a service resolves the reference, not here. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="model">The model's GUID, not <see cref="Guid.Empty"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="model"/> is <see cref="Guid.Empty"/>.</exception>
+    public static GameModelRef Model(Guid model)
+    {
+        if (model == Guid.Empty) throw new ArgumentException("a model reference needs a model GUID", nameof(model));
+        return new(model);
+    }
+
     /// <summary>Reads the text form <see cref="Key"/> gives for a portable reference (<c>item:0x1234abcd</c>,
-    /// <c>item:305441741</c>, <c>prop:Prop_Lantern_01</c>) and <c>none</c>. False for anything else, including
+    /// <c>item:305441741</c>, <c>prop:Prop_Lantern_01</c>, <c>model:c6e8e512-...</c>) and <c>none</c>. False for anything else, including
     /// <c>live</c>.</summary>
     /// <param name="text">The text.</param>
     /// <param name="value">The reference; <see cref="None"/> when false is returned.</param>
@@ -151,6 +174,12 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
             value = new(GameModelRefKind.Item, id, null, default, 0, 0);
             return true;
         }
+        if (text.StartsWith("model:", StringComparison.Ordinal))
+        {
+            if (!Guid.TryParseExact(text.AsSpan(6), "D", out var id) || id == Guid.Empty || text.Length != 42) return false;
+            value = new(id);
+            return true;
+        }
         if (text.StartsWith("prop:", StringComparison.Ordinal) && ValidPropKey(text[5..], out _))
         {
             value = new(GameModelRefKind.Prop, 0, text[5..], default, 0, 0);
@@ -161,7 +190,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
 
     /// <inheritdoc/>
     public bool Equals(GameModelRef other) => Kind == other.Kind && _item == other._item && _session == other._session &&
-        _world == other._world && _instance == other._instance &&
+        _world == other._world && _instance == other._instance && _model == other._model &&
         (Kind == GameModelRefKind.LiveVisual || string.Equals(_key, other._key, StringComparison.Ordinal));
 
     /// <inheritdoc/>
@@ -169,7 +198,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Kind, _item, Kind == GameModelRefKind.LiveVisual ? null : _key,
-        _instance, _session, _world);
+        _instance, _session, HashCode.Combine(_world, _model));
 
     /// <summary>Equality (<see cref="Equals(GameModelRef)"/>).</summary>
     public static bool operator ==(GameModelRef a, GameModelRef b) => a.Equals(b);
