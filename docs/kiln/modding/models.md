@@ -515,7 +515,8 @@ own joints.
   game's animations, so none of their joints can swing. The root's parent stays animated (the anchor), a chain is 2 to 8 joints (more would overrun
   the game's fixed storage), no joint swings in two chains, nothing hangs below a swinging joint, bones are rigid and unit scale, links have a
   length and a chain is at most 32.7675 m long. **No clip of the skeleton animates a swinging joint**, root included (the clips steps and the
-  animations of the mod's blocks are read). A chain's `colliders` are at most 4 spheres, each naming a joint of the skeleton.
+  animations of the mod's blocks are read). A chain's `colliders` are at most 4 spheres, each naming a joint
+  of the skeleton that does not swing (a sphere follows its joint's animated pose, not the swing).
 - **Cloth and chains on one model:** a cloth vertex may not be weighted to a swinging joint (the cloth would follow the joint's animated pose,
   not the swing).
 - Not written, refused where asked: sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD, scaled physics.

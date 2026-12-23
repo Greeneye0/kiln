@@ -346,7 +346,8 @@ class Chains(Game, unittest.TestCase):
             ask([ball] * 5)
         with self.assertRaisesRegex(PH.PhysicsError, r"colliders\[0\]\.type: a chain collides with spheres only"):
             ask([{"type": "capsule", "a": {}, "b": {}}])
-        for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("wing", r"'wing' is not a joint of skeleton")):
+        for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("wing", r"'wing' is not a joint of skeleton"),
+                               ("p1", r"colliders\[0\]\.joint: joint 'p1' swings in .*chains\[0\]")):
             with self.assertRaisesRegex(steps.StepError, message):
                 self.cook(path, ask([dict(ball, joint=joint)]))
 
