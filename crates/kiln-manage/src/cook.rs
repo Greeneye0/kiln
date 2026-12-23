@@ -275,10 +275,11 @@ struct Tree {
     own_group: bool,
 }
 
-/// This process behind everything else: nice 19, on Linux the idle I/O class too, and the end of the launcher ends it
-/// (a tool of a background cook must not go on writing after the launcher closed). What it starts inherits the first two.
+/// This process behind everything else: nice 19, on Linux the idle I/O class too (macOS: throttled disk I/O), and the
+/// end of the launcher ends it (a tool of a background cook must not go on writing after the launcher closed). What it
+/// starts inherits the CPU and I/O priorities.
 #[cfg(unix)]
-fn lower_priority() {
+pub(crate) fn lower_priority() {
     // SAFETY: plain system calls on this process; what they answer is not needed.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
@@ -288,6 +289,16 @@ fn lower_priority() {
             const IOPRIO_IDLE: libc::c_int = 3 << 13;
             libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            const IOPOL_TYPE_DISK: libc::c_int = 0;
+            const IOPOL_SCOPE_PROCESS: libc::c_int = 0;
+            const IOPOL_THROTTLE: libc::c_int = 3;
+            unsafe extern "C" {
+                fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
+            }
+            setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
         }
     }
 }

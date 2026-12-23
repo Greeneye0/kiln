@@ -15,17 +15,19 @@ import threading
 import time
 from pathlib import Path
 
-from cook import pool  # tools/modelcook
+from cook import places, pool  # tools/modelcook
 
 from .skeleton import SYNTHETIC_ROOT
 
 ENV = "KILN_COOK_CLIPS"
+ENV_LOW = "KILN_COOK_LOW"
 ARG = "--cook-clips"
 REQ_MAGIC = b"KCC1"
 RESP_MAGIC = b"KCR1"
 STATUS_FALLBACK = 0
 STATUS_OK = 1
 STUCK = pool.STUCK  # seconds to wait for one clip before ending the helper and falling back to Python
+NATIVE_PER_THREAD = 64 << 20  # compiled clip cooker shares one GLB across threads (~100-200 MiB total)
 MAX_RAW_LEN = 256 << 20  # 256 MiB cap for a single clip payload
 MAX_WARNINGS = 1024
 MAX_WARN_LEN = 64 << 10
@@ -33,6 +35,8 @@ READ_CHUNK = 1 << 20
 
 _DISABLED = set()
 _DISABLED_LOCK = threading.Lock()
+_REAL_METER_CLS = places.BusyMeter
+_REAL_METER = places.BusyMeter()
 
 _U8 = struct.Struct("<B")
 _U32 = struct.Struct("<I")
@@ -213,12 +217,15 @@ def _is_glb(path):
 class Native:
     """Drives one `<kiln> --cook-clips` process for a clips step, with the same `result(n)` / `close()` shape as `pool.Farm`."""
 
-    def __init__(self, proc, req, count, exe="", warn=None):
+    def __init__(self, proc, req, count, exe="", warn=None, held_places=None, play=False):
         self.proc = proc
         self.req = req
         self.count = count
         self.exe = exe
         self.warn = warn or _say
+        self.places = held_places
+        self._play = play
+        self._places_lock = threading.Lock()
         self.cond = threading.Condition()
         self.done = {}
         self.want = 0
@@ -232,6 +239,13 @@ class Native:
         self.writer.start()
         self.thread = threading.Thread(target=self._drive, daemon=True)
         self.thread.start()
+
+    def _release_places(self):
+        with self._places_lock:
+            pl = self.places
+            self.places = None
+        if pl is not None:
+            pl.close()
 
     def _write_stdin(self):
         try:
@@ -279,6 +293,7 @@ class Native:
                 for i in range(self.count):
                     self.done.setdefault(i, None)
                 self.cond.notify_all()
+            self._release_places()
 
     def _kill_locked(self):
         try:
@@ -299,6 +314,9 @@ class Native:
                 t = time.monotonic()
                 self.cond.wait(0.5)
                 waited += min(time.monotonic() - t, 1.0)
+                if os.name == "nt" and not self._play and self.places is not None and self.places.is_play():
+                    self._play = True
+                    places.set_priority(self.proc, True)
                 if n in self.done or waited < STUCK:
                     continue
                 say = not (self.closed or self.warned)
@@ -354,11 +372,15 @@ class Native:
                 self.proc.stdout.close()
             except OSError:
                 pass
+        self._release_places()
 
 
-def start(path, doc, sk, rt, jobs, wanted=0, warn=None):
+def start(path, doc, sk, rt, jobs, wanted=0, warn=None, folder=None):
     """Start the compiled clip helper for a step if `KILN_COOK_CLIPS` points to a usable binary and at least one
-    job is eligible; otherwise return `None` so the caller uses Python."""
+    job is eligible; otherwise return `None` so the caller uses Python.
+
+    When `wanted == 0`, draws its worker thread count and locks from `cook.places` so compiled clips share places
+    with other cooks, expand to `threads - 1` at normal priority during Play, and cap to <= 2 when another game runs."""
     exe = os.environ.get(ENV, "").strip()
     if not exe or not jobs:
         return None
@@ -373,20 +395,51 @@ def start(path, doc, sk, rt, jobs, wanted=0, warn=None):
     path = Path(path)
     if not _is_glb(path):
         return None
-    threads = min(wanted, len(jobs)) if wanted > 0 else min(max(1, pool.threads() // 2), len(jobs))
+    pl = None
+    if wanted > 0:
+        threads = min(wanted, len(jobs))
+        play = places.is_play(folder)
+    else:
+        busy_fn = _REAL_METER.busy if places.BusyMeter is _REAL_METER_CLS else None
+        pl = places.Places(
+            folder=folder,
+            each=NATIVE_PER_THREAD,
+            min_each=NATIVE_PER_THREAD,
+            threads_fn=pool.threads,
+            free_memory_fn=pool.free_memory,
+            busy_fn=busy_fn,
+        )
+        cap = pl.cap(force_play=True)
+        play = pl.is_play()
+        fds = pl.take_more(min(cap, len(jobs)), force_play=True)
+        threads = max(1, len(fds))
     try:
         req = _pack_request(path, doc, sk, rt, jobs, threads)
     except (TypeError, ValueError, struct.error, UnicodeEncodeError):
+        if pl is not None:
+            pl.close()
         return None
     if req is None:
+        if pl is not None:
+            pl.close()
         return None
     kw = {}
     if os.name == "nt":
-        # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-        kw["creationflags"] = 0x08000000 | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        # CREATE_NO_WINDOW | (normal at Play, BELOW_NORMAL in background)
+        low = 0 if play else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        kw["creationflags"] = 0x08000000 | low
+    else:
+        env = dict(os.environ)
+        if play:
+            env.pop(ENV_LOW, None)
+        else:
+            env[ENV_LOW] = "1"
+        kw["env"] = env
     try:
         proc = subprocess.Popen([exe, ARG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
     except OSError as e:
+        if pl is not None:
+            pl.close()
         _disable(exe, f"animcook: compiled clip helper could not start ({type(e).__name__}: {e}): falling back to Python", warn)
         return None
-    return Native(proc, req, len(jobs), exe=exe, warn=warn)
+    return Native(proc, req, len(jobs), exe=exe, warn=warn, held_places=pl, play=play)

@@ -95,6 +95,10 @@ pub fn is_cli_arg_os(args: &[OsString]) -> bool {
 
 /// Entry point for `<program> --cook-clips`: reads stdin, streams results to stdout, returns exit code.
 pub fn run_stdio() -> i32 {
+    #[cfg(unix)]
+    if std::env::var_os("KILN_COOK_LOW").is_some_and(|v| v == "1") {
+        crate::cook::lower_priority();
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     match run_request(BufReader::new(stdin.lock()), BufWriter::new(stdout.lock())) {
