@@ -23,6 +23,9 @@ inline constexpr uint32_t DeadlineClocks = 300;
 // takes 128 seconds, and the hold lasts 150.
 inline constexpr uint32_t GroundedClocks = 15;
 inline constexpr uint32_t LandingClocks = 150 * 60;
+// How long the game's own rescue leaves a rider alone who got off and isn't placed (in_care): a seat-height drop, not the
+// whole hold. Whoever hangs in rock after that is the game's to rescue; the fall protection goes on.
+inline constexpr uint32_t CareClocks = 300;
 // Forced off in the air, or SafeFall there: how many steps the one look at the rider's own body box may go without an
 // answer. A step whose one query went to somebody else, or ran out of its budget (Busy), is no look and doesn't count,
 // for at most LookWaits steps: as many as there can be other riders to look at.
@@ -147,11 +150,11 @@ class Recovery {
     std::atomic<KilnHandle>& writable(Slot& slot) { return writable_[&slot - slots_.data()]; }
 
     // Kiln still sees to where this rider ends up: on the seat, and off it until the search for a spot is over (the
-    // rider stands, or is released where it is). A rider who isn't placed gets LandingClocks to come down.
+    // rider stands, or is released where it is). A rider who isn't placed gets CareClocks to come down.
     static bool cared_for(const Slot& slot, uint32_t clock) {
         if (!slot.token) return false;
         if (!slot.detached || slot.phase != Phase::Falling) return true;
-        return !placeable(slot) && clock - slot.since < LandingClocks;
+        return !placeable(slot) && clock - slot.since < CareClocks;
     }
 
     void care(const Slot& slot, bool on) {

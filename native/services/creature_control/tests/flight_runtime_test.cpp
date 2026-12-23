@@ -4713,11 +4713,11 @@ void test_water_ends_a_flight() {
         CHECK(h.register_flight());
         auto& body = h.add_entity(3405);
         body.position = {0, 20, 0};
-        const auto a = armed(h, 3405);
+        const auto a = armed(h, 3405);  // and one that only uses the calls of 33.27: 1.0 has one rule for every flight
         body.actor_flags = kReadyBit;
         body.moves = kSwims;
         h.tick(3);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3405));
     }
 }
 
@@ -5175,7 +5175,7 @@ void test_flight_ends_when_nobody_can_steer() {
         const auto lines = flight_lines();
         CHECK(says(lines, 1, "10 s") && lines[0].find("TakingOff -> TimedOut") != std::string::npos);
     }
-    // A flight that never used a call of 33.28 ends at once, as in 33.27. Only the line is new.
+    // A flight that only uses the calls of 33.27 is waited for as well: 1.0 has one rule for every flight.
     for (const bool followed : {false, true}) {
         Harness h;
         CHECK(h.register_flight());
@@ -5188,11 +5188,11 @@ void test_flight_ends_when_nobody_can_steer() {
         body.actor_flags = kFlyingBit;
         h.tick();
         if (followed) h.look(a);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
-        CHECK(says(flight_lines(), 1, "not ready for gameplay"));
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3415));
+        CHECK(says(flight_lines(), 1, "not ready"));
         body.actor_flags = kReadyBit | kFlyingBit;
         h.tick(5);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3415));
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && h.inspect(a).result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3415));
     }
 }
 

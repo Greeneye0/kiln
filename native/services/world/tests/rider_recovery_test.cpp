@@ -828,8 +828,8 @@ struct Game {
 
 static constexpr Key rider{1, 3, 11, 12};
 
-static KilnHandle forced(Recovery& service, Game& game, uint32_t clock) {
-    const auto token = service.begin(rider, 1, game);
+static KilnHandle forced(Recovery& service, Game& game, uint32_t clock, Seat seat = {}) {
+    const auto token = service.begin(rider, 1, game, seat);
     assert(token);
     assert(service.prepare(token, true, clock, game));
     service.detached(token);
@@ -997,15 +997,15 @@ static void flight_protection_cases() {
         assert(game.falls.empty());
         service.detached(token, game);
         assert(game.falls == std::vector<bool>{true});
-        for (uint32_t clock = 102; clock < 100 + 2 * LandingClocks; ++clock) {
+        for (uint32_t clock = 102; clock < 100 + 2 * CareClocks; ++clock) {
             service.tick(clock, game);
             assert(service.outcome(token) == Outcome::None && !game.releases);
         }
         // The creature went on with a forced end of its own (it died): that one places nobody either.
-        assert(service.prepare(token, true, 100 + 2 * LandingClocks, game));
+        assert(service.prepare(token, true, 100 + 2 * CareClocks, game));
         game.here = stands;
-        if (stands) service.tick(101 + 2 * LandingClocks, game);
-        else service.tick(100 + FallClocks, game);
+        if (stands) service.tick(101 + 2 * CareClocks, game);
+        else service.tick(100 + LandingClocks, game);
         assert(service.outcome(token) == (stands ? Outcome::Standing : Outcome::Released) && game.releases == 1);
         assert(!game.looks && game.moves.empty() && game.falls.size() == 1 && !service.faulted());
     }
@@ -1290,14 +1290,14 @@ static void care_cases() {
         game.air = air;
         const auto token = service.begin(rider, 1, game, flyer);
         assert(token && cared(service));
-        for (uint32_t clock = 1; clock < 2 * FallClocks; clock += 97) {
+        for (uint32_t clock = 1; clock < 2 * LandingClocks; clock += 97) {
             game.state = clock % 3 ? Live::Same : Live::Unknown;
             game.protection_ok = clock % 5 != 0;
             service.tick(clock, game);
             assert(cared(service));
         }
     }
-    // The player gets off (nobody is moved): until they stand, or for LandingClocks. In the air the fall protection goes
+    // The player gets off (nobody is moved): until they stand, or for CareClocks. The fall protection goes
     // on longer, and the game's rescue is back for whoever then hangs in rock.
     for (const bool air : {false, true}) for (const bool stands : {false, true}) {
         Recovery service;
@@ -1309,14 +1309,14 @@ static void care_cases() {
         assert(cared(service));
         service.detached(token, game);
         assert(cared(service));
-        for (uint32_t clock = 102; clock < 100 + LandingClocks; ++clock) {
+        for (uint32_t clock = 102; clock < 100 + CareClocks; ++clock) {
             service.tick(clock, game);
             assert(cared(service));
         }
         game.here = stands;
-        service.tick(100 + LandingClocks, game);
+        service.tick(100 + CareClocks, game);
         assert(!cared(service));
-        assert(service.outcome(token) == (stands ? Outcome::Standing : air ? Outcome::None : Outcome::Released));
+        assert(service.outcome(token) == (stands ? Outcome::Standing : Outcome::None));
     }
     // A removal nobody confirms: the rider still sits there.
     {
@@ -1325,10 +1325,10 @@ static void care_cases() {
         game.air = true;
         const auto token = service.begin(rider, 1, game, flyer);
         assert(service.prepare(token, false, 100, game));
-        service.tick(100 + 2 * LandingClocks, game);
+        service.tick(100 + 2 * CareClocks, game);
         assert(cared(service));
         service.detached(token, game);
-        service.tick(101 + 2 * LandingClocks, game);
+        service.tick(101 + 2 * CareClocks, game);
         assert(!cared(service));
     }
     // SafeFall in the air and a forced end: Kiln's own rescue looks for a spot. In care until the rider stands on it, or
@@ -1449,7 +1449,7 @@ static void care_cases() {
         service.detached(first);
         service.tick(101, game);
         assert(service.begin(rider, 3, game) && service.in_care(1) && service.in_care(2));
-        service.tick(100 + 2 * LandingClocks, game);
+        service.tick(100 + 2 * CareClocks, game);
         assert(service.in_care(1) && service.in_care(2));
         assert(service.end_terminal(service.token_of(rider), game));
         assert(!service.in_care(1) && service.in_care(2));
