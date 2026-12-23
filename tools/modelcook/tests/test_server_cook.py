@@ -222,6 +222,29 @@ class ServerCook(unittest.TestCase):
             self.assertFalse(R.needs_cook(self.root / name / "assets/cook.json"), name)
         self.assertEqual(outside_cooked(self.root / "mod-creature-server"), outside_cooked(self.root / "mod-creature-client"))
 
+    def test_a_server_describes_a_model_on_a_skeleton_of_the_game(self):
+        """A step of the recipe may put a body on a game skeleton ("@input"); the player's is for worn looks, and those are not described."""
+        from cook import steps
+        golem = self._creature("mod-game-skeleton-source")
+        target = R._target(json.loads(golem.read_text()), {"skeleton": "golem"}, {}, None, self.t, golem.parent, golem)
+        look = {"op": "model", "gltf": "src/golem.glb", "base": "model", "mode": "new"}
+        inputs = dict(self.recipe["inputs"], bones={"guid": F.BASE_VISUAL, "type": "keen::ecs::TemplateResource"})
+        steps_ = [dict(look, name="there", skeleton="@bones"), dict(look, name="worn", skeleton="@player"), dict(look, gltf="src/sword.gltf", name="piece", skeleton="@bones", attach="j1")]
+        sides = {}
+        for side, game in (("client", self.client), ("server", self.server)):
+            r = F.write_mod(self.root / f"mod-game-skeleton-{side}", dict(self.recipe, inputs=inputs, steps=steps_))
+            # the made-up games have no skeleton: the input is another resource they do have, read as one
+            with mock.patch.object(R, "HIERARCHY", "keen::ecs::TemplateResource"), mock.patch.object(steps, "game_target", lambda k, t, g: target), \
+                    mock.patch.object(steps, "global_scale_of", lambda k, t, g: 1.0):
+                self.assertTrue(R.run(r, game, self.t, update_manifest=True)["ok"], side)
+            sides[side] = {f.name: json.loads(f.read_text()) for f in (r.parent / "cooked").glob("*.model.json")}
+            self.assertFalse(R.needs_cook(r), side)
+        self.assertEqual(sorted(sides["client"]), ["piece.model.json", "there.model.json", "worn.model.json"])
+        self.assertEqual(list(sides["server"]), ["there.model.json"])
+        there = sides["server"]["there.model.json"]
+        self.assertEqual(there.pop("skipped"), "server")
+        self.assertEqual(there, {k: sides["client"]["there.model.json"][k] for k in there})
+
     def test_a_servers_cook_without_the_description_is_done_again(self):
         """One by an older Kiln: its report is fresh in all else, and no creature of the mod could be defined there."""
         r = self._creature("mod-creature-old")
