@@ -390,7 +390,7 @@ public sealed partial class WaterTests
         var r = Finish(kiln, task);
         Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason); Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
         kiln.Step(2);
-        Assert.False(mod.Context.Alive, "error the waiting water edit kept the mod from unloading");
+        Assert.Equal(ModState.Unloaded, mod.State);
     }
 
     [Theory]
