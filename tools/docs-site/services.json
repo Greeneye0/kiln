@@ -853,6 +853,10 @@
         {
           "name": "villagers.walk",
           "members": 1
+        },
+        {
+          "name": "visuals.creature_model",
+          "members": 1
         }
       ],
       "samples": [
@@ -2262,6 +2266,10 @@
         {
           "name": "visuals.creature_attachments",
           "members": 2
+        },
+        {
+          "name": "visuals.creature_model",
+          "members": 1
         },
         {
           "name": "visuals.equipment",
