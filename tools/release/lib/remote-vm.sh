@@ -15,6 +15,12 @@ LLVM=23.1.5 LLVM_SHA=f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8
 DOTNET=10.0.114 DOTNET_SHA512=65d2ea31a31e2fc7e677aad7ac84a42f85dd8383cdd9060f75c469ac553a08fce18c1cb76db92ab0ae84505c72278fd55568f46d6595e6a121d2fd9f0bd024df
 CMAKE=4.5.1 CMAKE_SHA=83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d
 NINJA=1.13.2 NINJA_SHA=5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
+# checks.sh installs the Windows setups and runs the launcher's self-test under Wine: Ubuntu's Wine 9 crashes in it, so
+# WineHQ's build of the PC's version (sums from its signed package lists), in a folder of its own beside the machine's.
+WINE=11.23 WINE_DEBS=(
+  "wine-staging-amd64 amd64 c0aa5cf2a5f5bb87e34299a519e18a5deefe48e4cac9c435fd6df4c207001b90"
+  "wine-staging amd64 ce63839ed1e1217fdefe8194f73529ab4aaa318713eea9f6ee2b7c14d741aeac"
+  "wine-staging-i386 i386 4136e836b4910ca74a4cfb2dda16e1c8344ad215c00ada218a3278bf02ad92a8")
 # what `cargo` and `rustc` are on the PC, whatever RUSTUP_TOOLCHAIN says (mise's shims put its own version first): the Windows
 # files of a release are built with it. The Linux files are built in the container, with the Dockerfile's RUST_VERSION.
 RUST_WINDOWS=1.100.1
@@ -58,6 +64,17 @@ get_cmake() {
   fetch "https://github.com/ninja-build/ninja/releases/download/v$NINJA/ninja-linux.zip" $NINJA_SHA "$sdk/ninja.zip" || return 1
   unzip -q -o "$sdk/ninja.zip" -d "$d/bin" && rm -f "$sdk/cmake.tgz" "$sdk/ninja.zip" && touch "$d/ok"
 }
+get_wine() {
+  [[ -f $sdk/wine-$WINE/ok ]] && return
+  local d=$sdk/wine-$WINE p n a sum
+  rm -rf "$d" && mkdir -p "$d"
+  for p in "${WINE_DEBS[@]}"; do
+    read -r n a sum <<<"$p"
+    fetch "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine-staging/${n}_$WINE~noble-1_$a.deb" "$sum" "$sdk/$n.deb" || return 1
+    dpkg-deb -x "$sdk/$n.deb" "$d" && rm -f "$sdk/$n.deb" || return 1
+  done
+  [[ $("$d/opt/wine-staging/bin/wine" --version) == "wine-$WINE "* ]] && touch "$d/ok"
+}
 get_rust() {
   rustup run $RUST_WINDOWS rustc --version >/dev/null 2>&1 \
     && rustup target list --toolchain $RUST_WINDOWS --installed | grep -qx x86_64-pc-windows-msvc && return
@@ -84,7 +101,7 @@ if [[ $cmd == prepare ]]; then
   sudo mkdir -p "${own[@]}" && sudo chown "$(id -u):$(id -g)" "${own[@]}"
   exec {lk}>>"$sdk/.lock"; flock "$lk"
   t0=$SECONDS pids=() bad=0
-  for p in llvm dotnet cmake rust apt; do { "get_$p" && say "$p ready ($((SECONDS - t0)) s)"; } & pids+=($!); done
+  for p in llvm dotnet cmake wine rust apt; do { "get_$p" && say "$p ready ($((SECONDS - t0)) s)"; } & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || bad=1; done
   ((bad == 0)) || die "a tool of the toolchain did not install (the ones not named above)"
   ensure_docker || die "docker does not answer"
@@ -98,7 +115,7 @@ name=${3:-}
 mapfile -t args <"$base/$name/in/args"
 mapfile -t pass <"$base/$name/in/env"   # NAME=value lines
 for v in "${pass[@]}"; do case ${v%%=*} in KILN_VM_WORK|KILN_GLIBC_DIR|CARGO_BUILD_BUILD_DIR) declare "${v%%=*}=${v#*=}" ;; esac; done
-for d in "llvm-$LLVM" "dotnet-$DOTNET" "cmake-$CMAKE"; do [[ -f $sdk/$d/ok ]] || die "$d is missing: remote-vm.sh prepare first"; done
+for d in "llvm-$LLVM" "dotnet-$DOTNET" "cmake-$CMAKE" "wine-$WINE"; do [[ -f $sdk/$d/ok ]] || die "$d is missing: remote-vm.sh prepare first"; done
 ensure_docker || die "docker does not answer"
 work=${KILN_VM_WORK:?} glibc=${KILN_GLIBC_DIR:?} build_dir=${CARGO_BUILD_BUILD_DIR:-}
 for d in "$work" "$glibc" ${build_dir:+"${build_dir%%/\{*}"}; do
@@ -111,6 +128,7 @@ for t in cargo rustc rustdoc; do
   printf '#!/bin/sh\nRUSTUP_TOOLCHAIN=%s exec %s/.cargo/bin/%s "$@"\n' "$RUST_WINDOWS" "$runner_home" "$t" >"$bin/$t"
 done
 printf '#!/bin/sh\nexec %s/.cargo/bin/rustup "$@"\n' "$runner_home" >"$bin/rustup"
+for t in wine wineserver winepath; do printf '#!/bin/sh\nexec %s/opt/wine-staging/bin/%s "$@"\n' "$sdk/wine-$WINE" "$t" >"$bin/$t"; done
 chmod 755 "$bin"/*
 py=$(dirname "$(command -v python3)")
 say "ShroudForge's source"
