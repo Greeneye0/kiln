@@ -3522,9 +3522,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 const FieldSpec* f = rs ? rs->field(name) : nullptr;
                 return f && f->joined_client != "localOnly" && (r.backend == map::Backend::Boot || r.backend == map::Backend::Hook) && r.client_needs;
             };
-            // a raw path has no row: it is compared when any of its registry's fields is
+            // a raw path has no row: it is compared when its registry allows raw paths and any of its boot fields is
             if (is_raw_field(field))
-                return std::any_of(reg->second.rows.begin(), reg->second.rows.end(), [&](const auto& x) { return compared(x.first, x.second); });
+                return rs && rs->raw &&
+                       std::any_of(reg->second.rows.begin(), reg->second.rows.end(),
+                                   [&](const auto& x) { return x.second.backend == map::Backend::Boot && compared(x.first, x.second); });
             std::string g = generic_path(field);
             auto row = reg->second.rows.find(g);
             if (row == reg->second.rows.end() && g.size() > 2 && g.ends_with("[]")) row = reg->second.rows.find(g.substr(0, g.size() - 2));

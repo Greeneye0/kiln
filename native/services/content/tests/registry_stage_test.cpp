@@ -1084,13 +1084,17 @@ void raw_paths_at_start(const std::string& dir) {
               sk.is_object() && sk.value("raw", false),
           "a server leaves the client's registry alone: " + away.report.dump().substr(0, 600));
 
-    // a registry of the game's code (hooks) takes no raw paths: refused by name
-    const Start hooks = run("server", {json::array({raw("game:limits", "anything", 1, "limits")})});
+    // a registry of the game's code (hooks) takes no raw paths: refused by name, and never suppresses bootSync
+    const Start hooks = run("server", {json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                                    raw("game:limits", "anything", 1, "limits")})});
     const std::string hwhy = hooks.report["refused"].is_array() && !hooks.report["refused"].empty() ? hooks.report["refused"][0].value("reason", "") : std::string();
     check(hooks.planned == 0 && hooks.report["counts"]["refused"] == 1 &&
               hwhy.find("limits[game:limits]") != std::string::npos && hwhy.find("\"anything\"") != std::string::npos &&
               hwhy.find("use its Kiln fields") != std::string::npos,
           "limits: refused by registry, entry, path and alternative: " + hooks.report["refused"].dump());
+    check(hooks.report.contains("bootSync") && hooks.report["bootSync"].is_object() &&
+              hooks.report["bootSync"]["fields"].contains("balance.levelCap"),
+          "refused raw edit on raw-refused limits must not suppress bootSync: " + hooks.report.value("bootSync", json()).dump());
 
     // the join: a shared registry's raw value is compared like its fields, a player's own registry's is not
     auto shared = [&](const json& seed, const json& size) {
