@@ -93,6 +93,8 @@ public sealed partial class VillagerMindRuntimeTests
         Assert.True(first());
         Steps(50);
         Assert.Empty(_game.Calls);
+        _game.NowMs += VillagerMinds.SoonMs;  // it had him for a while: the next one waits for nothing (the ones that end soon: below)
+        Steps(1);
         // a command, a Follow, a fight, a routine: the first step he is another's, and in that step already the brain may do nothing
         _game.Has = false;
         Assert.False(first());
@@ -104,6 +106,77 @@ public sealed partial class VillagerMindRuntimeTests
         Assert.Contains("brain+ 40", Took());
         Assert.False(first());              // the control of the one before
         Assert.True(_game.BrainCurrent!());
+    }
+
+    [Fact]
+    public void Brains_that_keep_ending_soon_are_started_less_and_less_often_and_the_log_says_so_once()
+    {
+        Lives(Civilian(brain: true), Him);
+        _game.Has = true;
+        Steps(2);
+        Assert.Equal(["hold 40", "brain+ 40"], Took());
+        long Next()  // something wants him now: how long until his next brain
+        {
+            _game.Has = false;
+            Steps(1);
+            Assert.Equal(["brain- 40", "free 40"], Took());  // his worker is free: he goes on with his day meanwhile
+            _game.Has = true;
+            var ended = _game.NowMs;
+            while (_game.Calls.Count == 0 && _game.NowMs < ended + 600_000)
+            {
+                _game.NowMs += 100;
+                Steps(1);
+            }
+            Steps(1);
+            Assert.Equal(["hold 40", "brain+ 40"], Took());
+            return _game.NowMs - ended;
+        }
+        Assert.Equal(1000, Next());
+        Assert.Empty(_game.Logs);  // once is a talk
+        Assert.Equal([2000L, 4000, 8000, 16000, 32000, 60000, 60000, 60000], Enumerable.Range(0, 8).Select(_ => Next()).ToArray());
+        Assert.Contains("his brains keep ending early", Assert.Single(_game.Logs), StringComparison.Ordinal);
+        // one that has him for a while: the next begins as soon as he is a brain's again, and the waits begin anew
+        _game.NowMs += VillagerMinds.SoonMs;
+        _game.Has = false;
+        Steps(1);
+        _game.Has = true;
+        Steps(1);
+        Assert.Equal(["brain- 40", "brain+ 40"], Took());
+        _game.NowMs += VillagerMinds.SoonMs - 1;
+        Assert.Equal(1000, Next());
+        Assert.Equal(2000, Next());
+        Assert.Single(_game.Logs);
+    }
+
+    // As it was on a server: being driven by the brain took him from the brain, so it started and stopped four times a second, each time with a
+    // movement lease of its own, until no lease was left. Whatever does that again: a few starts in ten minutes, and he lives his day between them.
+    [Fact]
+    public void A_brain_that_loses_him_by_driving_him_does_not_start_over_and_over()
+    {
+        Lives(Civilian(brain: true), Him);
+        _game.Has = _game.LostWhenDriven = true;
+        for (var i = 0; i < 10 * 60 * 24; i++)
+        {
+            _game.NowMs += 42;
+            Steps(1);
+        }
+        Assert.InRange(_game.Calls.Count(c => c == "brain+ 40"), 6, 18);
+        Assert.Single(_game.Logs);
+    }
+
+    [Fact]
+    public void A_lease_that_ends_soon_again_and_again_is_asked_for_less_often_too()
+    {
+        Lives(Civilian(brain: true), Him);
+        _game.Has = true;
+        for (var i = 0; i < 10 * 60 * 24; i++)
+        {
+            _game.NowMs += 42;
+            _game.Lease = _game.Calls.LastOrDefault() != "brain+ 40";  // granted, and gone in the next step
+            Steps(1);
+        }
+        Assert.InRange(_game.Calls.Count(c => c == "brain+ 40"), 6, 18);
+        Assert.Contains("its movement lease ended", Assert.Single(_game.Logs), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -220,7 +293,7 @@ public sealed partial class VillagerMindRuntimeTests
 
     private sealed partial class FakeGame
     {
-        public bool Has, Lease = true;
+        public bool Has, Lease = true, LostWhenDriven;
         public double? Saved;
         public string? HoldWhy;
         public Action? Threw;
@@ -235,7 +308,7 @@ public sealed partial class VillagerMindRuntimeTests
             return HoldWhy;
         }
         public void EndHold(Villager v) => Calls.Add($"free {v.Entity.Value}");
-        public bool BrainHas(EntityId e) => Has;
+        public bool BrainHas(EntityId e) => Has && !(LostWhenDriven && Calls.LastOrDefault() == $"brain+ {e.Value}");
         public bool Drive(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody, Action threw)
         {
             Threw = threw;

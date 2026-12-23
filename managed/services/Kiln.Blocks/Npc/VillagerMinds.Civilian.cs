@@ -6,8 +6,10 @@
 //                   VillagerHolds.Brain.cs has the order): asked in every step, never kept. While it says yes the brain has the movement
 //                   lease; with the first no it stops and the lease ends, so the game's own steering walks him again. Each time he is the
 //                   brain's again a new brain starts.
-// A lease that is refused or fails: his worker goes on with his day, and the brain is tried again after RetryMs. A brain that throws is not
-// started again on him: he lives his day until the NPC is defined anew or the world is loaded again.
+// A lease that is refused or fails: his worker goes on with his day, and the brain is tried again after RetryMs. A brain that ends soon after it
+// began, whatever ended it: he goes on with his day too, and it is tried again after AskMs, then after twice as long each time, up to MostMs; one
+// that drove him for SoonMs starts that over. So nothing that keeps ending his brains makes him start and stop all the time. A brain that throws
+// is not started again on him: he lives his day until the NPC is defined anew or the world is loaded again.
 using System.Globalization;
 
 namespace Kiln;
@@ -15,14 +17,16 @@ namespace Kiln;
 internal static partial class VillagerMinds
 {
     // kiln-game-value: not a game value: Kiln's own timing, in milliseconds: how often a hold, or layers that are not on, are asked for
-    // again (AskMs), and when a lease that was refused or failed is tried again (RetryMs)
-    internal const long AskMs = 1000, RetryMs = 5000;
+    // again (AskMs), when a lease that was refused or failed is tried again (RetryMs), under what age a brain that ended is one that ended soon
+    // (SoonMs: more than the 5 s its lease may wait for his body), and the longest wait after such a one (MostMs)
+    internal const long AskMs = 1000, RetryMs = 5000, SoonMs = 10_000, MostMs = 60_000;
 
     private sealed class Civil
     {
         public Villager? Held;  // his worker rests for the brain whenever it can: until EndHold
         public object? Run;     // the brain that drives him now
         public long NextAskMs, NextApplyMs;
+        public long BeganMs, WaitMs;  // when the brain that drives him began, and how long he was left alone after the last that ended soon
         public bool Threw;
     }
 
@@ -52,10 +56,17 @@ internal static partial class VillagerMinds
         if (l.Driven)
         {
             if (has && Game.Drives(m, v)) return;
-            var lost = has;  // he is the brain's, and it has him no more: its lease ended
             StopCivilian(l, v);
-            if (!lost) return;
-            NoLease(l, c, now, "its movement lease ended");
+            c.WaitMs = now - c.BeganMs >= SoonMs ? 0 : Math.Clamp(2 * c.WaitMs, AskMs, MostMs);
+            if (has) NoLease(l, c, now, "its movement lease ended");  // he is the brain's, and it has him no more
+            else if (c.WaitMs > 0)
+            {
+                EndHold(c);
+                c.NextAskMs = now + c.WaitMs;
+                // one that ends soon is nothing to speak of (somebody talked to him), a second right after it is
+                if (c.WaitMs > AskMs)
+                    Warn(l, "soon", LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: his brains keep ending early: something else wanted {v} less than {SoonMs / 1000} s after each of the last two began. He goes on with his day, and while that is so Kiln waits longer before each new start, up to {MostMs / 1000} s");
+            }
             return;
         }
         if (!has)
@@ -75,6 +86,7 @@ internal static partial class VillagerMinds
         var run = c.Run = new object();
         var life = l.Incarnation;
         l.Driven = true;
+        c.BeganMs = now;
         var started = Game.Drive(m, v, () => ReferenceEquals(c.Run, run) && Current(l, v) && Game.BrainHas(v), () => life == l.Incarnation && SameBody(l, v), () => c.Threw = true);
         if (started && !c.Threw) return;
         StopCivilian(l, v);
@@ -86,8 +98,8 @@ internal static partial class VillagerMinds
     private static void NoLease(Live l, Civil c, long now, string what)
     {
         EndHold(c);
-        c.NextAskMs = now + RetryMs;  // with no hold he is asked for again only then
-        Warn(l, "lease", LogLevel.Warn, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: his brain does not drive {l.Villager}: {what}. He goes on with his day, and Kiln tries again every {RetryMs / 1000} s");
+        c.NextAskMs = now + Math.Max(RetryMs, c.WaitMs);  // with no hold he is asked for again only then
+        Warn(l, "lease", LogLevel.Warn, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: his brain does not drive {l.Villager}: {what}. He goes on with his day, and Kiln tries again after {RetryMs / 1000} s, later each time his brain ends soon");
     }
 
     private static void StopCivilian(Live l, EntityId v)

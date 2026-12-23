@@ -567,6 +567,8 @@ Blocks.Define("mara", new NpcBlock
 summon), `Follow`, `Stay`, `HoldAt`, `WalkTo`, and a [fight order](../services/villager-combat.md) if his body can fight.
 The brain stops (`Stop`) when one of them starts, and a new one starts (`Start`) when it is over. So keep what it has to remember
 outside the brain. A routine never lets go of him, so a brain together with `routine` is an error.
+If a brain had him for less than 10 seconds, he goes on with his day first and the next one starts after 1 second. When that
+happens again and again, Kiln waits twice as long each time, up to a minute, and kiln.log says so once.
 
 - While the brain drives him, his own day rests. He doesn't work, sit, go to bed, avoid water or step aside for a player who
   builds, unless your brain does it.
