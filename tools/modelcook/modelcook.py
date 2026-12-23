@@ -209,6 +209,16 @@ def _runs_animcook(mod_dir):
     return False
 
 
+def _has_model_steps(real):
+    """The recipe there names another tool as its own and has model steps: that tool runs modelcook for them, and its run takes in whatever the
+    blocks name beside them (recipe.load). A looks run after it knows none of those steps: it would make a body's model once more, with the
+    glTF's own materials, and write their blocks/<stem>.materials.json into a mod that ships without them."""
+    if not real.exists():
+        return False
+    doc = json.loads(real.read_text(encoding="utf-8-sig"))
+    return any(recipe.tool_of(doc, st) == recipe.TOOL for st in doc.get("steps", []))
+
+
 def _creature(a, real):
     """A body or an animation with files in blocks/*.json and no recipe that cooks it: writes assets/cook.json (or makes the one of the
     sound blocks, soundcook `blocks`, run the animation cook too) and cooks it. A recipe of the modder's own is not rewritten, and neither is an installed mod (cmd_looks)."""
@@ -249,7 +259,7 @@ def cmd_looks(a):
             return _creature(a, real)
         print("blocks/*.json have a body or an animation with files, and no recipe of the mod cooks it: only its author can add one "
               "(kiln cook in the mod's project writes assets/cook.json, which the mod then ships)")
-    if not recipe.own_steps(asked):
+    if not recipe.own_steps(asked) or _has_model_steps(real):
         print("no looks")
         return 0
     if a.check:

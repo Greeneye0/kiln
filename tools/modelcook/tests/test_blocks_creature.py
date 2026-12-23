@@ -123,6 +123,29 @@ class Creature(unittest.TestCase):
         self.assertIn("no looks", said)
         self.assertEqual(self.written(root), theirs)
 
+    def test_a_body_the_recipe_has_a_model_step_for_is_not_cooked_again(self):
+        """The recipe's own tool is the animation cook, which runs modelcook for the step: the looks run after it made the
+        body's model again with the glTF's materials and wrote blocks/models_golem.materials.json, and the package was no longer whole."""
+        blocks = {"format": 1, "bodies": {"golem-body": {"model": "models/golem.glb"}}}
+        step = {"tool": "modelcook", "op": "model", "gltf": "../models/golem.glb", "name": "models/golem", "stem": "models_golem", "materialMap": {"Skin": "golem.skin"}}
+        for tool in ("animcook", "soundcook"):
+            theirs = {"format": 1, "tool": tool, "steps": [step, {"tool": "animcook", "op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"}]}
+            root = self.mod(theirs, blocks)
+            before = sorted(p.relative_to(root) for p in root.rglob("*"))
+            for more in (["--check"], ["--update-manifest"]):
+                with self.subTest(tool=tool, more=more), mock.patch.object(modelcook.recipe, "run") as cooked:
+                    code, said, ran = self.looks(root, *more)
+                    self.assertEqual((code, ran, cooked.called), (0, [], False), said)
+                    self.assertIn("no looks", said)
+            self.assertEqual(sorted(p.relative_to(root) for p in root.rglob("*")), before)
+
+    def test_a_body_no_step_names_still_gets_its_looks(self):
+        root = self.mod({"format": 1, "tool": "animcook", "steps": []}, {"format": 1, "bodies": {"golem-body": {"model": "models/golem.glb"}}})
+        with mock.patch.object(modelcook.recipe, "needs_cook", return_value=True):
+            code, said, ran = self.looks(root, "--check")
+        self.assertEqual((code, ran), (1, []), said)
+        self.assertIn("cook needed", said)
+
 
 if __name__ == "__main__":
     unittest.main()
