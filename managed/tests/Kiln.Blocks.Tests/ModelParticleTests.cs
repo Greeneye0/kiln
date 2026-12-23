@@ -150,11 +150,65 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
-    public void Spin_axis_and_orbit_turn_a_model_only()
+    public void Orbit_turns_a_model_only_and_a_camera_facing_quad_has_no_spin_axis()
     {
         Refused(Burst with { SpinAxis = Vector3.UnitX }, "particles[0].spinAxis");
         Refused(Burst with { Orbit = new ParticleOrbit(Vector3.UnitY, 1f, 90f) }, "particles[0].orbit");
         Lower(new VfxBlock { Particles = [Burst with { Model = Lantern, SpinAxis = new Vector3(3, 0, 4), Orbit = new ParticleOrbit(Vector3.UnitZ, 0f, (-90f, 90f), -720f) }] });
+    }
+
+    [Fact]
+    public void Spin_axis_turns_a_quad_that_does_not_face_the_camera()
+    {
+        var flat = Burst with { Mesh = ParticleMesh.QuadXz, Spin = 90f, SpinAxis = Vector3.UnitY };
+        Lower(new VfxBlock { Particles = [flat] });
+        Lower(new VfxBlock { Particles = [Burst with { FaceCamera = false, SpinAxis = Vector3.UnitX }] });
+        Assert.Equal("[0,1,0]", Json(new VfxBlock { Particles = [flat] }).GetProperty("particles")[0].GetProperty("spinAxis").GetRawText());
+        var e = Refused(Burst with { SpinAxis = Vector3.UnitY }, "particles[0].spinAxis");
+        Assert.Contains("faces the camera", e.Message);
+        Refused(flat with { FaceCamera = true }, "particles[0].spinAxis");
+        Refused(flat with { SpinAxis = Vector3.Zero }, "particles[0].spinAxis");
+    }
+
+    [Fact]
+    public void A_mods_own_prop_names_a_model_particle()
+    {
+        // a prop block's template is "<mod>.<name>.prop": what a model particle looks up by name, so a mod's own glTF draws as a particle
+        var root = Directory.CreateTempSubdirectory("kiln-shard").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "models"));
+            File.WriteAllBytes(Path.Combine(root, "models", "shard.glb"), []);   // lowering only needs the file's place: kiln cook reads it
+            var mod = new ModBlocks("model-particles", 1) { ManifestClients = "mod", BootDirectory = root };
+            var prop = Compiler.Lower(mod, "shard", new PropBlock { Name = "Crystal Shard", Visual = new VisualBlock { Model = "models/shard.glb" } }).Low.Json;
+            var name = prop["templates"]![0]!["name"]!.GetValue<string>();
+            Assert.Equal("model-particles.shard.prop", name);
+            var p = Json(new VfxBlock { Particles = [Burst with { Model = GameModelRef.Prop(name) }] }).GetProperty("particles")[0];
+            Assert.Equal("prop:model-particles.shard.prop", p.GetProperty("model").GetString());
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Ground_and_across_lay_a_quad_of_their_own()
+    {
+        var ground = Burst with { Align = ParticleAlign.Ground, Spin = 90f };
+        var across = Burst with { Align = ParticleAlign.Across, AlignAxis = Vector3.UnitZ };
+        var json = Json(new VfxBlock { Particles = [ground, across] }).GetProperty("particles");
+        Assert.Equal("ground", json[0].GetProperty("align").GetString());
+        Assert.Equal("across", json[1].GetProperty("align").GetString());
+        Assert.Equal("[0,0,1]", json[1].GetProperty("alignAxis").GetRawText());
+        Lower(new VfxBlock { Particles = [ground, across, Burst with { Align = ParticleAlign.Across }] });
+        Refused(ground with { Mesh = ParticleMesh.QuadXz }, "particles[0].mesh");
+        Refused(ground with { FaceCamera = true }, "particles[0].faceCamera");
+        Refused(ground with { SpinAxis = Vector3.UnitY }, "particles[0].spinAxis");
+        Refused(ground with { AlignAxis = Vector3.UnitY }, "particles[0].alignAxis");
+        Refused(ground with { Stretch = 1f }, "particles[0].stretch");
+        Refused(across with { AlignAxis = Vector3.Zero }, "particles[0].alignAxis");
+        Refused(Burst with { Model = Lantern, AlignAxis = Vector3.UnitY }, "particles[0].alignAxis");
     }
 
     [Fact]

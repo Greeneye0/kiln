@@ -99,7 +99,7 @@ bool stamp_with(Bytes* spv, std::string* why, const std::string& marker) {
 
 }  // namespace
 
-bool stamp_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, hook_abi_marker()); }
+bool stamp_module(Bytes* spv, std::string* why, bool abi1) { return stamp_with(spv, why, abi1 ? "kiln-vfx-hooks-1" : hook_abi_marker()); }
 
 bool stamp_surface_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, surface_abi_marker()); }
 

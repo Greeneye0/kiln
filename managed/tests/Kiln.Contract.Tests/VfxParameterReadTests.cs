@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
-/// <summary>Vfx.TryGet and Vfx.ParametersOf (since 1.0), the gets of a play's parameters and Vfx.Set: kiln.vfx's get_param and
+/// <summary>Vfx.TryGet and Vfx.ParametersOf (since 0.2.0-dev.33.28), the gets of a play's parameters and Vfx.Set: kiln.vfx's get_param and
 /// get_block rows (appended after move, each used only when the header covers it) on a client, and the relay's record of the last
 /// value sent under each name on a server, with its bounds, its clock and an unloading mod. kiln.vfx is a fake that answers from a
 /// table of values; the copy of each effect's block it keeps (the start, the sets, a new instance's re-send) is

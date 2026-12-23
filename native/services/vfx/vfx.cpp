@@ -170,7 +170,7 @@ static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offs
                   offsetof(KilnVfxInfo, pad) == 156,
               "KilnVfxInfo grows at its end only");
 // v1's 13 members (112 bytes), then the resource budget's three, appended in 0.2.0-dev.29: the table grows at its end only
-// and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 1.0
+// and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 0.2.0-dev.33.28
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&

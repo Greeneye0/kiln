@@ -473,15 +473,20 @@ internal static class VfxData
 /// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Five are factors on what the block says:
 /// <c>color</c> (a tint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>; alpha multiplies alpha), <c>size</c>, <c>speed</c>, <c>brightness</c> (particles and light), <c>count</c> (burst and rate), each 0 to 16.
 /// <c>age</c> (since 1.0; seconds, 0 by default) starts the effect that far into its life: given at the start, not changed afterwards.
+/// And, since 0.2.0-dev.33.28, the effect's own numbers <c>number0</c> to <c>number7</c>: any finite number, 0 when not set, with no meaning
+/// but what the block's own shader hooks give them.
 /// The 64-byte block is the same on every client, so a server lays it out for a sequence or a buff with no VFX of its own.
 /// </summary>
 public static class VfxParameterBlock
 {
     /// <summary>The names, in the block's order.</summary>
-    public static readonly IReadOnlyList<string> Names = ["color", "size", "speed", "brightness", "count", "age"];
+    public static readonly IReadOnlyList<string> Names =
+        ["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
     private const uint Magic = 0x4e4c494b;   // KX_MAGIC_VALUE, "KILN"
     private const float MaxFactor = 16, MaxAge = 1_000_000;  // KX_MAX_FACTOR, KX_MAX_AGE: what the modules hold a value to
     private const int Age = 5;
+    private const int FirstNumber = 6;       // in Names; its word in the block is NumberWord (KX_NUMBERS)
+    private const int NumberWord = 6;
 
     /// <summary>The defaults: white, all factors 1, and the word that says the block is Kiln's.</summary>
     public static uint[] Defaults()
@@ -503,8 +508,13 @@ public static class VfxParameterBlock
         foreach (var (name, value) in values)
         {
             var index = Names.ToList().IndexOf(name);
-            if (index < 0) throw error(name, $"a Kiln VFX has no parameter \"{name}\"; there are {string.Join(", ", Names)}");
-            if (index == 0)
+            if (index < 0) throw error(name, $"a Kiln VFX has no parameter \"{name}\"; there are {string.Join(", ", Names.Take(FirstNumber))} and number0 to number7");
+            if (index >= FirstNumber)
+            {
+                if (value.Value is not float n || !float.IsFinite(n)) throw error(name, "takes a number");
+                w[NumberWord + index - FirstNumber] = BitConverter.SingleToUInt32Bits(n);
+            }
+            else if (index == 0)
             {
                 if (value.Value is not string s || ColourWord(s) is not { } c) throw error(name, "takes a colour: \"#rrggbb\" or \"#rrggbbaa\"");
                 w[0] = c;

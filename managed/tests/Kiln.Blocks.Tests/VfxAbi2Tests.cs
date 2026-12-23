@@ -122,13 +122,30 @@ public sealed class VfxAbi2Tests
         Assert.Equal(BitConverter.SingleToUInt32Bits(1f), w[1]);
         Assert.Equal(BitConverter.SingleToUInt32Bits(3f), w[3]);
         Assert.Equal(0x4e4c494bu, w[15]);
-        Assert.Equal(["color", "size", "speed", "brightness", "count", "age"], VfxParameterBlock.Names);
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"],
+            VfxParameterBlock.Names);
         Assert.Equal(0u, w[5]);  // age: 0, the effect starts at its beginning
         // since 1.0: age is seconds into its life, not a factor, so it is not held to 16
         var late = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 90f }, (f, why) => new Exception(f + why));
         Assert.Equal(BitConverter.SingleToUInt32Bits(90f), late[5]);
         var e = Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, why) => new Exception($"{f}: {why}")));
         Assert.Equal("age: takes a number of seconds from 0 to 1000000: how far into its life the effect starts", e.Message);
+    }
+
+    [Fact]
+    public void The_effects_numbers_go_after_the_factors_and_take_any_finite_number()
+    {
+        var w = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["number0"] = -12.5f, ["number7"] = 4000f }, (f, why) => new Exception(f + why));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(-12.5f), w[6]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(4000f), w[13]);
+        Assert.Equal(0u, w[7]);
+        Assert.Equal(0u, w[5]);    // the age's
+        Assert.Equal(0u, w[14]);   // left free
+        Assert.Equal(0x4e4c494bu, w[15]);
+        var both = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2f, ["number0"] = 3f }, (f, why) => new Exception(f + why));
+        Assert.Equal((BitConverter.SingleToUInt32Bits(2f), BitConverter.SingleToUInt32Bits(3f)), (both[5], both[6]));
+        foreach (var (name, value) in new (string, VfxValue)[] { ("number8", 1f), ("number1", "#ffffff"), ("number1", float.NaN), ("number1", float.PositiveInfinity) })
+            Assert.Equal(name, Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (f, why) => new Exception(f))).Message);
     }
     [Theory]
     [InlineData(float.NaN)]
@@ -140,6 +157,12 @@ public sealed class VfxAbi2Tests
     {
         foreach (var name in VfxParameterBlock.Names.Skip(1))
         {
+            // number0 to number7 are no factors: any finite number is one
+            if (name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+            {
+                VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field));
+                continue;
+            }
             var error = Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(
                 new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field)));
             Assert.Equal(name, error.ParamName);

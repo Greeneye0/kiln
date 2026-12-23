@@ -46,8 +46,8 @@ so existing blocks keep their ids and the boot build's comparison.
 ### Space, units and order
 
 Emitter-local space is the effect instance's space: its position, orientation and scale (`KI_*`). y is the effect's up.
-Angles are degrees in data and radians in the block. A positive angle is right-handed about its axis (counter-clockwise seen
-from the axis's tip): a quarter turn about +y takes +x to -z. Per particle, at spawn: `life`, `speed`, `roll`, `spin` and the
+Angles are degrees in data and radians in the block. A positive angle is clockwise seen from the axis's tip (the world is
+left-handed): a quarter turn about +y takes +x to -z. Per particle, at spawn: `life`, `speed`, `roll`, `spin` and the
 orbit rate are drawn from their ranges with the particle's seed, and the orbit angle starts at `phaseDegrees`. Each step:
 
 1. The simulation is the sprite's: acceleration, drag, then position.

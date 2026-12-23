@@ -286,6 +286,10 @@ static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right
 [KILNX038]override Kiln.FlightBlock.ToString() -> string!
 [KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 [KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.ParticleAlign.Ground = 2 -> Kiln.ParticleAlign
+Kiln.ParticleAlign.Across = 3 -> Kiln.ParticleAlign
+Kiln.ParticleBlock.AlignAxis.get -> System.Numerics.Vector3?
+Kiln.ParticleBlock.AlignAxis.init -> void
 Kiln.CarryStyle
 Kiln.CarryStyle.<Clone>$() -> Kiln.CarryStyle!
 Kiln.CarryStyle.DisplayName.get -> string!
@@ -349,3 +353,6 @@ Kiln.Clip.Timed.get -> bool?
 Kiln.Clip.Timed.init -> void
 Kiln.ModelChainBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
 Kiln.ModelChainBlock.Colliders.init -> void
+Kiln.BodyPointEffects
+static Kiln.BodyPointEffects.PlayOn(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.VfxId vfx, Kiln.EntityId body, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
+static Kiln.BodyPointEffects.ScreenSlotOf(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.EntityId body, out Kiln.ScreenSlotState state) -> Kiln.ScreenSlot?

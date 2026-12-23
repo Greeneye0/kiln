@@ -283,7 +283,7 @@ internal static class VfxLayouts
         return KilnLayouts.GetOrAdd(vfx, id => Kiln(id, DisplayNames.FromDebugName(named.Name) is { Length: > 0 } n ? n : named.Name));
     }
 
-    /// <summary>The layout every Kiln VFX has: color, size, speed, brightness, count, age, and the word that marks the block as Kiln's.</summary>
+    /// <summary>The layout every Kiln VFX has: color, size, speed, brightness, count, age, number0..number7, and the word that marks the block as Kiln's.</summary>
     public static VfxLayout Kiln(Guid vfx, string displayName)
     {
         var defaults = new uint[VfxLayout.Words];
@@ -293,7 +293,9 @@ internal static class VfxLayouts
         VfxParameterInfo P(string n, uint t, int at) => new(n, VfxParam.Fnv1a(n), Types[t], t, at, 4);
         return new VfxLayout(vfx, displayName, DisplayNameSource.Mod, null, true,
             [P("color", TypeColor, 0), P("size", TypeFloat, 4), P("speed", TypeFloat, 8), P("brightness", TypeFloat, 12), P("count", TypeFloat, 16),
-             P("age", TypeFloat, 20)], defaults);
+             P("age", TypeFloat, 20),
+             // KX_NUMBERS (kiln_vfx_params.h), since 33.28: the effect's own numbers, for its mod's hook
+             .. Enumerable.Range(0, 8).Select(i => P($"number{i}", TypeFloat, 24 + 4 * i))], defaults);
     }
 
     private static (Dictionary<Guid, VfxLayout>, IReadOnlyList<VfxLayout>, string, IReadOnlyList<int>) Load()

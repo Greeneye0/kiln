@@ -166,6 +166,7 @@ def _check_kiln(v):
     fnv = lambda s: __import__("functools").reduce(lambda h, b: ((h ^ b) * 0x01000193) & 0xFFFFFFFF, s.encode(), 0x811C9DC5)
     want = [(fnv("color"), 0x53039620, 0, 4), (fnv("size"), 0x90B5085D, 4, 4), (fnv("speed"), 0x90B5085D, 8, 4),
             (fnv("brightness"), 0x90B5085D, 12, 4), (fnv("count"), 0x90B5085D, 16, 4), (fnv("age"), 0x90B5085D, 20, 4)]
+    want += [(fnv(f"number{i}"), 0x90B5085D, 24 + 4 * i, 4) for i in range(8)]   # KX_NUMBERS, since 33.28
     def _val(x):
         return x["value"] if isinstance(x, dict) else x
     got = [(_val(p["nameHash"]), _val(p["typeId"]), p["dataRange"]["start"], p["dataRange"]["count"]) for p in v["parameters"]]

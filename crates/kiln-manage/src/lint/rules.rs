@@ -160,6 +160,7 @@ pub(crate) fn run(l: &mut Linter) {
         leech_places(&mut out, m);
         perk_values(&mut out, m);
         skipped_refs += vfx(&mut out, m, cat);
+        hook_modules(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
@@ -3363,7 +3364,9 @@ fn rarity_rolls_crafted(out: &mut Out, m: &LMod, files: &[&LFile]) {
 }
 
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
-const KILN_VFX_PARAMETERS: [&str; 6] = ["color", "size", "speed", "brightness", "count", "age"];
+const KILN_VFX_PARAMETERS: [&str; 14] = [
+    "color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7",
+];
 
 /// One `vfx` field of a blocks file: "burst", "other-mod:burst", "game:<name>", a GUID, or { "name": ..., "parameters": ... }.
 struct VfxUse<'a> {
@@ -3641,6 +3644,59 @@ fn vfx_parameter_hash(name: &str) -> u32 {
     }
 }
 
+/// The newest hook ABI stamp ("kiln-vfx-hooks-<n>") of a mod's compiled modules under shaders/ (`shader build` writes them to
+/// shaders/build; `*.linked.spv` is only for looking at), with the first module that has an ABI of 2 or more.
+fn newer_hook_module(dir: &Path, depth: u32) -> Option<PathBuf> {
+    const STAMP: &[u8] = b"kiln-vfx-hooks-";
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            if depth < 4 && let Some(found) = newer_hook_module(&p, depth + 1) {
+                return Some(found);
+            }
+            continue;
+        }
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // a hook module is small (Kiln refuses a large one): a larger file is not one
+        if !name.ends_with(".spv") || name.ends_with(".linked.spv") || std::fs::metadata(&p).map_or(true, |d| d.len() > 1 << 20) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&p) else { continue };
+        if bytes.windows(STAMP.len() + 1).any(|w| w.starts_with(STAMP) && (b'2'..=b'9').contains(&w[STAMP.len()])) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
+/// draws the particle without it, so a manifest that still lets one load the mod is told what to write.
+fn hook_modules(out: &mut Out, m: &LMod) {
+    let Some(mf) = m.manifest().filter(|f| f.kind == "manifest") else { return };
+    let (Some(root), Ok(text)) = (&mf.root, std::str::from_utf8(&mf.bytes)) else { return };
+    let Ok(manifest) = crate::manifest::parse_kiln(text) else { return };
+    let Some(before) = crate::semver::SemVersion::try_parse("0.2.0-dev.33.27") else { return };
+    let floor = manifest.dependencies.iter().any(|d| {
+        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.satisfies_kiln(&before))
+    });
+    if floor {
+        return;
+    }
+    let Some(module) = newer_hook_module(&m.root.join("shaders"), 0) else { return };
+    let shown = module.strip_prefix(&m.root).unwrap_or(&module).to_string_lossy().replace('\\', "/");
+    let stated = root.get("dependencies").and_then(|d| d.get("kiln"));
+    let span = stated.map_or(root.span, |n| n.span);
+    let mut d = Diagnostic::new(&mf.display, codes::VFX_HOOK_KILN, span, &format!(
+        "{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook. Write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\""
+    ));
+    // a range of several parts (an upper bound) is the author's to rewrite: the fix would drop the rest of it
+    if let Some(n) = stated.filter(|n| n.as_str().is_some_and(|r| !r.trim().contains(|c: char| c.is_whitespace() || "<|,".contains(c)))) {
+        d = d.with_fix(Fix::new("Require Kiln 0.2.0-dev.33.28", vec![TextEdit::new(&mf.display, n.span, "\">=0.2.0-dev.33.28\"")]));
+    }
+    out.push(d);
+}
+
 /// KL320 to KL325 over one mod. Returns how many references a missing catalog left unchecked.
 fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
     let mut skipped = 0;
@@ -3701,7 +3757,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
-                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {}", u.name, mm.key, KILN_VFX_PARAMETERS.join(", "))).severity(Severity::Error));
+                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..5].join(", "))).severity(Severity::Error));
                         }
                     }
                 }

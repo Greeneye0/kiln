@@ -266,14 +266,15 @@ typedef struct KilnVfxApi {
      * cannot move effects (feature vfx.move off; KILN_VFX_HAS_MOVE clear). */
     KilnResult(KILN_CALL* move)(KilnVfx vfx, const KilnVec3* position, const float rotation[4]);
 
-    /* ---- reading an effect's parameters back: appended since 1.0 (version stays 1). Check header.size covers a member ---- */
+    /* ---- reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size covers a member ---- */
     /* The value the parameter name_hash (FNV-1a of the name) of type type_id (keen::DsTypeId) has now in the effect: what the play's
      * parameters or set_param gave it, else the VFX's default. kiln.vfx keeps its own copy of the 64-byte block each effect it played
      * plays with: the block it starts with (the play's values over the VFX's defaults), then each set_param value the VFX takes. Only
      * Kiln writes that block after the start (docs/re/vfx.md 2.6), and a new instance the game makes of the effect gets the later
      * values again. A set_param whose size is not the parameter's is refused once the parameters are known, and dropped at the start
-     * before that, so it is never in the copy nor in the game. size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
-     * yet): the last value set_param gave under that name, type and size, as its block is not known before the start.
+     * before that, so it is never in the copy nor in the game (since 1.0). size is the parameter's size in the VFX (4 for a float, 12 for
+     * three). While the effect is pending (not started yet): the last value set_param gave under that name, type and size, as its block is
+     * not known before the start.
      * KILN_OK: out holds size bytes. KILN_ERR_NOT_FOUND: no such handle, it has ended or a stop was asked for, the VFX has no
      * parameter of that name, type and size, nothing set under it yet while pending, or kiln.vfx could not read the VFX's
      * parameters on this build. KILN_ERR_INVALID_ARGUMENT: out NULL, size 0 or above 16. Any thread, as set_param. */

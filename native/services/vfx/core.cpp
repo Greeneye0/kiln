@@ -79,7 +79,7 @@ struct Entry {
     bool moved = false;     // moved since its start: a new instance of the entry gets the moved transform too
     bool had_instance = false;  // an instance existed since the start: a fresh one after it is a new instance, not the first
     std::vector<ParamOp> params;  // the queue for the game: sent at the next update with an instance, then cleared
-    // Kiln's copy of the 64-byte parameter block the effect plays with (get_param, get_block; since 1.0). Only Kiln writes the block
+    // Kiln's copy of the 64-byte parameter block the effect plays with (get_param, get_block; since 0.2.0-dev.33.28). Only Kiln writes the block
     // of an instance it played after the start (docs/re/vfx.md 2.6), so the copy is exact: start() sets it to the block it passes, or
     // to the VFX's defaults when it passes none (what VfxCreateInstance copies), and each later value the VFX takes goes into it.
     VfxParamLayout layout;     // read at every start
@@ -929,7 +929,7 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
     return KILN_OK;
 }
 
-// Vfx.TryGet (since 1.0): the value a parameter of the effect has now, from Kiln's copy of its block. While the effect is pending, the
+// Vfx.TryGet (since 0.2.0-dev.33.28): the value a parameter of the effect has now, from Kiln's copy of its block. While the effect is pending, the
 // last value set under that name, type and size (its block is not known before the start). Not found: an unknown handle, one that has
 // ended or whose stop was asked for (it reads stopped at once, as core_state), a name, type or size the VFX does not have, nothing set
 // yet while pending, or a layout kiln.vfx could not read on this build.
@@ -957,7 +957,7 @@ KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, 
     return e.block_known && get_param(e.layout, hash, type, out, size, e.block) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-// Vfx.ParametersOf (since 1.0): the whole block the effect plays with, once it started.
+// Vfx.ParametersOf (since 0.2.0-dev.33.28): the whole block the effect plays with, once it started.
 KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(g_mu);

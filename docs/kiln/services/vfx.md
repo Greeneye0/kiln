@@ -40,11 +40,11 @@ Vfx.Preload(Boom);                                                              
   play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
-  handle is remote: it can be stopped, set and moved, and since 1.0 read back as the server sent it: `Vfx.TryGet` its parameters,
-  `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
+  handle is remote: it can be stopped, set and moved, and read back as the server sent it: `Vfx.TryGet` its parameters (since 0.2.0-dev.33.28),
+  since 1.0 `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
   No game instance of it exists on the server.
   When the mod unloads, the server tells the clients to stop its effects that run until stopped, and those with
-  [ground decals](#how-long-an-effect-runs) that still run. Before 1.0 a dedicated server missed
+  [ground decals](#how-long-an-effect-runs) that still run. Before 0.2.0-dev.33.28 a dedicated server missed
   this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
   holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
   once, with any an earlier unload left waiting. A host's own copies
@@ -79,12 +79,12 @@ count and speed apply to what spawns afterwards.
 
 When the FxController makes a new instance of an effect that already had one, the new instance starts from the play's block. In the
 code this follows a start the FxController retries ([docs/re/vfx.md](../../re/vfx.md) 4.1: an instance with an end time is destroyed
-past its culling distance, one without is only parked there); no client has shown it yet. Since 1.0 kiln.vfx sends the values `Vfx.Set`
-gave after the start to the new instance again, as the old one had them. Before 1.0 they were lost. The status line counts these
+past its culling distance, one without is only parked there); no client has shown it yet. Since 0.2.0-dev.33.24 kiln.vfx sends the values
+`Vfx.Set` gave after the start to the new instance again, as the old one had them. Before that they were lost. The status line counts these
 re-sends (`resent`); an effect's first instance, even one that comes late (an attachment resolved later), is not one.
 
-### Reading a parameter back (since 1.0)
-`Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
+### Reading a parameter back
+Since 0.2.0-dev.33.28. `Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
 number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.ParametersOf(h)` gives the whole 16-word block;
 `Vfx.Layout(vfx)` says where each parameter lies in it. Both work on any thread.
 - **Client.** kiln.vfx keeps a copy of the block each effect it played starts with: the play's values over the VFX's defaults, which
@@ -102,7 +102,7 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
   and for 60 s otherwise.
   The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 16,384 newest effects it relayed
   (32,768 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
-- Without kiln.vfx, with one older than 1.0, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
+- Without kiln.vfx, with one older than 0.2.0-dev.33.28, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
   false and `ParametersOf` null. A late call from a mod that has unloaded reads false too.
 
 ### Reading a play back (since 1.0)

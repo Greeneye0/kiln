@@ -34,6 +34,14 @@ LIGHT = (BUILD / "kiln_light.spv").read_bytes()
 SHARED = {}
 
 
+def rotate(q, v):
+    x, y, z, w = q
+    u = (x, y, z)
+    cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    t = [2 * c for c in cross(u, v)]
+    return tuple(v[i] + w * t[i] + cross(u, t)[i] for i in range(3))
+
+
 def sim(code):
     return SHARED.setdefault(code, Sim(code))
 
@@ -417,6 +425,116 @@ class Stretch(unittest.TestCase):
         w.tick()
         d = w.draws()[0]
         self.assertAlmostEqual(d["scale"][0], d["scale"][1], 5)
+
+
+class FlatSpin(unittest.TestCase):
+    """KS_FLAG_SPIN_AXIS: a particle that doesn't face the camera turns about the axis its block says, not the quad's own z."""
+    UP = (0.0, 1.0, 0.0)
+
+    def turned(self, flags=0, axis=None, roll=math.pi / 2, spin=0.0, ticks=1, instance=None):
+        block = sprite_block(life=(5, 5), speed=(0.0, 0.0), flags=flags, roll=(roll, roll), spin=(spin, spin), spin_axis=axis)
+        w = World(pair(emitter_block(duration=0.001, burst=1), block), position=(0.0, 0.0, 0.0))
+        if instance:
+            w.set_instance(orientation=instance)
+        for _ in range(ticks):
+            w.tick()
+        return w.draws()[0]["rotation"]
+
+    def assertTurns(self, q, v, expect):
+        for a, b in zip(rotate(q, v), expect):
+            self.assertAlmostEqual(a, b, 4)
+
+    def test_without_an_axis_a_flat_quad_turns_about_z_as_before(self):
+        self.assertTurns(self.turned(), self.UP, (-1.0, 0.0, 0.0))
+
+    def test_an_upright_axis_keeps_the_quad_flat(self):
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP)
+        self.assertTurns(q, self.UP, self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+
+    def test_spin_turns_it_about_that_axis_over_time(self):
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP, roll=0.0, spin=math.pi / 2, ticks=60)
+        self.assertTurns(q, self.UP, self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+
+    def test_the_axis_is_in_the_effects_space(self):
+        half = math.sqrt(0.5)
+        stands = (half, 0.0, 0.0, half)   # the effect turned 90 degrees about x: the quad stands, its normal is +z
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP, instance=stands)
+        self.assertTurns(q, self.UP, (0.0, 0.0, 1.0))
+        self.assertTurns(q, (1.0, 0.0, 0.0), rotate(stands, (0.0, 0.0, -1.0)))
+
+    def test_a_camera_facing_quad_still_rolls_about_the_view(self):
+        q = self.turned(flags=P["KS_FLAG_FACE_CAMERA"] | P["KS_FLAG_SPIN_AXIS"], axis=self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))   # the camera is the identity in the harness
+
+
+class Aligned(unittest.TestCase):
+    """KS_FLAG_ALIGN_GROUND and KS_FLAG_ALIGN_ACROSS: the quad's front (its -z) and its picture's top (+y)."""
+    UP, FWD, RIGHT = (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)
+    ABOVE, BELOW = (0.0, 5.0, 0.0), (0.0, -5.0, 0.0)
+
+    def placed(self, flags, camera, axis=None, speed=0.0, roll=0.0, instance=None):
+        block = sprite_block(life=(5, 5), speed=(speed, speed), flags=flags, roll=(roll, roll), spin_axis=axis)
+        w = World(pair(emitter_block(duration=0.001, burst=1), block), position=(0.0, 0.0, 0.0))
+        if instance:
+            w.set_instance(orientation=instance)
+        w.set_frame(camera_position=camera)
+        w.tick()
+        w.check()
+        q = w.draws()[0]["rotation"]
+        self.assertAlmostEqual(sum(c * c for c in q), 1.0, 4)
+        return rotate(q, (0.0, 0.0, -1.0)), rotate(q, self.UP)
+
+    def assertAt(self, got, front, top=None):
+        for name, have, want in (("front", got[0], front), ("top", got[1], top)):
+            if want is not None:
+                for a, b in zip(have, want):
+                    self.assertAlmostEqual(a, b, 4, f"{name} {have} instead of {want}")
+
+    def test_on_the_ground_it_lies_flat_and_shows_from_both_sides(self):
+        ground = P["KS_FLAG_ALIGN_GROUND"]
+        self.assertAt(self.placed(ground, self.ABOVE), self.UP, self.FWD)
+        self.assertAt(self.placed(ground, self.BELOW), (0.0, -1.0, 0.0), self.FWD)
+        turned = (0.0, math.sqrt(0.5), 0.0, math.sqrt(0.5))   # the effect turned a quarter about up: its forward is +x
+        self.assertAt(self.placed(ground, self.ABOVE, instance=turned), self.UP, self.RIGHT)
+
+    def test_on_the_ground_the_effects_tilt_does_not_count(self):
+        ground = P["KS_FLAG_ALIGN_GROUND"]
+        for degrees in (30, 90, 135):
+            half = math.radians(degrees) / 2
+            front, top = self.placed(ground, self.ABOVE, instance=(math.sin(half), 0.0, 0.0, math.cos(half)))
+            self.assertAt((front, top), self.UP)
+            self.assertAlmostEqual(top[1], 0.0, 4)
+
+    def test_on_the_ground_spin_turns_it_as_a_spin_axis_up_does(self):
+        self.assertAt(self.placed(P["KS_FLAG_ALIGN_GROUND"], self.ABOVE, roll=math.pi / 2), self.UP, self.RIGHT)
+
+    def test_across_the_blocks_direction(self):
+        flags = P["KS_FLAG_ALIGN_ACROSS"] | P["KS_FLAG_SPIN_AXIS"]
+        self.assertAt(self.placed(flags, (-3.0, 0.0, 0.0), axis=self.RIGHT), (-1.0, 0.0, 0.0), self.UP)
+        self.assertAt(self.placed(flags, (3.0, 0.0, 0.0), axis=self.RIGHT), self.RIGHT, self.UP)
+        turned = (0.0, math.sqrt(0.5), 0.0, math.sqrt(0.5))   # the direction is in the effect's space: +x is now -z
+        self.assertAt(self.placed(flags, (0.0, 0.0, -4.0), axis=self.RIGHT, instance=turned), (0.0, 0.0, -1.0), self.UP)
+        self.assertAt(self.placed(flags, (-3.0, 0.0, 0.0), axis=self.RIGHT, roll=math.pi / 2), (-1.0, 0.0, 0.0), self.FWD)
+
+    def test_across_the_way_it_moves(self):
+        front, top = self.placed(P["KS_FLAG_ALIGN_ACROSS"], (0.0, 40.0, 0.0), speed=2.0)   # spread up: it flies up
+        self.assertAt((front, top), self.UP)
+        self.assertAlmostEqual(top[1], 0.0, 4)
+
+    def test_across_the_way_it_moves_while_drag_all_but_stops_it(self):
+        block = sprite_block(life=(5, 5), speed=(3.0, 3.0), drag=5.0, flags=P["KS_FLAG_ALIGN_ACROSS"])
+        w = World(pair(emitter_block(duration=0.001, burst=1), block), position=(0.0, 0.0, 0.0))
+        w.set_frame(camera_position=(0.0, 40.0, 0.0))
+        for _ in range(180):   # 3 s: a millionth of a metre a second is left, still up
+            w.tick()
+        self.assertTrue(w.draws())
+        for a, b in zip(rotate(w.draws()[0]["rotation"], (0.0, 0.0, -1.0)), self.UP):
+            self.assertAlmostEqual(a, b, 4)
+
+    def test_across_the_effects_forward_while_it_stands(self):
+        self.assertAt(self.placed(P["KS_FLAG_ALIGN_ACROSS"], (0.0, 0.0, -5.0)), (0.0, 0.0, -1.0), self.UP)
 
 
 class PlayParameters(unittest.TestCase):

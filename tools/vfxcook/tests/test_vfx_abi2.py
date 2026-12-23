@@ -7,6 +7,7 @@ Bytes are read back with the hand-written layouts and the parameter layout of ki
 native/services/vfx/shaders/test (test_starter.py Shapes/Stretch/PlayParameters, test_mod_module.py).
 """
 import json
+import re
 import shutil
 import struct
 import sys
@@ -80,10 +81,16 @@ class Shapes(Base):
             "unknown": sprite(shape={"cube": 1}),
             "stretch": sprite(stretch=1),
             "flat": sprite(align="velocity", mesh="quad-xz"),
+            "lies": sprite(align="ground", mesh="quad-xz"),
+            "faces": sprite(align="across", faceCamera=True),
+            "spins": sprite(align="ground", spinAxis=[0, 1, 0]),
+            "axis": sprite(align="ground", alignAxis=[0, 1, 0]),
+            "nowhere": sprite(align="across", alignAxis=[0, 0, 0]),
         }
         c = cook(Mod(self.tmp, "bad", {k: {"particles": [v]} for k, v in bad.items()}), tmp=self.tmp, ok=(1,))
         text = "\n".join(c.report["errors"])
-        for name, field in (("both", "shape"), ("two", "shape"), ("inner", "shape.inner"), ("unknown", "shape"), ("stretch", "stretch"), ("flat", "align")):
+        for name, field in (("both", "shape"), ("two", "shape"), ("inner", "shape.inner"), ("unknown", "shape"), ("stretch", "stretch"), ("flat", "align"), ("lies", "mesh"),
+                            ("faces", "faceCamera"), ("spins", "spinAxis"), ("axis", "alignAxis"), ("nowhere", "alignAxis")):
             self.assertIn(f"vfx.{name}.particles[0].{field}", text)
         self.assertEqual(c.blocks(), {})
 
@@ -96,6 +103,32 @@ class Stretch(Base):
         self.assertAlmostEqual(f32(b, "KS_STRETCH"), 0.2, 6)
 
 
+class Align(Base):
+    def test_ground_and_across(self):
+        c = cook(Mod(self.tmp, "al", {"ground": {"particles": [sprite(align="ground")]},
+                                      "across": {"particles": [sprite(align="across")]},
+                                      "axis": {"particles": [sprite(align="across", alignAxis=[0, 0, 4])]},
+                                      "plain": {"particles": [sprite()]}}), tmp=self.tmp)
+        words = {}
+        for name in ("ground", "across", "axis", "plain"):
+            _, b = block_words(c, name)
+            words[name] = (u32(b, "KS_FLAGS"), len(b), b)
+        self.assertEqual(words["ground"][0], P["KS_FLAG_ALIGN_GROUND"])
+        self.assertEqual(words["across"][0], P["KS_FLAG_ALIGN_ACROSS"])
+        self.assertEqual(words["axis"][0], P["KS_FLAG_ALIGN_ACROSS"] | P["KS_FLAG_SPIN_AXIS"])
+        self.assertEqual(words["plain"][0], P["KS_FLAG_FACE_CAMERA"])
+        self.assertAlmostEqual(struct.unpack_from("<f", words["axis"][2], P["KS_SPIN_AXIS"] + 8)[0], 1.0, 6)
+        self.assertEqual(words["axis"][1] - words["plain"][1], P["KS_SPIN_BLOCK_SIZE"] - P["KS_BLOCK_SIZE"])
+
+
+class ModProp(Base):
+    def test_a_mods_own_prop_is_a_particle_model(self):
+        c = cook(Mod(self.tmp, "mp", {"shards": {"particles": [
+            {"burst": 8, "lifetime": 2, "model": "prop:mp.shard.prop", "size": [1, 1, 1, 0], "color": "#80c0ff"}]}}), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        self.assertIn("shards", c.blocks())
+
+
 class Parameters(Base):
     def test_every_vfx_describes_the_same_parameters(self):
         c = cook(Mod(self.tmp, "p", {"a": {"particles": [sprite()]}, "b": {"light": {"color": "#ff0000"}}}), tmp=self.tmp)
@@ -103,7 +136,9 @@ class Parameters(Base):
             v = c.decoded(c.blocks()[name]["guid"], "keen::VfxResource")
             self.assertEqual(checks._check_kiln(v), [])
             names = [p["dataRange"]["start"] for p in v["parameters"]]
-            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"], P["KX_AGE"]])
+            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"], P["KX_AGE"]]
+                             + [P["KX_NUMBERS"] + 4 * i for i in range(P["KX_NUMBER_COUNT"])])
+            self.assertEqual(v["defaultParameterData"]["data"][5:14], [0] * 9)
             self.assertEqual(v["defaultParameterData"]["data"][15], 0x4E4C494B)
 
 
@@ -159,7 +194,7 @@ class ModModule(Base):
         self.falls_back(cook(self.mod(files={"shaders/build/swirl.spv": (SAMPLE / "shaders/build/broken.spv").read_bytes()}), tmp=self.tmp), "no Kiln hook stamp")
 
     def test_other_hook_abi_falls_back(self):
-        code = self.module().replace(b"kiln-vfx-hooks-%d" % P["KILN_HOOKS_ABI"], b"kiln-vfx-hooks-9")
+        code = re.sub(rb"kiln-vfx-hooks-\d", b"kiln-vfx-hooks-9", self.module())
         self.falls_back(cook(self.mod(files={"shaders/build/swirl.spv": code}), tmp=self.tmp), "built for hook ABI 9")
 
     def test_an_old_whole_module_falls_back_with_a_rebuild_hint(self):
@@ -177,7 +212,7 @@ class ModModule(Base):
         p = run("shader", "check", SAMPLE / "shaders/build/swirl.spv", SAMPLE / "shaders/build/broken.spv", ok=(1,))
         r = json.loads(p.stdout)
         self.assertEqual([x["ok"] for x in r], [True, False])
-        self.assertEqual(r[0]["abi"], str(P["KILN_HOOKS_ABI"]))
+        self.assertEqual(r[0]["abi"], "1")   # the sample's committed module is of hook ABI 1, and links as it is
         self.assertEqual(r[0]["hooks"], ["update", "draw"])
         self.assertLessEqual(r[0]["cost"], r[0]["budget"])
 
@@ -196,6 +231,25 @@ class ModModule(Base):
                                                    '[[vk::binding(42, 1)]] RWByteAddressBuffer g_state;\n'
                                                    'void up(inout KilnSprite s, KilnContext c) { g_state.Store(0, 1u); }\n'
                                                    '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # a hook that reads what 33.28 added is a module of hook ABI 2; the others stay ABI 1, which older Kilns link
+        (mod / "shaders" / "eye.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                 'void up(inout KilnSprite s, KilnContext c) { s.velocity += c.cameraForward * c.dt; }\n'
+                                                 '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # what it reads counts wherever it is written: in a helper, behind a macro
+        (mod / "shaders" / "helper.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                    'float strength(KilnContext c) { return c.numbers1.w; }\n'
+                                                    'float3 push(KilnContext c) { return c.wind * strength(c); }\n'
+                                                    'void up(inout KilnSprite s, KilnContext c) { s.velocity += push(c); }\n'
+                                                    '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        (mod / "shaders" / "macro.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                   '#define ORDER(ctx) ((float)(ctx).index)\n'
+                                                   'void up(inout KilnSprite s, KilnContext c) { KilnContext mine = c; s.aux = ORDER(mine); }\n'
+                                                   '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # names like the new ones that are the hook's own are nothing new
+        (mod / "shaders" / "own.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                 'struct Mine { uint index; float4 numbers0; };\n'
+                                                 'void up(inout KilnSprite s, KilnContext c) { Mine m; m.index = 2u; m.numbers0 = c.user0; s.aux = m.index * m.numbers0.x; }\n'
+                                                 '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
         p = run("shader", "build", "--mod", mod, "--linked", ok=(1,))
         r = {Path(x["source"]).name: x for x in json.loads(p.stdout)}
         self.assertTrue(r["good.hlsl"]["ok"], r)
@@ -203,7 +257,22 @@ class ModModule(Base):
         self.assertIn(r["good.hlsl"]["validated"], ("spirv-val passed", "spirv-val not installed"))
         self.assertFalse(r["reach.hlsl"]["ok"])
         self.assertRegex(r["reach.hlsl"]["problem"], "storage class|outside what a hook module may use")
-        self.assertIn(b"kiln-vfx-hooks-", (mod / "shaders/build/good.spv").read_bytes())
+        good = (mod / "shaders/build/good.spv").read_bytes()
+        self.assertIn(b"kiln-vfx-hooks-1", good)
+        self.assertNotIn(b"cameraForward", good)   # KilnContext as 33.27 had it
+        self.assertNotIn("note", r["good.hlsl"])
+        self.assertTrue(r["eye.hlsl"]["ok"], r)
+        self.assertIn(b"kiln-vfx-hooks-2", (mod / "shaders/build/eye.spv").read_bytes())
+        self.assertIn("reads cameraForward,", r["eye.hlsl"]["note"])
+        self.assertIn(">=0.2.0-dev.33.28", r["eye.hlsl"]["note"])
+        for name, reads in (("helper", "numbers1"), ("macro", "index")):
+            self.assertTrue(r[f"{name}.hlsl"]["ok"], r)
+            self.assertIn(b"kiln-vfx-hooks-2", (mod / f"shaders/build/{name}.spv").read_bytes())
+            self.assertIn(f"reads {reads},", r[f"{name}.hlsl"]["note"])
+        self.assertTrue(r["own.hlsl"]["ok"], r)
+        self.assertIn(b"kiln-vfx-hooks-1", (mod / "shaders/build/own.spv").read_bytes())
+        self.assertNotIn("note", r["own.hlsl"])
+        self.assertEqual(list((mod / "shaders/build").glob("*.tmp")), [])
         self.assertTrue((mod / "shaders/build/good.linked.spv").exists())
 
     def test_sample_cooks(self):

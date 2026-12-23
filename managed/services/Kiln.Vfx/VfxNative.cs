@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Mirror of native/core/abi/services/kiln_vfx.h (kiln.vfx v1). Layouts are checked by size at run time; the members appended
-// in 0.2.0-dev.29 (the resource budget), 0.2.0-dev.32.12 (move) and 1.0 (get_param, get_block) each by the header's size before
+// in 0.2.0-dev.29 (the resource budget), 0.2.0-dev.32.12 (move) and 0.2.0-dev.33.28 (get_param, get_block) each by the header's size before
 // they are called. KilnVfxInfo's 1.0 tail is read only when info() answers the whole size.
 using System.Runtime.InteropServices;
 
@@ -121,7 +121,7 @@ internal static unsafe partial class VfxNative
         }
     }
 
-    /// <summary>The table with the parameter reads, appended in 1.0 (kiln_vfx.h: get_param, get_block), each used only when the
+    /// <summary>The table with the parameter reads, appended in 0.2.0-dev.33.28 (kiln_vfx.h: get_param, get_block), each used only when the
     /// header's size covers it (<see cref="GetParamFn"/>, <see cref="GetBlockFn"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ReadTable
@@ -131,7 +131,7 @@ internal static unsafe partial class VfxNative
         public delegate* unmanaged[Cdecl]<uint, uint*, int> GetBlock;
     }
 
-    /// <summary>kiln.vfx's get_param (since 1.0), or null: no kiln.vfx here, or one older than that.</summary>
+    /// <summary>kiln.vfx's get_param (since 0.2.0-dev.33.28), or null: no kiln.vfx here, or one older than that.</summary>
     public static delegate* unmanaged[Cdecl]<uint, uint, uint, void*, nuint, int> GetParamFn
     {
         get
@@ -142,7 +142,7 @@ internal static unsafe partial class VfxNative
         }
     }
 
-    /// <summary>kiln.vfx's get_block (since 1.0), or null: no kiln.vfx here, or one older than that.</summary>
+    /// <summary>kiln.vfx's get_block (since 0.2.0-dev.33.28), or null: no kiln.vfx here, or one older than that.</summary>
     public static delegate* unmanaged[Cdecl]<uint, uint*, int> GetBlockFn
     {
         get

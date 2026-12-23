@@ -32,6 +32,7 @@
 #include "services/game_functions_core.h"
 #include "../client_attachment_slots.h"
 #include "../client_attachment_slots_math.h"
+#include "../drawn_slots.h"
 #include "../rider_seat.h"
 #include "../rider_view.h"
 #include "../world_internal.h"
@@ -86,6 +87,7 @@ struct FakeWorldEnv {
     std::vector<std::string> write_list = {"RenderTransform"};
     std::vector<std::string> read_list = {"EntityAttachment"};
     const void* rider_table = nullptr;
+    const void* drawn_table = nullptr;  // published once a process: reset() leaves it
     int read_slots = 0;
 
     KilnHandle next_wrap = 100;
@@ -156,6 +158,7 @@ bool KILN_CALL fake_feature(KilnStr name) {
 }
 KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
     if (std::string_view(name.ptr, name.len) == "kiln.internal.rider_view") g_env.rider_table = table;
+    if (std::string_view(name.ptr, name.len) == "kiln.internal.drawn_slots") g_env.drawn_table = table;
     return KILN_OK;
 }
 uintptr_t KILN_CALL fake_world(uint32_t kind) {
@@ -1066,6 +1069,29 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
     check(kw::g_env.iter_calls == 1, "world #2 Pre re-arms slot index for existing wrap");
     compare_slots_against_reference(kw::g_env.entities[1].anim_slots.data(), expected_slots.data(),
                                     layout, rider_mask, 1e-5f, "world #2 retarget works");
+
+    // 6b. A mod's read of where a body's slots are drawn (drawn_slots.h): nothing is copied until somebody asks, and the next
+    //     client step answers.
+    const auto* drawn = static_cast<const kw::drawn_slots::Table*>(kw::g_env.drawn_table);
+    check(drawn && drawn->header.size == sizeof(kw::drawn_slots::Table), "drawn slots are published");
+    if (drawn) {
+        kw::g_env.entities.clear();
+        kw::g_env.slice_entities.clear();
+        make_entity(7, true, false, false, false, rider_mask, true);
+        const float none[3] = {0, 0, 0};
+        kw::drawn_slots::Answer a{};
+        auto ask = [&](KilnEntity body, uint32_t slot) {
+            a = {};
+            a.size = sizeof a;
+            return drawn->read(body, slot, none, &a) == KILN_OK ? a.state : -1;
+        };
+        check(ask(7, 8) == kw::drawn_slots::kWaiting && ask(8, 8) == kw::drawn_slots::kWaiting, "a first ask waits");
+        kw::client_attachment_slots::pre(nullptr);
+        check(ask(7, 8) == kw::drawn_slots::kDrawn && near_d(a.at[0], 10, 8) && near_d(a.at[1], 20, 8) && near_d(a.at[2], 30, 8),
+              "after a client step the slot is where the body is");
+        check(ask(7, 0) == kw::drawn_slots::kNoSlot, "a slot the body has not set");
+        check(ask(8, 8) == kw::drawn_slots::kNotHere, "a body this game has not");
+    }
 
     // 7. Concurrent chunked worker slices across 4 threads (disjoint entities per slice).
     kw::g_env.entities.clear();

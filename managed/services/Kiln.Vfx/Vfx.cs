@@ -643,12 +643,12 @@ public static unsafe partial class Vfx
     /// <inheritdoc cref="Set(VfxHandle,string,float)"/>
     public static void Set(VfxHandle h, string parameter, int value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
 
-    // ---- reading a parameter back (since 1.0) ----
+    // ---- reading a parameter back (since 0.2.0-dev.33.28) ----
 
     /// <summary>The value a parameter of a VFX has now, in the terms <see cref="Set(VfxHandle,string,float)"/> and a play's
     /// <see cref="VfxParams"/> take: what the play's parameters or <see cref="Set(VfxHandle,string,float)"/> gave it, else the VFX's
     /// default. <paramref name="parameter"/> is the name or its <c>"#1a2b3c4d"</c> hash, as for <see cref="VfxParams"/>. A
-    /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 1.0.
+    /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 0.2.0-dev.33.28.
     /// <para><b>Client.</b> kiln.vfx keeps its own copy of the 64-byte block each effect it played plays with, and only Kiln
     /// writes that block after the start, so the value is exact: the block the effect started with (the play's values over the
     /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect after an
@@ -702,7 +702,7 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>The whole-number value of a parameter now: the VFX's unsigned one (what <see cref="Set(VfxHandle,string,int)"/>
-    /// writes), else a signed one of that name. Otherwise as <see cref="TryGet(VfxHandle,string,out float)"/>. Since 1.0.</summary>
+    /// writes), else a signed one of that name. Otherwise as <see cref="TryGet(VfxHandle,string,out float)"/>. Since 0.2.0-dev.33.28.</summary>
     /// <seealso cref="Set(VfxHandle,string,int)"/>
     [AnyThread]
     public static bool TryGet(VfxHandle h, string parameter, out int value)
@@ -755,7 +755,7 @@ public static unsafe partial class Vfx
 
     /// <summary>The whole 16-word parameter block a VFX plays with now, as <see cref="VfxCarried.ParametersOf"/> gives an
     /// entity's: the copy <see cref="TryGet(VfxHandle,string,out float)"/> reads. Find a parameter in it with
-    /// <see cref="Layout"/> (<see cref="VfxLayout.Find"/>, then <see cref="VfxParameterInfo.Offset"/>). Since 1.0.
+    /// <see cref="Layout"/> (<see cref="VfxLayout.Find"/>, then <see cref="VfxParameterInfo.Offset"/>). Since 0.2.0-dev.33.28.
     /// <para>Null until the effect has started (<see cref="VfxState.Pending"/>), after it ended or was stopped, for
     /// <see cref="VfxHandle.None"/>, an unknown or expired handle and a server's (relayed) handle (the server has no
     /// instance), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build, and for a late
@@ -1078,7 +1078,7 @@ internal static unsafe class VfxCore
     }
 
     /// <summary>The calling mod (null outside one), watched so that its effects stop when it unloads: kiln.vfx's, and the ones
-    /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 1.0, as a dedicated
+    /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 0.2.0-dev.33.28, as a dedicated
     /// server never plays one itself). The watch subscribes with <c>ModContext.TryOnRetiring</c>: a mod that is already
     /// gone (a late call) is not watched, so no cleanup is left stored on it and the static set never holds it (since 1.0).</summary>
     public static ModContext? Caller()
@@ -1234,7 +1234,7 @@ internal static unsafe class VfxCore
 
     /// <summary><see cref="Vfx.TryGet(VfxHandle,string,out float)"/>: the bytes of a parameter of that type now, as many as
     /// <paramref name="into"/> holds (the type's size): kiln.vfx's copy of a client effect's block, or the relay's last value
-    /// sent for a server handle (since 1.0).</summary>
+    /// sent for a server handle (since 0.2.0-dev.33.28).</summary>
     public static bool TryRead(VfxHandle h, string parameter, uint type, Span<byte> into)
     {
         ArgumentNullException.ThrowIfNull(parameter);

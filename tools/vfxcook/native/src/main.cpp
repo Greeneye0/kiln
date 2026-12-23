@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 
 #include "vfxcook.h"
@@ -563,6 +564,16 @@ const char* kNull = " >NUL 2>&1";
 const char* kNull = " >/dev/null 2>&1";
 #endif
 
+// std::system for a command that starts with a quoted program. cmd.exe /c drops the first and last quote of such a line when it
+// has more than two, so on Windows the whole line goes in one more pair.
+int shell(const std::string& command) {
+#ifdef _WIN32
+    return std::system(("\"" + command + "\"").c_str());
+#else
+    return std::system(command.c_str());
+#endif
+}
+
 ojson check_one(const Bytes& code, Bytes* linked_out = nullptr) {
     ModModuleInfo info;
     Bytes linked;
@@ -623,8 +634,9 @@ int check_files(const Args& a, ojson (*check)(const Bytes&, Bytes*)) {
 // shader build / surface build: every <folder>/*.hlsl of the mod compiled against Kiln's kit with glslangValidator into
 // <folder>/build/<name>.spv, stamped, checked and linked as the cook does, and the linked module through spirv-val (kept as
 // <name>.linked.spv with keep_linked). One JSON object per source.
-int build_sources(const Args& a, const char* folder, const fs::path& kit, bool (*stamp)(Bytes*, std::string*),
-                  ojson (*check)(const Bytes&, Bytes*), bool keep_linked) {
+// `older`: a particle hook, which is built for the oldest hook ABI it fits (KILN_CONTEXT_ABI1).
+int build_sources(const Args& a, const char* folder, const fs::path& kit, bool (*stamp)(Bytes*, std::string*, bool old),
+                  ojson (*check)(const Bytes&, Bytes*), bool keep_linked, bool older) {
     const fs::path mod = a.mods[0], src = mod / folder, outdir = src / "build";
     std::vector<fs::path> sources;
     std::error_code ec;
@@ -654,19 +666,39 @@ int build_sources(const Args& a, const char* folder, const fs::path& kit, bool (
             ok = false;
             all.push_back(std::move(o));
         };
-        if (std::system((cmd + kNull).c_str()) != 0) {
-            std::system((cmd + " 1>&2").c_str());  // again, with its messages shown
+        // A hook that reads nothing 33.28 added to KilnContext is built without those members: a module of hook ABI 1, as before, which
+        // older Kilns link too. The compiler says which, as a hook that reads one doesn't compile without it.
+        bool old = false;
+        std::string reads;
+        if (older) {
+            const fs::path said = outdir / (s.stem().string() + ".compile.tmp");
+            old = shell(cmd + " -DKILN_CONTEXT_ABI1=1 >" + quote(u8(said)) + " 2>&1") == 0;
+            if (!old) {
+                std::ifstream f(said, std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                for (const char* name : {"index", "cameraPosition", "cameraForward", "cameraUp", "numbers0", "numbers1"})
+                    if (text.find("'" + std::string(name) + "'") != std::string::npos) reads += (reads.empty() ? "" : ", ") + std::string(name);
+            }
+            std::error_code gone;
+            fs::remove(said, gone);
+        }
+        if (!old && shell(cmd + kNull) != 0) {
+            shell(cmd + " 1>&2");  // again, with its messages shown
             fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
             continue;
         }
         Bytes code;
         std::string why;
         if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
-        if (!stamp(&code, &why)) { fail(why); continue; }
+        if (!stamp(&code, &why, old)) { fail(why); continue; }
         spit(spv, code.data(), code.size());
         Bytes linked;
         ojson c = check(code, &linked);
         for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
+        if (older && !old && o["ok"].get<bool>())
+            o["note"] = "reads " + (reads.empty() ? std::string("the particle's index, the camera or the effect's numbers") : reads) +
+                        ", new in Kiln 0.2.0-dev.33.28: in the mod's manifest write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\", "
+                        "or an older Kiln draws these particles without the hook";
         if (o["ok"].get<bool>()) {
             if (keep_linked) spit(outdir / (s.stem().string() + ".linked.spv"), linked.data(), linked.size());
             if (!validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {
@@ -715,7 +747,7 @@ int cmd_shader(const Args& a) {
         return 2;
     }
     const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-hook-kit-" + std::to_string(KILN_HOOKS_ABI));
-    return build_sources(a, "shaders", kit, &stamp_module, &check_one, a.linked);
+    return build_sources(a, "shaders", kit, &stamp_module, &check_one, a.linked, true);
 }
 
 ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
@@ -788,7 +820,7 @@ int cmd_surface(const Args& a) {
         return 2;
     }
     const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-surface-kit-" + std::to_string(KILN_SURFACE_ABI));
-    return build_sources(a, "surfaces", kit, &stamp_surface_module, &check_surface_one, false);
+    return build_sources(a, "surfaces", kit, [](Bytes* spv, std::string* why, bool) { return stamp_surface_module(spv, why); }, &check_surface_one, false, false);
 }
 
 }  // namespace

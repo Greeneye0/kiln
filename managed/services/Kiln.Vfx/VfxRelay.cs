@@ -130,7 +130,7 @@ internal static class VfxRelay
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
     private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
-    private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet, Info and State read of a relayed effect (since 1.0)
+    private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet, Info and State read of a relayed effect (TryGet since 0.2.0-dev.33.28, the rest since 1.0)
     private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed loops, StopsPerTick a tick
     private static IDisposable? _tick, _stopping;
     private static long _sent, _received, _seq;
@@ -144,7 +144,7 @@ internal static class VfxRelay
     /// last move, and how it ended (a stop, its mod unloading, its hosted world closing, its lifetime), kept
     /// <see cref="KeepEndedSeconds"/> past its end as kiln.vfx keeps an ended handle. While the server can know it plays, the last
     /// value it gave under each name (the play's parameters, then each <see cref="Vfx.Set(VfxHandle,string,float)"/>) for <see cref="Vfx.TryGet(VfxHandle,string,out float)"/>.
-    /// Since 1.0. Every field under Lock.</summary>
+    /// TryGet since 0.2.0-dev.33.28, the rest since 1.0. Every field under Lock.</summary>
     private sealed class Sent_(ModContext? owner, double? ends, long seq, long session)
     {
         public ModContext? Owner { get; set; } = owner;  // null once its mod unloaded: the record holds no unloaded mod
@@ -452,7 +452,7 @@ internal static class VfxRelay
             if (Tokens.TryGetValue(h.Value, out var s) && Plays(s)) Note(s, param);
     }
 
-    // ---- the server's record of a relayed effect (Vfx.TryGet, Info, State; since 1.0) ----
+    // ---- the server's record of a relayed effect (Vfx.TryGet since 0.2.0-dev.33.28; Info, State since 1.0) ----
 
     // Under Lock after the add, a record whose mod went gone since Play's late-call check (its unload ended the mod's records before
     // this one was there: a play on a Kiln worker while the tick unloads it) ends at once and lets go of the mod, as the unload would
