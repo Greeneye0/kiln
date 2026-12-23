@@ -318,6 +318,16 @@ int main(int argc, char** argv) {
         std::vector<Refusal> r4;
         batch(schema(false), "a", "alter", R"([{"registry": "items", "select": {"id": "x"}, "raw": {"a": 1}}])", &r4);
         CHECK(r4.size() == 1 && r4[0].reason.find("Advanced") != std::string::npos, "IR raw: the refusal names the Advanced tier");
+        const std::string huge_id(4096, 'x'), huge_path(4096, 'a');
+        std::vector<Refusal> r5;
+        batch(s, "a", "alter",
+              json::array({{{"registry", "balance"}, {"select", huge_id}, {"raw", {{huge_path, 1}}}},
+                           {{"registry", "items"}, {"select", "game:weapon_t1_sword"}, {"raw", {{huge_path, 1}}}}})
+                  .dump(),
+              &r5);
+        CHECK(r5.size() == 2 && r5[0].reason.size() < 512 && r5[0].field.size() <= 260 && r5[0].id.size() <= 260 &&
+                  r5[1].reason.size() < 512 && r5[1].field.size() <= 260,
+              "IR raw: oversized select and raw path stay bounded in refusal reason and field");
     }
 
     // ---- composition: a raw path resolved per entry, typed by the member, composed like a field ----

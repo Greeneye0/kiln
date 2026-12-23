@@ -26,18 +26,17 @@ constexpr char kNotExact[] = "not_exact: ";
 // The whole numbers an int64 holds, as doubles: [-2^63, 2^63).
 constexpr double kInt64Lo = -9223372036854775808.0, kInt64Hi = 9223372036854775808.0;
 
+std::string clip_text(const std::string& s, size_t cap = 64) {
+    if (s.size() <= cap) return s;
+    size_t cut = cap;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return s.substr(0, cut) + "...";
+}
+
 // An untrusted value for a message: a scalar as written (a text cut to 64 bytes on a character boundary), never the whole of
 // a list or an object.
 std::string brief(const json& j) {
-    if (j.is_string()) {
-        std::string s = j.get<std::string>();
-        if (s.size() > 64) {
-            size_t cut = 64;
-            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
-            s = s.substr(0, cut) + "...";
-        }
-        return json(s).dump(-1, ' ', false, json::error_handler_t::replace);
-    }
+    if (j.is_string()) return json(clip_text(j.get<std::string>())).dump(-1, ' ', false, json::error_handler_t::replace);
     if (j.is_number() || j.is_boolean() || j.is_null()) return j.dump();
     return j.is_array() ? "a list" : j.is_object() ? "an object" : "a value";
 }
@@ -647,15 +646,15 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
             std::string where = out->registry;
             if (e.contains("select")) {
                 const json& s = e["select"];
-                if (s.is_string() && !s.get<std::string>().empty()) where += "[" + s.get<std::string>() + "]";
+                if (s.is_string() && !s.get<std::string>().empty()) where += "[" + clip_text(s.get<std::string>()) + "]";
                 else if (s.is_object() && s.contains("id") && s["id"].is_string() && !s["id"].get<std::string>().empty())
-                    where += "[" + s["id"].get<std::string>() + "]";
+                    where += "[" + clip_text(s["id"].get<std::string>()) + "]";
             }
             std::string paths;
             size_t count = 0;
             if (e["raw"].is_object() && !e["raw"].empty()) {
                 for (const auto& [p, _] : e["raw"].items()) {
-                    if (count < 4) paths += (count ? ", " : "") + ("\"" + p + "\"");
+                    if (count < 4) paths += (count ? ", " : "") + brief(json(p));
                     ++count;
                 }
                 if (count > 4) paths += " and " + std::to_string(count - 4) + " more";
@@ -924,7 +923,7 @@ bool op_of(const json& j, const FieldSpec& f, Op* op, std::string* err) {
 }
 
 bool raw_key(const std::string& path, std::string* key, std::string* err) {
-    auto bad = [&](const std::string& why) { return *err = "raw path \"" + path + "\": " + why, false; };
+    auto bad = [&](const std::string& why) { return *err = "raw path " + brief(json(path)) + ": " + why, false; };
     if (path.empty()) return bad("empty");
     if (path.size() > 256) return bad("longer than 256 characters");
     if (path.find('*') != std::string::npos) return bad("'*' is not allowed: a raw edit names exact places");
@@ -1319,11 +1318,12 @@ bool parse_batch(const json& doc, const Schema& schema, Batch* out, std::vector<
         if (e.is_object()) {  // where, when the document says it
             if (e.contains("registry") && e["registry"].is_string()) r.registry = e["registry"].get<std::string>();
             if (e.contains("field") && e["field"].is_string()) r.field = e["field"].get<std::string>();
-            else if (e.contains("raw") && e["raw"].is_object() && !e["raw"].empty()) r.field = e["raw"].begin().key(), r.raw = true;
+            else if (e.contains("raw") && e["raw"].is_object() && !e["raw"].empty()) r.field = clip_text(e["raw"].begin().key(), 256), r.raw = true;
             if (e.contains("id") && e["id"].is_string()) r.id = e["id"].get<std::string>();
             else if (e.contains("select") && e["select"].is_string()) r.id = e["select"].get<std::string>();
             else if (e.contains("select") && e["select"].is_object() && e["select"].contains("id") && e["select"]["id"].is_string()) r.id = e["select"]["id"].get<std::string>();
             if (r.id.find_first_of("*?") != std::string::npos) r.id.clear();  // a glob names no one entry
+            if (r.id.size() > 256) r.id = clip_text(r.id, 256);
             if (e.value("entry", json()) == "add" && !r.registry.empty() && !r.id.empty()) r.entry = r.registry + "|" + r.id;  // a reference to it names this as its cause
         }
         named_place(&r, x.field.empty() ? r.field : x.field);
