@@ -319,7 +319,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 120 bytes
+### KilnTimeApi — 168 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -334,6 +334,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.33` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
 - kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.33`
 - kiln_time.h `KilnTimeApi.client_get` @112 `0.2.40` — The client world's clock as of the end of its last step with a good read (out->step; a step whose read was...
+- kiln_time.h `KilnTimeApi.time_scale_holder` @120 `upcoming` — The owner the held speed comes from: the newest hold's, or the Gate pin's over it. *out_owner = 0 when...
+- kiln_time.h `KilnTimeApi.time_scale_held_by` @128 `upcoming` — What 'owner' holds itself: its speed, -1 when it holds none, -2 when this build cannot hold it.
+- kiln_time.h `KilnTimeApi.release_time_scales` @136 `upcoming` — Ends every owner's speed hold, for admin tools ('owner': who asked, for the Gate's journal).
+- kiln_time.h `KilnTimeApi.weather_holder` @144 `upcoming` — A weather layer's hold: *out_holder = the owner it comes from (0: none held, or the holder named none)...
+- kiln_time.h `KilnTimeApi.weather_change_owner` @152 `upcoming` — Who made the weather change 'seq' (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held...
+- kiln_time.h `KilnTimeApi.reset_weather_by` @160 `upcoming` — reset_weather naming its caller, so that the changes its rolls make name it.
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 72 bytes

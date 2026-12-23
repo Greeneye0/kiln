@@ -165,6 +165,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingAdvancingEvent `0.2.33` — A step is about to be paid and applied: cancel it to refuse (nothing is spent, the token stays valid).
 - `Context { get; } -> TamingAdvanceContext` — What is asked.
+- `Reason { get; set; } -> string` `upcoming` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingAttemptView `0.2.33` — One attempt in its owner's view.
 - `Attempt { get; init; } -> TameAttemptId` — The attempt.
@@ -193,6 +194,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingBeginningEvent `0.2.33` — A taming is about to begin: cancel it to refuse (nothing is reserved yet).
 - `Context { get; } -> TamingBeginContext` — What is asked.
+- `Reason { get; set; } -> string` `upcoming` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingCanceledEvent `0.2.33` — The attempt was canceled by the player or a mod; its paid steps are as the refund policy says (`TamingProgress.Refunds`).
 
@@ -235,6 +237,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingCommittingEvent `0.2.33` — The tame is about to be made (before the last step's cost, or a cost-free retry): cancel it to refuse; earlier paid steps stay paid by the definition's refund policy.
 - `Context { get; } -> TamingCommitContext` — What is asked.
+- `Reason { get; set; } -> string` `upcoming` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingCompletedEvent `0.2.33` — The attempt is over with a tame (after `TamedEvent`).
 

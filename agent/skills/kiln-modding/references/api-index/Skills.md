@@ -260,7 +260,7 @@ enum: Integer, Percent
 - `static Register(TalentTree tree) -> TalentTree` — Registers a tree as the calling mod's (it goes away when the mod unloads; players' states stay in that mod's player...
 - `static Respec(string tree, TalentHolder holder, bool force = false) -> TalentResult` — Gives every point of the tree back (free).
 - `static State(string tree, EntityId player) -> TalentTreeState` — A character's state in a tree, for a player in game: `Skills.State` with `Skills.HolderOf`.
-- `static State(string tree, TalentHolder holder) -> TalentTreeState` — A character's state in a tree (live object; the player need not be online).
+- `static State(string tree, TalentHolder holder) -> TalentTreeState` — A character's state in a tree as it is now (the player need not be online).
 - `static Trees { get; } -> IReadOnlyList<TalentTree>` — Every registered tree.
 - `static Unlock(EntityId player, string tree, string node) -> TalentResult` — Takes a node for a player in game: `Skills.Unlock` with `Skills.HolderOf` and no force.
 - `static Unlock(string tree, string node, TalentHolder holder, bool force = false) -> TalentResult` — Takes a node (one more level).
