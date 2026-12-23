@@ -604,9 +604,15 @@ public static unsafe class ContentSync
         var table = Content.GD;
         if (table == null || table->Status == null) return "";
         // The client looks once a second. The status walks the whole game-data store for every section (10 ms in a hosted
-        // world with mods), and the count of this one section says the same: ready, available, one entry. It is also 0 off
-        // the game's thread and on anything else it cannot answer, so the status is asked then.
+        // world with mods), and the count of this one section says the same: ready, available, one entry. A count of 0 has two
+        // meanings, which entry_at tells apart: the section is not there (a build whose table Kiln does not know: that is the
+        // answer, not a reason to walk the store each second), or this is not the game's thread. Only then the status is asked.
         if (table->Count != null && table->Count((uint)GameDataSection.Balance) == 1) return "1";
+        if (table->EntryAt != null)
+        {
+            var entry = new GameDataNative.Entry { Size = (uint)sizeof(GameDataNative.Entry) };
+            if (table->EntryAt((uint)GameDataSection.Balance, 0, &entry) is ContentNative.Unavailable or ContentNative.NotFound) return "";
+        }
         try
         {
             using var doc = JsonDocument.Parse(Content.GameDataStatus());

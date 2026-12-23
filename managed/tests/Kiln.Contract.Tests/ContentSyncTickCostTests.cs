@@ -35,6 +35,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static string _definitions = "[]";
     private static int _statusCalls;
     private static uint _balanceCount = 1;
+    private static int _balanceEntry;
     private static Action? _duringExport;
     private static uint _hostPlayer;
     private static bool _hostingSession = true;
@@ -123,6 +124,9 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint FakeGameDataCount(uint section) => section == (uint)GameDataSection.Balance ? _balanceCount : 0;
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGameDataEntryAt(uint section, uint index, GameDataNative.Entry* entry) => _balanceEntry;
+
     // kiln.assets: no program of the document is a new one (a server whose mods made none), so the programs pass reads the whole
     // document and adds nothing, as on fafawanji's server
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -209,7 +213,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private void Setup(uint version)
     {
         _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
-        _definitions = "[]"; _statusCalls = 0; _balanceCount = 1; _programNew = _changeProgramDuringRead = false;
+        _definitions = "[]"; _statusCalls = 0; _balanceCount = 1; _balanceEntry = 0; _programNew = _changeProgramDuringRead = false;
         Swap(typeof(ContentSync), "_balanceCheckAt", default(DateTime));
         Swap(typeof(ContentSync), "_announcedBalance", ""); _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0; _hostingSession = true;
         Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
@@ -236,6 +240,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         gameData->Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.Table), Version = GameDataNative.Version };
         gameData->Status = &FakeGameDataStatus;
         gameData->Count = &FakeGameDataCount;
+        gameData->EntryAt = &FakeGameDataEntryAt;
         gameData->Definitions = &FakeDefinitions;
         Serve(GameDataNative.Service, gameData, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
@@ -425,8 +430,14 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         Assert.Equal(0, _statusCalls);
         Assert.Equal("1", BalanceCapability());
         Assert.Equal(0, _statusCalls);
-        _balanceCount = 0;  // not ready, no such section, or asked from another thread: the status says which
+        _balanceCount = 0;
+        _balanceEntry = ContentNative.WrongThread;  // asked from another thread, where the count cannot say: the status does
         Assert.Equal("1", BalanceCapability());
+        Assert.Equal(1, _statusCalls);
+        _balanceEntry = ContentNative.Unavailable;  // no such section here, or not ready: that is the answer, each second
+        Assert.Equal("", BalanceCapability());
+        _balanceEntry = ContentNative.NotFound;
+        Assert.Equal("", BalanceCapability());
         Assert.Equal(1, _statusCalls);
     }
 
