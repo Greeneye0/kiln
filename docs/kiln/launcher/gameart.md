@@ -316,15 +316,17 @@ Definitions (first source per GUID wins):
    (`library/kiln/*/*`).
 
 A mod is its folder or its packaged `.kiln`, and both give the same overlay: items, icons, retextures and looks
-(`looks.json`, `looks/`). A package is read in place (`mod_tree.rs`), after the same checks an install makes; nothing is
-unpacked next to it or cached, and the only copies are the overlay's own (models capped per mod, the whole folder
-replaced by each rebuild). Which copy counts follows Kiln's own load: a folder wins over a package of the same id, a
-mod the profile lists wins over a drop-in, and an enabled version wins over the library's. `kiln pack` leaves
+(`looks.json`, `looks/`). A package is read in place (`mod_tree.rs`), after the checks an install makes of its names,
+links and headers; each entry read is checked for its size and CRC, and the others are not inflated. Upper and lower
+case count alike in a package's names, as in a folder on Windows. Nothing is unpacked next to it or cached, the file is
+open only while an entry is read (an update or a removal does not wait for a rebuild), and the only copies are the
+overlay's own (models capped per mod, the whole folder replaced by each rebuild). Which copy counts follows Kiln's own
+load: a folder wins over a package of the same id (a drop-in folder also over the profile's package while drop-ins are
+on), a mod the profile lists wins over a drop-in, and an enabled version wins over the library's. `kiln pack` leaves
 `assets/cooked` out, so where a rigid model has no cooked sidecar its attach point comes from the mod's own block look
 entries or `assets/cook.json`. A mod that cannot be read, and an enabled profile entry whose files are gone, are named
-in `problems` (index and `source.json`). A rebuild inflates each package once to check it (about 3.4 s for 8 packages
-of 463 MB packed, 720 MB unpacked, release build, peak memory under 20 MB); a status check of an unchanged set reads
-only the list of names, the manifest and the file times (under 3 ms for the same set).
+in `problems` (index and `source.json`). A rebuild reads at most 1 GB of one package and decodes no picture over 256 MB
+of pixels. A status check of an unchanged set reads only each package's directory and manifest and the file times.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
@@ -337,7 +339,8 @@ PNG (`iconFile` in exports, a `Z:\…` path under Proton translated; relative to
 extracted icon. Model and other kitbash references never change the icon (icons are baked per item GUID). PNGs are
 fitted into 96x96 lossless WebP. `assets.json` `texture` entries that retexture a vanilla item icon become icon
 overrides of that vanilla item. Status: `modded.current` compares a fingerprint of every input (paths, sizes, mtimes
-of the exports, packs, `assets.json`, PNGs, the `.kiln` files, the art's build) with the one recorded in
+of the exports, packs, `assets.json`, PNGs, the `.kiln` files and what their directories say of each entry, the art's
+build) with the one recorded in
 `modded/source.json`.
 
 Saves: the editor finds a character's lists by known item ids, so the overlay is merged before a save is read. A

@@ -19,7 +19,7 @@
 //! overrides of those (vanilla) items. PNGs are fitted into 96x96 like the extracted icons.
 
 use super::image::{self, Rgba};
-use super::mod_tree::{is_package, peek, ModTree, Trees};
+use super::mod_tree::{is_content, is_package, peek, ModTree, Trees};
 use super::work::write_file;
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
@@ -42,6 +42,8 @@ pub const ICON_INDEX: &str = ".icon-index.json";
 
 /// The largest data file (`content/*.json`, `assets/assets.json`) and PNG icon read.
 const MAX_DATA: u64 = 64 << 20;
+/// The largest picture decoded (8192 x 8192 pixels of 4 bytes): a PNG of a few KB can claim many GB.
+const MAX_PIXELS: usize = 256 << 20;
 
 /// A mod to read data packs and `assets/assets.json` from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,7 +162,7 @@ fn mod_id_of(dir: &Path) -> String {
 fn has_content(dir: &Path) -> bool {
     if is_package(dir) {
         // one that cannot be read counts: the build opens it and says why
-        return peek(dir).is_none_or(|(names, _)| names.iter().any(|n| n.starts_with("content/") || n == "assets/assets.json"));
+        return peek(dir).is_none_or(|(names, _)| names.iter().any(|n| is_content(n)));
     }
     dir.join("content").is_dir() || dir.join("assets/assets.json").is_file()
 }
@@ -539,6 +541,9 @@ struct ProfileKilnMods {
 
 #[derive(Deserialize)]
 struct GameProfileKilnFile {
+    /// `true` or a list of kinds ([`crate::profile::Dropins`]), which may name one a later Kiln knows.
+    #[serde(default)]
+    dropins: Value,
     #[serde(default)]
     mods: GameProfileKilnMods,
 }
@@ -551,6 +556,19 @@ struct GameProfileKilnMods {
 
 fn read_game_profile_kiln(game_dir: &Path) -> Option<GameProfileKilnFile> {
     crate::util::read_json::<GameProfileKilnFile>(&game_dir.join(crate::paths::game::PROFILE)).ok().flatten()
+}
+
+/// The Library version folder a profile's path is in: the folder itself, or the one that holds the package it names.
+fn profile_folder(host: &Path) -> PathBuf {
+    match host.parent() {
+        Some(dir) if is_package(host) => dir.to_path_buf(),
+        _ => host.to_path_buf(),
+    }
+}
+
+/// A mod Kiln finds but cannot tell the id of, in words.
+fn no_manifest(dir: &Path) -> String {
+    format!("{}: Kiln finds no kiln.mod.json it can read in this mod, so the Editor shows nothing from it. Install the mod again.", dir.display())
 }
 
 struct LibModGroup {
@@ -578,13 +596,25 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     let mut ref_dirs: HashSet<PathBuf> = HashSet::new();
     let mut ref_mod_ids: HashSet<String> = HashSet::new();
     if let Some(g) = game {
-        if let Some(p) = read_game_profile_kiln(&g.path) {
+        let profile = read_game_profile_kiln(&g.path);
+        let (mut folders, mut packages): (Vec<PathBuf>, Vec<PathBuf>) =
+            std::fs::read_dir(g.path.join("kiln/mods")).into_iter().flatten().flatten().map(|e| e.path()).partition(|p| p.is_dir());
+        packages.retain(|p| is_package(p) && p.is_file());
+        folders.sort();
+        packages.sort();
+        // as Kiln.Host: a folder wins over a package of its id, also one the profile lists, switched off or not
+        let folder_ids: HashSet<String> =
+            folders.iter().filter(|d| has_manifest(d)).map(|d| mod_id_of(d).to_ascii_lowercase()).collect();
+        if let Some(p) = profile {
+            let dropins = p.dropins == Value::Bool(true) || p.dropins.as_array().is_some_and(|kinds| kinds.iter().any(|k| k == "kiln"));
             for m in &p.mods.kiln {
                 let host = crate::winpath::to_host(&m.path, g).ok();
                 let lib = lib_lookup.as_mut().and_then(|lk| {
                     m.version.as_deref().zip(m.hash.as_deref()).and_then(|(v, h)| lk.resolve(&m.id, v, h))
                 });
-                if m.enabled {
+                if m.enabled && dropins && host.as_deref().is_some_and(is_package) && folder_ids.contains(&m.id.to_ascii_lowercase()) {
+                    ref_mod_ids.insert(m.id.to_ascii_lowercase());
+                } else if m.enabled {
                     let mut active_exists = false;
                     let mut pushed = None;
                     if let Some(host_dir) = &host {
@@ -623,6 +653,13 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     }
                     if active_exists {
                         ref_mod_ids.insert(m.id.to_ascii_lowercase());
+                        if pushed.is_none()
+                            && let Some(dir) = host.as_deref().filter(|d| d.exists()).map(|d| if d.is_dir() { library_root(d) } else { d.to_path_buf() })
+                            && !has_content(&dir)
+                            && !has_manifest(&dir)
+                        {
+                            inp.problems.push(no_manifest(&dir));
+                        }
                     } else {
                         inp.problems.push(format!(
                             "{}: the active profile lists this mod, but Kiln finds none of its files ({}). Install the mod again.",
@@ -640,11 +677,11 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     };
                     if !same_as_lib
                         && is_library_host_candidate(&m.path)
-                        && let Some(host_dir) = &host
+                        && let Some(host_dir) = host.as_deref().map(profile_folder)
                         && host_dir.is_dir()
                     {
-                        let host_key = path_key(host_dir);
-                        if is_library_version_dir(host_dir, &host_key, &lk.lib_kiln_key) {
+                        let host_key = path_key(&host_dir);
+                        if is_library_version_dir(&host_dir, &host_key, &lk.lib_kiln_key) {
                             ref_dirs.insert(host_key);
                             matched = true;
                         }
@@ -655,42 +692,35 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                 }
             }
         }
-        if let Ok(rd) = std::fs::read_dir(g.path.join("kiln/mods")) {
-            let (mut folders, mut packages): (Vec<PathBuf>, Vec<PathBuf>) = rd.flatten().map(|e| e.path()).partition(|p| p.is_dir());
-            packages.retain(|p| is_package(p) && p.is_file());
-            folders.sort();
-            packages.sort();
-            // as Kiln.Host: a folder wins over a package of its id, switched off or not
-            let folder_ids: HashSet<String> =
-                folders.iter().filter(|d| has_manifest(d)).map(|d| mod_id_of(d).to_ascii_lowercase()).collect();
-            for d in folders.into_iter().filter(|d| !d.join(".disabled").exists()) {
-                let key = path_key(&d);
-                if seen_dirs.contains(&key) {
-                    continue;
-                }
-                if has_content(&d) {
-                    if let Some(id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "game") {
-                        ref_mod_ids.insert(id.to_ascii_lowercase());
-                    }
-                } else if d.join("kiln.mod.json").is_file() {
-                    ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
-                    push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game");
-                }
+        for d in folders.into_iter().filter(|d| !d.join(".disabled").exists()) {
+            let key = path_key(&d);
+            if seen_dirs.contains(&key) {
+                continue;
             }
-            // and the profile's entry of an id wins over a drop-in package: each mod once
-            for p in packages {
-                let id = mod_id_of(&p).to_ascii_lowercase();
-                if folder_ids.contains(&id) || ref_mod_ids.contains(&id) {
-                    continue;
+            if has_content(&d) {
+                if let Some(id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "game") {
+                    ref_mod_ids.insert(id.to_ascii_lowercase());
                 }
-                let key = path_key(&p);
-                if has_content(&p) {
-                    if push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game").is_some() {
-                        ref_mod_ids.insert(id);
-                    }
-                } else if push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game").is_some() {
+            } else if d.join("kiln.mod.json").is_file() {
+                ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
+                push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game");
+            }
+        }
+        // and the profile's entry of an id wins over a drop-in package: each mod once
+        for p in packages {
+            let id = mod_id_of(&p).to_ascii_lowercase();
+            if folder_ids.contains(&id) || ref_mod_ids.contains(&id) {
+                continue;
+            }
+            let key = path_key(&p);
+            if has_content(&p) {
+                if push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game").is_some() {
                     ref_mod_ids.insert(id);
                 }
+            } else if push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game").is_some() {
+                ref_mod_ids.insert(id);
+            } else if !has_manifest(&p) {
+                inp.problems.push(no_manifest(&p));
             }
         }
     }
@@ -738,7 +768,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     None
                 };
                 if is_library_host_candidate(&m.path)
-                    && let Ok(host) = crate::winpath::to_host(&m.path, &install)
+                    && let Ok(host) = crate::winpath::to_host(&m.path, &install).map(|h| profile_folder(&h))
                     && lib_dir.as_ref() != Some(&host)
                     && host.is_dir()
                 {
@@ -837,6 +867,11 @@ fn stat_line(p: &Path) -> Option<String> {
     Some(format!("{}|{}|{}\n", p.display(), m.len(), t))
 }
 
+/// What a package's directory says of its entries: another package of the same size and time is another line.
+fn package_line(p: &Path) -> String {
+    crate::mod_package::directory_hash(p).map(|h| format!("package {h}\n")).unwrap_or_default()
+}
+
 fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
         .into_iter()
@@ -873,12 +908,16 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
         s.push_str(&format!("looks {} {}\n", m.id, m.dir.display()));
         let f = if is_package(&m.dir) { m.dir.clone() } else { m.dir.join("kiln.mod.json") };
         s.push_str(&stat_line(&f).unwrap_or_default());
+        if is_package(&m.dir) {
+            s.push_str(&package_line(&m.dir));
+        }
     }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         if is_package(&m.dir) {
             // whatever is in it, a package changes as one file
             s.push_str(&stat_line(&m.dir).unwrap_or_default());
+            s.push_str(&package_line(&m.dir));
             continue;
         }
         for f in files_of(&m.dir, "content", "json") {
@@ -1148,7 +1187,8 @@ fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
-    let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| Error::new(ErrorCode::Parse, "png: too large"))?];
+    let size = r.output_buffer_size().filter(|n| *n <= MAX_PIXELS).ok_or_else(|| Error::new(ErrorCode::Parse, "png: too large"))?;
+    let mut buf = vec![0; size];
     let info = r.next_frame(&mut buf).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
     let (w, h) = (info.width, info.height);
     let px: Vec<u8> = match info.color_type {

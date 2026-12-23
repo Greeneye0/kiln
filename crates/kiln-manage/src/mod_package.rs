@@ -66,6 +66,13 @@ fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bo
 /// `ErrorCode::Canceled`. The checks are the same.
 #[cfg(feature = "zip")]
 fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive<std::fs::File>> {
+    archive_checked(path, stop, true)
+}
+
+/// [`archive_until`]; without `inflate` every check but the ones that need an entry's bytes (its real size and CRC):
+/// only for a caller that makes those for each entry it reads ([`Reader::read`]).
+#[cfg(feature = "zip")]
+fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Result<zip::ZipArchive<std::fs::File>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut headers = std::fs::File::open(path)?;
     let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zip_error)?;
@@ -92,8 +99,9 @@ fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive
         total = total.checked_add(declared).ok_or_else(|| Error::invalid(".kiln declared size overflow"))?;
         // No policy caps: the declared size is the bound, not an arbitrary byte/entry limit. Reading through EOF also
         // checks the CRC. One extra byte detects dishonest sizes without inflating an unbounded stream.
-        let actual = drain_until(&mut entry, declared.saturating_add(1), stop)?;
-        if actual != declared { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
+        if inflate && drain_until(&mut entry, declared.saturating_add(1), stop)? != declared {
+            return Err(Error::invalid(format!(".kiln entry size mismatch: {name}")));
+        }
 
         // ZipArchive indexes central names and flags. A streaming reader sees the local ones instead. Check
         // after consuming the entry: the cloned handle shares its cursor, and by_index seeks for the next entry.
@@ -244,8 +252,11 @@ pub(crate) fn read_files(_: &Path, _: &dyn Fn(&str) -> bool) -> Result<Vec<(Stri
 /// mod_icons::read_package).
 #[cfg(feature = "zip")]
 pub(crate) fn small_entry(path: &Path, name: &str, max: u64) -> Option<Vec<u8>> {
+    small_entry_of(&mut zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?, name, max)
+}
+#[cfg(feature = "zip")]
+fn small_entry_of(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, max: u64) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
     let entry = zip.by_name(name).ok()?;
     let size = entry.size();
     if entry.is_dir() || entry.is_symlink() || size > max { return None; }
@@ -256,42 +267,119 @@ pub(crate) fn small_entry(path: &Path, name: &str, max: u64) -> Option<Vec<u8>> 
 #[cfg(not(feature = "zip"))]
 pub(crate) fn small_entry(_: &Path, _: &str, _: u64) -> Option<Vec<u8>> { None }
 
-/// A package opened to read single entries of it (the Editor's art: gameart::mod_tree): only after the checks an install
-/// makes ([`archive_until`]), then one entry at a time by its name. Nothing is extracted.
+/// A package's file, open only while something is read from it: on Windows an open file keeps its folder from being
+/// moved or removed, and an update, a removal or a cook of the mod must not wait for a reader.
+#[cfg(feature = "zip")]
+struct Handle {
+    path: std::path::PathBuf,
+    stamp: Stamp,
+    file: Option<std::fs::File>,
+}
+#[cfg(feature = "zip")]
+type Stamp = (u64, Option<std::time::SystemTime>);
+#[cfg(feature = "zip")]
+fn stamp(m: &std::fs::Metadata) -> Stamp { (m.len(), m.modified().ok()) }
+
+/// The [`Handle`] as the zip reader uses it (it seeks to an absolute place before it reads an entry).
+#[cfg(feature = "zip")]
+struct Reopening(std::rc::Rc<std::cell::RefCell<Handle>>);
+#[cfg(feature = "zip")]
+impl Reopening {
+    fn with<T>(&self, f: impl FnOnce(&mut std::fs::File) -> std::io::Result<T>) -> std::io::Result<T> {
+        let mut h = self.0.borrow_mut();
+        if h.file.is_none() {
+            let file = std::fs::File::open(&h.path)?;
+            // the directory read before is this file's only while it is the same file
+            if stamp(&file.metadata()?) != h.stamp { return Err(std::io::Error::other("the package changed while it was read")); }
+            h.file = Some(file);
+        }
+        f(h.file.as_mut().unwrap())
+    }
+}
+#[cfg(feature = "zip")]
+impl std::io::Read for Reopening {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.with(|f| f.read(buf)) }
+}
+#[cfg(feature = "zip")]
+impl std::io::Seek for Reopening {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> { self.with(|f| f.seek(to)) }
+}
+
+/// A package opened to read single entries of it (the Editor's art: gameart::mod_tree; the pack editors): after the
+/// checks an install makes of its names, links and headers ([`archive_checked`]), one entry at a time, each checked for
+/// its size and CRC as it is read. Entries nobody asks for are not read, nothing is extracted, and the file is not kept
+/// open in between.
 #[cfg(feature = "zip")]
 pub(crate) struct Reader {
-    zip: zip::ZipArchive<std::fs::File>,
+    zip: zip::ZipArchive<Reopening>,
+    handle: std::rc::Rc<std::cell::RefCell<Handle>>,
     /// Every file entry by its name, with its size.
     files: std::collections::BTreeMap<String, u64>,
+    /// Each name by its folded form ([`crate::modpack::pack::fold_name`]; the checks let no two share one).
+    folded: std::collections::HashMap<String, String>,
+    /// What it has read so far, in bytes (at most [`Reader::MAX_READ`]).
+    spent: u64,
 }
 
 #[cfg(feature = "zip")]
 impl Reader {
+    /// The most read from one package in all: far more than its data and models are, and an end for one that inflates to
+    /// a thousand times its size.
+    const MAX_READ: u64 = 1 << 30;
+
     /// `stop`: as [`archive_until`] asks it.
     pub(crate) fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<Reader> {
-        let mut zip = archive_until(path, stop)?;
-        let mut files = std::collections::BTreeMap::new();
+        let stamp = stamp(&std::fs::metadata(path)?);
+        drop(archive_checked(path, stop, false)?);
+        let handle = std::rc::Rc::new(std::cell::RefCell::new(Handle { path: path.to_path_buf(), stamp, file: None }));
+        let mut zip = zip::ZipArchive::new(Reopening(handle.clone())).map_err(zip_error)?;
+        let (mut files, mut folded) = (std::collections::BTreeMap::new(), std::collections::HashMap::new());
         for i in 0..zip.len() {
             let entry = zip.by_index(i).map_err(zip_error)?;
             if !entry.is_dir() {
-                files.insert(entry.name().map_err(zip_error)?.into_owned(), entry.size());
+                let name = entry.name().map_err(zip_error)?.into_owned();
+                folded.insert(crate::modpack::pack::fold_name(&name), name.clone());
+                files.insert(name, entry.size());
             }
         }
-        Ok(Reader { zip, files })
+        handle.borrow_mut().file = None;
+        Ok(Reader { zip, handle, files, folded, spent: 0 })
     }
 
     pub(crate) fn files(&self) -> &std::collections::BTreeMap<String, u64> {
         &self.files
     }
 
-    /// The bytes of the file entry `name` (exactly) when it is at most `max` bytes.
+    /// The file entry `name` means, by its own name: upper and lower case count alike, as in the folder the game unpacks a
+    /// package into (Windows, and Wine).
+    pub(crate) fn find(&self, name: &str) -> Option<&str> {
+        match self.files.get_key_value(name) {
+            Some((name, _)) => Some(name),
+            None => self.folded.get(&crate::modpack::pack::fold_name(name)).map(String::as_str),
+        }
+    }
+
+    /// The bytes of the file entry `name` ([`Reader::find`]) when it is at most `max` bytes.
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
+        let name = self.find(name).ok_or_else(|| Error::not_found("not a file of the package"))?.to_string();
+        let read = self.read_entry(&name, max);
+        self.handle.borrow_mut().file = None;
+        read
+    }
+
+    fn read_entry(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         use std::io::Read;
         let entry = self.zip.by_name(name).map_err(zip_error)?;
         let size = entry.size();
         if size > max { return Err(Error::invalid(format!("larger than {} MB", (max >> 20).max(1)))); }
+        if self.spent.saturating_add(size) > Self::MAX_READ {
+            return Err(Error::invalid(format!("Kiln reads at most {} MB of one package here", Self::MAX_READ >> 20)));
+        }
         let mut bytes = Vec::new();
-        entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
+        // to its end, which checks the CRC
+        let read = entry.take(size.saturating_add(1)).read_to_end(&mut bytes);
+        self.spent += bytes.len() as u64;
+        read?;
         if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
         Ok(bytes)
     }
@@ -302,12 +390,52 @@ impl Reader {
 /// zip that can be read.
 #[cfg(feature = "zip")]
 pub(crate) fn peek(path: &Path, max: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> {
-    let zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
     let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
-    Some((names, small_entry(path, crate::manifest::KILN_MANIFEST, max)))
+    Some((names, small_entry_of(&mut zip, crate::manifest::KILN_MANIFEST, max)))
 }
 #[cfg(not(feature = "zip"))]
 pub(crate) fn peek(_: &Path, _: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> { None }
+
+/// SHA-256 of a package's directory (each entry's name, size and CRC, and nothing of the entries themselves): it tells
+/// two packages of the same size and time apart without reading them. None: not a zip that can be read.
+#[cfg(feature = "zip")]
+pub(crate) fn directory_hash(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let at = zip::ZipArchive::new(file.try_clone().ok()?).ok()?.central_directory_start();
+    file.seek(SeekFrom::Start(at)).ok()?;
+    let mut directory = Vec::new();
+    file.take(64 << 20).read_to_end(&mut directory).ok()?;
+    Some(crate::hash::sha256_hex(&directory))
+}
+#[cfg(not(feature = "zip"))]
+pub(crate) fn directory_hash(_: &Path) -> Option<String> { None }
+
+/// A data pack's files in a package (`content/<name>` with one of the extensions `ext`, in lower case), sorted by name, for
+/// what reads a mod's data without the game (the pack editor's names, the Editor's level cap). `Err`: the package cannot
+/// be read, one of the files is over `max_file` bytes, or there are more than `max_files`.
+#[cfg(feature = "zip")]
+pub fn content_files(path: &Path, ext: &[&str], max_files: usize, max_file: u64) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut reader = Reader::open(path, &|| false)?;
+    let names: Vec<String> = reader.files().keys().filter(|n| {
+        let n = crate::modpack::pack::fold_name(n);
+        n.strip_prefix("content/").is_some_and(|rest| !rest.contains('/')
+            && Path::new(rest).extension().and_then(|x| x.to_str()).is_some_and(|x| ext.contains(&x)))
+    }).cloned().collect();
+    if names.len() > max_files { return Err(Error::invalid(format!("more than {max_files} content files"))); }
+    names.into_iter().map(|n| reader.read(&n, max_file).map(|b| (n, b))).collect()
+}
+#[cfg(not(feature = "zip"))]
+pub fn content_files(_: &Path, _: &[&str], _: usize, _: u64) -> Result<Vec<(String, Vec<u8>)>> {
+    Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
+}
+
+/// The mod id the kiln.mod.json of a mod (its folder, or its package, unchecked: [`peek`]) says.
+pub fn id_of(path: &Path) -> Option<String> {
+    let manifest = if path.is_dir() { std::fs::read(path.join(crate::manifest::KILN_MANIFEST)).ok()? } else { peek(path, 4 << 20)?.1? };
+    crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest)).ok().map(|m| m.id)
+}
 
 /// Whether a file entry of a package (its name as the package holds it) is something to cook: a recipe
 /// (`<folder>/cook.json`) or blocks (`blocks/<name>.json`), as `cook::has_recipe` says of a folder.
@@ -799,4 +927,51 @@ pub(crate) fn audit_release<R: std::io::Read + std::io::Seek>(zip: &mut zip::Zip
     let normalized = temp.path().join("audit.zip");
     if !artifact::normalize_root(&package, &normalized)? { return Err(Error::invalid(".kiln needs kiln.mod.json at its root")); }
     artifact::audit(&normalized, input)
+}
+
+#[cfg(all(test, feature = "zip"))]
+mod reader_tests {
+    use super::*;
+
+    fn pack(at: &Path, files: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(at).unwrap());
+        for (name, data) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    /// An open file would keep an update, a removal or a cook of the mod waiting on Windows; a package replaced between two
+    /// reads is not read with the old one's directory.
+    #[test]
+    fn a_reader_keeps_no_file_open_and_notices_a_replaced_package() {
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-reader").unwrap();
+        let at = dir.path().join("a.kiln");
+        pack(&at, &[("kiln.mod.json", b"{}"), ("content/Items.json", b"one"), ("big.bin", &[7; 4096])]);
+        let mut r = Reader::open(&at, &|| false).unwrap();
+        assert!(r.handle.borrow().file.is_none(), "closed after the checks");
+        assert_eq!(r.read("content/items.JSON", 16).unwrap(), b"one", "upper and lower case count alike");
+        assert!(r.handle.borrow().file.is_none(), "closed after a read");
+        assert!(r.read("big.bin", 16).unwrap_err().message.contains("larger than"));
+        assert!(r.read("none", 16).is_err());
+        assert!(r.handle.borrow().file.is_none(), "closed after a failed read");
+        assert_eq!(content_files(&at, &["json"], 8, 16).unwrap(), [("content/Items.json".to_string(), b"one".to_vec())]);
+        assert!(content_files(&at, &["json"], 0, 16).is_err());
+        pack(&at, &[("kiln.mod.json", b"{}"), ("content/Items.json", b"another one")]);
+        assert!(r.read("content/Items.json", 16).unwrap_err().message.contains("changed while it was read"));
+    }
+
+    /// A package may inflate to a thousand times its size: what is read of it in all has an end.
+    #[test]
+    fn a_reader_stops_at_its_budget() {
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-budget").unwrap();
+        let at = dir.path().join("a.kiln");
+        pack(&at, &[("kiln.mod.json", b"{}"), ("a.bin", &[0; 1000])]);
+        let mut r = Reader::open(&at, &|| false).unwrap();
+        r.spent = Reader::MAX_READ - 1500;
+        assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
+        assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 1024 MB"));
+    }
 }

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! A mod's own files as the Editor's art reads them ([`super::modded`], [`super::modded_looks`]): from its folder, or
 //! straight from its packaged `.kiln` ([`crate::mod_package::Reader`]: the checks an install makes, then one entry at a
-//! time; nothing is unpacked). Paths are relative to the mod, with forward slashes in a package.
+//! time; nothing is unpacked, and the file is not kept open). Paths are relative to the mod, with forward slashes in a
+//! package, where upper and lower case count alike as in a folder on Windows.
 
 use crate::mod_package::Reader;
+use crate::modpack::pack::fold_name;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,12 @@ pub(super) fn is_package(path: &Path) -> bool {
 pub(super) fn peek(path: &Path) -> Option<(Vec<String>, Option<serde_json::Value>)> {
     let (names, manifest) = crate::mod_package::peek(path, MAX_MANIFEST)?;
     Some((names, manifest.and_then(|b| super::modded::parse_jsonc(&crate::manifest::decode_text(&b)).ok())))
+}
+
+/// Whether a package's entry `name` is content: what makes `content/` and `assets/assets.json` of a folder.
+pub(super) fn is_content(name: &str) -> bool {
+    let name = fold_name(name);
+    name.starts_with("content/") || name == "assets/assets.json"
 }
 
 /// A relative path that stays inside the mod (no `..` out, not absolute, no drive), with forward slashes.
@@ -109,10 +117,10 @@ impl ModTree {
                 .map(|n| joined(&n))
                 .collect(),
             ModTree::Package { .. } => {
-                let prefix = joined("");
+                let prefix = fold_name(&joined(""));
                 self.entries()
                     .into_iter()
-                    .filter(|n| n.strip_prefix(&prefix).is_some_and(|rest| !rest.contains('/') && has_ext(rest)))
+                    .filter(|n| fold_name(n).strip_prefix(&prefix).is_some_and(|rest| !rest.contains('/') && has_ext(rest)))
                     .collect()
             }
         };
@@ -133,7 +141,7 @@ impl ModTree {
     pub(super) fn has(&self, rel: &Path) -> bool {
         match self {
             ModTree::Folder { dir, .. } => dir.join(rel).is_file(),
-            ModTree::Package { reader, .. } => inside(&rel.to_string_lossy()).is_some_and(|r| reader.borrow().files().contains_key(&r)),
+            ModTree::Package { reader, .. } => inside(&rel.to_string_lossy()).is_some_and(|r| reader.borrow().find(&r).is_some()),
         }
     }
 
@@ -142,9 +150,7 @@ impl ModTree {
         match self {
             ModTree::Folder { dir, .. } => read_capped(&dir.join(rel), max),
             ModTree::Package { reader, .. } => {
-                let Some(name) = inside(&rel.to_string_lossy()).filter(|r| reader.borrow().files().contains_key(r)) else {
-                    return Err("not a file of the package".into());
-                };
+                let name = inside(&rel.to_string_lossy()).ok_or("not a file of the package")?;
                 reader.borrow_mut().read(&name, max).map_err(|e| e.message)
             }
         }
@@ -217,7 +223,7 @@ impl ModTree {
     }
 }
 
-/// The mods opened for one build of the overlay, each once: opening a package reads all of it through (the checks).
+/// The mods opened for one build of the overlay, each once: opening a package checks every entry's name and headers.
 #[derive(Default)]
 pub(super) struct Trees(HashMap<PathBuf, Result<Rc<ModTree>, String>>);
 

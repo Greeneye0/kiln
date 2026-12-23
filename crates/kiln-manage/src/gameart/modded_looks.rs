@@ -174,16 +174,17 @@ fn glb_json(b: &[u8]) -> Option<Value> {
     serde_json::from_slice(&b[20..20 + len]).ok()
 }
 
-/// The `attach` the mod's own files give a model, by the model's name in lower case: the look in a blocks file that names
-/// the file, or a "worn" step of its cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from these).
-fn attach_hints(tree: &ModTree) -> HashMap<String, String> {
-    let mut out = HashMap::new();
+/// The models the mod's own files name, each name as written (the game derives a model's GUID from that, whatever case
+/// the file has) with the `attach` they give it: the look in a blocks file that names the file, or a "worn" step of its
+/// cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from these).
+fn named_models(tree: &ModTree) -> Vec<(String, Option<String>)> {
+    let mut out = Vec::new();
     let mut take = |look: &Value| {
-        let Some(attach) = look.get("attach").and_then(Value::as_str) else { return };
+        let attach = look.get("attach").and_then(Value::as_str);
         let files = [look.get("model"), look.get("female")];
         let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
         for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
-            out.entry(model_name(f).to_ascii_lowercase()).or_insert_with(|| attach.to_string());
+            out.push((model_name(f), attach.map(str::to_string)));
         }
     };
     for f in block_files(tree) {
@@ -235,7 +236,19 @@ impl<'a> Models<'a> {
             let attach = v.get("attach").and_then(Value::as_str).map(str::to_string);
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach));
         }
-        let hints = attach_hints(&tree);
+        let mut hints: HashMap<String, String> = HashMap::new();
+        let named = named_models(&tree);
+        for (name, attach) in &named {
+            if let Some(a) = attach {
+                hints.entry(name.to_ascii_lowercase()).or_insert_with(|| a.clone());
+            }
+        }
+        for (name, _) in &named {
+            let key = name.to_ascii_lowercase();
+            if let Some(file) = lower.get(&key) {
+                by_guid.entry(derive_guid(mod_id, "model", name)).or_insert_with(|| (file.clone(), hints.get(&key).cloned()));
+            }
+        }
         for f in &files {
             let name = model_name(f);
             by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| (f.clone(), hints.get(&name.to_ascii_lowercase()).cloned()));
