@@ -468,7 +468,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1086"
+        "docs/re/vfx.md:1087"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -508,7 +508,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:98",
-        "docs/re/vfx.md:1112"
+        "docs/re/vfx.md:1113"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -527,7 +527,7 @@
       },
       "evidence": [
         "native/services/vfx/data_store.cpp:79",
-        "docs/re/vfx.md:1112"
+        "docs/re/vfx.md:1113"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     },
