@@ -176,21 +176,37 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
         Assert.Empty(Logs);
     }
 
+    private sealed class OneTickThread(int tick, IKilnBackend inner) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => Environment.CurrentManagedThreadId == tick;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+    }
+
     [Fact]
     public void A_live_mods_own_thread_uses_the_mods_owner_and_cleans_up_on_unload()
     {
         var mod = Mod("pins.worker", 95);
+        var previousBackend = Backend.Current;
+        Backend.Current = new OneTickThread(Environment.CurrentManagedThreadId, previousBackend);
         IDisposable? handle = null;
         Exception? error = null;
-        var flow = ModAttribution.Enter(mod);
-        var thread = new Thread(() =>
+        try
         {
-            try { handle = MapPinSize.SetScale(0.4); }
-            catch (Exception e) { error = e; }
-        });
-        thread.Start();
-        ModAttribution.Restore(flow);
-        thread.Join();
+            var flow = ModAttribution.Enter(mod);
+            var thread = new Thread(() =>
+            {
+                try { handle = MapPinSize.SetScale(0.4); }
+                catch (Exception e) { error = e; }
+            });
+            thread.Start();
+            ModAttribution.Restore(flow);
+            thread.Join();
+        }
+        finally { Backend.Current = previousBackend; }
         Assert.Null(error);
         Assert.NotNull(handle);
         Assert.Equal(new[] { (95ul, 0.4) }, _sent);
