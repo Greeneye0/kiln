@@ -1804,6 +1804,31 @@ void gamedata_cases() {
         h.update(std::string(1000000 % 7, 'a'));
         CHECK(kiln::boot_gd::hex_of(h.final()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");  // FIPS 180-2
         CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+    {
+        // the processor's SHA instructions and the portable form give the same state, for any number of blocks at any address,
+        // and a text gives the same hash however it is cut into pieces
+        namespace sb = kiln::sha256_blocks;
+        std::vector<uint8_t> data(64 * 40 + 16);
+        uint32_t seed = 33;
+        for (auto& b : data) seed = seed * 1664525u + 1013904223u, b = static_cast<uint8_t>(seed >> 16);
+        const bool here = sb::has_x86();
+        std::printf("  sha256: this processor %s SHA instructions\n", here ? "has" : "has no");
+        for (size_t blocks = 0; here && blocks <= 40; ++blocks)
+            for (size_t at = 0; at < 16; at += 5) {
+                uint32_t a[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef}, b[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef};
+                sb::portable(a, data.data() + at, blocks);
+                sb::x86(b, data.data() + at, blocks);
+                CHECK(std::memcmp(a, b, sizeof a) == 0);
+            }
+        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        const std::string whole = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(text));
+        for (size_t piece : {1u, 7u, 63u, 64u, 65u, 128u, 1000u}) {
+            kiln::boot_gd::Sha256 h;
+            for (size_t i = 0; i < text.size(); i += piece) h.update(text.substr(i, piece));
+            CHECK(kiln::boot_gd::hex_of(h.final()) == whole);
+        }
     }
     {
         Snap c = make_snapshot("gd-sums");

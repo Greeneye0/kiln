@@ -42,6 +42,7 @@
 #include "boot_author_internal.h"
 #include "kiln_manifest_json.hpp"
 #include "boot_gamedata.h"
+#include "boot_snapshot_check.h"
 #include "service.h"
 // the kiln backend's base, kiln-eml's committed archive generation
 #include "boot_archive_eml.h"
@@ -126,6 +127,7 @@ std::mutex& g_mutex = *new std::mutex;  // never destroyed: a late reader at pro
 //   Live      kiln.assets' bytes, which exist only after the game's entry point: an OnBoot read answers unavailable
 // Each view has a lock of its own, and g_mutex is never held across a view's IO.
 boot_gd::Reader& g_gamedata = *new boot_gd::Reader;
+boot_gd::SnapshotCheck& g_snapshot_check = *new boot_gd::SnapshotCheck;  // decide() starts it, bound() waits for it
 enum class Base : uint32_t {
     Snapshot,
     Live,
@@ -1369,20 +1371,9 @@ void decide(bool hooks, const std::string& safe_idle) {
     if (deferred) {
         KLOG_I("boot: deferred generation on for %s: the collectors prepare after OnBoot, before the game's entry point",
                list.c_str());
-        // the game-data snapshot's files against their checksums, before any OnBoot reads them: a damaged snapshot is not
-        // ready (its row says so) and nothing of it is served
-        if (g_base.load() == Base::Snapshot && g_gamedata.is_open()) {
-            const auto t0 = std::chrono::steady_clock::now();
-            std::string bad;
-            if (!g_gamedata.verify(&bad)) {
-                KLOG_W("boot: %s; OnBoot cannot read the game's data", bad.c_str());
-                send({{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                       std::string(boot_gd::kHint) + " (" + bad + ")"}});
-            } else if (g_gamedata.has_checksums()) {
-                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms)", g_gamedata.key().c_str(), g_gamedata.checksum_count(),
-                       static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-            }
-        }
+        // the game-data snapshot's files against their checksums, beside the services and plugins that load next: bound()
+        // waits for it, before any OnBoot reads them
+        if (g_base.load() == Base::Snapshot && g_gamedata.is_open()) g_snapshot_check.start(g_gamedata);
         return;
     }
     KLOG_I("boot: no deferred generation (%s); the collectors keep their on_ready paths%s%s", why.c_str(),
@@ -1423,6 +1414,20 @@ static Row bind_committed() {
     return {"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "game data unavailable: " + why};
 }
 
+// The check decide() started: a damaged snapshot is not ready (its row says so) and nothing of it is served.
+static void finish_snapshot_check(std::vector<Row>* rows) {
+    const boot_gd::SnapshotCheck::Result r = g_snapshot_check.finish();
+    if (!r.ran) return;
+    if (!r.ok) {
+        KLOG_W("boot: %s; OnBoot cannot read the game's data", r.why.c_str());
+        rows->push_back({"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                         std::string(boot_gd::kHint) + " (" + r.why + ")"});
+    } else if (g_gamedata.has_checksums()) {
+        KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, beside the start, which waited %lld ms for it)",
+               g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms, r.waited_ms);
+    }
+}
+
 // boot.cpp, after every service DLL and plugin ran on_ready: registration closes. In deferred mode a collector that did
 // not register makes mods.boot unavailable (its definitions could not be prepared); the host refuses boot mods then.
 void bound() {
@@ -1442,6 +1447,7 @@ void bound() {
             rows.push_back({"mods.boot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                             "boot collector(s) not running: " + missing + "; boot mods are refused"});
     }
+    finish_snapshot_check(&rows);
     if (g_base.load() == Base::Committed) rows.push_back(bind_committed());  // with g_mutex released: it calls kiln-eml
     send(rows);
 }
