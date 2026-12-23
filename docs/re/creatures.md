@@ -675,7 +675,10 @@ Evidence as in `docs/re/quests.md` section 11; usage `docs/kiln/services/npcs.md
 **A longer `dialogOptions` array: repoint inside a copy.** No clone needed and no write to game memory: every offset in a
 `TemplateResource` is self-relative, so an override is the game's bytes plus the new arrays behind them, with the BlobArray fields of the
 copied `NpcDialogResource` pointing there. Moved lines keep their inner arrays by rebasing `+0x18`, `+0x2c`, `+0x34`. The world's
-template-info init and `createEntity` get the override from the resource service, as for any template.
+template-info init gets the override from the resource service only when it is put before the world's first frame (here: at resource
+init). **[dis]** `createEntity` (server build 27410843, `0x627920`) asks the service for the list of component types alone; the values
+come from the table: the template slot gets the table's pointer (`0x6285f5`), the dynamic components are copied from it (`0x6286c1`).
+So an override put later does not reach creatures in that world, not even at their spawn, while bytes changed in the block the table points to do.
 - **[rt]** the engine's per-entity template slot reads it: `PASS entity 1159's template slot reads the overridden template: headline 3825829699 = 0xe4098743`
   (Balthazar, loaded from the save); kiln.gamedata reads the appended option too. Offline, his 33 options and 58 init lines stay intact and no other
   component moves.
