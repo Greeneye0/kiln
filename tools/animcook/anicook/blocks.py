@@ -304,7 +304,7 @@ def plan(mod_dir):
                     raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
                 own[k] = e
                 st["clip"] = k
-            for k2 in ("speed", "blendIn"):
+            for k2 in ("speed", "blendIn", "blendCurve"):
                 if k2 in c:
                     st[k2] = c[k2]
             if "loop" in c:

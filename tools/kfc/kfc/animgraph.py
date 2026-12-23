@@ -132,6 +132,11 @@ def _speed(multiplier=1.0, input_guid=None, a=(0.0, 1.0), b=(1.0, 2.0)):
                                    "inputValueB": float(b[0]), "speedFactorA": float(a[1]), "speedFactorB": float(b[1])})
 
 
+# keen::anim_graph::AnimationBlendCurve: how the weight of a fade goes over its time.
+CURVES = ("Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut",
+          "ExponentialIn", "ExponentialOut")
+
+
 class Nodes:
     """Writes runtime graph nodes, all fields as the game's converter does (checked against the game's data in
     tools/kfc/tests/test_anim.py). Ids are FNV-1a of the node's name in this graph, so a node can be named before it is
@@ -215,19 +220,19 @@ class Nodes:
     def overlay_active(self, name, overlay_hash):
         return self._add("IsOverlayActive", name, overlay={"value": overlay_hash})
 
-    def transition(self, name, from_state, to_state, duration, condition=0, auto=False):
+    def transition(self, name, from_state, to_state, duration, condition=0, auto=False, curve="Linear"):
         return self._add("StateMachineTransition", name, fromState={"value": from_state}, toState={"value": to_state},
                          duration=float(duration), priority=127, conditionNode={"value": condition},
                          rootMotionMode="BlendRootMotions", eventMode="SendEventFromHighestWeightState", autoTransition=auto,
-                         blendCurve="Linear", blendProfile=ZERO)
+                         blendCurve=curve, blendProfile=ZERO)
 
     def machine(self, name, debug_name, states, entry, parent_state=0, global_transitions=(), transitions=()):
-        """`global_transitions`: [(to state id, duration, condition id)], at most MAX_GLOBAL."""
+        """`global_transitions`: [(to state id, duration, condition id[, curve])], at most MAX_GLOBAL."""
         if len(global_transitions) > MAX_GLOBAL:
             raise ValueError(f"state machine {debug_name}: {len(global_transitions)} global transitions, the game holds {MAX_GLOBAL}")
         gt = [{"toState": {"value": t}, "duration": float(d), "rootMotionMode": "BlendRootMotions",
-               "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": c}, "blendCurve": "Linear",
-               "blendProfile": ZERO} for t, d, c in global_transitions]
+               "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": c}, "blendCurve": curve[0] if curve else "Linear",
+               "blendProfile": ZERO} for t, d, c, *curve in global_transitions]
         blank = {"toState": {"value": 0}, "duration": 0.0, "rootMotionMode": "BlendRootMotions",
                  "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": 0}, "blendCurve": "Linear",
                  "blendProfile": ZERO}

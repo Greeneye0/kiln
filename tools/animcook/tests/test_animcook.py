@@ -370,6 +370,31 @@ class Graphs(Base):
         v, info, _ = self.compile(states, {"entry": "s2"})
         self.assertEqual({seconds for _, seconds, ids in self.ways(v)}, {round(G.DEFAULT_BLEND, 4)})
 
+    def test_a_fades_curve_goes_with_the_state_it_leads_into(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b", "blendIn": 0.1, "blendCurve": "SmoothStep"},
+                  "jump": {"clip": "c", "then": "air"}, "air": {"clip": "d", "blendCurve": "SineOut"}}
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        machines = self.node(v, "StateMachine")
+        curves = {nodes[w["toState"]["value"]]["debugName"]: w["blendCurve"] for m in machines for w in m["globalTransitions"][:m["numGlobalTransitions"]]}
+        self.assertEqual({k: curves[k] for k in ("idle", "rear", "jump")}, {"idle": "Linear", "rear": "SmoothStep", "jump": "Linear"})
+        then = self.node(v, "StateMachineTransition")
+        self.assertEqual([t["blendCurve"] for t in then], ["SineOut"])
+        with self.assertRaisesRegex(G.GraphError, "blendCurve 'smoothstep' is not one of Linear"):
+            self.compile({"idle": {"engine": "Idle", "clip": "a", "blendCurve": "smoothstep"}})
+
+    def test_between_groups_a_change_keeps_its_curve(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}}
+        states.update({f"look{i}": {"clip": "b", "blendCurve": "SmoothStep" if i % 2 else "Linear"} for i in range(40)})
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        top = [m for m in self.node(v, "StateMachine") if m["debugName"] == "g"][0]
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        for name, st in states.items():
+            mine = [w["blendCurve"] for w in top["globalTransitions"][:top["numGlobalTransitions"]]
+                    if int(info["states"][name]["id"], 16) in [x["value"] for x in nodes[w["conditionNode"]["value"]]["values"]]]
+            self.assertEqual(mine, [st.get("blendCurve", "Linear")], name)
+        self.assertEqual(info["warnings"], [])
+
     def test_more_fades_than_the_machine_has_ways(self):
         states = {f"s{i}": {"clip": "a", "blendIn": round(0.05 + 0.01 * i, 4)} for i in range(60)}
         v, info, _ = self.compile(states, {"entry": "s0"})

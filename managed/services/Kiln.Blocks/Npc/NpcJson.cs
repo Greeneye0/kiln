@@ -59,6 +59,7 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         public AnimState? Then { get; init; }
         public bool? RootMotion { get; init; }
         public double? BlendIn { get; init; }
+        public string? BlendCurve { get; init; }
         public string? Reference { get; init; }
         public IReadOnlyList<string>? Bones { get; init; }
     }
@@ -68,11 +69,11 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         if (r.TokenType == JsonTokenType.String) return new Clip(r.GetString()!);
         var s = JsonSerializer.Deserialize<Shape>(ref r, o) ?? throw new JsonException("a clip is a name or an object");
         if (s.Name == null && s.Blend == null) throw new JsonException("a clip needs \"clip\" (a glTF animation's name) or \"blend\"");
-        return new Clip { Name = s.Name, Blend = s.Blend, Speed = s.Speed, Loop = s.Loop, Then = s.Then, RootMotion = s.RootMotion, BlendIn = s.BlendIn, Reference = s.Reference, Bones = s.Bones };
+        return new Clip { Name = s.Name, Blend = s.Blend, Speed = s.Speed, Loop = s.Loop, Then = s.Then, RootMotion = s.RootMotion, BlendIn = s.BlendIn, BlendCurve = s.BlendCurve, Reference = s.Reference, Bones = s.Bones };
     }
 
     public override void Write(Utf8JsonWriter w, Clip v, JsonSerializerOptions o) =>
-        JsonSerializer.Serialize(w, new Shape { Name = v.Name, Blend = v.Blend, Speed = v.Speed, Loop = v.Loop, Then = v.Then, RootMotion = v.RootMotion, BlendIn = v.BlendIn, Reference = v.Reference, Bones = v.Bones }, o);
+        JsonSerializer.Serialize(w, new Shape { Name = v.Name, Blend = v.Blend, Speed = v.Speed, Loop = v.Loop, Then = v.Then, RootMotion = v.RootMotion, BlendIn = v.BlendIn, BlendCurve = v.BlendCurve, Reference = v.Reference, Bones = v.Bones }, o);
 }
 
 // { "input": "turn", "clips": { "-1": { "blend": { ... } }, "0": "Run" } }: a value of "clips" is an animation's name, or a blend with its input

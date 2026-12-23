@@ -271,6 +271,7 @@ its name.
 | `blend` | `{ "input", "clips": { "value": clip }, "circular", "smoothing" }`: a blend space on a float input. A value may be [a blend again](#a-blend-inside-a-blend) |
 | `then` | moves on to that state when its clip ends |
 | `loop`, `speed`, `blendIn`, `restart` | playback and how it is entered |
+| `blendCurve` | how the fade into this state goes over `blendIn`: [a curve of the engine](#the-curve-of-a-fade), `Linear` without it |
 
 A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, `groundSpeed`, ...), a name of your own, another mod's
 (`other-mod:turn`) or a literal `0x...` id. Your own numbers are set [from C#](#a-creatures-numbers-from-c), or by a
@@ -279,6 +280,19 @@ sequence's `SetAnimationFloatInputEvent` (with a `duration`, on a body with Loco
 `circular` (default `true`) says the input wraps around, as a direction does: write `false` for a number with ends.
 `smoothing` is the engine's smoothing of the input (default 0.2). `-1`, as the game's own graphs have it, stands for none:
 use it for a number that already changes smoothly. How long another value takes to follow the input is not measured.
+
+#### The curve of a fade
+
+Since 0.2.0-dev.33.28. `blendIn` says how long the fade into a state takes, `blendCurve` how its weight goes over that
+time, in a recipe and in [`blocks/animations.json`](npc-blocks.md) alike:
+
+```json
+"crash": { "clip": "crash", "blendIn": 0.1, "blendCurve": "SmoothStep" }
+```
+
+The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep`, `CubicInOut`, `QuinticInOut`,
+`SineIn`, `SineOut`, `CubicIn`, `CubicOut`, `QuinticIn`, `QuinticOut`, `ExponentialIn`, `ExponentialOut`. The fade of a
+`then` into a state goes by that state's curve too. What each looks like in the game has not been compared yet.
 
 #### A blend inside a blend
 
