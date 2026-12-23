@@ -32,7 +32,7 @@ struct Pose {
     int64_t at[3];
     float turn[4];
 };
-static_assert(sizeof(Pose) == 40);
+static_assert(sizeof(Pose) == 40);  // kiln-game-value: not a game value: Kiln's own; flight_lead.cpp read_fields checks the game's row by name
 
 // What the server says of a flight (Kiln.Gameplay's RiderLead message). Degrees, seconds, metres.
 struct Hint {
@@ -43,7 +43,7 @@ struct Hint {
     float pivot[3] = {0, 0, 0};                               // turned about this point, on the body as it is drawn
     float ease = 0;                                           // how long a change of these numbers takes to show
 };
-static_assert(sizeof(Hint) == 48);
+static_assert(sizeof(Hint) == 48);  // kiln-game-value: not a game value: Kiln's own message to its client
 
 inline bool sound(const Hint& h) {
     const auto in = [](float v, float least, float most) { return std::isfinite(v) && v >= least && v <= most; };

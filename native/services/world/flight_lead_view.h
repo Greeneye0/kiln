@@ -32,7 +32,7 @@ struct Reading {
     float bank, nose, turn;  // what it added in the last frame, degrees
     float delay;             // how long an answer takes, seconds
 };
-static_assert(sizeof(Reading) == 32);
+static_assert(sizeof(Reading) == 32);  // kiln-game-value: not a game value: Kiln's own kiln.internal.flight_lead table
 
 struct Table {
     KilnServiceHeader header;
