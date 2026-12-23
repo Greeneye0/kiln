@@ -121,6 +121,7 @@ struct Def {
     uintptr_t data = 0;       // the clone's live bytes (what kiln.assets served when this world began; buffs: its record in Kiln's collection)
     uintptr_t own = 0;        // the block Kiln made for it, own_size bytes: not `data` while another mod's override is served in its place
     size_t own_size = 0;
+    std::set<uintptr_t> was;  // what `data` was before (follow_served). kiln.assets frees no bytes it served
     std::set<uintptr_t> worlds;
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
@@ -681,13 +682,13 @@ std::string id_taken(const Def& d, const uint8_t holder[16]) {
            "): an id is a hash of the GUID, so one of the two needs another GUID";
 }
 // The map holds another sequence's resource under d's id: a put would replace it, the game's or a mod's. An earlier resource
-// of d's own GUID (the sequence defined again) is d's to replace, and so is one that cannot be read: nothing says it is
-// another's. *holder: the other GUID.
+// of d's own GUID (the sequence defined again) is d's to replace, also another mod's override that was served for it and names
+// another GUID inside, and so is one that cannot be read: nothing says it is another's. *holder: the other GUID.
 bool sequence_id_held(uintptr_t map, const Def& d, uint8_t holder[16]) {
     MapView m;
     if (!map_view(map, &m)) return false;  // map_put says so
     const uint64_t held = map_get_guarded(m, fnv1a(d.guid, 16));
-    if (!held || held == d.data) return false;
+    if (!held || held == d.data || d.was.count(held)) return false;
     const TType* st = type_named("keen::actor::ActorSequenceResource");
     const TField* rf = st ? st->field("resourceId") : nullptr;
     return rd(held + (rf ? rf->offset : 0), holder, 16) && std::memcmp(holder, d.guid, 16) != 0;
@@ -769,6 +770,7 @@ bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vecto
 // was given the earlier ones (a hosted client's step between two turns of clones_world_ready) is given these at its next try.
 void follow_served(Def& d, uintptr_t now) {
     if (!now || now == d.data) return;
+    if (d.data) d.was.insert(d.data);
     d.data = now;
     d.worlds.clear();
 }

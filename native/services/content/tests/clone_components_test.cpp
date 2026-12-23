@@ -2088,6 +2088,20 @@ void test_overrides_between_worlds() {
     check(ensure_seq(d, client_world), "setup: the client's step before the clone's turn");
     register_all();
     check(ensure_seq(d, client_world) && client.find(id_of(s.guid)) == served_at(s.guid, fake::t_sequence), "the hosted client has the bytes that are served");
+
+    // The same step when the override that went had another sequence's GUID in its bytes (a copied file): what the client holds
+    // was served for this sequence, so it is no other sequence with this id.
+    put_override(s.guid, resource_of(s), fake::make_sequence(kBaseSequenceGuid, "By_Another_Mod", 3));
+    next_world_listed(), register_all();
+    drop_override(s.guid, resource_of(s));
+    next_world_listed();
+    fake::GameMap next_client;
+    std::erase_if(g_seq_maps, [&](const IdMap& m) { return m.world == client_world; });
+    g_seq_maps.push_back({client_world, next_client.at()});
+    check(ensure_seq(d, client_world), "setup: the client's step before the clone's turn, with the override that went");
+    register_all();
+    check(ensure_seq(d, client_world) && next_client.find(id_of(s.guid)) == served_at(s.guid, fake::t_sequence),
+          "the hosted client has the sequence's own bytes again: " + d.problem);
     std::erase_if(g_seq_maps, [&](const IdMap& m) { return m.world == client_world; });
 }
 
