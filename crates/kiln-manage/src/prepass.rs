@@ -48,10 +48,13 @@ pub const EXIT_BUSY: i32 = 10;
 pub const EXIT_CANCELED: i32 = 11;
 
 /// How long `kiln-manage` waits for `kiln-prepass.exe` to exit cooperatively after writing `prepass.stop`.
-pub const COOP_STOP_WAIT: Duration = Duration::from_secs(2);
+/// Chosen with `KILL_WAIT` so launcher shutdown (`LEAVE_WAIT = 3 s`) finishes stop + kill + stage repair cleanly.
+pub const COOP_STOP_WAIT: Duration = Duration::from_millis(1200);
 /// Hard cap on terminating a stuck child tree after `COOP_STOP_WAIT`.
 #[cfg(windows)]
-const KILL_WAIT: Duration = Duration::from_secs(3);
+const KILL_WAIT: Duration = Duration::from_millis(1500);
+/// Minimum extra free disk headroom required alongside the game archives before running a pre-start pass.
+const FREE_SPACE_HEADROOM: u64 = 256 * 1024 * 1024;
 /// Maximum wall-clock duration for a single background pre-start pass (heavy mod sets can take several minutes).
 pub const MAX_DURATION: Duration = Duration::from_secs(600);
 /// Poll interval while waiting on `kiln-prepass.exe` (keeps `give_way` responsive within tens of milliseconds).
@@ -94,9 +97,12 @@ impl Drop for RuntimeHold {
     }
 }
 
-/// Kiln runtime versions currently in use by a running pre-start pass.
+/// Kiln runtime versions currently in use by a running pre-start pass (sorted and deduplicated).
 pub fn active_runtime_versions() -> Vec<String> {
-    ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    let mut versions = ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    versions.sort();
+    versions.dedup();
+    versions
 }
 
 // ---------------------------------------------------------------- progress & record types
@@ -325,10 +331,58 @@ pub fn side_and_stem(kind: GameKind) -> (&'static str, &'static str) {
     }
 }
 
+/// Bytes of free space required on `game_dir`'s volume before running a pre-start pass.
+/// Accounts for staged output + rollback copy (+ baseline backup pair when `.bak` does not exist yet) + headroom.
+pub fn required_free_bytes(game_dir: &Path, stem: &str) -> u64 {
+    let len = |name: String| std::fs::metadata(game_dir.join(name)).map(|m| m.len()).unwrap_or(0);
+    let pair = len(format!("{stem}.kfc")).saturating_add(len(format!("{stem}.kfc_resources")));
+    if pair == 0 {
+        return 0;
+    }
+    let has_bak =
+        game_dir.join(format!("{stem}.kfc.bak")).is_file() && game_dir.join(format!("{stem}.kfc_resources.bak")).is_file();
+    let mult = if has_bak { 3 } else { 4 };
+    pair.saturating_mul(mult).saturating_add(FREE_SPACE_HEADROOM)
+}
+
+#[cfg(unix)]
+fn available_disk_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: NUL-terminated path and zeroed statvfs struct.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let unit = if st.f_frsize > 0 { st.f_frsize as u64 } else { st.f_bsize as u64 };
+    Some((st.f_bavail as u64).saturating_mul(unit.max(1)))
+}
+
+#[cfg(windows)]
+fn available_disk_bytes(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut free, mut total, mut all) = (0u64, 0u64, 0u64);
+    // SAFETY: NUL-terminated UTF-16 path and valid output pointers.
+    if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut all) } == 0 {
+        return None;
+    }
+    Some(free)
+}
+
 /// Checks whether a pre-start ShroudForge pass is eligible and due for `install`. Reads only; starts no process.
 pub fn plan(install: &GameInstall) -> Plan {
+    plan_with_free_space(install, available_disk_bytes(&install.path))
+}
+
+/// Like [`plan`], with an explicit free-space reading (for deterministic low-disk testing).
+pub fn plan_with_free_space(install: &GameInstall, free_bytes: Option<u64>) -> Plan {
     let (side, stem) = side_and_stem(install.kind);
     let game_dir = &install.path;
+    if matches!(install.source.as_str(), "rented" | "remote" | "control") {
+        return Plan::Skip("pre-start pass only runs for local game folders".into());
+    }
     if !is_plain_dir(game_dir) && !game_dir.is_dir() {
         return Plan::Skip("game folder is missing".into());
     }
@@ -339,23 +393,35 @@ pub fn plan(install: &GameInstall) -> Plan {
     if game_dir.join(crate::paths::game::PLAY_ONCE).exists() {
         return Plan::Skip("play-once start is pending".into());
     }
-    // Check Kiln install receipt (Condition 3: binds the Kiln version we run from and verifies kiln-prepass.exe).
+    // Check Kiln install receipt (Condition 3: binds the Kiln version we run from and verifies helper + runtime DLL).
     let receipt = match crate::install::read_receipt(game_dir) {
         Ok(Some(r)) => r,
         Ok(None) => return Plan::Skip("Kiln is not installed in this game folder".into()),
         Err(_) => return Plan::Skip("Kiln install receipt cannot be read".into()),
     };
+    if !is_plain_dir(&game_dir.join("kiln"))
+        || !is_plain_dir(&game_dir.join("kiln/plugins"))
+        || !is_plain_dir(&game_dir.join("kiln/plugins/shroudforge"))
+    {
+        return Plan::Skip("kiln/plugins/shroudforge is missing or not a plain folder".into());
+    }
     let helper = game_dir.join(HELPER_REL);
     let runtime_dll = game_dir.join(RUNTIME_REL);
     if !is_plain_file(&helper) || !is_plain_file(&runtime_dll) {
         return Plan::Skip("bundled ShroudForge prepass helper or runtime DLL is not installed".into());
     }
-    // If the install receipt records the helper's sha256, verify it matches on disk before running it.
-    if let Some(rf) = receipt.files.iter().find(|f| f.path == HELPER_REL) {
-        match crate::util::sha256(&helper) {
+    // Require BOTH kiln-prepass.exe and shroudforge-runtime.dll in receipt.files with matching SHA-256 on disk.
+    for (rel, path, label) in [
+        (HELPER_REL, &helper, "kiln-prepass.exe"),
+        (RUNTIME_REL, &runtime_dll, "shroudforge-runtime.dll"),
+    ] {
+        let Some(rf) = receipt.files.iter().find(|f| f.path == rel) else {
+            return Plan::Skip(format!("{label} is not listed in the install receipt"));
+        };
+        match crate::util::sha256(path) {
             Ok(actual) if actual.eq_ignore_ascii_case(&rf.sha256) => {}
-            Ok(_) => return Plan::Skip("kiln-prepass.exe does not match the install receipt".into()),
-            Err(_) => return Plan::Skip("kiln-prepass.exe could not be hashed".into()),
+            Ok(_) => return Plan::Skip(format!("{label} does not match the install receipt")),
+            Err(_) => return Plan::Skip(format!("{label} could not be hashed")),
         }
     }
     // Respect kiln.json settings (plugins, shroudforge.backend, useInstalled).
@@ -372,6 +438,18 @@ pub fn plan(install: &GameInstall) -> Plan {
     // Profile / legacy hosting decision + whether any startup asset mod (or prior pass) exists.
     if let Some(why) = profile_skips_prepass(game_dir, install.kind == GameKind::Server) {
         return Plan::Skip(why);
+    }
+    // Check free disk space before staging multi-hundred-megabyte archive copies.
+    let need = required_free_bytes(game_dir, stem);
+    if let Some(free) = free_bytes
+        && need > 0
+        && free < need
+    {
+        return Plan::Skip(format!(
+            "not enough free disk space for pre-start pass ({} MiB free, need {} MiB)",
+            free / (1024 * 1024),
+            need.div_ceil(1024 * 1024)
+        ));
     }
     let sf_fp = sf_fingerprint(install);
     Plan::Due(Due {
@@ -503,6 +581,10 @@ pub fn fingerprint_into(install: &GameInstall, h: &mut impl Hasher) {
     };
     stat_file(&game_dir.join(format!("{stem}.exe")));
     stat_file(&game_dir.join(format!("{stem}.kfc")));
+    stat_file(&game_dir.join(format!("{stem}.kfc_resources")));
+    stat_file(&game_dir.join(format!("{stem}.kfc.bak")));
+    stat_file(&game_dir.join(format!("{stem}.kfc_resources.bak")));
+    stat_file(&game_dir.join(crate::paths::game::PROFILE));
     stat_file(&game_dir.join("kiln/kiln.json"));
     stat_file(&game_dir.join(crate::paths::game::PLAY_ONCE));
     stat_file(&game_dir.join("kiln/plugins/shroudforge/version.json"));
@@ -593,7 +675,7 @@ pub fn resolve_command_on(
             args,
             env: Vec::new(),
             env_remove: Vec::new(),
-            cwd: install.path.clone(),
+            cwd: due.runtime_dir.clone(),
             platform: "windows",
         });
     }
@@ -705,7 +787,7 @@ pub fn resolve_command_on(
         args,
         env,
         env_remove,
-        cwd: install.path.clone(),
+        cwd: due.runtime_dir.clone(),
         platform: platform_label,
     })
 }
@@ -780,8 +862,34 @@ pub fn run_command(
         return Outcome::Failed(format!("could not configure prepass child job: {e}"));
     }
 
-    let stdout_rx = child.stdout.take().map(spawn_line_reader);
-    let stderr_rx = child.stderr.take().map(spawn_text_reader);
+    // RAII guard declared AFTER `_hold` so on any panic unwind inside callbacks the child tree is killed and
+    // interrupted stage files are repaired BEFORE `RuntimeHold` drops and clears `active_runtime_versions()`.
+    struct ChildGuard<'a> {
+        tree: ChildTree,
+        child: Child,
+        game_dir: &'a Path,
+        stem: &'a str,
+        finished: bool,
+    }
+    impl Drop for ChildGuard<'_> {
+        fn drop(&mut self) {
+            if !self.finished {
+                self.tree.kill(&mut self.child);
+                let _ = std::fs::remove_file(self.game_dir.join(STOP_REL));
+                let _ = recover_stage(self.game_dir, self.stem);
+            }
+        }
+    }
+    let mut guard = ChildGuard {
+        tree,
+        child,
+        game_dir: &install.path,
+        stem: due.stem,
+        finished: false,
+    };
+
+    let stdout_rx = guard.child.stdout.take().map(spawn_line_reader);
+    let stderr_rx = guard.child.stderr.take().map(spawn_text_reader);
 
     let start = Instant::now();
     let mut result_line: Option<HelperResult> = None;
@@ -804,11 +912,11 @@ pub fn run_command(
 
     let exit_status = loop {
         drain_stdout(&stdout_rx, on_progress, &mut result_line);
-        match child.try_wait() {
+        match guard.child.try_wait() {
             Ok(Some(st)) => break Some(st),
             Ok(None) => {}
             Err(_) => {
-                tree.kill(&mut child);
+                guard.tree.kill(&mut guard.child);
                 break None;
             }
         }
@@ -822,11 +930,12 @@ pub fn run_command(
                 stopping_since = Some(Instant::now());
             }
         } else if stopping_since.is_some_and(|s| s.elapsed() >= COOP_STOP_WAIT) {
-            tree.kill(&mut child);
+            guard.tree.kill(&mut guard.child);
             break None;
         }
         std::thread::sleep(POLL_STEP);
     };
+    guard.finished = true;
 
     // Collect remaining stdout lines briefly (bounded so a lingering pipe can never stall).
     if let Some(rx) = &stdout_rx {
@@ -903,6 +1012,94 @@ pub fn run_command(
                 format!("kiln-prepass exited with code {code}: {err}")
             })
         }
+    }
+}
+
+/// Result of running the pre-start ShroudForge pass after `cook_ahead` finishes all due mod cooks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AfterCooks {
+    /// Nothing due or already settled for this ShroudForge input fingerprint.
+    NotDue,
+    /// Pass applied, already applied, or cleanly skipped: remember `sf_fingerprint` as settled.
+    Settled(u64),
+    /// Pass failed softly: remember `sf_fingerprint` as failed for this build until inputs change.
+    Failed(u64),
+    /// Game or peer server started running in the folder.
+    Running,
+    /// Interrupted by `give_way` or another writer holding locks.
+    Asked,
+    /// Canceled by user/launcher shutdown.
+    Canceled,
+}
+
+fn any_game_running_in_folder(install: &GameInstall) -> bool {
+    let mut finder = crate::proc::Finder::default();
+    finder.find(&install.path, crate::game::CLIENT_EXE).is_ok_and(|p| p.is_some())
+        || finder.find(&install.path, crate::game::SERVER_EXE).is_ok_and(|p| p.is_some())
+}
+
+/// Runs the pre-start ShroudForge pass for `cook_ahead` once all due mod cooks finish.
+/// Keeps `cook_ahead.rs`'s hook tiny so sibling lanes editing `cook_ahead.rs` stay low-conflict.
+#[allow(clippy::too_many_arguments)]
+pub fn run_after_cooks(
+    dirs: &DataDirs,
+    install: &GameInstall,
+    here: &crate::give_way::Background,
+    low_priority: bool,
+    settled_sf_fp: Option<u64>,
+    failed_sf_fp: &dyn Fn(u64) -> bool,
+    asked_to_end: &dyn Fn() -> bool,
+    game_runs: &dyn Fn() -> crate::Result<bool>,
+    on_progress: &mut dyn FnMut(&ProgressEvent),
+) -> AfterCooks {
+    let Plan::Due(due) = plan(install) else { return AfterCooks::NotDue };
+    if settled_sf_fp == Some(due.sf_fingerprint) || failed_sf_fp(due.sf_fingerprint) {
+        return AfterCooks::NotDue;
+    }
+    if any_game_running_in_folder(install) {
+        return AfterCooks::Running;
+    }
+    let looked = std::cell::Cell::new(Instant::now());
+    let started = std::cell::Cell::new(false);
+    let (wanted, asked_at) = (std::cell::Cell::new(false), std::cell::Cell::new(None::<Instant>));
+    let halt = || {
+        if !wanted.get() && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50)) {
+            asked_at.set(Some(Instant::now()));
+            wanted.set(here.wanted());
+        }
+        if wanted.get() || asked_to_end() {
+            return true;
+        }
+        if !started.get() && looked.get().elapsed() >= Duration::from_secs(1) {
+            looked.set(Instant::now());
+            started.set(game_runs().unwrap_or(false) || any_game_running_in_folder(install));
+        }
+        started.get()
+    };
+    let outcome = run(dirs, install, low_priority, on_progress, &halt);
+    match outcome {
+        Outcome::Applied { .. } | Outcome::AlreadyApplied | Outcome::Skipped(_) => {
+            // Re-compute sf_fingerprint after apply so a subsequent unrelated Kiln mod cook sees the post-pass state
+            // as settled and does not respawn kiln-prepass.exe or Wine/Proton.
+            AfterCooks::Settled(sf_fingerprint(install))
+        }
+        Outcome::Busy => {
+            if started.get() || any_game_running_in_folder(install) {
+                AfterCooks::Running
+            } else {
+                AfterCooks::Asked
+            }
+        }
+        Outcome::Canceled => {
+            if asked_to_end() {
+                AfterCooks::Canceled
+            } else if started.get() || any_game_running_in_folder(install) {
+                AfterCooks::Running
+            } else {
+                AfterCooks::Asked
+            }
+        }
+        Outcome::Failed(_) => AfterCooks::Failed(due.sf_fingerprint),
     }
 }
 

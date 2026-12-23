@@ -976,10 +976,12 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
 /// `kiln/.install.lock`: one install, upgrade or uninstall at a time per game folder. Two launchers (or a launcher and
 /// kilnctl) would otherwise clear each other's staging folder. The file holds `<pid> <unix time>`; a lock whose
 /// process is gone, or that is older than an hour, is stale and taken over. Removed when dropped.
-struct InstallLock(PathBuf);
+struct InstallLock(PathBuf, #[allow(dead_code)] crate::give_way::Asked);
 
 impl InstallLock {
     fn take(game_dir: &Path) -> Result<Self> {
+        // Stop any background cook / pre-start pass in this game folder and hold it off until install/uninstall finishes.
+        let asked = crate::give_way::ask(game_dir);
         let kiln = game_dir.join(crate::paths::game::KILN);
         std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
         let p = kiln.join(".install.lock");
@@ -988,7 +990,7 @@ impl InstallLock {
                 Ok(mut f) => {
                     use std::io::Write;
                     let _ = writeln!(f, "{} {}", std::process::id(), now_unix());
-                    return Ok(InstallLock(p));
+                    return Ok(InstallLock(p, asked));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let text = std::fs::read_to_string(&p).unwrap_or_default();

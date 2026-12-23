@@ -89,6 +89,8 @@ struct State {
     failed: HashSet<(String, String, String)>,
     /// Pre-start passes that failed in this process: (sf_fingerprint, game build). Not retried in the background.
     prepass_failed: HashSet<(u64, String)>,
+    /// Last settled ShroudForge pass input fingerprint for this game build (avoids respawning helper after unrelated Kiln cooks).
+    prepass_settled: Option<(u64, String)>,
     /// Each mod's last cook here. One that is due again although nothing of it changed is one a cook does not settle
     /// (something else changes its cooked files): left to Play, else every wake would cook it again.
     tried: HashMap<String, Tried>,
@@ -175,7 +177,9 @@ impl Ahead {
     /// Forgets that the game had nothing to do: the next round reads the plan again (another game that shares a mod's
     /// folder ended).
     pub fn forget(&self) {
-        self.lock().settled = None;
+        let mut s = self.lock();
+        s.settled = None;
+        s.prepass_settled = None;
     }
 
     /// Play's cook: the rest of the round that runs is waited for, its progress told to `on_event` as if it were Play's
@@ -481,57 +485,41 @@ impl Ahead {
         build: &str,
         on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
     ) -> Option<Stop> {
-        let crate::prepass::Plan::Due(due) = crate::prepass::plan(install) else { return None };
-        if self.lock().prepass_failed.contains(&(due.sf_fingerprint, build.to_owned())) {
-            return None;
-        }
-        let low = !self.lock().joined;
-        let looked = Cell::new(Instant::now());
-        let started = Cell::new(false);
-        let (wanted, asked_at) = (Cell::new(false), Cell::new(None::<Instant>));
-        let halt = || {
-            if !wanted.get() && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50)) {
-                asked_at.set(Some(Instant::now()));
-                wanted.set(here.wanted());
-            }
-            if wanted.get() || asked_to_end() {
-                return true;
-            }
-            if !started.get() && looked.get().elapsed() >= LOOK {
-                looked.set(Instant::now());
-                started.set(game_runs().unwrap_or(false));
-            }
-            started.get()
+        let (low, settled_fp) = {
+            let s = self.lock();
+            let fp = s.prepass_settled.as_ref().and_then(|(fp, b)| (b == build).then_some(*fp));
+            (!s.joined, fp)
         };
-        let outcome = crate::prepass::run(
+        let res = crate::prepass::run_after_cooks(
             dirs,
             install,
+            here,
             low,
+            settled_fp,
+            &|fp| self.lock().prepass_failed.contains(&(fp, build.to_owned())),
+            asked_to_end,
+            game_runs,
             &mut |ev| {
                 self.tell_prepass(ev);
                 on_prepass(ev);
             },
-            &halt,
         );
         self.lock().prepass_now = None;
-        match outcome {
-            crate::prepass::Outcome::Applied { .. }
-            | crate::prepass::Outcome::AlreadyApplied
-            | crate::prepass::Outcome::Skipped(_) => None,
-            crate::prepass::Outcome::Busy => Some(if started.get() { Stop::Running } else { Stop::Asked }),
-            crate::prepass::Outcome::Canceled => {
-                if asked_to_end() {
-                    self.settle(fingerprint(dirs, install));
-                    Some(Stop::Canceled)
-                } else if started.get() {
-                    Some(Stop::Running)
-                } else {
-                    Some(Stop::Asked)
-                }
-            }
-            crate::prepass::Outcome::Failed(_) => {
-                self.lock().prepass_failed.insert((due.sf_fingerprint, build.to_owned()));
+        match res {
+            crate::prepass::AfterCooks::NotDue => None,
+            crate::prepass::AfterCooks::Settled(fp) => {
+                self.lock().prepass_settled = Some((fp, build.to_owned()));
                 None
+            }
+            crate::prepass::AfterCooks::Failed(fp) => {
+                self.lock().prepass_failed.insert((fp, build.to_owned()));
+                None
+            }
+            crate::prepass::AfterCooks::Running => Some(Stop::Running),
+            crate::prepass::AfterCooks::Asked => Some(Stop::Asked),
+            crate::prepass::AfterCooks::Canceled => {
+                self.settle(fingerprint(dirs, install));
+                Some(Stop::Canceled)
             }
         }
     }

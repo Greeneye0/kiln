@@ -71,6 +71,7 @@ fn setup_install(root: &Path, name: &str, kind: GameKind, platform: Platform) ->
     put(path.join(RUNTIME_REL), "fake-sf-runtime-dll");
     put(path.join("kiln/plugins/shroudforge/version.json"), r#"{"version":"1.8.5"}"#);
     let helper_sha = kiln_manage::util::sha256(&path.join(HELPER_REL)).unwrap();
+    let runtime_sha = kiln_manage::util::sha256(&path.join(RUNTIME_REL)).unwrap();
     let side_str = if kind == GameKind::Server { "server" } else { "client" };
     put(
         path.join("kiln/.install.json"),
@@ -84,7 +85,8 @@ fn setup_install(root: &Path, name: &str, kind: GameKind, platform: Platform) ->
             },
             "side": side_str,
             "files": [
-                { "path": HELPER_REL, "sha256": helper_sha, "component": "shroudforge" }
+                { "path": HELPER_REL, "sha256": helper_sha, "component": "shroudforge" },
+                { "path": RUNTIME_REL, "sha256": runtime_sha, "component": "shroudforge" }
             ]
         })
         .to_string(),
@@ -428,7 +430,10 @@ if mode == 'hung-mid-commit':
         &|| stop_hung.load(Ordering::SeqCst),
     );
     assert_eq!(out, Outcome::Canceled);
-    assert!(t0.elapsed() >= Duration::from_millis(1800) && t0.elapsed() < Duration::from_secs(10));
+    assert!(
+        t0.elapsed() >= prepass::COOP_STOP_WAIT.saturating_sub(Duration::from_millis(200))
+            && t0.elapsed() < Duration::from_secs(10)
+    );
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
     assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
@@ -659,4 +664,212 @@ fn recover_stage_restores_rollback_removes_partials_and_refuses_symlinks() {
         assert!(prepass::recover_stage(&game, "enshrouded").is_err());
         assert_eq!(std::fs::read(outside.join("precious.txt")).unwrap(), b"keep");
     }
+}
+
+#[test]
+fn review_regressions_receipt_cwd_rented_fingerprint_panic_and_unrelated_cook() {
+    let s = scratch("review-reg");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let mut client = setup_install(&s.0, "client", GameKind::Client, Platform::Proton);
+
+    // 1. Receipt MUST explicitly list and verify BOTH helper and runtime DLL (missing entry must NOT bypass SHA-256).
+    let no_helper_receipt = json!({
+        "format": 1,
+        "installId": "inst-client",
+        "installed": "2026-12-23T00:00:00Z",
+        "runtime": { "version": "0.2.0-dev.33.30-client", "components": ["core", "shroudforge"] },
+        "side": "client",
+        "files": []
+    });
+    put(client.path.join("kiln/.install.json"), &no_helper_receipt.to_string());
+    assert!(
+        matches!(prepass::plan(&client), Plan::Skip(_)),
+        "missing helper/runtime entry in receipt.files must be refused, got {:?}",
+        prepass::plan(&client)
+    );
+
+    // Put helper in receipt, tamper runtime DLL (or omit runtime DLL from receipt) -> must be refused.
+    let helper_sha = kiln_manage::util::sha256(&client.path.join(HELPER_REL)).unwrap();
+    let only_helper_receipt = json!({
+        "format": 1,
+        "installId": "inst-client",
+        "installed": "2026-12-23T00:00:00Z",
+        "runtime": { "version": "0.2.0-dev.33.30-client", "components": ["core", "shroudforge"] },
+        "side": "client",
+        "files": [{ "path": HELPER_REL, "sha256": helper_sha, "component": "shroudforge" }]
+    });
+    put(client.path.join("kiln/.install.json"), &only_helper_receipt.to_string());
+    assert!(
+        matches!(prepass::plan(&client), Plan::Skip(_)),
+        "missing runtime DLL entry in receipt.files must be refused, got {:?}",
+        prepass::plan(&client)
+    );
+
+    // Put BOTH helper and runtime DLL in receipt -> Due! Then tamper runtime DLL -> Skip!
+    let runtime_sha = kiln_manage::util::sha256(&client.path.join(RUNTIME_REL)).unwrap();
+    let full_receipt = json!({
+        "format": 1,
+        "installId": "inst-client",
+        "installed": "2026-12-23T00:00:00Z",
+        "runtime": { "version": "0.2.0-dev.33.30-client", "components": ["core", "shroudforge"] },
+        "side": "client",
+        "files": [
+            { "path": HELPER_REL, "sha256": helper_sha, "component": "shroudforge" },
+            { "path": RUNTIME_REL, "sha256": runtime_sha, "component": "shroudforge" }
+        ]
+    });
+    put(client.path.join("kiln/.install.json"), &full_receipt.to_string());
+    let Plan::Due(due) = prepass::plan(&client) else {
+        panic!("expected Due with both helper and runtime verified");
+    };
+    put(client.path.join(RUNTIME_REL), "tampered-runtime-dll");
+    assert!(matches!(prepass::plan(&client), Plan::Skip(_)), "tampered runtime DLL must be refused");
+    put(client.path.join(RUNTIME_REL), "fake-sf-runtime-dll");
+
+    // 2. Rented/remote/control install source and low disk space must be refused by plan().
+    let mut rented = client.clone();
+    rented.source = "rented".into();
+    assert!(matches!(prepass::plan(&rented), Plan::Skip(_)), "rented install must be refused");
+    let need = prepass::required_free_bytes(&client.path, "enshrouded");
+    assert!(need > 256 * 1024 * 1024);
+    assert!(
+        matches!(prepass::plan_with_free_space(&client, Some(need - 1)), Plan::Skip(ref w) if w.contains("free disk space")),
+        "low disk space must skip prepass"
+    );
+    assert!(matches!(prepass::plan_with_free_space(&client, Some(need)), Plan::Due(_)));
+
+    // 2b. active_runtime_versions() deduplicates concurrent holds of the same version.
+    {
+        let _h1 = prepass::RuntimeHold::new("dup-ver-1");
+        let _h2 = prepass::RuntimeHold::new("dup-ver-1");
+        let count = prepass::active_runtime_versions().iter().filter(|v| *v == "dup-ver-1").count();
+        assert_eq!(count, 1, "active_runtime_versions must dedup concurrent holds");
+    }
+    assert!(!prepass::active_runtime_versions().iter().any(|v| v == "dup-ver-1"));
+
+    // 3. PrepassCmd.cwd must be due.runtime_dir (NOT install.path) to prevent game-folder DLL hijacking.
+    let win_cmd = prepass::resolve_command_on(true, &dirs, &client, &due, &[], &Host::default()).unwrap();
+    assert_eq!(win_cmd.cwd, due.runtime_dir, "Windows cwd must be runtime_dir, not game folder");
+
+    // 4. fingerprint_into must change when kiln/profile.json, .kfc_resources, or .kfc.bak changes.
+    let fp0 = fp_of(&client);
+    put(client.path.join("enshrouded.kfc_resources"), "UPDATED-RESOURCES-BYTES");
+    let fp_res = fp_of(&client);
+    assert_ne!(fp_res, fp0, "fingerprint must include .kfc_resources");
+    put(client.path.join("enshrouded.kfc.bak"), "CLEAN-BAK");
+    let fp_bak = fp_of(&client);
+    assert_ne!(fp_bak, fp_res, "fingerprint must include .kfc.bak");
+    put(
+        client.path.join("kiln/profile.json"),
+        &json!({
+            "format": 1, "id": "p", "generation": 2,
+            "mods": { "shroudforge": [{ "id": "alpha", "path": "mods/alpha", "enabled": true }] }
+        })
+        .to_string(),
+    );
+    let fp_prof = fp_of(&client);
+    assert_ne!(fp_prof, fp_bak, "fingerprint must include kiln/profile.json");
+
+    // 5. Panic inside on_progress callback must still kill child, repair interrupted stage, and drop RuntimeHold.
+    let Some(py) = python_bin() else { return };
+    let pid_file = s.0.join("panic-child.pid");
+    let fake = s.0.join("fake_panic.py");
+    put(
+        fake.clone(),
+        &format!(
+            r#"import json, os, pathlib, sys, time
+game = pathlib.Path({:?})
+pathlib.Path({:?}).write_text(str(os.getpid()))
+stage = game / '.enshrouded.shroudforge-stage'
+stage.mkdir(parents=True, exist_ok=True)
+(stage / 'enshrouded.kfc.rollback').write_bytes(b'ORIGINAL-KFC')
+(stage / 'enshrouded.kfc_resources.rollback').write_bytes(b'ORIGINAL-RES')
+(stage / 'pending.json').write_text('[["enshrouded.kfc_resources",true],["enshrouded.kfc",true]]')
+(game / 'enshrouded.kfc_resources').write_bytes(b'HALF-WRITTEN-PANIC')
+print(json.dumps({{"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha","current":1,"total":1}}), flush=True)
+time.sleep(60)
+"#,
+            client.path, pid_file
+        ),
+    );
+    let cmd = PrepassCmd {
+        program: py.clone(),
+        args: vec![fake.as_os_str().to_os_string()],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: due.runtime_dir.clone(),
+        platform: "test",
+    };
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prepass::run_command(
+            &client,
+            &due,
+            &cmd,
+            true,
+            Duration::from_secs(10),
+            &mut |_| panic!("simulated callback panic"),
+            &|| false,
+        )
+    }));
+    assert!(res.is_err());
+    assert!(
+        !prepass::active_runtime_versions().iter().any(|v| v == &due.kiln_version),
+        "RuntimeHold must release on panic"
+    );
+    assert_eq!(
+        std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(),
+        b"ORIGINAL-RES",
+        "interrupted stage must be repaired on callback panic"
+    );
+    assert!(
+        !client.path.join(".enshrouded.shroudforge-stage").exists(),
+        "stage dir must be cleaned on callback panic"
+    );
+    #[cfg(unix)]
+    if let Ok(pid_str) = std::fs::read_to_string(&pid_file)
+        && let Ok(pid) = pid_str.trim().parse::<i32>()
+    {
+        // Child must have been killed and reaped (kill(pid, 0) fails with ESRCH).
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "orphan child pid {pid} still alive after panic");
+    }
+
+    // 6. Unrelated Kiln mod cook / state change must NOT respawn prepass when sf_fingerprint is unchanged!
+    let ctl = s.0.join("ctl-unrel");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let fake_wine_dir = s.0.join("fake-wine-unrel");
+    make_exec(
+        &fake_wine_dir.join("bin/wine"),
+        &format!(
+            r#"#!{}
+import json, pathlib, sys
+ctl = pathlib.Path({:?})
+(ctl / 'runs').open('a').write('run\n')
+print(json.dumps({{"type":"result","status":"done","applied":True,"tookMs":10,"mods":1}}), flush=True)
+sys.exit(0)
+"#,
+            py.display(),
+            ctl
+        ),
+    );
+    client.platform = Platform::Wine;
+    kiln_manage::game::write_record(&dirs, &client, None).unwrap();
+    kiln_manage::game::set_start(
+        &dirs,
+        &client.id,
+        &StartSettings { mode: Some(StartMode::Direct), runner: Some(fake_wine_dir), prefix: None },
+        &[],
+    )
+    .unwrap();
+    let ahead = Ahead::default();
+    let locate = Locate::default();
+    assert_eq!(ahead.pass(&dirs, &client, &locate, &mut |_, _, _, _| {}, &|| false).stop, Stop::Done);
+    assert_eq!(std::fs::read_to_string(ctl.join("runs")).unwrap().lines().count(), 1);
+    // Simulate an unrelated Kiln mod cook changing kiln/state/cooked.json (cook_ahead::fingerprint changes, sf_fingerprint does NOT).
+    put(client.path.join("kiln/state/cooked.json"), r#"{"format":1,"mods":{"unrelated":{"identity":"v2"}}}"#);
+    assert_eq!(ahead.pass(&dirs, &client, &locate, &mut |_, _, _, _| {}, &|| false).stop, Stop::Done);
+    assert_eq!(
+        std::fs::read_to_string(ctl.join("runs")).unwrap().lines().count(),
+        1,
+        "unrelated Kiln mod cook must NOT respawn prepass when SF inputs did not change"
+    );
 }
