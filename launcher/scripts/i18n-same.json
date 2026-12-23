@@ -203,7 +203,6 @@
   "crucible.update.keptMods.other": ["es", "fr", "pt-BR"],
   "crucible.update.title": ["de", "es", "it", "ja", "ko", "pl", "pt-BR", "ru"],
   "datapackImport.section.buffs": ["de"],
-  "datapackImport.section.perks": ["de"],
   "deck.addMods.fileMods": ["es", "fr", "pt-BR"],
   "deck.app.docTitle": ["de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"],
   "deck.app.menu": ["fr", "it", "pl", "pt-BR"],
