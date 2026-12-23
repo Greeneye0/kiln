@@ -68,10 +68,25 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
             p.borrow_mut().report(Some(i as f32 / n.max(1) as f32), &text);
         };
         let canceled = || p.borrow().canceled();
-        // Play joins the background cook: it waits for the rest of it, then cooks what that left
-        // (kiln_manage::cook_ahead). No background round starts until this task ends.
+        // Play joins the background cook (and any pre-start ShroudForge pass running after the last cook): it waits
+        // for the rest of it, then cooks what that left (kiln_manage::cook_ahead). No background round starts until
+        // this task ends.
         let ahead = play.then(|| super::cook_ahead::ahead_of(&g.id));
-        let joined = ahead.as_ref().map(|a| a.join(&mut |i, n, job, line| said(i, n, job, line), &canceled));
+        let joined = ahead.as_ref().map(|a| {
+            a.join_with_prepass(
+                &mut |i, n, job, line| said(i, n, job, line),
+                &mut |ev| {
+                    let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
+                    let text = if ev.stage == "mod" && ev.total > 0 {
+                        format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+                    } else {
+                        "Preparing ShroudForge mods".to_string()
+                    };
+                    p.borrow_mut().report(frac, &text);
+                },
+                &canceled,
+            )
+        });
         let before = joined.as_ref().map_or(&[][..], |j| &j.cooked);
         waited.set(before.len());
         let run = cook::cook_due_after(&dirs, &g, mod_id.as_deref(), before, &locate,

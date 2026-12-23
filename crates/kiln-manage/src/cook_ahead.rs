@@ -67,6 +67,7 @@ pub type OnEvent<'a> = dyn FnMut(usize, usize, &CookJob, Option<&str>) + 'a;
 
 enum Msg {
     Event(usize, usize, Box<CookJob>, Option<String>),
+    Prepass(crate::prepass::ProgressEvent),
     End(Vec<(ModCook, String)>),
 }
 
@@ -81,9 +82,13 @@ struct State {
     results: Vec<(ModCook, String)>,
     /// The mod the running round cooks, and the newest line of its tools.
     now: Option<(usize, usize, Box<CookJob>, Option<String>)>,
+    /// Current pre-start ShroudForge pass progress, while running after the last cook.
+    prepass_now: Option<crate::prepass::ProgressEvent>,
     listeners: Vec<Sender<Msg>>,
     /// What failed in this process: (mod, identity, game build). Not tried again in the background.
     failed: HashSet<(String, String, String)>,
+    /// Pre-start passes that failed in this process: (sf_fingerprint, game build). Not retried in the background.
+    prepass_failed: HashSet<(u64, String)>,
     /// Each mod's last cook here. One that is due again although nothing of it changed is one a cook does not settle
     /// (something else changes its cooked files): left to Play, else every wake would cook it again.
     tried: HashMap<String, Tried>,
@@ -115,6 +120,7 @@ impl Drop for Ending<'_> {
         let mut s = self.0.lock();
         s.running = false;
         s.now = None;
+        s.prepass_now = None;
         let results = s.results.clone();
         for l in s.listeners.drain(..) {
             let _ = l.send(Msg::End(results.clone()));
@@ -176,6 +182,16 @@ impl Ahead {
     /// own; `canceled` cancels it, and then it is waited for [`CANCEL_WAIT`] at most (a disk that does not answer must
     /// not hold the player). No round starts until the answer is dropped.
     pub fn join(&self, on_event: &mut OnEvent<'_>, canceled: &dyn Fn() -> bool) -> Joined<'_> {
+        self.join_with_prepass(on_event, &mut |_| {}, canceled)
+    }
+
+    /// [`Ahead::join`], also receiving progress from a running pre-start ShroudForge pass.
+    pub fn join_with_prepass(
+        &self,
+        on_event: &mut OnEvent<'_>,
+        on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
+        canceled: &dyn Fn() -> bool,
+    ) -> Joined<'_> {
         let rx: Option<Receiver<Msg>> = {
             let mut s = self.lock();
             s.foreground += 1;
@@ -189,6 +205,9 @@ impl Ahead {
                         let _ = tx.send(Msg::Event(*i, *n, job.clone(), Some(line.clone())));
                     }
                 }
+                if let Some(ev) = &s.prepass_now {
+                    let _ = tx.send(Msg::Prepass(ev.clone()));
+                }
                 s.listeners.push(tx);
                 rx
             })
@@ -199,6 +218,7 @@ impl Ahead {
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Msg::Event(i, n, job, line)) => on_event(i, n, &job, line.as_deref()),
+                Ok(Msg::Prepass(ev)) => on_prepass(&ev),
                 Ok(Msg::End(cooked)) => {
                     held.cooked = cooked;
                     break;
@@ -217,6 +237,14 @@ impl Ahead {
         held
     }
 
+    fn tell_prepass(&self, ev: &crate::prepass::ProgressEvent) {
+        let mut s = self.lock();
+        for l in &s.listeners {
+            let _ = l.send(Msg::Prepass(ev.clone()));
+        }
+        s.prepass_now = Some(ev.clone());
+    }
+
     fn tell(&self, i: usize, n: usize, job: &CookJob, line: Option<&str>) {
         let mut s = self.lock();
         let job = Box::new(job.clone());
@@ -231,6 +259,19 @@ impl Ahead {
     /// last round found nothing to do. Never two rounds of one [`Ahead`] at once ([`Stop::Asked`]).
     pub fn pass(&self, dirs: &DataDirs, install: &GameInstall, locate: &Locate, on_event: &mut OnEvent<'_>,
                 canceled: &dyn Fn() -> bool) -> Round {
+        self.pass_with_prepass(dirs, install, locate, on_event, &mut |_| {}, canceled)
+    }
+
+    /// [`Ahead::pass`], also forwarding progress from the pre-start ShroudForge pass after the last cook.
+    pub fn pass_with_prepass(
+        &self,
+        dirs: &DataDirs,
+        install: &GameInstall,
+        locate: &Locate,
+        on_event: &mut OnEvent<'_>,
+        on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
+        canceled: &dyn Fn() -> bool,
+    ) -> Round {
         {
             let mut s = self.lock();
             if s.running || s.foreground > 0 {
@@ -243,7 +284,7 @@ impl Ahead {
         }
         let ending = Ending(self);
         let mut waiting = Vec::new();
-        let stop = self.cook_all(dirs, install, locate, on_event, canceled, &mut waiting);
+        let stop = self.cook_all(dirs, install, locate, on_event, on_prepass, canceled, &mut waiting);
         let (mut mods, joined): (Vec<ModCook>, bool) = {
             let s = self.lock();
             (s.results.iter().map(|x| x.0.clone()).collect(), s.joined)
@@ -283,6 +324,7 @@ impl Ahead {
     }
 
     fn cook_all(&self, dirs: &DataDirs, install: &GameInstall, locate: &Locate, on_event: &mut OnEvent<'_>,
+                on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
                 canceled: &dyn Fn() -> bool, waiting: &mut Vec<ModCook>) -> Stop {
         let asked_to_end = || canceled() || self.lock().cancel;
         // the player may be in another install of the game: no cook beside that either (a dedicated server may run all
@@ -337,7 +379,10 @@ impl Ahead {
             }
             let due: Vec<CookJob> = jobs.into_iter().filter(|j| self.is_due(dirs, install, j, &build, &done)).collect();
             let Some(job) = due.first() else {
-                self.settle(seen);
+                if let Some(stop) = self.prepass_after_cooks(dirs, install, &here, &asked_to_end, &game_runs, &build, on_prepass) {
+                    return stop;
+                }
+                self.settle(fingerprint(dirs, install));
                 return Stop::Done;
             };
             let Some(t) = tools.as_ref() else {
@@ -426,6 +471,70 @@ impl Ahead {
             }
         }
     }
+    fn prepass_after_cooks(
+        &self,
+        dirs: &DataDirs,
+        install: &GameInstall,
+        here: &crate::give_way::Background,
+        asked_to_end: &dyn Fn() -> bool,
+        game_runs: &dyn Fn() -> crate::Result<bool>,
+        build: &str,
+        on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
+    ) -> Option<Stop> {
+        let crate::prepass::Plan::Due(due) = crate::prepass::plan(install) else { return None };
+        if self.lock().prepass_failed.contains(&(due.sf_fingerprint, build.to_owned())) {
+            return None;
+        }
+        let low = !self.lock().joined;
+        let looked = Cell::new(Instant::now());
+        let started = Cell::new(false);
+        let (wanted, asked_at) = (Cell::new(false), Cell::new(None::<Instant>));
+        let halt = || {
+            if !wanted.get() && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50)) {
+                asked_at.set(Some(Instant::now()));
+                wanted.set(here.wanted());
+            }
+            if wanted.get() || asked_to_end() {
+                return true;
+            }
+            if !started.get() && looked.get().elapsed() >= LOOK {
+                looked.set(Instant::now());
+                started.set(game_runs().unwrap_or(false));
+            }
+            started.get()
+        };
+        let outcome = crate::prepass::run(
+            dirs,
+            install,
+            low,
+            &mut |ev| {
+                self.tell_prepass(ev);
+                on_prepass(ev);
+            },
+            &halt,
+        );
+        self.lock().prepass_now = None;
+        match outcome {
+            crate::prepass::Outcome::Applied { .. }
+            | crate::prepass::Outcome::AlreadyApplied
+            | crate::prepass::Outcome::Skipped(_) => None,
+            crate::prepass::Outcome::Busy => Some(if started.get() { Stop::Running } else { Stop::Asked }),
+            crate::prepass::Outcome::Canceled => {
+                if asked_to_end() {
+                    self.settle(fingerprint(dirs, install));
+                    Some(Stop::Canceled)
+                } else if started.get() {
+                    Some(Stop::Running)
+                } else {
+                    Some(Stop::Asked)
+                }
+            }
+            crate::prepass::Outcome::Failed(_) => {
+                self.lock().prepass_failed.insert((due.sf_fingerprint, build.to_owned()));
+                None
+            }
+        }
+    }
 }
 
 /// What a mod's need for a cook can change with, from names, sizes and write times alone (no file is read): the game's
@@ -456,6 +565,7 @@ pub fn fingerprint(dirs: &DataDirs, install: &GameInstall) -> u64 {
             }
         }
     }
+    crate::prepass::fingerprint_into(install, &mut h);
     h.finish()
 }
 
