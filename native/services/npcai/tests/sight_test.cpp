@@ -108,6 +108,8 @@ int main() {
     as_the_game = &host;
     check(near_to(look(kPlayer, 32), 19.2f) && look(kOther, 32) == 32 && host.caller_lookups == 0, "who called is not looked up for each foe and candidate");
     as_the_game = nullptr;
+    const auto index = g_life_index.load();
+    check(sight_set(1, kPlayer, 0.6f, 0) == KILN_OK && g_life_index.load() == index, "set again each step: the list of all lives isn't copied again");
     check(look(kPlayer, 32, true) == 32, "a foe that is alarmed already sees as before");
     check(look(kHorse, 32) == 32 && look(kOther, 32) == 32, "others are seen as before");
     check(look(kPlayer, 32, false, client_memory) == 32, "another world's programs in this process are left alone");

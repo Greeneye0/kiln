@@ -117,7 +117,8 @@ bool g_lifecycle = false;
 
 std::shared_ptr<Life> life_of(KilnEntity e) {
     auto& life = g_lives[e];
-    if (!life || !life->alive.load(std::memory_order_acquire)) life = std::make_shared<Life>();
+    if (life && life->alive.load(std::memory_order_acquire)) return life;  // in the index already
+    life = std::make_shared<Life>();
     g_life_index.store(std::make_shared<const Lives>(g_lives), std::memory_order_release);
     return life;
 }
