@@ -863,10 +863,10 @@ std::optional<KilnResult> put_in_place(const KeyBytes& kb, KilnOwner owner, cons
             adds = true;
             spans.emplace_back(e.offset, e.size);
             if (const List* x = g_running ? replaced_list(r, e) : nullptr) {
-                if (fresh) drop_record(it);
-                return say(why, why_cap, "the field lies in the list '" + x->name + "', which a data rule replaced: the game reads the rule's list, "
-                                         "so an edit of the list the resource had changes nothing (change the rule's values with a data rule)"),
-                       KILN_ERR_INVALID_ARGUMENT;
+                say(why, why_cap, "the field lies in the list '" + x->name + "', which a data rule replaced: the game reads the rule's list, "
+                                  "so an edit of the list the resource had changes nothing (change the rule's values with a data rule)");
+                if (fresh) drop_record(it);  // after the text: the list is the record's
+                return KILN_ERR_INVALID_ARGUMENT;
             }
         }
         next.push_back(std::move(e));
