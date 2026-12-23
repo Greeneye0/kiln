@@ -421,12 +421,11 @@ enum: NotStarted, Building, Ready, Failed
 - `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name.
 - `static Bosses { get; } -> IReadOnlyList<Boss>` — Every boss placed in the world (empty until `WorldProgress.BossesReady`).
 - `static BossesNear(WorldPosition at, double radius) -> IReadOnlyList<Boss>` — The bosses within `radius` metres of a point, nearest first.
-- `static BossesReady { get; } -> bool` — True once the bosses are listed (every chunk of the world read, a few seconds after the first call).
+- `static BossesReady { get; } -> bool` — True once the bosses are listed (every chunk of the world read: some seconds after the first call, over 20 on a busy...
 - `static Chest(WorldPosition at, double radius = 3) -> ChestStatus?` — The loot chest placed nearest to `at` within `radius` metres (horizontally), with its state when its entity is loaded.
 - `static Chest(uint lootId, WorldPosition near) -> ChestStatus?` — A chest by its loot container id, searched around `near` (its chunk and the ones next to it).
 - `static ChestOf(EntityId entity) -> ChestStatus?` — The chest state of a loaded entity (a chest's live entity, e.g. from `World.Find`); null when it is not a chest.
 - `static Chests(WorldPosition at, double radius) -> IReadOnlyList<ChestStatus>` — Every loot chest placed within `radius` metres of a point, nearest first.
-- `static ChestsReady(WorldPosition at, double radius) -> bool` `upcoming` — True when `WorldProgress.Chests` and `WorldProgress.Chest` answer for this circle from memory, with nothing read on...
 - `static Difficulty { get; } -> WorldDifficulty?` — The server's preset and the game settings in effect (tick thread).
 - `static ElixirWells { get; } -> IReadOnlyList<ShroudRoot>` — The roots at Elixir Wells.
 - `static Flame { get; } -> FlameStatus?` — The world's flame (tick thread).
@@ -446,7 +445,6 @@ enum: NotStarted, Building, Ready, Failed
 - `static Spires { get; } -> IReadOnlyList<Spire>` — Every Ancient Spire (empty until `WorldProgress.PlacesReady`).
 - `static Status { get; } -> WorldProgressStatus` — What world progress can read on this server and how far its index of the game's data is.
 - `static Survivors { get; } -> IReadOnlyList<Survivor>` — The survivors (NPCs of the game's roster with a rescue requirement) and whether they are rescued (tick thread).
-- `static WhenChestsReady(WorldPosition at, double radius, TimeSpan? timeout = null) -> Task<bool>` `upcoming` — For code that asks once: waits off the tick thread until the places are listed, then reads the chests within...
 - `static WhenReady(bool bosses = false, TimeSpan? timeout = null) -> Task<bool>` — Waits off the tick thread until the lists are ready (or failed).
 
 ## WorldProgressEvent — Base of the progress events whose fact is knowledge: the world's or one character's.

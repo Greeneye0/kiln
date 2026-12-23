@@ -44,6 +44,7 @@ public sealed class RealDataTests(ITestOutputHelper output)
             output.WriteLine("KILN_WORLD_RES not set: skipped");
             return;
         }
+        WorldIndex.Reset();
         WorldIndex.Source = new FolderResources(dir);
         WorldIndex.Data = new RawWorldData(WorldIndex.Source);   // the byte reader over the dumps (the views route needs a game)
         Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromMinutes(5)), string.Join("; ", WorldIndex.Problems));
@@ -55,10 +56,19 @@ public sealed class RealDataTests(ITestOutputHelper output)
         foreach (var r in (WorldIndex.Roots ?? []).Take(6)) output.WriteLine($"root {r.Id} well={r.ElixirWell} {r.Position} {r.Destruction.Query}");
         foreach (var o in p.Obelisks.Take(4)) output.WriteLine($"obelisk {o.Id} {o.Position} {o.Reading.Query}");
         var bosses = WorldIndex.Bosses!;
+        var roots = WorldIndex.Roots!;
         foreach (var b in bosses.Where(b => b.Tracked)) output.WriteLine($"boss {b.Id} ({b.Spawner}) {b.Position} kill {b.Kill!.Query}");
         output.WriteLine($"{p.Spires.Count} spires, {p.Shrines.Count} shrines ({p.Shrines.Count(s => s.Position is not null)} placed), " +
                          $"{p.Roots.Count} roots ({WorldIndex.Roots!.Count(r => r.Position is not null)} placed), {p.Obelisks.Count} obelisks, " +
                          $"{bosses.Count} bosses ({bosses.Count(b => b.Tracked)} tracked), {p.QueryNames.Count} named queries");
+
+        // what the scan keeps of the chests, and that a lookup anywhere finds them without a read
+        var chests = WorldIndex.ChestsNear(new WorldPosition(5120, 0, 5120), 8000).Count;
+        var with = GC.GetTotalMemory(true);
+        WorldIndex.ChestChunks.Clear();
+        output.WriteLine($"{chests} chests, {(with - GC.GetTotalMemory(true)) / 1024.0:0} KB kept");
+        WorldIndex.Reset();
+        Assert.True(chests >= 1000);
 
         Assert.True(p.Spires.Count >= 8);
         Assert.Contains(p.Spires, s => s.TopReached is not null && s.Beacon is not null);
@@ -67,7 +77,7 @@ public sealed class RealDataTests(ITestOutputHelper output)
         Assert.True(p.Shrines.Count(s => s.Position is not null) * 10 >= p.Shrines.Count * 9);
         Assert.True(p.Roots.Count >= 40);
         Assert.Contains(p.Roots, r => r.ElixirWell);
-        Assert.True(WorldIndex.Roots!.Count(r => r.Position is not null) * 10 >= p.Roots.Count * 9);
+        Assert.True(roots.Count(r => r.Position is not null) * 10 >= p.Roots.Count * 9);
         Assert.True(bosses.Count >= 20);
         Assert.Contains(bosses, b => b.Tracked);
         Assert.Equal(bosses.Count, bosses.Select(b => b.Id).Distinct().Count());

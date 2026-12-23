@@ -6,7 +6,7 @@ character's quests (the game's and Kiln's), with events when they change. Eviden
 
 | Layer | File |
 |---|---|
-| Managed | `managed/services/Kiln.Quests/WorldProgress*.cs` (`Kiln.WorldProgress`, records, events), `WorldIndex*.cs`, `WorldCatalog.cs`, `GameDataReader.cs` (the game's data), `QuestLog.cs` (`Quests.Of`) |
+| Managed | `managed/services/Kiln.Quests/WorldProgress*.cs` (`Kiln.WorldProgress`, records, events), `WorldIndex.cs`, `WorldCatalog.cs`, `GameDataReader.cs` (the game's data), `QuestLog.cs` (`Quests.Of`) |
 | Built on | kiln.knowledge ([knowledge.md](knowledge.md)), kiln.world ([world.md](world.md)), kiln.settings ([settings.md](settings.md)), kiln.assets (resource reads), Kiln.Combat (deaths) |
 | Admin | `mods/Kiln.Admin/Ops.WorldStatus.cs`: `world_status`, `world_status_player`, `world_chests` |
 | Catalog | `kiln catalog` sections `spires`, `shrines`, `shroudRoots`, `obelisks`, `bosses` ([catalogs.md](../modding/catalogs.md)) |
@@ -58,10 +58,8 @@ var log = Quests.Of(player);
 foreach (var q in log.Active) Log.Info($"{q.Name ?? q.Id}: step {q.Step + 1} of {q.Steps}");
 var shelter = log.Find("NPC_Alchemist_Hint01_HAS_Shelter_Journal");   // or "quest:0x8755c335", or "mymod:tobin"
 
-// a chest near a point, with its state where its area is loaded
-var spot = new WorldPosition(3800, 833, 1434);
-await WorldProgress.WhenChestsReady(spot, 3);               // read off the tick thread first (see Chests below)
-if (WorldProgress.Chest(spot) is { } c) Log.Info(c.ToString());
+// a chest near a point, with its state where its area is loaded (after the WhenReady above: see Chests below)
+if (WorldProgress.Chest(new WorldPosition(3800, 833, 1434)) is { } c) Log.Info(c.ToString());
 
 // events
 [Subscribe] void OnBoss(BossKilledEvent e) => Log.Info($"{e.Boss?.Id ?? e.Template} killed by {e.KillerPlayer?.Name}");
@@ -71,7 +69,7 @@ if (WorldProgress.Chest(spot) is { } c) Log.Info(c.ToString());
 | Member | Threads | Notes |
 |---|---|---|
 | `WorldProgress.Available`, `Status` | any | `WorldProgressStatus`: the services in use, the index state (`Places`, `Bosses`: NotStarted, Building, Ready, Failed), counts, seconds, problems |
-| `PlacesReady`, `BossesReady`, `WhenReady(bosses, timeout)` | any | the lists are read once per process in the background, from a moment after the first use (places well under a second, bosses a second or two). `WhenReady`'s timeout defaults to 2 minutes; since 0.2.0-dev.32.18 `TimeSpan.MaxValue` (its task faulted with `ArgumentOutOfRangeException` before) and `Timeout.InfiniteTimeSpan` (`false` at once before) wait without an end |
+| `PlacesReady`, `BossesReady`, `WhenReady(bosses, timeout)` | any | the lists are read once per process in the background, from a moment after the first use (places about a second, bosses and [chests](#chests) 6 to 23 s in our labs). `WhenReady`'s timeout defaults to 2 minutes; since 0.2.0-dev.32.18 `TimeSpan.MaxValue` (its task faulted with `ArgumentOutOfRangeException` before) and `Timeout.InfiniteTimeSpan` (`false` at once before) wait without an end |
 | `Flame`, `FlameLevel` | tick | `FlameStatus {Level, Altars, HighestAltarLevel, WaterSources, Entity}`; null before the world runs |
 | `Flame.Stored`, `Flame.Max`, `Flame.SystemLevel` | tick | the authoritative Level attribute, its maximum, and the level the game's rules read; null when unavailable |
 | `SetFlameLevel(level)` | any | `Task<FlameChange>`; writes the world's Level attribute, marks it for saving, runs the game's formula and waits for its replicated copy |
@@ -83,8 +81,7 @@ if (WorldProgress.Chest(spot) is { } c) Log.Info(c.ToString());
 | `Obelisks`, `Obelisk(id)` | any (reads: tick) | `Obelisk {Id, Region, Position, Reading}`, `ReadBy(p)` |
 | `Bosses`, `Boss(id or template)`, `BossesNear(at, r)` | any (reads: tick) | `Boss {Id, Template, Spawner, NameTag, Position, Kill?}`, `Tracked`, `Killed`, `KilledBy(p)` |
 | `Survivors` | tick | `Survivor {Id (the NPC's debug name), NameTag, Rescue}`, `Rescued` |
-| `Chest(at, radius = 3)`, `Chests(at, radius)`, `Chest(lootId, near)`, `ChestOf(entity)` | tick | `ChestStatus {LootId, Template, Position, Entity, Loaded, Opened?, Looted?}`; empty until `PlacesReady`, never waits for it; an area not in memory yet is read in the call ([Chests](#chests)) |
-| `ChestsReady(at, radius)`, `WhenChestsReady(at, radius, timeout)` | any | whether a chest lookup of that circle answers from memory (asking reads what is missing in the background), and the same awaited ([Chests](#chests)) |
+| `Chest(at, radius = 3)`, `Chests(at, radius)`, `Chest(lootId, near)`, `ChestOf(entity)` | tick | `ChestStatus {LootId, Template, Position, Entity, Loaded, Opened?, Looted?}`; empty until `PlacesReady`, all in memory from `BossesReady` on ([Chests](#chests)) |
 | `For(player)` | any (lists: tick) | `CharacterProgress`: `SpiresUnlocked`, `SpireTopsReached`, `ShrinesFound`, `RootsDestroyed`, `ObelisksRead`, `BossesKilled`, `Quests` |
 | `Quests.Of(player)` | tick | `QuestLog {All, Active, Completed, Vanilla, Kiln, Find(id or name), StatusOf}` of `QuestEntry {Id, Name, Kind, Status, Step, Steps, StepId, NameTag, Journal, Definition}` |
 
@@ -99,30 +96,28 @@ Display names are loca: the server's game data has none. `NameTag` is the loca t
 reads the English text from a client catalog installed on the server machine.
 
 ### Chests
-The chests are not one list built at the start: the world scene is read by chunks of 256 m, and one chunk's first read
-takes 5 to 115 ms (measured on a busy lab server). So a chest lookup is ordered like this:
-- **It never waits for the index.** Until `PlacesReady` every chest lookup is empty (`Chest` null, `Chests` empty), as
-  `Spires` and `Bosses` are empty until their lists are there. Before this, a mod whose first call was a chest lookup held
-  the server for up to 30 s.
-- **Read ahead.** Once a mod has asked for chests (or subscribes to `ChestLootedEvent`), the chunk of every player in game
-  and the eight around it are read on a background thread, the nearest first, so a lookup within 256 m of a player answers
-  from memory. A server where nobody asks for chests reads none. Read chunks are kept.
-- **An area that is not in memory** (far from every player, the first moment after chests were first asked for, or right
-  after a teleport) is read in the call, on the tick thread. Two ways around that:
+The chests come with the scan that lists the bosses: it reads every 256 m chunk of the world scene once, in the background.
+Asking for any list starts it, and it takes 6 to 23 s (measured in our labs). A chest lookup never waits for it:
+
+| When | A chest lookup |
+|---|---|
+| until `PlacesReady` (about a second) | is empty (`Chest` null, `Chests` empty), like `Spires`; this does **not** mean there is no chest. kiln.log names a mod that asked this early, once |
+| until `BossesReady` | answers from memory where the scan has been; an area it has not come to is read in the call, on the tick thread (5 to 115 ms a chunk, measured on a busy server), and the scan takes the chunks around it next |
+| from then on | answers from memory, everywhere |
 
 ```csharp
-// asked again and again (a sample around each player): skip the round while the area is on its way
-if (WorldProgress.ChestsReady(at, 15))
-    foreach (var chest in WorldProgress.Chests(at, 15)) Log.Info(chest.ToString());
-
-// asked once: wait for it; in a mod's handler the code after the await is on the tick thread again
-if (await WorldProgress.WhenChestsReady(at, 200))
+// asked once: wait for the scan; in a mod's handler the code after the await is on the tick thread again
+if (await WorldProgress.WhenReady(bosses: true))
     foreach (var chest in WorldProgress.Chests(at, 200)) Log.Info(chest.ToString());
+
+// asked again and again (a sample around each player): skip the rounds before the lists are there
+if (WorldProgress.BossesReady)
+    foreach (var chest in WorldProgress.Chests(at, 15)) Log.Info(chest.ToString());
 ```
 
-`ChestsReady` is false, and `WhenChestsReady` gives false, also when the chests cannot be listed at all (the index failed,
-or a chunk of the area does not read). A chunk that does not read makes a lookup throw `InvalidDataException`, is named
-once in kiln.log and in `Status.Problems`, and is tried again after 30 s.
+Call `WhenReady(bosses: true)` when your mod loads, and the scan is over before most players are in. A chunk that does not
+read is named in kiln.log and in `Status.Problems`; a lookup there throws `InvalidDataException`, and the chunk is read again
+after 30 s at the earliest.
 
 ### Change the Mother Flame
 
@@ -171,15 +166,14 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
 | `ShrineFoundEvent {Shrine, Target, Player}` | a character found a Flame Shrine or Sanctum | |
 | `ShroudRootDestroyedEvent {Root, Target, Player}` | a character destroyed a root (`Root.ElixirWell`: a well cleared) | |
 | `BossKilledEvent {Boss, Template, Entity, Killer, KillerPlayer, Position, Recorded}` | a boss (a creature with a boss health bar) died | from the game's death (`Entity`, `Killer`); `Recorded` when its kill record changed too. A kill Kiln did not see dying (the record alone) comes ~2 s after the record with `Entity` None. One event per kill |
-| `ChestLootedEvent {Chest, NearestPlayer}` | a loaded chest was emptied after it was opened | sampled every 30 steps (one sample later when the chest's [area](#chests) had to be read first); `NearestPlayer` is a guess |
+| `ChestLootedEvent {Chest, NearestPlayer}` | a loaded chest was emptied after it was opened | sampled every 30 steps (a chest emptied before the scan came to its area is told once it has); `NearestPlayer` is a guess |
 | `QuestStatusChangedEvent {PlayerEntity, Player, Quest, OldStatus, NewStatus, OldStep, NewStep}` | a quest's status or step changed for a player | Kiln quests right after the engine's change (`PlayerEntity` None for world and synthetic holders); vanilla quests re-evaluated within a quarter second of the knowledge change. A character's journal at join is not a change (10 s baseline) |
 
 ## How it works
 - **The lists** come from the game's own data on this machine (server or client), read once per process on a background
   thread: the knowledge query db (named queries: the game's achievement lists name every shrine, root and obelisk by
   region), the world scene's global chunk (the spires' fast-travel markers and beacons, shrine positions), then every
-  template and every chunk of the scene (bosses, root positions). Chests are read one chunk at a time, as asked for and
-  ahead of the players ([Chests](#chests); `WorldIndexChests.cs`).
+  template and every chunk of the scene (bosses, root positions, and every [chest](#chests)).
 - **Through the registry views** (since 0.2.0-dev.32, the Gate's one reader): `gameKnowledgeQueryResourceDb.queries`,
   the `template` view (a template's name and the components world progress reads, by kind: `bossHealthBar`, `mapMarker`,
   `triggerSpawner`, `randomSpawner`, `knowledgeTriggerOnKill`, `randomLootContainer`, `inventoryEmptyState`) and
@@ -215,7 +209,7 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
 |---|---|---|
 | `world_status` | `detail?` | `{index, flame, difficulty {preset, custom, settings}, spires [{id, template, nameTag, position, unlock, unlocked, beaconLit}], bosses [{id, template, spawner, nameTag, position, kill, killed}], survivors [{id, nameTag, rescued}], counts, players [{entity, name, spiresUnlocked, spireTopsReached, shrinesFound, rootsDestroyed, elixirWellsCleared, obelisksRead, bossesKilled, questsActive, questsDone}]}`; `detail` adds `shrines`, `shroudRoots`, `obelisks` |
 | `world_status_player` | `target` (entity or name) | the player's counts plus every spire, shrine, root, obelisk and tracked boss with that player's value, and `quests [{id, name, kind, status, step, steps, nameTag}]` (started ones) |
-| `world_chests` | `x, y, z, radius?` (default 8, at most 64 m) | `{chests [{lootId, template, position, loaded, entity, opened, looted}]}`; refused while the places are not listed yet (the first second after it was first asked) |
+| `world_chests` | `x, y, z, radius?` (default 8, at most 64 m) | `{chests [{lootId, template, position, loaded, entity, opened, looted}]}`; refused while the places are not listed yet (about the first second) |
 
 The launcher's admin pages do not show these yet.
 

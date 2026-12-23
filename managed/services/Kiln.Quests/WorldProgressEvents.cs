@@ -198,7 +198,7 @@ internal static class WorldProgressPump
     private static int _flame = -1;
     private static readonly Dictionary<string, (ulong Step, bool Death)> RecentBossKills = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (Boss Boss, ulong Step)> PendingRecords = new(StringComparer.Ordinal);
-    private static readonly Dictionary<EntityId, bool> ChestSeen = new();
+    private static readonly ChestWatch Chests = new();
     private static readonly HashSet<EntityId> DirtyPlayers = new();
     private static readonly Dictionary<EntityId, (ulong Since, Dictionary<string, (QuestStatus Status, int Step)> States)> QuestCache = new();
     private static ulong _nextQuestRun;
@@ -221,7 +221,6 @@ internal static class WorldProgressPump
         var chest = Events.HasSubscribers<ChestLootedEvent>();
         var quest = Events.HasSubscribers<QuestStatusChangedEvent>();
         if (spire || shrine || root || boss || chest) WorldIndex.EnsureStarted();
-        if (chest) WorldIndex.AskForChests();  // the chests around the players are read ahead
 
         Toggle(ref _knowledge, (spire || shrine || root || boss || quest) && Knowledge.Available, () => Events.On<KnowledgeChangedEvent>(OnKnowledge, EventPriority.Monitor));
         Toggle(ref _death, boss, () => Events.On<EntityDeathEvent>(OnDeath, EventPriority.Monitor));
@@ -230,7 +229,7 @@ internal static class WorldProgressPump
         if (flame && tick.Step % SampleSteps == 0) SampleFlame();
         else if (!flame) _flame = -1;
         if (chest && tick.Step % SampleSteps == 7) SampleChests();
-        else if (!chest && ChestSeen.Count > 0) ChestSeen.Clear();
+        else if (!chest) Chests.Clear();
         if (boss) FlushRecords(tick.Step);
         if (quest && tick.Step >= _nextQuestRun) RunQuests(tick.Step);
         else if (!quest && QuestCache.Count > 0)
@@ -326,22 +325,9 @@ internal static class WorldProgressPump
     private static void SampleChests()
     {
         if (!World.Available) return;
-        var alive = new HashSet<EntityId>();
-        foreach (var e in World.Find("RandomLootContainer"))
-        {
-            alive.Add(e);
-            if (!WorldProgress.ReadChest(e, out _, out var looted) || looted is null) continue;
-            var was = ChestSeen.TryGetValue(e, out var w) ? w : (bool?)null;
-            if (was == false && looted == true)
-            {
-                // its placement not in memory yet: read in the background, and the event goes out at a later sample
-                if (World.Position(e) is { } at && WorldIndex.ChestsPending(at, 2)) continue;
-                ChestSeen[e] = true;
-                if (WorldProgress.ChestOf(e) is { } c) Events.Post(new ChestLootedEvent(c, NearestPlayer(c.Position)));
-            }
-            else ChestSeen[e] = looted.Value;
-        }
-        foreach (var gone in ChestSeen.Keys.Where(k => !alive.Contains(k)).ToArray()) ChestSeen.Remove(gone);
+        var chests = new List<(EntityId, bool?)>();
+        foreach (var e in World.Find("RandomLootContainer")) chests.Add((e, WorldProgress.ReadChest(e, out _, out var looted) ? looted : null));
+        Chests.Sample(chests, World.Position, NearestPlayer, e => Events.Post(e));
     }
 
     private static EntityId NearestPlayer(WorldPosition at)
@@ -411,5 +397,54 @@ internal static class WorldProgressPump
             }
             QuestCache[player] = (since, map);
         }
+    }
+}
+
+/// <summary>Which loaded chests were emptied since the last sample, each told once. A chest's placement may not be read yet in
+/// the index's first seconds: it is kept as it was when it was emptied, and told at a later sample, also when its area was
+/// unloaded by then.</summary>
+internal sealed class ChestWatch
+{
+    private Dictionary<EntityId, bool> _seen = new();
+    private readonly List<(EntityId Entity, WorldPosition At, EntityId Nearest, string Template)> _emptied = [];
+
+    public void Clear()
+    {
+        _seen.Clear();
+        _emptied.Clear();
+    }
+
+    /// <summary>The loaded chests now (Looted null: not a chest, or it did not read this time).</summary>
+    public void Sample(IReadOnlyCollection<(EntityId Entity, bool? Looted)> chests, Func<EntityId, WorldPosition?> position,
+        Func<WorldPosition, EntityId> nearest, Action<ChestLootedEvent> post)
+    {
+        var seen = new Dictionary<EntityId, bool>(chests.Count);
+        foreach (var (e, looted) in chests)
+        {
+            var known = _seen.TryGetValue(e, out var was);
+            if (known || looted is not null) seen[e] = looted ?? was;
+            if (looted == true && known && !was && position(e) is { } at)
+                _emptied.Add((e, at, nearest(at), Spawn.Available ? Spawn.Inspect(e)?.TemplateName ?? "" : ""));
+        }
+        _seen = seen;
+        foreach (var x in _emptied.ToArray())
+        {
+            if (WorldIndex.ChestsPending(x.At, 2)) continue;
+            _emptied.Remove(x);
+            post(new ChestLootedEvent(Status(x.Entity, x.At, x.Template), x.Nearest));
+        }
+    }
+
+    private static ChestStatus Status(EntityId e, WorldPosition at, string template)
+    {
+        try
+        {
+            if (WorldIndex.ChestsNear(at, 2) is [var c, ..]) return new ChestStatus(c.P.LootId, c.T.Name, c.P.Position, e, true, true);
+        }
+        catch (InvalidDataException)
+        {
+            // its area does not read (WorldProgress.Status names it): told without its loot id
+        }
+        return new ChestStatus(0, template, at, e, true, true);   // not a placed chest
     }
 }
