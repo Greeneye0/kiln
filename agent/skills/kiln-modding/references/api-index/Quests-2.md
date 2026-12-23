@@ -469,3 +469,6 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
 - `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
 - `Steps { get; init; } -> int` — The number of steps the quest has.
+
+## QuestFailedEvent — A quest is about to fail.
+- `Reason { get; } -> string` — Why it fails (may be empty).
