@@ -215,6 +215,7 @@ native/services/npcai/npcai.cpp	G7	route	NPC/creature behaviour state: creatureS
 native/services/npcspeech/npcspeech.cpp	G7	route	NPC/creature behaviour state: creatureState fields + per-call actions
 native/services/pacing/pacing.cpp	G10	route	per-call pacing sites: event Gate
 native/services/playeranim/blob.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
+native/services/playeranim/numbers.cpp	G15	route	a pose's numbers: per-player writes in kiln.world's stages on the game's animation programs
 native/services/playeranim/playeranim.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
 native/services/playeranim/states.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
 native/services/players/players.cpp	G8	route	playerState binder: records, state, progression (once/hold); cancel_action -> per-call action

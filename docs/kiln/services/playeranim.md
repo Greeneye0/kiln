@@ -192,8 +192,8 @@ private void OnDismount(AnimationLease? lease)
 ```
 
 Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A file definition may instead set
-`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph loops the clip and refuses an explicit
-`"loop": false`. Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
+`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph loops the clip; a
+pose can also [play once](#a-pose-that-plays-once). Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
 The graph signature used at join includes only poses with a served animation sequence.
 
 A native hit, an emote or aiming can interrupt the pose. It resumes after the native action ends if the request is still live
@@ -203,3 +203,195 @@ damage or boarding rules.
 Since 0.2.0-dev.33.27 the cancel key does not stop a pose. It shares the right mouse button with aiming, and it used to stop the
 pose without starting the aim. A pose ends for good when the mod releases its lease, or when the player dies or leaves. A player who
 hangs on a wall can't let go with the cancel key while a pose plays, so release the pose when a player climbs.
+
+## A pose that follows numbers
+
+Since 0.2.0-dev.33.28 a pose can mix several clips by numbers that your mod sets while the pose runs: a rider who sways with
+a bucking horse, somebody who leans into a turn. The pose goes on, nothing begins again, and every player sees it. The blend
+is written as in a [creature's graph](../modding/animations.md#graph): an input, and a clip at each of its values. A value can
+have a blend of its own on a second input.
+
+```csharp
+public sealed class Rodeo : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _riders = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var sway = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("sway")
+        {
+            BlendIn = 0.2f,
+            Blend = new PlayerAnimBlend
+            {
+                Input = "side",
+                Clips = { ["-1"] = "lean-left", ["1"] = "lean-right" },
+                Nested =
+                {
+                    ["0"] = new PlayerAnimBlend
+                    {
+                        Input = "ahead",
+                        Clips = { ["-1"] = "lean-back", ["0"] = "sit", ["1"] = "lean-ahead" },
+                    },
+                },
+            },
+        });
+        if (sway.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(sway.Reason);
+    }
+
+    // On the server tick: the horse begins to buck.
+    public void Begin(EntityId rider)
+    {
+        var pose = PlayerAnimStates.RequestPose(rider, "sway", priority: 20);
+        if (pose.Lease is { } lease) _riders[rider] = lease;
+        else Log.Warn($"Pose refused: {pose.Reason}");
+    }
+
+    // On the server tick, every step if you like: side and ahead from -1 to 1.
+    public void Sway(EntityId rider, float side, float ahead)
+    {
+        if (!_riders.TryGetValue(rider, out var pose)) return;
+        PlayerAnimStates.SetPoseInput(pose, "side", side);
+        PlayerAnimStates.SetPoseInput(pose, "ahead", ahead);
+    }
+
+    public void End(EntityId rider)
+    {
+        if (_riders.Remove(rider, out var pose)) ActorAnimations.Release(pose);
+    }
+}
+```
+
+The mod has `"boot": true` in its `kiln.mod.json`. The same blend in `assets/player-states.json`:
+
+```json
+{ "format": 1, "states": {
+  "sway": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "blendIn": 0.2,
+    "blend": { "input": "side", "clips": {
+      "-1": "lean-left",
+      "0": { "blend": { "input": "ahead", "clips": { "-1": "lean-back", "0": "sit", "1": "lean-ahead" } } },
+      "1": "lean-right" } } } } }
+```
+
+- An input is a name of your mod's own, two in one pose at most, or a number the game fills (`leanYaw`, `lookPitch`,
+  `groundSpeed`, ...), which you don't set. `PoseInputOf(lease, input)` reads back what you set.
+- An input starts at 0. Set it right after `RequestPose`, and the pose begins with it. It keeps its value while a hit or an
+  emote interrupts the pose, and ends with the pose.
+- Clips of one blend play at one pace, so make them equally long. Beyond the outermost values the outermost clip stays.
+- `smoothing` (0.2 without it) is the engine's: a jump from -1 to 1 becomes a quick move. `-1` turns it off.
+  `circular` (false without it; a creature's graph has true) is for directions, where -180 is 180.
+
+**Who sees what.** The numbers travel in the game's own data.
+
+| Player | Sees |
+|---|---|
+| Everybody near, with the mod | the pose with its numbers, a new value with each snapshot of the server's |
+| The player in the pose | the same, on their own screen, one trip to the server later |
+| A client whose Kiln could not make room for the numbers (kiln.log there says so) | the pose with its numbers all the same; the game's own log gets a line about animation inputs in each step |
+| A client with other states in the graph, or an older Kiln | nothing: it can't join, as before |
+
+So use it for what the server decides, such as a horse that bucks. It is not for a lean by the player's own keys on a distant
+server: that would follow the keys one round trip late.
+
+`Capabilities.Get("anim.pose_numbers")` says whether this game build takes the numbers. Where it doesn't, the pose plays with
+each at 0, and `SetPoseInput` returns false. The game goes first: a sequence of its own keeps the places it needs, and yours
+come back after it. If another mod's state makes the player's graph read one of the numbers whose places Kiln uses for this
+(`targetLookYaw`, `ledgeHeight`, `hitDirection`), kiln.log says at boot that a pose with two numbers may miss one of them.
+
+## A pose that plays once
+
+Since 0.2.0-dev.33.28 a pose can play its clip once and stay at the last frame until your mod releases it: a rider who is
+thrown off and stays down.
+
+```csharp
+public sealed class Thrown : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _down = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: the rider falls, and lies there with the clip's last frame.
+    public void ThrowOff(EntityId rider)
+    {
+        if (PlayerAnimStates.RequestPose(rider, "fall", priority: 30).Lease is { } lease) _down[rider] = lease;
+    }
+
+    // On the server tick: the game's own states blend in again.
+    public void GetUp(EntityId rider)
+    {
+        if (_down.Remove(rider, out var lease)) ActorAnimations.Release(lease);
+    }
+}
+```
+
+In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose", "like": "SM_Main/Parry_FullBody", "loop": false }`.
+
+- The pose carries the moment it began, on the server's clock, and every screen shows the clip where it is by then. A
+  message that comes late or twice, a hit in between, or a player who walks up a minute later never shows the fall a second
+  time. A new request plays it anew.
+- Its lease stays `Playing` while the last frame is held.
+- `Timed = true` (`"timed": true`) gives a looping pose the same clock, so that everybody sees two dancers in the same step.
+  Without it each screen begins the clip when it first sees the pose, as before.
+- The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
+  two inputs.
+- The place in the clip is exact to a millisecond, however long the server has been up, and a client moves the clip with each of
+  its pictures. (The game's own node for this rounds the server's clock: it would move a pose in steps of 31 ms after four days
+  and of half a second after three months.) Only a loop that itself plays on for more than a day and a half moves in steps of
+  8 ms: start it again now and then, or `SetStart` it on by some whole lengths of its clip.
+- `RequestPoseFrom(player, name, start)` begins it elsewhere: `AnimationStart.Ago(TimeSpan.FromSeconds(2))` is two seconds in,
+  `AnimationStart.In(TimeSpan.FromSeconds(0.15))` begins in a moment, with the clip's first picture until then.
+  `ActorAnimations.SetStart(lease, start)` moves a pose that plays, on, back, or once more from the start
+  (`AnimationStart.Now`), and `ActorAnimations.StartOf(lease)` reads it back.
+- Every screen hears of a pose a little late and joins in there: a clip that begins at once can lose its first pictures on
+  the way. For a beginning that all should see, start it `In` 0.1 to 0.2 seconds.
+- Where Kiln finds at boot that it cannot count this time on a machine, kiln.log says so and the clip plays by itself there, from
+  the moment the pose comes. Where `anim.pose_numbers` turns unavailable later, such a pose stands at its first frame.
+
+## Two bodies from one moment
+
+Since 0.2.0-dev.33.28 a creature's sequence can begin at a moment of the server's clock, as a pose can. Give both the same
+`AnimationStart`, and every screen draws them from the same moment: the horse kicks out, and in the same picture its rider
+leaves the saddle.
+
+In the creature's animations the state is `timed` (`"states": { "buck": { "clip": "Buck", "timed": true } }`, in C#
+`new Clip("Buck") { Timed = true }`), and its sequence is declared with `DefineTimedSequence`. The mod has `"boot": true`.
+
+```csharp
+public sealed class Bucking : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var buck = BlockIds.Derive(boot.ModId, "state", "buck");
+        if (!ActorAnimations.DefineTimedSequence(boot, "buck", buck, TimeSpan.FromSeconds(1.8)))
+            throw new InvalidOperationException("Could not declare the buck");
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: both begin 0.15 seconds from now.
+    public void Throw(EntityId horse, EntityId rider)
+    {
+        var start = AnimationStart.In(TimeSpan.FromSeconds(0.15));
+        var buck = ActorAnimations.PlayFrom(horse, "buck", start, priority: 30);
+        var fall = PlayerAnimStates.RequestPoseFrom(rider, "fall", start, priority: 30);
+        if (!buck.Ok || !fall.Ok) Log.Warn($"Throw refused: {buck.Reason ?? fall.Reason}");
+    }
+}
+```
+
+- What is the same is the place in both clips, on each screen by itself. Two screens show it as far apart as their pictures
+  of the server's world are, as with everything else.
+- The 0.15 seconds are for the way: until the start both show the first picture of their clip, so nobody misses it. Without
+  them (`AnimationStart.Now`) both are still at the same place, once a screen has heard of them.
+- The rider's own screen hears of the pose from the server too, like all others.
+- The sequence's duration counts from the step in which the creature takes it up. Make it longer than the clip by the wait, and by as
+  much as the creature should stay at its last picture (a clip that doesn't loop).
+- `ActorAnimations.SetStart` and `StartOf` work on the creature's lease as on the pose's.
+- A `timed` state is one clip, without `speed`, `then`, a blend or root motion, and only such a sequence plays it. Shown another
+  way (`OverrideLocomotionStates`), it has no start and stands at the first picture of its clip. It needs one of the four places a creature's
+  graph has for inputs of its own, two of them when the graph has more than one timed state; the cook counts them.
+- `Capabilities.Get("anim.pose_numbers")` covers this too. The game's action goes first, as with every sequence: a horse that
+  staggers from a hit bucks after that, from the place in the clip where it is by then.

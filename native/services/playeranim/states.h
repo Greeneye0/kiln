@@ -2,17 +2,20 @@
 // kiln.playeranim, portable part: a mod's player-state definitions, <mod>/assets/player-states.json format 1, read as
 // tools/animcook/anicook/playerstates.py reads them, verdict for verdict and word for word:
 //   { "format": 1, "states": { "<name>": { "clip": ..., "like": ..., "blendIn": s, "loop": b, "speed": x } } }
+// a pose ("kind": "pose") may have "blend": { "input": ..., "clips": { "<value>": clip or { "blend": ... } } } instead of its clip.
 // Strict JSON as Python's json.loads takes it (no comments, no trailing commas, no NaN, no byte order mark), a key
 // twice and an unknown key are errors. A wrong state is refused with its reason; the others stay. Whether `like` may
 // be a neighbour and whether the clip is served is the merge's (merge.h). No Windows, no game, no Kiln API.
 #pragma once
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nlohmann/json.hpp"
@@ -23,6 +26,9 @@ constexpr int kFormat = 1;
 constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
 constexpr double kBlendMax = 5.0;
+constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
+constexpr int kBlendDepth = 4;
+constexpr size_t kPoseNumbers = 2;
 // How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
 // as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would
 // end the game.
@@ -45,8 +51,29 @@ std::string derive(const std::string& mod, const std::string& kind, const std::s
 uint32_t fnv_guid_text(std::string_view guid);
 // A clip of this mod's cook by name, or a GUID written out (8-4-4-4-12, any case; lower case returned).
 std::string clip_guid(const std::string& mod, const std::string& clip);
+// The id of a number of the mod's own in an animation graph (playerstates.number_id).
+uint32_t number_id(const std::string& mod, const std::string& name);
+// The id of the number that says when a state placed by the clock began, from the state's own id (graphgen.start_id), and of the one its
+// clip reads: the seconds since then (graphgen.progress_id).
+uint32_t start_id(uint32_t state);
+uint32_t progress_id(uint32_t state);
 // Why a mod's player states cannot load at all, or nullopt: the manifest must state "side": "both" and "clients": "mod".
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients);
+
+// Clips, or blends again, by the value of one number (playerstates.Blend); the items by rising value.
+struct Blend {
+    struct Item {
+        double value = 0;                    // a float32
+        std::string ref, clip;               // the clip as written, and its GUID
+        std::shared_ptr<const Blend> blend;  // else this
+    };
+    std::string name;     // the number, as written
+    uint32_t number = 0;  // its id in the graph
+    bool own = false;     // of the mod, not one of the game's
+    double smoothing = 0;
+    bool circular = false;
+    std::vector<Item> items;
+};
 
 // One definition. `status` is empty while nothing has refused it, "refused" with `reason` after, "live" once merged.
 struct State {
@@ -56,7 +83,9 @@ struct State {
     std::optional<std::string> clip_ref, clip, like;
     std::optional<double> blend_in, speed;  // float32 values
     std::optional<bool> loop;
+    std::shared_ptr<const Blend> blend;  // instead of the clip: a pose only
     bool pose = false;
+    bool timed = false;  // a pose placed by the server's clock: it plays once, or loops from a start the server sets
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
@@ -64,7 +93,13 @@ struct State {
     // Refuse with `why` (the text after "mod <mod>, state <name>: "). The first reason stays.
     void refuse(const std::string& why);
     void mark_unavailable(const std::string& why);
-    // The report's line: mod, name, guid, id, kind, like, machine, status, reason.
+    // (reference, GUID) of every clip it plays, a blend's by rising value.
+    std::vector<std::pair<std::string, std::string>> clips() const;
+    // Its blend and those in it, from the outside in, by rising value.
+    std::vector<const Blend*> blends() const;
+    // (name, id) of the numbers of the mod's own it reads, each once, in the order a server fills them.
+    std::vector<std::pair<std::string, uint32_t>> numbers() const;
+    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed.
     nlohmann::ordered_json entry() const;
 };
 

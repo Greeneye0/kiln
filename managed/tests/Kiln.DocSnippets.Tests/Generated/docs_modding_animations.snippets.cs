@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_animations_1
 {
-#line 434 "docs/kiln/modding/animations.md"
+#line 435 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -50,7 +50,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 509 "docs/kiln/modding/animations.md"
+#line 510 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -129,7 +129,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 600 "docs/kiln/modding/animations.md"
+#line 601 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -140,7 +140,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 629 "docs/kiln/modding/animations.md"
+#line 630 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.

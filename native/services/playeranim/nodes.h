@@ -32,7 +32,10 @@ const std::vector<const char*>* refs_of(std::string_view kind);
 bool parent_ref(std::string_view kind, std::string_view path);
 extern const char* const kHeaderRefs[4];
 // playergraph.USES, in its order.
-const std::vector<std::pair<std::string, std::vector<const char*>>>& uses();
+using Uses = std::vector<std::pair<std::string, std::vector<const char*>>>;
+const Uses& uses();
+// playergraph.USES_BLEND: what a pose's blend writes besides.
+const Uses& uses_blend();
 
 // ---- Python's view of the tree ----
 std::string py_str(const Value& v);                     // str(v) of a scalar
@@ -55,6 +58,8 @@ std::string repr_list(std::vector<std::string> v);  // repr(sorted(v))
 // ---- checks ----
 // playergraph.check_uses (`missing_field`: a lab switch, taken as missing from every type).
 void check_uses(const TypeDb& types, const std::string& missing_field);
+// playergraph.uses_missing: the first type of `uses` the reflection does not have as written there, in words, or nothing.
+std::optional<std::string> uses_missing(const TypeDb& types, const Uses& uses, const std::string& missing_field);
 bool py_keys(const Value& v, std::vector<std::string>* out);
 // playergraph.check_shape: a value has exactly the fields of its type, all the way down.
 void check_shape(const TypeDb& types, const Type* t, const Value& v, const std::string& where);

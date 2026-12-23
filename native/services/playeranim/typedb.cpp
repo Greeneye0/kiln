@@ -299,4 +299,30 @@ bool TypeDb::from_table(const ktypes::Image& im, const std::vector<uint64_t>& en
     return true;
 }
 
+const Type* member(const TypeDb& db, const Type* t, std::string_view path, size_t* out) {
+    size_t result = 0;
+    for (;;) {
+        const auto dot = path.find('.');
+        const Field* f = nullptr;
+        for (const Field* each : db.all_fields(db.resolve(t)))
+            if (!f && each->name == path.substr(0, dot)) f = each;
+        // Each member must fit its immediate container, including a nested playback context.
+        if (!f || !f->t || f->offset > t->size || f->t->size > t->size - f->offset) return nullptr;
+        result += f->offset;
+        t = f->t;
+        if (dot == path.npos) break;
+        path.remove_prefix(dot + 1);
+    }
+    *out = result;
+    return t;
+}
+
+bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out, const Type* expected) {
+    size_t at = 0;
+    const Type* found = member(db, t, path, &at);
+    if (!found || found->size != len || (expected && db.resolve(found) != expected)) return false;
+    *out = at;
+    return true;
+}
+
 }  // namespace kpa

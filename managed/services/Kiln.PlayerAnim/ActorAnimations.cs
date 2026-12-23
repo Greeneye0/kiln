@@ -217,6 +217,7 @@ public static unsafe partial class ActorAnimations
             }
             TickLocomotion(table, layers);
             TickSequence(table, layers, tick.Clock);
+            SendPoseInputs(table, layers);
             if (layers.Requests.Count == 0 && !layers.HasLocomotion && layers.Sequence is null) Layers.Remove(target);
         }
     }
@@ -339,5 +340,6 @@ public static unsafe partial class ActorAnimations
         public PlayerAnimNative.Target LayerKey => SameSpawn(Target);
         public uint Duration;
         public bool Resume;
+        public PoseInputs? Inputs;
     }
 }
