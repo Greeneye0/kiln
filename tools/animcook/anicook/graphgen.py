@@ -48,6 +48,7 @@ SLOTS = ["Root", "Head", "Chest", "Pelvis", "FootL", "FootR", "FootRL", "FootRR"
 ENGINE_FLOATS_IN_USE = {0x28BB2FF6, 0xE9046158, 0x31E304E7, 0x3C857884, 0xE8AAD2A8, 0x8A0FF150, 0x198E319E, 0x85218118, 0x251EA4F4, 0x399D81A5, 0xA6A829B0, 0xAC322F74}
 LIMITS = {"floats": 16}
 DEFAULT_BLEND = 0.2
+LAYER_ENTRY = ("clip", "blend", "loop", "speed", "sync", "comment")  # what a layer's "states" says about one state
 
 
 class GraphError(Exception):
@@ -383,8 +384,8 @@ class Compiler:
         return g
 
     def layer(self, base, spec):
-        """Over `base`, one of: {clip|blend} playing always, or {overlay, clip|blend} played when an overlay fires, as the game's
-        hit flinch (rest, play, replay)."""
+        """Over `base`, one of: {clip|blend} playing always, {overlay, clip|blend} played when an overlay fires, as the game's
+        hit flinch (rest, play, replay), or {states}: a clip or blend of its own per state."""
         n = self.n
         lname = spec.get("name")
         if not lname:
@@ -400,8 +401,11 @@ class Compiler:
             if r is None:
                 raise self.err(f"{where}: an additive layer needs reference, the clip whose pose it is relative to")
             ref = self.clip(r, where)["guid"]
-        src, _ = self.pose_source(f"layer.{lname}", spec, where, additive=ref)
-        top = src
+        if "states" in spec:
+            base, top = self.state_layer(base, spec, lname, where, ref)
+        else:
+            src, _ = self.pose_source(f"layer.{lname}", spec, where, additive=ref)
+            top = src
         if "overlay" in spec:
             ov = spec["overlay"]
             oh = OVERLAYS.get(ov) if ov in OVERLAYS else (int(ov, 16) if ov.startswith("0x") else fnv_guid(derive(self.mod, "overlay", ov)))
@@ -428,6 +432,87 @@ class Compiler:
             mask = self.bone_mask(lname, spec["bones"])
         return n.layer(f"layer.{lname}", base, top, additive=additive, weight=float(spec.get("weight", 1.0)), bone_mask=mask)
 
+    def state_layer(self, base, spec, lname, where, ref):
+        """A layer with "states": a machine of its own over the same state input, so it changes when the body's does, over the same time and
+        curve. A state it has no entry for shows the pose below. `ref`: an additive layer's reference clip. -> (the layer's base, its machine)."""
+        n, entries = self.n, spec["states"]
+        also = [k for k in ("clip", "blend", "overlay") if k in spec]
+        if also:
+            raise self.err(f"{where}: states and {' and '.join(also)}: a layer has states, or a clip or blend (with or without an overlay)")
+        for k in ("loop", "speed"):
+            if k in spec:
+                raise self.err(f"{where}: with states, {k} goes in a state's entry")
+        for k in ("fadeIn", "fadeOut"):
+            if k in spec:
+                raise self.err(f"{where}: with states there is no {k}: the layer changes over the graph's own time, a state's blendIn")
+        if not isinstance(entries, dict) or not entries:
+            raise self.err(f"{where}: states is a map of state names to what the layer plays in them")
+        unknown = [k for k in entries if k not in self.leaves]
+        if unknown:
+            raise self.err(f"{where}: states: no state {', '.join(map(repr, unknown))}; the states are {', '.join(self.leaves)}")
+        for name, e in entries.items():
+            if not isinstance(e, dict):
+                raise self.err(f"{where}, state {name}: {{\"clip\": ...}} or {{\"blend\": ...}}, not {e!r}")
+            for k in e:
+                if k in ("blendIn", "blendCurve", "then", "thenBlend", "restart"):
+                    raise self.err(f"{where}, state {name}: {k} is the graph's own: the layer follows the state of that name")
+                if k not in LAYER_ENTRY:
+                    raise self.err(f"{where}, state {name}: {k!r} (an entry has {', '.join(LAYER_ENTRY)})")
+
+        # A chain ("then") is entered from outside over its first state's time, whichever of its states was asked for (machine() above), and
+        # the state input keeps that name while the body goes on by itself.
+        fades = {}
+        for it in self.chains(list(self.leaves.values())):
+            chain = it if isinstance(it, list) else [it]
+            for lf in chain:
+                fades[lf["name"]] = (chain[0]["blend"], chain[0]["curve"], chain[0]["restart"] if len(chain) == 1 else True)
+            if len(chain) > 1 and any(entries.get(lf["name"]) != entries.get(chain[0]["name"]) for lf in chain[1:]):
+                self.warnings.append(f"{where}: {', '.join(lf['name'] for lf in chain[1:])} follow {chain[0]['name']} by themselves (then): the layer "
+                                     f"goes by the state that was set, so it keeps what it has for {chain[0]['name']} until another one is")
+
+        sm = f"layer.{lname}.sm"
+        states, ways, entry = [], [], None  # ways: (to, seconds, curve, state ids that ask for it)
+        for name, lf in self.leaves.items():
+            if name not in entries:
+                continue
+            fade, curve, restart = fades[name]
+            src, _ = self.pose_source(f"layer.{lname}.state.{name}", entries[name], f"{where}, state {name}", additive=ref)
+            state = n.state(f"layer.{lname}.state.{name}", name, n.pose(f"layer.{lname}.pose.{name}", src), sm, retrigger=fade,
+                            restart=restart, sync=bool(entries[name].get("sync", False)))
+            states.append(state)
+            ways.append((state, fade, curve, [lf["value"]]))
+            if name == self.entry:
+                entry = state
+        rest_of = {}  # (seconds, curve) -> the ids of the states the layer has nothing for
+        for name, lf in self.leaves.items():
+            if name not in entries:
+                rest_of.setdefault(fades[name][:2], []).append(lf["value"])
+        if rest_of:
+            if ref:
+                nothing = n.empty_additive(f"layer.{lname}.empty")
+            else:
+                # Not an EmptyOverridePose: when a fade with one is broken off, the game loses how far it was and shows the layer in full
+                # for the rest of that fade (measured in the client's code). A saved copy of the pose below looks the same and stays smooth.
+                base = n._add("SaveCachedPose", f"layer.{lname}.below", inputPose={"value": base}, debugName=f"below {lname}",
+                              freezePoseAfterFirstEvaluation=False, silentEvaluateWhileFrozen=False, preventFromRest=False)
+                nothing = n._add("UseCachedPose", f"layer.{lname}.empty", cachedPose={"value": base}, cachedPoseDebugName=f"below {lname}")
+            rest = n.state(f"layer.{lname}.rest", "rest", n.pose(f"layer.{lname}.rest.pose", nothing), sm, retrigger=0.25, restart=False)
+            states.insert(0, rest)
+            ways += [(rest, fade, curve, ids) for (fade, curve), ids in sorted(rest_of.items(), key=lambda x: (x[0][0], CURVES.index(x[0][1])))]
+            entry = rest if entry is None else entry
+
+        def asks(i, ids):
+            cond = f"layer.{lname}.cond{i}"
+            return n.id_equals_any(cond, STATE_INPUT, ids) if len(ids) > 1 else n.id_equals(cond, STATE_INPUT, ids[0])
+
+        ways = [(to, fade, curve, asks(i, ids)) for i, (to, fade, curve, ids) in enumerate(ways)]
+        # A machine holds MAX_GLOBAL ways from anywhere. The others are written from each state to theirs: no time is moved.
+        own = [n.transition(f"layer.{lname}.way{i}.{j}", at, to, fade, cond, curve=curve)
+               for i, (to, fade, cond, curve) in enumerate((w[0], w[1], w[3], w[2]) for w in ways[MAX_GLOBAL:])
+               for j, at in enumerate(states) if at != to]
+        return base, n.machine(sm, lname, states, entry, global_transitions=[(to, fade, cond, curve) for to, fade, curve, cond in ways[:MAX_GLOBAL]],
+                               transitions=own)
+
     def compile(self):
         spec = self.spec
         self.warnings = []
@@ -441,6 +526,7 @@ class Compiler:
         if entry not in states:
             raise self.err(f"entry {entry!r} is not a state")
         leaves = [self.leaf(k, v) for k, v in states.items()]
+        self.leaves, self.entry = {lf["name"]: lf for lf in leaves}, entry  # a layer with "states" reads them
         top, nested = self.base_machine(leaves, entry)
         for ls in spec.get("layers") or []:
             top = self.layer(top, ls)

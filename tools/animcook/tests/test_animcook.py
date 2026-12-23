@@ -822,6 +822,209 @@ class Graphs(Base):
         self.compile({"s": {"blend": {"input": "moveDirection", "clips": {"0": "a", "1": "b"}}}})
 
 
+    # ------------------------------------------------------------------------------------ a layer with states of its own
+
+    def layered(self, states, entries, clips=None, extra=None, **layer):
+        """A graph of `states` under one override layer "l" with `entries` -> (value, info, compiler)."""
+        lay = dict({"name": "l", "mode": "override", "bones": ["spine"], "states": entries}, **layer)
+        return self.compile(states, dict({"layers": [lay]}, **(extra or {})), clips)
+
+    def nodes_of(self, v):
+        return {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+
+    def matches(self, nodes, ref, value):
+        c = nodes[ref["value"]]
+        if c["type"] == "IdParameterEqualsConstant":
+            return c["value"]["value"] == value
+        self.assertEqual(c["type"], "IdParameterEqualsConstantList")
+        return value in [x["value"] for x in c["values"]]
+
+    def move(self, nodes, m, at, value):
+        """What machine `m`, in the state `at`, does when the state input turns to `value`: (state, seconds, curve), or None when it stays.
+        Fails when two ways ask for it: which of them the engine takes is not written down."""
+        found = []
+        for w in m["globalTransitions"][:m["numGlobalTransitions"]]:
+            if self.matches(nodes, w["conditionNode"], value):
+                found.append((w["toState"]["value"], round(w["duration"], 4), w["blendCurve"]))
+        for t in (nodes[x["value"]] for x in m["transitions"]):
+            if t["fromState"]["value"] == at and not t["autoTransition"] and self.matches(nodes, t["conditionNode"], value):
+                found.append((t["toState"]["value"], round(t["duration"], 4), t["blendCurve"]))
+        self.assertLessEqual(len(found), 1, f"two ways from {nodes[at]['debugName']}")
+        return found[0] if found and found[0][0] != at else None
+
+    def walk_pairs(self, states, entries, v, info):
+        """Every change of the graph is a change of the layer: from each state to each other one, the layer goes to what its entry says, over
+        the same time and curve as the body. Chain members are entered from outside over their chain's first state's time, as the body is."""
+        nodes = self.nodes_of(v)
+        machines = {m["debugName"]: (i, m) for i, m in nodes.items() if m["type"] == "StateMachine"}
+        layer = machines["l"][1]
+        rest = [s["value"] for s in layer["states"] if nodes[s["value"]]["debugName"] == "rest"]
+        mine = {nodes[s["value"]]["debugName"]: s["value"] for s in layer["states"]}
+        self.assertEqual(set(mine) - {"rest"}, set(entries))
+        chain_of, heads = {}, {}
+        for name, st in states.items():
+            at = st
+            while at.get("then"):
+                chain_of.setdefault(name, name)
+                chain_of.setdefault(at["then"], name)
+                at = states[at["then"]]
+        value = {k: int(info["states"][k]["id"], 16) for k in states}
+        walked = 0
+        for x in states:
+            here = mine[x] if x in entries else rest[0]
+            for y in states:
+                if x == y:
+                    continue
+                head = states[chain_of.get(y, y)]
+                want = (mine[y] if y in entries else rest[0], round(head.get("blendIn", 0.2), 4), head.get("blendCurve", "Linear"))
+                got = self.move(nodes, layer, here, value[y])
+                if want[0] == here:
+                    self.assertIsNone(got, f"{x} -> {y}")
+                else:
+                    self.assertEqual(got, want, f"{x} -> {y}")
+                    walked += 1
+        return walked
+
+    def test_a_layer_with_states_changes_as_the_body_does(self):
+        states = {"idle": {"engine": "Idle", "clip": "a", "blendIn": 0.35}, "walk": {"engine": "Walk", "clip": "b", "blendIn": 0.3, "blendCurve": "SineOut"},
+                  "slam": {"clip": "c", "blendIn": 0.12}, "kick": {"clip": "d", "blendIn": 0.12, "blendCurve": "CubicIn"}, "look": {"clip": "d", "blendIn": 0.12},
+                  "jump": {"clip": "c", "blendIn": 0.1, "then": "air"}, "air": {"clip": "d", "blendIn": 0.9}, "fly": {"clip": "a", "blendIn": 0.5}}
+        entries = {"walk": {"clip": "e"}, "slam": {"clip": "e"}, "fly": {"clip": "e"}}
+        v, info, _ = self.layered(states, entries)
+        self.assertGreater(self.walk_pairs(states, entries, v, info), 30)
+        nodes = self.nodes_of(v)
+        body, layer = ([m for m in self.node(v, "StateMachine") if m["debugName"] == n][0] for n in ("g", "l"))
+        # the body's own changes, to compare with: the same time and curve for every state it has a way of its own to
+        own = {w["conditionNode"]["value"]: (round(w["duration"], 4), w["blendCurve"]) for w in body["globalTransitions"][:body["numGlobalTransitions"]]}
+        for name, st in states.items():
+            if name in ("jump", "air"):
+                continue
+            mine = [(s, c) for ref, (s, c) in own.items() if self.matches(nodes, {"value": ref}, int(info["states"][name]["id"], 16))]
+            self.assertEqual(mine, [(st.get("blendIn", 0.2), st.get("blendCurve", "Linear"))], name)
+        self.assertEqual(nodes[layer["entryState"]["value"]]["debugName"], "rest")
+        self.assertEqual(info["warnings"], [])
+
+    def test_a_layer_with_states_starts_as_the_graph_does(self):
+        v, *_ = self.layered({"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}, {"fly": {"clip": "c"}}, extra={"entry": "fly"})
+        nodes = self.nodes_of(v)
+        layer = [m for m in self.node(v, "StateMachine") if m["debugName"] == "l"][0]
+        self.assertEqual(nodes[layer["entryState"]["value"]]["debugName"], "fly")
+
+    def test_the_rest_of_a_replacing_layer_is_the_pose_below(self):
+        # An empty override pose loses the layer's weight when a fade with it is broken off (measured in the game's code): the layer then jumps to
+        # its full strength. A saved copy of the pose below plays the same in every whole fade and stays smooth.
+        v, *_ = self.layered({"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}, {"fly": {"clip": "c"}})
+        nodes = self.nodes_of(v)
+        saved, used = self.node(v, "SaveCachedPose")[0], self.node(v, "UseCachedPose")[0]
+        blend = self.node(v, "LayerBlend")[0]
+        self.assertEqual(used["cachedPose"]["value"], saved["id"]["value"])
+        self.assertEqual(blend["base"]["value"], saved["id"]["value"])
+        body = [i for i, m in nodes.items() if m["type"] == "StateMachine" and m["debugName"] == "g"][0]
+        self.assertEqual(saved["inputPose"]["value"], body)
+        layer = nodes[blend["layer"]["value"]]
+        self.assertEqual(layer["debugName"], "l")
+        rest = [nodes[s["value"]] for s in layer["states"] if nodes[s["value"]]["debugName"] == "rest"][0]
+        self.assertEqual(nodes[nodes[rest["poseResult"]["value"]]["input"]["value"]]["type"], "UseCachedPose")
+        self.assertEqual(self.node(v, "EmptyOverridePose"), [])
+
+    def test_an_adding_layer_with_states_rests_on_an_empty_pose(self):
+        v, *_ = self.layered({"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}, {"fly": {"clip": "c"}}, mode="additive", reference="d")
+        self.assertEqual(len(self.node(v, "EmptyAdditivePose")), 1)
+        self.assertEqual(self.node(v, "SaveCachedPose") + self.node(v, "UseCachedPose") + self.node(v, "EmptyOverridePose"), [])
+        clip = [c for c in self.node(v, "SampleAnimationClip") if c["animation"] == G.derive("m", "clip", "c")][0]
+        self.assertEqual((clip["additiveType"], clip["additiveReferenceAnimation"]), ("Additive_LocalSpace", G.derive("m", "clip", "d")))
+        self.assertEqual(self.node(v, "LayerBlend")[0]["blendOptions"]["blendMode"], "Additive")
+
+    def test_a_layer_that_names_every_state_has_no_rest(self):
+        v, *_ = self.layered({"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}, {"idle": {"clip": "c"}, "fly": {"clip": "d"}})
+        layer = [m for m in self.node(v, "StateMachine") if m["debugName"] == "l"][0]
+        nodes = self.nodes_of(v)
+        self.assertEqual(sorted(nodes[s["value"]]["debugName"] for s in layer["states"]), ["fly", "idle"])
+        self.assertEqual(self.node(v, "SaveCachedPose"), [])
+
+    def test_a_layer_entry_takes_what_a_state_takes(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b", "blendIn": 0.4}, "dive": {"clip": "b"}}
+        blend = {"input": "turn", "circular": False, "smoothing": -1, "clips": {"-1": {"blend": {"input": "climb", "clips": {"0": "a", "1": "b"}}}, "1": "c"}}
+        entries = {"fly": {"blend": blend, "loop": False, "speed": 1.5}, "dive": {"clip": "d", "loop": False, "sync": True}, "idle": {"clip": "e", "comment": "x"}}
+        v, info, c = self.layered(states, entries)
+        nodes = self.nodes_of(v)
+        layer = [m for m in self.node(v, "StateMachine") if m["debugName"] == "l"][0]
+        mine = {nodes[s["value"]]["debugName"]: nodes[s["value"]] for s in layer["states"]}
+        source = {k: nodes[nodes[s["poseResult"]["value"]]["input"]["value"]] for k, s in mine.items()}
+        self.assertEqual((source["fly"]["type"], source["fly"]["loop"], source["fly"]["interpolationSpeed"], source["fly"]["circularInputValue"]),
+                         ("BlendSpace_1D", False, -1.0, False))
+        self.assertEqual(nodes[source["fly"]["items"][0]["inputId"]["value"]]["type"], "BlendSpace_1D")
+        self.assertEqual(source["fly"]["speedController"]["rawValueController"]["speedMultiplier"], 1.5)
+        self.assertEqual((source["dive"]["type"], source["dive"]["loop"], mine["dive"]["syncStartTime"], mine["idle"]["syncStartTime"]),
+                         ("SampleAnimationClip", False, True, False))
+        self.assertEqual(round(mine["fly"]["retriggerBlendDuration"], 4), 0.4)
+        want = [c.float_input(n, "x") for n in ("turn", "climb")]
+        self.assertEqual(sorted(int(x, 16) for x in info["floatInputs"]), sorted(want))  # the sidecar lists what the layer reads
+        self.assertEqual(sorted(p["value"] for p in v["floatParameters"]["parameterIds"]), sorted(want))
+
+    def test_a_layer_counts_its_own_weight_and_joints(self):
+        v, _, c = self.layered({"idle": {"engine": "Idle", "clip": "a"}}, {"idle": {"clip": "b"}}, weight=0.5, bones=["arm_r"])
+        lb = self.node(v, "LayerBlend")[0]
+        self.assertEqual((lb["blendOptions"]["layerWeight"], lb["blendOptions"]["boneMask"]), (0.5, c.masks[0][1]))
+
+    def test_more_changes_than_a_machine_holds(self):
+        # A machine has 34 ways from anywhere. The rest of the changes are written state by state: nothing is moved or dropped.
+        states = {"idle": {"engine": "Idle", "clip": "a", "blendIn": 0.3}}
+        states.update({f"look{i}": {"clip": "b", "blendIn": round(0.05 + 0.01 * i, 4)} for i in range(30)})
+        states.update({f"named{i}": {"clip": "c", "blendIn": 0.5 + 0.01 * (i % 3)} for i in range(18)})
+        entries = {f"named{i}": {"clip": "d"} for i in range(18)}
+        v, info, _ = self.layered(states, entries)
+        layer = [m for m in self.node(v, "StateMachine") if m["debugName"] == "l"][0]
+        self.assertEqual(layer["numGlobalTransitions"], 34)
+        # 30 times of rest (idle's 0.3 s is also a look's): 16 of them are ways from anywhere, 14 are written from each of the 18 states
+        self.assertEqual(len(layer["transitions"]), (18 + 30 - 34) * 18)
+        self.walk_pairs(states, entries, v, info)
+        self.assertEqual([w for w in info["warnings"] if w.startswith("layer")], [])
+
+    def test_more_named_states_than_a_machine_holds(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}}
+        states.update({f"look{i}": {"clip": "b", "blendIn": 0.1 + 0.01 * (i % 5)} for i in range(40)})
+        entries = {f"look{i}": {"clip": "d"} for i in range(40)}
+        v, info, _ = self.layered(states, entries)
+        self.walk_pairs(states, entries, v, info)
+
+    def test_a_chain_is_heard_by_the_name_that_was_set(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "jump": {"clip": "c", "then": "air"}, "air": {"clip": "d"}}
+        _, info, _ = self.layered(states, {"jump": {"clip": "e"}})
+        said = [w for w in info["warnings"] if w.startswith("layer l")]
+        self.assertEqual(len(said), 1, info["warnings"])
+        self.assertIn("air", said[0])
+        self.assertIn("jump", said[0])
+        for same in ({}, {"jump": {"clip": "e"}, "air": {"clip": "e"}}):
+            entries = dict(same, idle={"clip": "e"})
+            self.assertEqual([w for w in self.layered(states, entries)[1]["warnings"] if w.startswith("layer")], [], same)
+
+    def test_the_poses_of_a_layer_with_states_are_counted(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}
+        blend = {"input": "turn", "clips": {"0": {"blend": {"input": "climb", "clips": {"0": "a", "1": "b"}}}, "1": "c"}}
+        v, *_ = self.layered(states, {"fly": {"blend": blend}})
+        # the body (a machine over clips: 2), and over it the layer (the machine, one more for the blend's second, one for the first: 4)
+        self.assertEqual(PS.most(v), 1 + 4)
+        self.assertEqual(PS.most(self.layered(states, {"fly": {"clip": "c"}})[0]), 3)
+
+    def test_what_a_layer_with_states_refuses(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "fly": {"clip": "b"}}
+        ok = {"fly": {"clip": "c"}}
+        for entries, extra, words in [
+                ({"flew": {"clip": "c"}}, {}, ["no state 'flew'", "idle, fly"]), ({}, {}, ["states"]), ([], {}, ["states"]),
+                ({"fly": "c"}, {}, ["fly"]), ({"fly": {}}, {}, ["fly", "needs clip or blend"]), ({"fly": {"clip": "c", "blend": {}}}, {}, ["not both"]),
+                ({"fly": {"clip": "zz"}}, {}, ["no clip"]), ({"fly": {"clip": "c", "blendIn": 0.2}}, {}, ["blendIn", "graph's own"]),
+                ({"fly": {"clip": "c", "then": "idle"}}, {}, ["then"]), ({"fly": {"clip": "c", "nope": 1}}, {}, ["nope"]),
+                (ok, {"clip": "c"}, ["states", "clip"]), (ok, {"blend": {"input": "t", "clips": {"0": "a", "1": "b"}}}, ["states", "blend"]),
+                (ok, {"overlay": "hit"}, ["states", "overlay"]), (ok, {"loop": True}, ["loop", "entry"]), (ok, {"speed": 2}, ["speed", "entry"]),
+                (ok, {"fadeIn": 0.1}, ["fadeIn"]), (ok, {"mode": "additive"}, ["reference"])]:
+            with self.subTest(words=words):
+                with self.assertRaises(G.GraphError) as e:
+                    self.layered(states, entries, **extra)
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+
+
 class Unchanged(Base):
     """A recipe without new keys cooks to the bytes the animcook of 0.2.0-dev.33.27 wrote (shapes.py). A change here changes what a mod
     author gets from cooking the same files again."""
@@ -830,6 +1033,7 @@ class Unchanged(Base):
         "edge": "6134281c410ebc763bf9c69ea31b6605e2b5c3895158b573eb8f50b8c8247310",
         "grouped_alike": "8dd7b7cee216f91ce77839f29b834eb8d4a9ba9f96c85bb920a40aeb26e8a0c0",
         "grouped_by_fade": "542c06f7c49108ecc1e0f45550903f609cdd3fd70f2c2ff461370dd5ab52c427",
+        "layered": "1892b1b0abad06d41c38eed630f370b22b99c8f7e1fe23fe150e7d3147382c7e",
     }
 
     def test_shapes_keep_their_bytes(self):
