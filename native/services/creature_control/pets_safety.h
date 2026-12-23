@@ -24,6 +24,7 @@ public:
     KilnResult activate(const KilnControlBodyKey& key);
     KilnResult collect(KilnPetSafetyState* out, uint32_t capacity, uint32_t* written, uint32_t* rescan) const;
     KilnResult retire(const KilnControlBodyKey& key, bool body_exists);
+    KilnResult loose(const KilnControlBodyKey& key);   // bind with KILN_PET_BIND_LOOSE
     KilnResult set_owner_entity(const KilnControlBodyKey& key, KilnEntity owner_entity);
     KilnResult set_hostile(KilnEntity a, KilnEntity b, bool on);
     void withdraw();

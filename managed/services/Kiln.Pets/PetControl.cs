@@ -21,6 +21,8 @@ internal sealed class PetControl
     internal const double SayAgainSeconds = 60;
     // what a Pending lease's reason says while it waits for somebody near the body (kiln.creature_control's lease.cpp)
     private const string Asleep = "the body is not ready for gameplay";
+    // what a Preempted base lease's reason says under the pet's own fight: also for the step in which that fight just ended
+    private const string OwnFight = "a PetCombat lease holds the body";
 
     private readonly HashSet<ulong> _ours = [];   // leases this pet ended itself (released or replaced): their end is no loss
     private ControlLeaseSnapshot? _lastBase, _lastCombat;
@@ -29,6 +31,9 @@ internal sealed class PetControl
     private PetOrder? _wanted;                   // ... while it waits here for a ready body
     private bool _waiting;                       // an order waits, here or in the broker, until it is carried out
     private double _lookAt, _waitsSince, _sayAt;
+    private bool _refused;                       // the waiting order's lease was refused at the last look (asked again)
+    private bool _ready = true;                  // the body's readiness as looked at last, at _readyAt
+    private double _readyAt;
 
     private PetControl(EntityRef body, ControlRequestResult first)
     {
@@ -49,6 +54,8 @@ internal sealed class PetControl
     public ControlLeaseId Combat { get; private set; }
     /// <summary>The final base role was granted: the body is the pet's.</summary>
     public bool Prepared { get; private set; }
+    /// <summary>What the newest order is doing, as the last order or look found it.</summary>
+    public PetOrderState OrderState { get; private set; }
 
     /// <summary>Takes the preparation lease (PetStay) on a new body. Tick thread; the caller checked creature_control.</summary>
     public static PetControl? Prepare(EntityRef body, out string? reason, PetId pet = default)
@@ -99,6 +106,7 @@ internal sealed class PetControl
         // with Before null), not recorded here unreported
         Prepared = true;
         _follow = final;
+        OrderState = PetOrderState.CarriedOut;
         return PetBodyPoll.Ready;
     }
 
@@ -135,13 +143,59 @@ internal sealed class PetControl
         if (Prepared && NeedsLease(order) && !GamePetWorld.BodyReady(Body.Id))
         {
             _wanted = _order = order;
+            _refused = false;
             Waits();
+            Look();
             return true;
         }
         if (!Apply(order, out reason)) return false;   // refused: the order before stays, also one that waits
         _order = order;
         _wanted = null;
+        Look();
         return true;
+    }
+
+    /// <summary>A brain pet's order (<see cref="PetMovementMode.Brain"/>): it moves no lease, its brain reads it. Noted for
+    /// <see cref="OrderState"/>: a Stay is done on a body nobody is near, too.</summary>
+    public void Noted(PetOrder order)
+    {
+        _order = order;
+        Look();
+    }
+
+    // ---- what the order is doing (PetSnapshot.OrderState) ----
+
+    private void Look()
+    {
+        _readyAt = 0;   // the leases moved: the body's readiness is looked at again
+        Look(Base.Value != 0 ? CreatureControl.Inspect(Base) : null, Combat.Value != 0 ? CreatureControl.Inspect(Combat) : null);
+    }
+
+    // the order's lease is the pet's PetCombat lease while it has one, else its base lease
+    private void Look(ControlLeaseSnapshot? held, ControlLeaseSnapshot? combat) => OrderState = StateOf(Combat.Value != 0 ? combat : held);
+
+    private PetOrderState StateOf(ControlLeaseSnapshot? lease)
+    {
+        if (lease is null) return PetOrderState.Starting;
+        // a higher lease holds the body: a rider's
+        if (lease.State == ControlLeaseState.Preempted)
+            return lease.Reason.Contains(OwnFight, StringComparison.Ordinal) ? PetOrderState.Starting : PetOrderState.WaitingUnderRide;
+        if (_wanted is not null) return _refused ? PetOrderState.Starting : PetOrderState.WaitingForBody;
+        if (lease.State != ControlLeaseState.Active)
+            return lease.Reason.Contains(Asleep, StringComparison.Ordinal) ? PetOrderState.WaitingForBody : PetOrderState.Starting;
+        // a lease granted before the body slept is still Active, and nothing moves it: only a Stay is done there
+        return _order == PetOrder.Stay || Ready() ? PetOrderState.CarriedOut : PetOrderState.WaitingForBody;
+    }
+
+    private bool Ready()
+    {
+        var now = GamePetWorld.Clock;
+        if (now >= _readyAt)
+        {
+            _readyAt = now + LookSeconds;
+            _ready = GamePetWorld.BodyReady(Body.Id);
+        }
+        return _ready;
     }
 
     // the order takes another lease than the one that holds the body. Not in a fight: one that goes on needs none, and one
@@ -189,8 +243,9 @@ internal sealed class PetControl
         PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {Pet}: its {_order} order waits, its body is not ready (no player near it)");
     }
 
-    // a waiting order, once the body is ready: its lease is asked, or the one that waited in the broker is through
-    private void CarryOut(ControlLeaseSnapshot held)
+    // a waiting order, once the body is ready: its lease is asked, or the one that waited in the broker is through. True:
+    // the pet's leases changed
+    private bool CarryOut(ControlLeaseSnapshot held)
     {
         var now = GamePetWorld.Clock;
         if (now >= _sayAt)
@@ -198,17 +253,25 @@ internal sealed class PetControl
             _sayAt = _waitsSince + 2 * (now - _waitsSince);
             PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {Pet}: its {_order} order still waits after {(now - _waitsSince) / 60:0} min, its body is not ready (no player near it)");
         }
-        if (_wanted is { } order)
+        var order = _wanted;
+        if (order is { } wanted)
         {
-            if (now < _lookAt) return;
+            if (now < _lookAt) return false;
             _lookAt = now + LookSeconds;
-            if (NeedsLease(order) && !GamePetWorld.BodyReady(Body.Id)) return;
-            if (!Apply(order, out _)) return;   // refused for now (a full queue): the next look asks again
+            if (NeedsLease(wanted) && !GamePetWorld.BodyReady(Body.Id))
+            {
+                _refused = false;
+                return false;
+            }
+            _refused = !Apply(wanted, out _);
+            if (_refused) return false;   // refused for now (a full queue): the next look asks again
             _wanted = null;
         }
-        else if (held.State == ControlLeaseState.Pending) return;
+        else if (held.State == ControlLeaseState.Pending) return false;
+        var moved = order is not null;
         _waiting = false;
         PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {Pet}: its body is ready, the {_order} order is carried out");
+        return moved;
     }
 
     public void EndCombat()
@@ -236,7 +299,7 @@ internal sealed class PetControl
     /// world or the body ended) is lost control: why; else null, and an order that waited is carried out once it can be.</summary>
     public string? Lost()
     {
-        ControlLeaseSnapshot? held = null;
+        ControlLeaseSnapshot? held = null, combat = null;
         foreach (var lease in new[] { Base, Combat })
         {
             if (lease.Value == 0 || _ours.Contains(lease.Value)) continue;
@@ -244,10 +307,12 @@ internal sealed class PetControl
             if (s is null) return "ControlLost: the lease expired";
             if (s.IsTerminal) return $"ControlFailed: {s.Result}: {s.Reason}";
             if (lease == Base) held = s;
+            else combat = s;
         }
         if (!Prepared || held is null) return null;   // still being made, or on its way out
         if (!_waiting && held.State == ControlLeaseState.Pending && held.Reason.Contains(Asleep, StringComparison.Ordinal)) Waits();
-        if (_waiting) CarryOut(held);
+        if (_waiting && CarryOut(held)) Look();
+        else Look(held, combat);
         return null;
     }
 

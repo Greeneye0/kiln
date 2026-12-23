@@ -46,7 +46,11 @@ enum {
 };
 
 /* KilnPetSafetyBinding.flags */
-enum { KILN_PET_BIND_STAGING = 1u << 0 };
+enum {
+    KILN_PET_BIND_STAGING = 1u << 0,
+    KILN_PET_BIND_LOOSE = 1u << 1,     /* since 0.2.0-dev.33.28: the body lives on and is no pet's any more (a creature
+                                          set free): its row goes. Only size, flags and body are read. */
+};
 
 /* KilnPetSafetyBinding.pvp: the pet's declared PvP mode (PetTargetPolicy.Pvp) */
 enum { KILN_PET_PVP_OFF = 0, KILN_PET_PVP_BY_MOD_RULE = 1 };
@@ -73,7 +77,7 @@ typedef struct KilnPetCharacterKey {
 
 typedef struct KilnPetSafetyBinding {
     uint32_t size;                 /* sizeof(KilnPetSafetyBinding) */
-    uint32_t flags;                /* KILN_PET_BIND_STAGING for a body being prepared */
+    uint32_t flags;                /* KILN_PET_BIND_STAGING for a body being prepared; KILN_PET_BIND_LOOSE */
     KilnControlBodyKey body;       /* from kiln.creature_control's bind_body (the body is bound there first) */
     KilnPetId128 pet;              /* nonzero */
     KilnPetCharacterKey owner;     /* the owner character (a real character id) */
@@ -118,7 +122,9 @@ typedef struct KilnPetsApi {
      * (a zero pet, a key of another world, a hostile faction of the players' side). KILN_ERR_BUFFER_TOO_SMALL: 256 rows.
      * KILN_ERR_UNAVAILABLE: the native death guard is not installed (kiln.decisions' native_guards is off) or protection
      * was withdrawn: no pet body is protected here, so none is admitted. An existing row of the same key: KILN_OK
-     * (idempotent). Tick thread. */
+     * (idempotent). With KILN_PET_BIND_LOOSE the row of that key goes while its body stays: KILN_ERR_NOT_FOUND without
+     * one, KILN_ERR_INVALID_ARGUMENT for a row that is DownPending or ProtectionLost (it stays until its body is retired).
+     * Tick thread. */
     KilnResult(KILN_CALL* bind)(KilnOwner owner, const KilnPetSafetyBinding* binding);
     /* A staging row becomes a pet's guarded body (its final lease is Active). KILN_ERR_NOT_FOUND: no such row. Tick. */
     KilnResult(KILN_CALL* activate)(KilnOwner owner, KilnControlBodyKey body);

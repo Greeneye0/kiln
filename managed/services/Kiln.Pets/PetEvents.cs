@@ -36,6 +36,16 @@ public sealed class PetSummonedEvent : PetChangeEvent { internal PetSummonedEven
 public sealed class PetDismissedEvent : PetChangeEvent { internal PetDismissedEvent(PetChange c) : base(c) { } }
 /// <summary>A pet's order or target changed. Since 0.2.0-dev.32.</summary>
 public sealed class PetCommandChangedEvent : PetChangeEvent { internal PetCommandChangedEvent(PetChange c) : base(c) { } }
+/// <summary>A live pet's <see cref="PetSnapshot.OrderState"/> changed: its order has to wait, is under way again, or a ride
+/// holds or left its body. A summon, a dismiss or a down is told by its own events (their Before and After carry the state).
+/// Since 0.2.0-dev.33.28.</summary>
+/// <example><code>
+/// Events.On&lt;PetOrderStateChangedEvent&gt;(e =&gt;
+/// {
+///     if (e.Change.After.OrderState == PetOrderState.CarriedOut) Log.Info($"{e.Change.After.DisplayName} does what it was told");
+/// });
+/// </code></example>
+public sealed class PetOrderStateChangedEvent : PetChangeEvent { internal PetOrderStateChangedEvent(PetChange c) : base(c) { } }
 /// <summary>A downed pet's recovery anchor appeared, moved or was hidden. Since 0.2.0-dev.32.</summary>
 public sealed class PetRecoveryAnchorChangedEvent : PetChangeEvent { internal PetRecoveryAnchorChangedEvent(PetChange c) : base(c) { } }
 /// <summary>A pet's body was removed from the world (dismiss, logout, release, down). Since 0.2.0-dev.32.</summary>
@@ -52,7 +62,13 @@ public sealed class PetReviveCanceledEvent : PetChangeEvent { internal PetRevive
 /// <summary>A pet was revived: a new protected body. Since 0.2.0-dev.32.</summary>
 public sealed class PetRevivedEvent : PetChangeEvent { internal PetRevivedEvent(PetChange c) : base(c) { } }
 /// <summary>A pet was released: its record is a tombstone. Since 0.2.0-dev.32.</summary>
-public sealed class PetReleasedEvent : PetChangeEvent { internal PetReleasedEvent(PetChange c) : base(c) { } }
+public sealed class PetReleasedEvent : PetChangeEvent
+{
+    internal PetReleasedEvent(PetChange c) : base(c) { }
+    /// <summary>The creature the pet lives on as, when it was set free (<see cref="Pets.SetFree"/>); none when its body was
+    /// removed or it had none. Since 0.2.0-dev.33.28.</summary>
+    public EntityRef FreedBody { get; internal init; }
+}
 /// <summary>A pet's level, health or maximum health changed. Since 0.2.0-dev.32.</summary>
 public sealed class PetStatsChangedEvent : PetChangeEvent { internal PetStatsChangedEvent(PetChange c) : base(c) { } }
 /// <summary>Kiln could no longer protect a pet's body (a capability went away) and retired it. Since 0.2.0-dev.32.</summary>

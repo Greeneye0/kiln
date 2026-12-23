@@ -171,8 +171,12 @@
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
-      "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
-      "3": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+      "2": { "wrap": "method", "stubs": ["PlayerRef player", "PetId pet"] },
+      "3": { "wrap": "method", "stubs": ["PlayerRef player", "EntityRef horse", "EntityRef other"] },
+      "4": { "wrap": "method", "stubs": ["PlayerRef player", "PetId pet"] },
+      "5": { "wrap": "method" },
+      "6": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
+      "7": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
     } },
     "docs/kiln/services/routines.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Villager villager"], "nowarn": ["KILN121: the page's Capabilities table says when Assign is off"] },

@@ -62,8 +62,15 @@ internal sealed class FakeMover : IPetMover
         return true;
     }
 
-    public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition def, EntityId owner, EntityId pet)
+    public int NotLooked;
+    public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition def, EntityId owner, EntityId pet, PlacementSearch? search = null)
     {
+        if (search is not null) search.NotLooked = NotLooked > 0;
+        if (NotLooked > 0)
+        {
+            NotLooked--;
+            return null;
+        }
         Searches++;
         return Ground ? new WorldPosition(near.X + 2, GroundY ?? near.Y, near.Z) : null;
     }
@@ -202,6 +209,15 @@ public sealed class FollowTests : IDisposable
         Step();
         Assert.Empty(_m.Teleports);
         Assert.StartsWith("NoSafeGround", _f.Limited);
+    }
+
+    [Fact]
+    public void A_catch_up_whose_look_ran_out_goes_on_next_step_without_waiting()
+    {
+        _m.NotLooked = 2;
+        _owner = _owner with { Position = new WorldPosition(100, 0, 0) };
+        Step(3);
+        Assert.Single(_m.Teleports);
     }
 
     [Fact]

@@ -363,6 +363,12 @@ public static class CreatureVariants
         return true;
     }
 
+    // the creature is somebody else's now (a pet's body, Kiln.Pets): the unload of the mod that spawned it leaves it
+    internal static void ForgetDespawn(EntityId e)
+    {
+        foreach (var list in Despawn.Values) list.Remove(e);
+    }
+
     // noLeash: why its spawn could not make room for a leash
     internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural, string? noLeash = null)
     {

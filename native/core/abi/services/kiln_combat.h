@@ -260,7 +260,10 @@ typedef struct KilnAttributeValue {
  * owner; the highest one wins, and Kiln's share is max(0, highest - natural) (natural = the maximum without it), so a
  * creature whose own maximum is higher is never lowered. The current value keeps its share of the maximum (the game's own
  * rescale: a full creature stays full). Session only: Health is not saved, and the raise ends with the entity, a world
- * close or a restart. */
+ * close or a restart.
+ * Since 0.2.0-dev.33.28 an owner may instead say "exactly T" (max_health_raise with at_least = -T): once any owner does,
+ * the maximum is the highest value any owner asks for, of either kind, above or below the natural one, and Kiln's share
+ * (`bonus`) is negative when that is below it. An owner holds one of the two: its later call replaces the earlier one. */
 #define KILN_MAX_HEALTH_TARGET_MAX 1000000000
 
 /* KilnMaxHealth.refusal: why a call did nothing (the KilnResult says the same in general terms) */
@@ -286,8 +289,8 @@ typedef struct KilnMaxHealth {
     int32_t current;      /* health now (after the call's write) */
     int32_t max;          /* the maximum now */
     int32_t natural;      /* the maximum without Kiln's share */
-    int32_t bonus;        /* Kiln's share now: max - natural, >= 0 */
-    int32_t target;       /* the highest "at least" any owner holds on the entity, 0 = none */
+    int32_t bonus;        /* Kiln's share now: max - natural; negative only when an "exactly" lowered it */
+    int32_t target;       /* the highest value any owner asks for on the entity ("at least" or "exactly"), 0 = none */
     int32_t own_target;   /* the calling owner's, 0 = none */
 } KilnMaxHealth;
 
@@ -448,6 +451,8 @@ typedef struct KilnCombatApi {
      * removes exactly it. Identity: kiln.world's generation of the id (else kiln.spawn's stamp); another entity under the
      * id ends the raise without a write, and while the identity cannot be checked nothing is written.
      * raise: `owner`'s raise of `entity` is now "at least at_least" (replacing its earlier one); the maximum moves at once.
+     * Since 0.2.0-dev.33.28 a negative at_least is "exactly -at_least" (1..KILN_MAX_HEALTH_TARGET_MAX) instead; `target` and
+     * `own_target` report the value asked for, without the sign.
      * Kiln keeps it each step: when the natural maximum moves (level, player count, a buff) its share follows, and when the
      * game's enemy scaling re-bases the current value to its own base it is put back at its share of the maximum.
      * release: `owner`'s raise ends; the maximum falls back to the next raise or to its natural value at once. OK also

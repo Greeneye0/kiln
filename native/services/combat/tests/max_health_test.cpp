@@ -360,6 +360,84 @@ void negative_natural_release() {
     }
 }
 
+// Combat.SetMaxHealth (since 0.2.0-dev.33.28): "exactly", higher or lower than the natural max, for a creature of its own.
+void exact_max() {
+    // what the game's enemy_scaling does at a re-base: the new base, then trunc(new base x current / old max), and the
+    // formula keeps the current value inside the max
+    auto rebase = [](const Reading& r, int32_t base) {
+        Reading g = r;
+        g.base = base, g.max = base + r.adder;
+        g.current = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(base) * r.current / r.max, g.max));
+        return g;
+    };
+    Book book;
+    uint32_t why = 0;
+    Entry* e = book.raise(8000, A, 200, Id(kSpawnStamp), &why, true);  // a 400 creature at exactly 200
+    Reading r = rd(400, 400, 0);
+    Plan p = kc::maxhp::plan(*e, r);
+    CHECK(p.natural == 400 && p.bonus == -200 && p.adder_delta == -200, "400 -> exactly 200: %d %d", p.bonus, p.adder_delta);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 200 && r.current == 200 && e->applied == -200 && e->target() == 200, "max %d current %d held %d", r.max, r.current, e->target());
+    p = kc::maxhp::plan(*e, r);
+    CHECK(p.adder_delta == 0 && !p.set_current, "steady");
+    // the game re-bases it (a second player): full stays full at 200, though the game's own clamp hides the share
+    Reading g = rebase(r, 600);
+    p = kc::maxhp::plan(*e, g);
+    CHECK(p.set_current && p.current == 200 && p.bonus == -400, "re-based while lowered: current %d bonus %d", p.current, p.bonus);
+    r = write(g, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 200 && r.current == 200, "still 200 of 200: %d/%d", r.current, r.max);
+    // half health stays half
+    r.current = 100;
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    g = rebase(r, 900);
+    p = kc::maxhp::plan(*e, g);
+    r = write(g, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 200 && r.current == 100, "half stays half: %d/%d", r.current, r.max);
+    // another owner's "at least" above it wins, one below it changes nothing
+    book.raise(8000, B, 150, Id(kSpawnStamp), &why);
+    CHECK(e->target() == 200, "at least 150 under exactly 200: %d", e->target());
+    book.raise(8000, B, 350, Id(kSpawnStamp), &why);
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    CHECK(e->target() == 350 && r.max == 350 && r.current == 175, "at least 350 wins: %d/%d", r.current, r.max);
+    CHECK(book.release(8000, B), "the other raise ends");
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 200 && r.current == 100, "back to exactly 200: %d/%d", r.current, r.max);
+    // the owner's later call replaces its earlier one, both ways
+    book.raise(8000, A, 100, Id(kSpawnStamp), &why);
+    CHECK(e->target() == 100 && e->exact.empty() && e->targets.size() == 1, "at least replaces exactly");
+    book.raise(8000, A, 900, Id(kSpawnStamp), &why, true);
+    p = kc::maxhp::plan(*e, r);
+    CHECK(e->targets.empty() && p.bonus == 0 && p.adder_delta == 700, "exactly replaces at least, at the natural 900: %d %d", p.bonus, p.adder_delta);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    // higher than the natural max, and 1
+    book.raise(8000, A, 2000, Id(kSpawnStamp), &why, true);
+    p = kc::maxhp::plan(*e, r);
+    CHECK(p.bonus == 1100, "exactly 2000 over 900: %d", p.bonus);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    book.raise(8000, A, 1, Id(kSpawnStamp), &why, true);
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 1 && r.current == 1, "exactly 1 leaves it alive: %d/%d", r.current, r.max);
+    // the owner going away gives the natural max back, then the entry is forgotten
+    CHECK(book.release_owner(A) == 1, "one entity held");
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(8000, p, r);
+    CHECK(r.max == 900 && r.adder == 0 && book.find(8000) == nullptr, "released: max %d adder %d", r.max, r.adder);
+}
+
 void identity() {
     using kc::maxhp::match;
     auto now = [](bool absent, bool gen_read, uint32_t gen, uint64_t stamp) {
@@ -497,6 +575,7 @@ int main() {
     health_floor();
     signed_modifier();
     negative_natural_release();
+    exact_max();
     enter_checks();
     if (const char* path = std::getenv("KILN_ATTR_RESOURCE"); path && *path) {
         std::ifstream f(path, std::ios::binary);

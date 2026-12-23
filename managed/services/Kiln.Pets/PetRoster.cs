@@ -18,9 +18,11 @@ internal sealed class PetRecord
     public int Level = 1;
     public double HealthFraction = 1;
     public int LastHealthMax;
+    public int OwnMaxHealth;   // the pet's own maximum (Pets.SetMaxHealth); 0: its creature's
     public WorldPosition? Anchor;
     public string? AnchorWorld;
     public ulong StateRevision;
+    public ulong Unsaved;   // the newest revisions that only changed OrderState: nothing of them is saved
     // derived from receipts
     public ulong DurableRevision;
     public PetCommit? LastCommit;
@@ -28,6 +30,8 @@ internal sealed class PetRecord
     public PetPresence Presence;
     public PetTransition Transition;
     public EntityRef Target;
+    public PetOrderState OrderState;   // as read last; shown only while there is a live body
+    public bool BackRefused;           // an attack ended and the order back to follow was refused (asked again next step)
     public PetBody? Body;
     public int Health;
     public int HealthMax;
@@ -60,13 +64,35 @@ internal sealed class PetRecord
         Id = Id, Owner = Owner, Definition = Definition, Label = name, DisplayNameSource = source,
         WorldEpoch = Body?.WorldEpoch ?? 0, BodyGeneration = Body?.Generation ?? 0, Body = Body?.Entity ?? EntityRef.None,
         Life = Life, Presence = Presence, Transition = Transition, WantsSummoned = WantsSummoned, RequestedOrder = Order,
-        RequestedTarget = Target, DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
+        RequestedTarget = Target,
+        OrderState = Life == PetLife.Ready && Presence == PetPresence.Live && Body is not null ? OrderState : PetOrderState.None,
+        DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
         Level = Level,
-        Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, LastHealthMax),
-        HealthMax = Body is not null ? HealthMax : LastHealthMax,
+        Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, MaxAway),
+        HealthMax = Body is not null ? HealthMax : MaxAway, OwnMaxHealth = OwnMaxHealth > 0 ? OwnMaxHealth : null,
         StateRevision = StateRevision, DurableRevision = DurableRevision, LastCommit = LastCommit,
         ReviveRequest = ReviveOperation, ReviveElapsed = Seconds.Of(ReviveElapsed), ReviveDuration = Seconds.Of(ReviveDuration),
     };
+
+    // the maximum of a pet with no body: its own, else the last body's
+    private int MaxAway => OwnMaxHealth > 0 ? OwnMaxHealth : LastHealthMax;
+
+    /// <summary>A revision with something of the record in it.</summary>
+    public void Bump()
+    {
+        StateRevision++;
+        Unsaved = 0;
+    }
+
+    /// <summary>A revision of <see cref="OrderState"/> alone: a save holds nothing of it, so a record that was durable stays
+    /// durable.</summary>
+    public void BumpUnsaved()
+    {
+        var durable = DurableRevision >= StateRevision - Unsaved;
+        StateRevision++;
+        Unsaved++;
+        if (durable) DurableRevision = StateRevision;
+    }
 
     /// <summary>ceil(max x fraction), as revive and summon restore it (a share stored as 0.55 of 100 is 55, not 56).</summary>
     public static int HealthOf(double fraction, int max) => max <= 0 ? 0 : (int)Math.Ceiling(Math.Clamp(fraction, 0, 1) * max - 1e-6);
@@ -74,7 +100,7 @@ internal sealed class PetRecord
     public PetRecordData Record() => new()
     {
         Id = Id, Definition = Definition, Life = Life, WantsSummoned = WantsSummoned, RequestedOrder = Order == PetOrder.Stay ? PetOrder.Stay : PetOrder.Follow,
-        Level = Level, HealthFraction = HealthFraction, LastHealthMax = LastHealthMax, RecoveryAnchor = Anchor, AnchorWorld = AnchorWorld,
+        Level = Level, HealthFraction = HealthFraction, LastHealthMax = LastHealthMax, MaxHealth = OwnMaxHealth, RecoveryAnchor = Anchor, AnchorWorld = AnchorWorld,
         StateRevision = StateRevision,
     };
 }
@@ -203,7 +229,7 @@ internal sealed partial class PetRoster
                 Presence = v.Presence, Transition = v.Transition,
                 Body = p.Body is { } b ? new PetBodyViewKey(b.Entity.Id.Value, b.Generation) : null,
                 RecoveryAnchor = v.Presence == PetPresence.RecoveryAnchor ? v.RecoveryAnchor : null, RequestedOrder = v.RequestedOrder,
-                Level = v.Level, Current = v.Health, Maximum = v.HealthMax, ReviveRequest = v.ReviveRequest,
+                OrderState = v.OrderState, Level = v.Level, Current = v.Health, Maximum = v.HealthMax, ReviveRequest = v.ReviveRequest,
                 ReviveElapsed = PetViewCodec.Millis(v.ReviveElapsed), ReviveDuration = PetViewCodec.Millis(v.ReviveDuration),
                 StateRevision = v.StateRevision, DurableRevision = v.DurableRevision, ShowBar = hud.Bar, ShowMarker = hud.RecoveryMarker,
             });
@@ -220,7 +246,7 @@ internal sealed partial class PetRoster
 
     // ---- requests ----
 
-    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt }
+    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt, MaxHealth, SummonInto, SetFree }
 
     internal sealed class Op
     {
@@ -241,6 +267,11 @@ internal sealed partial class PetRoster
         public Guid CancelTarget;
         public ItemSelection? Selection;
         public PetAdoptOptions? Adopt;
+        public int MaxHealth;    // Kind.MaxHealth: the pet's own maximum, 0 its creature's
+        public PlacementSearch? Search;   // a look for the ground that goes on over steps
+        public PetHeld? Held;    // a creature held to become the body (SummonInto, Adopt with KeepBody); Target names it
+        public bool KeepHealth;  // SummonInto: the pet takes the creature's share of health
+        public double Share = double.NaN;   // the share a taken body gets
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
         public int Phase;          // 0: not under way
@@ -365,6 +396,7 @@ internal sealed partial class PetRoster
         if (_leftovers.Count > 0) RetireLeftovers();
         Move(online);
         AdvanceRunning();
+        if (_taking.Count > 0) AdvanceTaking();
         StartQueued();
         Expire();
         Flush();
@@ -407,6 +439,7 @@ internal sealed partial class PetRoster
             LetGo(p.Decor);
             if (p.Running is { } op)
             {
+                op.Held = null;
                 LetGo(op.Body);
                 op.Body = null;
                 if (!EndWithWorld(op, p)) _ended.Add((op, p));
@@ -420,6 +453,12 @@ internal sealed partial class PetRoster
             p.Snapshot = null;
             DropSession(p);
         }
+        foreach (var t in _taking)
+        {
+            LetGo(t.Op.Body);
+            Complete(t.Op, false, WorldEnded, null);
+        }
+        _taking.Clear();
         foreach (var left in _leftovers) LetGo(left.Body);
         _leftovers.Clear();
         _threw.Clear();
@@ -469,6 +508,8 @@ internal sealed partial class PetRoster
             if (DownBefore(p) is { } down) BeginDown(p, down);
             else RetireForLeave(p, PetChangeCause.Unload);
         }
+        foreach (var t in _taking.Where(t => definitions.Contains(t.Definition.Id)).ToList())
+            EndTaking(t, "DefinitionUnloaded: the mod that defined the pet unloaded");
         foreach (var op in _queue.Where(q => _pets.TryGetValue(q.Pet, out var p) && definitions.Contains(p.Definition)).ToList())
         {
             _queue.Remove(op);
@@ -610,7 +651,7 @@ internal sealed partial class PetRoster
                     {
                         Id = r.Id, Owner = key, Definition = r.Definition, Life = r.Life, WantsSummoned = r.WantsSummoned, Order = r.RequestedOrder,
                         Level = r.Level, HealthFraction = r.Life == PetLife.Downed ? 0 : r.HealthFraction, LastHealthMax = r.LastHealthMax,
-                        Anchor = r.RecoveryAnchor, AnchorWorld = r.AnchorWorld, StateRevision = r.StateRevision, DurableRevision = r.StateRevision,
+                        OwnMaxHealth = r.MaxHealth, Anchor = r.RecoveryAnchor, AnchorWorld = r.AnchorWorld, StateRevision = r.StateRevision, DurableRevision = r.StateRevision,
                         Presence = PetPresence.Absent,
                     };
                     o.Pets.Add(p);
@@ -679,7 +720,8 @@ internal sealed partial class PetRoster
     {
         if (p.Body is null || TryRead(p.Body) is not { } r) return;
         if (!r.Exists || r.Lethal) return;
-        if (r.HealthMax > 0)
+        // unchanged: the record's share is the exact one, the body's whole numbers are not (33% of a maximum of 1 is 1 of 1)
+        if (r.HealthMax > 0 && (r.Health != p.Health || r.HealthMax != p.HealthMax))
         {
             p.Health = r.Health;
             p.HealthMax = r.HealthMax;
@@ -751,12 +793,36 @@ internal sealed partial class PetRoster
                         s.LastHealthMax = r.HealthMax;
                         s.HealthFraction = Math.Clamp((double)r.Health / r.HealthMax, 0, 1);
                     }, c => new PetStatsChangedEvent(c));
+                ObserveOrder(p);
             }
         }
         finally
         {
             _petScratch.Clear();
         }
+    }
+
+    private PetOrderState OrderStateOf(PetRecord p, PetBody body)
+    {
+        if (p.BackRefused) return PetOrderState.Starting;
+        try { return _world.OrderState(body); }
+        catch (Exception e)
+        {
+            Threw(body.Generation, $"reading the order's state of body {body}", e);
+            return p.OrderState;
+        }
+    }
+
+    // a live body's order state: a change is told as any change of the pet, but nothing of it is saved
+    private void ObserveOrder(PetRecord p)
+    {
+        if (p.Body is null) return;
+        var state = OrderStateOf(p, p.Body);
+        if (state == p.OrderState) return;
+        var before = p.View(_epoch);
+        p.OrderState = state;
+        p.BumpUnsaved();
+        Changed(p, Guid.Empty, PetChangeCause.Control, before, [c => new PetOrderStateChangedEvent(c)], saves: false);
     }
 
     /// <summary>A pet goes down: the mods choose what it becomes, its producers are revoked and its combat body retired;
@@ -799,6 +865,7 @@ internal sealed partial class PetRoster
 
     private void RetireLeft(PetBody body, PetChangeCause cause, bool lost)
     {
+        if (!lost && Loosed(body)) return;
         if (!TryRetire(body, cause)) _leftovers.Add((body, cause, lost, 0));
     }
 
@@ -960,6 +1027,8 @@ internal sealed partial class PetRoster
     {
         var f = p.Session as PetFollower;
         p.Session = null;
+        p.OrderState = PetOrderState.None;
+        p.BackRefused = false;
         if (f is null || Mover is null) return;
         try { f.Forget(Mover); }
         catch (Exception e) { Threw(0, "canceling a follower's path request", e); }
@@ -989,7 +1058,8 @@ internal sealed partial class PetRoster
                         PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}'s follower (logged once): {e.Message}");
                 }
                 catch (Exception e) { Threw(p.Body.Generation, $"moving body {p.Body}", e); }
-                if (f.TargetEnded && p.Order == PetOrder.Attack)
+                if (!f.TargetEnded || p.Order != PetOrder.Attack) p.BackRefused = false;
+                else
                 {
                     // the target is gone, dead or protected: back to following (the broker resumes the base lease under the
                     // combat one). Refused for now: the next step asks again, or an attack that waits would start later
@@ -997,8 +1067,13 @@ internal sealed partial class PetRoster
                     var back = false;
                     try { back = _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _); }
                     catch (Exception e) { Threw(p.Body.Generation, $"ordering body {p.Body} back", e); }
-                    if (!back) continue;
-                    Mutate(p, Guid.Empty, PetChangeCause.Control, s => { s.Order = PetOrder.Follow; s.Target = EntityRef.None; }, c => new PetCommandChangedEvent(c));
+                    p.BackRefused = !back;
+                    if (!back)
+                    {
+                        ObserveOrder(p);
+                        continue;
+                    }
+                    Ordered(p, Guid.Empty, PetChangeCause.Control, PetOrder.Follow, EntityRef.None);
                 }
             }
         }
@@ -1088,7 +1163,8 @@ internal sealed partial class PetRoster
             Complete(op, false, "NotSummoned: the pet was put away since its owner joined", p);   // that answer was Ok: it holds
             return;
         }
-        if (op.Expected != 0 && op.Expected != p.StateRevision)
+        // revisions that only changed OrderState are no change a request was made against
+        if (op.Expected != 0 && (op.Expected > p.StateRevision || op.Expected < p.StateRevision - p.Unsaved))
         {
             Complete(op, false, $"StaleRevision: the pet is at revision {p.StateRevision}, the request was made at {op.Expected}", p);
             return;
@@ -1106,7 +1182,7 @@ internal sealed partial class PetRoster
             else Complete(op, false, $"Busy: the pet is {(p.Transition != PetTransition.None ? p.Transition.ToString() : p.PendingLeave is not null ? "leaving" : "busy")}", p);
             return;
         }
-        if (op.Kind != Kind.Grant && op.Kind != Kind.Release && op.Kind != Kind.Dismiss)
+        if (op.Kind != Kind.Grant && op.Kind != Kind.Release && op.Kind != Kind.Dismiss && op.Kind != Kind.SetFree)
         {
             var owner = op.Internal ? _world.OnlineOwner(op.OwnerKey) : _world.Owner(op.Who, out var why) ?? Refuse(op, p, why);
             if (owner is null)
@@ -1124,6 +1200,9 @@ internal sealed partial class PetRoster
             case Kind.Release: Release(op, p); break;
             case Kind.Command: Command(op, p); break;
             case Kind.Revive: StartRevive(op, p); break;
+            case Kind.MaxHealth: SetMaxHealth(op, p); break;
+            case Kind.SummonInto: SummonInto(op, p); break;
+            case Kind.SetFree: SetFree(op, p); break;
             default: Complete(op, false, "Unsupported", p); break;
         }
     }
@@ -1147,6 +1226,7 @@ internal sealed partial class PetRoster
     /// record is as it was (no health, order or wish changed).</summary>
     private void EndStaging(Op op, PetRecord p, string reason, PetChangeCause cause)
     {
+        if (op.Held is not null) LetCreatureGo(op);
         if (op.Body is { } staging && !ReferenceEquals(staging, p.Body)) RetireLeft(staging, cause, lost: false);
         op.Body = null;
         if (p.Transition == PetTransition.Spawning)
@@ -1167,10 +1247,52 @@ internal sealed partial class PetRoster
     {
         switch (op.Kind)
         {
-            case Kind.Summon or Kind.LoginSummon: AdvanceSummon(op, p); break;
+            case Kind.Summon or Kind.LoginSummon or Kind.SummonInto: AdvanceSummon(op, p); break;
             case Kind.Dismiss or Kind.Release: AdvanceRetire(op, p); break;
             case Kind.Revive: AdvanceRevive(op, p); break;
         }
+    }
+
+    // ---- a pet's own maximum health ----
+
+    private void SetMaxHealth(Op op, PetRecord p)
+    {
+        var maximum = op.MaxHealth;
+        if (maximum != 0 && !_world.CanSetMaxHealth(out var off))
+        {
+            Complete(op, false, off, p);
+            return;
+        }
+        var live = p.Body is not null && p.Presence == PetPresence.Live;
+        var after = default(PetBodyReading);
+        if (live)
+        {
+            // wounds are read first: a body that is dying is a down, never given a new maximum
+            if (DownBefore(p) is { } down)
+            {
+                Complete(op, false, "BodyDowned: the pet went down before its maximum was changed", p);
+                BeginDown(p, down);
+                return;
+            }
+            // the share is the record's (read from the body this step), so changing the number again never creeps it
+            if (!_world.SetMaxHealth(p.Body!, maximum, p.HealthFraction, out var why))
+            {
+                Complete(op, false, why, p);
+                return;
+            }
+            after = TryRead(p.Body!) ?? default;
+        }
+        var moved = after.HealthMax > 0 && (after.Health != p.Health || after.HealthMax != p.HealthMax);
+        if (moved || p.OwnMaxHealth != maximum)
+            Mutate(p, op.OperationId, PetChangeCause.Request, s =>
+            {
+                s.OwnMaxHealth = maximum;
+                if (!moved) return;
+                s.Health = after.Health;
+                s.HealthMax = after.HealthMax;
+                s.LastHealthMax = after.HealthMax;   // its share stays as it was
+            }, c => new PetStatsChangedEvent(c));
+        Complete(op, true, null, p);
     }
 
     // ---- grant ----
@@ -1258,28 +1380,12 @@ internal sealed partial class PetRoster
             return;
         }
         var options = op.Adopt ?? new PetAdoptOptions();
-        if (_world.ReadSource(op.Target) is not { } src)
-        {
-            Complete(op, false, "SourceGone: the creature is not there", null);
-            return;
-        }
-        if (src.IsPlayer)
-        {
-            Complete(op, false, "NotACreature: a player is never adopted", null);
-            return;
-        }
-        if (src.IsPet)
-        {
-            Complete(op, false, "AlreadyAPet: the creature is a pet's body", null);
-            return;
-        }
-        if (!src.Alive)
-        {
-            Complete(op, false, "SourceDead: the creature is dead", null);
-            return;
-        }
-        if (src.Template != creature.Template)
-            Complete(op, false, $"CreatureMismatch: the creature is not {def.Creature} (the definition's creature)", null);
+        if (SourceProblem(op.Target, def, creature, out var src, out _) is { } problem)
+            Complete(op, false, problem, null);
+        else if (_taking.Any(t => t.Op.Target.Id == op.Target.Id) || _pets.Values.Any(x => x.Running?.Held?.Creature.Id == op.Target.Id))
+            Complete(op, false, "Busy: the creature is being taken already", null);
+        else if (options.KeepBody)
+            AdoptInBody(op, def, creature, owner, src, options);
         else if (NewRecord(op, def, owner) is { } p)
         {
             if (options.KeepHealth && src.HealthMax > 0) p.HealthFraction = Math.Clamp((double)src.Health / src.HealthMax, 0.01, 1);
@@ -1320,55 +1426,16 @@ internal sealed partial class PetRoster
             Complete(op, true, null, p);   // idempotent: no health reset, no event
             return;
         }
-        if (!_world.CanMakeBodies(out var off))
-        {
-            Complete(op, false, off, p);
-            return;
-        }
-        var def = PetsRuntime.Definition(p.Definition);
-        if (def is null)
-        {
-            Complete(op, false, $"DefinitionUnknown: {p.Definition} is not defined in this session (the record is kept)", p);
-            return;
-        }
-        var creature = PetCreatures.Resolve(def.Creature, out var why);
-        var unfit = creature is null ? why : creature.Problem ?? MovementProblem(def, creature);
-        if (creature is null || unfit is not null)
-        {
-            Complete(op, false, unfit, p);
-            return;
-        }
-        if (LiveOf(p.Owner) >= def.Caps.LivePerCharacter)
-        {
-            Complete(op, false, $"Capacity: {def.Caps.LivePerCharacter} live pet(s) per character for {def.Id}", p);
-            return;
-        }
-        if (LiveOfDefinition(def.Id) >= def.Caps.LivePerWorld)
-        {
-            Complete(op, false, $"Capacity: {def.Caps.LivePerWorld} live pets of {def.Id} in the world", p);
-            return;
-        }
-        if (LiveBodies >= MaxBodies)
-        {
-            Complete(op, false, $"Capacity: {MaxBodies} pet bodies in the world", p);
-            return;
-        }
-        var level = def.Level.Mode switch
-        {
-            PetLevelMode.Fixed => def.Level.Level,
-            PetLevelMode.OwnerAtSummon => op.Owner.Level,
-            _ => p.Level,
-        };
-        if (level <= 0)
+        if (BodyFor(op, p) is not var (def, creature)) return;
+        if (LevelOf(def, creature, p, op.Owner) is not (> 0 and var level))
         {
             Complete(op, false, "LevelUnavailable: the owner's level cannot be read", p);
             return;
         }
-        level = Math.Clamp(level, 1, creature.LevelMax > 0 ? Math.Min(creature.LevelMax, PetDefinitionRules.MaxLevel) : PetDefinitionRules.MaxLevel);
-        var at = _world.SafeGround(op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id);
+        if (!Look(op.Search ??= new(), op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id, out var at, out var notLooked)) return;   // next step
         if (at is null)
         {
-            Complete(op, false, "NoSafeGround: no safe ground 2 to 4 m from the owner", p);
+            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground 2 to 4 m from the owner", p);
             return;
         }
         p.Snapshot = def;
@@ -1376,7 +1443,7 @@ internal sealed partial class PetRoster
         var body = _world.CreateBody(new PetBodyRequest
         {
             Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = def, Creature = creature, Position = at.Value, Level = level,
-            HealthFraction = Math.Max(p.HealthFraction, 1e-9),
+            HealthFraction = Math.Max(p.HealthFraction, 1e-9), MaxHealth = p.OwnMaxHealth,
         }, out var refused);
         if (body is null)
         {
@@ -1390,8 +1457,97 @@ internal sealed partial class PetRoster
         AdvanceSummon(op, p);
     }
 
+    // what a new body of p needs: its definition, its creature, and room for one more. Null: the request was answered
+    private (PetDefinition Definition, PetCreatureInfo Creature)? BodyFor(Op op, PetRecord p)
+    {
+        if (!_world.CanMakeBodies(out var off))
+        {
+            Complete(op, false, off, p);
+            return null;
+        }
+        var def = PetsRuntime.Definition(p.Definition);
+        if (def is null)
+        {
+            Complete(op, false, $"DefinitionUnknown: {p.Definition} is not defined in this session (the record is kept)", p);
+            return null;
+        }
+        var creature = PetCreatures.Resolve(def.Creature, out var why);
+        var unfit = creature is null ? why : creature.Problem ?? MovementProblem(def, creature);
+        if (creature is null || unfit is not null)
+        {
+            Complete(op, false, unfit, p);
+            return null;
+        }
+        if (Full(def, p.Owner) is { } full)
+        {
+            Complete(op, false, full, p);
+            return null;
+        }
+        return (def, creature);
+    }
+
+    // why there is no room for one more body of def for the owner (the creatures being taken count)
+    private string? Full(PetDefinition def, CharacterKey owner)
+    {
+        if (LiveOf(owner) + _taking.Count(t => t.Op.OwnerKey == owner) >= def.Caps.LivePerCharacter)
+            return $"Capacity: {def.Caps.LivePerCharacter} live pet(s) per character for {def.Id}";
+        if (LiveOfDefinition(def.Id) + _taking.Count(t => t.Definition.Id == def.Id) >= def.Caps.LivePerWorld)
+            return $"Capacity: {def.Caps.LivePerWorld} live pets of {def.Id} in the world";
+        return LiveBodies + _taking.Count >= MaxBodies ? $"Capacity: {MaxBodies} pet bodies in the world" : null;
+    }
+
+    // the level of a new body; 0 when the owner's cannot be read
+    private static int LevelOf(PetDefinition def, PetCreatureInfo creature, PetRecord p, PetOwner owner)
+    {
+        var level = def.Level.Mode switch
+        {
+            PetLevelMode.Fixed => def.Level.Level,
+            PetLevelMode.OwnerAtSummon => owner.Level,
+            _ => p.Level,
+        };
+        return level <= 0 ? 0 : Math.Clamp(level, 1, creature.LevelMax > 0 ? Math.Min(creature.LevelMax, PetDefinitionRules.MaxLevel) : PetDefinitionRules.MaxLevel);
+    }
+
+    /// <summary>How long a summon, an anchor, a revive or a catch-up goes on looking while the step's ground queries are used
+    /// up by others (seconds of the pets' clock).</summary>
+    internal const double LookForGroundSeconds = 2;
+
+    // a place near the owner. False: the step's ground queries were used up before an answer, ask again next step. True: at
+    // is the place, or null: no ground, or (notLooked says so) the look never got through
+    private bool Look(PlacementSearch search, WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner,
+        out WorldPosition? at, out string? notLooked)
+    {
+        at = _world.SafeGround(near, min, max, def, creature, owner, search);
+        return Looked(search, _world.Now, ref at, out notLooked);
+    }
+
+    internal static bool Looked(PlacementSearch search, double now, ref WorldPosition? at, out string? notLooked)
+    {
+        notLooked = null;
+        if (at is not null || !search.NotLooked) return true;
+        if (double.IsNaN(search.Until)) search.Until = now + LookForGroundSeconds;
+        if (now < search.Until) return false;
+        at = search.Crowded;   // what was seen so far
+        if (at is null) notLooked = "GroundNotLooked: the step's ground queries stayed used up, so the ground was not looked at (not the same as no room; ask again)";
+        search.Restart();
+        return true;
+    }
+
     private void AdvanceSummon(Op op, PetRecord p)
     {
+        if (op.Phase == 0)
+        {
+            // still looking for the ground: every check again, the world moved on, and near the owner as they stand now
+            if (_world.OnlineOwner(op.OwnerKey) is { } owner) op.Owner = owner;
+            if (p.Life == PetLife.Downed) SummonAnchor(op, p);
+            else Summon(op, p);
+            return;
+        }
+        if (op.Phase == 3)
+        {
+            TakeForSummon(op, p);
+            return;
+        }
         if (op.Phase != 1 || op.Body is not { } body) return;
         var poll = _world.Poll(body, op.Since, out var why);
         if (poll == PetBodyPoll.Pending) return;
@@ -1401,7 +1557,14 @@ internal sealed partial class PetRoster
             EndStaging(op, p, why ?? "BodyNotReady", PetChangeCause.Request);
             return;
         }
+        GoLive(op, p, body);
+    }
+
+    // a ready, activated body is the pet's live one, and the request that made it is answered
+    private void GoLive(Op op, PetRecord p, PetBody body)
+    {
         var r = _world.Read(body);
+        var doing = OrderStateOf(p, body);
         var resetOrder = p.Order != PetOrder.Follow || !p.Target.IsNone;
         var events = new List<Func<PetChange, PetChangeEvent>>();
         if (resetOrder) events.Add(c => new PetCommandChangedEvent(c));
@@ -1414,7 +1577,9 @@ internal sealed partial class PetRoster
             s.WantsSummoned = true;
             s.Order = PetOrder.Follow;
             s.Target = EntityRef.None;
+            s.OrderState = doing;
             s.Level = op.Level;
+            if (!double.IsNaN(op.Share)) s.HealthFraction = op.Share;   // a taken creature's, or the pet's own on it
             if (r.HealthMax > 0)
             {
                 s.Health = r.Health;
@@ -1436,7 +1601,7 @@ internal sealed partial class PetRoster
     /// server) is checked here, when a body is first made.</summary>
     internal static string? MovementProblem(PetDefinition def, PetCreatureInfo creature) =>
         def.Movement.Mode == PetMovementMode.EngineGuard && !creature.CanFight
-            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {def.Creature} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
+            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {creature.Id} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
             : null;
 
     private void SummonAnchor(Op op, PetRecord p)
@@ -1447,10 +1612,15 @@ internal sealed partial class PetRoster
             Complete(op, true, null, p);   // idempotent
             return;
         }
-        var spot = def is null ? (WorldPosition?)null : _world.SafeGround(op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id);
+        if (def is null)
+        {
+            Complete(op, false, $"DefinitionUnknown: {p.Definition}", p);
+            return;
+        }
+        if (!Look(op.Search ??= new(), op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
         if (spot is null)
         {
-            Complete(op, false, def is null ? $"DefinitionUnknown: {p.Definition}" : "NoSafeGround: no safe ground within 3 m of the owner", p);
+            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground within 3 m of the owner", p);
             return;
         }
         var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRecoveryAnchorChangedEvent(c) };
@@ -1592,7 +1762,7 @@ internal sealed partial class PetRoster
             return;
         }
         if (op.Order == PetOrder.Attack && (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { Movement.Mode: not PetMovementMode.Brain } fights &&
-            PetCreatures.Resolve(fights.Creature, out _) is { CanFight: false } walker)
+            (p.Body.Creature ?? PetCreatures.Resolve(fights.Creature, out _)) is { CanFight: false } walker)
         {
             // wildlife and farm animals have no combat AI: an attack order would hand the body to nothing
             Complete(op, false, $"CannotFight: {walker.Id} is {walker.Kind.ToString().ToLowerInvariant()}, with no combat AI to attack for it", p);
@@ -1618,9 +1788,19 @@ internal sealed partial class PetRoster
             Complete(op, false, refused ?? "ControlRefused", p);
             return;
         }
-        Mutate(p, op.OperationId, PetChangeCause.Request, s => { s.Order = op.Order; s.Target = target; }, c => new PetCommandChangedEvent(c));
+        p.BackRefused = false;
+        Ordered(p, op.OperationId, PetChangeCause.Request, op.Order, target);
         OrderChanged?.Invoke(p);
         Complete(op, true, null, p);
+    }
+
+    // the world took the order: the change carries what it is doing, told also as PetOrderStateChangedEvent when that moved
+    private void Ordered(PetRecord p, Guid operation, PetChangeCause cause, PetOrder order, EntityRef target)
+    {
+        var doing = OrderStateOf(p, p.Body!);
+        List<Func<PetChange, PetChangeEvent>> events = [c => new PetCommandChangedEvent(c)];
+        if (doing != p.OrderState) events.Add(c => new PetOrderStateChangedEvent(c));
+        Mutate(p, operation, cause, s => { s.Order = order; s.Target = target; s.OrderState = doing; }, events.ToArray());
     }
 
     /// <summary>A live pet's order changed (package 3/4 move its lease and follower).</summary>
@@ -1635,20 +1815,20 @@ internal sealed partial class PetRoster
     {
         var before = p.View(_epoch);
         change(p);
-        if (bump) p.StateRevision++;
+        if (bump) p.Bump();
         Changed(p, operation, cause, before, events);
     }
 
     private void Mutate(PetRecord p, Guid operation, PetChangeCause cause, Action<PetRecord> change, PetSnapshot before, params Func<PetChange, PetChangeEvent>[] events)
     {
         change(p);
-        p.StateRevision++;
+        p.Bump();
         Changed(p, operation, cause, before, events);
     }
 
-    private void Changed(PetRecord p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events)
+    private void Changed(PetRecord p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events, bool saves = true)
     {
-        if (_owners.TryGetValue(p.Owner, out var o)) o.Dirty = true;
+        if (saves && _owners.TryGetValue(p.Owner, out var o)) o.Dirty = true;
         var after = p.View(_epoch);
         foreach (var make in events)
             _events.Add(make(new PetChange { EventId = Guid.NewGuid(), RequestId = operation, ObservedStep = _world.Step, Before = before, After = after, Cause = cause }));
@@ -1703,7 +1883,7 @@ internal sealed partial class PetRoster
                     p.HealthMax = r.HealthMax;
                     p.LastHealthMax = r.HealthMax;
                     p.HealthFraction = Math.Clamp((double)r.Health / r.HealthMax, 0, 1);
-                    p.StateRevision++;
+                    p.Bump();
                     if (_owners.TryGetValue(p.Owner, out var dirty)) dirty.Dirty = true;
                 }
             }
@@ -1725,7 +1905,7 @@ internal sealed partial class PetRoster
         p.Health = 0;
         p.Anchor = p.LastSafe ?? p.Anchor;
         p.AnchorWorld = PetsRuntime.WorldId;
-        p.StateRevision++;
+        p.Bump();
         p.DownCaptured = true;
         if (_owners.TryGetValue(p.Owner, out var dirty)) dirty.Dirty = true;
     }
@@ -1754,10 +1934,12 @@ internal sealed partial class PetRoster
             foreach (var (id, (rev, life)) in revisions)
             {
                 if (!_pets.TryGetValue(id, out var p) || p.Owner != key) continue;
-                if (rev > p.DurableRevision || p.LastCommit is null)
+                // the revisions after the saved one that only changed OrderState hold nothing a save could
+                var holds = rev >= p.StateRevision - p.Unsaved ? p.StateRevision : rev;
+                if (holds > p.DurableRevision || p.LastCommit is null)
                 {
                     var previous = p.DurableRevision;
-                    p.DurableRevision = Math.Max(p.DurableRevision, rev);
+                    p.DurableRevision = Math.Max(p.DurableRevision, holds);
                     p.LastCommit = new PetCommit { WorldEpoch = (ulong)info.Session, WorldRevision = info.Generation, WorldUnix = info.WorldUnix, StateRevision = rev, BundleHash = sha };
                     _events.Add(new PetRecordCommittedEvent(id, key, rev, previous, p.LastCommit));
                 }

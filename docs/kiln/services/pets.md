@@ -60,7 +60,7 @@ and committed with the world's other mod data). A random `PetId`, the definition
   another summon took by then (`Capacity`) stays away too; its wish is kept for the next login.
 
 Saved: id, definition, life, wish, order (an attack order is saved as follow), level, health share, last maximum,
-anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
+the pet's own maximum when it has one, anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
 defined in this session stays as it is (dormant), never erased. A document of a newer Kiln is kept and never
 overwritten (`RecordsUnreadable`); a single record that does not read (or names a pet another character holds) is
 written back as it was.
@@ -122,12 +122,16 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   `StaleRevision` (nothing changes). Requests start at the next step and complete when they settled.
 - **The error rule:** a bad argument throws `ArgumentException`; an off row throws `KilnUnavailableException` naming it;
   a refusal is `Ok = false` with a reason, and the reason's first word as a value, `PetResult.Refusal` (`PetRefusal`:
-  `Busy`, `NotOwner`, `OwnerOffline`, `AlreadyReleased`, `Capacity`, `NoSafeGround`, `BodyNotReady`, `ControlRefused`,
+  `Busy`, `NotOwner`, `OwnerOffline`, `AlreadyReleased`, `Capacity`, `NoSafeGround`, `GroundNotLooked`, `BodyNotReady`, `ControlRefused`,
   `ProtectionUnavailable`, `TargetProtected`, `RecoveryNotSummoned`, `OutOfRange`, `CostUnavailable`, `RefusedByMod`,
   `CanceledNoCost`, `CanceledCostCommitted`, `ReviveFailedCostCommitted`, `UncertainCommit`, ...; `Other` for a word a
   later Kiln adds). Decide by `Refusal`, never by the text: `if (r.Refusal == PetRefusal.Capacity) ...`. Kiln.Taming's
   `TamingRefusal` uses the same word for the same meaning. A refusal after a cost was taken carries its receipts
   (`PetResult.Costs`, Kiln.Items' `CostReceipt`): no refund is invented.
+- **A place beside the owner** (summon, anchor, revive, catch-up) is looked for with voxel rays, of which the server
+  answers 64 a step for all mods together. Since 0.2.0-dev.33.28 a search that they run out on goes on in the next step
+  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. A search that never got through is
+  `GroundNotLooked`: nothing is known about the ground, and the same request can be made again.
 - **Revive:** quoted before anything starts (`ItemCosts.Check`, a read: nothing moves); a mod may refuse (`PetRevivingEvent`); the
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
   `MaxOwnerDisplacement` and being hurt when the definition says so); at completion everything is checked again, an inert
@@ -158,6 +162,31 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   `PetRecordCommittedEvent`, `PetControlChangedEvent` (the broker's lease states of a pet: a body's final base lease, once
   it is the pet's, comes first with `Before` null), `PetDefinitionChangedEvent`.
   Server tick thread, after the change settled; a handler's own request runs at the next step.
+
+## A maximum of health for each pet
+
+Since 0.2.0-dev.33.28 one pet can have a maximum of its own, higher or lower than its creature's: a horse bred strong, a
+young animal, a number your mod rolled when the pet was tamed.
+
+```csharp
+using Kiln;
+
+PetResult r = await Pets.SetMaxHealth(player, pet, 450, PetRequest.New());
+// r.Pet.OwnMaxHealth 450, r.Pet.HealthMax 450, r.Pet.Health: the share it had
+r = await Pets.SetMaxHealth(player, pet, null, PetRequest.New());   // its creature's own again
+```
+
+- **Kept with the pet.** It is in the record: it holds through dismiss, summon, revive, a logout, a server restart and a
+  change of the creature's own number (level, player count, another mod's edit).
+- **The share stays, the plain number moves.** A pet at half health stays at half, whatever the maximum becomes: at 50 of
+  100, a maximum of 300 makes it 150 of 300, and back at 100 it is 50 again. Changing the number never heals or hurts.
+- **A body that is out has it at once**, and every player's health bar shows it (the game's own modifier,
+  `Combat.SetMaxHealth`). Another mod's `Combat.RaiseMaxHealth` of the body still counts: the highest value wins.
+- **Readable:** `PetSnapshot.OwnMaxHealth` (null: its creature's) on the server; the owner's game has `HealthMax`.
+- **Refused, with nothing changed:** `NoHealth` (the game's peaceful wildlife has no health), `Unavailable` (this game build
+  has no max health Kiln understands, capability `combat.max_health`), `BodyNotReady` (ask again), `Busy`, `BodyDowned`.
+- A Kiln before 33.28 keeps such a pet and brings it out with its creature's number; if it writes the record again, the
+  value is gone.
 
 ## A body left lying (PetDownedOutcome.Body)
 
@@ -203,12 +232,85 @@ and it caught up only where its profile has no route and when the owner went far
 farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the
 definition (`DefinitionUnknown`), the owner in game, the definition's creature (`CreatureUnknown`, `CreatureUnsupported`),
 the creature there (`SourceGone`), no player (`NotACreature`), no pet's body (`AlreadyAPet`), alive (`SourceDead`), the
-definition's creature's template (`CreatureMismatch`), the owner's caps (`Capacity`, as Grant). Then the record (Ready,
+definition's creature or one its `AlsoTakes` names (`CreatureMismatch`), the owner's caps (`Capacity`, as Grant). Then the record (Ready,
 `PetGrantedEvent`, the creature's share of health with `KeepHealth`), the creature's own body removed with `RemoveSource`
 (kiln.spawn; a failure is logged and the record stands), and the pet queued for a summon with `Summon` (a refused summon
 leaves it Ready). Kiln.Taming's `TamingDefinition.Pet` still grants and summons on its own (its binder); the game's own
 taming records no tamer, so a mod adopts on `NativeTamedEvent` by its own rule (or on the attribution Kiln.Taming may
 give).
+
+### A creature itself as the pet's body (since 0.2.0-dev.33.28)
+
+`Pets.SummonInto(owner, pet, creature, request, options)` makes a creature that is in the world the body of a pet its
+owner keeps: the same entity, no second body and no moment without one. `PetAdoptOptions.KeepBody` does the same for a
+creature that becomes a new pet.
+
+```csharp
+// a wild horse the owner has just won over: it stays where it is and is theirs
+PetResult r = await Pets.Adopt(player, "war:horse", horse, PetRequest.New(), new PetAdoptOptions { KeepBody = true });
+if (!r.Ok) return;   // nothing changed: no record, and the horse is as it was
+// with that pet put away, another horse can become its body
+await Pets.Dismiss(player, r.Pet!.Id, PetRequest.New());
+await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIntoOptions { KeepHealth = true });
+```
+
+- **What happens.** The creature is held first (the broker's preparation lease: its AI and steering off), then guarded,
+  put on the players' side at the pet's level and scale, and made live as a summoned body is. The pet keeps its own share
+  of health unless `KeepHealth` (for `KeepBody` the default is the creature's share, for `SummonInto` the pet's own). The
+  call answers once the body is live. A refusal or a failure on the way lets the creature go as it was; nothing destroys
+  it. One exception: a creature of the plain template taken for a creature block's pet gets that block's changes, and keeps
+  them if the taking fails after that (rare: its body never became ready).
+- **Further creatures (`AlsoTakes`).** A definition (`PetDefinition.AlsoTakes`, `PetBlock.AlsoTakes`, JSON
+  `"alsoTakes"`) may name further creatures whose living body its pets take, each as `Creature` is named: a wild horse
+  for a pet whose own creature is the tame one. Empty by default. A creature named there must be
+  defined before the pet, as `Creature` must. Such a body stays what it is: Kiln gives it no variant
+  and no scale of the definition; its side, level (the pet's, at most that creature's highest), own maximum and share of
+  health are set as on any taken body, and `SetFree` gives back what it had. The next body (dismiss and summon, restart,
+  revive) is made of `Creature`. A creature block is recognised by its variant, so another block on the same template is
+  not it, nor is the plain game creature under it. A name Kiln does not know is a definition error ending in
+  `(alsoTakes[n])`, and so is a creature such a pet cannot be (a boss; wildlife under `EngineGuard`; no brain under
+  `Brain`). While such a body is the pet's, an attack order goes by what it can do (`CannotFight` on wildlife) and it
+  walks with the path clearance of the definition's creature. The snapshot names no creature:
+  `CreatureVariants.Of(pet.Body.Id)` says which block it is.
+- **Which creature.** The definition's creature or one of `AlsoTakes`, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
+  `NotACreature`, `AlreadyAPet`, `SourceGone`). `CreatureSaved`: the game saves it with the world (no `DoNotSave`), so a
+  restart would bring it back beside the pet. `CreatureLinked`: something else removes it: a life
+  time, the entity it belongs to, one of the game's spawners (boss arenas and quests too), a Kiln quest's step or the
+  creature that summoned it. A creature a mod spawned with the transient flag is neither. Two that Kiln cannot tell: a
+  quest step's creature with a tag of the mod's own, and one tracked with `Summons.Track` (call `Summons.Release`
+  first). Bosses, villagers and unknown kinds cannot be a
+  pet's creature at all (`CreatureUnsupported`).
+- **The pet.** `Downed` (a downed pet gets a body by its revive only) and `AlreadyOut` (it has a body) refuse. The owner's
+  live limits apply, creatures being taken included (`Capacity`).
+- **Leases.** `ControlRefused`: another owner holds a lease of the creature. A mod that drives it releases its own lease
+  before the call, in the same step. A creature block with a brain of its own holds one for as long as the brain runs.
+- **The mod that spawned it** must forget it: its despawn-on-unload no longer applies (a creature block's variant spawn),
+  and a timer or a list of the mod's that removes it would take the pet's body (the pet then counts as downed).
+- **Loot and AI.** While it is a pet it is never marked dead, so it drops nothing and gives no experience; the game's AI
+  is held off as on any pet.
+- **Saved state.** The body is never saved. The pet is in its owner's record: after a restart, and after a dismiss, its
+  summon makes a new body of the definition's creature. What a mod stored on the entity goes with the entity; Kiln.Pets
+  stores nothing there.
+
+### Setting a pet free (since 0.2.0-dev.33.28)
+
+`Pets.SetFree(owner, pet, request)` is the other way round: the pet's body stays in the world as a creature of no player,
+the same entity, and the record is released.
+
+```csharp
+PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
+// PetReleasedEvent.FreedBody is the creature; a released pet with a removed body has none there
+```
+
+- **The body** gets back the side it was on, the game's AI and its own maximum health (the pet's own number is let go, the
+  share of health stays). A creature that was taken over also gets its own level and size back; one Kiln made keeps the
+  pet's. It keeps its creature variant. A creature block's brain does not start again by this.
+- **The record** is released as by `Release` (a tombstone). Events: `PetReleasedEvent` with `FreedBody`; no
+  `PetBodyRetiredEvent`, nothing was removed.
+- **Items.** Kiln.Pets holds none. What a mod keeps for the pet (armour, a saddle, a name of its own) is under the pet's id
+  in the mod's data: give it back to the player in the `PetReleasedEvent` handler, and take what it attached off the body.
+- **Saved.** The freed creature is in no record and is never saved: after a restart it is gone.
+- **Refusals.** `NotSummoned` (no body: use `Release`), `Downed`, `BodyDowned`, `ControlRefused` (somebody rides it).
 
 ## Bodies, the broker and following
 
@@ -242,14 +344,44 @@ makes a body ready for gameplay only while a player is near it, and the broker g
 - **What ends the wait:** the next order, somebody near the body, and everything that ends the body (dismiss, release, logout,
   the mod's unload, the world's end, a death), all at once. A waiting attack ends on follow when its target is gone, and when
   the target is protected by the time the pet could start. Nothing waits across a save: a summoned pet follows.
-- **What a mod sees:** `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`,
-  `PetCombat`) says that the order is carried out. While it waits, a base lease is at most reported Pending once, never
-  Failed. `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says beforehand whether the body is ready.
+- **What a mod sees:** `PetSnapshot.OrderState` (since 0.2.0-dev.33.28, [below](#what-the-order-is-doing)). The leases tell the same:
+  `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`, `PetCombat`)
+  says that the lease is granted. While it waits, a base lease is at most reported Pending once, never Failed.
+  `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says before an order is given whether the body is ready.
 - Kiln logs a line when an order starts to wait, after 1, 2, 4, ... minutes of it, and when it is carried out.
 
 Retiring a body quarantines it first (every lease, a rider's too, loses authority at once, its root is denied), gives a
 rider two steps to get off, then destroys it; the broker retires its rows when it sees the body gone. Every try of a
 dismiss, release or logout retirement reads the wounds again: a down latched in between is a down.
+
+### What the order is doing
+
+`PetSnapshot.OrderState` (server) and `PetViewEntry.OrderState` (the owner's game), since 0.2.0-dev.33.28, never saved:
+
+| `PetOrderState` | When |
+| --- | --- |
+| `None` | No live body: not summoned, down, or on its way out. |
+| `CarriedOut` | The lease the order takes holds the body. A brain pet: its brain has the body. |
+| `Starting` | Taken, not done yet: the body is changing hands (a few steps, up to about 5 s while its current action ends), or Kiln asks again for what was refused just now (a full queue, the order back to follow after a fight). |
+| `WaitingForBody` | No player is near the body: an order that takes another lease waits, and a Follow or an Attack already under way moves nothing. A Stay that holds the pet is `CarriedOut`. |
+| `WaitingUnderRide` | A rider holds the body; the order comes after the ride. |
+| `Unknown` | Only a client's view from a server before 0.2.0-dev.33.28, which does not say. |
+
+For mod authors: **treat a value you don't know as waiting** (the enum may grow). `Pets.Command` answers with the state
+in `PetResult.Pet`; `PetOrderStateChangedEvent` tells every later change on a live pet (a summon, a dismiss or a down is
+told by its own events, whose `Before` and `After` carry it). `CarriedOut` is about who holds the body, not how well a
+follow gets along: no route, an owner in the air or a pet left far behind without catch-up are not waits.
+
+```csharp
+Events.On<PetOrderStateChangedEvent>(e =>
+{
+    if (e.Change.After.OrderState == PetOrderState.CarriedOut) Log.Info($"{e.Change.After.DisplayName} does what it was told");
+});
+```
+
+A change of the state alone counts as one of the pet's state (`StateRevision`), but saves nothing: it dirties no save, a
+durable pet stays durable, and a request made at the revision before it is not `StaleRevision`. The test kit makes the
+two waits: `kiln.Pets.SetAsleep(pet)` and `kiln.Pets.SetRidden(pet)`.
 
 Following (QueryInput): walk-only routes from kiln.queries (Found, reaching the target, every point a walk; never code 0
 with no points, never partial), at most 4 requests in flight, a new route past 2 m of owner movement or each
@@ -608,6 +740,8 @@ Native, in the pinned broker DLL, POD records, no managed code on a worker:
 Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `death_policy`, `hit_policy`, `involved`,
 `set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field); the
 Gate's petState: `state_publish`, `state_noted` (dev.32), `state_take`, `state_answer` (1.0, below).
+`bind` with `KILN_PET_BIND_LOOSE` (since 0.2.0-dev.33.28) drops the row of a body that stays in the world as nobody's pet;
+a row that is DownPending or ProtectionLost stays.
 
 petState's rows (what Kiln.Pets and Kiln.Taming publish, and the held taming refunds, `taming.heldRefunds`) are one
 server world's: a host that leaves its world and hosts another, or the same one again, starts them anew, and the new
@@ -652,10 +786,14 @@ dedicated server, a game without Kiln.Network or the renderer) they throw `KilnU
 them with `Capabilities.Is(Pets.HudClientCapability)`. `State` and `Options` read on every side.
 
 The built-in bar: at (0.03, 0.72) of the screen, 220 x UI scale wide, rows 24 x scale, at most 6 rows (live pets first,
-then anchors), the pet's `DisplayName`, health, Ready/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
+then anchors), the pet's `DisplayName`, health, Ready/Waiting (its order waits for its body)/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
 (UI markers only). Events: `PetOwnerViewChangedEvent`, `PetViewStateChangedEvent`, `PetHudOptionsChangedEvent` (client
 main thread). Disabling the bar changes nothing in the game. A vanilla client receives nothing (none is built for a game
 without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures.
+
+What each pet's order is doing (`PetViewEntry.OrderState`, since 0.2.0-dev.33.28) comes as message 4 of the channel, just before the
+view it belongs to (same session and sequence; 17 bytes a pet). It is a message of its own so that a game before 0.2.0-dev.33.28,
+which refuses a longer view entry, ignores it and reads the view as before; an entry without it says `Unknown`.
 
 ## Commands from the owner's game
 
@@ -752,8 +890,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
 
 - A mod's own tests (Kiln.TestKit): `kiln.Pets` is the real roster on the kit's world. `Join(character)` puts an owner in
   game and gives the `PlayerRef` its requests name, each step runs the roster, `Bodies` and `Of(character)` read the
-  pets, `Down(pet)` lands a lethal hit, and `HostilePairs` lists the pairs `Pets.SetHostile` declared. There are no game
-  bodies, no walking and no save receipts.
+  pets, `Down(pet)` lands a lethal hit, `SetAsleep(pet)` and `SetRidden(pet)` put a pet's order to wait for its body or
+  under a ride, and `HostilePairs` lists the pairs `Pets.SetHostile` declared. There are no game bodies, no walking and no
+  save receipts.
 - Managed, offline: `managed/tests/Kiln.Pets.Tests` (definitions, the life table, receipts, the broker's leases on the
   kit's broker, following, the target rule, revive, the view and the bar; `RequestEndTests.cs`: every way a revive can end
   with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made;

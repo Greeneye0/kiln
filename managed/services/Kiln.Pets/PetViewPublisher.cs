@@ -42,9 +42,10 @@ internal sealed class PetViewPublisher
     /// <summary>One step: each owner in game whose view is due gets it through <paramref name="send"/> (false: it was not
     /// sent; tried again at the next due time). An owner whose game cannot take a view (<paramref name="reachable"/> false: a
     /// game without Kiln or without the channel, a lab bot) gets none built: its view stays due and goes out at the first
-    /// step its game can take it.</summary>
+    /// step its game can take it. <paramref name="orders"/> sends what the view's orders are doing (message 4), before the
+    /// view.</summary>
     public void Step(PetRoster roster, IReadOnlyList<PetOwner> online, ulong epoch, double now, Func<PetOwner, byte[], bool> send,
-        Func<PetOwner, bool>? reachable = null)
+        Func<PetOwner, bool>? reachable = null, Func<PetOwner, byte[], bool>? orders = null)
     {
         var seen = new HashSet<CharacterKey>();
         foreach (var o in online)
@@ -65,6 +66,7 @@ internal sealed class PetViewPublisher
                 continue;
             }
             l.LastSent = now;
+            if (orders is not null && !orders(o, PetViewCodec.WriteOrders(view))) continue;
             if (!send(o, bytes)) continue;
             l.Sequence++;
             l.Dirty = false;

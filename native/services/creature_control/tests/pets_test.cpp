@@ -339,6 +339,31 @@ void test_guard_loss() {
     CHECK(t.death_policy(E, 2004, 0) == KILN_DEATH_GUARD_SKIP);
 }
 
+// the row of a body set free goes while the body stays; a row caught going down stays with its body
+void test_loose() {
+    PetSafety s(&fake_quarantine);
+    s.set_guard_installed(true);
+    s.set_epoch(E);
+    CHECK(s.bind(binding(2001, 1, 1)) == KILN_OK);
+    KilnPetSafetyBinding loose{};
+    loose.size = sizeof loose;
+    loose.flags = KILN_PET_BIND_LOOSE;
+    loose.body = key(2001, 2);
+    CHECK(s.bind(loose) == KILN_ERR_NOT_FOUND);          // another generation: not this row
+    loose.body = key(2001);
+    auto both = loose;
+    both.flags |= KILN_PET_BIND_STAGING;
+    CHECK(s.bind(both) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(s.bind(loose) == KILN_OK);
+    CHECK(s.death_policy(E, 2001, 0) == KILN_DEATH_GUARD_PASS);   // a creature again: it can die
+    CHECK(s.bind(loose) == KILN_ERR_NOT_FOUND);
+    CHECK(s.bind(binding(2001, 1, 1, KILN_PET_PVP_OFF, false, 3)) == KILN_OK);   // and be a pet again
+    CHECK(s.death_policy(E, 2001, 0) == KILN_DEATH_GUARD_SKIP);                   // caught going down
+    loose.body = key(2001, 3);
+    CHECK(s.bind(loose) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(s.death_policy(E, 2001, 0) == KILN_DEATH_GUARD_SKIP);                   // still guarded
+}
+
 void test_threads() {
     // workers read (death and hit policies) while the tick binds and retires: no torn row, no crash under the sanitizers
     PetSafety* s = new PetSafety(&fake_quarantine);
@@ -379,6 +404,7 @@ int main() {
     test_lethal();
     test_collect_and_withdraw();
     test_guard_loss();
+    test_loose();
     test_threads();
     std::printf("pets_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

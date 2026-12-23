@@ -148,6 +148,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
         {
             Combat.SetInvulnerable(Alice);
             Assert.Equal(MaxHealthRefusal.ModUnloaded, Combat.RaiseMaxHealth(Vukah, 500).Refusal);
+            Assert.Equal(MaxHealthRefusal.ModUnloaded, Combat.SetMaxHealth(Vukah, 500).Refusal);
             Combat.Shelter(Alice).Dispose();
             PlayerHostility.SetGroup(Alice, 1);
             PlayerHostility.SetHostile(1, 2);
@@ -158,7 +159,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
             Assert.False(Attributes.TryAdd(Alice, GameAttribute.Stamina, 5, out _));
         }, Kept);
         Assert.Equal(" | 0", Kept());
-        Backend.AssertRetiredSaid(old, "Combat.SetInvulnerable", "Combat.RaiseMaxHealth", "Combat.Shelter",
+        Backend.AssertRetiredSaid(old, "Combat.SetInvulnerable", "Combat.RaiseMaxHealth", "Combat.SetMaxHealth", "Combat.Shelter",
             "PlayerHostility.SetGroup", "PlayerHostility.SetHostile", "Combat.AddHealingReceived", "Attributes.Set", "Attributes.Add",
             "Attributes.TrySet", "Attributes.TryAdd");
     }
@@ -190,7 +191,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
             .GetMethod(nameof(OwnCombatState.Hold))!.Invoke(null, null)!;
         Assert.Equal(7, group);  // its own group reads back
         Assert.Equal(1, HealingReceivedRuntime.Count);
-        Assert.Equal("god 37632 1 1; raise 37632 5000; shelter 37632 1; group 37632 1 1; hostile 37632 1 2 1", Made());
+        Assert.Equal("god 37632 1 1; raise 37632 5000; raise 37632 5001; shelter 37632 1; group 37632 1 1; hostile 37632 1 2 1", Made());
         lock (Calls) Calls.Clear();
         mod.Retire();
         Assert.Equal(0, HealingReceivedRuntime.Count);
@@ -208,6 +209,7 @@ public static class OwnCombatState
         var alice = new EntityId(1);
         Combat.SetInvulnerable(alice);
         Combat.RaiseMaxHealth(new EntityId(5000), 500);
+        Combat.SetMaxHealth(new EntityId(5001), 400);
         Combat.Shelter(alice);
         PlayerHostility.SetGroup(alice, 1);
         PlayerHostility.SetHostile(1, 2);

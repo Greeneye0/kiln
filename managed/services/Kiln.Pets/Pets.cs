@@ -228,8 +228,9 @@ public static partial class Pets
     /// the definition's creature (its template), alive, and no player or pet. The owner's character gets a Ready record of
     /// <paramref name="definition"/> (<see cref="PetGrantedEvent"/>), with the creature's share of health when
     /// <see cref="PetAdoptOptions.KeepHealth"/>; then, as the options say, the creature's own body is removed (the pet's
-    /// body is Kiln's transient one, so the world never has both) and the pet is summoned. Who adopts what, and when, is the
-    /// mod's choice: the game records no tamer (Kiln.Taming's attribution may name one).</summary>
+    /// body is Kiln's transient one, so the world never has both) and the pet is summoned. With
+    /// <see cref="PetAdoptOptions.KeepBody"/> the creature itself is the pet's body instead. Who adopts what, and when, is
+    /// the mod's choice: the game records no tamer (Kiln.Taming's attribution may name one).</summary>
     /// <returns>Ok with the new record (before its summon); else <c>DefinitionUnknown</c>, <c>CreatureUnknown</c>,
     /// <c>CreatureUnsupported</c>, <c>SourceGone</c>, <c>NotACreature</c>, <c>AlreadyAPet</c>, <c>SourceDead</c>,
     /// <c>CreatureMismatch</c>, <c>Capacity</c>, <c>OwnerOffline</c>, ... A refusal changes nothing (the creature stays).</returns>
@@ -243,7 +244,7 @@ public static partial class Pets
         Check(request);
         var r = Roster("Pets.Adopt");
         var o = options ?? new PetAdoptOptions();
-        if (o.Summon) Require(Caps.Summon);
+        if (o.Summon || o.KeepBody) Require(Caps.Summon);
         var who = r.World.Owner(owner, out var why);
         if (who is null) return Task.FromResult(new PetResult(false, why ?? "OwnerOffline", null, request.RequestId, []));
         var op = new PetRoster.Op
@@ -251,8 +252,45 @@ public static partial class Pets
             Kind = PetRoster.Kind.Adopt, OperationId = request.RequestId, OwnerKey = who.Value.Key, Who = owner, Definition = definition, Target = creature,
             Adopt = o, Print = "",
         };
-        op.Add($"adopt|{definition}|").Name(creature).Add($"|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}");
+        op.Add($"adopt|{definition}|").Name(creature).Add($"|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}{(o.KeepBody ? "|keepbody" : "")}");
         return r.Submit(op);
+    }
+
+    /// <summary>Gives a pet that is away a creature of the world as its body, as it stands: no second body and no moment
+    /// without one (a horse of a herd that is now the player's). The creature must be the definition's creature, alive, no
+    /// player and no pet's body, and one the world would lose anyway: never saved (the game's creatures placed by hand, and
+    /// those made with <c>SpawnFlags.Transient</c>) and not removed by the game by itself. It becomes the pet's protected
+    /// body as a summoned one is: the players' side, the pet's level, following; its own health and loot no longer apply.
+    /// <see cref="Dismiss"/> removes it like any pet's body, and the next <see cref="Summon"/> makes a new one.
+    /// <para>While another mod holds the creature (<c>CreatureControl</c>), or one is riding it, the call is refused: release
+    /// your own lease in the same step as this call, and there is no gap.</para></summary>
+    /// <param name="owner">The pet's owner, in game.</param>
+    /// <param name="pet">The pet (Ready and away).</param>
+    /// <param name="creature">The creature that becomes its body.</param>
+    /// <param name="request">The request (a new request id).</param>
+    /// <param name="options">Whether the pet takes the creature's health share (default: it keeps its own).</param>
+    /// <returns>Ok with the live pet; else <c>Downed</c>, <c>AlreadyOut</c>, <c>Capacity</c>, <c>SourceGone</c>,
+    /// <c>NotACreature</c>, <c>AlreadyAPet</c>, <c>SourceDead</c>, <c>CreatureMismatch</c>, <c>CreatureSaved</c>,
+    /// <c>CreatureLinked</c>, <c>ControlRefused</c>, <c>BodyNotReady</c>, <c>ProtectionUnavailable</c>, <c>Busy</c>, ... A
+    /// refusal changes nothing: the pet stays away and the creature is as it was.</returns>
+    /// <exception cref="ArgumentException">No pet, no owner, no creature, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>Since 0.2.0-dev.33.28.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SummonInto(player, pet, horse, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Summon)]
+    public static Task<PetResult> SummonInto(PlayerRef owner, PetId pet, EntityRef creature, PetRequest request, PetSummonIntoOptions? options = null)
+    {
+        if (creature.IsNone) throw new ArgumentException("no creature", nameof(creature));
+        var keep = options?.KeepHealth ?? false;
+        return Request(PetRoster.Kind.SummonInto, "Pets.SummonInto", Caps.Summon, owner, pet, request, o =>
+        {
+            o.Target = creature;
+            o.KeepHealth = keep;
+            o.Add("|").Name(creature).Add($"|{keep}");
+        });
     }
 
     /// <summary>Brings the pet out: a Ready pet gets a protected body 2 to 4 m from its owner, at its kept health, following;
@@ -318,6 +356,25 @@ public static partial class Pets
     [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
     public static Task<PetResult> Release(PlayerRef owner, PetId pet, PetRequest request) => Request(PetRoster.Kind.Release, "Pets.Release", Caps.Records, owner, pet, request);
 
+    /// <summary>Sets a pet free: its body stays in the world as a creature of no player (the same entity, never a second
+    /// one and no moment without one), and the record is released as <see cref="Release"/> releases it.</summary>
+    /// <param name="owner">The pet's owner.</param>
+    /// <param name="pet">The pet's id. It has to have a body.</param>
+    /// <param name="request">The request.</param>
+    /// <returns>Ok with the released pet; <see cref="PetReleasedEvent.FreedBody"/> is the creature. Else <c>NotSummoned</c>,
+    /// <c>Downed</c>, <c>BodyDowned</c>, <c>ControlRefused</c> (somebody rides it), <c>Busy</c>, <c>NotOwner</c>,
+    /// <c>AlreadyReleased</c>, <c>StaleRevision</c>, <c>RequestConflict</c>. A refusal changes nothing.</returns>
+    /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>It cannot be undone, except by winning the creature again. A mod that offers it should ask the player to
+    /// confirm first. Since 0.2.0-dev.33.28.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Summon)]
+    public static Task<PetResult> SetFree(PlayerRef owner, PetId pet, PetRequest request) => Request(PetRoster.Kind.SetFree, "Pets.SetFree", Caps.Summon, owner, pet, request);
+
     /// <summary>Orders a live pet: follow, stay, or attack <paramref name="target"/> (needs <c>pets.fight</c>, and the pet's
     /// target rule must allow it: else <c>TargetProtected</c> and no threat is added).</summary>
     /// <param name="owner">The pet's owner, in game.</param>
@@ -334,8 +391,10 @@ public static partial class Pets
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <remarks>A body with no player near it is not ready for gameplay. An order to such a pet may wait: it is Ok, and
     /// <see cref="PetSnapshot.RequestedOrder"/> is the new order at once, but it is carried out once the body is ready
-    /// again (the newest order wins). <see cref="PetControlChangedEvent"/> with an Active lease of the order's role says
-    /// when. A far pet told to follow is caught up to its owner when its definition allows that.</remarks>
+    /// again (the newest order wins). <see cref="PetSnapshot.OrderState"/> says what the order is doing, also under a ride,
+    /// and <see cref="PetOrderStateChangedEvent"/> when that changes. A far pet told to follow is caught up to its owner when
+    /// its definition allows that. To ask before giving an order whether the body is ready:
+    /// <c>Creatures.Of(snapshot.Body.Id).Inspect()?.Ready</c> (<c>snapshot</c>: the pet's <see cref="PetSnapshot"/>).</remarks>
     /// <example><code>
     /// await Pets.Command(player, pet, PetOrder.Stay, EntityRef.None, PetRequest.New());
     /// await Pets.Command(player, pet, PetOrder.Attack, target, PetRequest.New());     // target: an EntityRef
@@ -353,6 +412,43 @@ public static partial class Pets
             o.Order = order;
             o.Target = order == PetOrder.Attack ? target : EntityRef.None;
             o.Add($"|{order}|").Name(o.Target);
+        });
+    }
+
+    /// <summary>The most <see cref="SetMaxHealth"/> takes (<c>Combat.SetMaxHealth</c>'s own limit).</summary>
+    internal const int MaxOwnHealth = 1_000_000_000;
+
+    /// <summary>Gives this one pet a maximum health of its own, higher or lower than its creature's (a horse that was bred
+    /// strong, a young one), or takes it back with null. It is kept in the pet's record: it holds through dismiss, summon,
+    /// revive, a server restart and a change of the creature's own number, and a body out now has it at once.
+    /// <para>The pet's <b>share</b> of health stays: a pet at half stays at half, so changing the number neither heals nor
+    /// hurts it, and the plain number moves with the maximum (at 50 of 100, a maximum of 300 makes it 150 of 300).</para>
+    /// <para>Another mod's <c>Combat.RaiseMaxHealth</c> of the body still counts: the highest value wins.</para></summary>
+    /// <param name="owner">The pet's owner, in game, as a <see cref="PlayerRef"/>.</param>
+    /// <param name="pet">The pet's id (<see cref="PetSnapshot.Id"/>).</param>
+    /// <param name="maximum">1 to 1,000,000,000; null for the creature's own again.</param>
+    /// <param name="request">The request (a new request id).</param>
+    /// <returns>Ok with the pet (<see cref="PetSnapshot.OwnMaxHealth"/>); else <c>Busy</c>, <c>NotOwner</c>,
+    /// <c>OwnerOffline</c>, <c>AlreadyReleased</c>, <c>BodyDowned</c>, <c>BodyNotReady</c>, <c>NoHealth</c> (a body with no
+    /// health), <c>Unavailable</c> (no max health on this game build: capability <c>combat.max_health</c>),
+    /// <c>StaleRevision</c>, <c>RequestConflict</c>. A refused call changes nothing.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A maximum outside 1..1,000,000,000.</exception>
+    /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>Since 0.2.0-dev.33.28. A Kiln before it reads such a record as before (the pet comes out with its creature's
+    /// number) and drops the value if it writes the record again.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SetMaxHealth(player, pet, 450, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
+    public static Task<PetResult> SetMaxHealth(PlayerRef owner, PetId pet, int? maximum, PetRequest request)
+    {
+        if (maximum is < 1 or > MaxOwnHealth) throw new ArgumentOutOfRangeException(nameof(maximum), maximum, "1 to 1,000,000,000, or null");
+        return Request(PetRoster.Kind.MaxHealth, "Pets.SetMaxHealth", Caps.Records, owner, pet, request, o =>
+        {
+            o.MaxHealth = maximum ?? 0;
+            o.Add($"|{o.MaxHealth}");
         });
     }
 
@@ -538,6 +634,18 @@ public sealed record PetAdoptOptions
     public bool RemoveSource { get; init; } = true;
     /// <summary>The pet is summoned right after (a body next to its owner; a refused summon leaves it Ready). Default true.</summary>
     public bool Summon { get; init; } = true;
+    /// <summary>The creature itself is the new pet's body, as <see cref="Pets.SummonInto"/> takes one: no second body, no
+    /// gap. <see cref="RemoveSource"/> and <see cref="Summon"/> are not looked at, the answer comes once the body is live,
+    /// and a refusal leaves no record and the creature as it was. Default false. Since 0.2.0-dev.33.28.</summary>
+    public bool KeepBody { get; init; }
+}
+
+/// <summary>How <see cref="Pets.SummonInto"/> treats the creature. Since 0.2.0-dev.33.28.</summary>
+public sealed record PetSummonIntoOptions
+{
+    /// <summary>The pet takes the creature's share of health. False (default): the pet keeps its own, and the creature's
+    /// body is set to it.</summary>
+    public bool KeepHealth { get; init; }
 }
 
 /// <summary>A pet definition was registered or replaced (<see cref="Pets.Define"/>). Posted on the tick thread, at the

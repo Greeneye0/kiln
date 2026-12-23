@@ -1,2 +1,3 @@
 #nullable enable
 Kiln.MaxHealthRefusal.ModUnloaded = 8 -> Kiln.MaxHealthRefusal
+static Kiln.Combat.SetMaxHealth(Kiln.EntityId entity, int maximum) -> Kiln.MaxHealthResult!
