@@ -8,7 +8,8 @@ waiting for native speakers to check and improve them: [the review issue](https:
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree dev29/translations).
+Files: `launcher/src/i18n/pt-BR.json` and `runtime/locales/pt-BR.json` (every text filled; newer ones show in English
+until translated).
 
 ## Address form and style
 - "você", informal and direct, as Brazilian launchers and games usually write.
@@ -88,14 +89,29 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 | crafting station | estação de produção |
 | sign in / sign out | entrar / sair; state: conectado / desconectado |
 | confirm words | limpar, excluir, esquecer, restaurar, trocar, desinstalar |
+| setting (of Kiln or a mod) | configuração (not "ajuste") |
+| the launcher's name, in the game | Kiln Launcher |
+| mana / gem slot / item upgrades | o mana / espaço de joia / aprimoramentos |
+| Fishing, Currency (item categories) | Pescaria, Moeda corrente (the game's words) |
+| Ultra Performance / Ultra Quality (DLSS) | Desempenho Ultra / Qualidade Ultra (the game's words) |
+| arrange the HUD / a HUD part | organizar o HUD / parte (feminine: Movida, Oculta) |
+| the game's HUD parts | Vitais, Vantagens, Barra de atalhos, Bússola, Cronômetro da Mortalha, Rastreador de missões, Oxigênio, Retícula (the game's words) |
+| snap (in the HUD editor) | encaixe |
+| Bind / Unbind / Rebind (keys) | Atribuir / Desatribuir / Reatribuir; the binding itself is an "atalho" |
+| needs restart (chip, marker) / off this start | Pede reinício / Pulado desta vez |
+| do not save (safety banner: saving now can lose data) | Não salve |
+| a value a mod holds (conflicts) / overlap | fixar ("Fixado por") / conflito |
+| server windows / host (of a world, of a server) | janelas do servidor / host |
+| mod sync / round trip | sincronização de mods / ida e volta |
+| rumble / controller glyphs | vibração do controle / ícones do controle |
 
 ## Please check (native speaker)
 - Game words (things of the game, the world settings and their choices) are the ones of the game's own pt-BR texts. Not found
   there, and so still a translator's choice: "respec" (redistribuir), "server characters" (personagens) and the Flame Altar's
   abandon and reclaim (abandonar, retomar).
 - World settings (`admin.gameSettings.*`) carry the game's names.
-- The glossary above is what the launcher's texts use. Kiln's in-game texts (`runtime/locales/pt-BR.json`) still have some
-  earlier words ("Névoa" for the Shroud, "Projetos" for blueprints, "gema", "Jornada").
+- The glossary above is what the launcher and the in-game texts use. In the game, the creative menu's "Journey" mode
+  (items you have found) is "Jornada"; the game's Journal stays "Diário". "Névoa" there is only the fog of the map.
 - "Runtime" (nav tab and the Kiln runtime) and "loader" are kept as English loanwords; "Saves", "Logs", "Mods",
   "Backups", "modpack", "template", "cheats", "single-player", "co-op", "host" too. Say if a Portuguese word reads better.
 - "chave" for the on/off switch control: could be "interruptor" or just "botão".
