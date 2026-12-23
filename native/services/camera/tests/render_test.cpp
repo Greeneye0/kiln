@@ -2749,6 +2749,27 @@ void test_tilt() {
         }
         CHECK(near(g.lean(), 4 * std::cos(radians(off)), 0.03));
     }
+    // turned away at once in the middle of a turn, on the spot or set down somewhere else, with a view of its own or one that
+    // goes along: the picture does not flip over
+    for (const Vec3& away : {Vec3{}, Vec3{300, 0, 0}})
+        for (double by : {60.0, 120.0, 180.0})
+            for (uint32_t mode : {KILN_CAMERA_FREE_ORBIT, KILN_CAMERA_FOLLOW_HEADING}) {
+                FeelRig f;
+                KilnCameraRequest q = f.leaning();
+                q.profile.rotation_mode = mode;
+                f.show(q);
+                for (yaw = 0; yaw < 180; yaw += 1.44) f.look = about_y(yaw), f.head(yaw, 24);
+                before = f.lean();
+                CHECK(near(before, 4, 0.02));
+                f.move(f.creature + away);
+                if (mode == KILN_CAMERA_FOLLOW_HEADING) f.look = about_y(yaw + by);
+                for (int i = 0; i < 80; ++i) {
+                    f.head(yaw + by, 24);
+                    CHECK(std::fabs(f.lean() - before) < 0.6);
+                    before = f.lean();
+                }
+                CHECK(near(before, 0, 0.05));
+            }
 }
 
 void test_tilt_not_from_a_roll() {

@@ -512,7 +512,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             if (first) r.opens = q.blend_in_ms && out->closer.fresh;
             a.position = a.position + out->motion.lead + out->closer.state.shift;
             // it leans and trembles about where it is; where it looks stays (after the pivot above, which reads its rotation)
-            a.rotation = leaned(a.rotation, out->motion);
+            a.rotation = leaned(a.rotation, &out->motion);
             a.position = a.position + rotate(a.rotation, tremble_offset(out->motion));
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry(&r.from, &r.from_hold, t);
