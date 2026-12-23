@@ -237,7 +237,8 @@ std::shared_ptr<const map::Row> raw_row(const FieldRef& ref, const FieldSpec& sp
 }
 // A raw path the start-time writer could not write, naming the registry, the entry and the path as the mod wrote it.
 std::string raw_refusal(const FieldRef& ref, const ChainRow& c, const std::string& why) {
-    return ref.registry + "[" + ref.id + "]: raw path \"" + c.raw + "\": " + why + "; this edit was not applied. Use one of " + ref.registry +
+    const std::string path = c.raw.empty() ? ref.field.substr(4) : c.raw;
+    return ref.registry + "[" + ref.id + "]: raw path \"" + path + "\": " + why + "; this edit was not applied. Use one of " + ref.registry +
            "'s Kiln fields, or a resource patch for a member no field covers";
 }
 // "items[game:plank].maxStack" (FieldRef::text) back into its parts. false: not that shape.
@@ -3356,12 +3357,13 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             d.log_notes(model);
             model.release();
         }
-        auto reward = [](const FieldRef& ref) {
+        auto boot_kept = [&](const FieldRef& ref, const FieldOutcome& fo) {
             return (ref.registry == "knowledge" && ref.field == "skillPoints") ||
-                   (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell"));
+                   (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell")) ||
+                   raw_at_start(ref, fo);
         };
         std::shared_ptr<const Impl::GameTextsSnap> gt_snap;
-        std::map<FieldRef, FieldOutcome> reward_boot;
+        std::map<FieldRef, FieldOutcome> kept_boot;
         for (;;) {
             {
                 std::lock_guard lock(d.mu);
@@ -3369,16 +3371,16 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
                 if (!d.installing_live) {
                     gt_snap = d.game_texts_snap;
                     for (const auto& [ref, fo] : d.boot_fields)
-                        if (reward(ref)) reward_boot.emplace(ref, fo);
+                        if (boot_kept(ref, fo)) kept_boot.emplace(ref, fo);
                     break;
                 }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         // Deferred composition sees the pre-patch table. Keep the actual restart decisions and values
-        // for rewards, not a second attempt at a field whose write may have been refused at boot.
-        std::erase_if(data.result.fields, [&](const auto& row) { return reward(row.first); });
-        for (auto& [ref, fo] : reward_boot) data.result.fields[ref] = std::move(fo);
+        // for rewards and start-time raw paths, not a second attempt at a field whose write may have been refused at boot.
+        std::erase_if(data.result.fields, [&](const auto& row) { return boot_kept(row.first, row.second); });
+        for (auto& [ref, fo] : kept_boot) data.result.fields[ref] = std::move(fo);
         if (gt_snap) Impl::apply_game_texts(data.result, *gt_snap);
         if (out) *out = {data.base, data.old, data.result, data.ids, data.nums, data.decoded};
         auto next_base = std::make_shared<const BaseModel>(std::move(data.base));
@@ -4348,6 +4350,12 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         if (reg != base.registries.end())
             for (const BaseModel::Entry& e : reg->second) {
                 if (e.id != ref.id || !e.removed_in.empty()) continue;
+                if (is_raw_field(field)) {
+                    std::string why;
+                    if (base.raw)
+                        if (const auto m = base.raw(registry, ref.id, field.substr(4), &why)) return give(m->value);
+                    return KILN_ERR_UNAVAILABLE;
+                }
                 const auto f = e.fields.find(field);
                 if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
                 return give(f->second);

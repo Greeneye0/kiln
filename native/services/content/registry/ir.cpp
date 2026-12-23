@@ -643,8 +643,26 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if (e.contains("raw")) {  // the Advanced tier (D5): raw game member paths
         for (const char* k : {"field", "op", "list", "entry", "id", "like", "fields", "name", "description"})
             if (e.contains(k)) return *err = std::string("\"raw\" (game member paths) and \"") + k + "\" in one edit: an edit has one or the other", false;
-        if (!reg->raw)
-            return *err = out->registry + ": raw game paths (the Advanced tier) are not allowed in this registry: its schema does not allow them; use its Kiln fields", false;
+        if (!reg->raw) {
+            std::string where = out->registry;
+            if (e.contains("select")) {
+                const json& s = e["select"];
+                if (s.is_string() && !s.get<std::string>().empty()) where += "[" + s.get<std::string>() + "]";
+                else if (s.is_object() && s.contains("id") && s["id"].is_string() && !s["id"].get<std::string>().empty())
+                    where += "[" + s["id"].get<std::string>() + "]";
+            }
+            std::string paths;
+            size_t count = 0;
+            if (e["raw"].is_object() && !e["raw"].empty()) {
+                for (const auto& [p, _] : e["raw"].items()) {
+                    if (count < 4) paths += (count ? ", " : "") + ("\"" + p + "\"");
+                    ++count;
+                }
+                if (count > 4) paths += " and " + std::to_string(count - 4) + " more";
+            }
+            const std::string what = count ? (count == 1 ? ": raw path " : ": raw paths ") + paths : "";
+            return *err = where + what + ": raw game paths (the Advanced tier) are not allowed in this registry: its schema does not allow them; use its Kiln fields", false;
+        }
         if (b.stage == Stage::Add) return *err = "stage add adds entries; field edits, raw ones too, belong in alter or final", false;
         if (!e.contains("select")) return *err = "\"select\" names the entries a raw edit applies to", false;
         if (!selector_of(e["select"], &out->select, err)) return false;

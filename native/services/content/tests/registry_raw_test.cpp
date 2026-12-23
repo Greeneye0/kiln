@@ -291,7 +291,8 @@ int main(int argc, char** argv) {
             return false;
         };
         CHECK(r.size() == 14, "IR raw: fourteen edits refused, each on its own");
-        CHECK(has(1, "not allowed"), "IR raw: a registry whose schema does not allow raw paths refuses them");
+        CHECK(has(1, "not allowed") && has(1, "balance[game:balance]") && has(1, "\"levelCap\"") && has(1, "use its Kiln fields"),
+              "IR raw: a registry whose schema does not allow raw paths refuses them by registry, entry and path");
         CHECK(has(2, "one or the other"), "IR raw: raw together with field/op is refused");
         CHECK(has(3, "at least one"), "IR raw: an empty raw object is refused");
         CHECK(has(4, "\"raw\" is"), "IR raw: raw must be an object of paths");

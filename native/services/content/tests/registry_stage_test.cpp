@@ -962,13 +962,16 @@ void raw_paths_at_start(const std::string& dir) {
         json report;
         std::vector<uint8_t> markers;  // the marker resource as the boot back-end left it
         size_t planned = 0;            // the raw paths the stage planned
+        KilnResult base_rc = KILN_ERR_UNAVAILABLE, eff_rc = KILN_ERR_UNAVAILABLE;
+        std::string base_read, eff_read;
     };
     // each mod's edits (alter), in load order
-    auto run = [&](const std::string& side, const std::vector<json>& mods) {
+    auto run = [&](const std::string& side, const std::vector<json>& mods,
+                   const std::function<void(stage::Runner&, const stage::LiveHandoff&, Start&)>& after = {}) {
         TreeView view = world();
         json values = json::array();
         for (size_t i = 0; i < kinds.size(); ++i)
-            values.push_back({{"markerId", {{"value", kinds[i].first}}}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
+            values.push_back({{"markerId", kinds[i].first}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
                               {"iconDisplaySize", 48.0 + static_cast<double>(i)}});
         view.add(kType, "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", values}}}});
         Files files;
@@ -991,6 +994,8 @@ void raw_paths_at_start(const std::string& dir) {
             return out;
         };
         stage::Runner runner(std::move(e));
+        stage::LiveHandoff live;
+        runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
         json order = json::array();
         for (size_t i = 0; i < mods.size(); ++i) order.push_back({{"mod", "m" + std::to_string(i)}, {"version", "1"}, {"side", "both"}, {"registry", true}});
         runner.set_order(order.dump());
@@ -1009,6 +1014,7 @@ void raw_paths_at_start(const std::string& dir) {
         }
         runner.finish(outcomes);
         s.report = json::parse(files.report);
+        if (after) after(runner, live, s);
         return s;
     };
     auto raw = [&](const std::string& id, const char* path, const json& op, const char* registry = "mapMarkerLooks") {
@@ -1026,15 +1032,27 @@ void raw_paths_at_start(const std::string& dir) {
     };
     const std::vector<uint8_t> game = kc::rbtest::marker_bytes(kinds);
 
-    // one raw path beside one of the registry's own fields
+    // one raw path beside one of the registry's own fields, and readback of both base and effective values
     const Start one = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28),
-                                                  json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})});
-    check(one.planned == 1, "the raw path is planned on the entry's resource: " + std::to_string(one.planned));
+                                                  json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.base_rc = runner.read(0, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.base_read);
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                          });
+    check(one.markers[at + 0x18] == 0 && one.report["counts"]["refused"] == 0,
+          "the entry was matched and its own field written, with nothing refused: " + one.report["refused"].dump());
+    check(one.planned == 1 && size_of(one.markers) == 28.0f,
+          "the raw path is planned and written on the entry's resource: planned=" + std::to_string(one.planned) +
+              " size=" + std::to_string(size_of(one.markers)));
     std::vector<uint8_t> want = game;
     const float small = 28.0f;
     std::memcpy(want.data() + at + 0x3c, &small, 4);
     want[at + 0x18] = 0;
     check(one.markers == want, "that entry's size and flag, and nothing else: " + std::to_string(size_of(one.markers)));
+    check(one.base_rc == KILN_OK && json::parse(one.base_read).get<double>() == 50.0,
+          "base read of raw path gives the archive value: " + one.base_read);
+    check(one.eff_rc == KILN_OK && json::parse(one.eff_read).get<double>() == 28.0,
+          "effective read of written raw path gives 28: " + one.eff_read);
     const json row = row_of(one.report, "fields", "iconDisplaySize");
     check(one.report["counts"]["refused"] == 0 && row.is_object() && row.value("raw", false) && row.value("applies", "") == "restart" &&
               row["result"].get<double>() == 28.0 && row.value("winner", "") == "m0",
@@ -1045,26 +1063,34 @@ void raw_paths_at_start(const std::string& dir) {
     check(size_of(two.markers) == 60.0f && two.report["counts"]["refused"] == 0, "x2 over 30: " + std::to_string(size_of(two.markers)));
 
     // a value the member cannot hold: refused by name, with what to use instead, and not reported as in effect
-    const Start bad = run("client", {json::array({raw(kEntry, "markerId.value", -1)})});
-    const json no = row_of(bad.report, "refused", "markerId.value");
+    const Start bad = run("client", {json::array({raw(kEntry, "markerId", -1)})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:markerid", &s.eff_read);
+                          });
+    const json no = row_of(bad.report, "refused", "markerId");
     const std::string why = no.is_object() ? no.value("reason", "") : std::string();
     check(bad.markers == game && no.is_object() && no.value("registry", "") == "mapMarkerLooks" && no.value("id", "") == kEntry &&
-              no.value("raw", false) && why.find("mapMarkerLooks[" + kEntry + "]: raw path \"markerId.value\"") == 0 &&
+              no.value("raw", false) && why.find("mapMarkerLooks[" + kEntry + "]: raw path \"markerId\"") == 0 &&
               why.find("resource patch") != std::string::npos,
           "a path that cannot be written: refused by registry, entry and path: " + bad.report["refused"].dump());
-    check(row_of(bad.report, "fields", "markerId.value").is_null(), "and no field row claims it: " + bad.report["fields"].dump());
+    check(row_of(bad.report, "fields", "markerId").is_null(), "and no field row claims it: " + bad.report["fields"].dump());
+    check(bad.eff_rc == KILN_OK && json::parse(bad.eff_read).get<uint64_t>() == kinds[2].first,
+          "effective read of refused raw path stays at the game value: " + bad.eff_read);
 
     // the player's own game's registry: a dedicated server skips the path and says so
     const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});
-    check(away.planned == 0 && away.report["counts"]["refused"] == 0 && away.report["counts"].value("skipped", 0) == 1,
+    const json sk = row_of(away.report, "skipped", "iconDisplaySize");
+    check(away.planned == 0 && away.report["counts"]["refused"] == 0 && away.report["counts"].value("skipped", 0) == 1 &&
+              sk.is_object() && sk.value("raw", false),
           "a server leaves the client's registry alone: " + away.report.dump().substr(0, 600));
 
     // a registry of the game's code (hooks) takes no raw paths: refused by name
     const Start hooks = run("server", {json::array({raw("game:limits", "anything", 1, "limits")})});
+    const std::string hwhy = hooks.report["refused"].is_array() && !hooks.report["refused"].empty() ? hooks.report["refused"][0].value("reason", "") : std::string();
     check(hooks.planned == 0 && hooks.report["counts"]["refused"] == 1 &&
-              hooks.report["refused"][0].value("reason", "").find("limits") != std::string::npos &&
-              hooks.report["refused"][0].value("reason", "").find("anything") != std::string::npos,
-          "limits: refused: " + hooks.report["refused"].dump());
+              hwhy.find("limits[game:limits]") != std::string::npos && hwhy.find("\"anything\"") != std::string::npos &&
+              hwhy.find("use its Kiln fields") != std::string::npos,
+          "limits: refused by registry, entry, path and alternative: " + hooks.report["refused"].dump());
 
     // the join: a shared registry's raw value is compared like its fields, a player's own registry's is not
     auto shared = [&](const json& seed, const json& size) {
