@@ -305,6 +305,8 @@ clip as the state before it was: a walk that changes into a trot four tenths of 
 
 Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
 same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
+state at its first picture.
 
 #### A blend inside a blend
 
