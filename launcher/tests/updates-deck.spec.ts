@@ -90,6 +90,10 @@ function towardsUntried(moves: Moves, from: string) {
   }
   return null;
 }
+/** Until the page is done with what it was told: its next frame is drawn and nothing waits to run. */
+const idle = (page: Page) => page.evaluate(() => new Promise<void>((ok) => {
+  requestAnimationFrame(() => requestIdleCallback(() => ok(), { timeout: 2_000 }));
+}));
 /** Walks the focus to the element with the D-pad alone, trying each way from every stop it finds. Fails when none gets
  *  there: the controller cannot reach it. */
 async function seek(page: Page, selector: string) {
@@ -106,6 +110,7 @@ async function seek(page: Page, selector: string) {
     const way = WAYS.find((w) => !known.has(w)) ?? towardsUntried(moves, now.stop);
     if (!way) break;
     await pad(page, way);
+    await idle(page);
     const next = await here();
     known.set(way, next.stop);
     now = next;
@@ -113,10 +118,21 @@ async function seek(page: Page, selector: string) {
   await expect.poll(() => at(page, selector), { message: `the D-pad reaches ${selector}` }).toBe(true);
 }
 
-/** RB (or LB) until that screen. */
+/** RB (or LB) until that screen. Each press waits for the screen it leads to: on a busy machine that takes longer than the
+ *  press, and one more press would go past it. No other screen comes: that was the last tab. */
 async function tab(page: Page, name: string) {
-  for (const button of ["rb", "lb"])
-    for (let i = 0; i < 10 && (await screen(page)) !== name; i++) await pad(page, button);
+  for (const button of ["rb", "lb"]) {
+    for (let i = 0; i < 10; i++) {
+      const before = await screen(page);
+      if (before === name) return;
+      await pad(page, button);
+      const other = await page.waitForFunction((was) => {
+        const now = document.querySelector("[data-deck-screen]")?.getAttribute("data-deck-screen");
+        return !!now && now !== was;
+      }, before, { timeout: 5_000 }).then(() => true, () => false);
+      if (!other) break;
+    }
+  }
   await expect.poll(() => screen(page)).toBe(name);
 }
 

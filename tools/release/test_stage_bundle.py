@@ -335,6 +335,8 @@ class EveryComponent(unittest.TestCase):
         """Stage the manifest from a minimal build and compare both inputs the checker embeds."""
         component = json.loads((REPO / "tools/package/admin.json").read_text(encoding="utf-8"))
         self.assertEqual(self.manifest["components"]["admin"], component)
+        if os.name == "nt" and not shutil.which("rsync"):  # packages are staged on Linux; there a missing rsync is an error
+            self.skipTest("rsync is not installed (Git for Windows has none): stage.sh copies a mod's folder with it")
         source = (REPO / "mods/Kiln.Admin/kiln.mod.json").read_bytes()
         mod_id = json.loads(source)["id"]
         script = STAGE_SH.read_text(encoding="utf-8")

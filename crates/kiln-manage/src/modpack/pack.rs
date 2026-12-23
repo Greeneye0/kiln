@@ -1310,9 +1310,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         authors: req.authors.clone(),
         description: req.description.clone().filter(|s| !s.trim().is_empty()),
         game: (!req.game_builds.is_empty()).then(|| PackGame { builds: req.game_builds.clone() }),
-        // The tree's version (0.2.0-dev), not this build's: a pack made here keeps loading on an earlier patch of the
-        // same release line; its `api` floor below is the real requirement.
-        kiln: Some(format!(">={}", env!("CARGO_PKG_VERSION"))),
+        // (its `api` floor below is the real requirement)
+        kiln: Some(format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION")))),
         api: Some(format!(">={}", crate::profile::KILN_API)),
         crucible: None,
         mods,
@@ -1778,6 +1777,21 @@ pub(crate) fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
     }
     Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", fit.needs.as_deref().unwrap_or_default()))
         .with_detail(serde_json::json!({ "kiln": fit })))
+}
+
+/// The Kiln a pack made in this tree asks for at least, from the tree's version (0.2.0-dev), not this build's: the pack keeps
+/// loading on an earlier patch of the same release line. From 1.0 on that line is X.Y (a pack of 1.0.1 loads on 1.0.0; what it
+/// needs of the API is in `api`), and it starts at the betas of X.Y.0: 1.0.0-beta.1 sorts below 1.0.0-dev and would refuse the
+/// pack it made itself.
+#[cfg(any(feature = "zip", test))]
+fn kiln_floor(tree: &str) -> String {
+    match tree.strip_suffix("-dev") {
+        Some(release) if !release.starts_with("0.") => {
+            let line = release.rsplit_once('.').map_or(release, |(line, _patch)| line);
+            format!("{line}.0-beta")
+        }
+        _ => tree.to_string(),
+    }
 }
 
 /// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
@@ -3952,6 +3966,25 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_build_of_a_release_takes_the_packs_made_in_its_tree() {
+        for (tree, floor, builds) in [
+            ("0.2.0-dev", "0.2.0-dev", &["0.2.0-dev.33.28", "0.2.0"][..]),
+            ("1.0.0-dev", "1.0.0-beta", &["1.0.0-beta.1", "1.0.0"]),
+            ("1.0.1-dev", "1.0.0-beta", &["1.0.0", "1.0.1-beta.2", "1.0.1"]), // patch releases share packs
+            ("1.12.3-dev", "1.12.0-beta", &["1.12.0-beta.1", "1.12.0", "1.12.3", "1.13.0"]),
+        ] {
+            assert_eq!(kiln_floor(tree), floor);
+            for build in builds {
+                assert!(kiln_takes(&format!(">={floor}"), build), "{build} made in {tree}");
+            }
+        }
+        assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.28"), "a Kiln before the betas");
+        assert!(!kiln_takes(">=1.1.0-beta", "1.0.5"), "a Kiln of the line before");
+        // this very build
+        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::VERSION));
+    }
 
     #[test]
     fn a_server_takes_its_kinds_and_respects_sides_and_switches() {

@@ -6,6 +6,8 @@
 // - nearest = the gap along the direction, plus three times the gap across it (0 when they overlap), plus a small
 //   centre offset to break ties: a list moves row by row, a grid stays in its column;
 // - no wrap-around: at the edge nothing moves (predictable);
+// - a control scrolled out of sight at a box's lower end is still on the way: down comes to it before it leaves the box,
+//   and up from below the box when nothing else is above;
 // - nothing focused yet: the layer's [data-deck-autofocus], else its first candidate.
 import { byPlayer } from "./settle";
 import type { Dir } from "./input";
@@ -84,14 +86,49 @@ export function focusRest(scope: Element, gone?: string | null): HTMLElement | n
   return pick;
 }
 
+/** The scrolling boxes around `el`, the innermost first. */
+function scrollers(el: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) found.push(p);
+  }
+  return found;
+}
+
+/** A control under the fold of a scrolling box, seen from below that box (a window's last tick box, seen from the
+ *  window's buttons): it stands at the box's lower edge. Anything else stands where it is. */
+function underFold(el: HTMLElement, from: Box): Box {
+  const r = el.getBoundingClientRect();
+  for (const p of scrollers(el)) {
+    const view = p.getBoundingClientRect();
+    if (from.top >= view.bottom - 1 && r.bottom > view.bottom) return { left: r.left, right: r.right, top: view.bottom - r.height, bottom: view.bottom };
+  }
+  return r;
+}
+
+/** The step down from `cur` leads to `next`, out of a scrolling box: what is still under that box's fold, below `cur`,
+ *  comes first (a long text between two controls would else make the window's buttons the nearer ones). */
+function beforeLeaving<T extends { el: HTMLElement; rect: Box }>(cur: HTMLElement, from: Box, items: T[], next: T): T {
+  for (const p of scrollers(cur)) {
+    if (p.contains(next.el)) return next;
+    const fold = p.getBoundingClientRect().bottom;
+    const rest = nearest(from, items.filter(({ el, rect }) => p.contains(el) && rect.bottom > fold && rect.left < from.right && rect.right > from.left), "down");
+    if (rest) return rest;
+  }
+  return next;
+}
+
 /** Moves focus one step; false when nothing lies that way. */
 export function move(scope: Element, dir: Dir): boolean {
   const cur = document.activeElement as HTMLElement | null;
   if (!cur || !scope.contains(cur) || cur === scope || !focusable(cur)) return !!focusFirst(scope);
   const from = cur.getBoundingClientRect();
   const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() }));
-  const next = nearest(from, items, dir);
+  // nothing above: what is under the fold of a box above comes next
+  let next = nearest(from, items, dir)
+    ?? (dir === "up" ? nearest(from, items.map(({ el }) => ({ el, rect: underFold(el, from) })), dir) : null);
   if (!next) return false;
+  if (dir === "down") next = beforeLeaving(cur, from, items, next);
   byPlayer(() => focusEl(next.el));
   return true;
 }
