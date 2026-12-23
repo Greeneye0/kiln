@@ -184,6 +184,8 @@ internal sealed class SettingsInspector
         var textEnd = y;
         if (f.Description is { Length: > 0 } about)
             textEnd = SettingsDraw.Paragraph(ui, t, about, AboutStyle, UiToken.Sub, x0, y + TitleToAbout * s - (bodyLh + titleLh) / 2, w, s);
+        if (f.Note is { Length: > 0 } note)
+            textEnd = SettingsDraw.Paragraph(ui, t, note, GameTextStyle.UiSecondary, UiToken.Sub, x0, textEnd + 12 * s, w, s);
 
         // Optional local PNG / sprite-sheet preview under the description; absent, loading or invalid previews leave
         // the normal layout untouched. It is fitted to the column less the scroll bar's gutter whether or not the bar shows

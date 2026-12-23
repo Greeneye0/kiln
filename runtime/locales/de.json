@@ -512,6 +512,7 @@
       "synced": "Synchronisiert: Ein Server schickt seinen Wert an die Clients.",
       "restart": "Braucht einen Neustart: Eine Änderung gilt, wenn die Mod neu lädt.",
       "from_server": "Hat während der Verbindung den Wert des Servers.",
+      "server_reads": "Der Server, auf dem du spielst, kann diese Einstellung lesen.",
       "soft_min": "Der Regler beginnt bei {min}; einen niedrigeren Wert kannst du eintippen.",
       "soft_max": "Der Regler endet bei {max}; einen höheren Wert kannst du eintippen.",
       "soft_min_any": "Auch Werte unter {min} sind erlaubt.",

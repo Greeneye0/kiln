@@ -181,8 +181,8 @@ public sealed class RidingMod : Mod
 }
 ```
 - **What a player types is sent as it is.** A marked text entry carries the player's own words to every server that has the
-  mod, so mark single entries rather than a whole class, and leave out what is nobody's business. Say it in the entry's
-  comment: the in-game settings do not show the mark, only `kiln.log` does.
+  mod, so mark single entries rather than a whole class, and leave out what is nobody's business. The settings in the game
+  say it under a marked entry's description: "The server you play on can read this setting."
 - **It is the player's word.** Their game sends it, so a changed game can send anything the entry allows. Use it for the
   player's comfort, never for a rule: a limit belongs in an entry the server locks or `[Synced]`.
 - **What leaves the player's PC:** the running values of the entries marked this way, of mods the server also has, sent

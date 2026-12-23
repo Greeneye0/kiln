@@ -196,6 +196,18 @@ public sealed class ConfigScreensSoftRangeTests : IDisposable
     }
 
     [Fact]
+    public void A_setting_the_server_reads_says_so_and_no_other_does()
+    {
+        const string line = "The server you play on can read this setting.";
+        var plain = _file.Entries.Single(e => e.Path == "offset");
+        var marked = plain with { ServerReads = true };  // [Personal(ServerReads = true)]
+        Assert.Contains(line, ConfigScreens.Describe(marked));
+        Assert.DoesNotContain(line, ConfigScreens.Describe(plain));
+        Assert.Equal(line, ConfigFields.Field(_file, marked, null, null).Note);
+        Assert.Null(ConfigFields.Field(_file, plain, null, null).Note);
+    }
+
+    [Fact]
     public void The_tooltip_of_a_soft_row_without_a_slider_names_no_slider()
     {
         // a duration, a list and a whole number over a wide span are text fields on the page: the soft side is said
