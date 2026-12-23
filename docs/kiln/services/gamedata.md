@@ -22,8 +22,8 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 ## Room for creatures
 
 Since 0.2.0-dev.33.28. The game has a fixed number of places for two things a new creature needs: a **template** (its
-definition) and, for a body of its own, **action sequences** (what it does when it is hurt, stunned or dies; 8 for each
-body). `kiln.content` counts both in the running game and says who added what. Nothing is a number written into Kiln: the
+definition) and, for a body of its own, several **action sequences** (what it does when it is hurt, stunned or dies).
+`kiln.content` counts both in the running game and says who added what. Nothing is a number written into Kiln: the
 sizes and the counts are read from the world's template table and the action sequence map.
 
 **The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
