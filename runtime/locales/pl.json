@@ -206,7 +206,7 @@
       "players": "Gracze",
       "kiln": "Kiln",
       "round_trip": "Opóźnienie",
-      "sync": "Synchronizacja modów"
+      "sync": "Synchronizacja"
     },
     "role": {
       "host": "Host",
@@ -415,7 +415,7 @@
       "many": "{count} modów",
       "other": "{count} moda"
     },
-    "search": "Szukaj modów lub autorów",
+    "search": "Szukaj moda, autora",
     "sort": {
       "load_order": "Kolejność wczytywania",
       "name_az": "Nazwa od A do Z",
@@ -848,7 +848,7 @@
     },
     "title": "Ustawienia",
     "title_short": "Ustawienia",
-    "search": "Szukaj Kiln, moda lub ustawienia",
+    "search": "Szukaj Kiln, moda, ustawienia",
     "group": {
       "kiln": "Preferencje Kiln",
       "mods": "Ustawienia modów"

@@ -342,6 +342,8 @@ internal sealed class PageServer : IKilnPage
         return y + ph;
     }
 
+    private static string Caps(string text) => text.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+
     // style.css .stats: three columns on the sunken strip (#242938 between two rules), each a caption over a value
     // (17 units of padding, the caption at 14, the value at 26 five units under it)
     private static float Stats(SystemDraw d, ServerView v, float x0, float x1, float y)
@@ -352,12 +354,20 @@ internal sealed class PageServer : IKilnPage
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.9f);
         var n = Math.Max(1, v.Stats.Count);
         var w = (x1 - x0) / n;
+        // a column narrower than its words takes smaller ones, one size for all columns, before it cuts them
+        var room = w - d.U(24);
+        float caps = 14, values = 26;
+        foreach (var (cap, value) in v.Stats)
+        {
+            caps = Math.Min(caps, TextFit.SizeFor(d.Measure(Caps(cap), GameTextStyle.UiCaption, 14).W, room, 14, 11));
+            values = Math.Min(values, TextFit.SizeFor(d.Measure(value, GameTextStyle.UiListName, 26).W, room, 26, 19));
+        }
         for (var i = 0; i < v.Stats.Count; i++)
         {
             var (cap, value) = v.Stats[i];
             var cx = x0 + i * w + d.U(12);
-            d.Text(cx, y + d.U(26), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Sub);
-            d.Text(cx, y + d.U(52), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
+            d.Text(cx, y + d.U(26), d.Fit(Caps(cap), GameTextStyle.UiCaption, caps, room), GameTextStyle.UiCaption, caps, UiToken.Sub);
+            d.Text(cx, y + d.U(52), d.Fit(value, GameTextStyle.UiListName, values, room), GameTextStyle.UiListName, values);
         }
         return y + h;
     }
