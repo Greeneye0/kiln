@@ -1156,8 +1156,8 @@ internal sealed partial class PetRoster
             return;
         }
         // a summon still waiting for the ground (no body has been made yet) yields to dismiss or release, so a player
-        // who sends the pet away or releases it during a wait gets their way; an adopt's background summon also yields
-        // to any explicit request for the pet
+        // who sends the pet away or releases it during a wait gets their way; an adopt's background summon also makes room
+        // for a summon somebody asked for (any other request is Busy, as while a body is being made: the pet still comes)
         if (p.Running is { Kind: Kind.Summon or Kind.LoginSummon, Phase: 0 } waiting &&
             p.Transition == PetTransition.None && p.PendingDown is null && p.PendingLeave is null)
         {
@@ -1165,8 +1165,8 @@ internal sealed partial class PetRoster
                 Complete(waiting, false, "NotSummoned: the summon was canceled because the pet was dismissed", p);
             else if (op.Kind == Kind.Release)
                 Complete(waiting, false, "AlreadyReleased: the summon was canceled because the pet was released", p);
-            else if (waiting is { Internal: true, Payload: "adopt" } && !op.Internal)
-                Complete(waiting, false, "Busy: another request for the pet started", p);
+            else if (waiting is { Internal: true, Payload: "adopt" } && op is { Internal: false, Kind: Kind.Summon or Kind.SummonInto })
+                Complete(waiting, false, "Busy: another summon of the pet started", p);
         }
         // a body whose owner or mod left and that is not gone yet (PendingLeave) is on its way out under no request: one that
         // took it over would lose it on the way and never end
