@@ -247,3 +247,27 @@ intersecting the spawn body volume, the same native routine moved its feet to th
 ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
 application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
 available for an independently qualified destination.
+
+What starts it, read in the code of server 27410843 and client 27410447 (the same code), not measured:
+`player_control_not_predicted` (server `0xd1770`, client `0x2e6dd0`) tests every player in every step, without a timer or a
+counter. The routine runs in the first step in which the player is ready for gameplay (actor state flag 50), their
+`DynamicLocomotion.state` (`+0x59`) is 2, Falling, they have no `Teleport` component, and `world/InsideVoxelCollision` says
+yes: one point 1.5 m above the player's `CurrentTransform` (0.9 m when sneaking, sitting, dodging, gliding or under water)
+lies in a completely filled voxel cell. About a second later the action sequence adds the `Teleport` component.
+
+A seated rider is neither grounded nor flying, gliding, climbing, on a hook or in water, so they count as falling for the
+whole ride. One step with the head in a cliff or under a low ceiling was enough to be taken away. The game's log of the
+first real flight shows it twice, right after the creature flew into a cliff.
+
+Since 0.2.0-dev.33.28 `rider_rock_check.cpp` answers no for a player in Kiln's care, and the game's function does not run
+(feature `world.rider_rock_check`, function `world.insideVoxelCollision`, hooked when somebody first boards). In care
+(`Recovery::in_care`) is everybody with a recovery slot: from boarding, for the whole ride, and once they are off
+
+- until they stand, or for 300 clocks from the request, when Kiln moves nobody (a voluntary exit);
+- until they stand on the spot Kiln found, or Kiln stops looking for one, when it does (a forced exit, a safe fall in the
+  air). A rider released in the rock then gets the game's rescue, though the fall protection goes on;
+- not at all after letting go.
+
+Death, replacement, disconnect and world stop end it at once. The function has one direct caller in each of the eleven
+builds checked by `tests/rider_rock_check_sigdb_test.py`. The outside-zone countdown (2.5 seconds) calls the routine from
+another place and does not ask it, so it is unchanged for riders.

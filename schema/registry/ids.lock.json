@@ -26499,6 +26499,32 @@
               ]
             }
           ]
+        },
+        "world.insideVoxelCollision": {
+          "id": 658,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/InsideVoxelCollision",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "programContext:opaquePtr@rcx",
+            "actor:constOpaquePtr@rdx",
+            "transform:constPtr:keen::WorldTransform@r8",
+            "voxelGrid:opaquePtr@r9"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

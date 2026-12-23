@@ -25178,6 +25178,46 @@
           "notes": "In locomotion_falling_force_field, after its lookup of one creature near a player who counts as falling: null is its own way for a creature that is gone. Kiln answers null when this player sits on that creature."
         }
       ]
+    },
+    {
+      "id": "world.insideVoxelCollision",
+      "displayName": "World: Inside Voxel Collision",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/InsideVoxelCollision",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "cancel"
+      ],
+      "capability": "world.rider_rock_check",
+      "doc": "Whether a player's head is in solid ground: one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. Asked in every step by player_control_not_predicted, only for a player who counts as falling; true starts the game's emergency teleport at once. kiln.world answers false for a player on a Kiln seat, and after getting off until Kiln's rescue is over (native/services/world/rider_rock_check.cpp).",
+      "params": [
+        {
+          "name": "programContext",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "actor",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "transform",
+          "type": "constPtr:keen::WorldTransform",
+          "reg": "r8"
+        },
+        {
+          "name": "voxelGrid",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "bool"
     }
   ]
 }

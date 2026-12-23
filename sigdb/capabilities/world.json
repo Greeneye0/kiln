@@ -406,7 +406,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:655",
+        "sigdb/symbols/server.d/world.json:663",
         "native/services/world/writes.cpp:588-593",
         "native/services/world/writes.cpp:473-485",
         "native/services/world/writes.cpp:886"
@@ -572,7 +572,7 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:623",
+        "sigdb/symbols/server.d/world.json:631",
         "native/services/world/world.cpp:123",
         "native/services/world/world.cpp:187",
         "native/services/queries/queries.cpp:315"
@@ -677,7 +677,7 @@
         "KilnWorldApi.component_hash"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:555",
+        "sigdb/symbols/server.d/world.json:563",
         "native/services/world/world.cpp:83",
         "native/services/world/world.cpp:121-123"
       ],
@@ -693,7 +693,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:578",
+        "sigdb/symbols/server.d/world.json:586",
         "native/services/world/world.cpp:85",
         "native/services/world/programs.cpp:1030-1041"
       ],
@@ -709,7 +709,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:569",
+        "sigdb/symbols/server.d/world.json:577",
         "native/services/world/world.cpp:84",
         "native/services/world/world.cpp:148-156"
       ],
@@ -1791,6 +1791,44 @@
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+    },
+    "world.rider_rock_check": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {},
+      "writes": [
+        {
+          "what": "the answer of the game's test whether a falling player's head is in solid ground is no, and the test does not run, for a player on a Kiln seat and after getting off until Kiln's rescue is over: the emergency teleport does not start for them",
+          "via": [
+            "world/InsideVoxelCollision",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world.storage",
+            "storage.kind"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "world/InsideVoxelCollision",
+          "mode": "steer",
+          "at": "native/services/world/rider_rock_check.cpp:37"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:443",
+        "native/services/world/rider_rock_check.cpp:21-26",
+        "native/services/world/rider_recovery.h:159-163",
+        "docs/re/rider-recovery.md:251"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
     }
   }
 }

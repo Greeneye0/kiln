@@ -148,10 +148,10 @@
         "Kiln.RideSeats.Board"
       ],
       "evidence": [
-        "native/services/world/rider_recovery.cpp:279-297",
+        "native/services/world/rider_recovery.cpp:294-312",
         "native/services/world/attachment_rider.h:37-87",
         "native/services/world/rider_carry_settings.h:33-63",
-        "native/services/world/tests/rider_recovery_test.cpp:556-668"
+        "native/services/world/tests/rider_recovery_test.cpp:573-685"
       ],
       "confidence": "checked",
       "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Flying on a creature has a row of its own, creature_control.flight.ridden."

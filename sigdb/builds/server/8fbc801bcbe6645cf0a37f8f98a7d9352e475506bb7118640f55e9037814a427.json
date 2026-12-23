@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1371,
+    "symbols": 1372,
     "constants": 1448,
-    "features": 329
+    "features": 330
   },
   "features": {
     "abilities.attributes": true,
@@ -373,6 +373,7 @@
     "world.rider_mount_push": true,
     "world.rider_mount_sweep": true,
     "world.rider_realm": true,
+    "world.rider_rock_check": true,
     "world.rider_teleport": true,
     "world.slice_record": true,
     "world.systems": true,
@@ -1214,6 +1215,7 @@
     "world/GetComponentByHashWrite": "0x652660",
     "world/GetComponentByType": "0x6527f0",
     "world/GuardedTeleportUpdate": "0x92880",
+    "world/InsideVoxelCollision": "0x3c130",
     "world/IterBegin": "0x6677f0",
     "world/IterNext": "0x6622b0",
     "world/JobCmdBuf": "0x65d000",
@@ -6762,6 +6764,7 @@
         "world/GetComponentByHash": "static",
         "world/GetComponentByHashWrite": "static",
         "world/GetComponentByType": "static",
+        "world/InsideVoxelCollision": "static",
         "world/IterBegin": "static",
         "world/IterNext": "static",
         "world/JobCmdBuf": "static",
@@ -6862,6 +6865,7 @@
         "world.rider_mount_ids": "static",
         "world.rider_mount_push": "static",
         "world.rider_mount_sweep": "static",
+        "world.rider_rock_check": "static",
         "world.slice_record": "static",
         "world.systems": "static",
         "world.teleport": "static",

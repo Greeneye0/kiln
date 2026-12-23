@@ -21,6 +21,7 @@ python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents
 "$here/rider_airborne_test.sh"
 "$here/rider_pairs_test.sh"
 "$here/rider_mount_contact_test.sh"
+"$here/rider_rock_check_test.sh"
 "$here/rider_landing_test.sh"
 "$here/rider_realm_test.sh"
 "$here/rider_recovery_test.sh"

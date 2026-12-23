@@ -258,6 +258,13 @@ the rider in place, with the same five seconds of protection. A later forced end
 the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount must manage that
 behavior.
 
+**A rider whose head is in rock stays in the seat** (since 0.2.0-dev.33.28). The game takes a falling player to their
+respawn point as soon as their head is in solid ground, and to the game a seated rider is falling all the time. For riders
+Kiln turns that rescue off, on every seat, on the ground and in the air. It stays off after they get off until they stand
+or Kiln's own search for a spot has failed, for at most five seconds. Then the game's rescue works again, so nobody stays
+in the rock. After `EndAs(ride, RideExit.LetGo)` it works at once. Where `Capabilities.Is("world.rider_rock_check")` is
+false, riding works, but the game can still take a rider away like this.
+
 Once the seat closes, the rider can board again immediately. Boarding cancels any pending placement
 and keeps the same rider protected. A recovery fault pauses new rides only while someone is still mounted.
 Kiln logs the pause and automatically lifts it when the last rider is off. A missing service must still
