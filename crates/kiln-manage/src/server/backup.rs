@@ -255,7 +255,8 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     }
     // tar stores a link as the link, so a linked save folder or kiln/data would leave the world out. Links are followed
     // then and only then: every other backup is made as before (a linked `kiln` is only passed through).
-    if is_link(save) || is_link(&server.join("kiln/data")) {
+    let follow = is_link(save) || is_link(&server.join("kiln/data"));
+    if follow {
         args.push("-h".into());
     }
     args.extend(["-C".into(), parent.into(), base.into()]);
@@ -264,8 +265,8 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     }
     progress.report(None, &format!("tar -czf {}", file.display()));
     for attempt in 1..=3 {
-        let st = crate::hostenv::command("tar").args(&args).status().map_err(|e| Error::new(ErrorCode::Io, format!("running tar: {e}")))?;
-        match st.code() {
+        let out = crate::hostenv::command("tar").args(&args).output().map_err(|e| Error::new(ErrorCode::Io, format!("running tar: {e}")))?;
+        match out.status.code() {
             Some(0) => {
                 let md = std::fs::metadata(&file)?;
                 progress.report(Some(1.0), &format!("backup {} ({})", file.display(), crate::util::human_size(md.len())));
@@ -274,7 +275,9 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
             Some(1) if attempt < 3 => std::thread::sleep(Duration::from_secs(2)),  // a file changed while read: again
             _ => {
                 let _ = std::fs::remove_file(&file);
-                return Err(Error::new(ErrorCode::Io, format!("tar failed ({st})")));
+                // GNU tar ends with 1 at a followed link that leads nowhere, and calls it a removed file
+                let hint = if follow { ". If that is a link that leads nowhere, delete it or bring back what it leads to" } else { "" };
+                return Err(Error::new(ErrorCode::Io, format!("{}{hint}", tar_failed(&out))));
             }
         }
     }
@@ -336,6 +339,8 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
             crate::saves::new_build_dir(&server).join(&before.id).display()));
         return Ok(());
     }
+    // as a reset: with an unreadable enshrouded_server.json the save would go into a guessed folder
+    let save = super::reset::save_dir(instance).map_err(|e| Error::new(e.code, format!("{}; nothing was changed", e.message)))?;
     let folder = backup_dir(instance)?;
     let source = if b.source == "kilnctl" { Source::Tarball(folder.join(name)) } else { Source::KilnSaves(server.join("kiln/backups").join(name)) };
     let stopped = || match super::run::pid(instance) {
@@ -362,7 +367,12 @@ enum Source {
 struct Unpacked {
     save: Option<PathBuf>,
     data: Option<PathBuf>,
+    /// Kiln's world records, `worlds` in `data`.
+    worlds: Option<PathBuf>,
 }
+
+/// The name of the staging folders in the server folder, a UUID after it.
+const STAGING: &str = ".kiln-restore-";
 
 /// One thing a restore replaces: what is at `live` (if anything) moves to `aside`, then `staged` (if the backup has it)
 /// to `live`.
@@ -391,20 +401,28 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
     super::reset::check_save_dir(server, save, backups).map_err(|_| unchanged(Error::invalid(format!(
         "the savegame folder {} is not a folder of its own, so it cannot be replaced (set saveDirectory in \
          enshrouded_server.json)", save.display()))))?;
+    if is_link(save) && !save.is_dir() {
+        return Err(unchanged(Error::not_found(format!("the savegame folder {} is a link to a folder that is not there (is its \
+            disk connected?)", save.display()))));
+    }
     std::fs::create_dir_all(backups).map_err(crate::util::io_at(backups, "creating")).map_err(unchanged)?;
     // the saves' lock of the server: no other restore, backup or reset meanwhile, and a start is refused
     let _lock = crate::saves::server_lock(backups, id).map_err(unchanged)?;
     stopped().map_err(unchanged)?;
-    let staging = server.join(format!(".kiln-restore-{}", crate::util::uuid_v4()?));
+    // what a restore that was killed left: copies of a backup only
+    remove_staging(server, progress);
+    let staging = server.join(format!("{STAGING}{}", crate::util::uuid_v4()?));
     std::fs::create_dir(&staging).map_err(crate::util::io_at(&staging, "creating")).map_err(unchanged)?;
     let done = (|| -> Result<String> {
         let parts = unpack(source, &staging, save).map_err(unchanged)?;
         stopped().map_err(unchanged)?;
         let aside = new_aside(backups).map_err(unchanged)?;
-        let swaps = plan(server, save, &parts, &aside).map_err(unchanged)?;
+        let swaps = plan(server, save, &parts, &aside).map_err(|e| {
+            let _ = std::fs::remove_dir(&aside);
+            unchanged(e)
+        })?;
         progress.report(Some(0.7), &format!("moving what the backup replaces to {}", aside.display()));
-        let unrecorded = parts.save.is_some() && server.join("kiln/data/worlds").symlink_metadata().is_ok()
-            && !parts.data.as_ref().is_some_and(|d| d.join("worlds").symlink_metadata().is_ok());
+        let unrecorded = parts.save.is_some() && parts.worlds.is_none() && server.join("kiln/data/worlds").symlink_metadata().is_ok();
         swap_all(&swaps, &aside)?;
         let mut said = String::new();
         if parts.save.is_none() {
@@ -422,8 +440,22 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
         Ok(said)
     })();
     // copies of the backup only: what was replaced is in `aside`
-    let _ = std::fs::remove_dir_all(&staging);
+    remove_staging(server, progress);
     done
+}
+
+/// Deletes the staging folders in the server folder. Only under the saves' lock: no other restore uses one then.
+fn remove_staging(server: &Path, progress: &mut dyn Progress) {
+    for e in std::fs::read_dir(server).into_iter().flatten().flatten() {
+        let dir = e.path();
+        if e.file_name().to_string_lossy().starts_with(STAGING) && real_dir(&dir) {
+            // a backup's folders can be read-only
+            let _ = crate::util::make_tree_writable(&dir);
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                progress.report(None, &format!("{} could not be deleted yet ({e}); the next restore deletes it", dir.display()));
+            }
+        }
+    }
 }
 
 /// A link (on Windows a junction too). A trailing slash would be followed, so it is dropped first.
@@ -453,8 +485,15 @@ fn unpack(source: &Source, staging: &Path, save: &Path) -> Result<Unpacked> {
         Source::Tarball(file) => unpack_tarball(file, staging)?,
         Source::KilnSaves(dir) => copy_kiln_backup(dir, staging)?,
     }
-    let data = staging.join("kiln").join("data");
-    let data = (real_dir(&staging.join("kiln")) && real_dir(&data)).then_some(data);
+    let kiln = staging.join("kiln");
+    if real_dir(&kiln) && entries(&kiln)?.iter().any(|e| e.file_name() != "data") {
+        return Err(Error::new(ErrorCode::Schema, "the backup's save folder is called kiln, as Kiln's own folder is: the two cannot \
+            be told apart"));
+    }
+    let data = kiln.join("data");
+    let data = (real_dir(&kiln) && real_dir(&data)).then_some(data);
+    // a link in its place holds no records
+    let worlds = data.as_ref().map(|d| d.join("worlds")).filter(|w| real_dir(w));
     let save = match source {
         Source::Tarball(_) => staged_save(staging, save)?,
         Source::KilnSaves(_) => Some(staging.join("savegame")),
@@ -462,7 +501,7 @@ fn unpack(source: &Source, staging: &Path, save: &Path) -> Result<Unpacked> {
     if save.is_none() && data.is_none() {
         return Err(Error::new(ErrorCode::Schema, "the backup holds neither a save nor kiln/data"));
     }
-    Ok(Unpacked { save, data })
+    Ok(Unpacked { save, data, worlds })
 }
 
 fn unpack_tarball(file: &Path, into: &Path) -> Result<()> {
@@ -478,15 +517,20 @@ fn unpack_tarball(file: &Path, into: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Runs tar. A non-zero exit is an error with tar's first line.
+/// Runs tar. A non-zero exit is an error.
 fn tar_output(mut tar: std::process::Command, what: &str) -> Result<Vec<u8>> {
     let out = tar.output().map_err(|e| Error::new(ErrorCode::Io, format!("running tar: {e}")))?;
     if !out.status.success() {
-        let why = String::from_utf8_lossy(&out.stderr);
-        let why = why.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
-        return Err(Error::new(ErrorCode::Io, format!("{what}: tar failed ({}) {why}", out.status)));
+        return Err(Error::new(ErrorCode::Io, format!("{what}: {}", tar_failed(&out))));
     }
     Ok(out.stdout)
+}
+
+/// How tar ended and the first line it wrote about it.
+fn tar_failed(out: &std::process::Output) -> String {
+    let why = String::from_utf8_lossy(&out.stderr);
+    let why = why.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("no reason given");
+    format!("tar failed ({}): {why}", out.status)
 }
 
 /// The bytes of the files `tar -tvzf` lists. GNU tar writes `mode owner/group size 2026-12-23 ..`, bsdtar (Windows'
@@ -524,7 +568,10 @@ fn copy_kiln_backup(dir: &Path, staging: &Path) -> Result<()> {
         crate::util::copy_tree(&worlds, &data.join("worlds"))?;
     }
     let meta: serde_json::Value = crate::util::read_json(&dir.join("backup.json"))?.unwrap_or_default();
-    for f in meta.get("files").and_then(|f| f.as_array()).into_iter().flatten() {
+    let Some(files) = meta.get("files").and_then(|f| f.as_array()).filter(|f| !f.is_empty()) else {
+        return Err(Error::new(ErrorCode::Schema, "the backup's backup.json lists no files, so it cannot be checked"));
+    };
+    for f in files {
         let rel = f.get("path").and_then(|p| p.as_str()).unwrap_or_default();
         crate::saves::backup_relative(rel)?;
         let copy = if rel.starts_with("worlds/") { data.join(rel) } else { staging.join(rel) };
@@ -573,17 +620,17 @@ fn new_aside(backups: &Path) -> Result<PathBuf> {
 fn plan(server: &Path, save: &Path, parts: &Unpacked, aside: &Path) -> Result<Vec<Swap>> {
     let mut swaps = Vec::new();
     let (live, kept) = (server.join("kiln").join("data"), aside.join("kiln-data"));
-    let worlds = parts.data.as_ref().map(|d| d.join("worlds")).filter(|w| w.symlink_metadata().is_ok());
     let records = |staged| Swap { staged, live: live.join("worlds"), aside: kept.join("worlds") };
     // Kiln's world records go with the save, as a whole: today's leave before the save is exchanged, also when the
     // backup holds none, and the backup's come after it. Stopped in between, no save is beside another's records.
-    if parts.save.is_some() || worlds.is_some() {
+    if parts.save.is_some() || parts.worlds.is_some() {
         swaps.push(records(None));
     }
     if let Some(staged) = &parts.save {
         let old_save = aside.join("savegame");
-        if is_link(save) && save.is_dir() {
-            // a linked save folder stays a link: today's files leave the folder it leads to, then the backup's arrive
+        if is_link(save) {
+            // a linked save folder stays a link: today's files leave the folder it leads to, then the backup's arrive.
+            // (Not the folder itself: it may be the root of a disk, or in a folder this user may not write.)
             for e in entries(save)? {
                 swaps.push(Swap { staged: None, live: e.path(), aside: old_save.join(e.file_name()) });
             }
@@ -594,8 +641,8 @@ fn plan(server: &Path, save: &Path, parts: &Unpacked, aside: &Path) -> Result<Ve
             swaps.push(Swap { staged: Some(staged.clone()), live: save.to_path_buf(), aside: old_save });
         }
     }
-    if worlds.is_some() {
-        swaps.push(records(worlds));
+    if parts.worlds.is_some() {
+        swaps.push(records(parts.worlds.clone()));
     }
     if let Some(data) = &parts.data {
         for e in entries(data)?.into_iter().filter(|e| e.file_name().to_str() != Some("worlds")) {
@@ -741,6 +788,9 @@ fn move_entry(from: &Path, to: &Path) -> std::result::Result<(), (Error, bool)> 
                 let _ = remove_entry(to);
                 return Err((e, false));
             }
+            if let Some(folder) = to.parent() {
+                let _ = crate::durable::flush_dir(folder);
+            }
             remove_entry(from).map_err(|e| (crate::util::io_at(from, "removing")(e), true))
         }
         Err(e) => Err((crate::util::io_at(from, "moving")(e), false)),
@@ -768,8 +818,13 @@ fn copy_entry(from: &Path, to: &Path) -> Result<()> {
         for e in entries(from)? {
             copy_entry(&e.path(), &to.join(e.file_name()))?;
         }
+        // not every disk can flush a folder
+        let _ = crate::durable::flush_dir(to);
         // a disk without permissions keeps its own
         let _ = std::fs::set_permissions(to, meta.permissions());
+    } else if !meta.is_file() {
+        // reading a pipe would wait for ever
+        return Err(Error::invalid(format!("{} is not a file, folder or link", from.display())));
     } else {
         // already there (what a removal that stopped halfway left), and perhaps read-only: not written again
         if real_file(to) && crate::hash::sha256_file(from)? == crate::hash::sha256_file(to)? {
