@@ -27,8 +27,7 @@ namespace Kiln.Registry;
 /// <para>The name: since 0.2.0-dev.32 this class is <c>Registries</c>. Before it, <see cref="Registry"/>, which is also its
 /// namespace's name, so code inside a <c>Kiln.*</c> namespace needed an alias; that name still works, with an obsolete
 /// warning, and goes no earlier than 1.0.</para>
-/// <para>Reading <see cref="GameFunctions"/> requires no experimental opt-in. Data registry APIs marked
-/// <c>KILNX031</c> still require an opt-in. The registries' fields and ids are listed in
+/// <para>The registries' fields and ids are listed in
 /// <c>docs/kiln/modding/registries</c>.</para>
 /// </remarks>
 /// <example><code>

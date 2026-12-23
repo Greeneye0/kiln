@@ -213,7 +213,6 @@ public sealed record SpellCombatPreview(SpellPreviewStatus Status, string? Reaso
     /// <summary>True for <see cref="SpellPreviewStatus.Ok"/>.</summary>
     public bool Ok => Status == SpellPreviewStatus.Ok;
 
-    private const string Kilnx034Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
     private static readonly PreviewValue NoHit = PreviewValue.NotApplicable(CombatPreview.HitUnit, "not evaluated");
     private IReadOnlyList<SpellAppliedEffect> _applied = [];
 
@@ -328,7 +327,6 @@ internal sealed record CombatPreviewContextParts(EntityId Actor, IReadOnlyList<P
 /// </summary>
 public static class CombatPreview
 {
-    internal const string Kilnx034Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
     internal const string HitUnit = "damage points per hit";
     // sigdb features (sigdb/symbols/server.d/combat-preview.json): the game code whose arithmetic the preview repeats
     internal const string HitCapability = "combat.preview_hit", CastCapability = "combat.preview_cast";
@@ -370,7 +368,7 @@ public static class CombatPreview
     /// the expected damage per cast, the charge and fire times and the effects the hit puts on. A perk, gem, talent or effect
     /// Kiln cannot evaluate exactly turns the numbers it touches into gaps that name it. The interval between casts and the
     /// damage per second are gaps (with proven <see cref="PreviewValue.Min"/> / <see cref="PreviewValue.Max"/> bounds for
-    /// non-channelled spells since KILNX034).
+    /// non-channelled spells).
     /// </summary>
     /// <param name="actor">The caster (a player character).</param>
     /// <param name="staff">An owned staff (in the caster's backpack, worn or held, or in one of the caster's storages), with its kiln.items stamp.</param>

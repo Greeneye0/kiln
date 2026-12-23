@@ -332,8 +332,7 @@ public static class NativeTaming
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
     /// <remarks>Lab-proven on the server (dev.32 round 2, docs/re/taming.md 9.4: with a bot player, a dog eating the bait
-    /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal). Experimental
-    /// (KILNX002) still: what a player's game shows of it (the dog's pet animation) is not seen in a real client.</remarks>
+    /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal).</remarks>
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature)
@@ -362,9 +361,7 @@ public static class NativeTaming
     /// <exception cref="ArgumentException"><paramref name="by"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4). What a player's game draws
-    /// of the step (the animal's pet animation) is still unseen in a real client, which is why
-    /// <see cref="PetStep(EntityId)"/>, with nobody named, stays experimental (KILNX002).</remarks>
+    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4).</remarks>
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature, PlayerRef by)

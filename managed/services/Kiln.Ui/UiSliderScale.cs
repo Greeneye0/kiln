@@ -149,8 +149,7 @@ public sealed unsafe partial class UiDraw
     /// <paramref name="step"/>, as does a wheel notch; the value is snapped to <paramref name="step"/> (0: none) and typed
     /// as a value. Everything else as <see cref="ValueSlider(string, ref float, float, float, float, string, UiWidgetOptions)"/>
     /// (the format, the label, the gesture, <see cref="UiWidgetState.Committed"/>). On a kiln.ui older than 0.2.0-dev.32.24
-    /// the track is linear between the scale's ends. True on every frame <paramref name="value"/> changes. Experimental
-    /// (KILNX033).
+    /// the track is linear between the scale's ends. True on every frame <paramref name="value"/> changes.
     /// </summary>
     public bool ValueSlider(string label, ref float value, UiSliderScale scale, float step = 0, string format = "", UiWidgetOptions options = default)
     {

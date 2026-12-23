@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The game-look UI's foundation for mods and Kiln's own pages (kiln.ui.theme, ThemeNative.cs): the design tokens, the one
 // UI scale, the design's type scale, the game's own UI art by its configuration's field names, nine-slice and tinted
-// drawing, and the game's UI sounds. Experimental (KILNX033) while the redesign lands in 0.2.0-dev.32.2.
+// drawing, and the game's UI sounds.
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
@@ -1146,7 +1146,7 @@ public sealed unsafe partial class UiDraw
 {
     /// <summary>Until the scope ends, <paramref name="changes"/> replace the tokens in effect for what this callback draws
     /// (Kiln's widgets, <see cref="TokenLook"/>, <see cref="StyledText"/>): <c>using (ui.TokenOverride(o)) { ... }</c>.
-    /// <see cref="UiTokenScope.Pushed"/> is false (nothing changes) without kiln.ui.theme. Experimental (KILNX033).</summary>
+    /// <see cref="UiTokenScope.Pushed"/> is false (nothing changes) without kiln.ui.theme.</summary>
     public UiTokenScope TokenOverride(UiTokenOverride changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
@@ -1157,8 +1157,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Until the scope ends, plain ImGui widgets drawn here take Kiln's game look from the tokens in effect:
-    /// opaque surfaces, square corners, the design's paddings at the UI scale, the game's font at the body size.
-    /// Experimental (KILNX033).</summary>
+    /// opaque surfaces, square corners, the design's paddings at the UI scale, the game's font at the body size.</summary>
     public UiTokenScope TokenLook()
     {
         var t = ThemeNative.T;
@@ -1167,8 +1166,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>Draws a piece of the game's art over (x0, y0)-(x1, y1) screen pixels on <paramref name="layer"/>: in nine
     /// pieces with its own border (the corners keep their shape), or as <paramref name="options"/> say; <paramref
-    /// name="tint"/> multiplies it (a white mask takes the colour). False when it is not ready: draw a flat fallback.
-    /// Experimental (KILNX033).</summary>
+    /// name="tint"/> multiplies it (a white mask takes the colour). False when it is not ready: draw a flat fallback.</summary>
     public bool NineSlice(UiGameArt art, float x0, float y0, float x1, float y1, Color? tint = null, UiLayer layer = UiLayer.Window,
         UiNineSliceOptions? options = null)
     {
@@ -1177,7 +1175,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary><see cref="NineSlice"/> for a mod's own image (<see cref="Ui.LoadImage(byte[])"/>): give its border in
-    /// <paramref name="options"/>. False when it is not drawn. Experimental (KILNX033).</summary>
+    /// <paramref name="options"/>. False when it is not drawn.</summary>
     public bool NineSliceImage(UiImage image, float x0, float y0, float x1, float y1, UiNineSliceOptions options, Color? tint = null,
         UiLayer layer = UiLayer.Window)
     {
@@ -1187,8 +1185,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Text in one of the game's or Kiln's text styles (<c>GameTextStyle.Ui*</c>: the design's type scale at the
-    /// UI scale and the player's text scale) at (x, y) screen pixels on <paramref name="layer"/>; size 0 = the style's.
-    /// Experimental (KILNX033).</summary>
+    /// UI scale and the player's text scale) at (x, y) screen pixels on <paramref name="layer"/>; size 0 = the style's.</summary>
     public void StyledText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left,
         UiLayer layer = UiLayer.Window)
     {
@@ -1212,7 +1209,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>The size in pixels <see cref="StyledText"/> draws <paramref name="text"/> at; (0, 0) outside a draw
-    /// callback or without kiln.ui.theme. Experimental (KILNX033).</summary>
+    /// callback or without kiln.ui.theme.</summary>
     public (float Width, float Height) MeasureStyledText(string text, GameTextStyle style, float size = 0)
     {
         var t = ThemeNative.T;

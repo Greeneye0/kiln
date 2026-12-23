@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The option, content and result types of Kiln's game-look widgets (UiDrawWidgets.cs, over kiln.ui.widgets:
-// WidgetsNative.cs), the scroll list's state (UiScrollList) and the widgets' input facts (UiWidgets.Input). Experimental
-// (KILNX033) while the redesign lands in 0.2.0-dev.32.2.
+// WidgetsNative.cs), the scroll list's state (UiScrollList) and the widgets' input facts (UiWidgets.Input).
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 

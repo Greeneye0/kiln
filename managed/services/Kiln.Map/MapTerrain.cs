@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The terrain heights the game's world map is drawn from (kiln#330, 0.2.0-dev.33.17, experimental KILNX002). Read-only,
+// The terrain heights the game's world map is drawn from (kiln#330, 0.2.0-dev.33.17). Read-only,
 // from the client's own data through kiln.assets: the UI texture parts `_map_shader_parameters_baseHeight` (R16, 1280 x
 // 1280 coarse nodes 8 m apart, value / 65535 * 4096 m) and `DetailHeight(x,y)` (BC4, 10 x 10 tiles of 1024 x 1024: one
 // 8-bit offset a metre, byte - 127.5 m; tile x west to east, y south to north). The recipe is the launcher's
@@ -13,7 +13,7 @@ namespace Kiln;
 
 /// <summary>The terrain heights the game's world map is drawn from, in metres, on a game client: the world's own ground
 /// as the game ships it (one height a metre), not caves, overhangs, player building or terraforming. Read-only. Since
-/// 0.2.0-dev.33.17 (kiln#330), experimental (<c>KILNX002</c>): read with the launcher's recipe from the game's map data.
+/// 0.2.0-dev.33.17 (kiln#330): read with the launcher's recipe from the game's map data.
 /// Compared with the ground in the game on 0.2.0-dev.33.24: half of 1,050 points within 0.55 m, 90 % within 2 m; flat
 /// ground is about half a metre above these heights (<see cref="HeightAt"/>).</summary>
 /// <remarks>The first call looks the map's textures up among the game's UI textures and loads the coarse heights (about

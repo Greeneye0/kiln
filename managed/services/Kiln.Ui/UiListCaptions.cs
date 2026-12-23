@@ -63,7 +63,7 @@ public sealed unsafe partial class UiDraw
     /// (<paramref name="caption"/> in gold capitals, the diamond-tipped rule, <paramref name="trailing"/> muted at its right
     /// end); it scrolls with the rows and is never focused, selected or clicked. Name its row in
     /// <see cref="UiScrollList.SetCaptions"/> so the selection steps over it. Outside a list it is
-    /// <see cref="SectionDivider"/>. Since 0.2.0-dev.32.24 (an older kiln.ui draws a plain row). Experimental (KILNX033).
+    /// <see cref="SectionDivider"/>. Since 0.2.0-dev.32.24 (an older kiln.ui draws a plain row).
     /// </summary>
     public void ListCaption(string caption, string? trailing = null)
     {

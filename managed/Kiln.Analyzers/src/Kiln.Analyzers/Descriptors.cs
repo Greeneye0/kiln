@@ -266,14 +266,14 @@ public static class Descriptors
         "Window of a mod built for the game look does not say ClassicLook",
         "'{0}' does not say ClassicLook, and this mod is built for mod API {1}: the window draws in the game's look at the game's UI scale " +
         "with 21-unit text, where a mod built before 0.2.35 drew the classic look at the display's scale; a window sized from the font size " +
-        "or in fixed pixels comes out larger than it did. Keep the earlier look with ClassicLook = true (KILNX033), or size the window in " +
+        "or in fixed pixels comes out larger than it did. Keep the earlier look with ClassicLook = true, or size the window in " +
         "layout units (ui.Scale); if the game look is what you want, silence KILN150",
         Ui, DiagnosticSeverity.Warning,
         "Since mod API 0.2.35 (0.2.0-dev.32.2) a window or screen of a mod built for it draws in the game's look: the game's UI scale, " +
         "its frame and title row, and text of 21 UI units. A mod made for an older mod API keeps the classic look at the display's scale " +
         "(ImGui's title bar, no frame). Rebuilding a mod on a newer SDK moves it across that line without any change in its code, and a " +
         "window laid out from the font size or in fixed pixels then comes out larger on the player's screen. UiWindowOptions.ClassicLook " +
-        "and UiScreenOptions.ClassicLook (KILNX033) draw the window as before; sizing it in layout units (ui.Scale) suits the game look. " +
+        "and UiScreenOptions.ClassicLook draw the window as before; sizing it in layout units (ui.Scale) suits the game look. " +
         "A warning, never an error: setting ClassicLook either way, a Theme, or UiStyle.Kiln says the look was chosen.");
 
     private const string Blocks = "Kiln.Blocks";

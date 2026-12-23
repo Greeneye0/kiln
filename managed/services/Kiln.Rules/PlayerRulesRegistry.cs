@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
 
-// Kiln.Registry's declared registries are experimental (KILNX031); Kiln's own binders use them by design
 #pragma warning disable KILNX031
 
 namespace Kiln;

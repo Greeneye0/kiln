@@ -169,7 +169,7 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 /// knowledge its journal shows, and these read it through the client's own journal code, so a client-only mod (a map,
 /// a lore tracker) knows what the player has found without a server part. Read-only: nothing is sent to the server, and
 /// the client sees what the server has sent it. On the server use <see cref="Knowledge.Query"/>. Since
-/// 0.2.0-dev.33.17 (kiln#329). Experimental (<c>KILNX002</c>): checked against every client build's code, and
+/// 0.2.0-dev.33.17 (kiln#329). Checked against every client build's code, and
 /// in the game on 0.2.0-dev.33.24, hosting and joined, where it matched the server.</summary>
 public static unsafe class LocalJournal
 {

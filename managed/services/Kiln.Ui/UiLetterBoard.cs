@@ -5,7 +5,6 @@
 // main action. A key adds its character at once (the game's textEnter sound), Delete takes the last one (textDelete).
 // Controller shortcuts as on the platforms' own keyboards: X / Square deletes, Y / Triangle adds a space, LT switches
 // capitals, Start / Options submits, B / Circle cancels. A keyboard can type into the text directly; Enter there submits.
-// Experimental (KILNX033) while the redesign lands.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;

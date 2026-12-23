@@ -200,70 +200,70 @@ public enum UiKey : uint
     GamepadStart,
     /// <summary>The gamepad's Back button.</summary>
     GamepadBack,
-    /// <summary>The gamepad's left trigger, pulled (from 30 of 255, as key bindings count it). Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's left trigger, pulled (from 30 of 255, as key bindings count it).</summary>
     GamepadLT,
-    /// <summary>The gamepad's right trigger, pulled. Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's right trigger, pulled.</summary>
     GamepadRT,
-    /// <summary>The right face button (Xbox B, PlayStation Circle): Back. Experimental (KILNX033).</summary>
+    /// <summary>The right face button (Xbox B, PlayStation Circle): Back.</summary>
     GamepadB,
-    /// <summary>The letter A (the key in its place on the player's layout). Since 0.2.0-dev.32.24, not while a text field has the keyboard; prefer a window key the player can change (<see cref="KeyBindings.RegisterWindowKey"/>). Experimental (KILNX033).</summary>
+    /// <summary>The letter A (the key in its place on the player's layout). Since 0.2.0-dev.32.24, not while a text field has the keyboard; prefer a window key the player can change (<see cref="KeyBindings.RegisterWindowKey"/>).</summary>
     A = 23,
-    /// <summary>The letter B, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter B, as <see cref="A"/>.</summary>
     B = 24,
-    /// <summary>The letter C, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter C, as <see cref="A"/>.</summary>
     C = 25,
-    /// <summary>The letter D, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter D, as <see cref="A"/>.</summary>
     D = 26,
-    /// <summary>The letter E, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter E, as <see cref="A"/>.</summary>
     E = 27,
-    /// <summary>The letter G, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter G, as <see cref="A"/>.</summary>
     G = 29,
-    /// <summary>The letter H, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter H, as <see cref="A"/>.</summary>
     H = 30,
-    /// <summary>The letter I, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter I, as <see cref="A"/>.</summary>
     I = 31,
-    /// <summary>The letter J, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter J, as <see cref="A"/>.</summary>
     J = 32,
-    /// <summary>The letter K, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter K, as <see cref="A"/>.</summary>
     K = 33,
-    /// <summary>The letter L, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter L, as <see cref="A"/>.</summary>
     L = 34,
-    /// <summary>The letter M, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter M, as <see cref="A"/>.</summary>
     M = 35,
-    /// <summary>The letter N, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter N, as <see cref="A"/>.</summary>
     N = 36,
-    /// <summary>The letter O, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter O, as <see cref="A"/>.</summary>
     O = 37,
-    /// <summary>The letter P, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter P, as <see cref="A"/>.</summary>
     P = 38,
-    /// <summary>The letter Q, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter Q, as <see cref="A"/>.</summary>
     Q = 39,
-    /// <summary>The letter R, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter R, as <see cref="A"/>.</summary>
     R = 40,
-    /// <summary>The letter S, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter S, as <see cref="A"/>.</summary>
     S = 41,
-    /// <summary>The letter T, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter T, as <see cref="A"/>.</summary>
     T = 42,
-    /// <summary>The letter U, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter U, as <see cref="A"/>.</summary>
     U = 43,
-    /// <summary>The letter V, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter V, as <see cref="A"/>.</summary>
     V = 44,
-    /// <summary>The letter W, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter W, as <see cref="A"/>.</summary>
     W = 45,
-    /// <summary>The letter X, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter X, as <see cref="A"/>.</summary>
     X = 46,
-    /// <summary>The letter Y, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter Y, as <see cref="A"/>.</summary>
     Y = 47,
-    /// <summary>The letter Z, as <see cref="A"/>. Experimental (KILNX033).</summary>
+    /// <summary>The letter Z, as <see cref="A"/>.</summary>
     Z = 48,
     // 49 is Kiln's own Mouse4 slot (KeyMouseBack) and 54 is Mouse5 (KeyMouseForward), not mods' keys.
-    /// <summary>The gamepad's D-pad up. Since the next release; a kiln-ui.dll older than that answers false. Claim it (<c>claim: true</c>) to keep it from moving the focus. Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's D-pad up. Since the next release; a kiln-ui.dll older than that answers false. Claim it (<c>claim: true</c>) to keep it from moving the focus.</summary>
     GamepadDpadUp = 50,
-    /// <summary>The gamepad's D-pad down, as <see cref="GamepadDpadUp"/>. Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's D-pad down, as <see cref="GamepadDpadUp"/>.</summary>
     GamepadDpadDown = 51,
-    /// <summary>The gamepad's D-pad left, as <see cref="GamepadDpadUp"/>. Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's D-pad left, as <see cref="GamepadDpadUp"/>.</summary>
     GamepadDpadLeft = 52,
-    /// <summary>The gamepad's D-pad right, as <see cref="GamepadDpadUp"/>. Experimental (KILNX033).</summary>
+    /// <summary>The gamepad's D-pad right, as <see cref="GamepadDpadUp"/>.</summary>
     GamepadDpadRight = 53,
 }
 
@@ -560,9 +560,9 @@ public enum UiFont : uint
     Game = 1,
     /// <summary>The game's UI font, bold: what its page titles use.</summary>
     GameBold = 2,
-    /// <summary>The game's UI font, italic (muted notes, placeholders). Experimental (KILNX033).</summary>
+    /// <summary>The game's UI font, italic (muted notes, placeholders).</summary>
     GameItalic = 3,
-    /// <summary>The game's UI font, bold italic. Experimental (KILNX033).</summary>
+    /// <summary>The game's UI font, bold italic.</summary>
     GameBoldItalic = 4,
 }
 
