@@ -700,6 +700,14 @@ void load(const TypeDb& db) {
 bool can_count(std::string* why) {
     if (!layout_why.empty()) return *why = layout_why, false;
     if (!world_has_stages()) return *why = "kiln.world has no program wraps here", false;
+    // kiln.world decides both rows when it starts, before any resource is served
+    const bool client = api && api->side && api->side() == KILN_SIDE_CLIENT;
+    for (const char* row : {"systems.wraps", "systems.wraps.client"}) {
+        KilnCapRow is{};
+        is.size = sizeof is;
+        if ((!client && std::string_view(row) != "systems.wraps") || !caps || !caps->find || caps->find(str(row), &is) != KILN_OK) continue;
+        if (is.state == KILN_CAP_UNAVAILABLE) return *why = std::string(row) + " is off: " + std::string(is.text.ptr ? is.text.ptr : "", is.text.ptr ? is.text.len : 0), false;
+    }
     return true;
 }
 
