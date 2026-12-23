@@ -392,6 +392,7 @@ void Engine::on_worker_after(void* ctx, bool owned) {
         }
     }
     if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
+    if (t_auth.swapped && t_auth.ctx == ctx) put<const uint8_t*>(ctx, layout.ctx_commands, t_auth.own_list);  // defensive: as on_commands_after
     t_auth = Auth{};
 }
 

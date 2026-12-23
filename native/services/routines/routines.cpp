@@ -860,7 +860,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
     const bool travelling = g_book.commit(&where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
-    g_listening.store(g_book.attending(), std::memory_order_release);
+    if (!g_listening.exchange(g_book.attending(), std::memory_order_acq_rel)) take_sent();  // a job of the last world's end may have left some
     g_pending_publish = true;
     if (!late || !travelling) publish_step(tick, nullptr);
 }

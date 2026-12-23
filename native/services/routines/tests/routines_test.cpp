@@ -3556,6 +3556,21 @@ void test_driven_nothing_kept_outlives_him() {
         for (int i = 0; i < 20; ++i) r.step();
         CHECK(r.v.took.empty());
     }
+    // a look that could not read which generation he is says nothing: he is the same, until one says he is another
+    Driven look;
+    look.body = 5ull << 32 | 1;
+    look.step();
+    look.tell(1, 1);
+    look.step();
+    look.body = 1;
+    look.step();
+    CHECK_EQ(look.kept(), 1u);
+    look.body = 5ull << 32 | 1;
+    look.step();
+    CHECK_EQ(look.kept(), 1u);
+    look.body = 6ull << 32 | 1;
+    look.step();
+    CHECK_EQ(look.kept(), 0u);
     // the world stops: nothing goes into the next, and the stopping thread reads nothing of him
     Driven world;
     world.tell(1, 1);

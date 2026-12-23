@@ -772,6 +772,15 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
     return !travel_slots_.empty();
 }
 
+namespace {
+
+// Since 1.0: a look that could not read the generation is no sign of another body.
+bool same_body(uint64_t a, uint64_t b) {
+    return static_cast<uint32_t>(a) == static_cast<uint32_t>(b) && (!(a >> 32) || !(b >> 32) || a >> 32 == b >> 32);
+}
+
+}  // namespace
+
 // Since 1.0, Pre: who of the villagers in away_ has a worker the game calls in this step, and what was kept for him goes to
 // his list entry then. One who is gone, or is another body now, takes nothing with him.
 void Book::attend(std::vector<Bind>& binds, const Resolver& where) {
@@ -787,11 +796,11 @@ void Book::attend(std::vector<Bind>& binds, const Resolver& where) {
             it = away_.erase(it);
             continue;
         }
-        if (a.body != now.body) {
+        if (!same_body(a.body, now.body)) {
             if (a.body && h != holds_.end()) h->second.runtime->quiet = 0, h->second.rested = false;
             a = Away{};
-            a.body = now.body;
         }
+        if (!(a.body >> 32)) a.body = now.body;
         a.out = !now.called;
         const bool waiting = a.kept && a.kept->count;
         if (a.out || (!waiting && rests)) {
@@ -834,7 +843,7 @@ void Book::hear(const std::vector<Command>& sent) {
 // and an owner that goes are the book's own to know (commit, worker_rests).
 bool Book::still_rests(uint32_t npc_id, const Away& a) const {
     Stance now;
-    return !(a.kept && a.kept->count) && look_ && look_(npc_id, now) && now.body == a.body && now.idle && !now.talking;
+    return !(a.kept && a.kept->count) && look_ && look_(npc_id, now) && same_body(a.body, now.body) && now.idle && !now.talking;
 }
 
 void Book::publish(uint64_t step, const Locator* locate) {

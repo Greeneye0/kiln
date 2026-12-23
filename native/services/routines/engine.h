@@ -158,7 +158,7 @@ struct Kept {
         if (count == kMost) drop_first(), ++lost;
         std::memcpy(events[count++], event, commands::kSize);
     }
-    void drop_first() noexcept { std::memmove(events[0], events[1], --count * size_t{commands::kSize}); }
+    void drop_first() noexcept { std::memmove(events, events + 1, --count * sizeof events[0]); }
 
     // The list ProcessCommands walks instead of the step's own while a kept command is handed over.
     alignas(16) uint8_t block[commands::kBlock] = {};

@@ -69,7 +69,7 @@ using Locator = std::function<bool(uint32_t npc_id, Fix& out)>;
 // Since 1.0: a villager as the server world has him, read on the tick thread between steps and never through his worker: a
 // brain drives him with his SteeringAgent taken, and the game calls the worker only for villagers who have one.
 struct Stance {
-    uint64_t body = 0;     // which entity he is, with its generation: another one is another body
+    uint64_t body = 0;     // which entity he is, with its generation in the upper half (0: not known in this look)
     bool called = false;   // he has what his worker's program asks for: the game calls it for him in this step
     bool idle = false;     // the game's Idle
     bool talking = false;  // a talk with a player: turning to them, greeting, playing a conversation
