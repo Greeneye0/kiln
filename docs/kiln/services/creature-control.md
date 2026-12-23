@@ -321,6 +321,15 @@ broken off. It is watch-only. `Falling` is a new phase: the creature is off the 
 the air, or a touchdown over an edge) and ends up `Grounded` or `Airborne`. Only `ReadFlight`, rides and the event report
 it; `InspectFlight` keeps saying `LostAuthority` there.
 
+**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back while the terrain or the scene
+around the creature isn't loaded, for example when the players near it are suddenly far away. It holds the creature in its
+place then. The flight waits with its orders, `ReadFlight` says `NotReady` in the phase `Airborne`, and it goes on by itself
+once the creature is ready again. After 30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at
+once.
+
+**kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
+goes on, with the reason, the speed, the height and the place.
+
 **A flight that uses only the older calls keeps their rules** (`StartFlight`, `StartMomentumFlight`, `DriveFlight`,
 `InspectFlight`, `LandFlight`), whatever other mods on the server do. Knocked out of the air it is over: `LostAuthority`, also in
 the event, until there is a new lease. A take-off that timed out isn't tried again under the same lease, and a body that

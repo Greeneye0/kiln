@@ -61,7 +61,15 @@ static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_ridden_cap = KILN_CAP_REASON_SESSION;
 static std::string g_last_ridden_text, g_last_landing_text;
 
-void logf(int32_t, const char*, ...) {}
+static std::vector<std::string> g_log;  // what the service said, a line each
+void logf(int32_t, const char* fmt, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(line, sizeof line, fmt, args);
+    va_end(args);
+    g_log.emplace_back(line);
+}
 bool on_tick() { return true; }
 bool ground_lifetime_ready() { return g_ground_covered; }
 bool world_stopping(uint64_t) { return g_world_stopping_flag; }
@@ -4122,6 +4130,267 @@ void test_knocked_down_while_landing() {
     CHECK(s.phase == KILN_FLIGHT_GROUNDED && s.result == KILN_FLIGHT_ACCEPTED);
 }
 
+// The lines about a flight since the last call.
+std::vector<std::string> flight_lines() {
+    std::vector<std::string> out;
+    for (const auto& line : g_log)
+        if (line.starts_with("flight of ")) out.push_back(line);
+    g_log.clear();
+    return out;
+}
+bool says(const std::vector<std::string>& lines, size_t count, std::string_view what) {
+    const bool ok = lines.size() == count && count && lines.back().find(what) != std::string::npos;
+    if (!ok) {
+        std::fprintf(stderr, "expected %zu line(s), the last with \"%.*s\"; got %zu\n", count, static_cast<int>(what.size()),
+                     what.data(), lines.size());
+        for (const auto& line : lines) std::fprintf(stderr, "  %s\n", line.c_str());
+    }
+    return ok;
+}
+
+// The terrain or the scene at the body isn't loaded for a moment: the game takes its ready flag away, holds it in its
+// place, and gives the flag back by itself. The flight waits through that, and only a real loss ends it.
+void test_flight_waits_for_a_body_that_is_not_ready() {
+    constexpr uint64_t kAway = kFlyingBit, kBack = kReadyBit | kFlyingBit;
+    for (const bool momentum : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3400);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3400, momentum ? h.momentum_profile() : h.hover_profile());
+        steered(h, 3400, 8);
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3400);
+        flight_lines();
+        body.actor_flags = kAway;
+        h.ray_reason = "NotLoaded";
+        for (int i = 0; i < 60 * 5; ++i) {  // longer than the seat's 2 s and than the reloads seen in the game
+            steered(h, 3400);
+            const auto r = h.read(a);
+            const auto s = h.inspect(a);
+            const bool waits = r.step == h.step && r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_NOT_READY &&
+                               r.take_off == KILN_FLIGHT_NOT_READY && s.phase == KILN_FLIGHT_AIRBORNE &&
+                               s.result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3400);
+            CHECK(waits);
+            if (!waits) break;
+            // the orders stay in force: the body goes on with the newest one once its place is there again
+            CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+            h.tick();
+            CHECK(h.invoke_store(true, 3400).velocity.x == 15);
+        }
+        CHECK(h.drive(a, {0, 0, 0}) == KILN_FLIGHT_ACCEPTED);  // the seat's own order counts too
+        // no landing begins from there
+        CHECK(h.land(a).refusal == KILN_LANDING_PENDING && h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_PENDING);
+        const KilnVec3 site{0, 0, 0};
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_NOT_READY);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(says(flight_lines(), 1, "not ready for gameplay"));
+        body.actor_flags = kBack;
+        h.ray_reason = nullptr;
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3400);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.invoke_store(true, 3400).velocity.x == 15);
+        CHECK(says(flight_lines(), 1, "ready again"));
+    }
+}
+
+// It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.
+void test_flight_ends_when_nobody_can_steer() {
+    // dead: in the same step, also for a body that isn't ready
+    for (const uint64_t dead : {kReadyBit | kFlyingBit | kDeadBit, kFlyingBit | kDeadBit}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3401);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3401, h.hover_profile());
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3401, 3);
+        flight_lines();
+        body.actor_flags = dead;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.read(a).result == KILN_FLIGHT_NO_AUTHORITY);
+        CHECK(h.fly(a, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY && !flight_owns_body(3401));
+        h.tick(100);
+        const auto lines = flight_lines();  // one line on the change, none per step
+        CHECK(says(lines, 1, "dead") && lines[0].find("Airborne -> LostAuthority") != std::string::npos);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3410);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3410, h.hover_profile());
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3410, 3);
+        flight_lines();
+        body.actor_flags = kFlyingBit;
+        h.tick(60 * 29);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        // ready for a step starts the time anew
+        body.actor_flags = kReadyBit | kFlyingBit;
+        h.tick();
+        body.actor_flags = kFlyingBit;
+        h.tick(60 * 29);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        flight_lines();
+        h.tick(60 * 2);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.read(a).result == KILN_FLIGHT_NO_AUTHORITY);
+        CHECK(says(flight_lines(), 1, "not ready for gameplay for 30 s"));
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3411);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3411, h.hover_profile());
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3411, 3);
+        flight_lines();
+        body.actor_flags = kFlyingBit;  // not ready, and then a component goes too: that is no wait
+        h.tick();
+        body.has_dynamic = false;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+        CHECK(says(flight_lines(), 2, "component"));
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3412);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3412, h.hover_profile());
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3412, 3);
+        flight_lines();
+        body.exists = false;
+        h.tick(5);
+        CHECK(h.read(a).result == KILN_FLIGHT_NO_AUTHORITY && !flight_owns_body(3412));
+        CHECK(says(flight_lines(), 1, "lease"));
+    }
+    // Knocked down: one line for the fall, none while it lasts, and it waits there as well.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3413);
+        body.position = {0, 30, 0};
+        const auto a = flying(h, 3413, h.hover_profile());
+        CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, 3413, 3);
+        flight_lines();
+        body.actor_flags = kReadyBit;
+        h.tick(10);
+        const auto lines = flight_lines();
+        CHECK(says(lines, 1, "no longer flying") && lines[0].find("Airborne -> Falling") != std::string::npos);
+        body.actor_flags = 0;
+        h.tick(60);
+        CHECK(h.read(a).phase == KILN_FLIGHT_FALLING);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+    }
+    // A take-off that never gets off the ground.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3414);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.collider_enabled = false;
+        const auto a = h.authority_of(h.grant_lease(3414));
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        flight_lines();
+        h.tick(55, 12);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
+        const auto lines = flight_lines();
+        CHECK(says(lines, 1, "10 s") && lines[0].find("TakingOff -> TimedOut") != std::string::npos);
+    }
+    // A flight that never used a call of 33.28 ends at once, as in 33.27. Only the line is new.
+    for (const bool followed : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3415);
+        body.position = {0, 20, 0};
+        const auto a = armed(h, 3415);
+        h.tick();
+        if (followed) h.look(a);
+        flight_lines();
+        body.actor_flags = kFlyingBit;
+        h.tick();
+        if (followed) h.look(a);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
+        CHECK(says(flight_lines(), 1, "not ready for gameplay"));
+        body.actor_flags = kReadyBit | kFlyingBit;
+        h.tick(5);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3415));
+    }
+}
+
+// A landing that is under way stands still meanwhile: none of its times runs out.
+void test_landing_waits_for_a_body_that_is_not_ready() {
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3420);
+        body.position = {0, 5, 0};
+        body.collider_ground_distance = 5;
+        const auto a = flying(h, 3420, h.hover_profile());
+        CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+        steered(h, 3420, 8);
+        CHECK(h.land(a).refusal == KILN_LANDING_OK);
+        steered(h, 3420);
+        body.actor_flags = kFlyingBit;
+        h.ray_reason = "NotLoaded";
+        for (int i = 0; i < 60 * 6; ++i) steered(h, 3420);
+        auto r = h.read(a);
+        CHECK(r.phase == KILN_FLIGHT_LANDING && r.result == KILN_FLIGHT_NOT_READY && h.stops() == 0);
+        body.actor_flags = kReadyBit | kFlyingBit;
+        h.ray_reason = nullptr;
+        for (int i = 0; i < 30; ++i) steered(h, 3420);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        // the stop is out and the ground goes: it still ends on the ground, not as a time-out
+        body.position = {0, 0.05, 0};
+        body.collider_ground_distance = 0.01f;
+        body.velocity = {};
+        for (int i = 0; i < 10 && !h.stops(); ++i) steered(h, 3420);
+        CHECK(h.stops() == 1);
+        body.actor_flags = 0;
+        h.tick(60 * 6);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3421);
+        body.position = {0, 10, 0};
+        body.velocity = {12, 0, 0};
+        body.collider_ground_distance = 10;
+        const auto a = flying(h, 3421, h.momentum_profile(20, 8, 20, 24, 2, 90));
+        steered(h, 3421, 2);
+        CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+        steered(h, 3421);
+        body.actor_flags = kFlyingBit;
+        h.ray_reason = "NotLoaded";
+        for (int i = 0; i < 60 * 6; ++i) steered(h, 3421);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && h.read(a).result == KILN_FLIGHT_NOT_READY);
+        CHECK(h.fly(a, {11, -2, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.invoke_store(true, 3421).velocity.x == 11);
+        body.actor_flags = kReadyBit | kFlyingBit;
+        h.ray_reason = nullptr;
+        steered(h, 3421, 3);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && h.stops() == 0);
+        CHECK(h.cancel(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+    }
+}
+
 // Many flyers share one volume answer a step: every one gets its landing answer, and every landing goes on.
 void test_many_flyers_share_the_query() {
     constexpr int kFlyers = 10;
@@ -4543,6 +4812,9 @@ int main() {
     test_running_take_off_without_its_event();
     test_over_but_in_the_air();
     test_knocked_down_while_landing();
+    test_flight_waits_for_a_body_that_is_not_ready();
+    test_flight_ends_when_nobody_can_steer();
+    test_landing_waits_for_a_body_that_is_not_ready();
     test_many_flyers_share_the_query();
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();

@@ -184,7 +184,8 @@ public readonly record struct FlightReading
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
-    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits. Null only in an empty
+    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits, and while an
+    /// <see cref="FlightPhase.Airborne"/> flight waits for a body that isn't ready for gameplay. Null only in an empty
     /// value.</summary>
     public FlightResult? Result { get; init; }
 

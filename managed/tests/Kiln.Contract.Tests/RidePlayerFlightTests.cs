@@ -40,6 +40,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         public bool EngineFlies;            // the engine flies the body by itself: no flight of Kiln's
         public FlightResult Refusal;        // the service reads nothing: gone (Unavailable), or it no longer lets the lease (NoAuthority)
         public bool ReadFails;              // read_flight answers an error
+        public bool BodyWaits;              // the body isn't ready for gameplay: the flight waits, no order reaches the engine
         public LandingRefusal Below = LandingRefusal.None;  // what the reading says about the ground below
         public bool TouchingDown;           // the engine owns the touchdown: a landing can't be broken off any more
         public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads, Looks;
@@ -375,7 +376,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         S.Drives++;
         S.Move = command->Move;
         S.LastOrder = "direction";
-        *result = (uint)(S.Phase == FlightPhase.Airborne ? FlightResult.Accepted : FlightResult.NotReady);
+        *result = (uint)(S.Phase == FlightPhase.Airborne && !S.BodyWaits ? FlightResult.Accepted : FlightResult.NotReady);
         return 0;
     }
 
@@ -397,6 +398,11 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         CreatureControlNative.FlightState* state)
     {
         S.OldLands++;
+        if (S.BodyWaits)
+        {
+            State(state, S.Phase, (uint)FlightResult.NotReady);
+            return 0;
+        }
         S.Phase = FlightPhase.Landing;
         State(state, S.Phase, (uint)FlightResult.Accepted);
         return 0;
@@ -452,7 +458,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
             Size = (uint)sizeof(CreatureControlNative.FlightReadingReply),
             Phase = (uint)phase,
             Result = (uint)(!S.Flight || phase == FlightPhase.Grounded ? FlightResult.NotStarted
-                : phase is FlightPhase.TakingOff or FlightPhase.Airborne ? FlightResult.Accepted
+                : phase is FlightPhase.TakingOff or FlightPhase.Airborne && !S.BodyWaits ? FlightResult.Accepted
                 : phase == FlightPhase.LostAuthority ? FlightResult.NoAuthority : FlightResult.NotReady),
             TakeOff = (uint)(phase == FlightPhase.Grounded || !S.Flight ? FlightResult.Accepted : FlightResult.NotReady),
             Step = ++S.Step,
@@ -1095,6 +1101,72 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         S.Phase = FlightPhase.Grounded;
         Step();
         Assert.Equal((RideStatus.Active, ground + 1), (Now(id).Status, S.GroundDrives));
+    }
+
+    // The place around the creature isn't loaded for a moment: the native flight waits and says when it is over. The seat's
+    // two seconds are for a flight that doesn't answer at all, and the rider can get off meanwhile.
+    [Theory]
+    [InlineData(FlightResult.Accepted)]
+    [InlineData(FlightResult.NotReady)]
+    [InlineData(FlightResult.LandingAborted)]
+    public void ACreatureThatIsNotReadyKeepsTheRideAndTheRiderCanGetOff(FlightResult inspected)
+    {
+        var id = Ride();
+        Fly(id);
+        S.BodyWaits = true;
+        S.InspectResult = (uint)inspected;
+        Step(60 * 10);
+        Assert.Equal((RideStatus.Active, FlightPhase.Airborne), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((FlightResult?)FlightResult.NotReady, RideSeats.ReadFlight(id).Result);
+        var stays = RideSeats.End(id);  // no place to land is known there
+        Assert.Equal((RideStatus.Active, RideReason.ProtectionUnavailable), (stays.Status, stays.Reason));
+        S.BodyWaits = false;
+        S.InspectResult = (uint)FlightResult.Accepted;
+        Step(3);
+        Assert.Equal(RideStatus.Active, Now(id).Status);
+        S.BodyWaits = true;
+        Step(3);
+        RideSeats.EndAs(id, RideExit.SafeFall);
+        Step(2);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (Now(id).Status, Now(id).Reason));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("closed by Kiln", StringComparison.Ordinal));
+    }
+
+    // A ride Kiln closes says so once, with where that came from. One a mod or a player ends doesn't.
+    [Fact]
+    public void ARideThatKilnClosesSaysWhereThatCameFrom()
+    {
+        string Line(RideSessionId ride) =>
+            Assert.Single(Backend.Lines, l => l.Contains($"ride {ride} ", StringComparison.Ordinal) && l.Contains("closed by Kiln", StringComparison.Ordinal));
+
+        var lost = Ride();
+        Fly(lost);
+        S.Phase = FlightPhase.LostAuthority;
+        Step(5);
+        Assert.Equal(RideReason.AuthorityLost, Now(lost).Reason);
+        Assert.Contains("AuthorityLost, from the drive step: the flight lost the creature", Line(lost));
+
+        (S.Attachment, S.Flight, S.Phase) = (AttachmentStatus.Pending, false, FlightPhase.Grounded);
+        var stuck = Ride();
+        Fly(stuck);
+        S.InspectResult = (uint)FlightResult.NotReady;  // no order reaches the engine, and the reading knows no reason
+        Step(60 * 3);
+        Assert.Equal(RideReason.TimedOut, Now(stuck).Reason);
+        Assert.Contains("TimedOut, from the drive step: the flight", Line(stuck));
+
+        (S.Attachment, S.Flight, S.Phase, S.InspectResult) = (AttachmentStatus.Pending, false, FlightPhase.Grounded, 0);
+        var gone = Ride();
+        S.Attachment = AttachmentStatus.Ended;
+        S.Loss = AttachmentReason.ParentDied;
+        Step(3);
+        Assert.Contains("Stale, from the attachment", Line(gone));
+
+        (S.Attachment, S.Loss) = (AttachmentStatus.Pending, default);
+        var left = Ride();
+        RideSeats.EndAs(left, RideExit.LetGo);
+        Step(3);
+        Assert.Equal(RideReason.Voluntary, Now(left).Reason);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains($"ride {left} ", StringComparison.Ordinal));
     }
 
     [Theory]

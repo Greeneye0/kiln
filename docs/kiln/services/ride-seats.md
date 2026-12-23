@@ -174,6 +174,7 @@ The creature's lease is released in every case.
 | The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
 | An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |
 | Another lease takes over | `SafeFall` | belongs to the winner | `Ended`, `AuthorityLost` |
+| The place around the creature isn't loaded for a moment | stays seated; `SafeFall` and `LetGo` work | waits and goes on, for at most 30 seconds | `Active`; `ReadFlight(ride).Result` is `NotReady` |
 | Flight stops being available | `SafeFall` | hovers | `Ended`, `Unavailable` |
 | The rider's action hold is lost | `SafeFall` | stays in the air | `Ended`, `ActionsUnavailable` |
 | The rider dies | the game's death and respawn | stays in the air | `Ended`, `Stale` |
@@ -269,6 +270,8 @@ Once the seat closes, the rider can board again immediately. Boarding cancels an
 and keeps the same rider protected. A recovery fault pauses new rides only while someone is still mounted.
 Kiln logs the pause and automatically lifts it when the last rider is off. A missing service must still
 return before riding works. See [rider recovery](../../re/rider-recovery.md) for the native checks.
+
+When Kiln closes a ride by itself, kiln.log has one line with the reason and where it came from (since 0.2.0-dev.33.28).
 
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
 `rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.
