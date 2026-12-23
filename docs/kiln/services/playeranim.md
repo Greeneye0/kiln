@@ -158,6 +158,8 @@ login incarnation from the server's player records.
 Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creature's animation graph blends by
 (`HoldGraphInput`, `SetGraphInput`, `GraphInputOf`, `GraphStateOf`; capability `creatures.animation`):
 [a creature's numbers from C#](../modding/animations.md#a-creatures-numbers-from-c).
+`ActorAnimations.Restart` begins the look a creature shows again from its first picture
+([the same look again](../modding/animations.md#the-same-look-again)).
 
 ## Looping player poses
 
