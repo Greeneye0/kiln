@@ -65,7 +65,12 @@ from .mods_sync import (
     sync_modpack,
     sync_mods_directory,
 )
-from .updater import apply_coordinated_update, resolve_kilnctl_bin, warn_if_image_outdated
+from .updater import (
+    apply_coordinated_update,
+    resolve_kilnctl_bin,
+    retire_stale_staged_kilnctl,
+    warn_if_image_outdated,
+)
 
 REFUSAL_EXIT_CODES = (1, 2, 3)
 RESTART_EXIT_CODE = 75
@@ -1036,6 +1041,7 @@ class ServerManager:
 
     def _bootstrap_config(self) -> int:
         self.ensure_layout()
+        retire_stale_staged_kilnctl(self.dirs["state"], self.environ)
         cfg = sync_enshrouded_server_json(
             self.dirs["server"], self.dirs["config"], self.dirs["state"], self.environ
         )

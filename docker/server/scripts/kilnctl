@@ -15,20 +15,24 @@ fi
 staged="$STATE_DIR/kiln/bin/kilnctl"
 baked="${KILN_BAKED_KILNCTL:-/opt/kiln/bin/kilnctl}"
 
-if [[ $(id -u) -eq 0 ]] && declare -F exec_as_kiln >/dev/null 2>&1; then
+if [[ $(id -u) -eq 0 ]]; then
+  if ! declare -F exec_as_kiln >/dev/null 2>&1; then
+    echo "Refusing to run kilnctl as root (missing $cli_env)" >&2
+    exit 1
+  fi
   exec_as_kiln bash -c '
     staged=$1; baked=$2; shift 2
-    if [[ -f $staged && -x $staged ]]; then exec "$staged" "$@"; fi
-    if [[ -f $baked && -x $baked ]]; then exec "$baked" "$@"; fi
+    if [[ -f $staged && -s $staged && -x $staged ]]; then exec -- "$staged" "$@"; fi
+    if [[ -f $baked && -s $baked && -x $baked ]]; then exec -- "$baked" "$@"; fi
     echo "kilnctl binary not found (checked $staged and $baked)" >&2
     exit 127
   ' kilnctl "$staged" "$baked" "$@"
 fi
 
-if [[ -f $staged && -x $staged ]]; then
-  exec "$staged" "$@"
-elif [[ -f $baked && -x $baked ]]; then
-  exec "$baked" "$@"
+if [[ -f $staged && -s $staged && -x $staged ]]; then
+  exec -- "$staged" "$@"
+elif [[ -f $baked && -s $baked && -x $baked ]]; then
+  exec -- "$baked" "$@"
 else
   echo "kilnctl binary not found (checked $staged and $baked)" >&2
   exit 127
