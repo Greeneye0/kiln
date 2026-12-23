@@ -8857,8 +8857,8 @@
     {
       "version": "0.2.0-dev.33.28",
       "status": "next",
-      "title": "Ride and fly on creatures, effects that stay visible",
-      "summary": "A feature patch: mods can let you ride and fly on creatures, effects should no longer turn invisible with many mods, your game shows the values of the server you play on, and pets behave better while you travel.",
+      "title": "Ride and fly on creatures, more room for effects",
+      "summary": "A feature patch: mods can let you ride and fly on creatures, Kiln makes more room for mods' effects, your game shows the values of the server you play on, and pets behave better while you travel.",
       "patch": true,
       "features": [
         {
@@ -8908,10 +8908,10 @@
           "kind": "improved"
         },
         {
-          "title": "Effects should no longer turn invisible",
-          "text": "Mods could fill the game's memory for effect pictures, and then magic and other effects vanished. Kiln makes that memory larger, as far as the graphics card allows, and Kiln Doctor says when something still doesn't fit.",
+          "title": "More room for effects from mods",
+          "text": "The game has two fixed stores for effects, one for their pictures and one for their data. When mods filled them, effects could stay invisible. Kiln makes both bigger by what your mods bring, as far as the graphics card allows, and Kiln Doctor says when something still doesn't fit.",
           "area": "core",
-          "kind": "fix",
+          "kind": "improved",
           "gamePending": true
         },
         {
@@ -9048,8 +9048,8 @@
     {
       "version": "0.2.0-dev.33.29",
       "status": "planned",
-      "title": "Room for more effects",
-      "summary": "The next patch: room for more effects from mods, and fixes from players' reports as each is reviewed.",
+      "title": "More places for effects",
+      "summary": "The next patch: more places for mods' effects, and fixes from players' reports as each is reviewed.",
       "patch": true,
       "features": [
         {
