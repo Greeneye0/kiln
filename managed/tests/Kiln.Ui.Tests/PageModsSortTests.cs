@@ -413,7 +413,7 @@ public sealed unsafe class SortSelectorTests : IDisposable
             _textScale = textScale;
             KilnText.Configure(Path.GetFileNameWithoutExtension(file));
             var sorts = Words("modspage.sort.");
-            var engines = Words("modspage.engines.");
+            string[] engines = [.. Words("modspage.engines."), "ShroudForge"];  // the longest name among the engines, the same in every language
             Frame(page, ctx);
             Assert.Equal(sorts.Length, _choices);
             var panel = MathF.Floor((content - PageMods.Gutter) * PageMods.ListShare);
