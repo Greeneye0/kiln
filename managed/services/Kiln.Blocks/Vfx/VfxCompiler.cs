@@ -343,6 +343,7 @@ internal static partial class Compiler
         between($"{at}.roughness", d.Roughness, 0, 1);
         between($"{at}.metallic", d.Metallic, 0, 1);
         between($"{at}.maxSlope", d.MaxSlope, 5, 180);
+        between($"{at}.flattenGrass", d.FlattenGrass, 0, 1);
         if (d.Rotation is { } turn) { Finite("rotation", turn.Min); Finite("rotation", turn.Max); }
         if (d.Offset is { } offset) { Finite("offset", offset.X); Finite("offset", offset.Y); Finite("offset", offset.Z); }
         if (d.Surfaces is { } surfaces && (surfaces == 0 || (surfaces & ~DecalSurfaces.All) != 0))
