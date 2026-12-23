@@ -206,6 +206,28 @@ fn a_mod_cooked_by_an_older_kiln_than_it_asks_for_is_cooked_again_once() {
     assert!(play(&s.0, &game, &old, None).is_empty());
 }
 
+/// A mod above the installed Kiln waits for the update: not cooked, and the player is told why.
+#[test]
+fn a_mod_above_the_installed_kiln_waits_for_the_update() {
+    let s = scratch("waits");
+    let new = tools(&s.0, NEW);
+    if !runs(&new) {
+        return;
+    }
+    let game = game(&s.0);
+    installed(&game, OLD);
+    mods(&game, &[("horse", Some(NEEDS_NEW)), ("nofloor", None)]);
+    let run = play(&s.0, &game, &new, None);
+    assert_eq!(ids(&run), [("horse", false), ("nofloor", true)], "{run:?}");
+    let why = &run[0].2;
+    assert!(why.contains(NEEDS_NEW) && why.contains(OLD) && why.contains("update Kiln first"), "{why}");
+    assert_eq!(blob(&game, "horse"), None);
+
+    installed(&game, NEW);
+    assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", true)]);
+    assert_eq!(due(&game), pairs(&[("horse", ""), ("nofloor", "")]));
+}
+
 /// Local test builds (VERSION with build metadata, as the owner's test packages are stamped).
 #[test]
 fn a_local_test_build_counts_as_what_it_is_stamped() {

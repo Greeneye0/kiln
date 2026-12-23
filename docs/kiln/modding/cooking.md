@@ -76,7 +76,8 @@ what it says.
   from (the Library entry, or Kiln's copy in the game). A mod needs a cook when it was never cooked for this game (it
   was installed or switched on), it was updated, the game was updated, its last cook failed, its manifest asks for a
   newer Kiln than the one that cooked it (0.2.0-dev.33.28: a mod that uses something new in the cook tools says so with
-  `"kiln": ">=…"` in `dependencies`, and is cooked again once after the player's update), or a file its last cook
+  `"kiln": ">=…"` in `dependencies`, and is cooked again once after the player's update; while the game's Kiln is
+  older than that it is not cooked, and a notice says which Kiln it needs), or a file its last cook
   made is gone or changed (checked against its receipt). Each such mod is cooked from nothing: its `assets/cooked` is
   emptied first and every recipe runs, whatever the recipe's own up-to-date check says (that check reads the mod's files,
   not the game). A failed cook (a missing source, a cancel, a tool that fails) stops neither the other mods nor the start, and

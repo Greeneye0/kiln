@@ -15,7 +15,7 @@
 //!   for this game (it was installed or switched on), its files changed (it was updated), the game's build changed
 //!   since its last cook (cooked files are made from game data), its last cook failed, it asks for a newer Kiln than
 //!   the one whose tools cooked it (a new word of a recipe or block they did not know), or the files its last cook made
-//!   are gone or changed.
+//!   are gone or changed. A mod that asks for a newer Kiln than the game has waits for the update: it is not cooked.
 //! - [`CookedState`] (`<game>/kiln/state/cooked.json`) is the record that rule reads: per mod, what was cooked for
 //!   which game build and by which Kiln's tools, and how it ended.
 //! - [`plan`] lists the mods of the game's profile that need a cook; [`cook_mods`] cooks them one after the other. One
@@ -1261,9 +1261,22 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
     }
     let Ok(range) = VersionRange::try_parse(range) else { return false };
     match by.and_then(SemVersion::try_parse) {
-        Some(by) => !range.satisfies_kiln(&by) && !range.admits_kiln_before(&by),
+        Some(by) => asks_more_than(&range, &by),
         None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
     }
+}
+
+/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it.
+fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
+    !range.satisfies_kiln(has) && !range.admits_kiln_before(has)
+}
+
+/// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
+/// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
+fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
+    let (text, has) = (range?, has?);
+    asks_more_than(&VersionRange::try_parse(text).ok()?, has)
+        .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
 }
 
 /// Why a mod is cooked before the game starts ([`needs_cook`]).
@@ -1569,15 +1582,17 @@ pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Re
     cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop)
 }
 
-/// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say), and that first asks
-/// `refuse(job)` of each package job (a 32.25 review leftover): Some(why) leaves the mod
-/// as it is, not even unpacked, and records it as not cooked with that sentence. The launcher asks whether another game
-/// that shares the package's data folder runs ([`used_elsewhere`]) there: unpacking a package whose folder is not
-/// complete replaces that folder under the other game.
+/// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say). A mod that asks for a
+/// newer Kiln than the game has is not cooked ([`waits_for_kiln`]); of each other package job it first asks
+/// `refuse(job)` (a 32.25 review leftover): Some(why) leaves the mod as it is, not even unpacked, and records it as not
+/// cooked with that sentence. The launcher asks whether another game that shares the package's data folder runs
+/// ([`used_elsewhere`]) there: unpacking a package whose folder is not complete replaces that folder under the other
+/// game.
 pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<Option<String>, String>,
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
                                cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                                on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
+    let installed = crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version));
     let due: Vec<&CookJob> = jobs.iter().filter(|j| j.reason.is_some()).collect();
     let mut run = CookRun::default();
     if due.is_empty() {
@@ -1592,7 +1607,11 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
         let reason = job.reason.expect("filtered above");
         on_event(i, due.len(), job, None);
         // asked before the package is unpacked: only a package, and only when a tool can run at all
-        let refused = if tools.is_ok() && job.package.is_some() { refuse(job) } else { None };
+        let refused = if tools.is_ok() {
+            waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).or_else(|| job.package.is_some().then(|| refuse(job)).flatten())
+        } else {
+            None
+        };
         let (ok, error) = match &tools {
             Err(why) => (false, Some(why.clone())),
             Ok(_) if refused.is_some() => {
