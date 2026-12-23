@@ -19,7 +19,7 @@ web-panel = ["admin", "server", "dep:rustls", "dep:base64"] # launcher: "Open we
 jsonc = ["dep:jsonc-parser"]            # config, jsonc: value edits that keep comments
 saves = ["dep:zstd"]                    # saves::editor: zstd (the save editor's format)
 server = ["dep:toml"]                   # server::instance: kilnctl instance files
-gameart = ["dep:zstd", "dep:bcdec_rs", "dep:image-webp", "dep:png", "dep:flate2"]  # gameart: read the game's KFC4 data, decode BCn, write WebP, read PNG
+gameart = ["zip", "dep:zstd", "dep:bcdec_rs", "dep:image-webp", "dep:png", "dep:flate2"]  # gameart: read the game's KFC4 data, decode BCn, write WebP, read PNG, read packaged mods
 cooktools = []                          # cooktools: carries the cook tools (build.rs embeds tools/{animcook,impact,kfc,modelcook,soundcook})
 # rented: a rented server's folder over SFTP (russh, pure Rust with ring) or FTP/FTPS (Kiln's own client on rustls)
 rented = ["server", "zip", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:rustls", "dep:webpki-roots", "dep:base64"]

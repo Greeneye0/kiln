@@ -349,6 +349,7 @@ describe("Kiln Doctor", () => {
     const dir = new URL("../src/i18n/", import.meta.url);
     for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
       const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const game = flatten(JSON.parse(readFileSync(new URL(`../../runtime/locales/${name}`, import.meta.url), "utf8")));
       const tag = name.slice(0, -5);
       const rules = new Intl.PluralRules(tag);
       const tLocal = (key: string, ...values: unknown[]) => {
@@ -383,7 +384,8 @@ describe("Kiln Doctor", () => {
         expect(rendered.text, `${name} ${reason}`).not.toContain("Backend text");
         expect(rendered.text, `${name} ${reason}`).not.toContain("{");
         if (reason === "shroudforgeOff") {
-          expect(rendered.text, `${name} ${reason}`).toContain("MODS > Mods > ShroudForge");
+          // the path as the game's own menu shows it in this language
+          expect(rendered.text, `${name} ${reason}`).toContain(`${game["menu.game_title"]} > ${game["menu.sections.mods"]} > ShroudForge`);
         }
         const steps = doctorSteps(tLocal, finding);
         expect(steps.length, `${name} ${reason} steps`).toBeGreaterThanOrEqual(2);

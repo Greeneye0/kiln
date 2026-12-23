@@ -216,7 +216,8 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
   invocation if it still exists. Exceptions and cancellation give `Failed`.
 - **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
   A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
-  the owning mod defines the station again. If the book or travel service was unavailable, Kiln retries
+  the owning mod defines the station again, also when the mod was missing for some world starts in between.
+  If the book or travel service was unavailable, Kiln retries
   recovery before seating new workers when both return. Kiln checks access again before each replay, even
   when several jobs use the same station. The spot index must still exist. If the station returns
   late, replay waits for any effect already using its worker or spot, or holding stock or slots that
@@ -294,7 +295,8 @@ the start of the next step and the task completes on that step's Post. What the 
   removes its routines from the running world at the next step (event reason `OwnerUnloaded`), but not from the world's
   save: a server stop unloads every mod before its last save, and a mod switched off may come back. A mod reloaded while
   the world runs gets its saved routines bound again as soon as it is back with its plans; at the next world start a
-  saved routine is bound again when its mod and plan are there, else removed (`OwnerMissing`, `DefinitionMissing`).
+  saved routine is bound again when its mod and plan are there. It stays saved when they are not: it waits for a mod that is
+  not loaded, and is refused when only its plan is gone ([Restart](#restart)).
 - **Queue.** At most 256 changes wait for the next step; one more answers `QueueFull` before anything changed. A world
   that stops completes what is queued with `WorldStopped`. A mod that unloads is never called back: its queued changes
   are dropped (its tasks are canceled).
@@ -388,7 +390,8 @@ change was made in. When the world stops, every assignment gets one event with `
 or at the start of the next step: a handler must not use the world (villagers, entities) when `Teardown` is set.
 
 Assignment reasons: `Assigned`, `Replaced`, `ManualSuspended`, `Resumed`, `Removed`, `OwnerUnloaded`, `WorldStopped`,
-and at a restart `Migrated`, `VersionNotBumped`, `Downgrade`, `OwnerMissing`, `DefinitionMissing`, `OtherWorld`. Task
+and at a restart `Migrated`, `VersionNotBumped`, `Downgrade`, `DefinitionMissing`, `OtherWorld` (before 1.0 also
+`OwnerMissing`). Task
 reasons: `NativeSleepNotCurrentlyAllowed`, `TaskFailed`, `NoTransition`, `SafetyInterrupt`, `Interrupted`,
 `ManualSuspended`, `Replaced`, `Removed`, `WorldStopped`, and since 1.0 the travel reasons above.
 
@@ -405,14 +408,22 @@ is decided against the plans as defined now:
 | a higher `Version` | migrated to the new plan, at a new revision | `Migrated` |
 | same version, other content | refused; kept, suspended as `VersionMismatch` | `VersionNotBumped` |
 | a lower `Version` | refused; kept, suspended as `VersionMismatch` | `Downgrade` |
-| the owner mod is not loaded | removed | `OwnerMissing` |
-| the plan is not defined any more | removed | `DefinitionMissing` |
+| the owner mod is not loaded | kept as it is; waits for the mod (before 1.0: removed, `OwnerMissing`) | none |
+| the plan is not defined now | refused; kept, suspended as `VersionMismatch` (before 1.0: removed) | `DefinitionMissing` |
 | the saved book is another world's | removed | `OtherWorld` |
+
+**A routine that waits for its mod** (since 1.0) holds the villager for nobody: he does what the game wants, `Inspect`
+answers null, and another mod can give him a routine, which then takes the saved one's place. Once the mod is there again,
+at a later world start or loaded into the running world, the table above decides as if it had never been away. A mod that
+was missing once (an update that failed, a switched-off mod, a Kiln too old for it) so costs no villager his work. kiln.log
+says at each world start how many routines wait and for which mods. A Kiln before 1.0 still removes them when it runs the
+world without the mod.
 
 **Raise `Version` when you change a plan** (its windows or its fallback). Renaming a plan keeps its saved assignments
 when the new block says `Was = "<old name>"`. After the restart the time of day decides: nothing of the time between is
 replayed. The routine of an NPC block (`NpcBlock.Routine`) is given at each world start only to a villager the world has
-no saved routine for and whose owner did not remove it (`Routines.Remove`: the removal is saved and sticks). A routine
+no saved routine for and whose owner did not remove it (`Routines.Remove`: the removal is saved and sticks). A saved
+routine whose mod or plan is not there does not count: the block's routine is given and takes its place. A routine
 refused at a restart (`VersionMismatch`) is not running; its owner's `Routines.Remove` takes it out of the save.
 
 The hooks' counters (decisions, pauses and resumes, sleep checks kept awake, MarkWritten calls, manual commands) are in

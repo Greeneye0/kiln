@@ -2264,6 +2264,8 @@
   background: var(--k-bg-1);
   overflow: hidden;
 }
+/* a sideways table (scrollX, ui.css) keeps its scrolling */
+:root[data-look="new"] .k-table-x { overflow-x: auto; }
 :root[data-look="new"] .k-table-head {
   background: rgba(31, 26, 23, 0.78);
   border-bottom: 1px solid var(--k-line);

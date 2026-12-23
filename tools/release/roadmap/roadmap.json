@@ -9309,12 +9309,6 @@
           "kind": "improved"
         },
         {
-          "title": "A prompt comes on when you stand still",
-          "text": "The key hint on a mod's creature, door or station comes on wherever the mod lets you use the thing, without a step first.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
           "title": "Taming keeps animals apart",
           "text": "The game gives a new animal the number of one that is gone. Kiln tells the two apart, so steps, baits and the tamer's name are not carried over, and a held refund is not lost at a world's start.",
           "area": "core",

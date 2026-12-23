@@ -6,7 +6,7 @@ import { useParams } from "react-router-dom";
 import { callAdmin, useAdminState, useInAdminProvider } from "../../api/admin";
 import * as api from "../../api/commands";
 import { useT } from "../../i18n";
-import { Banner, Button, Card, Field, Modal, Page, Select, Toggle, errorText, toast } from "../../ui";
+import { Banner, Button, Card, Field, Modal, Page, Select, Toggle, errorText, fmtTime, toast } from "../../ui";
 import { pickPaths } from "../../ui/DropZone";
 import { useServer, useServerStatus } from "./serverApi";
 import { localCapture, type Draft } from "./characters/capture";
@@ -141,7 +141,7 @@ function Characters({ target }: { target: Target }) {
         : !data.characters.length ? <p className="k-hint">{t("servers.characters.noCharacters")}</p>
         : data.characters.map(row => <div key={row.key} className="kc-character" data-menu-row="" role="group" aria-label={label(row)}>
           <div><strong>{label(row)}</strong> <span className="k-muted">{row.level == null ? "—" : t("servers.characters.levelN", { level: row.level })}</span>
-            <div className="k-hint">{row.profile} · {t("servers.characters.lastSeen", { time: new Date(row.lastSeen).toLocaleString() })}</div>
+            <div className="k-hint">{row.profile} · {t("servers.characters.lastSeen", { time: fmtTime(row.lastSeen) })}</div>
             {row.pending && <span className="k-hint">{t("servers.characters.queued")}</span>}
           </div>
           <div className="k-row">
@@ -256,7 +256,7 @@ function CaptureLocal({ live, busy, error, onClose, onCapture }: {
   const saves = files.data ?? [];
   const repeated = duplicates(saves.map(f => f.file));
   const options = saves.map((f, i) => ({ value: f.path, label: repeated.has(f.file)
-    ? `${f.file} · ${new Date(f.modified).toLocaleString()} · #${i + 1}` : f.file }));
+    ? `${f.file} · ${fmtTime(f.modified)} · #${i + 1}` : f.file }));
   if (path && !options.some(o => o.value === path)) options.push({ value: path, label: path.split(/[\\/]/).pop() ?? path });
   return <Modal open locked={busy} title={t("servers.characters.captureLocal")} onClose={onClose} footer={<>
     <Button disabled={busy} onClick={onClose}>{t("servers.characters.cancel")}</Button>

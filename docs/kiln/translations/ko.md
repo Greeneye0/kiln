@@ -4,11 +4,12 @@ Kiln's Korean texts (한국어) came in 0.2.0-dev.29.19 as a **machine translati
 waiting for native speakers to check and improve them: [the review issue](https://github.com/frostdev-ops/kiln/issues/98). The files are
 [`launcher/src/i18n/ko.json`](../../../launcher/src/i18n/ko.json) (the Kiln Launcher) and
 [`runtime/locales/ko.json`](../../../runtime/locales/ko.json) (Kiln's texts in the game);
-[translating.md](../translating.md) has the format and how to test a change without building anything.
+[translating.md](../translating.md) has the format and how to test a change without building anything. Texts added
+since then were translated the same way, with the game's own Korean words where it has them.
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/ko.json` (4,010 texts) and `runtime/locales/ko.json` (805 texts). Both are complete: no text
+Files: `launcher/src/i18n/ko.json` (9,507 texts) and `runtime/locales/ko.json` (1,818 texts). Both are complete: no text
 is left in English except product, tool, file and key names, which stay as they are by rule.
 language.name: 한국어. Plural forms: `other` only.
 
@@ -47,29 +48,59 @@ language.name: 한국어. Plural forms: `other` only.
 | creative mode / menu | 크리에이티브 모드 / 메뉴 | Item details | 아이템 정보 |
 | guided checks | 안내 점검 | talent tree | 특성 트리 |
 | skill points / skill tree | 스킬 포인트 / 스킬 트리 | respec | 스킬 초기화 |
-| Gem Forge / gem | 보석 대장간 / 보석 | ability | 능력 |
+| Gem Forge / gem | 보석 세공소 / 보석 | ability | 능력 |
 | spawn | 스폰 | entity | 엔티티 |
 | waypoint / zone | 웨이포인트 / 구역 | protection zone | 보호 구역 |
 | teleport | 순간이동 | god mode | 무적 모드 |
 | admin | 관리자 | permission node | 권한 노드 |
-| the Flame / Flame level | 불꽃 / 불꽃 레벨 | the Shroud | 안개 |
+| the Flame / Flame level | 화염 / 화염 레벨 | the Shroud | 어둠의 장막 |
 | base | 기지 | survivors (roster) | 생존자 (명단) |
 | crafting station | 제작대 | creature | 생물 |
-| tombstone / grave | 묘비 / 무덤 | perk | 특전 |
+| tombstone / grave | 묘비 / 무덤 | perk | 퍼크 |
 | prefix (Wine/Proton) | 프리픽스 | sign in / out | 로그인 / 로그아웃 |
 | tester | 테스터 | known problem | 알려진 문제 |
+| Flame Altar | 화염 제단 | Shroud Root / Elixir Well | 어둠의 장막 뿌리 / 엘릭서 우물 |
+| health / stamina / mana | 체력 / 기력 / 마나 | workshop | 작업장 |
+| backpack / glider | 배낭 / 글라이더 | body heat | 체온 |
+| portal | 차원문 | blueprint / cosmetic | 청사진 / 코스메틱 |
+| data pack | 데이터 팩 | restart / stop | 다시 시작 / 중지 |
+| spawner | 생성기 | raid / team | 습격 / 팀 |
+| combat tally | 전투 집계 | place (saved spot) | 장소 |
+| server characters / capture | 서버 캐릭터 / 가져오기 | lock | 잠금 |
+| runtime part | 구성 요소 | repair (Kiln / an item) | 복구 / 수리 |
+| unlisted link | 일부 공개 링크 | box (zone shape) | 박스 (a chest is 상자) |
+| step (server simulation) | 스텝 (스텝/초) | stop a server | 중지 (서버를 중지하세요) |
+| reset / default / undo / search | 초기화 / 기본값 / 실행 취소 / 검색 | refresh | 새로고침 |
+| needs restart (short tag) / restart | 재시작 필요 / 다시 시작 | discard | 버리기 |
+| Do not save (advice to the player) / Off this start | 저장하지 마세요 / 이번엔 꺼짐 (이번 실행에서 꺼짐) | stacks to | {count}개까지 중첩 |
+| server window | 서버 창 | the Gate (conflicts) | Gate |
+| HUD part / player bars / line box | HUD 요소 / 플레이어 막대 / 텍스트 상자 | Arrange the HUD | HUD 배치 |
+| Arrange on screen | 화면에서 배치 | snap | 맞춤 |
+| overlap / held (a live value) / effective | 겹침 / 고정 / 적용 중 | game record (two mods change it) | 게임 데이터 항목 |
+| HUD parts: Vitals, Hotbar, Loot log | 상태 막대, 액션 바, 획득 기록 | Shroud timer, Boss bar | 어둠의 장막 타이머, 보스 체력 막대 |
+| chat log / chat history | 채팅 로그 / 채팅 기록 (a native speaker's words) | sneak / sprint (the game's words) | 잠행 / 질주 |
+
+The game's own names for rarities, attributes and skill classes:
+- Rarities: Common 보통, Uncommon 비범, Rare 희귀, Epic 에픽, Legendary 전설.
+- Attributes 속성: Strength 힘, Dexterity 민첩, Intelligence 지능, Constitution 체질, Endurance 인내력, Spirit 정신.
+- Classes: Warrior 전사, Ranger 감시자, Mage 마법사, Assassin 암살자, Trickster 트릭스터, Wizard 대마법사, Healer 치유사,
+  Battlemage 전투 마법사, Tank 탱커, Barbarian 야만인, Athlete 애슬리트, Beastmaster 맹수 조련사, Survivor 생존자.
 
 Confirm words (common.confirmWord.*): clean 정리, delete 삭제, forget 잊기, restore 복원, switch 전환, uninstall 제거.
 
 ## Please check
-- **Game terms.** I did not have Enshrouded's official Korean strings. Please compare: the Shroud (안개), the Flame and
-  Flame level (불꽃 / 불꽃 레벨; Flame Altar and Embervale do not appear in these texts), crafting station (제작대),
-  survivors roster (생존자 명단), perk (특전), tombstone (묘비), glider (글라이더), body heat (체온), stamina (기력),
-  rarities (일반 / 고급 / 희귀 / 영웅 / 전설), the server-settings labels in `admin.gameSettings.*` (e.g. "Startling a
-  tame" = 길들인 동물 놀래키기, "Threat bonus" = 위협 보너스, "Pacify all enemies" = 모든 적 진정).
+- **Words that differ from the game's on purpose.** world 월드 (game: 세계), waypoint 웨이포인트 (Kiln's saved
+  waypoints, not the game's 중간 지점), Dead / Online 사망 / 접속 중, the item category Customization 꾸미기 (game:
+  사용자 지정), the zone actions Build / Dismantle 건설 / 해체.
+- **Health.** A survivor's or creature's health is 체력. A server's "Health" (`servers.overview.stat.health`,
+  `servers.list.health`) is 성능, since it shows simulation steps per second.
+- **"fresh" and "starter"** in server characters are profile names. The list shows the first as Fresh, so it stays English;
+  the others show as 스타터 1, 2, …, and are called so.
 - **The flame wordplay.** English uses "lit / put out / light it" for mods switched on and off (servers.mods.*,
   ui.form.flame*, profiles.modList.lit). Korean has no natural equivalent, so these are plain 켜짐 / 꺼짐 / 켜기 /
   끄기, and "The flame decides what loads" became "스위치가 정합니다".
+- **In the game, not yet the game's word.** The creative menu's item category "Building" is 건축 (the game has 건물,
+  which means a structure).
 - **"cook"** is kept as the loan 쿡 (쿡 중, 쿡 완료, 다시 쿡). A native speaker may prefer 빌드 or 변환.
 - **Phase names.** dllmain is left as Dllmain (a code name); early, boot, world are 초기, 부팅, 월드.
 - **Deck tab "Kiln", "Rich Presence", "Mod Manager Download", "Enshrouded Interactive Map"** stay in English (product

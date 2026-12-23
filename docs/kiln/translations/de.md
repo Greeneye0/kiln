@@ -8,7 +8,8 @@ waiting for native speakers to check and improve them: [the review issue](https:
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: launcher/src/i18n/de.json (9,486 texts), runtime/locales/de.json (805 texts). language.name: "Deutsch".
+Files: launcher/src/i18n/de.json (9,486 texts), runtime/locales/de.json (all 1,818 texts; newer
+ones show in English until translated). language.name: "Deutsch".
 Plural forms written: one, other.
 
 ## Address form
@@ -33,7 +34,7 @@ Kiln concepts
 - safe idle -> sicherer Leerlauf; vanilla -> Vanilla; hook -> Hook ("gehookt"); tick -> Tick
 - toast -> Meldung; notice -> Hinweis; crash -> Absturz; key binding -> Tastenbelegung; overlay -> Overlay
 - creative mode -> Kreativmodus (menu entry "Kreativ"); admin map -> Admin-Karte; guided checks -> Geführte Tests
-- Gem Forge -> Edelsteinschmiede; gem -> Edelstein; talent tree -> Talentbaum; ability -> Fähigkeit;
+- ability (a timed action: cast, attack, dodge) -> Aktion, so it stays apart from the game's Fähigkeit (skill);
   cooldown -> Abklingzeit
 - upscaler -> Upscaler; frame cap -> Bildratenlimit; render scale -> Renderskala; preset -> Preset
 - sign in / out -> anmelden / abmelden; account -> Konto; post -> Beitrag; tester -> Tester; endorsements -> Empfehlungen
@@ -51,20 +52,61 @@ Kiln concepts
   admin powers -> Admin-Kräfte
 - Confirm words: clean = aufräumen, delete = löschen, forget = vergessen, restore = zurückholen (wiederherstellen is
   over the 12-character limit), switch = wechseln, uninstall = entfernen
-Game terms (unconfirmed against Enshrouded's German localization)
-- the Flame -> die Flamme; Flame Altar -> Flammenaltar; Flame level -> Flammenstufe; the Shroud -> der Nebel
-- Embervale -> Embervale (kept); base -> Basis; survivors -> Überlebende; crafting station -> Handwerksstation
-- item -> Gegenstand; backpack -> Rucksack; workbench -> Werkbank; health / stamina -> Leben / Ausdauer; XP -> EP;
-  level -> Stufe; skill points -> Talentpunkte; respec -> Talente zurücksetzen; grave -> Grab; loot bag -> Beutesack
-- chest slots -> Fächer; spawn point -> Spawnpunkt; god mode -> Gottmodus; dye -> Farbstoff
-- rarities: Gewöhnlich / Ungewöhnlich / Selten / Episch / Legendär; fog of war -> Kriegsnebel (to keep it apart from Nebel)
+In the game (`runtime/locales/de.json`)
+- room is small: buttons, chips, switches and key hints stay short; a number and its % sign take a no-break space;
+  quotes „…“; key names in a sentence -> Strg, Umschalt (a chord stays as written: Ctrl+F)
+- the two reset buttons side by side -> one "... zurücksetzen", the other "Alles auf Standard" / "Alle auf Standard"
+- creative powers -> Kräfte; server windows -> Serverfenster; mod sync -> Mod-Abgleich; round trip -> Ping
+- hosting (state) -> "Du hostest"; joining -> "Verbindet"; restart pending -> "Neustart nötig"; off this start (chip) ->
+  "Diesmal aus"; do not save (safety warning) -> "Nicht speichern!": with the exclamation mark, so the badge
+  never reads as a save dialog's "Nicht speichern" button
+- a server refuses a player or game -> ablehnen, state "Abgelehnt" (as in the launcher)
+- the Gate -> das Gate; a value a mod holds (conflicts) -> fixieren, Fixierung (as in the launcher); overlap ->
+  Überschneidung; a setting's choices -> Auswahl; "Changed by" (who may) -> "Änderbar durch"
+- the player bars -> Balken (Spielerbalken, Gesundheitsbalken); a mod's panel and the plate behind the bars -> Panel;
+  line boxes -> Zeilenfelder; snap -> Einrasten ("No snap" -> "Ohne Einrasten"); a HUD part's place -> Position, its
+  untouched place or size -> Standard
+- the game's open screen (inventory, map) -> das offene Menü des Spiels
+- the game's HUD parts: Vitalität, Buffs, Aktionsleiste, Kompass, Miasma-Timer, Quest-Tracker, Sauerstoff,
+  Beuteprotokoll, Boss-Balken, Fadenkreuz, Chat, Benachrichtigungen, Mehrzweckwerkzeug
+- rumble -> Vibration; controller glyphs -> Controller-Symbole; blur "Dim only" -> Abdunkeln
+
+Game terms: the game's own words, read from Enshrouded's German texts on 2026-12-23 (launcher and in-game texts)
+- the Flame -> die Flamme; Flame Altar -> Flammenaltar; Flame level -> Flammenstufe; the Shroud -> das Miasma
+  (des Miasmas; Miasma-Zonen, Miasmawurzeln)
+- Embervale -> Gluttal (the product name "Embervale Toolkit" stays)
+- base -> Basis; Survivors -> Überlebende; crafting station -> Handwerksstation; workbench -> Werkbank;
+  workshop (world setting) -> Produktionsstätten
+- item -> Gegenstand; character -> Charakter; backpack -> Rucksack; chest slots -> Fächer; grave -> Grab;
+  tombstone -> Grabstein; loot bag -> Beutesack; spawn point -> Spawnpunkt (the altar's: Spawn-Altar)
+- health -> Gesundheit (Lebenspunkte beside numbers and for Boss health); stamina -> Ausdauer; mana -> Mana;
+  XP -> XP (the game never writes EP); level -> Stufe
+- skill(s) -> Fähigkeit(en); skill tree -> Fähigkeitenbaum; skill point -> Fähigkeitspunkt; respec -> Fähigkeiten
+  zurücksetzen; perk -> Verbesserung; buff -> Buff
+- attributes: Konstitution, Stärke, Geschick (Dexterity), Intelligenz, Willenskraft (Spirit), Kondition (Endurance)
+- classes: Überlebender, Bestienmeister, Waldläufer, Assassine, Gauner (Trickster), Zauberer, Heiler,
+  Kampfmagier, Tank, Krieger, Barbar, Athlet
+- item categories: Verbrauchsgegenstände, Entwürfe (Blueprints), Sammlerstücke, Prestige-Kleidung (Cosmetic),
+  Juwelen (weapon gems), Zubehör, Gebäude; gem -> das Juwel; Grappling hook -> Greifhaken; Silver chest ->
+  Silberne Truhe; dismantle -> abbauen; Gem Forge -> Veredelungsschmiede
+- character creator: Körperbau (Body type), Voreinstellung (Preset), Frisur (Hair)
+- god mode -> Gottmodus (Kiln's own word); dye -> Farbstoff
+- rarities: Gewöhnlich / Ungewöhnlich / Selten / Episch / Legendär; fog of war -> Kriegsnebel
 - DLSS modes: Qualität / Ausgewogen / Leistung / Ultra-Leistung / Ultra-Qualität
+- world settings (admin.gameSettings.*): the names of the game's difficulty settings (Spieler-Gesundheit is
+  shortened to Gesundheit under the group Spieler; "Raue Wetterbedingungen", "Menge der Feinde", "Feindliche
+  Angriffsfrequenz", "Fluch-Chance"); difficulty presets: Standard, Entspannt,
+  Schwierig, Überleben, Benutzerdefiniert. Where the game's text lacks a hyphen (Kampf XP, Gleiter Turbulenzen,
+  Ausrüstungs-Upgrade Zerlegungsausbeute), ours has it.
 
 ## Please check
-- Every game term above, against the German Enshrouded client (above all Nebel, Flammenaltar, Flammenstufe,
-  Handwerksstation, Werkbank, rarity names, pause menu "Beenden").
-- admin.gameSettings.*: world-setting names and option values should match the game's German server settings
-  ("Hunger bis Verhungern", "Flammenstufe für Nebelauflösung", "Zahmes Tier erschrecken", "Perk-Rückerstattung").
+- The world settings' choices for "Beuteverlust beim Tod" (Rucksackmaterialien hinzufügen, Alles, Kein Grabstein):
+  the game's text table has no such names, so they are ours.
+- "Flamme" menu words in admin.zones.actionHint.altar: "aufgeben" and "zurückfordern" have no game text; "Wasser
+  entfernen" and "als bevorzugten Spawn-Altar festlegen" are the game's.
+- Pause menu "Beenden".
+- In the game: gamehud.part.vitals is "Vitalität" (the game's word for Vitals); it may read like an attribute.
+  "Zeilenfelder" for Line boxes.
 - "aufbereiten" for cook (alternatives: kompilieren, bauen); "Mitlaufen" for following a log; "Rundruf" for broadcast.
 - Steam UI names quoted in hints: "Eigenschaften", "Startoptionen", "Installierte Dateien", "Spieldateien auf Fehler
   überprüfen", Deck "Zum Desktop wechseln", "Ein Nicht-Steam-Spiel zu meiner Bibliothek hinzufügen": should match
@@ -78,23 +120,26 @@ Game terms (unconfirmed against Enshrouded's German localization)
   {sides}." to stay grammatical.
 - English oddities kept in shape: servers.head.stopped / stoppedKiln have a space before the punctuation;
   settings.render.gpuRestart's English looks like a slip.
-- Command syntax and code words stay English: `/creative on <you>`, pre/post hook phases, dllmain/early/boot/world
-  phases, policy values verified-only / any.
+- Command syntax and code words stay English: `/creative on <dein Name>` (the name's slot is German), pre/post hook
+  phases, dllmain/early/boot/world phases, policy values verified-only / any.
 - The words that fill shell.foreignClash.placeArea ("Code des Spiels im Bereich {area}") are written as area names, so
   no German case ending depends on them.
 
 ## Labels longer than about 130% of English
-- Launcher: mods.tabs.order "Ladereihenfolge"; servers.settings.preset "Schwierigkeitsvorgabe"; servers.mods.syncTitle
+- Launcher: mods.tabs.order "Ladereihenfolge"; servers.control.settings.preset.Custom "Benutzerdefiniert";
+  editor.look.presetN "Voreinstellung {n}"; editor.catalog.cat.cosmetics "Prestige-Kleidung und Sammlerstücke"; servers.mods.syncTitle
   "Aus der Bibliothek abgleichen"; servers.head.reconnect "Neu mit Kiln.Admin verbinden"; community.posts.delete
   "Meinen Beitrag löschen"; saves.stageRestore / cancelRestore "Wiederherstellung vormerken / abbrechen";
-  admin.gameSettings.flameLevelFogRemoval, factoryProductionSpeedFactor, foodBuffDurationFactor;
+  admin.gameSettings.* (the game's own names, e.g. flameLevelFogRemoval, perkUpgradeRecyclingFactor,
+  enemyPerceptionRangeFactor, factoryProductionSpeedFactor);
   admin.map.unmarkFound "Gefunden aufheben"; deck.settings.upscaler; deck.shared.desktopUi "Desktop-Oberfläche";
   shell: "Nach unten", "Ablegen nicht möglich", "Neu starten", "Überspringen", "Auch Vorabversionen",
   "Rückgängig fehlgeschlagen", "Fertige entfernen"; upscalers.state.unavailable "In dieser Version nicht verfügbar";
   common.retry "Erneut versuchen".
 - Game: mods.captions.pause_entries "EINTRÄGE IM PAUSENMENÜ"; mods.engines.attention "Braucht Aufmerksamkeit";
   menu.shroudlink.back "Zurück zu den Mods"; checks.verdict.skip shortened to "ÜBERSPR."; shroudforge.labels.waits
-  "WORAUF SIE WARTET".
+  "WORAUF SIE WARTET"; "Einstellungen", "Ausblenden" / "Einblenden", "Zurücksetzen", "Aktionsleiste",
+  "Mehrzweckwerkzeug", "Kopieren", "Verschoben", "Ausgeblendet" (the launcher's, the game's or the only natural words).
 
 ## Same as English on purpose
 Words that are the same in German: Version, Launcher, Commit, Backend, Proxy, Filter, Pause, Details, Modpack, Server,

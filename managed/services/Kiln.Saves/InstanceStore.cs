@@ -2151,11 +2151,19 @@ internal sealed partial class InstanceStore
         }
     }
 
-    // Absence is the old World format. A damaged scope list must fail the same generation
+    /// <summary>In front of a key's name, inside "keys": that key's value is Persist.Carried. It says what the record's "carried"
+    /// list says once more, for a Kiln 33.x: that one drops the list, which it does not know, when it saves a world 1.0 wrote, and
+    /// keeps every key. One mark per key, so where it puts two records' values together the marks add up. Never a value of the mod.</summary>
+    internal const string CarriedMark = "kiln:carried:";
+
+    private static bool IsCarriedMark(string key) => key.StartsWith(CarriedMark, StringComparison.Ordinal);
+
+    // Absence of the list is the old World format, but for the keys marked in it. A damaged scope list must fail the same generation
     // check as the rest of the record, before any of the holder is absorbed.
-    private static HashSet<string>? ReadCarriedKeys(JsonObject record, JsonObject keys)
+    private static HashSet<string> ReadCarriedKeys(JsonObject record, JsonObject keys)
     {
-        if (!record.TryGetPropertyValue("carried", out var node)) return null;
+        if (!record.TryGetPropertyValue("carried", out var node))
+            return keys.Where(k => IsCarriedMark(k.Key)).Select(k => k.Key[CarriedMark.Length..]).ToHashSet(StringComparer.Ordinal);
         if (node is not JsonArray names) throw new InvalidDataException("invalid carried key list");
         var carried = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in names)
@@ -2253,6 +2261,7 @@ internal sealed partial class InstanceStore
         foreach (var rn in records)
         {
             if (rn is not JsonObject ro) continue;
+            if (ro["keys"] is JsonObject { Count: > 0 } left && left.All(k => IsCarriedMark(k.Key))) continue;  // its values were removed on an older Kiln
             var id = ro["id"]?.GetValue<string>() ?? NewRecordId();
             var slot = ro["slot"]!.GetValue<int>();
             var fields = ReadFields(ro["rec"] as JsonArray ?? throw new FormatException("no rec"), 0);
@@ -2285,7 +2294,8 @@ internal sealed partial class InstanceStore
                     r.Values.ByMod[mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
                 // since 1.0.0: the keys of this record whose value is Persist.Carried; none (an older record): all World
                 var carried = ReadCarriedKeys(ro, ks);
-                foreach (var (k, v) in ks) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null", Carried = carried?.Contains(k) == true };
+                foreach (var (k, v) in ks)
+                    if (!IsCarriedMark(k)) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null", Carried = carried.Contains(k) };
             }
         }
     }
@@ -2931,7 +2941,11 @@ internal sealed partial class InstanceStore
             if (r.Alt.Count > 0)
                 ro["alt"] = new JsonArray(r.Alt.Select(a => (JsonNode?)new JsonArray(JsonValue.Create(a.Seen), JsonValue.Create(a.Slot))).ToArray());
             ro["keys"] = ko;
-            if (carried.Count > 0) ro["carried"] = carried;  // since 1.0.0; sorted, as the keys are
+            if (carried.Count > 0)
+            {
+                ro["carried"] = carried;  // since 1.0.0; sorted, as the keys are
+                foreach (var key in carried) ko[CarriedMark + key!.GetValue<string>()] = true;
+            }
             ra.Add(ro);
         }
         o["records"] = ra;

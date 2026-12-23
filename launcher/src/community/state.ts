@@ -11,7 +11,7 @@ import { create } from "zustand";
 import * as api from "../api/commands";
 import type { CommunitySettings, LogTarget, ProblemKind, ReportDraft, SendFrom } from "../api/commands";
 import { usePoll } from "../api/hooks";
-import { currentLocale, t } from "../i18n";
+import { currentLocale, formatLocale, t } from "../i18n";
 import { toast } from "../ui";
 
 export const INVITE = "https://discord.gg/7pjr8SMTfU";
@@ -185,13 +185,13 @@ export function ago(iso: string, now = Date.now()): string {
   return Number.isFinite(d) ? relative.format(-d, "day") : `${d} days ago`;
 }
 
-export const clockTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
-/** "Saturday 21 November, 20:00" in the player's time zone. */
+export const clockTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(formatLocale(), { hour: "2-digit", minute: "2-digit" }) : "");
+/** "Saturday 21 November, 20:00" in the player's time zone and the shown language. */
 export const eventTime = (iso: string) => {
   const d = new Date(iso);
   // a time the relay gave in words is shown as it is
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  return `${d.toLocaleDateString(formatLocale(), { weekday: "long", day: "numeric", month: "long" })}, ${d.toLocaleTimeString(formatLocale(), { hour: "numeric", minute: "2-digit" })}`;
 };
 
 /** The `detail.kind` of a community error ("offline", "relay", "not_member", ...). */

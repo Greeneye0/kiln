@@ -34,6 +34,8 @@ pub mod doctor_quick;
 pub mod doctor_server;
 pub mod doctor_admin;
 pub mod cook;
+/// A mod is cooked when it is installed, in the background (kiln_manage::cook_ahead).
+pub mod cook_ahead;
 pub mod data_folder;
 pub mod updates;
 /// Installing mod updates (direct builds only).

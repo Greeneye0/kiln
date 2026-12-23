@@ -960,6 +960,8 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
     // the servers this launcher started keep running: the next launcher takes them back by their run records
     // (0.2.0-dev.32.14; the Windows installer ends this process without an exit event)
     crate::supervise::leaving();
+    // a background cook's tool ends first, its mod put back: on Windows it runs on the Python the installer replaces
+    let _cooks = crate::commands::cook_ahead::leaving();
     if ready.installed {
         log(&format!("restarting into {}", ready.version));
         // from here on this process writes nothing more into a game folder: the new launcher takes over

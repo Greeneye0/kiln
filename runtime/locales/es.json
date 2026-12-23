@@ -1,13 +1,101 @@
 {
   "toolspage": {
     "community_functions": "Funciones de la comunidad · hooks activos",
-    "function_off": "No disponible"
+    "function_off": "No disponible",
+    "title": "Herramientas de desarrollo",
+    "tab": {
+      "log": "Registro",
+      "hooks": "Hooks",
+      "status": "Estado"
+    },
+    "kiln": "Kiln",
+    "session_log": "Registro de la sesión",
+    "log_empty": "kiln.log aún no tiene líneas.",
+    "log_none_level": "No hay líneas de ese nivel.",
+    "level": {
+      "all": "Todos los niveles",
+      "info": "Info",
+      "warning": "Advertencia",
+      "error": "Error"
+    },
+    "source": {
+      "plugin": "Plugin {name}",
+      "native": "{name} (nativo)",
+      "service": "Servicio {name}"
+    },
+    "unknown_owner": "Desconocido",
+    "ready": "Listo",
+    "off": "Desactivado",
+    "overlay_hooks": "Hooks de la superposición",
+    "hook": {
+      "present": "Dibujo de la superposición",
+      "device": "Dispositivo gráfico",
+      "swapchain": "Cadena de intercambio",
+      "window": "Ventana del juego",
+      "game_menus": "Menús del juego",
+      "menu_entry": "Entrada de menú",
+      "controller": "Entrada del mando",
+      "mouse_keys": "Asignaciones del ratón"
+    },
+    "game_hooks": "Funciones del juego",
+    "hooks_none": "Todavía no está el informe de hooks (kiln/state/hooks.json).",
+    "hooks": {
+      "targets": "Funciones enganchadas",
+      "links": "Hooks",
+      "patches": "Parches de código",
+      "foreign": "Hooks de otras herramientas",
+      "overlaps": "Parches solapados",
+      "by_owner": "Hooks por propietario"
+    },
+    "status": {
+      "overlay": "Superposición",
+      "surface": "Superficie",
+      "size": "{w} × {h}",
+      "output": "Salida",
+      "hdr10": "HDR10",
+      "scrgb": "scRGB (HDR)",
+      "sdr": "SDR",
+      "frame": "Fotograma de la superposición",
+      "ms": "{ms} ms",
+      "frames": "Fotogramas dibujados / presentados",
+      "scale": "Escala (ventana · interfaz)",
+      "windows": "Ventanas de Kiln",
+      "mod_windows": "Ventanas de mods abiertas",
+      "screens": "Pantallas de mods abiertas",
+      "handlers": "Manejadores de fotograma",
+      "game_screen": "Pantalla del juego",
+      "network": "Red",
+      "dev_windows": "Ventanas de desarrollo",
+      "dev_text": "Los inspectores de Kiln se abren en sus propias ventanas.",
+      "dev_none": "Las herramientas de desarrollo de Kiln no están cargadas."
+    },
+    "net": {
+      "state": "Red de Kiln",
+      "role": "Rol",
+      "messages": "Mensajes rec. / env.",
+      "dropped": "Descartados",
+      "channels": "Canales",
+      "largest": "Mensaje más grande",
+      "bytes": "{n} bytes",
+      "synced": "Sincronizado"
+    },
+    "info": {
+      "caption": "Estado de la superposición",
+      "title": "Runtime",
+      "text": "Estado actual de la superposición y los servicios en esta sesión.",
+      "services": "Servicios",
+      "overlay": "Superposición",
+      "network": "Red",
+      "hooks": "Hooks activos",
+      "failed": "Mods con fallos"
+    },
+    "test_notice": "Enviar aviso de prueba"
   },
   "commands": {
     "mods": "Mods",
     "all": "Todos",
     "search": "Buscar comandos",
-    "refresh": "Actualizar",
+    "refresh": "Recargar",
     "retry": "Reintentar",
     "truncated": "La lista de comandos del servidor se acortó para que cupiera. Pueden faltar algunos comandos o detalles.",
     "aliases": "Alias",
@@ -17,7 +105,7 @@
     "copy_failed": "No se pudo copiar el uso.",
     "use": "Usar",
     "open_chat": "Abre el chat para usarlo",
-    "use_disabled": "Usar necesita el autocompletado del chat activado y el prefijo de comandos / en el servidor.",
+    "use_disabled": "«Usar» necesita el autocompletado del chat activado y el prefijo de comandos / en el servidor.",
     "arguments": "Argumentos",
     "choice": "Opción",
     "optional": "Opcional",
@@ -44,6 +132,10 @@
       "title": "Sugerencias de comandos",
       "hint": "Tab: completar · Esc: cerrar",
       "hint_pad": "{next}: completar · {back}: cerrar"
+    },
+    "choice": {
+      "keys": "Arriba/Abajo: elegir · Enter: ejecutar · Esc: cerrar",
+      "keys_pad": "Cruceta: elegir · {pick}: ejecutar · {back}: cerrar"
     },
     "search": {
       "title": "Buscar en el historial del chat",
@@ -105,6 +197,130 @@
   "language": {
     "name": "Español"
   },
+  "server_windows": {
+    "switch_all": "Ventanas del servidor",
+    "switch_here": "En este servidor",
+    "off_all": "Las ventanas de servidor están desactivadas. Actívalas arriba para ver lo que ofrecen los servidores a los que te unas.",
+    "none_server": "Aquí no hay ventanas de servidor: no estás en un servidor, o el servidor no tiene Kiln 0.2.0-dev.31.33 o posterior.",
+    "off_here": "Las ventanas de servidor están desactivadas para este servidor. Actívalas arriba para ver lo que ofrece.",
+    "no_masked": "El Kiln de este juego no puede dibujar ventanas de servidor (su kiln-ui.dll no tiene campos con texto oculto). Actualiza Kiln.",
+    "none_offered": "Este servidor no te ofrece ninguna ventana.",
+    "pick": "Elige arriba una ventana para abrirla.",
+    "opening": "Abriendo...",
+    "open_again": "Abrir de nuevo",
+    "never_password": "No escribas nunca aquí tu contraseña de Steam, de Discord ni del juego.",
+    "sending": "Enviando...",
+    "confirm_yes": "Sí",
+    "confirm_no": "No",
+    "not_sent": "No enviado: {why}",
+    "show": "Mostrar",
+    "hide": "Ocultar",
+    "open_browser": "Abrir en el navegador",
+    "copy": "Copiar",
+    "copied": "Copiado.",
+    "copy_failed": "No se pudo copiar el enlace."
+  },
+  "serverpage": {
+    "title": "Servidor",
+    "connected": "Mundo conectado",
+    "players": "Jugadores",
+    "online": {
+      "one": "{count} en línea",
+      "other": "{count} en línea"
+    },
+    "warnings": "Advertencias",
+    "mods": "Mods del servidor",
+    "sync_caption": "Sincronización de mods",
+    "menus": {
+      "caption": "Menús del servidor",
+      "text": "Este servidor ofrece menús propios (su complemento de shroudlink).",
+      "open": "Abrir los menús"
+    },
+    "sync": {
+      "hosting": "Anfitrión",
+      "vanilla": "Sin Kiln",
+      "errors": "Con errores",
+      "up_to_date": "Al día",
+      "waiting": "En espera",
+      "failed": "Sin sincronizar",
+      "content": "Contenido",
+      "content_applied": {
+        "one": "{count} cambio del servidor",
+        "other": "{count} cambios del servidor"
+      },
+      "content_errors": "Errores",
+      "content_none": "Nada que sincronizar",
+      "why": "Motivo",
+      "configs": "Configs",
+      "configs_line": "Del servidor: {count}; en uso: {used}",
+      "configs_none": "Ninguna del servidor"
+    },
+    "local": "Local",
+    "ms": "{ms} ms",
+    "someone": "Un jugador",
+    "unnamed": "Servidor sin nombre",
+    "your_world": "Tu mundo",
+    "none_title": "Sin servidor",
+    "kind": {
+      "hosting": "Anfitrión",
+      "joined": "Servidor dedicado",
+      "none": "Sin conexión"
+    },
+    "caption": {
+      "hosting": "Tu mundo",
+      "joined": "Servidor dedicado",
+      "none": "Servidor"
+    },
+    "sub": {
+      "kiln": "Kiln {version}",
+      "none": "Únete a un servidor o aloja un mundo para verlo aquí.",
+      "network_off": "La red de Kiln no está en marcha en esta sesión."
+    },
+    "state": {
+      "hosting": "Anfitrión",
+      "online": "En línea",
+      "vanilla": "Sin Kiln",
+      "refused": "Rechazado",
+      "joining": "Uniéndose",
+      "offline": "Sin conexión"
+    },
+    "stat": {
+      "players": "Jugadores",
+      "kiln": "Kiln",
+      "round_trip": "Ida y vuelta",
+      "sync": "Sincronización"
+    },
+    "role": {
+      "host": "Anfitrión",
+      "member": "Miembro",
+      "joining": "Uniéndose",
+      "vanilla": "Sin Kiln"
+    },
+    "windows": {
+      "caption": "Ventanas del servidor",
+      "title": "Ventanas del servidor",
+      "offers": "{server} ofrece esta ventana. Ábrela para ver qué pide.",
+      "permissions": "Permisos",
+      "all_worlds": "Todos los mundos",
+      "offered": "Ofrecidas",
+      "open": "Abrir ventana",
+      "open_named": "Abrir {window}"
+    },
+    "dialog": {
+      "kicker": "{server} · Ventana del servidor",
+      "kicker_plain": "Ventana del servidor"
+    }
+  },
+  "link": {
+    "prompt": {
+      "window": "Abrir un enlace",
+      "title": "¿Abrir este enlace en tu navegador?",
+      "check": "Abre solo los enlaces que esperes. Comprueba arriba el nombre del sitio.",
+      "open": "Abrir",
+      "copy": "Copiar",
+      "cancel": "Cancelar"
+    }
+  },
   "menu": {
     "title": "Gestor de mods",
     "game_title": "MODS",
@@ -117,6 +333,7 @@
       "keys": "Teclas",
       "overlay": "Superposición",
       "graphics": "Gráficos",
+      "server": "Servidor",
       "commands": "Comandos"
     },
     "shroudlink": {
@@ -134,20 +351,80 @@
     }
   },
   "shell": {
+    "brand": "Kiln",
+    "footer": "Framework de mods Kiln",
     "sections": {
-      "commands": "Comandos"
+      "mods": "Mods",
+      "settings": "Configuración",
+      "keys": "Teclas",
+      "server": "Servidor",
+      "conflicts": "Conflictos",
+      "tools": "Herramientas",
+      "commands": "Comandos",
+      "hud": "HUD"
+    },
+    "rail": {
+      "game_menu": "Menú del juego",
+      "mods": "Mods",
+      "developer": "Desarrollo",
+      "profile": "Perfil activo"
+    },
+    "hints": {
+      "sections": "Secciones",
+      "move": "Mover",
+      "choose": "Elegir",
+      "back": "Atrás",
+      "search": "Buscar",
+      "scroll": "Desplazar"
+    },
+    "meta": {
+      "connected": "Conectado",
+      "vanilla": "Servidor sin Kiln",
+      "refused": "Rechazado",
+      "joining": "Uniéndose",
+      "hosting": "Anfitrión"
+    },
+    "legacy": {
+      "conflicts": "Cuando dos mods cambien el mismo registro del juego, aquí aparecerán la elección del Gate y ambos mods.",
+      "hud": "El editor del HUD necesita las partes más nuevas de la superposición de Kiln. Reinstala Kiln desde el launcher para tenerlas."
     },
     "confirm": {
       "kicker": "Confirmar cambios",
+      "question": "Confirmar",
+      "question_from": "{mod} pregunta",
       "reset": {
-        "title": "¿Restablecer los ajustes de {owner}?",
-        "body": "¿Devolver los ajustes editables de {owner} a sus valores predeterminados? Puedes deshacer este cambio.",
+        "title": "¿Restablecer la configuración de {owner}?",
+        "body": "¿Devolver las opciones editables de {owner} a sus valores predeterminados? Puedes deshacer este cambio.",
         "hidden": {
-          "one": "Esto también restablece {count} ajuste que tu búsqueda oculta.",
-          "other": "Esto también restablece {count} ajustes que tu búsqueda oculta."
+          "one": "Esto también restablece {count} opción que tu búsqueda oculta.",
+          "other": "Esto también restablece {count} opciones que tu búsqueda oculta."
         },
-        "safe": "Conservar ajustes",
+        "safe": "Conservar opciones",
         "act": "Restablecer valores"
+      },
+      "placement": {
+        "title": "¿Olvidar las posiciones de la interfaz de {owner}?",
+        "body": "Kiln olvida dónde quedaron las ventanas y pantallas de {owner}. Vuelven a abrirse en su sitio y tamaño predeterminados, y Kiln recuerda el sitio nuevo en cuanto muevas alguna.",
+        "safe": "Conservar posiciones",
+        "act": "Olvidar posiciones"
+      },
+      "disable": {
+        "title": "¿Desactivar {mod}?",
+        "body": "{mod} se desactiva en su propia configuración de ShroudForge. ShroudForge lo detiene en unos segundos, o en el siguiente inicio del juego si el mod cambia datos del juego. Si está en tu perfil de Kiln, cámbialo también ahí: el launcher pone este interruptor según el perfil cuando inicia el juego.",
+        "safe": "Dejar activado",
+        "act": "Desactivar mod"
+      },
+      "remove": {
+        "title": "¿Quitar {mod}?",
+        "body": "{mod} se quitará de este perfil. Puedes volver a añadirlo en el Kiln Launcher.",
+        "safe": "Conservar mod",
+        "act": "Quitar mod"
+      },
+      "hide_kiln": {
+        "title": "¿Ocultar Kiln en los menús y avisos del juego?",
+        "body": "Kiln se quedará callado: su entrada Mods desaparece del menú principal y del menú de pausa, igual que su línea al pie del menú principal y la ventana Novedades. Tus mods siguen funcionando, y lo que debas atender se sigue mostrando (un mod que no se inició, una instalación rota, una build del juego que Kiln no ha comprobado, un aviso de fallo o de la superposición). {key} sigue abriendo el menú de Kiln. Para recuperarlo todo, activa «Mostrar Kiln en los menús y avisos del juego» en el menú de Kiln (Configuración > Kiln) o en el Kiln Launcher (Configuración > Juego y Kiln). Si solo tienes un mando, usa el launcher.",
+        "safe": "Seguir mostrando",
+        "act": "Ocultarlo"
       }
     }
   },
@@ -174,8 +451,8 @@
     "empty": {
       "loading": "Leyendo la lista de mods...",
       "none": "No hay mods instalados.",
-      "none_hint": "Añade mods en el launcher de Kiln (Biblioteca), ponlos en tu perfil y vuelve a iniciar el juego.",
-      "no_match": "Ningún mod coincide con \"{search}\".",
+      "none_hint": "Añade mods en el Kiln Launcher (Biblioteca), ponlos en tu perfil y vuelve a iniciar el juego.",
+      "no_match": "Ningún mod coincide con «{search}».",
       "no_match_hint": "Prueba otra palabra o borra el cuadro de búsqueda.",
       "nothing": "No hay nada aquí.",
       "nothing_hint": "Elige Todos los mods a la izquierda."
@@ -205,12 +482,18 @@
     },
     "menus": {
       "open": "Abrir",
-      "unavailable": "\"{entry}\" no está disponible aquí ahora.",
+      "unavailable": "«{entry}» no está disponible aquí ahora.",
       "plugin": "un plugin de Kiln",
       "hidden": "{mod}   ·   no está en el menú del juego ahora"
     }
   },
   "modspage": {
+    "title": "Mods instalados",
+    "count": {
+      "one": "{count} mod",
+      "other": "{count} mods"
+    },
+    "search": "Buscar mods o autores",
     "sort": {
       "load_order": "Orden de carga",
       "name_az": "Nombre de A a Z",
@@ -220,13 +503,65 @@
       "added_new": "Añadidos recientes",
       "added_old": "Añadidos antiguos"
     },
+    "engines": {
+      "all": "Todos los motores",
+      "other": "Otros"
+    },
+    "engine": {
+      "native": "DLL nativa",
+      "plugin": "Plugin de Kiln",
+      "chain": "DLL encadenada"
+    },
+    "state": {
+      "all": "Todos",
+      "on": "Activado",
+      "off": "Desactivado",
+      "error": "Error",
+      "restart": "Por reiniciar",
+      "not_loaded": "No cargado",
+      "do_not_save": "No guardes",
+      "off_this_start": "Omitido esta vez"
+    },
+    "list": {
+      "range": "{first}–{last} de {count}",
+      "range_none": "0 de {count}",
+      "device": "Instalados en este equipo",
+      "scroll": "Desplazar lista",
+      "wheel": "Rueda",
+      "entries": "Entradas de menú ({count})"
+    },
+    "empty": {
+      "no_match": "Ningún mod coincide",
+      "no_match_hint": "Prueba con otro nombre, autor o filtro.",
+      "clear": "Quitar filtros"
+    },
     "detail": {
+      "caption": "Detalles del mod",
+      "pick": "Elige un mod de la lista",
+      "kind": "Mod · {engine}",
+      "by_version": "De {author}   ·   Versión {version}",
+      "by": "De {author}",
       "homepage_nexus": "Ver en Nexus Mods",
       "homepage": "Abrir {host}",
+      "version": "Versión {version}",
       "whatsnew": "Novedades",
       "whatsnew_all": "Mostrar todas las versiones ({count})",
       "whatsnew_less": "Mostrar solo la más reciente",
       "whatsnew_after": "Mostrar tras actualizar",
+      "installation": "Instalación",
+      "runs_on": "Se ejecuta en",
+      "load_order": "Orden de carga",
+      "position": "Puesto {number}",
+      "not_loaded": "No cargado",
+      "missing_requirement": "Falta un requisito",
+      "failed": "Este mod no se cargó.",
+      "enable": "Activar mod",
+      "disable": "Desactivar mod",
+      "view_installation": "Ver instalación",
+      "view_error": "Ver error",
+      "hide_installation": "Ocultar instalación",
+      "show_details": "Mostrar carpeta e IDs",
+      "hide_details": "Ocultar carpeta e IDs",
       "duplicate": "Instalación duplicada",
       "loaded_copy": "Cargado desde {path}",
       "profile_copy": "Copia del perfil (carga sin confirmar) · {path}",
@@ -234,7 +569,7 @@
       "skipped_copy": "No cargado · {path}",
       "review_duplicate": "Para quedarte con la copia de la carpeta del juego, cierra el juego y elige «Quitar la copia de la Biblioteca» en los detalles del mod del launcher.",
       "remove_duplicate": "Mover la copia omitida a kiln/backups…",
-      "archive_question": "¿Mover {path} a kiln/backups? Se mueve la carpeta entera, con los ajustes que tenga, y no se borra nada. Los perfiles que cargan drop-ins de kiln/mods dejan de ver esta copia. Para deshacerlo, cierra el juego y devuelve la carpeta a su sitio.",
+      "archive_question": "¿Mover {path} a kiln/backups? Se mueve la carpeta entera, con la configuración que tenga, y no se borra nada. Los perfiles que cargan drop-ins de kiln/mods dejan de ver esta copia. Para deshacerlo, cierra el juego y devuelve la carpeta a su sitio.",
       "archive_keep": "Dejarla",
       "archive": "Mover a kiln/backups",
       "moving": "Moviendo el duplicado…",
@@ -243,9 +578,16 @@
       "copy_path": "Copiar ruta",
       "path_copied": "Copiado",
       "path_not_copied": "No se pudo copiar",
+      "settings": "Configuración",
+      "raw_id": "ID del mod",
+      "raw_engine": "Motor",
+      "raw_folder": "Carpeta",
       "raw_added": "Añadido",
+      "needs": "Necesita",
+      "status": "Estado",
+      "entries": "En el menú del juego",
       "metadata_failed": "No se pudo leer {file} ({reason}).",
-      "metadata_failed_kept": "No se pudo actualizar {file} ({reason}). Se muestran los últimos detalles legibles.",
+      "metadata_failed_kept": "No se pudo recargar {file} ({reason}). Se muestran los últimos detalles legibles.",
       "metadata_reason_invalid": "JSON no válido",
       "metadata_reason_not_object": "el manifiesto no es un objeto JSON",
       "metadata_reason_too_large": "el archivo es demasiado grande",
@@ -253,6 +595,12 @@
       "metadata_reason_missing": "falta el archivo",
       "metadata_reason_archive": "el archivo de paquete no es válido",
       "metadata_reason_unreadable": "no se pudo leer el archivo"
+    },
+    "safety": {
+      "do_not_save": "No guardes",
+      "off_this_start": "Omitido esta vez",
+      "hide": "Ocultar el aviso",
+      "hidden": "El aviso está oculto. Vuelve a aparecer al entrar en un mundo, con una advertencia nueva y en cada guardado."
     }
   },
   "catalog": {
@@ -301,7 +649,7 @@
     },
     "help": {
       "turn_on": "Actívalo en el Kiln Launcher (Perfiles) y vuelve a iniciar el juego.",
-      "emf_ini_off": "Su propio archivo de ajustes lo desactivó. Pon enabled=1 en config\\emf\\{id}.ini de tu perfil y vuelve a iniciar el juego. O desactívalo y actívalo de nuevo en el Kiln Launcher (Perfiles).",
+      "emf_ini_off": "Su propio archivo de configuración lo desactivó. Pon enabled=1 en config\\emf\\{id}.ini de tu perfil y vuelve a iniciar el juego. O desactívalo y actívalo de nuevo en el Kiln Launcher (Perfiles).",
       "kept": "Quítalo en el Kiln Launcher, o saca esa carpeta de la carpeta de mods del juego, para asegurarte de que no se ejecute.",
       "repair": "Repáralo o quítalo en el Kiln Launcher (Biblioteca) y vuelve a iniciar el juego."
     },
@@ -350,7 +698,7 @@
     },
     "shroudtopia": {
       "off": "Desactivado en la configuración de Shroudtopia.",
-      "off_help": "En shroudtopia/shroudtopia.json, en la carpeta de configuración del perfil, pon active en true en la entrada de mods llamada \"{name}\" (el nombre de la línea Registered mod de kiln.log). Guarda el archivo; Shroudtopia lo vuelve a leer mientras el juego está en marcha.",
+      "off_help": "En shroudtopia/shroudtopia.json, en la carpeta de configuración del perfil, pon active en true en la entrada de mods llamada «{name}» (el nombre de la línea Registered mod de kiln.log). Guarda el archivo; Shroudtopia lo vuelve a leer mientras el juego está en marcha.",
       "not_active": "Activado, pero el mod no indica que esté activo.",
       "not_active_help": "Kiln ejecuta los mods de Shroudtopia mediante la interfaz de mods de Shroudtopia 0.1.1 y sigue llamando a Activate de este mod. Un mod hecho para otra versión del juego, o compilado con otro Shroudtopia, puede quedarse así sin hacer nada. kiln/logs/kiln.log tiene sus propias líneas como [shroudtopia:{name}]; el autor del mod puede decirte si admite esta versión del juego."
     },
@@ -369,6 +717,7 @@
     "note": {
       "aside_emf": "EMF: se hizo a un lado para el EMF original.",
       "aside_emf_why": "EMF: se hizo a un lado para el EMF original ({reason}).",
+      "shroudtopia_aside": "También lo vio Shroudtopia, que se hizo a un lado.",
       "aside": "Se hizo a un lado: otro cargador de {engine} ejecuta estos mods.",
       "aside_why": "Se hizo a un lado: otro cargador de {engine} ejecuta estos mods ({reason}).",
       "emf_idle": "EMF quedó inactivo en esta build del juego: {reason}",
@@ -429,6 +778,8 @@
       "startup_applied": "ShroudForge aplicó sus cambios en los datos del juego al comienzo de este inicio del juego (su registro de la pasada de arranque incluye este mod). Un cambio en su configuración se aplica en el siguiente inicio.",
       "startup_current": "ShroudForge vio que sus cambios en los datos del juego de un inicio anterior siguen vigentes para los mods de este inicio (su registro de la pasada de arranque incluye este mod). Un cambio en su configuración se aplica en el siguiente inicio.",
       "settings_unreadable": "No se puede leer la configuración de su paquete; la activación por mod de ShroudForge no está confirmada.",
+      "own_window": "En este inicio lo ejecuta ShroudForge con su propio runtime. Cuando Kiln no pueda mostrar su configuración, cámbiala en la ventana Modloader propia de ShroudForge (shroudforge.exe, que se abre con la tecla de menú de ShroudForge).",
+      "settings_unused": "Su extended.mod.json contiene configuración de ShroudForge, que solo lee ShroudForge: no hace nada mientras se ejecuta como mod de EML. Cuando lo ejecute ShroudForge (un mod de ShroudForge en el perfil, o una instalación propia de ShroudForge), Kiln lo mostrará en ShroudForge con su interruptor y su configuración.",
       "hand_off_help_live": "Actívalo abajo, o quita la carpeta y añade el mod con Añadir mods en el Kiln Launcher. ShroudForge lo inicia mientras juegas.",
       "hand_off_help_next": "Actívalo abajo, o quita la carpeta y añade el mod con Añadir mods en el Kiln Launcher. Se aplica en el siguiente inicio del juego.",
       "no_switch_help_live": "Actívalo abajo: Kiln escribe el extended.mod.json que escribe el Modloader propio de ShroudForge. ShroudForge lo inicia mientras juegas.",
@@ -446,6 +797,8 @@
       "inactive": "ShroudForge no lo ejecuta ahora mismo; un cambio de su interruptor tarda un segundo o dos, o se inicia en el siguiente inicio del juego.",
       "effect": "El Lua de ShroudForge está activo; efecto indicado: {effect}. {detail}",
       "effect_failed_help": "El mod indica que su cambio no se aplicó. El registro de ShroudForge tiene los detalles.",
+      "effect_last_failed": "ShroudForge ejecuta su Lua; el mod indica que su último cambio no se aplicó: {detail}",
+      "effect_last_failed_help": "El mod sigue cargado y en marcha. kiln.log dice por qué no se aplicó el cambio: una línea «ShroudForge voxel write» para un cambio de los bloques del mundo, las líneas [sf] para lo demás.",
       "active": "ShroudForge ejecuta su Lua; el mod no indica ningún resultado de efecto."
     },
     "enshwick": {
@@ -512,7 +865,7 @@
       "synced": "Sincronizado: el servidor envía su valor a los clientes.",
       "restart": "Requiere reiniciar: un cambio se aplica cuando el mod se vuelve a cargar.",
       "from_server": "Tiene el valor del servidor mientras estás conectado.",
-      "server_reads": "El servidor en el que juegas puede leer este ajuste.",
+      "server_reads": "El servidor en el que juegas puede leer esta opción.",
       "soft_min": "El control empieza en {min}; puedes escribir un valor menor.",
       "soft_max": "El control termina en {max}; puedes escribir un valor mayor.",
       "soft_min_any": "También se permiten valores menores que {min}.",
@@ -521,7 +874,7 @@
     "apply": "Aplicar ({count})",
     "undo": "Deshacer",
     "saved_later": "(se guarda cuando hay un mundo en marcha)",
-    "all_defaults": "Todo a predeterminado",
+    "all_defaults": "Restablecer todo",
     "applied": {
       "one": "{count} cambio aplicado (se guarda cuando hay un mundo en marcha)",
       "other": "{count} cambios aplicados (se guardan cuando hay un mundo en marcha)"
@@ -628,6 +981,7 @@
     },
     "reading": "Leyendo su configuración...",
     "cannot_show": "No se puede mostrar su configuración: {error}",
+    "library_copy": "Esta carpeta es la copia del mod en la Biblioteca de Kiln, que ShroudForge no ejecuta, así que Kiln no cambia aquí su configuración. Pulsa Jugar en el Kiln Launcher: Kiln coloca entonces la copia que ShroudForge ejecuta, y su interruptor y su configuración aparecen aquí.",
     "files_unreadable": "no se pudieron leer sus archivos: {error}",
     "value_unreadable": "no se puede leer el valor de la opción {setting} ({error})",
     "too_many": "demasiadas opciones, grupos o acciones para esta página (1000 en total como máximo). Cambia la configuración en el extended.mod.json del mod; el archivo no ha cambiado.",
@@ -653,13 +1007,13 @@
     "value_off": "desactivado",
     "shortcut": "Atajo: {key}",
     "shortcut_off": "ninguna (desactivado)",
-    "shortcut_help": "Haz clic en la casilla y pulsa la tecla o el botón del ratón que quieras, con Ctrl, Shift o Alt si quieres (Kiln guarda el lugar de la tecla en el teclado, que ShroudForge lee en cualquier distribución). Haz clic otra vez para dejar de esperar; Escape cancela y cierra el menú; Retroceso, Supr o Desasignar lo dejan sin tecla. También puedes escribirlo abajo: Ctrl+G, F5, Mouse4 o la forma propia de ShroudForge, como Ctrl+SDL:10.",
+    "shortcut_help": "Haz clic en la casilla y pulsa la tecla o el botón del ratón que quieras, con Ctrl, Mayús o Alt si quieres (Kiln guarda el lugar de la tecla en el teclado, que ShroudForge lee en cualquier distribución). Haz clic otra vez para dejar de esperar; Escape cancela y cierra el menú; Retroceso, Supr o Desasignar lo dejan sin tecla. También puedes escribirlo abajo: Ctrl+G, F5, Mouse4 o la forma propia de ShroudForge, como Ctrl+SDL:10.",
     "capture_wheel": "{setting}: un atajo de ShroudForge no puede ser un giro de la rueda del ratón. Pulsa una tecla o el botón central o uno lateral del ratón.",
     "capture_pad": "{setting}: un atajo de ShroudForge no puede ser un botón del mando: los atajos de ShroudForge solo leen el teclado y el ratón. Pulsa una tecla o un botón del ratón, o haz clic otra vez en la casilla para parar.",
     "capture_unknown": "{setting}: Kiln no sabe qué tecla es esta ({key}), así que no puede guardarla. Pulsa otra tecla o escribe abajo la forma de ShroudForge (SDL: y el número de la tecla).",
     "field_nul": "Este valor contiene un carácter NUL, que un campo de texto no puede mostrar ni conservar: cámbialo en el extended.mod.json del mod.",
     "field_long": "Demasiado largo para editarlo aquí ({length} caracteres): cámbialo en el extended.mod.json del mod.",
-    "not_a_number": "{setting}: \"{text}\" no es un número",
+    "not_a_number": "{setting}: «{text}» no es un número",
     "save": {
       "switch_live_on": "Guardado: se pidió activar {mod}; un ShroudForge en marcha suele aplicarlo en un segundo o dos. Revisa su estado arriba.",
       "switch_live_off": "Guardado: se pidió desactivar {mod}; un ShroudForge en marcha suele aplicarlo en un segundo o dos. Revisa su estado arriba.",
@@ -684,9 +1038,9 @@
       "type": "{setting} admite un valor de tipo {type}, no {given}",
       "keep_one": "{setting} debe conservar al menos una opción para que ShroudForge mantenga su tipo de opción",
       "finite": "{setting} admite un número finito",
-      "null_first": "{setting}: \"{choice}\" no puede ir primero en esta lista (no tiene valor, y ShroudForge rechazaría el mod)",
+      "null_first": "{setting}: «{choice}» no puede ir primero en esta lista (no tiene valor, y ShroudForge rechazaría el mod)",
       "no_value_choice": "una opción sin valor",
-      "shortcut": "{setting}: Kiln no puede leer \"{text}\" como una tecla. Haz clic en la casilla del atajo y pulsa la tecla que quieras, o escribe una como Ctrl+G, F5 o Mouse4. La forma propia de ShroudForge (Ctrl+SDL:10, Mouse:4) también vale; vacío desactiva el atajo.",
+      "shortcut": "{setting}: Kiln no puede leer «{text}» como una tecla. Haz clic en la casilla del atajo y pulsa la tecla que quieras, o escribe una como Ctrl+G, F5 o Mouse4. La forma propia de ShroudForge (Ctrl+SDL:10, Mouse:4) también vale; vacío desactiva el atajo.",
       "length": "{setting} debe tener entre {min} y {max} caracteres",
       "length_min": "{setting} debe tener al menos {min} caracteres",
       "range": "{setting} debe estar entre {min} y {max}",
@@ -711,7 +1065,7 @@
     "declined": "shroudlink rechazó la última solicitud ({error}); recargando su estado actual."
   },
   "keys": {
-    "help_mouse": "Haz clic en una tecla y pulsa la nueva: una tecla, el botón central o un botón lateral del ratón, o un giro de la rueda, con Ctrl, Shift o Alt si quieres (el clic izquierdo y el derecho no se pueden asignar). Vuelve a hacer clic para cancelar; Escape cancela y cierra el menú. Desasignar deja una acción sin tecla. Se guarda en kiln/config/keybinds.json.",
+    "help_mouse": "Haz clic en una tecla y pulsa la nueva: una tecla, el botón central o un botón lateral del ratón, o un giro de la rueda, con Ctrl, Mayús o Alt si quieres (el clic izquierdo y el derecho no se pueden asignar). Vuelve a hacer clic para cancelar; Escape cancela y cierra el menú. Desasignar deja una acción sin tecla. Se guarda en kiln/config/keybinds.json.",
     "help_pad": "También funciona un mando: haz clic en una asignación de tecla y pulsa un botón del mando, o mantén LB, RB, LT o RT y pulsa otro para una combinación (Pad:LB+A); pulsa y suelta LB, RB, LT o RT solo para asignar ese botón.",
     "help": "Haz clic en una tecla y pulsa la nueva. Vuelve a hacer clic para cancelar; Escape cancela y cierra el menú. Desasignar deja una acción sin tecla. Se guarda en kiln/config/keybinds.json.",
     "col_action": "Acción",
@@ -822,7 +1176,7 @@
       "pad_combo": "En un mando, mantén {held} y luego pulsa {button}.",
       "line": "{owner} · Predeterminado: {default}",
       "menu_line": "{owner} · Predeterminado: {default}. Con un mando, el menú de Kiln se abre desde el menú de pausa.",
-      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod.",
+      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en la configuración del mod.",
       "shared": "Asignaciones compartidas",
       "shared_text": "Las acciones que comparten una tecla se activan juntas. Elige una para cambiarla.",
       "conflict": "Conflicto",
@@ -883,6 +1237,11 @@
       "caption": "Canales ({count})",
       "line": "{name} v{version}: recibidos {in}, enviados {out}",
       "required": "{name} v{version} (obligatorio): recibidos {in}, enviados {out}"
+    },
+    "repl": {
+      "caption": "Replicación",
+      "count": "Contar lo que este juego envía a cada conexión",
+      "off": "Desactivado. Contar carga un poco las tareas de red del juego. En un mundo que alojas, tu propio cliente es la conexión local; un cliente que se unió a un servidor no envía nada aquí (el servidor muestra lo suyo con los comandos repl)."
     }
   },
   "overlay": {
@@ -896,6 +1255,209 @@
     "panels_off": "pantallas abiertas {screens}, paneles de fabricación {panels}, extensión de menú desactivada",
     "test_toast": "Aviso de prueba",
     "test_toast_text": "La superposición de Kiln funciona"
+  },
+  "hudpage": {
+    "entries": {
+      "one": "{count} parte",
+      "other": "{count} partes"
+    },
+    "edited": {
+      "one": "{count} cambiada",
+      "other": "{count} cambiadas"
+    },
+    "group": {
+      "game": "HUD del juego",
+      "lines": "Cuadros de líneas"
+    },
+    "line_box": "Líneas, {where}",
+    "anchor": {
+      "topleft": "arriba a la izquierda",
+      "topcenter": "arriba en el centro",
+      "topright": "arriba a la derecha",
+      "middleleft": "centro izquierda",
+      "center": "centro",
+      "middleright": "centro derecha",
+      "bottomleft": "abajo a la izquierda",
+      "bottomcenter": "abajo en el centro",
+      "bottomright": "abajo a la derecha"
+    },
+    "badge": {
+      "moved": "Movida",
+      "scaled": "Tamaño x{scale}",
+      "hidden": "Oculta"
+    },
+    "norect": {
+      "notseen": "El juego aún no la ha mostrado",
+      "notmeasured": "Aún sin dibujar",
+      "noplace": "Fuera de la zona del HUD que Kiln puede medir"
+    },
+    "note": {
+      "overlay": "La superposición de Kiln no dibuja aquí, así que no se puede organizar el HUD.",
+      "overlay_why": "La superposición de Kiln no dibuja aquí, así que no se puede organizar el HUD: {why}",
+      "server": "Un servidor dedicado no tiene HUD que organizar.",
+      "noworld": "Inicia un mundo o únete a uno para organizar el HUD.",
+      "parts": "Las partes del HUD propio del juego no se pueden organizar en esta build del juego: {why}",
+      "parts_plain": "Las partes del HUD propio del juego no se pueden organizar en esta build del juego. Los paneles y los cuadros de líneas de los mods sí.",
+      "scale": "En esta build del juego no se puede cambiar el tamaño de las partes del HUD propio del juego. Mover y ocultar sí funciona.",
+      "paused": "El menú de pausa está abierto y el juego no dibuja el HUD detrás. Ciérralo y {how}.",
+      "other": "El HUD se organiza desde la vista de juego. Cierra la pantalla del juego y {how}.",
+      "busy": "Hay otro editor del HUD abierto. Ciérralo primero.",
+      "bars_pending": "Tienes cambios sin guardar en las barras del jugador. Aplícalos o descártalos primero."
+    },
+    "how": {
+      "key": "pulsa {key}",
+      "unbound": "asigna «Organizar el HUD» en la página Teclas y pulsa su tecla"
+    },
+    "info": {
+      "caption": "Selección",
+      "state": "Estado"
+    },
+    "none_title": "Nada seleccionado",
+    "none_text": "Elige en la lista una parte del HUD para ocultarla, mostrarla o devolverla a su sitio. «Organizar en pantalla» las mueve y cambia su tamaño sobre el HUD en vivo.",
+    "whose": {
+      "game": "Una parte del HUD propio del juego.",
+      "lines": "Un cuadro que Kiln reserva para las líneas del HUD que los mods muestran en un lugar de la pantalla.",
+      "mod": "Un panel de {mod}."
+    },
+    "pair": {
+      "place": "Posición",
+      "size": "Tamaño",
+      "play": "Al jugar"
+    },
+    "val": {
+      "default": "Original",
+      "moved": "Movida",
+      "fixed": "Fijo",
+      "hidden": "Oculta",
+      "shown": "Visible"
+    },
+    "inner": "Está dentro de {outer}: si mueves o cambias el tamaño de {outer}, va con él.",
+    "hide": "Ocultar",
+    "show": "Mostrar",
+    "reset": "Restablecer",
+    "reset_all": "Restablecer todo",
+    "arrange": "Organizar en pantalla",
+    "status": {
+      "busy": "Hay otro editor del HUD abierto.",
+      "failed": "No se pudo hacer. Inténtalo de nuevo."
+    },
+    "hint": {
+      "hide": "Ocultar / mostrar",
+      "arrange": "Organizar"
+    }
+  },
+  "hudbars": {
+    "group": "Barras del jugador",
+    "name": {
+      "health": "Barra de salud",
+      "mana": "Barra de maná",
+      "stamina": "Barra de vigor",
+      "all": "Panel y lista de efectos"
+    },
+    "slot": {
+      "fill": "Relleno",
+      "empty": "Parte vacía",
+      "fillend": "Extremo brillante",
+      "damage": "Parte recién perdida",
+      "heal": "Parte recién ganada"
+    },
+    "state": {
+      "moved": "Movida",
+      "colors": "Otros colores",
+      "order": "Orden cambiado",
+      "panel": "Color del panel",
+      "status_up": "Lista hacia arriba",
+      "unavailable": "No disponible"
+    },
+    "whose": {
+      "all": "El panel oscuro detrás de las barras y la lista de efectos positivos y negativos junto a los iconos de comida."
+    },
+    "right": "Derecha",
+    "down": "Abajo",
+    "right_tip": "Mueve a la derecha (negativo: a la izquierda). El menú de pausa oculta el HUD;\nlos cambios se ven al cerrarlo.",
+    "down_tip": "Mueve hacia abajo (negativo: hacia arriba). El menú de pausa oculta el HUD;\nlos cambios se ven al cerrarlo.",
+    "hide": "Oculta al jugar",
+    "order": "Desde arriba",
+    "order_value": "{place} de 3",
+    "order_up": "Subir",
+    "order_down": "Bajar",
+    "colors": "Colores",
+    "default": "El del juego",
+    "game_default": "Color del juego",
+    "done": "Listo",
+    "pick_title": "{bar}: {slot}",
+    "panel": "Color del panel",
+    "panel_title": "Panel detrás de las barras",
+    "status_up": "La lista crece hacia arriba",
+    "status_note": "Los efectos positivos y negativos empiezan a la altura del borde inferior de los iconos de comida y crecen hacia arriba.",
+    "reset_bar": "Restablecer barra",
+    "reset_all": "Restablecer todas",
+    "apply": "Aplicar",
+    "discard": "Descartar",
+    "unavailable": "Aquí no se pueden cambiar las barras: {why}",
+    "unavailable_panel": "Aquí no se puede cambiar el color del panel: {why}",
+    "status": {
+      "unsaved": "Primero aplica o descarta los cambios de las barras."
+    },
+    "why": {
+      "old": "Este núcleo de Kiln es anterior a la edición de barras (0.2.0-dev.33.5).",
+      "row": "Kiln no puede editar las barras en esta build del juego.",
+      "off": "Kiln no pudo activar la edición de las barras.",
+      "refused": "El núcleo de Kiln rechazó la disposición de las barras (código {code})."
+    },
+    "discard_ask": {
+      "title": "¿Descartar los cambios de las barras?",
+      "body": "Las barras vuelven a la disposición que guardaste.",
+      "keep": "Seguir editando",
+      "act": "Descartar"
+    }
+  },
+  "hudarrange": {
+    "title": "Organizar el HUD",
+    "key": "Organizar el HUD",
+    "x": "Izquierda",
+    "y": "Arriba",
+    "scale": "Tamaño",
+    "hidden": "Oculta al jugar",
+    "snap": "Alinear",
+    "nothing": "Nada seleccionado",
+    "label_hidden": "(oculta)",
+    "apply": "Aplicar",
+    "cancel": "Cancelar",
+    "reset_selected": "Restablecer esta",
+    "reset_all": "Restablecer todo",
+    "unsaved": {
+      "one": "{count} cambio sin aplicar",
+      "other": "{count} cambios sin aplicar"
+    },
+    "inner": "Dentro de {outer}: se mueve y cambia de tamaño con él.",
+    "bar_note": "Una barra se mueve en unidades enteras de la interfaz y conserva su tamaño. Ocultarla, ordenarla y cambiar sus colores se hace en la página HUD.",
+    "lost": "El editor del HUD se cerró: otro editor tomó el control.",
+    "apply_failed": "No se pudo aplicar la disposición del HUD.",
+    "refused": {
+      "busy": "Hay otro editor del HUD abierto.",
+      "not_in_play": "El HUD se organiza desde la vista de juego. Cierra primero la pantalla del juego.",
+      "no_world": "Inicia un mundo o únete a uno para organizar el HUD.",
+      "open": "El HUD ya se está organizando.",
+      "unavailable": "Aquí no se puede organizar el HUD."
+    },
+    "discard": {
+      "title": "¿Descartar tus cambios en el HUD?",
+      "body": "Has movido, redimensionado u ocultado partes del HUD sin aplicar los cambios. Si los descartas, todo vuelve a como estaba guardado.",
+      "keep": "Seguir organizando",
+      "act": "Descartar"
+    },
+    "hint": {
+      "move": "Mover",
+      "nudge": "Afinar",
+      "pick": "Elegir",
+      "scale": "Tamaño",
+      "hide": "Ocultar",
+      "reset": "Restablecer",
+      "nosnap": "Sin alinear",
+      "apply": "Aplicar",
+      "cancel": "Cancelar"
+    }
   },
   "classic": {
     "tab": {
@@ -961,12 +1523,16 @@
     "render_off_errors": "{mod}: se desactivó un manejador de renderizado (errores)",
     "render_off_slow": "{mod}: se desactivó un manejador de renderizado (demasiado lento)"
   },
+  "saves": {
+    "not_saved": "Kiln no pudo guardar algunos datos de mods; kiln.log indica cuáles."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod no se inició.",
       "other": "Kiln: {count} mods no se iniciaron."
     },
     "names_more": {
+      "one": "{names} y {count} más",
       "other": "{names} y {count} más"
     },
     "template_risk": "Puede que el mundo no cargue con {count} plantillas nuevas o más",
@@ -986,7 +1552,7 @@
     },
     "mute": "No volver a mostrar las novedades de este mod",
     "close": "Entendido",
-    "where": "Desactiva Novedades para todos los mods en los ajustes de Kiln, en la página Mods."
+    "where": "Desactiva Novedades para todos los mods en la configuración de Kiln, en la página Mods."
   },
   "refusal": {
     "server": "El servidor rechazó este juego.",
@@ -995,8 +1561,8 @@
     "needs_many": "Necesita mods que no tienes:",
     "you_have": "{mod} {version} (tienes {have})",
     "more": "y {count} más",
-    "modpack": "El launcher de Kiln ofrece el modpack de este servidor.",
-    "add": "Añádelos en el launcher de Kiln y vuelve a unirte.",
+    "modpack": "El Kiln Launcher ofrece el modpack de este servidor.",
+    "add": "Añádelos en el Kiln Launcher y vuelve a unirte.",
     "no_reason": "Rechazado por el servidor."
   },
   "creative": {
@@ -1015,7 +1581,7 @@
     "off": "El modo creativo está desactivado",
     "turn_off": "Desactivar",
     "turn_on": "Activar",
-    "admin_turns_on": "(lo activa un administrador: /creative on <tú>)",
+    "admin_turns_on": "(lo activa un administrador: /creative on <tu nombre>)",
     "refused": "Rechazado: {reason}",
     "needs_creative": "Requiere el modo creativo.",
     "paused": "El juego está en pausa: esto se aplica al reanudar.",
@@ -1055,7 +1621,7 @@
       },
       "build_outside": {
         "label": "Construir fuera de las bases",
-        "help": "Coloca bloques lejos de un Flame Altar. Lo que construyes fuera de las bases queda en la partida."
+        "help": "Coloca bloques lejos de un Altar de la Llama. Lo que construyes fuera de las bases queda en la partida."
       },
       "no_build_zones": {
         "label": "Construir en zonas sin construcción",
@@ -1066,8 +1632,8 @@
         "help": "Coloca bloques aunque haya enemigos cerca."
       },
       "build_in_shroud": {
-        "label": "Construir en el Shroud",
-        "help": "Coloca bloques dentro del Shroud."
+        "label": "Construir en el Velo",
+        "help": "Coloca bloques dentro del Velo."
       },
       "base_permissions": {
         "label": "Construir en bases de otros jugadores",
@@ -1086,7 +1652,7 @@
         "help": "Las flechas, los objetos arrojadizos, la munición de bastones, la comida, las pociones y los vendajes no se gastan."
       },
       "mining": {
-        "label": "Daño de minería",
+        "label": "Daño de extracción",
         "help": "Tus herramientas rompen terreno y bloques mucho más rápido."
       },
       "invulnerability": {
@@ -1098,20 +1664,20 @@
         "help": "Caer nunca duele, desde cualquier altura."
       },
       "stamina": {
-        "label": "Mantener la resistencia",
-        "help": "Tu resistencia no se agota."
+        "label": "Mantener el vigor",
+        "help": "Tu vigor no se agota."
       },
       "mana": {
         "label": "Mantener el maná",
         "help": "Tu maná no se agota."
       },
       "shroud_timer": {
-        "label": "Congelar el temporizador del Shroud",
-        "help": "El temporizador deja de bajar, así que el Shroud no puede matarte."
+        "label": "Congelar el temporizador del Velo",
+        "help": "El temporizador deja de bajar, así que el Velo no puede matarte."
       },
       "unlimited_gliding": {
         "label": "Planeo ilimitado",
-        "help": "Planear no gasta resistencia y no termina cuando esta se agotaría."
+        "help": "Planear no gasta vigor y no termina cuando este se agotaría."
       },
       "glider_sink": {
         "label": "Velocidad de caída del planeador",
@@ -1208,7 +1774,7 @@
       "caption": "Mochila",
       "holding": "Llevas {item} x{count}: haz clic en un espacio vacío (o en uno con el mismo objeto).",
       "put_back": "Devolver",
-      "hint": "Toma un objeto con \"Colocar...\" y luego haz clic en un espacio.",
+      "hint": "Toma un objeto con «Colocar...» y luego haz clic en un espacio.",
       "reading": "Leyendo tu mochila...",
       "unknown": "Objeto desconocido"
     },
@@ -1219,7 +1785,7 @@
       "rarity": "Rareza",
       "upgrades": "Mejoras",
       "upgrades_tip": "Mejoras obtenidas, como en la mesa de trabajo (cada una sube el nivel en 1). 5: todas las que tiene el objeto (su rareza decide cuántas).",
-      "gem_slot": "Ranura de gema",
+      "gem_slot": "Espacio de gema",
       "journey_level": "Solo lo que he encontrado: el nivel está limitado al nivel de tu personaje.",
       "count": "Cantidad",
       "take": "Tomar {count}",
@@ -1228,10 +1794,10 @@
     },
     "rarity": {
       "common": "Común",
-      "uncommon": "Poco común",
-      "rare": "Raro",
-      "epic": "Épico",
-      "legendary": "Legendario"
+      "uncommon": "Extraordinaria",
+      "rare": "Poco común",
+      "epic": "Épica",
+      "legendary": "Legendaria"
     },
     "map": {
       "caption": "Revelar mapa",
@@ -1240,7 +1806,7 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mapa entero",
-      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa completo: todo, una vez). Es un ajuste propio, guardado para este mundo y este personaje: vuelve cada vez que cargas aquí, con el modo creativo activado o no. Lo descubierto sigue descubierto para este personaje.",
+      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa entero: todo, una vez). Es una opción propia, guardada para este mundo y este personaje: vuelve cada vez que cargas aquí, con el modo creativo activado o no. Lo descubierto sigue descubierto para este personaje.",
       "needs_permission": "Revelar el mapa necesita el permiso creativo en este mundo (un administrador o el anfitrión) o el modo creativo activado.",
       "held_permission": "Revelar el mapa ({choice}) está guardado para este mundo, pero no se usa: ya no tienes el permiso creativo aquí.",
       "held_warning": "Confirma el aviso para usar la revelación del mapa guardada.",
@@ -1269,7 +1835,7 @@
         "caption": "Despegue",
         "jump": "Saltar",
         "key": "Tecla de vuelo",
-        "jump_help": "Un salto (o bajar de un borde) inicia el vuelo. Es tu propio ajuste, guardado en este juego (Ajustes > Kiln > Vuelo del personaje).",
+        "jump_help": "Un salto (o bajar de un borde) inicia el vuelo. Es tu propia opción, guardada en este juego (Configuración > Kiln > Vuelo del personaje).",
         "key_help": "{toggle} activa y desactiva el vuelo, así que un salto sigue siendo un salto. Activado, caminas y corres por el suelo y vuelas en cuanto lo dejas; {up} sube, {down} baja (también saltar y agacharse). Teclas: menú de Kiln > Teclas."
       }
     },
@@ -1352,9 +1918,9 @@
       "fail_detail": "FALLO {what} — {detail}"
     },
     "hud": {
-      "confirming": "La prueba \"{title}\" hace antes una pregunta: abre la lista ({open})",
-      "finishing": "Prueba \"{title}\": escribiendo el resultado",
-      "running": "Prueba \"{title}\": {instruction}   [superada {pass} · fallida {fail} · omitir {skip}]",
+      "confirming": "La prueba «{title}» hace antes una pregunta: abre la lista ({open})",
+      "finishing": "Prueba «{title}»: escribiendo el resultado",
+      "running": "Prueba «{title}»: {instruction}   [superada {pass} · fallida {fail} · omitir {skip}]",
       "setting_up": "preparando…"
     },
     "key": {
@@ -1368,7 +1934,17 @@
   },
   "widgets": {
     "on": "Activado",
-    "off": "Desactivado"
+    "off": "Desactivado",
+    "labelled": "{label}: {value}",
+    "stepper": {
+      "hint": "Mayús o un gatillo pulsado: 10 pasos · Ctrl o ambos gatillos: 100"
+    },
+    "items": {
+      "search": "Buscar objetos",
+      "loading": "Leyendo los objetos del juego…",
+      "none": "Ningún objeto coincide",
+      "other": "Otros"
+    }
   },
   "talents": {
     "key": {
@@ -1397,24 +1973,36 @@
       "buff": "efecto {0}",
       "game_node": "nodo del juego {0}",
       "program": "programa {0}",
-      "ability": "habilidad {0}",
+      "ability": "aptitud {0}",
       "code": "código"
     }
   },
   "blocks": {
     "toast": {
-      "baked_vfx": "{mod}: el VFX \"{name}\" no coincide con la build del mod: vuelve a compilar el mod",
-      "baked_material": "{mod}: el material \"{name}\" no coincide con la build del mod: vuelve a compilar el mod",
-      "new_vfx": "{mod}: nuevo VFX \"{name}\": reinicia el juego para verlo",
-      "new_material": "{mod}: nuevo material \"{name}\": reinicia el juego para verlo",
+      "baked_vfx": "{mod}: el VFX «{name}» no coincide con la build del mod: vuelve a compilar el mod",
+      "baked_material": "{mod}: el material «{name}» no coincide con la build del mod: vuelve a compilar el mod",
+      "new_vfx": "{mod}: nuevo VFX «{name}»: reinicia el juego para verlo",
+      "new_material": "{mod}: nuevo material «{name}»: reinicia el juego para verlo",
       "no_window": "{window} no es una ventana que tenga este juego",
       "too_many": "demasiados comandos en espera: ve más despacio",
       "command_failed": "{command} falló",
       "server_value": "{config}: {path} es del servidor: se puede cambiar después de salir"
+    },
+    "ui": {
+      "too_much_text": "Esta ventana tiene más texto del que puede mostrar (1 MiB como máximo).",
+      "no_picture": "(sin imagen: {reason})",
+      "unavailable": "— ({reason})",
+      "too_many_rows": "{count} filas: más de las que muestra esta tabla ({max})"
+    },
+    "ui_command": {
+      "unavailable": "Este servidor no puede ejecutar comandos de la interfaz (sin Kiln, o con un Kiln antiguo): no se ejecutó nada.",
+      "busy": "El servidor lo rechazó: demasiados comandos, inténtalo de nuevo.",
+      "expired": "El comando no se ejecutó: esperó demasiado.",
+      "no_answer": "El servidor no respondió: puede que el comando se haya ejecutado o puede que no."
     }
   },
   "abilities": {
-    "server_lacks": "el servidor no tiene esta habilidad",
+    "server_lacks": "el servidor no tiene esta aptitud",
     "not_connected": "sin conexión a un servidor de Kiln",
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
@@ -1551,11 +2139,11 @@
       "amd_fsr3": "FSR 3.1",
       "amd_fsr4": "FSR 4 (experimental)",
       "amd_hint": "Automático usa FSR 3.1 hasta que FSR 4 esté confirmado en este juego. FSR 4 (experimental) deja elegir a AMD: FSR 4 en las tarjetas gráficas y controladores que lo ejecutan, FSR 3.1 en los demás; puede mostrar las escenas oscuras demasiado oscuras.",
-      "hint": "Elige FSR 3 como escalador en los ajustes gráficos del juego: Kiln ejecuta tu elección en su lugar. Un cambio se aplica al momento mientras FSR 3 funciona en un mundo; si no, al cargar un mundo. Kiln necesita los archivos del fabricante para AMD FSR e Intel XeSS; el launcher de Kiln los descarga (Configuración, Gráficos).",
+      "hint": "Elige FSR 3 como escalador en los ajustes gráficos del juego: Kiln ejecuta tu elección en su lugar. Un cambio se aplica al momento mientras FSR 3 funciona en un mundo; si no, al cargar un mundo. Kiln necesita los archivos del fabricante para AMD FSR e Intel XeSS; el Kiln Launcher los descarga (Configuración, Gráficos).",
       "files": {
         "present": "{name} {version}: los archivos están en {folder}.",
-        "missing": "Los archivos de {name} aún no están en este juego. Descárgalos en el launcher de Kiln (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego.",
-        "changed": "Faltan o han cambiado algunos archivos de {name} en {folder}. Vuelve a descargarlos en el launcher de Kiln (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego."
+        "missing": "Los archivos de {name} aún no están en este juego. Descárgalos en el Kiln Launcher (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego.",
+        "changed": "Faltan o han cambiado algunos archivos de {name} en {folder}. Vuelve a descargarlos en el Kiln Launcher (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego."
       },
       "running": {
         "off": "El escalador de Kiln no está en uso detrás del FSR 3 del juego ahora.",
@@ -1590,6 +2178,12 @@
       }
     },
     "saved": "Guardado en kiln/kiln.json (también está en la página Configuración del launcher)."
+  },
+  "letterboard": {
+    "capitals": "Mayús",
+    "space": "Espacio",
+    "delete": "Borrar",
+    "clear": "Vaciar"
   },
   "native": {
     "menu": {
@@ -1627,6 +2221,65 @@
     }
   },
   "conflictspage": {
+    "title": "Conflictos",
+    "overlaps": {
+      "one": "{count} solapamiento",
+      "other": "{count} solapamientos"
+    },
+    "gate": "El Gate",
+    "intro": "Revisa los cambios que dos mods hacen en un mismo valor. El orden de carga decide cuál se usa.",
+    "reading": "Leyendo el informe del Gate…",
+    "unavailable": "Falta el informe del Gate",
+    "none": "No hay dos mods que cambien el mismo valor",
+    "effective": "Cambios en vigor",
+    "records": "Registros con cambios solapados",
+    "resolution": "Resolución",
+    "by_order": "Por orden de carga",
+    "history": "Historial de cambios",
+    "none_title": "Sin conflictos",
+    "none_text": "Cuando dos mods cambien el mismo registro del juego, aquí aparecerán ambos cambios y cuál está en vigor.",
+    "changes": {
+      "one": "{area} · {count} cambio de mod",
+      "other": "{area} · {count} cambios de mods"
+    },
+    "holders": {
+      "one": "{area} · lo fija {count} mod",
+      "other": "{area} · lo fijan {count} mods"
+    },
+    "order": "Orden de aplicación",
+    "holding": "Lo fijan",
+    "earlier": "Cambio anterior",
+    "last": "Último cambio",
+    "holds": "Lo fija",
+    "effective_badge": "En vigor",
+    "more": {
+      "one": "{count} cambio más",
+      "other": "{count} cambios más"
+    },
+    "why": {
+      "order": "{mod} es el último en el orden de carga, así que se usa su valor.",
+      "base": "Se usa el valor propio del juego.",
+      "live": "Valores en vivo: lo que fijan los mods se aplica a la vez, en orden de carga."
+    },
+    "live_area": "{area} (en vivo)",
+    "game": "El juego",
+    "package": "{name} ({loader})",
+    "kiln_service": "Kiln ({name})",
+    "on": "Activado",
+    "off": "Desactivado",
+    "none_value": "Ninguno",
+    "empty_list": "Vacío",
+    "list_from": "{first} … ({count} valores)",
+    "list": {
+      "one": "{count} valor",
+      "other": "{count} valores"
+    },
+    "record": {
+      "one": "{count} campo",
+      "other": "{count} campos"
+    },
+    "show_raw": "# Mostrar el ID interno",
+    "hide_raw": "Ocultar el ID interno",
     "before_kiln": "Valor de antes de Kiln",
     "unnamed_key": "Entrada sin nombre de {map}",
     "unattributed": {
@@ -1649,7 +2302,9 @@
       "toggle": "Vuelo sí o no, mando (despegue con tecla de vuelo)",
       "toggle_keyboard": "Vuelo sí o no, teclado (despegue con tecla de vuelo)",
       "up": "Volar hacia arriba (con el vuelo activado por la tecla)",
-      "down": "Volar hacia abajo (con el vuelo activado por la tecla)"
+      "down": "Volar hacia abajo (con el vuelo activado por la tecla)",
+      "sink": "Bajar volando con una herramienta de construcción en la mano (sin ella, lo hace la tecla de sigilo de tu juego)",
+      "fast": "Volar más rápido con una herramienta de construcción en la mano (sin ella, lo hace la tecla de correr de tu juego)"
     },
     "toast": {
       "on": "Vuelo activado: deja el suelo para volar; {up} sube, {down} baja.",
@@ -1658,27 +2313,166 @@
       "jump_here": "Aquí el vuelo del personaje despega saltando: el Kiln del servidor es más antiguo o una de sus reglas pide saltar."
     }
   },
+  "gamehud": {
+    "part": {
+      "vitals": "Estadísticas vitales",
+      "buffs": "Efectos",
+      "hotbar": "Barra de acción",
+      "compass": "Brújula",
+      "shroud": "Temporizador del Velo",
+      "quests": "Rastreador de misiones",
+      "oxygen": "Oxígeno",
+      "loot": "Registro de botín",
+      "boss": "Barra de jefe",
+      "crosshair": "Punto de mira",
+      "chat": "Chat",
+      "notifications": "Notificaciones",
+      "multitool": "Multiherramienta"
+    }
+  },
   "settingspage": {
-    "search": "Buscar Kiln, un mod o un ajuste",
-    "found": "Ajustes: {settings}",
-    "form_search": "Buscar en estos ajustes",
-    "form_none": "Ningún ajuste de aquí coincide con \"{term}\". Borra la búsqueda para verlos todos.",
+    "hud": {
+      "caption": "HUD",
+      "about": "Mueve, redimensiona y oculta el HUD del juego y los paneles de tus mods en la página HUD.",
+      "button": "Organizar el HUD"
+    },
+    "title": "Configuración",
+    "title_short": "Configuración",
+    "search": "Buscar Kiln, un mod o una opción",
+    "group": {
+      "kiln": "Preferencias de Kiln",
+      "mods": "Configuración de mods"
+    },
+    "count": {
+      "one": "{count} opción",
+      "other": "{count} opciones"
+    },
+    "count_page": "Página propia",
+    "count_actions": "Acciones",
+    "found": "Opciones: {settings}",
+    "form_search": "Buscar en estas opciones",
+    "form_none": "Ninguna opción de aquí coincide con «{term}». Borra la búsqueda para verlas todas.",
+    "marker": {
+      "restart": "Por reiniciar",
+      "modified": "Modificado"
+    },
     "empty": {
-      "title": "No hay ajustes que coincidan",
-      "hint": "Prueba con otro nombre de mod o de ajuste.",
+      "title": "No hay opciones que coincidan",
+      "hint": "Prueba con otro nombre de mod o de opción.",
       "clear": "Borrar búsqueda"
     },
+    "on": "Activado",
+    "off": "Desactivado",
+    "general": "General",
+    "now": "Ahora",
+    "applies_next": "Se aplica en el próximo inicio",
+    "actions": "Acciones de {mod}",
+    "actions_failed": "Algo salió mal aquí. El registro del mod dice qué fue.",
+    "form_failed": "No se pudo mostrar esta configuración: algo salió mal en Kiln al dibujarla (kiln.log dice qué fue). Vuelve atrás y ábrela otra vez para reintentarlo; la configuración de los demás mods funciona igual que antes.",
+    "undo": "Deshacer",
     "reset": {
       "button": "Restablecer valores",
       "ask": {
-        "one": "¿Restablecer {count} ajuste a su valor predeterminado?",
-        "other": "¿Restablecer {count} ajustes a sus valores predeterminados?"
+        "one": "¿Restablecer {count} opción a su valor predeterminado?",
+        "other": "¿Restablecer {count} opciones a sus valores predeterminados?"
       },
-      "keep": "Conservar ajustes",
+      "keep": "Conservar opciones",
       "confirm": "Restablecer"
     },
+    "placement": {
+      "button": "Olvidar posiciones",
+      "ask": "¿Olvidar las posiciones de las ventanas de {owner}?",
+      "keep": "Conservar posiciones",
+      "confirm": "Olvidar posiciones"
+    },
+    "locked": {
+      "server": "Lo fija el servidor",
+      "server_config": "El valor del servidor mientras estás conectado"
+    },
+    "who": {
+      "player": "Jugador",
+      "host": "Anfitrión del mundo",
+      "server": "Anfitrión del servidor",
+      "game": "El juego"
+    },
+    "when": {
+      "now": "Al instante",
+      "world": "Con un mundo en marcha",
+      "next_launch": "Próximo inicio"
+    },
     "inspector": {
-      "no_match": "Ningún ajuste coincide con la búsqueda."
+      "caption": "Detalles de la opción",
+      "none": "Este mod no tiene opciones propias aquí: a continuación están su página y sus acciones.",
+      "no_match": "Ninguna opción coincide con la búsqueda.",
+      "value": "Valor",
+      "scope": "Ámbito",
+      "current": "Actual",
+      "default": "Predeterminado",
+      "range": "Rango",
+      "increment": "Incremento",
+      "choices": "Valores",
+      "format": "Formato",
+      "changed_by": "Quién lo cambia",
+      "takes_effect": "Surte efecto",
+      "active": "Activo en esta sesión · {value}",
+      "soft_min": "(puedes escribir valores menores)",
+      "soft_max": "(puedes escribir valores mayores)",
+      "soft_both": "(puedes escribir otros valores)",
+      "exact": "Valor exacto",
+      "exact_refused": "Esta opción no admite ese valor.",
+      "raw": "# ID interno"
+    },
+    "kiln": {
+      "name": "Kiln",
+      "appearance": "Apariencia",
+      "look": "Aspecto",
+      "look_about": "El aspecto de las ventanas de los mods en la interfaz de Kiln: el del juego, el del juego translúcido, el clásico de brasa de Kiln o uno que ofrezca un mod.",
+      "background": "Opacidad del fondo",
+      "background_about": "Qué tan opaco es el fondo de una ventana translúcida.",
+      "opacity": "Opacidad",
+      "opacity_about": "Qué tan opacas son las ventanas de Kiln, texto incluido.",
+      "size": "Tamaño",
+      "size_about": "El tamaño de la interfaz de Kiln, además de la escala de la interfaz del juego. Se aplica al soltar el control.",
+      "text_scale": "Tamaño del texto",
+      "text_scale_about": "El tamaño del texto en el menú de Kiln y en las ventanas con el aspecto del juego. Se aplica al soltar el control.",
+      "blur": "Desenfoque tras menús",
+      "blur_about": "Lo que se dibuja detrás del menú de Kiln y sus ventanas. Activado: el mundo se ve desenfocado y oscurecido, como detrás de los menús del juego. Solo oscurecer: el oscurecido simple de Kiln detrás de su menú y sus páginas a pantalla completa, sin nada detrás de las ventanas normales. Desactivado: nada detrás de su menú, páginas y ventanas (solo las páginas de estilo antiguo conservan su oscurecido, para que su texto se siga leyendo).",
+      "blur_on": "Activado",
+      "blur_dim": "Solo oscurecer",
+      "blur_off": "Desactivado",
+      "feedback": "Sonido, movimiento y mando",
+      "sounds": "Sonidos de la interfaz",
+      "sounds_about": "Los sonidos de menú del propio juego al moverte por los controles de Kiln y cambiarlos.",
+      "reduced_motion": "Reducir movimiento",
+      "reduced_motion_about": "El menú de Kiln, sus paneles y controles, y los avisos con el aspecto del juego aparecen y cambian al instante, sin deslizarse ni desvanecerse.",
+      "glyphs": "Iconos del mando",
+      "glyphs_about": "Los símbolos de botón que muestran las indicaciones para un mando. Automático muestra por ahora el estilo de Xbox: Kiln aún no distingue los mandos. Con un mando de PlayStation o Nintendo Switch, elige aquí su estilo.",
+      "glyph": {
+        "auto": "Automático (Xbox por ahora)",
+        "xbox": "Xbox",
+        "playstation": "PlayStation",
+        "switch": "Nintendo Switch"
+      },
+      "rumble": "Vibración del mando",
+      "rumble_about": "Hace vibrar un mando de Xbox, un DualSense con cable o un mando que Steam Input presente como Xbox. Desactivada de forma predeterminada.",
+      "rumble_strength": "Fuerza de la vibración",
+      "rumble_strength_about": "Con cuánta fuerza vibra el mando. El 100% es la fuerza que pide el juego.",
+      "rumble_quiet_ms": "Espera para repetir",
+      "rumble_quiet_ms_about": "Cuánto silencio debe pasar para que un mismo sonido vuelva a hacer vibrar el mando. Los demás sonidos pueden hacerlo vibrar enseguida.",
+      "language_caption": "Idioma",
+      "language": "Idioma",
+      "overlay_caption": "Menús de Kiln",
+      "shown": "Mostrar Kiln en los menús y avisos del juego",
+      "shown_about": "Desactívalo para que Kiln se quede callado: su entrada Mods desaparece del menú principal y del menú de pausa del juego, igual que su línea al pie del menú principal y la ventana Novedades. Tus mods siguen funcionando, y lo que debas atender se sigue mostrando (un mod que no se inició, una instalación rota, una build del juego que Kiln no ha comprobado, un aviso de fallo o de la superposición). {key} sigue abriendo el menú de Kiln. Para recuperarlo todo, actívalo de nuevo aquí o en el Kiln Launcher (Configuración > Juego y Kiln).",
+      "memory_check": "Control de memoria gráfica para los menús de Kiln",
+      "memory_check_about": "Kiln comprueba que quede memoria gráfica antes de que sus menús usen más, y desactiva sus menús durante la sesión si no queda. Desactivado: sin comprobación, así que una tarjeta realmente sin memoria puede hacer que el juego dé tirones o se cierre. Se aplica en el siguiente inicio del juego. La variable KILN_UI_MEMORY_CHECK, donde esté definida, tiene prioridad sobre esta opción.",
+      "memory_check_forced_on": "KILN_UI_MEMORY_CHECK=1 está definida en este PC y tiene prioridad sobre esta opción: el control sigue activado.",
+      "memory_check_forced_off": "KILN_UI_MEMORY_CHECK=0 está definida en este PC y tiene prioridad sobre esta opción: el control sigue desactivado."
+    },
+    "graphics": {
+      "name": "Gráficos",
+      "preset_default": "Predeterminado",
+      "render_scale": "Escala de renderizado"
     }
   }
 }

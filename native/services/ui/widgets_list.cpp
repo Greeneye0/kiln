@@ -145,6 +145,11 @@ float line_px(const w::Env& e, uint32_t style) {
     return tt.size * e.text_scale * tt.line_height * e.s;
 }
 
+// A small row's name, units: no larger than the control style's text (a token override that makes a long name smaller).
+float small_text(const w::Env& e) {
+    return ws::own_text(geo::kSmallText, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size);
+}
+
 // A ">" chevron (a row that opens something) centred at (cx, cy).
 void chevron(ImDrawList* d, const w::Env& e, float cx, float cy, uint32_t rgba, float alpha) {
     const float h = w::px(e, geo::kChevron) * 0.5f, t = std::max(1.0f, w::px(e, 1.6f));
@@ -397,7 +402,7 @@ void draw_library_row(ImDrawList* d, const w::Env& e, const w::Item& it, const K
     // the name and the second line, clipped to the space left
     d->PushClipRect(ImVec2(x, y0), ImVec2(std::max(x, right), y1), true);
     if (small) {
-        w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, x, cy, tx.title, tx.title_n, ink, a, KILN_RENDER_TEXT_CENTER_Y, geo::kSmallText);
+        w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, x, cy, tx.title, tx.title_n, ink, a, KILN_RENDER_TEXT_CENTER_Y, small_text(e));
     } else {
         // two line boxes (.rowname strong, small: the type tokens' line heights) and the gap, centred in the row
         const float t_h = line_px(e, KILN_TEXT_STYLE_UI_LIST_NAME), s_h = tx.sub_n ? line_px(e, KILN_TEXT_STYLE_UI_SECONDARY) : 0;
@@ -767,7 +772,7 @@ uint32_t KILN_CALL w_list_row(KilnStr id, const KilnUiRow* row, uint32_t flags) 
     if (!c) {
         if (boxed) {
             float tw = 0, th = 0;
-            w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, row->title.ptr ? row->title.ptr : "", len_of(row->title), geo::kSmallText, &tw, &th);
+            w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, row->title.ptr ? row->title.ptr : "", len_of(row->title), small_text(e), &tw, &th);
             wdt = std::max(w::px(e, geo::kSmallRowW), tw + w::px(e, 2 * geo::kSmallPadX + geo::kSmallIcon + geo::kSmallGap + geo::kChevronCol));
             hgt = h_units > 0 ? w::px(e, h_units) : th + w::px(e, 2 * geo::kSmallPadY);
         } else {
