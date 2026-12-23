@@ -419,7 +419,9 @@ impl CookTools {
     // shipped copy names its helper, or none, and never builds one: a player's machine compiles nothing.
     fn run(&self, script: &Path) -> Command {
         let mut cmd = crate::hostenv::command(&self.python.program);
-        cmd.arg("-I").arg(script);
+        // utf8: Windows' Python writes in the PC's old code page, and a tool that names a folder with a letter outside
+        // it (the game's, a mod's) would fail at that line
+        cmd.args(["-I", "-X", "utf8"]).arg(script);
         if self.source == Source::Shipped {
             cmd.env("KILN_SOUNDCOOK_NO_BUILD", "1");
             match &self.sound_helper {
@@ -536,7 +538,7 @@ mod tests {
         // modelcook too: its recipe may hold sound steps, which it hands to soundcook
         for cmd in [shipped.command("modelcook").unwrap(), shipped.command("soundcook").unwrap(), shipped.script_command("tools/modelcook/modelcook.py")] {
             let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-            assert_eq!(args[0], "-I", "{args:?}");
+            assert_eq!(args[..3], ["-I", "-X", "utf8"], "{args:?}");
             assert!(!args.iter().any(|a| a == "--native" || a == "--no-native"));
             let env: std::collections::HashMap<_, _> = cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
             assert_eq!(env.get("KILN_SOUNDCOOK"), Some(&Some(root.join("bin/kiln-soundcook").into_os_string())));
