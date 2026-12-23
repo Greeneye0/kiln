@@ -19,13 +19,21 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -c \
     -o "$KILN_OUT/queries-tests/game_functions_core.o"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
-    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
+    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$here/../cells.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
 "$KILN_OUT/queries-tests/queries-test"
 # The playable area and the shroud (kiln#142 G2): production ground.cpp over fake hooks, kiln.types, singletons and FogSample.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
     -I"$here/.." -I"$here/../../../third_party" "$here/ground_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/ground-test"
 "$KILN_OUT/queries-tests/ground-test"
+# kiln.queries.cells (dev.33.28): the ground under a point, a ball and a box on their way, on made up worlds.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." "$here/cells_test.cpp" -o "$KILN_OUT/queries-tests/cells-test"
+"$KILN_OUT/queries-tests/cells-test"
+# The service round it: the production cells.cpp over a fake voxel reader, two fake worlds and a fake core.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    -I"$here/.." -I"$here/../../../third_party" "$here/cells_service_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/cells-service-test"
+"$KILN_OUT/queries-tests/cells-service-test"
 # path.cpp's admission (path_submit) against kiln.world's in_program, with the service's globals faked.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" \

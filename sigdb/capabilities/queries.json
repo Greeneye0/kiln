@@ -655,6 +655,59 @@
       "confidence": "checked",
       "note": "A read: the game's FogSample on the server world's FogQuery singleton, called on the tick thread between steps (as the voxel ray), after the query's fog world and voxel mapping were checked at the offsets FogSample itself reads; the answer's 18 weights and not-loaded byte as the game wrote them, with the progress level from kiln.types. A fault, or a FogQuery whose mapping is not the world's FogVoxelMapping, turns the row off for the process. The sites are EMF's (matenm and the EMF contributors, MIT; kiln#142 G2). Static research only (docs/re/map.md section 15); no game run yet."
     },
+    "queries.cells": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries"
+        ],
+        "features": [
+          "world.lifecycle",
+          "build.read",
+          "singletons"
+        ],
+        "symbols": [
+          "build/VoxelGridRead",
+          "build/VoxelGridReady",
+          "build/voxel.base_size"
+        ],
+        "constants": [
+          "build/grid.interface",
+          "build/wrapper.world",
+          "build/voxel.level",
+          "build/world.initialized",
+          "build/world.store",
+          "build/store.unavailable",
+          "build/world.origin",
+          "build/world.levels",
+          "build/level.stride"
+        ],
+        "literals": [
+          "native/services/queries/cells.cpp:37 8192 vertical cells",
+          "native/services/queries/cells.cpp:52 the voxel read request of 48 bytes"
+        ]
+      },
+      "api": [
+        "KilnQueriesCellsApi.ground",
+        "KilnQueriesCellsApi.cast",
+        "Queries.GroundHeight",
+        "Queries.ShapeCast",
+        "Queries.CellsAvailable"
+      ],
+      "evidence": [
+        "native/services/queries/cells.cpp:112-137",
+        "native/services/queries/cells.cpp:145-177",
+        "native/services/queries/cells.cpp:211-240"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, as kiln.camera and kiln.client.build_cursor read a world's cells: ecs::VoxelGrid's interface of the server world (tick thread) or the client world (any thread), checked against the resolved reader and ready, then the engine's own voxel reader on 8x8x8 blocks, ready asked first so that nothing is streamed in, kept for 250 ms. A fault turns the row off for the process. No game run yet."
+    },
     "queries.door_control": {
       "kind": "service-row",
       "sides": [

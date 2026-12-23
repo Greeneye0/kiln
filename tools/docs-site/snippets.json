@@ -1,6 +1,12 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/queries.md": {
+      "cover": "listed",
+      "fences": {
+        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]}
+      }
+    },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },

@@ -26,6 +26,8 @@ Two things to know before anything else:
 | `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Crops.Of(entity)`, `Crops.IsPlanted(entity)`, `Crops.All(near, radius)` | `queries.crops` | whether an entity is a planted crop's growth stage or the crop itself, as against a wild plant of the same template; every planted crop, nearest first ([Crops](#crops)) |
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
+| `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
+| `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
@@ -466,6 +468,46 @@ the process and triggers best-effort rollback of any completed stores. Normal wa
 Add, Remove and ClearBox stay independent. Native callers are responsible for their own base and
 zone checks. See the [layout evidence](../../re/world.md#runtime-lakes-and-surfaceheighttokeep).
 
+## Ground height and shape casts (since 0.2.0-dev.33.28)
+
+`Queries.GroundHeight` and `Queries.ShapeCast` read the game's own half-metre cells, in the **server's** world (tick
+thread) or in the world **the player's own game draws** (any thread, also inside a wrap stage on a client program, and on
+a player joined to someone else's server). A mod's client code can ask them every frame: the cells are kept in blocks of
+4 m for a quarter of a second, so forty questions round ten creatures ask the game once, not forty times.
+
+**What they see: terrain and buildings.** Not props, placed objects, doors, creatures, players, the rider or water. A
+wall built from building blocks stops a cast; a chest, a tree's model or a fence that is a placed object does not.
+
+```csharp
+// Where each hoof stands, on the player's own game.
+if (!Capabilities.Is("queries.cells")) return;
+foreach (var hoof in hooves)
+{
+    var ground = Queries.GroundHeight(WorldKind.Client, hoof with { Y = hoof.Y + 1 }, maxDown: 3);
+    if (ground.Found && !ground.Inside) Plant(hoof, ground.Height);
+}
+
+// Do spread wings clear the way ahead? A box as wide as the wings, turned with the flight.
+var wings = CastShape.Box(2.0, 0.3, 0.6, yawDegrees: heading);
+var way = Queries.ShapeCast(WorldKind.Client, chest, ahead, wings);
+if (way.Ok && way.Hit) FoldWings(way.Distance);
+```
+
+| | |
+|---|---|
+| `GroundHeight(world, from, maxDown = 4)` | `Found`, `Height`; `Inside` when `from` itself is in the ground (ask from higher up); `Voxel` and `OnBuilding`. Terrain is followed smoothly, a building's block is a flat floor at its top, and a wall beside the point does not lift the ground |
+| `ShapeCast(world, from, to, shape)` | `Hit`, `Distance` (how far the shape's middle gets), `Length`, `Stop`, `StartedInside`, `Free`. `CastShape.Ball(radius)` or `CastShape.Box(halfX, halfY, halfZ, yawDegrees)`, each size at most 4 m; the way at most 64 m. A radius of 0 is a line |
+| `Ok = false` | `WorldNotReady` (that world is not there), `NotLoaded` (the game has not loaded the ground there; a cast says in `Distance` how far it saw the way free), `OutOfGrid` |
+
+The surface between cells is the camera's (`CameraCollisionPolicy.Closer` reads the same cells the same way): a cell's
+fill, smoothly between cell middles. It has not been compared with the drawn ground in the game. A ball's and a box's
+surface is sampled every 0.45 m or closer and stepped 0.25 m or less, so no half-metre block slips through; the cost
+grows with the shape and the length (a ball of 0.5 m over 6 m is about two thousand cell reads of the kept blocks).
+
+**How.** Native table `kiln.queries.cells` v1 (`services/kiln_queries.h`), a second table of kiln.queries: it reads
+through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own
+readers take), asks whether a tile is loaded first, and writes nothing. A fault turns `queries.cells` off for the process.
+
 ## The playable area and the shroud (kiln#142 G2)
 
 Two read-only answers of the native table, made for kiln-emf's `ground_at` (EMF's checks of a map teleport's landing,
@@ -632,6 +674,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `kiln.queries` | the service's table is here |
 | `queries.voxel_ray` | the game's voxel ray resolved on this build (a sigdb feature). Turned off for the process if the ray ever faults or the game's data does not look as this build's should |
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
+| `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |

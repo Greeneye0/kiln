@@ -1,1 +1,69 @@
 #nullable enable
+Kiln.CastShape
+Kiln.CastShape.CastShape() -> void
+Kiln.CastShape.Equals(Kiln.CastShape other) -> bool
+Kiln.CastShape.HalfX.get -> double
+Kiln.CastShape.HalfY.get -> double
+Kiln.CastShape.HalfZ.get -> double
+Kiln.CastShape.IsBox.get -> bool
+Kiln.CastShape.YawDegrees.get -> double
+Kiln.GroundHeightReading
+Kiln.GroundHeightReading.Deconstruct(out bool Ok, out string? Reason, out bool Found, out double Height) -> void
+Kiln.GroundHeightReading.Equals(Kiln.GroundHeightReading other) -> bool
+Kiln.GroundHeightReading.Found.get -> bool
+Kiln.GroundHeightReading.Found.init -> void
+Kiln.GroundHeightReading.GroundHeightReading() -> void
+Kiln.GroundHeightReading.GroundHeightReading(bool Ok, string? Reason, bool Found, double Height) -> void
+Kiln.GroundHeightReading.Height.get -> double
+Kiln.GroundHeightReading.Height.init -> void
+Kiln.GroundHeightReading.Inside.get -> bool
+Kiln.GroundHeightReading.Inside.init -> void
+Kiln.GroundHeightReading.Ok.get -> bool
+Kiln.GroundHeightReading.Ok.init -> void
+Kiln.GroundHeightReading.OnBuilding.get -> bool
+Kiln.GroundHeightReading.Reason.get -> string?
+Kiln.GroundHeightReading.Reason.init -> void
+Kiln.GroundHeightReading.Voxel.get -> ushort
+Kiln.GroundHeightReading.Voxel.init -> void
+Kiln.ShapeCastReading
+Kiln.ShapeCastReading.Deconstruct(out bool Ok, out string? Reason, out bool Hit, out double Distance, out double Length, out Kiln.WorldPosition Stop) -> void
+Kiln.ShapeCastReading.Distance.get -> double
+Kiln.ShapeCastReading.Distance.init -> void
+Kiln.ShapeCastReading.Equals(Kiln.ShapeCastReading other) -> bool
+Kiln.ShapeCastReading.Free.get -> bool
+Kiln.ShapeCastReading.Hit.get -> bool
+Kiln.ShapeCastReading.Hit.init -> void
+Kiln.ShapeCastReading.Length.get -> double
+Kiln.ShapeCastReading.Length.init -> void
+Kiln.ShapeCastReading.Ok.get -> bool
+Kiln.ShapeCastReading.Ok.init -> void
+Kiln.ShapeCastReading.Reason.get -> string?
+Kiln.ShapeCastReading.Reason.init -> void
+Kiln.ShapeCastReading.ShapeCastReading() -> void
+Kiln.ShapeCastReading.ShapeCastReading(bool Ok, string? Reason, bool Hit, double Distance, double Length, Kiln.WorldPosition Stop) -> void
+Kiln.ShapeCastReading.StartedInside.get -> bool
+Kiln.ShapeCastReading.StartedInside.init -> void
+Kiln.ShapeCastReading.Stop.get -> Kiln.WorldPosition
+Kiln.ShapeCastReading.Stop.init -> void
+const Kiln.Queries.MaxCastLength = 64 -> double
+const Kiln.Queries.MaxCastSize = 4 -> double
+override Kiln.CastShape.GetHashCode() -> int
+override Kiln.GroundHeightReading.GetHashCode() -> int
+override Kiln.ShapeCastReading.GetHashCode() -> int
+static Kiln.CastShape.Ball(double radius) -> Kiln.CastShape
+static Kiln.CastShape.Box(double halfX, double halfY, double halfZ, double yawDegrees = 0) -> Kiln.CastShape
+static Kiln.CastShape.operator !=(Kiln.CastShape left, Kiln.CastShape right) -> bool
+static Kiln.CastShape.operator ==(Kiln.CastShape left, Kiln.CastShape right) -> bool
+static Kiln.GroundHeightReading.operator !=(Kiln.GroundHeightReading left, Kiln.GroundHeightReading right) -> bool
+static Kiln.GroundHeightReading.operator ==(Kiln.GroundHeightReading left, Kiln.GroundHeightReading right) -> bool
+static Kiln.Queries.CellsAvailable.get -> bool
+static Kiln.Queries.GroundHeight(Kiln.WorldKind world, Kiln.WorldPosition from, double maxDown = 4) -> Kiln.GroundHeightReading
+static Kiln.Queries.ShapeCast(Kiln.WorldKind world, Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.CastShape shape) -> Kiln.ShapeCastReading
+static Kiln.ShapeCastReading.operator !=(Kiln.ShapeCastReading left, Kiln.ShapeCastReading right) -> bool
+static Kiln.ShapeCastReading.operator ==(Kiln.ShapeCastReading left, Kiln.ShapeCastReading right) -> bool
+~override Kiln.CastShape.Equals(object obj) -> bool
+~override Kiln.CastShape.ToString() -> string
+~override Kiln.GroundHeightReading.Equals(object obj) -> bool
+~override Kiln.GroundHeightReading.ToString() -> string
+~override Kiln.ShapeCastReading.Equals(object obj) -> bool
+~override Kiln.ShapeCastReading.ToString() -> string

@@ -162,6 +162,7 @@ namespace {
 using kq::world_ready;
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (e && e->event == KILN_WORLD_STOPPING) kq::cells_world_closed(e->kind);
     if (!e || e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
         g_stopped_session.store(e->session, std::memory_order_release);
@@ -660,6 +661,7 @@ void KILN_CALL on_ready(void*) {
     kq::water_ready();
     kq::ground_ready();
     kq::doors_ready();
+    kq::cells_ready();
 }
 
 }  // namespace
@@ -701,5 +703,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kq::path_resolve();
     kq::water_resolve();
     kq::ground_resolve();
-    return api->register_service(owner, KQ_STR(KILN_QUERIES_SERVICE), &kTable);
+    const KilnResult registered = api->register_service(owner, KQ_STR(KILN_QUERIES_SERVICE), &kTable);
+    if (registered == KILN_OK) kq::cells_start();
+    return registered;
 }
