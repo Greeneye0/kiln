@@ -739,7 +739,7 @@
       "removeTitle": "Usunąć {name}?",
       "removeBody": "Jej ochrona kończy się od razu.",
       "removed": "Usunięto {name}",
-      "empty": "Brak stref ochrony. Dodaj jedną tutaj albo kliknij prawym przyciskiem na mapie i wybierz Chroń obszar.",
+      "empty": "Brak stref ochrony. Dodaj jedną tutaj albo kliknij prawym przyciskiem na mapie i wybierz „Nowa strefa tutaj…”.",
       "changeName": "Zmień {name}",
       "addZoneTitle": "Dodaj strefę",
       "formHint": "Kiln blokuje te akcje we własnym kodzie gry. Nie każda akcja została już wypróbowana w prawdziwej grze.",

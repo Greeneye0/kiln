@@ -3319,7 +3319,7 @@
       "chat": "Chat",
       "voice": "Sprache",
       "text": "Text",
-      "playerSub": "Wenn du einen Wert änderst, wird die Voreinstellung auf Benutzerdefiniert gesetzt",
+      "playerSub": "Wenn du einen Wert änderst, wird die Voreinstellung auf „Benutzerdefiniert“ gesetzt",
       "groups": "Benutzergruppen",
       "groupsSub": "Der Server wählt die Gruppe eines Spielers anhand des eingegebenen Passworts; jede Gruppe braucht ihr eigenes.",
       "addGroup": "Gruppe hinzufügen",

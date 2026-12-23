@@ -68,6 +68,7 @@ async function assertTableActionLayoutClean(table: Locator, label: string) {
       actCellRect: { left: actCellRect.left, right: actCellRect.right },
       actButtons,
       actHeadSpacerHidden,
+      actHeadWidth: actHead.getBoundingClientRect().width,
       scrollbarW,
       tableClient: el.clientWidth,
       tableScroll: el.scrollWidth,
@@ -75,6 +76,7 @@ async function assertTableActionLayoutClean(table: Locator, label: string) {
   });
 
   expect(m.actHeadSpacerHidden, `${label}: action columnheader spacer is aria-hidden`).toBe(true);
+  expect(Math.abs(m.actHeadWidth - (m.actCellRect.right - m.actCellRect.left)), `${label}: the action column is as wide in the head as in the rows`).toBeLessThanOrEqual(1);
   expect(m.tableScroll, `${label}: table has no horizontal overflow`).toBeLessThanOrEqual(m.tableClient + 1);
   expect(m.actButtons.length, `${label}: action cell has button + menu`).toBe(2);
 

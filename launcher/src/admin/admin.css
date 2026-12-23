@@ -334,6 +334,11 @@ input.ka-name-guess { cursor: text; }
 /* a table row's buttons: on one line, at the row's right edge (they were a wrapping row: the last one fell under it) */
 .ka-row-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
 .ka-row-actions .k-btn-ghost { padding: 0 9px; }
+/* a busy button keeps its width: the spinner turns in the place of its word */
+.ka-row-actions .k-btn[aria-busy="true"] { position: relative; -webkit-text-fill-color: transparent; }
+.ka-row-actions .k-btn > .k-spin { position: absolute; inset: 0; margin: auto; }
+/* unseen buttons (common.tsx RowActionsSpace), in the rows' type in a head too */
+.ka-row-actions-space { visibility: hidden; height: 0; overflow: hidden; font-family: var(--k-font-ui); font-weight: 400; letter-spacing: normal; text-transform: none; }
 /* a raid group's line: its number and its remove button on the head, then its fields */
 .ka-line { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; box-shadow: inset 0 1px 0 var(--k-line); }
 .ka-line-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
@@ -463,8 +468,9 @@ input.ka-name-guess { cursor: text; }
 /* The bases (pages/AdminBasesPage.tsx): a table's look (small-caps heads, a rule under each base) whose rows open. The
    altars button turns its arrow; the altars unfold under the row (.ka-fold: the row's height grows from nothing) and
    come in one after the other. */
-.ka-bases { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px; display: flex; flex-direction: column; min-width: 0; font-size: 16.5px; }
-.ka-bases.can-edit { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px 58px; }
+/* head and rows share one track, as wide as their least columns need: a narrower box scrolls both sideways */
+.ka-bases { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px; display: grid; grid-template-columns: minmax(min-content, 1fr); overflow-x: auto; overscroll-behavior-x: contain; min-width: 0; font-size: 16.5px; }
+.ka-bases.can-edit { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px max-content; }
 .ka-bases-head, .ka-base-row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: 12px; padding: 0 8px; }
 .ka-bases-head { padding-top: 2px; padding-bottom: 5px; box-shadow: inset 0 -1px 0 var(--k-line-strong); font-family: var(--k-font-label); font-weight: 500; font-size: 15.5px;
   letter-spacing: .012em; color: var(--k-text-2); }
@@ -472,7 +478,10 @@ input.ka-name-guess { cursor: text; }
 .ka-bases-head button:hover { color: var(--k-text-0); }
 .ka-bases-head button:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; border-radius: 3px; }
 .ka-bases-head .k-dia { width: 6px; height: 6px; }
-.ka-bases-body { max-height: 520px; overflow: auto; }
+/* with more bases than the body shows (12 rows of 46 px) the head leaves the scrollbar's room too. Opened bases can bring
+   that scrollbar earlier: the body then cuts its width off the last padding, not scrolling sideways by itself */
+.ka-bases:has(.ka-base:nth-child(12)) > .ka-bases-head { overflow: hidden; scrollbar-gutter: stable; }
+.ka-bases-body { max-height: 520px; overflow: hidden auto; }
 .ka-bases-empty { padding: 14px 8px; font-style: italic; color: var(--k-text-2); }
 .ka-base { box-shadow: inset 0 -1px 0 var(--k-line); transition: background .18s; }
 .ka-base.open { background: linear-gradient(180deg, var(--k-warm-1), transparent 70%); }
@@ -482,7 +491,8 @@ input.ka-name-guess { cursor: text; }
 .ka-base-name { display: flex; align-items: center; gap: 10px; }
 .ka-base-name > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 17.5px; }
 .ka-base-where { font-size: 15px; }
-.ka-base-act { justify-self: end; }
+.ka-base-act { justify-self: end; min-width: 58px; text-align: right; }
+.ka-base-act .k-btn-ghost { padding: 0 12px; }
 .ka-base-expand { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: none;
   box-shadow: inset 0 0 0 1px var(--k-line-strong); color: var(--k-text-1); font: inherit; font-size: 15px; cursor: pointer; transition: background .14s, box-shadow .14s, color .14s; }
 .ka-base-expand:hover { color: var(--k-text-0); background: var(--k-warm-1); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
@@ -566,12 +576,12 @@ input.ka-name-guess { cursor: text; }
      small under them, each with its word */
   .ka-bases-head { display: none; }
   .ka-bases-body { max-height: none; overflow: visible; }
-  .ka-bases, .ka-bases.can-edit { --cols: minmax(0, 1fr) auto; }
+  .ka-bases, .ka-bases.can-edit { --cols: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
   .ka-base-row { grid-template-areas: "name act" "prot prot" "where where" "owner owner" "founder founder"; row-gap: 2px; padding: 10px 4px; }
   .ka-bases:not(.can-edit) .ka-base-row { grid-template-areas: "name name" "prot prot" "where where" "owner owner" "founder founder"; }
   .ka-base-name { grid-area: name; flex-wrap: wrap; row-gap: 6px; }
   .ka-base-row > .ka-base-name { overflow: visible; white-space: normal; }
-  .ka-base-act { grid-area: act; }
+  .ka-base-act { grid-area: act; min-width: 0; }
   .ka-base-prot { grid-area: prot; }
   .ka-base-where { grid-area: where; color: var(--k-text-2); }
   .ka-base-owner { grid-area: owner; }
