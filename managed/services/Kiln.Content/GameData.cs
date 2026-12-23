@@ -1346,7 +1346,7 @@ internal static unsafe partial class GameDataMissing
         return ok;
     }
 
-    private static bool TryReadExportRevision(out ulong revision)
+    internal static bool TryReadExportRevision(out ulong revision)
     {
         var backend = Backend.Current;
         var cache = _registryCache;

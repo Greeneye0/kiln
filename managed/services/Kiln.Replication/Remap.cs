@@ -185,7 +185,9 @@ internal static unsafe class ItemRemap
             return;
         }
         if (!_required) Require();  // also when the remap cannot run: then it refuses (a no-op where nobody joins)
-        if (_tick++ % 120 == 0 || ItemsChanged()) RefreshTable(t);
+        var due = _tick++ % 120 == 0;
+        var changed = ItemsChanged();
+        if (due || changed) RefreshTable(t, changed);
         if (t != null && _active) Watch(t);
         KickVanilla();
         if (!_active || t == null) return;
@@ -331,18 +333,32 @@ internal static unsafe class ItemRemap
     internal static uint[] GameIds(IEnumerable<ItemInfo> all, ISet<uint> kilnIds) =>
         all.Select(i => i.Id.Value).Where(id => id != 0 && id != MissingItem.Id && !kilnIds.Contains(id)).Distinct().OrderBy(x => x).ToArray();
 
-    private static void RefreshTable(ReplNetNative.Table* t)
+    // The Kiln-only items as of the definitions' revision _kilnOnlyAt: the list is read again once it has moved (or the item
+    // registry's size has), not every 2 s. Everything else of the table is looked at every time.
+    private static List<ContentDefinition>? _kilnOnlyDefs;
+    private static ulong? _kilnOnlyAt;
+
+    private static List<ContentDefinition> KilnOnlyItems(bool itemsChanged)
     {
-        IReadOnlyList<ContentDefinition> defs;
         try
         {
-            defs = NewContent.Definitions();
+            var moved = NewContent.DefinitionsMoved(_kilnOnlyAt, out var now);
+            if (!moved && !itemsChanged && _kilnOnlyDefs is { } last) return last;
+            var list = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State is "registered" or "orphaned")
+                .Select(d => d with { DefinitionJson = null }).ToList();  // the table needs the ids and names: no texts are kept
+            (_kilnOnlyDefs, _kilnOnlyAt) = (list, now);
+            return list;
         }
         catch (Exception)
         {
-            defs = [];
+            (_kilnOnlyDefs, _kilnOnlyAt) = (null, null);
+            return [];
         }
-        var kilnOnly = defs.Where(d => d.Kind == ContentKind.Items && d.State is "registered" or "orphaned").ToList();
+    }
+
+    internal static void RefreshTable(ReplNetNative.Table* t, bool itemsChanged)  // every 120th step, and when the items' count changed
+    {
+        var kilnOnly = KilnOnlyItems(itemsChanged);
         _kilnOnly = kilnOnly.Count;
         if (t == null || (t->Capabilities() & ReplNetNative.CapRemap) == 0)
         {

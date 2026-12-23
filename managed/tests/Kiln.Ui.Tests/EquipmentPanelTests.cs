@@ -60,6 +60,7 @@ public sealed unsafe class EquipmentPanelTests
         public void Dispose()
         {
             EquipmentPanel.Tick(GameScreen.None);
+            EquipmentPanel.Draw(new UiDraw());  // the overlay's next frame: no visit, so no place (EquipmentPanel.Drawn)
             EquipmentPanel.CharacterTab = _reader;
             EquipmentPanel.CurrentScreen = _screenReader;
             PlayerStorageMirror.SheetChanged = _changed;
@@ -701,6 +702,7 @@ public sealed unsafe class EquipmentPanelTests
             NativeMemory.Free(dragTable);
             NativeMemory.Free(widgetsTable);
         }
+        Assert.Null(EquipmentPanel.Drawn);  // its place went with it: the tests of the panels beside the game's slots read it
     }
 
     [Fact]

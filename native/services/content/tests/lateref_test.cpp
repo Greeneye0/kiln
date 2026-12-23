@@ -42,7 +42,8 @@
 #include <vector>
 
 // What newcontent.cpp takes from <windows.h> and <intrin.h> beyond host/windows.h (as itemfind_test.cpp).
-inline unsigned long long GetTickCount64() { return 1000; }
+inline unsigned long long fake_ms = 1000;  // the clock the held perk warning reads
+inline unsigned long long GetTickCount64() { return fake_ms; }
 inline unsigned long GetExceptionCode() { return 0; }
 #define EXCEPTION_EXECUTE_HANDLER 1
 #define __except(x) catch (...)
@@ -54,6 +55,7 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 }
 
 #include "../newcontent.cpp"
+#include "../../assets/kiln_assets_internal.h"
 
 // ============================================================================================= the fake game =====
 namespace fake {
@@ -78,11 +80,11 @@ struct Registry {  // a world's g38_items::ItemRegistry: loading +0, started +1,
     uint64_t* bits = nullptr;
     uint32_t* keys = nullptr;
     uint64_t* values = nullptr;
-    static constexpr uint64_t kCap = 64;
+    static constexpr uint64_t kCap = 1024;
     uintptr_t addr() const { return reinterpret_cast<uintptr_t>(obj); }
     void make() {
         obj = static_cast<uint8_t*>(alloc(0x200));
-        bits = static_cast<uint64_t*>(alloc(8));
+        bits = static_cast<uint64_t*>(alloc(kCap / 8));
         keys = static_cast<uint32_t*>(alloc(4 * kCap));
         values = static_cast<uint64_t*>(alloc(8 * kCap));
         obj[0] = 0, obj[1] = 1;
@@ -149,9 +151,24 @@ KilnAssetsApi assets = [] {
     a.header.size = sizeof a;
     return a;
 }();
+// What tells a placeholder's retry that something new could serve it: kiln.assets' registry generation, and, in the build
+// with kiln.gamedata, its template generation and its definitions' changes.
+uint64_t asset_gen = 1, template_gen = 0, gamedata_changes = 0;
+uint64_t KILN_CALL registry_generation() { return asset_gen; }
+KilnAssetsInternalApi assets_internal = [] {
+    KilnAssetsInternalApi a{};
+    a.header.size = sizeof a, a.header.version = KILN_ASSETS_INTERNAL_VERSION;
+    a.registry_generation = &registry_generation;
+    return a;
+}();
 const void* KILN_CALL service(KilnStr name, uint32_t) {
-    return std::string(name.ptr, name.len) == KILN_ASSETS_SERVICE ? &assets : nullptr;
+    const std::string n(name.ptr, name.len);
+    if (n == KILN_ASSETS_INTERNAL_SERVICE) return &assets_internal;
+    return n == KILN_ASSETS_SERVICE ? &assets : nullptr;
 }
+size_t kitbash_calls = 0;  // models looked up: one per definition tried
+std::vector<uintptr_t> looked;  // the clones they were looked up for
+bool perk_served = false;
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? server_world : kind == KILN_WORLD_CLIENT ? client_world : 0; }
 uintptr_t KILN_CALL server_world_fn() { return server_world; }
@@ -347,14 +364,27 @@ const Field kModelField = [] {
     f.ref = true;
     return f;
 }();
+#if KC_GAMEDATA
+uint64_t gd_template_generation() { return fake::template_gen; }
+uint64_t gd_definition_changes() { return fake::gamedata_changes; }
+bool gd_own_lists(uintptr_t, bool, std::string*) { return true; }
+void gd_item_registered(uint32_t, const std::string&, const uint8_t*, uintptr_t) {}
+#endif
 void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json& value, const ItemFind& find, const std::vector<uintptr_t>& items,
-             KitbashOut* out, uintptr_t) {
+             KitbashOut* out, uintptr_t clone) {
+    if (key == "perks") {
+        if (!fake::perk_served)
+            out->problems.push_back("perks[0]: 11111111-1111-4111-8111-111111111111 is not a Perk the game has loaded (no mod serves it)");
+        return;
+    }
     if (key == "icon") {  // "item:<name>": the icon texture is looked up under that item's GUID
         const uintptr_t of = find(value.get<std::string>().substr(5));
         out->icon = of && rd(of + 4, out->icon_guid, 16);
         return;
     }
     if (key != "model") return;
+    ++fake::kitbash_calls;
+    fake::looked.push_back(clone);
     const bool used = std::any_of(items.begin(), items.end(), [](uintptr_t i) {
         return std::memcmp(reinterpret_cast<const uint8_t*>(i) + fake::kModel, fake::model_guid, 16) == 0;
     });
@@ -1024,6 +1054,302 @@ void case_borrowed_icon() {
     shows(0xa4, "an item with the icon of that one");
 }
 
+// ---- what a retry costs, and what it still has to see (a late patch after 33.27) ----------------------------------------
+
+// Consecutive server steps, going on where the last run ended; what the retries did in them.
+struct Ran {
+    size_t calls = 0, most = 0;  // references looked up in all, and in one step at most
+};
+uint64_t step_now = 1000;
+Ran server_steps(uint64_t n) {
+    Ran r;
+    for (uint64_t i = 0; i < n; ++i) {
+        const size_t before = fake::kitbash_calls;
+        KilnTickInfo t{};
+        t.size = sizeof t, t.world_kind = KILN_WORLD_SERVER, t.step = ++step_now;
+        kc::on_server_pre(&t, nullptr);
+        const size_t did = fake::kitbash_calls - before;
+        r.calls += did, r.most = std::max(r.most, did);
+    }
+    return r;
+}
+// Up to and including the next step whose retry is due (every 50th): the longest a retry waited before this patch.
+Ran server_to_due() { return server_steps((57 - step_now % 50 - 1) % 50 + 1); }
+
+std::string guid_of(int n) {
+    char b[40];
+    std::snprintf(b, sizeof b, "0b7d2c1e-5a44-4c1b-9e0f-1c2d3e4f%04x", 0x100 + n);
+    return b;
+}
+uint32_t id_of(int n) {
+    uint8_t g[16];
+    kc::guid_parse(guid_of(n), g);
+    return kc::fnv1a(g, 16);
+}
+// Item `n`, whose model (and perk) may not be there yet. `placeholder`: the stand-in of a mod that is not loaded.
+bool define_item(int n, bool placeholder, KilnOwner owner = 7, bool perks = false, const std::string& tag = "") {
+    std::string rep;
+    std::string def = R"({"guid":")" + guid_of(n) + R"(","name":"Late_)" + std::to_string(n) + tag + R"(","base":")" + fake::kBase +
+                      R"(","model":")" + fake::kModelGuid + R"(")";
+    if (perks) def += R"(,"perks":["11111111-1111-4111-8111-111111111111"])";
+    if (placeholder) def += R"(,"placeholder":{"mod":"gone-mod","item":"Late"})";
+    def += "}";
+    const bool ok = kc::nc_define(owner, KILN_CONTENT_ITEMS, def, false, "test", &rep) == KILN_OK;
+    if (!ok) std::printf("  define: %s\n", rep.c_str());
+    return ok;
+}
+// A dedicated server's world with `count` items from 0, registered.
+void server_with(int count, bool placeholder, bool perks = false) {
+    boot();
+    fake::server_world = 0x40000, fake::server_session = 1;
+    server_base = fake::make_item(fake::kBaseId, 0x5B, fake::kBase);
+    fake::server_reg.put(fake::kBaseId, server_base);
+    for (int i = 0; i < count; ++i) define_item(i, placeholder, 7, perks);
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+}
+size_t resolved_of(int count) {
+    size_t n = 0;
+    for (int i = 0; i < count; ++i) n += resolved(fake::server_reg.get(id_of(i)));
+    return n;
+}
+void serve_model() {  // the mod's asset is registered
+    fake::model_served = true;
+    ++fake::asset_gen;
+}
+
+void case_placeholder_quiet() {
+    server_with(8, true);
+    server_steps(100);  // each is looked at once after the build
+    const Ran quiet = server_steps(1000);
+    check(quiet.calls == 0, "placeholders of a mod that isn't loaded: no lookup over 1,000 quiet steps (" + std::to_string(quiet.calls) + ")");
+    const Ran slow = server_steps(3000);
+    check(slow.calls >= 8 && slow.calls <= 16, "the slow pass looks at each about once in 3,000 steps (" + std::to_string(slow.calls) + ")");
+    check(slow.most <= 1, "one definition per step (" + std::to_string(slow.most) + ")");
+    fake::model_served = true;  // served by something none of the signals sees
+    server_steps(3100);
+    check(resolved_of(8) == 8, "the slow pass is the net: all resolve within 3,000 steps");
+}
+
+void case_placeholder_served() {
+    server_with(8, true);
+    server_steps(200);
+    serve_model();
+    const Ran r = server_to_due();
+    const Ran rest = server_steps(8);
+    check(resolved_of(8) == 8, "their mod's asset is registered: all resolve from the next due step on (" + std::to_string(resolved_of(8)) + ")");
+    check(std::max(r.most, rest.most) <= 1, "one definition per step");
+    check(server_steps(1000).calls == 0, "resolved: nothing more is looked up");
+}
+
+// The world's item names: an item registered during play can be what a reference names.
+void case_placeholder_names() {
+    server_with(1, true);
+    server_steps(200);
+    fake::model_served = true;
+    check(server_steps(200).calls == 0, "nothing the registry sees moved: not looked at");
+    check(define_item(50, false), "another mod defines an item during play");
+    server_to_due();
+    server_steps(2);
+    check(resolved_of(1) == 1, "the world's item names moved: the placeholder is looked at, at the next due step");
+}
+
+#if KC_GAMEDATA
+void case_placeholder_gamedata() {
+    server_with(1, true);
+    server_steps(200);
+    fake::model_served = true;
+    ++fake::template_gen;  // a template clone went into a world's table
+    server_steps(1);
+    check(resolved_of(1) == 1, "the template generation moved: looked at in that step, as before");
+}
+void case_placeholder_clones() {
+    server_with(1, true);
+    server_steps(200);
+    fake::model_served = true;
+    ++fake::gamedata_changes;  // a mod loaded late defines a perk or template clone
+    server_to_due();
+    check(resolved_of(1) == 1, "kiln.gamedata's definitions moved: looked at at the next due step");
+}
+#endif
+
+// A definition of a loaded mod keeps its retry, but no longer all of them in one step.
+void case_others_by_time() {
+    server_with(6, false);
+    server_steps(100);
+    const Ran r = server_steps(500);
+    check(r.most <= 1, "at most one definition per step (" + std::to_string(r.most) + ")");
+    check(r.calls >= 54 && r.calls <= 66, "each still every 50 steps (" + std::to_string(r.calls) + " lookups in 500 steps)");
+    fake::model_served = true;  // nothing signals it (a dedicated server's declared model): the retry by time finds it
+    server_steps(60);
+    check(resolved_of(6) == 6, "a reference that moves no signal resolves as before");
+}
+
+// Many waiting definitions (the owner's server had 387): a pass over all of them still takes no longer than the retry's old 50
+// steps, so a reference that moves no signal is found as soon as before, and no step does more than its share.
+void case_many_by_time() {
+    constexpr int kMany = 387;
+    server_with(kMany, false);
+    server_steps(200);
+    const Ran quiet = server_steps(500);
+    check(quiet.most <= 8, "387 definitions wait: at most a 50th of them in one step (" + std::to_string(quiet.most) + ")");
+    check(quiet.calls == 10 * kMany, "each every 50 steps (" + std::to_string(quiet.calls) + " lookups in 500 steps)");
+    server_steps(23);           // in the middle of a pass
+    fake::model_served = true;  // nothing signals it
+    server_steps(50);
+    check(resolved_of(kMany) == kMany, "all have their model 50 steps later (" + std::to_string(resolved_of(kMany)) + ")");
+}
+void case_many_placeholders() {
+    constexpr int kMany = 387;
+    server_with(kMany, true);
+    server_steps(200);
+    serve_model();
+    const Ran wait = server_to_due(), pass = server_steps(49);
+    check(resolved_of(kMany) == kMany, "387 placeholders: all resolve within 50 steps of the due one (" + std::to_string(resolved_of(kMany)) + ")");
+    check(std::max(wait.most, pass.most) <= 8, "at most a 50th of them in one step (" + std::to_string(std::max(wait.most, pass.most)) + ")");
+}
+
+// What the retry promises a loaded mod's definition, whatever moves: never more than 50 steps from one look to the next.
+void case_longest_wait() {
+    constexpr int kStandIns = 300, kLoaded = 120;
+    server_with(kStandIns, true);  // before the others in the list, and all of them due at once every 3,000 steps
+    for (int i = 0; i < kLoaded; ++i) define_item(kStandIns + i, false);
+    server_steps(100);
+    std::vector<uint64_t> last(kLoaded, step_now);
+    std::vector<uintptr_t> at(kLoaded);
+    for (int i = 0; i < kLoaded; ++i) at[i] = fake::server_reg.get(id_of(kStandIns + i));
+    uint64_t longest = 0;
+    size_t stand_ins = 0;
+    for (int n = 0; n < 3700; ++n) {
+        if (n == 510 || n == 533) ++fake::asset_gen;  // some mod's asset is registered, in the middle of a pass
+        fake::looked.clear();
+        server_steps(1);
+        for (const uintptr_t clone : fake::looked) {
+            const auto it = std::find(at.begin(), at.end(), clone);
+            if (it == at.end()) {
+                ++stand_ins;
+                continue;
+            }
+            uint64_t& seen = last[static_cast<size_t>(it - at.begin())];
+            longest = std::max(longest, step_now - seen), seen = step_now;
+        }
+    }
+    for (const uint64_t seen : last) longest = std::max(longest, step_now - seen);
+    check(stand_ins >= 2 * kStandIns, "the stand-ins had their looks in between (" + std::to_string(stand_ins) + ")");
+    check(longest <= 50, "a loaded mod's definition never waits more than 50 steps for its next look (" + std::to_string(longest) + ")");
+}
+
+// The client world only tries the store's lock. Steps that find it held end a pass late; the next one starts right after it.
+void client_steps(uint64_t n, bool held) {
+    for (uint64_t i = 0; i < n; ++i) {
+        KilnTickInfo t{};
+        t.size = sizeof t, t.world_kind = KILN_WORLD_CLIENT, t.step = ++step_now;
+        if (!held) {
+            kc::on_client_pre(&t, nullptr);
+            continue;
+        }
+        std::atomic<int> state{0};
+        std::thread other([&] {
+            std::lock_guard lock(kc::store_mutex());
+            state = 1;
+            while (state != 2) std::this_thread::yield();
+        });
+        while (state != 1) std::this_thread::yield();
+        kc::retry_kitbash(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT], t.step, t.step % 50 == 7, true);
+        state = 2;
+        other.join();
+    }
+}
+void case_client_store_held() {
+    boot();
+    worlds(false, true);
+    for (int i = 0; i < 100; ++i) define_item(i, false);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    const auto done = [] {
+        size_t n = 0;
+        for (int i = 0; i < 100; ++i) n += resolved(fake::client_reg.get(id_of(i)));
+        return n;
+    };
+    client_steps((57 - step_now % 50 - 1) % 50 + 1 + 100, false);  // ends on a due step: a pass has begun
+    client_steps(20, true);
+    fake::model_served = true;  // nothing signals it
+    client_steps(52, false);
+    check(done() == 100, "20 steps found the store held: the pass ends 20 steps late, and the next starts right after it (" + std::to_string(done()) + " of 100)");
+}
+
+// A mod loaded during play: its items are new, its models are registered a moment later.
+void case_mod_loaded_during_play() {
+    server_with(0, false);
+    server_steps(200);
+    for (int i = 0; i < 120; ++i) define_item(i, false);
+    server_steps(3);
+    check(resolved_of(120) == 0, "a mod loads during play: 120 items, their models not registered yet");
+    serve_model();
+    server_to_due();
+    check(resolved_of(120) == 120, "as fast as before: every one has its model at the next due step (" + std::to_string(resolved_of(120)) + ")");
+}
+
+// A mod reloaded during play: the same items again, redefined.
+void case_mod_reloaded_during_play() {
+    server_with(40, false);
+    serve_model();
+    server_steps(200);
+    check(resolved_of(40) == 40, "the mod's items have their models");
+    fake::model_served = false;  // the reload: its assets are gone for a moment, its items are defined again
+    ++fake::asset_gen;
+    for (int i = 0; i < 40; ++i) define_item(i, false, 7, false, "_v2");
+    server_steps(3);
+    check(resolved_of(40) == 0, "the new versions' clones have the base's model");
+    serve_model();
+    server_to_due();
+    check(resolved_of(40) == 40, "every one has its model again at the next due step (" + std::to_string(resolved_of(40)) + ")");
+}
+
+// The missing mod comes back: its definitions take their ids from the placeholders.
+void case_mod_back() {
+    server_with(8, true);
+    server_steps(200);
+    for (int i = 0; i < 8; ++i) define_item(i, false, 8);
+    server_steps(3);
+    check(resolved_of(8) == 0, "the mod is back, its models not registered yet");
+    serve_model();
+    server_to_due();
+    check(resolved_of(8) == 8, "no longer placeholders: all resolve at the next due step (" + std::to_string(resolved_of(8)) + ")");
+}
+
+// The held warning of a perk reference (20 s after the build) needs the retry to come by again.
+void case_held_warning(bool placeholder) {
+    fake::model_served = true;  // the perk alone is missing
+    server_with(1, placeholder, true);
+    server_steps(200);
+    const size_t warned = fake::logged("(skipped; the base's value stays)");
+    check(warned == 0, "a perk that may still come: no warning at first");
+    fake_ms += 20001;
+    server_to_due();
+    server_steps(2);
+    check(fake::logged("(skipped; the base's value stays)") == 1, "20 s later the warning comes");
+    server_steps(500);
+    check(fake::logged("(skipped; the base's value stays)") == 1, "once");
+}
+void case_held_warning_placeholder() { case_held_warning(true); }
+void case_held_warning_item() { case_held_warning(false); }
+
+// Hosted: a placeholder's clone the server world has is the server world's to write; each world remembers its own looks.
+void case_placeholder_hosted() {
+    boot();
+    worlds(true, true);
+    define_item(0, true);
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    const uintptr_t clone = fake::server_reg.get(id_of(0));
+    client_pre();
+    server_pre();
+    serve_model();
+    for (int i = 0; i < 3; ++i) client_pre();
+    check(!resolved(clone), "the client world leaves the server world's clone");
+    server_pre();
+    check(resolved(clone), "the server world writes it at its next due step");
+}
+
 }  // namespace
 
 int main() {
@@ -1048,6 +1374,24 @@ int main() {
         {"a refused clone cannot change a foreign item's shown identity", &case_shown_root_collision},
         {"the null item in both worlds, in no list", &case_null_item_worlds},
         {"the icon of a mod's item without a picture", &case_borrowed_icon},
+        {"placeholders: nothing looked up while nothing changes", &case_placeholder_quiet},
+        {"placeholders: their mod's asset is registered", &case_placeholder_served},
+        {"placeholders: an item name new to the world", &case_placeholder_names},
+#if KC_GAMEDATA
+        {"placeholders: the template generation", &case_placeholder_gamedata},
+        {"placeholders: kiln.gamedata's definitions", &case_placeholder_clones},
+#endif
+        {"other definitions: one per step", &case_others_by_time},
+        {"many definitions wait", &case_many_by_time},
+        {"many placeholders are served at once", &case_many_placeholders},
+        {"the longest wait between two looks", &case_longest_wait},
+        {"the client world finds the store held in a pass", &case_client_store_held},
+        {"a mod loaded during play", &case_mod_loaded_during_play},
+        {"a mod reloaded during play", &case_mod_reloaded_during_play},
+        {"the missing mod is back", &case_mod_back},
+        {"a placeholder's held perk warning", &case_held_warning_placeholder},
+        {"an item's held perk warning", &case_held_warning_item},
+        {"placeholders in a hosted game", &case_placeholder_hosted},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

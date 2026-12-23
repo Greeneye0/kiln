@@ -4,9 +4,9 @@
 // placeholder_clear_programs), so the gem does nothing instead of acting as its base gem. The game, though, tries to spawn
 // a socketed gem's impact every step and logs "Gem has no valid Impcat Program assigned" each time while such a gem sits
 // in an impact slot (lab 2026-11-16: about one line a step). For Kiln's own trigger programs Kiln does better: when a
-// placeholder names one that no registered gem serves, Kiln serves it under its own owner; kiln.content's retry of the
-// placeholder's references (every ~2 s) resolves it, and the program runs and calls nothing (no registered gem is that
-// item: GemRegistry.Dispatch). A program a mod cooked itself stays none. docs/kiln/services/gems-new.md, "Unload".
+// placeholder names one that no registered gem serves, Kiln serves it under its own owner; kiln.content looks at the
+// placeholder's references again when kiln.assets serves something new (within 100 steps) and resolves it, and the program
+// runs and calls nothing (no registered gem is that item: GemRegistry.Dispatch). A program a mod cooked itself stays none. docs/kiln/services/gems-new.md, "Unload".
 namespace Kiln;
 
 internal static class GemPlaceholders
@@ -31,6 +31,7 @@ internal static class GemPlaceholders
 
     private static IDisposable? _sub, _tick;
     private static int _lastCount = -1;
+    private static ulong? _seen;  // the definitions' revision the last count was made at
 
     /// <summary>Every <see cref="CheckEverySteps"/> service ticks: the number of placeholders changed (and is above 0).
     /// Placeholders of a removed mod's gems are made when the save is read, after <see cref="ContentReadyEvent"/> (a
@@ -59,14 +60,7 @@ internal static class GemPlaceholders
             {
                 _sub = Events.On<ContentReadyEvent>(_ => Serve());
                 // placeholders made later, when the save is read: looked for every 2 s, served when their number changed
-                _tick = ServiceTick.Add("kiln.abilities gem placeholders", static (in TickInfo t) =>
-                {
-                    if (t.Step % CheckEverySteps != 0) return;
-                    int count;
-                    try { count = NewContent.Placeholders().Count; }
-                    catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
-                    if (CountChanged(count, ref _lastCount)) Serve();
-                });
+                _tick = ServiceTick.Add("kiln.abilities gem placeholders", static (in TickInfo t) => Tick(t.Step));
             }
             finally { ModContext.CurrentMod = outer; }
         }
@@ -75,6 +69,22 @@ internal static class GemPlaceholders
         {
             ModLog.Warn($"gems: placeholder trigger programs are not watched: {e.Message}");
         }
+    }
+
+    internal static void Tick(ulong step)
+    {
+        if (step % CheckEverySteps != 0 || !NewContent.DefinitionsMoved(_seen, out var now)) return;
+        int count;
+        try { count = NewContent.Placeholders().Count; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
+        _seen = now;
+        if (CountChanged(count, ref _lastCount)) Serve();
+    }
+
+    internal static void ResetForTests()
+    {
+        _seen = null;
+        _lastCount = -1;
     }
 
     private static void Serve()

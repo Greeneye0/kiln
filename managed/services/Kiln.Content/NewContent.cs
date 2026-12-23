@@ -496,6 +496,18 @@ public static unsafe class NewContent
         return list;
     }
 
+    /// <summary>Whether Kiln's own periodic readers of the list have to read it again: it is large JSON, built under the
+    /// store lock. <paramref name="seen"/> is the <paramref name="now"/> of their last completed read. The revision is
+    /// kiln.internal.registry v6's export revision: it moves with a definition's body, owner, orphan and placeholder state
+    /// and world registration, not with warnings, errors or icon states. Without v6 the list always counts as moved.</summary>
+    /// <param name="seen">The revision of the last completed read, null before the first.</param>
+    /// <param name="now">To record once this read has done its work; take it before reading the list.</param>
+    internal static bool DefinitionsMoved(ulong? seen, out ulong? now)
+    {
+        now = GameDataMissing.TryReadExportRevision(out var revision) ? revision : null;
+        return now is null || now != seen;
+    }
+
     /// <summary>Placeholders "[Missing: mod:item]" registered for items whose mod is gone (missing content).</summary>
     [RequiresCapability("content.new")]
     public static IReadOnlyList<ContentDefinition> Placeholders() => Definitions().Where(d => d.IsPlaceholder && d.State != "orphaned").ToList();

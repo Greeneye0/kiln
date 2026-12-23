@@ -3,8 +3,8 @@
   "area": "replication",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/replication.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Replication/Remap.cs:214-225": "/// <summary>A client",
-    "managed/services/Kiln.Replication/Remap.cs:457-502": {"text": "/// <summary>Every keen", "offset": 2},
+    "managed/services/Kiln.Replication/Remap.cs:216-227": "/// <summary>A client",
+    "managed/services/Kiln.Replication/Remap.cs:473-518": {"text": "/// <summary>Every keen", "offset": 2},
     "managed/services/Kiln.Replication/ReplicationCapabilities.cs:86-88": "// managed rows (no sigdb",
     "managed/services/Kiln.Replication/ReplicationCapabilities.cs:90-92": "ServiceCaps.Report(ItemRemap",
     "managed/services/Kiln.Replication/ReplicationCapabilities.cs:93-95": "var msgs = ReplNetNative",

@@ -223,7 +223,7 @@ internal static class TransformScale
                 "waits for the game's type table (kiln.types has no types yet): the scale's place is read from it");
             _waiting ??= ServiceTick.Add("kiln.world transform scale (waiting for the type table)", static (in TickInfo t) =>
             {
-                if (t.Step % 25 == 0) Rows.Refresh();
+                if (t.Step % 25 == 23) Rows.Refresh();
             });
             return;
         }

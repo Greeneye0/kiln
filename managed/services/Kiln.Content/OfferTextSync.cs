@@ -280,7 +280,7 @@ internal static unsafe class OfferTextSync
                 _installedPeer = null;
             }
             if (channel is null || _server.Epoch == 0 || (_server.Revision == 0 && Sent.Count == 0) ||
-                (ReferenceEquals(_sentSnapshot, _server) && step % 25 != 0)) return;
+                (ReferenceEquals(_sentSnapshot, _server) && step % 25 != 22)) return;
             _sentSnapshot = _server;
             var peers = Network.Peers;
             var value = send ? _server : new Snapshot(_server.Epoch, _server.Revision, []);

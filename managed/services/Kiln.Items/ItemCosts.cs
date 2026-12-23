@@ -899,7 +899,7 @@ public static unsafe partial class ItemCosts
         internal static void ReportCapabilities()
         {
             RefreshCapabilities();
-            _capsTick ??= ServiceTickAccess.Add("kiln.item_costs capabilities", step => { if (step % 25 == 0) RefreshCapabilities(); });
+            _capsTick ??= ServiceTickAccess.Add("kiln.item_costs capabilities", step => { if (step % 25 == 15) RefreshCapabilities(); });
         }
 
         internal static void RefreshCapabilities()

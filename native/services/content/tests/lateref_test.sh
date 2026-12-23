@@ -16,6 +16,10 @@ echo "== lateref-test (host)"
 g++ "${flags[@]}" -fsanitize=address,undefined -fno-sanitize-recover=undefined "$here/lateref_test.cpp" \
     -Wl,--gc-sections -o "$out/lateref-test"
 ASAN_OPTIONS=detect_leaks=0 "$out/lateref-test"
+echo "== lateref-test (host, with kiln.gamedata's signals)"
+g++ "${flags[@]}" -DKILN_CONTENT_GAMEDATA -fsanitize=address,undefined -fno-sanitize-recover=undefined "$here/lateref_test.cpp" \
+    -Wl,--gc-sections -o "$out/lateref-test-gamedata"
+ASAN_OPTIONS=detect_leaks=0 "$out/lateref-test-gamedata"
 echo "== lateref-tsan (host, ThreadSanitizer)"
 g++ "${flags[@]}" -DKITBASH_TSAN -fsanitize=thread "$here/lateref_test.cpp" -Wl,--gc-sections -pthread \
     -o "$out/lateref-tsan"
