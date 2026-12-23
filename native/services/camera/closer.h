@@ -94,8 +94,8 @@ inline bool free_pivot(VoxelField* w, const BallPoints& ball, const Vec3& pivot,
     for (double d = 0; d < length + step; d += step) {
         const double at = std::min(d, length);
         if (ball.touches(w, target + dir * at)) continue;
-        const double left = length - at, far = free_length(w, ball, target + dir * at, dir, left);
-        if (far < left) *out = target + dir * (at + far);
+        const double left = length - at, room = free_length(w, ball, target + dir * at, dir, left);
+        if (room < left) *out = target + dir * (at + room);
         return true;
     }
     for (double d = step; d <= 2; d += step) {
