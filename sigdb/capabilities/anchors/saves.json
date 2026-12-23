@@ -9,7 +9,7 @@
     "managed/services/Kiln.Saves/InstanceData.cs:127": "internal const string CarriedCapability",
     "managed/services/Kiln.Saves/InstanceData.cs:141-149": "internal static string? CarriedRefusal",
     "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42": "internal static bool",
-    "managed/services/Kiln.Saves/PlayerStorageNative.cs:379": "var code = _table->Restore",
+    "managed/services/Kiln.Saves/PlayerStorageNative.cs:380": "var code = _table->Restore",
     "managed/services/Kiln.Saves/PlayerStorageStore.cs:73-84": "SavesRuntime.Log(LogLevel.Error",
     "native/services/saves/saves.cpp:191": "if (!in || !in.read(",
     "native/services/saves/saves.cpp:471-479": "uint32_t classify(uintptr_t",

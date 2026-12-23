@@ -13,4 +13,7 @@
     <TieredPGO>true</TieredPGO>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.RegionRange" Value="17179869184" />
+  </ItemGroup>
 </Project>

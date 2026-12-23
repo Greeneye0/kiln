@@ -774,6 +774,7 @@ internal sealed unsafe partial class WorldStore
         catch (Exception e)
         {
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: {b.Scope} key '{key}' could not be serialized ({e.Message}); its last saved form is used");
+            SaveFailures.Failed(e);
         }
         return s.Json;
     }
@@ -824,6 +825,7 @@ internal sealed unsafe partial class WorldStore
         catch (Exception e)
         {
             Report(mod, $"Kiln.Saves: {scope} key '{key}' could not be serialized ({e.Message}); its last saved form is kept");
+            SaveFailures.Failed(e);
         }
         s.Value = null;
         s.Type = null;
@@ -1048,6 +1050,7 @@ internal sealed unsafe partial class WorldStore
                     catch (Exception e)
                     {
                         SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: {b.Scope} key '{k}' could not be serialized ({e.Message}); its last saved form is written");
+                        SaveFailures.Failed(e);
                     }
                 }
                 if (s.Json == null) continue;
@@ -1071,6 +1074,7 @@ internal sealed unsafe partial class WorldStore
         if (!_stagedGens.Contains(rev)) Stage(rev, reason, late: true);  // the save began before Kiln.Saves was started
         if (Root == null || !_stagedGens.Contains(rev)) return;
         _stagedGens.RemoveWhere(g => g <= rev);
+        SaveFailures.Saved();
         ServiceCharacters.RaiseCommitted(rev, unix, _epoch);
         var job = new SaveWriter.CommitJob
         {

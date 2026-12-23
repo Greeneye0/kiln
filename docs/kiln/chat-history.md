@@ -122,6 +122,8 @@ goes over a network and nothing is sent through Steam.
   line itself is not shown.
 - The Social tab's chat stays the game's: offline the game does not open the Social screen.
 - The game's "Hide text chat" option still hides it.
+- With the game's own chat window setting on `Never`, no chat shows either: pick another value. A player confirmed this in
+  an offline world.
 
 It is on by default. To keep an offline world without chat: launcher **Settings**, Kiln's settings, **In the game**,
 "Offline chat", or `{ "ui": { "offlineChat": false } }` in `kiln/kiln.json`; restart the game after a change

@@ -122,6 +122,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: writing mod data generation {job.Gen} failed {attempt} times: {e.Message} (the world " +
                                                  "write goes ahead without it; its confirmation writes it again; a crash before then loads an older generation)");
                 SavesIoNative.Report(SavesIoNative.Staging, disk, queued, Since(t0), job.Inline, failed: true);
+                SaveFailures.Failed(e);
                 return;
             }
         }
@@ -329,6 +330,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             _confirmed = null;
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (pending file left in place)");
             SavesIoNative.Report(SavesIoNative.Confirmation, disk, queued, Since(t0), job.Inline, failed: true);
+            SaveFailures.Failed(e);
             return;
         }
         var work = Since(t0);
