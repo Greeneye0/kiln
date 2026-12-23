@@ -599,4 +599,36 @@ public sealed partial class WaterTests
         var r = Finish(kiln, task);
         Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason);
     }
+
+    [Fact]
+    public void RecentCuts_does_not_allocate_after_warmup_and_resets_with_the_tick_generation()
+    {
+        using var kiln = Cutting(out _);
+        // warm up all 8 tick slots with disjoint boxes
+        for (var t = 0; t < RecentCuts.Ticks; t++)
+        {
+            kiln.Step();
+            kiln.Run(() =>
+            {
+                for (var i = 0; i < 4; i++) RecentCuts.Note(new CellBox(1000 + t * 100 + i * 10, 50, 1000, 1, 1, 1));
+                _ = RecentCuts.ReadyAt(new CellBox(0, 0, 0, 1, 1, 1));
+                _ = RecentCuts.ReadyAt(new CellBox(1000 + t * 100, 50, 1000, 1, 1, 1));
+            });
+        }
+        kiln.Step();
+        var alloc = kiln.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var target = new CellBox(2000, 50, 2000, 2, 2, 2);
+            var far = new CellBox(5000, 50, 5000, 1, 1, 1);
+            for (var i = 0; i < 50; i++) RecentCuts.Note(target);
+            for (var i = 0; i < 200; i++)
+            {
+                _ = RecentCuts.ReadyAt(far);
+                _ = RecentCuts.ReadyAt(target);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+        Assert.Equal(0, alloc);
+    }
 }

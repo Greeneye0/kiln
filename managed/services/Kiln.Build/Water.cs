@@ -275,7 +275,8 @@ public static partial class Water
             if (slice++ == o.ColumnsPerStep) { slice = 1; await NextTick().ConfigureAwait(false); }
             if (SessionEnded(generation, mod)) { why = StopReason(mod); return null; }
             // before the checks, so that they see the world as it is after the wait
-            if (mode == Mode.Fill && real && !await Settle(HistoryPart.Footprint(column)).ConfigureAwait(false)) return null;
+            if (mode == Mode.Fill && real && Young(HistoryPart.Footprint(column), out _)
+                && !await Settle(HistoryPart.Footprint(column)).ConfigureAwait(false)) return null;
             o.Transaction?.Validate(o.BuildOptions);
             // A point call's whole disk is checked again immediately before writing, after all loading waits.
             why = World.Check(point ? box : column, o);
