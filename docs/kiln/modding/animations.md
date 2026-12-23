@@ -597,9 +597,10 @@ Since 0.2.0-dev.33.28. A game client plays every creature's graph itself, from w
 `ActorAnimations` (`Kiln.PlayerAnim`, client, any thread) work on that copy:
 
 - `ScreenGraphOf(creature, id)`: the state the graph is asked for here, for how many seconds, and the number it is given,
-  with `ShownByMod` saying whose it is, all as of the last frame. The first call for a creature starts watching it and
-  answers null: ask again on the next frame. Only creatures a mod asks about or shows a number on cost anything; one
-  nobody asked about for 256 frames is no longer watched.
+  with `ShownByMod` saying whose it is, all as of the last frame. Null: this screen has no such creature. The first call
+  for a creature starts watching it and answers with `Waiting`: the next frame's has the rest. So call it once when you
+  first know of the creature. Only creatures a mod asks about or shows a number on cost anything; one nobody asked about
+  for 256 frames is no longer watched.
 - `ShowGraphInput(creature, id, value)`: gives the graph a number on this screen only, for what no other player needs.
   It stays until you hide it, your mod unloads, or the creature or its world is gone. False when this screen has no such
   creature (yet).
@@ -616,8 +617,12 @@ public static class Shivers
         else ActorAnimations.HideGraphInput(mount, shiver);
     }
 
-    // How far into its state's clip the mount is on this screen, in seconds.
-    public static double? Into(EntityId mount) => ActorAnimations.ScreenGraphOf(mount)?.Seconds;
+    // When the player gets on: Kiln watches a creature from the first call on, and that call only answers Waiting.
+    public static void Mounted(EntityId mount) => _ = ActorAnimations.ScreenGraphOf(mount);
+
+    // Later, how far into its state's clip the mount is on this screen, in seconds. Null: not known.
+    public static double? Into(EntityId mount) =>
+        ActorAnimations.ScreenGraphOf(mount) is { Waiting: false } graph ? graph.Seconds : null;
 }
 ```
 
@@ -628,8 +633,8 @@ public static class Shivers
   `ScreenGraphOf` then answers with no value, and `ShownByMod` is false.
 - `Seconds` counts from the last time the state was asked for or began again (`Restart`). For a clip that plays once that
   is how far in it is; a repeating clip is at that modulo its length, and clips blended by a number share a pace of their
-  own. Null: the state began before a mod first asked about the creature. So ask from when you know of it, not only when
-  you need the answer; the next change of state, or a creature that comes into view later, is timed.
+  own. Null: the state began before a mod first asked about the creature. The next change of state is timed, and so is
+  the first state of a creature that was asked about before it came into view.
 
 ## Player states: states of your own in the player's graph
 

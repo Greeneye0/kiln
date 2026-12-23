@@ -10,6 +10,8 @@ Kiln.ActorScreenGraph.State.get -> uint
 Kiln.ActorScreenGraph.State.init -> void
 Kiln.ActorScreenGraph.Value.get -> float?
 Kiln.ActorScreenGraph.Value.init -> void
+Kiln.ActorScreenGraph.Waiting.get -> bool
+Kiln.ActorScreenGraph.Waiting.init -> void
 Kiln.AnimationLease.Reason.get -> string?
 override Kiln.ActorScreenGraph.GetHashCode() -> int
 static Kiln.ActorAnimations.GraphInputId(string! name) -> uint

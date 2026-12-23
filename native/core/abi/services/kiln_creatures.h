@@ -408,7 +408,7 @@ typedef struct KilnCreatureScreenGraph {
     float seconds;     /* since it was asked for, or began again; below 0: it began before anybody asked about the creature */
     float value;       /* input not 0: what the graph is given for it */
     uint32_t source;   /* KILN_SCREEN_NUMBER_* */
-    uint32_t reserved;
+    uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
 /* Animation state holds (appended: check header.size): per-owner animation graph state overrides for server-world
@@ -736,10 +736,10 @@ typedef struct KilnCreaturesApi {
      *   server's value is back with the next step. KILN_ERR_NOT_FOUND: this owner shows nothing there.
      * graph_screen_get: what this screen's graph of `entity` had in its last step: the state it is asked for, for how long,
      *   and, for `input` not 0, that number and whose it is, as the stage left it: with no place free a shown number is not
-     *   there. The first call for a creature starts following it (only creatures shown to or asked about cost anything), so
-     *   it answers from the next step on; asked about before it comes into view, its first state is timed too. Not asked
-     *   about for 256 steps, it is no longer followed. KILN_ERR_NOT_FOUND: its graph has not run since it is followed.
-     *   KILN_ERR_UNAVAILABLE as for show. */
+     *   there. The first call for a creature starts following it (only creatures shown to or asked about cost anything): it
+     *   answers with `waiting` 1, and the next step's call has the rest. Asked about before it comes into view, its first
+     *   state is timed too. Not asked about for 256 steps, it is no longer followed. KILN_ERR_NOT_FOUND: this screen has no
+     *   such creature; asked about it is all the same. KILN_ERR_UNAVAILABLE as for show. */
     KilnResult(KILN_CALL* graph_input_show)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, KilnStr* out_reason);
     KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
     KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);

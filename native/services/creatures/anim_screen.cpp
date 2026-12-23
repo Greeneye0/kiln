@@ -403,6 +403,18 @@ void KILN_CALL screen_world_event(const KilnWorldEvent* ev, void*) {
     g_screen_from = 0;
 }
 
+void screen_answer(const Screen& s, uint32_t input, KilnCreatureScreenGraph* out) {
+    out->state_id = s.state;
+    out->seconds = s.timed ? static_cast<float>(static_cast<double>(g_screen_now() - s.since_ns) / 1e9) : -1;
+    if (!input) return;
+    for (const Number& x : s.numbers)
+        if (x.input == input) {
+            out->value = std::bit_cast<float>(x.bits);
+            out->source = x.shown ? KILN_SCREEN_NUMBER_SHOWN : KILN_SCREEN_NUMBER_GAME;
+            return;
+        }
+}
+
 // Why the calls can do nothing here, or null. Call with g_screen_mu held.
 const char* screen_refusal() {
     if (!screen_is_client()) return "only a game client draws creatures";
@@ -481,22 +493,21 @@ KilnResult KILN_CALL graph_screen_get_api(KilnEntity e, uint32_t input, KilnCrea
     out->seconds = -1;
     out->value = 0;
     out->source = KILN_SCREEN_NUMBER_NONE;
-    out->reserved = 0;
-    std::lock_guard lock(g_screen_mu);
-    if (screen_refusal()) return KILN_ERR_UNAVAILABLE;
-    Screen& s = g_screen[e];
-    if (!s.followed) s.followed = g_screen_step;
-    s.asked = g_screen_step;
-    if (!s.met) return KILN_ERR_NOT_FOUND;
-    out->state_id = s.state;
-    out->seconds = s.timed ? static_cast<float>(static_cast<double>(g_screen_now() - s.since_ns) / 1e9) : -1;
-    if (!input) return KILN_OK;
-    for (const Number& x : s.numbers)
-        if (x.input == input) {
-            out->value = std::bit_cast<float>(x.bits);
-            out->source = x.shown ? KILN_SCREEN_NUMBER_SHOWN : KILN_SCREEN_NUMBER_GAME;
-            break;
+    out->waiting = 0;
+    {
+        std::lock_guard lock(g_screen_mu);
+        if (screen_refusal()) return KILN_ERR_UNAVAILABLE;
+        Screen& s = g_screen[e];
+        if (!s.followed) s.followed = g_screen_step;
+        s.asked = g_screen_step;
+        if (s.met) {
+            screen_answer(s, input, out);
+            return KILN_OK;
         }
+    }
+    uint32_t generation = 0;
+    if (screen_open(e, &generation) == KILN_ERR_NOT_FOUND) return KILN_ERR_NOT_FOUND;
+    out->waiting = 1;
     return KILN_OK;
 }
 

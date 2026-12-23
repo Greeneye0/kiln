@@ -27,6 +27,7 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static readonly List<ulong> Released = [];
     private static readonly Dictionary<(uint Entity, uint Input), (ulong Owner, float Value)> Shows = [];
     private static float _seconds;
+    private static uint _waiting;
     private static ulong _next;
     private static (int Rc, string Why) _refuse;
     private static Guid _graph;
@@ -47,6 +48,7 @@ public sealed unsafe class GraphInputTests : IDisposable
         Released.Clear();
         Shows.Clear();
         _seconds = -1;
+        _waiting = 0;
         (_next, _refuse, _graph) = (0, (0, ""), new Guid("6f0c2a1e-9b77-4d30-8e51-2d6a0c7b1f44"));
         _broken = false;
         RegistryReads.Override = _views;
@@ -224,6 +226,16 @@ public sealed unsafe class GraphInputTests : IDisposable
     }
 
     [Fact]
+    public void A_creature_not_watched_yet_is_told_from_one_that_is_not_there()
+    {
+        _waiting = 1;
+        Assert.Equal(new ActorScreenGraph { Waiting = true }, _kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(2048), Turn)));
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(9), Turn)));
+        _waiting = 0;
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(2048), Turn))!.Value.Waiting);
+    }
+
+    [Fact]
     public void What_cannot_be_shown_is_false_and_needs_a_mod()
     {
         var actor = new EntityId(2048);
@@ -347,10 +359,12 @@ public sealed unsafe class GraphInputTests : IDisposable
     {
         if (screen->Size < (uint)sizeof(GraphNumbersNative.Screen)) return 1;
         if (entity != 2048) return NotFound;
-        screen->State = 0x1490BED7u;
-        screen->Seconds = _seconds;
+        screen->Waiting = _waiting;
+        screen->State = _waiting != 0 ? 0 : 0x1490BED7u;
+        screen->Seconds = _waiting != 0 ? -1 : _seconds;
         screen->Value = 0;
         screen->Source = GraphNumbersNative.NumberNone;
+        if (_waiting != 0) return 0;
         if (input == 0) return 0;
         if (Shows.TryGetValue((entity, input), out var show))
             (screen->Value, screen->Source) = (show.Value, GraphNumbersNative.NumberShown);

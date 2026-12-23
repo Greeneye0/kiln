@@ -37,6 +37,7 @@ internal static unsafe class GraphNumbersNative
         [FieldOffset(8)] public float Seconds;
         [FieldOffset(12)] public float Value;
         [FieldOffset(16)] public uint Source;
+        [FieldOffset(20)] public uint Waiting;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 536)]

@@ -28,6 +28,11 @@ public readonly record struct ActorScreenGraph
     /// <summary><see cref="Value"/> is a mod's, shown on this screen (<see cref="ActorAnimations.ShowGraphInput"/>); else it
     /// is the game's, or what the server holds.</summary>
     public bool ShownByMod { get; init; }
+
+    /// <summary>This screen has the creature, but Kiln has watched its graph only since this call, or the graph has not run
+    /// since: nothing else here says anything yet (<see cref="State"/> is 0). Ask again on the next frame. It stays true for
+    /// something that has no animation graph.</summary>
+    public bool Waiting { get; init; }
 }
 
 public static unsafe partial class ActorAnimations
@@ -75,12 +80,15 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long,
-    /// and, for <paramref name="input"/>, the number it is given and whether that is a mod's, all as of the last frame. The
-    /// first call for a creature makes Kiln watch it, so that one answers null and the next frame's has it. Kiln stops
-    /// watching a creature nobody asked about for 256 frames. Since 0.2.0-dev.33.28.</summary>
+    /// and, for <paramref name="input"/>, the number it is given and whether that is a mod's, all as of the last frame. Kiln
+    /// watches a creature from the first call for it on: that call answers with <see cref="ActorScreenGraph.Waiting"/>, the
+    /// next frame's has the rest. So call it once when you first know of the creature (its rider gets on, it comes near),
+    /// not only when you need the answer; <see cref="ActorScreenGraph.Seconds"/> too counts only what began after that.
+    /// A creature nobody asked about for 256 frames is no longer watched, and begins with <c>Waiting</c> again. Since
+    /// 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <param name="input">A number's id (<see cref="GraphInputId"/>) to read as well, or 0 for none.</param>
-    /// <returns>Null when this screen has not played that creature's graph (yet), or here is no game client.</returns>
+    /// <returns>Null when this screen has no such creature, or here is no game client.</returns>
     [ClientOnly]
     [AnyThread]
     public static ActorScreenGraph? ScreenGraphOf(EntityId actor, uint input = 0)
@@ -95,6 +103,7 @@ public static unsafe partial class ActorAnimations
             Seconds = s.Seconds < 0 ? null : s.Seconds,
             Value = s.Source == GraphNumbersNative.NumberNone ? null : s.Value,
             ShownByMod = s.Source == GraphNumbersNative.NumberShown,
+            Waiting = s.Waiting != 0,
         };
     }
 

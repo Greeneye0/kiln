@@ -340,7 +340,7 @@ void test_every_place_taken(bool refills) {
     g.ents[7].fill();
     CHECK(show(kModA, 7, kTurn, 1) == KILN_OK);
     CHECK(show(kModA, 7, 0x103, -3) == KILN_OK);
-    CHECK(screen(7).rc == KILN_ERR_NOT_FOUND);
+    CHECK(screen(7).g.waiting == 1);
     for (int i = 0; i < 3; ++i) {
         frame({7});
         CHECK(g.ents[7].number(kTurn) == -999 && g.ents[7].number(0x103) == -3);
@@ -359,14 +359,15 @@ void test_only_followed_creatures_cost() {
     for (KilnEntity e = 100; e < 1100; ++e) base.push_back(e);
     for (KilnEntity e : base) g.ents[e].fill();
     g.ents[7].fill();
-    CHECK(screen(7).rc == KILN_ERR_NOT_FOUND);
+    CHECK(screen(7).g.waiting == 1);
     for (int i = 0; i < 3; ++i) frame(base);
+    CHECK(screen(7).g.waiting == 1);  // the screen has it, its graph has not run
     CHECK(g.iterations == 0);
     CHECK(kcr::g_screen.size() == 1);
     std::vector<KilnEntity> with = base;
     with.insert(with.begin() + 10, 7);
     frame(with);
-    CHECK(screen(7).rc == KILN_OK);
+    CHECK(screen(7).rc == KILN_OK && screen(7).g.waiting == 0);
     CHECK(g.iterations == 1 && g.rows == 11);  // not past the last followed one
     CHECK(show(kModA, 105, kTurn, 1) == KILN_OK);
     CHECK(show(kModA, 1099, kTurn, 2) == KILN_OK);
@@ -382,7 +383,7 @@ void test_a_creature_that_cannot_be_reached() {
     CHECK(show(kModA, 8, kTurn, 1) == KILN_OK);
     for (int i = 0; i < 3; ++i) frame({7, 8});
     CHECK(g.ents[7].number(kTurn) == 1);  // one odd creature does not end it for the others
-    CHECK(screen(8).rc == KILN_ERR_NOT_FOUND);
+    CHECK(screen(8).g.waiting == 1);
     fresh();
     g.ents[8].fill();
     g.no_slot = {8};
@@ -445,12 +446,14 @@ void test_gone_with_its_creature_and_the_world() {
 void test_reads() {
     fresh();
     g.ents[7].server = {{kServer, 0.25f}};
-    CHECK(screen(7).rc == KILN_ERR_NOT_FOUND);  // the first call for a creature starts the following
+    Got got = screen(7);  // the first call for a creature starts the following
+    CHECK(got.rc == KILN_OK && got.g.waiting == 1 && got.g.state_id == 0 && got.g.seconds < 0);
+    CHECK(!g.locked_in_game);
     CHECK(screen(9).rc == KILN_ERR_NOT_FOUND);  // also of one that is not there yet
     frame({7});
     frame({7});
-    Got got = screen(7);
-    CHECK(got.rc == KILN_OK && got.g.state_id == kIdle);
+    got = screen(7);
+    CHECK(got.rc == KILN_OK && got.g.waiting == 0 && got.g.state_id == kIdle);
     CHECK(got.g.seconds < 0);  // it was there before a mod asked about it
     CHECK(got.g.source == KILN_SCREEN_NUMBER_NONE);
     CHECK(screen(7, kServer).g.source == KILN_SCREEN_NUMBER_GAME && screen(7, kServer).g.value == 0.25f);
@@ -486,7 +489,7 @@ void test_reads() {
     // the id names another creature now: not the old one's state and time
     g.ents[7].generation = 2;
     frame({});
-    CHECK(screen(7).rc == KILN_ERR_NOT_FOUND);
+    CHECK(screen(7).rc == KILN_OK && screen(7).g.waiting == 1);
 }
 
 void test_refusals() {
