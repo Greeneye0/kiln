@@ -2321,7 +2321,7 @@
       "dllmainHint": "Im Proxy, vor allem anderen. Kann den Start hängen lassen.",
       "early": "Früh",
       "earlyHint": "Zu Beginn von Kilns Start. Läuft auch im sicheren Leerlauf.",
-      "boot": "Boot",
+      "boot": "Start",
       "bootHint": "Nach Kilns Diensten und Plugins.",
       "world": "Welt",
       "worldHint": "Bei der ersten Welt. Braucht Hooks.",
@@ -4192,7 +4192,7 @@
       "steamcmd": "SteamCMD",
       "savesKeepHint": "Pro Spiel.",
       "keepVersions": "Frühere Versionen behalten",
-      "keepVersionsHint": "Pro Mod, bei einem Update: ihre frühere Version und ihre damaligen Einstellungen, für Zurückrollen in ihrem Menü. 0 behält keine.",
+      "keepVersionsHint": "Pro Mod, bei einem Update: ihre frühere Version und ihre damaligen Einstellungen, für „Zurück auf …“ in ihrem Menü. 0 behält keine.",
       "removeReplaced": "Ersetzte Versionen entfernen",
       "addToActive": "Neue Mods einschalten",
       "addToActiveHint": "Eine hineingezogene Mod ist beim nächsten Klick auf Spielen an. Aus: Sie kommt ausgeschaltet in die Liste.",
@@ -4259,7 +4259,21 @@
       "x11Software": "Wird nicht genutzt, solange der Launcher ohne GPU zeichnet.",
       "x11Yours": "Dein GDK_BACKEND={value} entscheidet.",
       "x11NextOn": "Der Launcher darf von selbst zu X11 wechseln",
-      "x11NextOff": "Der nächste Start bleibt bei Wayland"
+      "x11NextOff": "Der nächste Start bleibt bei Wayland",
+      "force": "GPU-Zeichnen auf NVIDIA erzwingen",
+      "forceIntro": "Der Linux-Launcher bringt Ubuntus WebKit mit, das auf jeder NVIDIA-Karte ohne GPU zeichnet. Dieser Schalter hebt diese Sperre auf (WEBKIT_FORCE_DMABUF_RENDERER=1 mit Shared Memory, WEBKIT_DMABUF_RENDERER_FORCE_SHM=1). Standardmäßig ist er aus: Manche NVIDIA-Treiber stürzen damit ab oder zeigen ein schwarzes Fenster. Bringt ein normaler NVIDIA-Start kein Bild zustande, probiert der nächste Start eventuell einmal Shared Memory und merkt es sich, wenn es klappt. Schaltest du diesen Schalter ausdrücklich aus, ist auch diese Rettung aus. Scheitert ein Start mit Shared Memory, schaltet der Launcher ihn selbst aus. Gilt ab dem nächsten Start.",
+      "forceOff": "Dieser Start lässt die Sperre, wie sie ist.",
+      "forceBlocked": "Dieser Start zeichnet wegen dieser Sperre ohne GPU: Schalte dies ein, um die GPU zu versuchen.",
+      "forceOn": "Dieser Start zeichnet an der Sperre vorbei.",
+      "forceFailed": "Der vorige Start damit ist gescheitert, deshalb erzwingt dieser Start nichts und der Schalter geht aus.",
+      "recoveryTitle": "Darstellung des Launchers wiederhergestellt",
+      "forceRecovery": "Der vorige normale NVIDIA-Start hat nie ein sichtbares Bild bestätigt. Dieser Start versucht einmal das GPU-Zeichnen über Shared Memory; ein Start, bei dem das Bild erscheint, wird für diese Installation und dieses Anzeige-Backend gemerkt.",
+      "forceRecovered": "Shared Memory ist der zuletzt funktionierende automatische Renderer für diese Installation und dieses Anzeige-Backend. Schaltest du diesen Schalter aus, ist auch die automatische Rettung aus.",
+      "forceUnguarded": "Der Absturzschutz für den Start konnte nicht gespeichert werden, deshalb erzwingt dieser Start nichts und der Schalter geht aus.",
+      "forceUnused": "Ohne NVIDIA, beim Zeichnen ohne GPU oder ohne WebKits DMA-BUF-Renderer nicht verwendet.",
+      "forceYours": "Deine eigene Variable WEBKIT_FORCE_DMABUF_RENDERER oder WEBKIT_DMABUF_RENDERER_FORCE_SHM entscheidet.",
+      "forceNextOn": "Der nächste Start zeichnet an der NVIDIA-Sperre von Ubuntus WebKit vorbei",
+      "forceNextOff": "Der nächste Start lässt die NVIDIA-Sperre von Ubuntus WebKit in Ruhe"
     },
     "dev": {
       "mock": "Entwickler: Beispieldaten als Ersatz",
@@ -4305,6 +4319,7 @@
         "frameCap": "Kilns Bildratenbegrenzung und DLSS-Einstellungen treten zurück; die Anzeige funktioniert weiter.",
         "frameCapUpscaler": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück; die Anzeige funktioniert weiter.",
         "overlay": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: die Anzeige erscheint nur, solange „Kilns Overlay trotzdem zeichnen“ an ist.",
+        "overlayFrameGen": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: Neben der Frame-Generierung von OptiScaler kann es nicht zeichnen, deshalb erscheint die Anzeige nicht, ob „Kilns Overlay trotzdem zeichnen“ an ist oder aus.",
         "dlss": "Kilns DLSS-Einstellungen treten zurück; Bildratenbegrenzung und Anzeige funktionieren weiter.",
         "upscaler": "Dateien eines anderen Upscaler-Werkzeugs liegen neben dem Spiel ({file})",
         "upscalerOnly": "Kilns Upscaler-Wahl tritt zurück; Bildratenbegrenzung, DLSS-Einstellungen und Anzeige funktionieren weiter."
@@ -4312,7 +4327,8 @@
       "overlayAnyway": {
         "label": "Kilns Overlay trotzdem zeichnen (kann mit Frame-Generierung beim Start abstürzen)",
         "hint": "Ab dem nächsten Spielstart erscheinen Kilns Fenster, HUDs und die Mods-Seite neben {tools}. Wenn sich das Spiel dann beim Start schließt, schalte dies aus: Solange es an ist, versucht Kiln es bei jedem Start erneut.",
-        "hintNoTool": "Kilns Overlay wird bei jedem Spielstart gezeichnet, auch nach einem Start, der sich beim Starten des Overlays geschlossen hat. Schalte dies aus, damit Kiln wieder selbst entscheidet."
+        "hintNoTool": "Kilns Overlay wird bei jedem Spielstart gezeichnet, auch nach einem Start, der sich beim Starten des Overlays geschlossen hat. Schalte dies aus, damit Kiln wieder selbst entscheidet.",
+        "hintFrameGen": "Neben der Frame-Generierung von OptiScaler kann dies Kilns Overlay nicht zeichnen: Die Bilder des Spiels werden aus OptiScalers eigener Warteschlange ausgegeben, und das Zeichnen schaltet sich beim ersten Bild ab. Für Kilns Overlay stelle FGInput und FGOutput unter [FrameGen] in OptiScaler.ini auf auto (das Upscaling bleibt)."
       },
       "labels": {
         "fpsCap": "Bildratenlimit",
@@ -4368,6 +4384,7 @@
         "changedNow": "Du hast seit dem Start dieses Spiels {upscaler} gewählt: Das gilt, sobald das Spiel FSR das nächste Mal einrichtet, oder ab seinem nächsten Start.",
         "restartNow": "Starte das Spiel neu, um {upscaler} zu nutzen. Bis dahin läuft das eigene FSR 3 des Spiels.",
         "detail": "Details: {detail}",
+        "asideFiles": "Dateien neben dem Spiel, für die Kiln zurücktritt: {files}.",
         "plan": {
           "amd": "Mit FSR 3 in den Grafikeinstellungen des Spiels lässt Kiln an seiner Stelle AMD FSR 3.1 laufen. FSR 4 gibt es als experimentelle Wahl.",
           "amdFsr3": "Ist FSR 3 in den Grafikeinstellungen des Spiels gewählt, lässt Kiln an seiner Stelle AMD FSR 3.1 laufen.",
@@ -4417,6 +4434,8 @@
       "failedTitle": "{name} wurde nicht heruntergeladen",
       "size": "{size} von {host}.",
       "partial": "{done} davon sind schon da: Der Download macht dort weiter.",
+      "files": "Upscaler-Dateien von {vendor} ({package} {version})",
+      "filesVersion": "Upscaler-Dateien von {vendor} (Version {version})",
       "installed": "Version {version}, {size} auf der Festplatte.",
       "update": "Version {installed} ist heruntergeladen. Version {version} ist erschienen: {size} von {host}.",
       "state": {
@@ -4503,7 +4522,8 @@
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
     "sections": {
       "general": {
-        "title": "Allgemein"
+        "title": "Allgemein",
+        "say": "Der Launcher spricht {language}. Hier findest du auch das Feuer, das Steam Deck und den Eintrag im App-Menü."
       },
       "mods": {
         "title": "Mods & Profile",
@@ -4511,16 +4531,23 @@
         "sayNone": "In diesem Spiel ist kein Profil geladen: Sein Ordner bestimmt, welche Mods laufen."
       },
       "game": {
-        "title": "Spiel & Kiln"
+        "title": "Spiel & Kiln",
+        "say": "Kiln {version} ist in {game} installiert.",
+        "sayNoKiln": "Kiln ist noch nicht in {game}: Installiere es unter Runtime.",
+        "sayNoGame": "Noch kein Spiel gefunden: Such danach oder füge seinen Ordner hinzu."
       },
       "graphics": {
-        "title": "Grafik"
+        "title": "Grafik",
+        "say": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler für {game}.",
+        "sayServer": "Grafikeinstellungen gelten für das Spiel, nicht für einen dedizierten Server."
       },
       "online": {
-        "title": "Updates & Online"
+        "title": "Updates & Online",
+        "say": "Alles hier spricht mit dem Internet: Launcher-Updates, Nexus Mods, die Community-Seite."
       },
       "advanced": {
-        "title": "Erweitert"
+        "title": "Erweitert",
+        "say": "Selten nötig. Ändere das, wenn der Launcher oder das Spiel Ärger macht oder der Support dich darum bittet."
       }
     },
     "summary": {
@@ -4555,14 +4582,35 @@
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
-      "removeReplaced": "Nach Updates ungenutzte Versionen aus der Bibliothek entfernen. Versionen für die Rückkehr zu einem früheren Stand bleiben erhalten.",
-      "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Dieses Update entfernt auch ältere Rückrollkopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
+      "removeReplaced": "Nach Updates ungenutzte Versionen aus der Bibliothek entfernen. Die für „Zurück auf …“ behaltenen bleiben erhalten.",
+      "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für „Zurück auf …“ behalten wird. Dieses Update entfernt auch ältere, dafür behaltene Kopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
+      "languageLauncher": "Die eigenen Texte des Launchers. Gilt sofort.",
+      "languageGame": "Kilns eigene Menüs und Meldungen im Spiel.",
+      "fire": "Das Feuer auf „Spielen“. Aus: ein schlichter Spielen-Knopf.",
+      "fireMore": "Es wird mit WebGL gezeichnet. Aus ist leichter für schwache GPUs.",
+      "deck": "Auto öffnet den Deck-Modus auf einem Steam Deck.",
+      "desktop": "Mit Kilns Symbol in Taskleiste und Dock.",
       "folderNotes": "Jeder Hinweis erscheint einmal, wenn er neu ist.",
-      "dailyUpdates": "Liest die Seiten deiner Mods. Installiert nie etwas.",
+      "folderNotesMore": "Über Ordner, die Kiln so gelassen hat, wie sie sind, behaltene Mod-Dateien und deine eigenen Ordner. Aus: nur ein Ordner, der vielleicht noch eine ausgeschaltete Mod ausführt. Alle stehen unter Hinweise über deinen Mods.",
+      "dailyUpdates": "Liest die Seiten deiner Mods und schaut in Crucible-Packs. Installiert nie etwas.",
       "typeToConfirm": "Aus: Eine Mod zu entfernen ist ein Klick.",
-      "keepVersions": "Pro Mod, für Zurückrollen in ihrem Menü. 0 behält keine.",
+      "keepVersions": "Pro Mod, für „Zurück auf …“ in ihrem Menü. 0 behält keine.",
+      "keepVersionsMore": "Bei einem Update behält Kiln die frühere Version der Mod und ihre damaligen Einstellungen.",
+      "games": "Die Installationen, die der Launcher kennt.",
+      "addFolder": "Eine Kopie des Spiels, die Steam nicht auflistet.",
+      "defaultGame": "Die Installation, mit der Spielen startet.",
+      "savesKeep": "Pro Spiel. Die älteste fliegt zuerst.",
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
       "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH.",
+      "amd": "Auto verwendet vorerst FSR 3.1.",
+      "upscalerGroup": "Wähle in den Grafikeinstellungen des Spiels FSR 3 als Upscaler: Kiln lässt an seiner Stelle deine Wahl laufen.",
+      "upscalers": "Dateien von AMD und Intel, nur heruntergeladen, wenn du es willst.",
+      "channel": "Release oder die Testversionen (Beta).",
+      "updateState": "Dieser Launcher",
+      "noGpu": "Für ein Fenster, das schwarz bleibt.",
+      "x11": "Viel schneller auf einem HiDPI-Bildschirm, aber weniger scharf.",
+      "forceDmabuf": "Für NVIDIA-Karten. Standardmäßig aus.",
+      "sandbox": "Lass sie an, außer das Fenster öffnet sich nicht.",
       "trayKeep": "Schließen versteckt Kiln in der Systemleiste. Beenden über das Symbol.",
       "trayKeepMore": "Kiln sucht weiter nach Updates und überwacht deine Server. Startest du Kiln erneut, kommt das Fenster zurück.",
       "trayNotify": "Nur wenn Kiln versteckt, minimiert oder hinter dem Spiel ist.",
@@ -4574,9 +4622,22 @@
       "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite lässt sich weiterhin über ihre Links öffnen.",
       "tabsMore": "Profile, Katalog, Runtime, Konflikte und Community sind anfangs ausgeblendet. Der Tab einer ausgeblendeten Seite erscheint, solange diese Seite offen ist, und der von Community kommt zurück, solange eine neue Antwort vom Kiln-Support da ist. Launcher-Updates behalten die gewählten Tabs."
     },
+    "tag": {
+      "nextStart": "nächster Start",
+      "thisGame": "dieses Spiel"
+    },
     "more": "Mehr",
     "less": "Weniger",
+    "show": "Zeigen",
+    "hide": "Ausblenden",
+    "for": "Für",
     "version": "Launcher {version}",
+    "noClient": "Kein Spiel gefunden",
+    "noClientHint": "Grafikeinstellungen gehören zum Spiel: Füge eines unter Spiel & Kiln hinzu.",
+    "noClientServer": "Kein Spielclient",
+    "noClientServerHint": "Grafikeinstellungen gelten für das Spiel selbst: Ein dedizierter Server zeichnet keine Bilder. Füge das Spiel unter Spiel & Kiln hinzu.",
+    "openGames": "Spiel & Kiln öffnen",
+    "failed": "Dieser Abschnitt ist fehlgeschlagen",
     "nav": {
       "label": "Bereiche der Einstellungen",
       "groups": "Gruppen in {section}",
@@ -4604,11 +4665,60 @@
       "inMore": "Unter „Mehr“:",
       "openIn": "In {section} öffnen"
     },
+    "kilnGame": {
+      "labels": {
+        "look": "Aussehen",
+        "theme": "Design",
+        "background": "Fensterhintergrund",
+        "scale": "UI-Größe",
+        "chatHistory": "Chatverlauf",
+        "chatCompletion": "Chat-Vervollständigung",
+        "offlineChat": "Offline-Chat",
+        "chatLinks": "Links im Chat",
+        "chatClicks": "Anklickbare Chatzeilen",
+        "chatLog": "Chatprotokoll",
+        "wheelRings": "Ringe des Rads",
+        "outlines": "Umrisse von Mods",
+        "kilnMenusAndNotices": "Kiln in den Menüs und Meldungen des Spiels zeigen"
+      }
+    },
+    "kilnFile": {
+      "labels": {
+        "opacity": "Deckkraft der gesamten Kiln-Oberfläche",
+        "overlay": "Kilns Overlay",
+        "policy": "Spiel-Builds, in die sich Kiln einklinkt",
+        "logLevel": "Detailgrad von kiln.log",
+        "clr": ".NET und verwaltete Mods",
+        "plugins": "Kiln-Plugins",
+        "nativePolicy": "Wann native Mods geladen werden",
+        "faultLimit": "Fehler, bis eine Mod abgeschaltet wird",
+        "faultWindow": "Fehlerzeitraum",
+        "stopTimeout": "Zeit, die eine Mod zum Stoppen bekommt",
+        "testTimeout": "Zeit, die ein Mod-Test bekommt",
+        "crashReports": "Absturzberichte"
+      }
+    },
     "groups": {
+      "look": "Aussehen",
       "tray": "Systemleiste und Benachrichtigungen",
       "assistants": "KI-Assistenten",
       "adding": "Mods hinzufügen und entfernen",
-      "tabs": "Tabs"
+      "kiln": "Kiln im Spiel",
+      "kilnHint": "Auch im Kiln-Menü des Spiels (Insert).",
+      "graphics": "Kilns Grafikwerkzeuge",
+      "graphicsHint": "Auch im Kiln-Menü des Spiels (Insert), unter Grafik.",
+      "graphicsMore": "Die Bildratenbegrenzung und die Anzeige gelten sofort, DLSS-Einstellungen, sobald das Spiel DLSS das nächste Mal einrichtet, der Upscaler, sobald das Spiel FSR das nächste Mal einrichtet.",
+      "updates": "Launcher-Updates",
+      "community": "Discord",
+      "sends": "Was Kiln sendet",
+      "drawing": "Darstellung des Launchers",
+      "drawingHint": "Wie WebKit dieses Fenster unter Linux zeichnet. Eine Änderung gilt ab dem nächsten Start.",
+      "protection": "Schutz",
+      "steam": "Steam-Ordner",
+      "kilnjson": "Kilns Datei",
+      "developer": "Entwickler",
+      "tabs": "Tabs",
+      "computer": "Auf diesem Computer"
     },
     "tray": {
       "keep": "Beim Schließen in der Systemleiste weiterlaufen",
@@ -4796,7 +4906,7 @@
     },
     "replacedBy": "ersetzt durch {name}",
     "removeVersion": "{name} {version} entfernen",
-    "hint": "Aufräumen entfernt die Versionen, die kein Profil und kein Spiel nutzt, nicht die fürs Zurückrollen behaltenen. Eine Mod entfernen: ihr Menü unter Spielen. Zurückrollen: das Menü der Mod unter Spielen.",
+    "hint": "Aufräumen entfernt die Versionen, die kein Profil und kein Spiel nutzt, nicht die für „Zurück auf …“ behaltenen. Eine Mod entfernen: ihr Menü unter Spielen. Zurück auf eine frühere Version: das Menü der Mod unter Spielen.",
     "removeVersionAsk": "{name} {version} entfernen?",
     "removeVersionMessage": "Diese frühere Version und die mit ihr behaltenen Einstellungen verlassen die Bibliothek: Du kannst nicht mehr auf sie zurückrollen.",
     "removedVersion": "{name} {version} entfernt",
@@ -4994,6 +5104,9 @@
   "sfSelfHostedNotice": {
     "title": "ShroudForges eigener Loader ist installiert",
     "manage": "Kiln ShroudForge verwalten lassen"
+  },
+  "emlRNotice": {
+    "interpreter": "Kilns ShroudForge-Interpreter tritt zur Seite, solange der Loader von EML-R im Spielordner liegt, weil EML-R diese Mods vielleicht selbst ausführt."
   },
   "shroudlinkNotice": {
     "title": "Shroudlink-Client-Addon",
@@ -6035,7 +6148,9 @@
       "default": "Standard {value}",
       "resetLabel": "{name} auf den Standard zurücksetzen",
       "removeItem": "{item} entfernen",
-      "addItem": "{type} hinzufügen"
+      "addItem": "{type} hinzufügen",
+      "more": "Mehr",
+      "less": "Weniger"
     },
     "taskProgress": {
       "titleFailed": "{title} fehlgeschlagen",
