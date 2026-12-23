@@ -24,8 +24,39 @@ thread_local! {
     static BACKGROUND: Cell<u32> = const { Cell::new(0) };
 }
 
-fn lock_dir() -> PathBuf {
-    std::env::temp_dir().join("kiln-cook-locks")
+pub(crate) fn lock_dir() -> PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: plain getuid(2).
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir().join(format!("kiln-cook-locks{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("kiln-cook-locks")
+    }
+}
+
+fn prepare_lock_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = std::fs::symlink_metadata(dir)?;
+        // SAFETY: plain getuid(2).
+        if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "lock directory is not owned by this user"));
+        }
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::symlink_metadata(dir)?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "lock directory is not a plain folder"));
+        }
+    }
+    Ok(())
 }
 
 fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
@@ -35,9 +66,16 @@ fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     if cfg!(windows) {
         real = real.to_lowercase(); // names ignore case there, also of a folder that is not made yet
     }
-    std::fs::create_dir_all(dir)?;
+    prepare_lock_dir(dir)?;
     let key = crate::hash::hex(&sha2::Sha256::digest(real.as_bytes())[..12]);
-    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(format!("{key}.{ext}")))
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(dir.join(format!("{key}.{ext}")))
 }
 
 /// What [`ask`] holds: no background cook starts at its place while it lives.

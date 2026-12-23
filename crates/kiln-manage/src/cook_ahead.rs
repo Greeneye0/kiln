@@ -203,11 +203,20 @@ impl Ahead {
     /// The mods the running round cooks right now (ids, in plan order), how many mods in this round are done, and the
     /// round's current total: `(running_ids, done, total)`.
     pub fn progress(&self) -> (Vec<String>, usize, usize) {
+        let (running, done, total, _) = self.progress_detail();
+        (running, done, total)
+    }
+
+    /// Like [`Ahead::progress`], plus how many mods in this round have failed so far:
+    /// `(running_ids, done, total, failed)`.
+    pub fn progress_detail(&self) -> (Vec<String>, usize, usize, usize) {
         let s = self.lock();
         let running = s.now.iter().map(|(_, _, j, _)| j.id.clone()).collect();
         let done = s.results.len() + s.batch_results.len();
+        let failed = s.results.iter().filter(|(m, _)| !m.ok).count()
+            + s.batch_results.iter().filter(|(_, m, _)| !m.ok).count();
         let total = (s.results.len() + s.batch_total).max(done);
-        (running, done, total)
+        (running, done, total, failed)
     }
 
     /// Play's cook: the rest of the round that runs is waited for, its progress told to `on_event` as if it were Play's
@@ -437,7 +446,10 @@ impl Ahead {
                     return true;
                 }
                 let Ok(Some(file)) = crate::profile::read_game_profile(&install.path) else { return false };
-                crate::launch::kiln_folders(install, &file).iter().any(|(m, _)| m.id == job.id)
+                let expected = job.package.as_deref().unwrap_or(&job.folder);
+                crate::launch::kiln_folders(install, &file)
+                    .iter()
+                    .any(|(m, folder)| m.id == job.id && (folder == expected || std::fs::canonicalize(folder).ok() == std::fs::canonicalize(expected).ok()))
             };
 
             let budget = self.lock().budget.clone().unwrap_or_else(Budget::detect);

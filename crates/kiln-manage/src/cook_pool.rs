@@ -45,8 +45,10 @@ pub const OTHER_GAME_MAX: usize = 2;
 
 const BUSY_LIMIT: f64 = 0.5;
 const CPU_SAMPLE_EVERY: Duration = Duration::from_millis(500);
-const WARMUP: Duration = Duration::from_secs(3);
+const WARMUP: Duration = Duration::from_secs(15);
 const FIRST_WAIT_MAX: Duration = Duration::from_millis(250);
+const SHARED_LOCK_TRIES: usize = 20;
+const SHARED_LOCK_DELAY: Duration = Duration::from_millis(5);
 const MAX_PEERS: usize = 64;
 
 // -------------------------------------------------------------------------------------------- shared places ----
@@ -100,8 +102,33 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
     opts.open(path)
 }
 
+fn open_lock_existing(path: &Path) -> std::io::Result<File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(path)
+}
+
+fn try_lock_shared_retry(f: &File) -> bool {
+    for attempt in 0..SHARED_LOCK_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(SHARED_LOCK_DELAY);
+        }
+        match f.try_lock_shared() {
+            Ok(()) => return true,
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(_)) => return false,
+        }
+    }
+    false
+}
+
 fn is_shared_held(path: &Path) -> bool {
-    let Ok(f) = open_lock(path) else { return false };
+    let Ok(f) = open_lock_existing(path) else { return false };
     for look in 0..4 {
         if look > 0 {
             std::thread::sleep(Duration::from_millis(5));
@@ -139,8 +166,11 @@ impl PlayHold {
                 return Ok(None);
             }
             let f = open_lock(&dir.join("play"))?;
-            f.lock_shared()?;
-            Ok(Some(LockedFile(f)))
+            if try_lock_shared_retry(&f) {
+                Ok(Some(LockedFile(f)))
+            } else {
+                Ok(None)
+            }
         })()
         .ok()
         .flatten();
@@ -162,6 +192,13 @@ pub fn is_play_in(dir: &Path) -> bool {
     is_shared_held(&dir.join("play"))
 }
 
+/// Result of attempting to claim one shared place from `slot0..slot{cap}`.
+enum PlaceTake {
+    Taken(Place),
+    Busy,
+    Unavailable,
+}
+
 /// One exclusive place (`slot{index}`) in the shared places directory. Released on drop or process exit.
 #[derive(Debug)]
 pub struct Place {
@@ -170,18 +207,38 @@ pub struct Place {
 }
 
 impl Place {
-    /// Tries to acquire one free place in `0..cap` inside `dir`.
-    pub fn try_take_in(dir: &Path, cap: usize) -> Option<Place> {
-        if !prepare_dir(dir).ok()? {
-            return None;
+    /// Tries to acquire one free place in `0..cap` inside `dir`, skipping slot indices already held in this process
+    /// so POSIX/NFS per-process locks are never disturbed by re-opening an already locked file.
+    fn try_take_in_skipping(dir: &Path, cap: usize, skip: &HashSet<usize>) -> PlaceTake {
+        if !matches!(prepare_dir(dir), Ok(true)) {
+            return PlaceTake::Unavailable;
         }
+        let mut saw_busy = false;
+        let mut saw_error = false;
         for i in 0..cap.max(1) {
-            let Ok(f) = open_lock(&dir.join(format!("slot{i}"))) else { continue };
-            if f.try_lock().is_ok() {
-                return Some(Place { _file: LockedFile(f), index: i });
+            if skip.contains(&i) {
+                saw_busy = true;
+                continue;
+            }
+            let Ok(f) = open_lock(&dir.join(format!("slot{i}"))) else {
+                saw_error = true;
+                continue;
+            };
+            match f.try_lock() {
+                Ok(()) => return PlaceTake::Taken(Place { _file: LockedFile(f), index: i }),
+                Err(TryLockError::WouldBlock) => saw_busy = true,
+                Err(TryLockError::Error(_)) => saw_error = true,
             }
         }
-        None
+        if saw_busy { PlaceTake::Busy } else if saw_error { PlaceTake::Unavailable } else { PlaceTake::Busy }
+    }
+
+    /// Tries to acquire one free place in `0..cap` inside `dir`.
+    pub fn try_take_in(dir: &Path, cap: usize) -> Option<Place> {
+        match Self::try_take_in_skipping(dir, cap, &HashSet::new()) {
+            PlaceTake::Taken(p) => Some(p),
+            PlaceTake::Busy | PlaceTake::Unavailable => None,
+        }
     }
 
     pub fn index(&self) -> usize {
@@ -192,23 +249,32 @@ impl Place {
 /// Exclusive registration on `peer{i}` so Python `places.py` counts this active cook in its fair share.
 struct PeerHold {
     _file: Option<LockedFile>,
+    index: Option<usize>,
 }
 
 impl PeerHold {
-    fn acquire_in(dir: &Path, limit: usize) -> PeerHold {
-        let held = (|| -> Option<LockedFile> {
+    fn acquire_in_skipping(dir: &Path, limit: usize, skip: &HashSet<usize>) -> PeerHold {
+        let held = (|| -> Option<(LockedFile, usize)> {
             if !prepare_dir(dir).ok()? {
                 return None;
             }
             for i in 0..limit.max(MAX_PEERS) {
+                if skip.contains(&i) {
+                    continue;
+                }
                 let Ok(f) = open_lock(&dir.join(format!("peer{i}"))) else { continue };
-                if f.try_lock().is_ok() {
-                    return Some(LockedFile(f));
+                match f.try_lock() {
+                    Ok(()) => return Some((LockedFile(f), i)),
+                    Err(TryLockError::WouldBlock) => continue,
+                    Err(TryLockError::Error(_)) => return None,
                 }
             }
             None
         })();
-        PeerHold { _file: held }
+        match held {
+            Some((f, i)) => PeerHold { _file: Some(f), index: Some(i) },
+            None => PeerHold { _file: None, index: None },
+        }
     }
 }
 
@@ -224,8 +290,7 @@ impl WaitHold {
                 return None;
             }
             let f = open_lock(&dir.join("wait")).ok()?;
-            f.try_lock_shared().ok()?;
-            Some(LockedFile(f))
+            try_lock_shared_retry(&f).then_some(LockedFile(f))
         })();
         WaitHold { _file: held }
     }
@@ -489,7 +554,7 @@ pub fn host_memory() -> (Option<u64>, Option<u64>) {
         // SAFETY: standard Mach host_statistics64(HOST_VM_INFO64).
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let avail = if page > 0 && unsafe { mac_sys::host_statistics64(mac_sys::mach_host_self(), mac_sys::HOST_VM_INFO64, &mut info, &mut count) } == 0 {
-            let pages = info.free_count as u64 + info.inactive_count as u64 + info.purgeable_count as u64;
+            let pages = info.free_count as u64 + info.inactive_count as u64;
             Some(pages.saturating_mul(page as u64))
         } else {
             None
@@ -684,13 +749,21 @@ impl Budget {
     }
 
     /// Maximum mods cooked simultaneously in this pool. 8 GB machines and the Steam Deck cap background cooking at
-    /// one or two mods at a time (further limited by live free memory).
+    /// 1-2 mods and also bound Play so cooking does not push constrained or unified-memory hardware into swap.
     pub fn max_mods(&self, play: bool, other_game_busy: bool) -> usize {
         let cap = self.places_cap(play, other_game_busy);
-        if !play
-            && (self.steam_deck
-                || self.total_memory.is_some_and(|m| m <= SMALL_MACHINE_RAM)
-                || (self.threads <= 8 && self.total_memory.is_some_and(|m| m <= DECK_MACHINE_RAM)))
+        if play {
+            if self.total_memory.is_some_and(|m| m <= SMALL_MACHINE_RAM) {
+                return cap.min(3);
+            }
+            if self.steam_deck {
+                return cap.min(4);
+            }
+            return cap;
+        }
+        if self.steam_deck
+            || self.total_memory.is_some_and(|m| m <= SMALL_MACHINE_RAM)
+            || (self.threads <= 8 && self.total_memory.is_some_and(|m| m <= DECK_MACHINE_RAM))
         {
             return cap.min(2);
         }
@@ -712,7 +785,7 @@ pub fn mod_size_and_memory(job: &CookJob) -> (u64, u64) {
     let (mut total, mut largest_glb) = (0u64, 0u64);
     walk_source_sizes(&job.folder, 0, &mut total, &mut largest_glb);
     let from_glb = if largest_glb > 0 {
-        200 * 1024 * 1024 + largest_glb.saturating_mul(6)
+        200 * 1024 * 1024 + largest_glb.saturating_mul(20)
     } else {
         0
     };
@@ -822,6 +895,8 @@ struct RunningWorker {
     peak_mem: u64,
     mod_id: String,
     folder_key: PathBuf,
+    slot_idx: Option<usize>,
+    peer_idx: Option<usize>,
 }
 
 /// Ensures a panicking worker thread still notifies the coordinator so it never waits forever.
@@ -841,7 +916,7 @@ impl PanicNotify {
 impl Drop for PanicNotify {
     fn drop(&mut self) {
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(WorkerMsg::Done(self.idx, WorkerResult::Canceled));
+            let _ = tx.send(WorkerMsg::Done(self.idx, WorkerResult::Failed(Error::new(ErrorCode::Internal, "a cook worker panicked"))));
         }
     }
 }
@@ -888,6 +963,8 @@ pub fn run_with_budget(
     let mut running: HashMap<usize, RunningWorker> = HashMap::new();
     let mut active_ids: HashSet<String> = HashSet::new();
     let mut active_folders: HashSet<PathBuf> = HashSet::new();
+    let mut held_slots: HashSet<usize> = HashSet::new();
+    let mut held_peers: HashSet<usize> = HashSet::new();
     let mut outcomes: Vec<Option<ModCook>> = vec![None; total];
     let mut finished = Vec::new();
     let mut record_failed = Vec::new();
@@ -981,30 +1058,40 @@ pub fn run_with_budget(
                     }
 
                     // Acquire one shared place from `slot0..slot{cap}` so mod processes and helpers share one budget.
-                    let mut place = Place::try_take_in(&pdir, cap);
-                    if place.is_none() {
-                        if running.is_empty() {
-                            // First mod in this pool: ask peer helpers to yield briefly, then proceed so we never starve.
-                            let _w = WaitHold::acquire_in(&pdir);
-                            let until = Instant::now() + FIRST_WAIT_MAX;
-                            while Instant::now() < until && !stop_all.load(Ordering::Relaxed) && !canceled() {
-                                std::thread::sleep(Duration::from_millis(25));
-                                if let Some(p) = Place::try_take_in(&pdir, cap) {
-                                    place = Some(p);
+                    let mut place = match Place::try_take_in_skipping(&pdir, cap, &held_slots) {
+                        PlaceTake::Taken(p) => Some(p),
+                        PlaceTake::Unavailable => None,
+                        PlaceTake::Busy => {
+                            if running.is_empty() {
+                                // First mod in this pool: ask peer helpers to yield briefly, then proceed so we never starve.
+                                let _w = WaitHold::acquire_in(&pdir);
+                                let until = Instant::now() + FIRST_WAIT_MAX;
+                                let mut got = None;
+                                while Instant::now() < until && !stop_all.load(Ordering::Relaxed) && !canceled() {
+                                    std::thread::sleep(Duration::from_millis(25));
+                                    match Place::try_take_in_skipping(&pdir, cap, &held_slots) {
+                                        PlaceTake::Taken(p) => {
+                                            got = Some(p);
+                                            break;
+                                        }
+                                        PlaceTake::Unavailable => break,
+                                        PlaceTake::Busy => {}
+                                    }
+                                }
+                                if stop_all.load(Ordering::Relaxed) || canceled() {
                                     break;
                                 }
-                            }
-                            if stop_all.load(Ordering::Relaxed) || canceled() {
+                                got
+                            } else {
+                                // Running helpers hold the remaining places: raise `wait` so they yield between pieces.
+                                if wait_hold.is_none() {
+                                    wait_hold = Some(WaitHold::acquire_in(&pdir));
+                                }
                                 break;
                             }
-                        } else {
-                            // Running helpers hold the remaining places: raise `wait` so they yield between pieces.
-                            if wait_hold.is_none() {
-                                wait_hold = Some(WaitHold::acquire_in(&pdir));
-                            }
-                            break;
                         }
-                    }
+                    };
+                    let peer = PeerHold::acquire_in_skipping(&pdir, cap, &held_peers);
 
                     pending.remove(pos);
                     on_event(PoolEvent::Start { index: plan_idx, total, job });
@@ -1015,22 +1102,35 @@ pub fn run_with_budget(
                         break;
                     }
                     let fkey = normalized_folder(&job.folder);
+                    let slot_idx = place.as_ref().map(Place::index);
+                    let peer_idx = peer.index;
+                    if let Some(si) = slot_idx {
+                        held_slots.insert(si);
+                    }
+                    if let Some(pi) = peer_idx {
+                        held_peers.insert(pi);
+                    }
                     active_ids.insert(job.id.clone());
                     active_folders.insert(fkey.clone());
-                    running.insert(plan_idx, RunningWorker { started_at: Instant::now(), peak_mem, mod_id: job.id.clone(), folder_key: fkey });
+                    running.insert(plan_idx, RunningWorker {
+                        started_at: Instant::now(),
+                        peak_mem,
+                        mod_id: job.id.clone(),
+                        folder_key: fkey,
+                        slot_idx,
+                        peer_idx,
+                    });
 
                     let w_tx = tx.clone();
-                    let w_pdir = pdir.clone();
                     let w_low = !play;
                     let w_build = &build;
                     let w_installed = installed.as_ref();
                     let w_stop = &stop_all;
-                    let w_cap = cap;
 
                     scope.spawn(move || {
                         let guard = PanicNotify { idx: plan_idx, tx: Some(w_tx.clone()) };
-                        let _place = place;
-                        let _peer = PeerHold::acquire_in(&w_pdir, w_cap);
+                        let _place = place.take();
+                        let _peer = peer;
 
                         // In background mode, each worker holds its own thread-local give_way::Background so that:
                         // - locks taken by this worker do not ask itself off;
@@ -1155,6 +1255,12 @@ pub fn run_with_budget(
                     if let Some(w) = running.remove(&idx) {
                         active_ids.remove(&w.mod_id);
                         active_folders.remove(&w.folder_key);
+                        if let Some(si) = w.slot_idx {
+                            held_slots.remove(&si);
+                        }
+                        if let Some(pi) = w.peer_idx {
+                            held_peers.remove(&pi);
+                        }
                     }
                     match res {
                         WorkerResult::Cooked(m) => {
@@ -1226,16 +1332,16 @@ fn normalized_folder(path: &Path) -> PathBuf {
     }
 }
 
-/// Play's cook ([`crate::cook::cook_due_after`]): holds the shared `play` lock file, cooks due mods side by side
+/// Play's cook ([`crate::cook::cook_due_after_events`]): holds the shared `play` lock file, cooks due mods side by side
 /// smallest-first at normal priority, and returns `CookRun` in plan order.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cook_play(
+pub(crate) fn cook_play_events(
     dirs: &crate::paths::DataDirs,
     install: &GameInstall,
     jobs: &[CookJob],
     tools: &CookTools,
     opts: &CookOptions,
-    on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>),
+    on_event: &mut dyn FnMut(cook::CookProgress<'_>),
     stop: &dyn Fn() -> bool,
 ) -> Result<CookRun> {
     let due: Vec<CookJob> = jobs.iter().filter(|j| j.reason.is_some()).cloned().collect();
@@ -1245,6 +1351,10 @@ pub(crate) fn cook_play(
     let _play = PlayHold::acquire();
     let budget = Budget::detect();
     let version = tools.version();
+    let mut active = 0usize;
+    let mut done = 0usize;
+    let mut failed = 0usize;
+    let total = due.len();
     let outcome = run_with_budget(
         install,
         &due,
@@ -1261,9 +1371,25 @@ pub(crate) fn cook_play(
         &|| true,
         &|_| true,
         &mut |ev| match ev {
-            PoolEvent::Start { index, total, job } => on_event(index, total, job, None),
-            PoolEvent::Line { index, total, job, line } => on_event(index, total, job, Some(line)),
-            PoolEvent::End { .. } => {}
+            PoolEvent::Start { index, total, job } => {
+                active += 1;
+                on_event(cook::CookProgress::Start { index, total, active, done, failed, job });
+            }
+            PoolEvent::Line { index, total, job, line } => {
+                on_event(cook::CookProgress::Line { index, total, active, done, failed, job, line });
+            }
+            PoolEvent::End { index, job, cooked } => {
+                active = active.saturating_sub(1);
+                if let Some(m) = cooked {
+                    done += 1;
+                    if !m.ok {
+                        failed += 1;
+                    }
+                    on_event(cook::CookProgress::End { index, total, active, done, failed, job, ok: m.ok });
+                } else {
+                    on_event(cook::CookProgress::End { index, total, active, done, failed, job, ok: false });
+                }
+            }
         },
         stop,
     );

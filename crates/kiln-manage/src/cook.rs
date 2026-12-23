@@ -1626,7 +1626,12 @@ static STATE_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> = std::sync::LazyLo
 
 /// The record of a game (empty when there is none yet, or it cannot be read: everything is cooked again then).
 pub fn read_state(game_dir: &Path) -> CookedState {
-    crate::util::read_json::<CookedState>(&state_file(game_dir)).ok().flatten().filter(|s| s.format == 1).unwrap_or(CookedState { format: 1, mods: BTreeMap::new() })
+    crate::util::read_bytes_with_retry(&state_file(game_dir), Duration::from_millis(500))
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<CookedState>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok())
+        .filter(|s| s.format == 1)
+        .unwrap_or(CookedState { format: 1, mods: BTreeMap::new() })
 }
 
 fn write_state(game_dir: &Path, state: &CookedState) -> Result<()> {
@@ -1637,7 +1642,7 @@ fn write_state(game_dir: &Path, state: &CookedState) -> Result<()> {
     }
     let mut text = serde_json::to_string_pretty(state)?;
     text.push('\n');
-    crate::util::write_atomic_exclusive(&file, text.as_bytes())
+    crate::util::write_atomic_durable_exclusive_retry(&file, text.as_bytes(), Duration::from_millis(500))
 }
 
 /// Reads `<game>/kiln/state/cooked.json`, updates `id`'s entry, and writes it atomically under [`STATE_LOCK`] so two
@@ -2037,6 +2042,13 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
     cook_due_after(dirs, install, only, &[], locate, on_event, stop)
 }
 
+/// Parallel-aware progress event emitted by [`cook_due_after_events`].
+pub enum CookProgress<'a> {
+    Start { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob },
+    Line { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, line: &'a str },
+    End { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, ok: bool },
+}
+
 /// [`cook_due`] after a background cook Play joined ([`crate::cook_ahead::Ahead::join`]). `before`: what that one
 /// cooked, each with the identity it was due with: a mod that failed there is not tried a second time at once (unless
 /// it changed since), and all of them are part of the result.
@@ -2044,6 +2056,19 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
 pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
                       locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>),
                       stop: &dyn Fn() -> bool) -> Result<CookRun> {
+    cook_due_after_events(dirs, install, only, before, locate, &mut |ev| match ev {
+        CookProgress::Start { done, total, job, .. } => on_event(done, total, job, None),
+        CookProgress::Line { done, total, job, line, .. } => on_event(done, total, job, Some(line)),
+        CookProgress::End { .. } => {}
+    }, stop)
+}
+
+/// [`cook_due_after`] delivering full parallel progress ([`CookProgress`]: active count, completed count, failed count,
+/// and per-mod completion) so callers keep progress monotonic and free of multi-mod line flicker.
+#[allow(clippy::too_many_arguments)]
+pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
+                             locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(CookProgress<'_>),
+                             stop: &dyn Fn() -> bool) -> Result<CookRun> {
     refuse_running(crate::proc::find_game(install)?.is_some())?;
     let _game = crate::state::lock_game(&install.path, Duration::from_secs(10), stop)?;
     refuse_running(crate::proc::find_game(install)?.is_some())?;
@@ -2070,9 +2095,13 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
     let tools = crate::cooktools::locate(locate);
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, ..CookOptions::default() };
     let mut run = match tools.as_ref() {
-        Ok(t) => crate::cook_pool::cook_play(dirs, install, &jobs, t, &opts, on_event, stop)?,
+        Ok(t) => crate::cook_pool::cook_play_events(dirs, install, &jobs, t, &opts, on_event, stop)?,
         Err(e) => cook_mods_unless(install, &jobs, Err(e.message.clone()), &|_| None,
-            &mut |_, _| (false, e.message.clone()), on_event, stop, false)?,
+            &mut |_, _| (false, e.message.clone()),
+            &mut |i, total, job, line| match line {
+                None => on_event(CookProgress::Start { index: i, total, active: 1, done: i, failed: i, job }),
+                Some(l) => on_event(CookProgress::Line { index: i, total, active: 1, done: i, failed: i, job, line: l }),
+            }, stop, false)?,
     };
     let mut mods = earlier(&run.mods);
     mods.append(&mut run.mods);

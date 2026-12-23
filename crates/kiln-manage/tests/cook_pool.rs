@@ -649,6 +649,91 @@ fn real_cook_is_byte_identical_across_serial_1_2_and_16_threads() {
     }
 }
 
+/// Review hardening: worker panic reports Failed (not Canceled), is_play_in does not create a lock file in an empty
+/// folder, 8 GB / Deck Play caps stay safe against swapping, and large-GLB folder estimates scale realistically.
+#[test]
+fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
+    let root = Scratch(std::env::temp_dir().join(format!("km-pool-hardening-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&root.0);
+    let empty_places = root.0.join("empty-places");
+    std::fs::create_dir_all(&empty_places).unwrap();
+    // 1. Checking is_play_in must not create a `play` file in an empty/read-only folder.
+    assert!(!cook_pool::is_play_in(&empty_places));
+    assert!(!empty_places.join("play").exists(), "is_play_in must not create play lock file when probing");
+
+    // 2. 8 GB and Steam Deck Play caps stay conservative so Play does not thrash swap before starting the game.
+    let ram8 = Budget { threads: 8, free_memory: Some(4 << 30), total_memory: Some(8 << 30), steam_deck: false, other_game_busy: Some(false), places_dir: None };
+    assert!(ram8.max_mods(true, false) <= 3, "8 GB Play should cap concurrent mods <= 3, got {}", ram8.max_mods(true, false));
+    let deck = Budget { threads: 8, free_memory: Some(8 << 30), total_memory: Some(15 << 30), steam_deck: true, other_game_busy: Some(false), places_dir: None };
+    assert!(deck.max_mods(true, false) <= 4, "Steam Deck Play should cap concurrent mods <= 4, got {}", deck.max_mods(true, false));
+
+    // 3. Large .glb folder mod (50 MB GLB) must estimate > 1 GiB (not the 700 MiB floor).
+    let big_dir = root.0.join("big-glb");
+    std::fs::create_dir_all(big_dir.join("assets")).unwrap();
+    let f = std::fs::File::create(big_dir.join("assets/creature.glb")).unwrap();
+    f.set_len(50 * 1024 * 1024).unwrap();
+    drop(f);
+    let big_job = CookJob { id: "big".into(), name: "Big".into(), folder: big_dir, package: None, identity: "id".into(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+    let (_, peak) = cook_pool::mod_size_and_memory(&big_job);
+    assert!(peak >= 1024 * 1024 * 1024, "50 MB GLB should estimate >= 1 GiB peak, got {} MiB", peak / (1024 * 1024));
+
+    // 4. A panicking worker reports PoolStop::Failed (not PoolStop::Canceled, which would settle/suppress retries).
+    let game_dir = root.0.join("game");
+    std::fs::create_dir_all(game_dir.join("kiln/state")).unwrap();
+    let game = GameInstall {
+        id: "g-panic".into(), kind: GameKind::Client, path: game_dir, exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None,
+        build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let mdir = folder(&game, "boom");
+    std::fs::create_dir_all(mdir.join("assets")).unwrap();
+    std::fs::write(mdir.join("kiln.mod.json"), r#"{"id":"boom"}"#).unwrap();
+    let job = CookJob { id: "boom".into(), name: "Boom".into(), folder: mdir, package: None, identity: "id".into(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+    let budget = Budget { threads: 4, free_memory: Some(16 << 30), total_memory: Some(32 << 30), steam_deck: false, other_game_busy: Some(false), places_dir: Some(root.0.join("p")) };
+    let out = cook_pool::run_with_budget(
+        &game, &[job], PoolMode::Play, &budget, Some(kiln_manage::VERSION),
+        &|_| None,
+        &|_, _, _, _| panic!("simulated worker bug"),
+        &|| Ok(false), &|| true, &|_| true, &mut |_| {}, &|| false,
+    );
+    assert!(matches!(out.stop, PoolStop::Failed(_)), "panicking worker must produce PoolStop::Failed, got {:?}", out.stop);
+
+    // 5. Unwritable places directory falls back immediately without stalling or deadlocking.
+    let blocked = root.0.join("not-a-dir");
+    std::fs::write(&blocked, b"file").unwrap();
+    let job2 = CookJob { id: "okmod".into(), name: "OkMod".into(), folder: folder(&game, "okmod"), package: None, identity: "id2".into(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+    std::fs::create_dir_all(job2.folder.join("assets")).unwrap();
+    std::fs::write(job2.folder.join("kiln.mod.json"), r#"{"id":"okmod"}"#).unwrap();
+    let bad_budget = Budget { threads: 4, free_memory: Some(16 << 30), total_memory: Some(32 << 30), steam_deck: false, other_game_busy: Some(false), places_dir: Some(blocked.join("sub")) };
+    let t0 = Instant::now();
+    let out2 = cook_pool::run_with_budget(
+        &game, &[job2], PoolMode::Play, &bad_budget, Some(kiln_manage::VERSION),
+        &|_| None,
+        &|_, _, _, _| (true, "ok".into()),
+        &|| Ok(false), &|| true, &|_| true, &mut |_| {}, &|| false,
+    );
+    assert_eq!(out2.stop, PoolStop::Done);
+    assert_eq!(out2.mods.len(), 1);
+    assert!(t0.elapsed() < Duration::from_secs(2), "unwritable places dir must not stall: {:?}", t0.elapsed());
+
+    // 6. Parallel start_progress keeps done monotonic and records each mod's real wall time.
+    let mut ls = kiln_manage::start_progress::LauncherStart::new(
+        1000,
+        Some(vec!["a@1".into(), "b@2".into()]),
+        None,
+        None,
+    );
+    ls.cook_parallel_event(1000, 1, 0, 2, 0, "a@1", "Mod A", None, false);
+    ls.cook_parallel_event(1050, 2, 0, 2, 0, "b@2", "Mod B", None, false);
+    assert_eq!(ls.steps[0].label, "Cooking 2 mods (0 of 2 done)");
+    assert_eq!(ls.steps[0].detail, None);
+    ls.cook_parallel_event(1550, 1, 1, 2, 0, "b@2", "Mod B", None, true);
+    ls.cook_parallel_event(2000, 0, 2, 2, 0, "a@1", "Mod A", None, true);
+    assert_eq!(ls.steps[0].done, Some(2));
+    assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "a@1").unwrap().ms, 1000);
+    assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "b@2").unwrap().ms, 500);
+}
+
 /// Measures one big mod and ten small mods (DESIGN.md section 4) across serial, background, background-idle, and Play
 /// modes, printing wall time, per-mod completion times, CPU seconds, peak RSS, load averages, and combined SHA-256.
 /// Only runs when `KILN_BENCH_GAME`, `KILN_BENCH_EXE`, `KILN_BENCH_BIG`, `KILN_BENCH_SMALL` are set.
