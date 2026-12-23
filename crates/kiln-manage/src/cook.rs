@@ -1476,7 +1476,13 @@ pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false))
 }
 
-/// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here.
+/// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
+fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
+    crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version))
+}
+
+/// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here. A mod
+/// that waits for an update of Kiln ([`waits_for_kiln`]) is none of them: "Cook again" does nothing for it.
 pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileFile) -> Vec<String> {
     let path = state_file(&install.path);
     if crate::engine_mods::refuse_symlink_path(&install.path, &path).is_err()
@@ -1488,8 +1494,10 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
     if !state.mods.values().any(|last| !last.ok && last.game_build == build) {
         return Vec::new();
     }
+    let installed = installed_kiln(install);
     profile_jobs(install, file, &state, &build, true).into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
+        .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
@@ -1592,7 +1600,7 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
                                cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                                on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    let installed = crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version));
+    let installed = installed_kiln(install);
     let due: Vec<&CookJob> = jobs.iter().filter(|j| j.reason.is_some()).collect();
     let mut run = CookRun::default();
     if due.is_empty() {
