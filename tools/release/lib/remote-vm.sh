@@ -115,6 +115,16 @@ chmod 755 "$bin"/*
 py=$(dirname "$(command -v python3)")
 say "ShroudForge's source"
 git submodule update --init --recursive -q third_party/shroudforge || die "cannot check out third_party/shroudforge"
+# kiln-sfi is built with --offline, and the notices read shroudlink's crates the same way: on the PC they are in cargo's
+# folder from earlier builds, here nothing is before the first one.
+say "the crates of every Cargo.lock"
+while read -r l; do
+  for n in 1 2 3; do
+    env -i HOME="$home" RUSTUP_HOME="$runner_home/.rustup" PATH="$bin:/usr/local/bin:/usr/bin:/bin" \
+      cargo fetch -q --locked --manifest-path "${l%.lock}.toml" </dev/null && continue 2
+  done
+  die "cannot fetch the crates of $l"
+done < <(git ls-files 'Cargo.lock' '*/Cargo.lock')
 relay=$base/$name/relay
 rm -rf -- "$relay" && mkdir -p "$relay"/{req,resp}
 [[ -d $base/$name/in/tauri ]] && mkdir -p "$glibc/home/.cache/tauri" && rsync -a "$base/$name/in/tauri/" "$glibc/home/.cache/tauri/"
