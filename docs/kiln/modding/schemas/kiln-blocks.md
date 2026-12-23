@@ -1803,6 +1803,7 @@ How something is crafted.
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
 | `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
+| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), or "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28). |
 
 ## ref
 

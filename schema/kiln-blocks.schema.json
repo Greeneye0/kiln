@@ -1066,7 +1066,8 @@
         "needsProps": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1 }, "description": "Props that have to stand near a manual station: blocks with provides, by name (\"other-mod:name\" for another mod's). The game's automated factory path has no nearby-prop context, so factory block recipes refuse this field." },
         "identity": { "$ref": "#/$defs/identity" },
         "menuGroup": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$", "description": "The tab of the game's crafting menu that lists it, one the game has (CraftingGroups in C#): \"0x<workshop>/<tab GUID>\", or with \"/<subcategory GUID>\". Its workshop is the station's (\"hand\": 0x00000000). Default: Kiln picks the place (since 0.2.0-dev.30.5)." },
-        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." }
+        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." },
+        "unlock": { "type": "string", "pattern": "^(always|knowledge:\\S.*)$", "x-kiln-message": "\"always\" or \"knowledge:<name>\"", "description": "Who has it in the crafting menu: \"always\" (the default), or \"knowledge:<name>\", a player with that knowledge: a bool or a counter your quests/*.json declares under \"knowledge\" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28)." }
       },
       "additionalProperties": false
     },

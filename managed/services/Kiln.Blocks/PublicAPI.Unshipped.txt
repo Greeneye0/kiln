@@ -46,3 +46,5 @@ Kiln.CreatureBlock.AddComponents.get -> System.Collections.Generic.IReadOnlyList
 Kiln.CreatureBlock.AddComponents.init -> void
 Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.CreatureBlock.Tweak.init -> void
+Kiln.RecipeBlock.Unlock.get -> string?
+Kiln.RecipeBlock.Unlock.init -> void

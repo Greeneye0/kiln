@@ -29,7 +29,7 @@
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
       "2": { "wrap": "method" }
     } },
-    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" } } },
+    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }

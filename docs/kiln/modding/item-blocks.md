@@ -429,6 +429,31 @@ Blocks.Define("make-staff", new RecipeBlock
 - When a player's game has no such tab (a game update moved it), the recipe is listed where Kiln would put it, and its definition says why in its
   warnings (`NewContent.Definitions`) and in kiln.log.
 
+### A recipe players unlock (since 0.2.0-dev.33.28)
+A recipe is in every player's menu. With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
+the game's own recipes have, so the menu follows it the way it follows theirs. The knowledge is one the mod's `quests/*.json` declares under
+`"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
+
+```csharp
+Blocks.Define("war-saddle", new RecipeBlock
+{
+    Output = "war-saddle", Station = "0xbddd74e6",
+    Needs = { [GameItems.Material_T1_Wood_Logs] = 4 },
+    Unlock = "knowledge:horn_made",
+});
+```
+```jsonc
+// blocks/recipes.json
+"recipes": { "war-saddle": { "output": "war-saddle", "needs": { "Material_T1_Wood_Logs": 4 }, "unlock": "knowledge:horn_made" } }
+// quests/stable.json
+{ "format": 1, "knowledge": { "horn_made": {} } }
+```
+- `unlock` works on every recipe: a block's own `recipe`, a station's list, a recipe of its own. Another mod's knowledge is `knowledge:other-mod:name`.
+- A `bool` (the default) or a `counter` (more than 0); `flags` are refused by field. A knowledge with `"scope": "world"` is asked of the world, so
+  it opens the recipe for everyone.
+- `clients` is `mod` for a knowledge of the mod's own: every player's game builds the knowledge from the mod.
+- A name that no quests file declares is reported when content is ready: nobody gets that recipe.
+
 ### Ids of another loader (since 0.2.0-dev.30.5, mod API 0.2.14)
 An item or recipe takes its GUID from the mod id and the block's name. A mod that takes over items another loader made keeps that loader's GUID
 instead, so the stacks and the recipe players have are this block's: `Identity = BlockIdentity.Legacy(new Guid("…"))`
