@@ -67,7 +67,7 @@
         "CreatureControl.ReadFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:608-610",
+        "native/services/creature_control/control.cpp:623-625",
         "native/services/creature_control/flight_gate.h:11-29",
         "native/services/creature_control/tests/flight_runtime_test.cpp:1830-1881",
         "native/services/creature_control/flight.cpp:266-277",

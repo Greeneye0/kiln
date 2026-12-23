@@ -35,7 +35,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
     {
         public uint Takes = All;
         public uint? Native;          // the native hold's flags; null: none
-        public bool Awake, Routine;   // something wakes his worker now; a routine decides for him
+        public bool Awake, Routine, Talks;   // something wakes his worker now; a routine decides for him; a player talks to him
         public long Now = 1000, Session = 1;
         public WorldPosition? At = Home;
         public VillagerState State = VillagerState.Idle;
@@ -52,7 +52,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
                 NativeRelease = _ => { Native = null; Log.Add("release"); },
                 NativeFlags = () => Takes, Available = () => true, CurrentMod = () => Mod,
                 NativeRests = n => n == Npc && Native is { } f && (f & (VillagerHolds.RestWorker | VillagerHolds.SkipWorker)) == VillagerHolds.RestWorker && !Awake && !Routine,
-                RoutineDecides = _ => Routine, WhyOff = row => $"{row} is off",
+                RoutineDecides = _ => Routine, TalksNow = _ => Talks, WhyOff = row => $"{row} is off",
                 Session = () => Session, Clock = () => Now, PositionOf = _ => At, StateOf = _ => State, HomeOf = _ => Home,
                 LeashOf = _ => Leash, TeleportsOf = _ => 0, Walking = _ => false, MoveTo = (_, _) => null, Post = _ => { }, Warn = Log.Add,
                 Widen = (_, r) => { Log.Add($"spot {r}"); Leash = r + 1; return true; }, Narrow = _ => { Log.Add("spot narrow"); return true; },
@@ -189,6 +189,44 @@ public sealed class VillagerBrainHoldTests : IDisposable
         Assert.True(r.H.BrainHas(E));
         r.H.Sent(Npc + 1);  // somebody else's
         Assert.True(r.H.BrainHas(E));
+    }
+
+    // What Kiln.Blocks asks in the step a brain lost him (VillagerMinds.Civilian.cs): one that ended for nobody waits longer each time.
+    [Fact]
+    public void Who_wanted_him_is_found_when_there_is_somebody()
+    {
+        var r = new Rig();
+        Assert.False(r.H.Wanted(E));  // not held at all
+        r.H.StartBrain(V, null);
+        Assert.False(r.H.Wanted(E));
+        r.Awake = true;               // his worker does not rest, and nothing says why
+        Assert.False(r.H.Wanted(E));
+        r.Talks = true;
+        Assert.True(r.H.Wanted(E));
+        r.Talks = false;
+        r.Routine = true;
+        Assert.True(r.H.Wanted(E));
+        r.Routine = false;
+        r.H.Sent(Npc);
+        Assert.True(r.H.Wanted(E));
+        r.Now += VillagerHolds.CommandMs;
+        Assert.False(r.H.Wanted(E));
+        foreach (var other in new[] { VillagerHolds.ForFollow, VillagerHolds.ForSpot, VillagerHolds.ForStay, VillagerHolds.ForWalk, VillagerHolds.ForFight })
+        {
+            r.H.Retain(E, Npc, other);
+            Assert.True(r.H.Wanted(E));
+            r.H.Drop(E, other);
+            Assert.False(r.H.Wanted(E));
+        }
+        foreach (var state in Enum.GetValues<VillagerState>())
+        {
+            r.State = state;
+            var command = state is VillagerState.Roam or VillagerState.Start or VillagerState.FindBed;
+            Assert.Equal(command, r.H.TookCommand(E));
+            Assert.Equal(command || state == VillagerState.NpcSocializing, r.H.Wanted(E));
+        }
+        r.Session = 2;                // of another world: nobody's
+        Assert.False(r.H.Wanted(E));
     }
 
     [Theory]

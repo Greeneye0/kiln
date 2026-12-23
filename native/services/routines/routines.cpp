@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "game_functions/routines.g.h"
@@ -250,7 +251,7 @@ thread_local CmdEntry t_cmd_stack[kStackMax]{};
 thread_local uint32_t t_cmd_depth = 0;
 
 void on_commands_before_cb(gf::routines::processCommands::BeforeEvent& ev) {
-    const bool outer = g_engine.on_commands_before();
+    const bool outer = g_engine.on_commands_before(ev.ctx);
     if (t_cmd_depth < kStackMax) {
         t_cmd_stack[t_cmd_depth++] = CmdEntry{ev.ctx, ev.caller(), outer};
     }
@@ -262,7 +263,7 @@ void on_commands_after_cb(gf::routines::processCommands::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const bool outer = top.outer;
     --t_cmd_depth;
-    g_engine.on_commands_after(outer);
+    g_engine.on_commands_after(ev.ctx, outer);
 }
 
 void on_adopt_after_cb(gf::routines::baseAdoption::AfterEvent& ev) {
@@ -500,6 +501,64 @@ int64_t enum_value(const KilnTypesApi* t, const char* type_name, const char* nam
     return -1;
 }
 
+// While a brain drives a villager the game does not call his worker, and nothing else in the game reads the commands sent to
+// him: this program does, on one of the game's job threads, and Post takes what it read (Book::hear).
+uint32_t h_common = 0, h_steering = 0;
+KilnHandle g_commands_program = 0;
+const KilnStr kCommandEvent[] = {{"NpcCommandEvent", 15}};
+std::atomic<bool> g_listening{false};  // somebody's worker may be away in this step
+std::atomic<int32_t> g_unheard{KILN_OK};  // why kiln.world gave no events
+std::mutex g_sent_mu;
+std::vector<Command> g_sent;  // this step's; g_sent_mu
+
+void KILN_CALL command_read(const void* data, uint32_t size, void*) {
+    if (!data || size != commands::kSize) return;
+    Command c;
+    std::memcpy(c.data(), data, size);
+    std::lock_guard lock(g_sent_mu);
+    g_sent.push_back(c);
+}
+
+void KILN_CALL commands_each(KilnProgramCtx* ctx, uint64_t*, KilnEntity, void*) {
+    if (!g_listening.load(std::memory_order_acquire)) return;
+    if (const KilnResult rc = W->program_events(ctx, kCommandEvent[0], &command_read, nullptr); rc != KILN_OK) g_unheard.store(rc);
+}
+
+std::vector<Command> take_sent() {
+    std::lock_guard lock(g_sent_mu);
+    return std::exchange(g_sent, {});
+}
+
+bool listen_commands(std::string* why) {
+    if (W->header.size < offsetof(KilnWorldApi, program_events) + sizeof(W->program_events) || !W->register_program || !W->program_info ||
+        !W->program_events)
+        return *why = "kiln.world has no program events to read a driven villager's commands from", false;
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = ks("kiln_routines_commands");
+    d.each = &commands_each;
+    d.events_in = KilnNames{kCommandEvent, 1, 0};
+    if (W->register_program(g_owner, &d, &g_commands_program) == KILN_OK) return true;
+    g_commands_program = 0;
+    return *why = "kiln.world refused the program that reads a driven villager's commands", false;
+}
+
+// Tick thread, while somebody rests: without the program a command to a driven villager would be lost, so then no worker rests.
+void watch_commands() {
+    if (!g_rest_off.empty()) return;
+    KilnWorldProgramInfo info{};
+    info.size = sizeof info;
+    const bool stopped = W->program_info(g_commands_program, &info) != KILN_OK || info.state == KILN_PROGRAM_REFUSED ||
+                         info.state == KILN_PROGRAM_FAULTED || info.state == KILN_PROGRAM_SKIPPED;
+    if (!stopped && g_unheard.load() == KILN_OK) return;
+    g_rest_off = stopped ? "the program that reads a driven villager's commands does not run in this world"
+                         : "kiln.world cannot read a driven villager's commands on this game build";
+    take_hold_flags();
+    RT_W("%s: routines.rest_worker is off, no brain drives a villager without a combat body", g_rest_off.c_str());
+    report_flag(KILN_ROUTINES_REST_WORKER_FEATURE, KILN_CAP_REASON_FAULTED, g_rest_off);
+}
+
 bool decide_rest_worker(std::string* why, uint32_t* reason) {
     const KilnStr feature = ks(KILN_ROUTINES_REST_WORKER_FEATURE);
     *reason = 0;  // the core's own row (policy or sigdb) says why
@@ -512,7 +571,7 @@ bool decide_rest_worker(std::string* why, uint32_t* reason) {
         return *why = "routines/ctx.commands or a commands.* offset is not resolved", false;
     const Layout& have = g_engine.layout;
     if (!l.ctx_commands || l.ctx_commands % 8 || l.commands_blocks % 8 || l.commands_count % 4 || l.commands_first % 2 ||
-        l.commands_first > 0x100 || l.commands_blocks > 0x100 || l.commands_count > 0x100)
+        l.commands_first > commands::kFieldMost || l.commands_blocks > commands::kFieldMost || l.commands_count > commands::kFieldMost)
         return *why = "the command list's fields are not where a list has them", false;
     for (uint32_t other : {have.ctx_dynamic, have.ctx_common, have.ctx_template, have.ctx_time})
         if (l.ctx_commands == other) return *why = "the command list and another record of the worker's context resolved to one offset", false;
@@ -527,6 +586,11 @@ bool decide_rest_worker(std::string* why, uint32_t* reason) {
         if (bit < 0 || bit > 7) return *why = std::string("keen::ecs::NpcInteractionState has no ") + talk, false;
         l.talking = static_cast<uint8_t>(l.talking | 1u << bit);
     }
+    // a villager his brain drives has no worker call to read these through: the server world's own components
+    h_common = W->component_hash(ks("NpcCommon"));
+    h_steering = W->component_hash(ks("SteeringAgent"));
+    if (!h_common || !h_steering) return *why = "kiln.world does not name NpcCommon or SteeringAgent", false;
+    if (!listen_commands(why)) return false;
     Layout& out = g_engine.layout;
     out.commands_first = l.commands_first;
     out.commands_blocks = l.commands_blocks;
@@ -615,6 +679,31 @@ uintptr_t saved_of(uint32_t npc_id) {
     return saved && size == kSavedSize ? reinterpret_cast<uintptr_t>(saved) : 0;
 }
 const Resolver g_saved_of = &saved_of;
+
+// Since 1.0: a villager who rests, from his components (state.h, Stance). The worker's program (npc_active_behavior) writes
+// SteeringAgent, so the game calls it only for who has one, and kiln.creature_control takes it from who it drives. The talk
+// bits are npc_behavior's, which runs without one.
+bool look_at(uint32_t npc_id, Stance& out) {
+    const uintptr_t dynamic = where(npc_id);
+    if (!dynamic) return false;
+    const KilnEntity e = g_entity.find(npc_id)->second;
+    const Layout& l = g_engine.layout;
+    uint32_t size = 0;
+    uint8_t state = 0, flags = 0;
+    const auto* common = static_cast<const uint8_t*>(W->component(e, h_common, &size));
+    if (!common || size != kCommonSize || !seh_read(common + l.common_flags, &flags, sizeof flags) ||
+        !seh_read(reinterpret_cast<const uint8_t*>(dynamic) + l.dyn_state, &state, sizeof state)) return false;
+    out.body = e;
+    if (W->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(W->entity_open) && W->entity_open) {
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        if (W->entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, e, &ref) == KILN_OK) out.body |= uint64_t{ref.generation} << 32;
+    }
+    out.called = W->component(e, h_steering, &size) != nullptr;
+    out.idle = state == native::Idle;
+    out.talking = (flags & l.talking) != 0;
+    return true;
+}
 
 // ------------------------------------------------------- since 1.0: travel, where the server has a villager ----
 
@@ -761,7 +850,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         g_book.set_travel(false);
         RT_W("travel (goTo and job tasks) is off: %s", g_travel_off.c_str());
     }
-    if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && g_engine.empty()) return;  // nobody uses routines: nothing to do
+    // nobody uses routines: nothing to do
+    if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && !g_book.attending() && g_engine.empty()) return;
+    if (g_book.attending()) watch_commands();
     // Look for villagers again when one that has a plan was not found (at most once a second), and now and then anyway:
     // a second entity with the NpcId of an assigned villager shows only in a scan.
     // A second live actor with the same roster id must not get a travel decision or count as a worker.
@@ -769,6 +860,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
     const bool travelling = g_book.commit(&where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
+    if (!g_listening.exchange(g_book.attending(), std::memory_order_acq_rel)) take_sent();  // a job of the last world's end may have left some
     g_pending_publish = true;
     if (!late || !travelling) publish_step(tick, nullptr);
 }
@@ -781,7 +873,7 @@ void log_counters(const char* when) {
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
          "held decisions %llu, held awake %llu, skipped workers %llu, rested workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu, "
-         "walks %llu, walks aimed again %llu, walks given up %llu",
+         "walks %llu, walks aimed again %llu, walks given up %llu, rested without a call %llu, commands kept %llu, handed over %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
@@ -790,12 +882,15 @@ void log_counters(const char* when) {
          (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.rested_workers.load(),
          (unsigned long long)s.got_up.load(),
          (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load(),
-         (unsigned long long)s.walks.load(), (unsigned long long)s.reaims.load(), (unsigned long long)s.walks_dropped.load());
+         (unsigned long long)s.walks.load(), (unsigned long long)s.reaims.load(), (unsigned long long)s.walks_dropped.load(),
+         (unsigned long long)s.away_steps.load(), (unsigned long long)s.kept_commands.load(), (unsigned long long)s.handed_commands.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");
     watch_keep_home();
-    g_book.post();
+    g_book.post(take_sent());
+    for (const uint32_t npc : g_book.take_overrun())
+        RT_W("villager 0x%08x: more than %u commands were sent to him while a brain drove him: the oldest are dropped", npc, Kept::kMost);
     deliver();
     if (const uint64_t lost = g_book.dropped_task_events()) {
         static uint64_t told = 0;
@@ -808,6 +903,8 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     if (counters_total(g_engine.stats)) log_counters("world stops");
     g_pending_publish = false;
+    g_listening.store(false, std::memory_order_release);
+    take_sent();
     g_book.stop();
     deliver();
     g_entity.clear();
@@ -1031,6 +1128,7 @@ void KILN_CALL on_ready(void*) {
     uint32_t rest_reason = 0;
     if (decide_rest_worker(&g_rest_off, &rest_reason)) {
         g_rest_off.clear();
+        g_book.set_looker(&look_at);
     } else {
         if (rest_reason) report_flag(KILN_ROUTINES_REST_WORKER_FEATURE, rest_reason, g_rest_off);
         RT_I("resting a villager's worker (KILN_ROUTINES_HOLD_REST_WORKER) is off: %s", g_rest_off.c_str());

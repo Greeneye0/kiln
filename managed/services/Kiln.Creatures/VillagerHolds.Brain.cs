@@ -4,8 +4,11 @@
 // brain has him. Who goes before the brain, in every order they come and go:
 //   a Follow, a Stay, a HoldAt, a WalkTo, a fight    while one runs his hold is that one's, without resting: the brain waits
 //   a routine that is not suspended                  kiln.routines runs his worker for it and says so (HoldsNative.Rests)
-//   a GoTo, a Teleport, the game's own commands      his worker wakes in the same update, takes it and does it to its end (a player's
-//   (a player's summon), a talk with a player        summon too, which managed code never sees); he stands in Idle again: the brain's
+//   a GoTo, a Teleport, the game's own commands      he is the brain's no more from that step on; his worker takes it and does it to its
+//   (a player's summon), a talk with a player        end (a player's summon too, which managed code never sees); he stands in Idle again:
+//                                                    the brain's
+// The game doesn't call his worker at all while a brain drives him (the worker needs the SteeringAgent the movement lease takes away), so
+// kiln.routines watches him itself then, and keeps the commands sent to him until his worker runs again (docs/kiln/services/routines.md).
 // The brain may act in a step only while BrainHas says so. A villager the game left in a seat, at work, in a bed or on the way there is
 // got up once the brain is to have him, as a Follow's first look does: the game's GoTo to where he stands; from a bed his hold's GET_UP.
 // One in Start (no player near him since he loaded) stays the game's until a player comes near: it takes no command there.
@@ -24,10 +27,12 @@ internal sealed partial class VillagerHolds
     /// <summary>The brain's layer on his private copy: bedRadius = the value. False when refused.</summary>
     internal Func<Villager, double, bool> WidenBrain = static (v, r) => BrainLeash.Widen(v, r);
     internal Func<Villager, bool> NarrowBrain = static v => BrainLeash.Narrow(v);
-    /// <summary>kiln.routines says his worker rested in the last step and nothing since wakes it.</summary>
+    /// <summary>kiln.routines says his worker rested when it last ran and nothing since wants him (worker_rests).</summary>
     internal Func<uint, bool> NativeRests = static npc => HoldsNative.Rests(npc);
     /// <summary>A routine decides for him now: what he is doing is his routine's.</summary>
     internal Func<uint, bool> RoutineDecides = static npc => HoldsNative.RoutineDecides(npc);
+    /// <summary>A player talks to him: he turns to them, greets them or plays a conversation.</summary>
+    internal Func<EntityId, bool> TalksNow = static e => VillagerTalk.Now(e);
     internal Func<string, string> WhyOff = static row => Capabilities.Why(row);
 
     private sealed class Brain : Reached
@@ -75,6 +80,18 @@ internal sealed partial class VillagerHolds
         _held.TryGetValue(e, out var h) && h.Session == Session() && h is { Native: true, Brain: { } b } &&
         (h.Flags & RestWorker) != 0 /* only a hold that is the brain's alone */ && Clock() >= b.ActsAtMs && NativeRests(h.NpcId);
 
+    /// <summary>In the step a brain lost him: somebody Kiln can name wanted him. Another hold (a Follow, a fight), a command of Kiln's, a
+    /// routine, a player who talks to him, a neighbour's chat, a command his worker is on. A command only the game's code saw (a player's
+    /// summon) shows a few steps later, once his worker has it: <see cref="TookCommand"/>.</summary>
+    public bool Wanted(EntityId e) =>
+        _held.TryGetValue(e, out var h) && h.Session == Session() &&
+        ((h.Reasons & ~ForBrain) != 0 || h.Brain is { } b && Clock() < b.ActsAtMs || RoutineDecides(h.NpcId) || TalksNow(e) ||
+         StateOf(e) == VillagerState.NpcSocializing || TookCommand(e));
+
+    /// <summary>He is on a command: a GoTo's walk, or what a Reset starts with. Held for a brain he comes into these states by nothing
+    /// else: his worker only stands him in Idle.</summary>
+    public bool TookCommand(EntityId e) => StateOf(e) is VillagerState.Roam or VillagerState.Start or VillagerState.FindBed;
+
     /// <summary>Tests: the bed radius the brain's layer writes for him now; null without one.</summary>
     internal double? BrainWidened(EntityId e) => _held.TryGetValue(e, out var h) && h.Brain is { Widened: true } b ? b.Radius : null;
 
@@ -103,5 +120,26 @@ internal sealed partial class VillagerHolds
         if (!WantsWaking(state, first: true) || state == VillagerState.Sleep && GetsUp(e) || RoutineDecides(h.NpcId)) return;
         b.GetUpAtMs = now + ResendMs;
         SendGoTo(h.NpcId, at);
+    }
+}
+
+/// <summary>The bits of NpcCommon.interactionStates that are a talk with a player, by the names the running game has for them (the same
+/// three kiln.routines wakes his worker for).</summary>
+internal static class VillagerTalk
+{
+    private enum Bit { IsTurning, IsGreeting, IsPlayingSequence }
+
+    private static readonly ReflectedShape Common = new("keen::ecs::NpcCommon", ("interactionStates", sizeof(byte)));
+    private static readonly ReflectedEnum<Bit> Bits = new("keen::ecs::NpcInteractionState", sizeof(byte));
+
+    /// <summary>False too when this build's game does not name them.</summary>
+    internal static bool Now(EntityId e)
+    {
+        var at = Common.Get();
+        Span<byte> states = stackalloc byte[1];
+        if (at.Why != null || !World.TryReadAt(e, "NpcCommon", at.Offsets[0], states)) return false;
+        foreach (var bit in Enum.GetValues<Bit>())
+            if (Bits.TryTo(bit, out var n, out _) && n < 8 && (states[0] & 1 << (int)n) != 0) return true;
+        return false;
     }
 }

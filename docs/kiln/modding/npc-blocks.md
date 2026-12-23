@@ -567,6 +567,10 @@ Blocks.Define("mara", new NpcBlock
 summon), `Follow`, `Stay`, `HoldAt`, `WalkTo`, and a [fight order](../services/villager-combat.md) if his body can fight.
 The brain stops (`Stop`) when one of them starts, and a new one starts (`Start`) when it is over. So keep what it has to remember
 outside the brain. A routine never lets go of him, so a brain together with `routine` is an error.
+However often a player talks to him or a mod sends him somewhere, his brain has him again right after.
+If a brain loses him within 10 seconds and Kiln finds nobody who wanted him, the next one starts after 1 second. When that
+happens again and again, he goes on with his day and Kiln waits twice as long each time, up to a minute. kiln.log says so once.
+The same goes for a brain whose movement lease ends that soon, with 5 seconds as the shortest wait.
 
 - While the brain drives him, his own day rests. He doesn't work, sit, go to bed, avoid water or step aside for a player who
   builds, unless your brain does it.

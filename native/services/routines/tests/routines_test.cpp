@@ -343,6 +343,10 @@ struct Villager {
     // set: the enter handler of this state calls the chooser again (a nested dispatch)
     uint8_t reenter_on = 0xff;
     bool finish_from_decide = true;
+    // since 1.0: the game's ProcessCommands walks the list the context points at instead of taking command_state, and what
+    // it took: the first float of each command's position (the tests' name for it)
+    bool walks_list = false;
+    std::vector<int> took;
 
     explicit Villager(uint32_t npc_id) {
         put(0x1b0, dyn);
@@ -488,8 +492,32 @@ void entry_set_state(void* ctx, uint8_t state) { g_engine->on_set_state(ctx, sta
 bool entry_finish_state(void* ctx, uint8_t condition) { return g_engine->on_finish_state(ctx, condition); }
 bool entry_sleep_check(void* ctx) { return g_engine->on_sleep_check(ctx); }
 void game_mark_written(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16_t d, uint8_t e);
+// ProcessCommands on the real list (S 0x1f6dd0): the first event with his NpcId, and no other. In Start only a Reset counts.
+uint8_t command_of_the_list(Villager& v) {
+    const uint8_t *list, *blocks;
+    uint32_t count, mine, npc, type;
+    uint16_t number;
+    std::memcpy(&list, v.ctx + 0x4d8, sizeof list);
+    std::memcpy(&blocks, list + 0x30, sizeof blocks);
+    std::memcpy(&count, list + 0x18, sizeof count);
+    std::memcpy(&number, list + 0x40, sizeof number);
+    std::memcpy(&mine, v.tmpl, sizeof mine);
+    for (uint32_t i = 0, at = 0; i < count; ++i, at += 72) {
+        if (at + 72 > 0x7f8) std::memcpy(&number, blocks + (number - 1) * 0x800 + 2, sizeof number), at = 0;
+        const uint8_t* event = blocks + (number - 1) * 0x800 + 8 + at;
+        std::memcpy(&npc, event + 12, sizeof npc);
+        if (npc != mine) continue;
+        std::memcpy(&type, event + 8, sizeof type);
+        std::memcpy(v.command_home, event + 16, sizeof v.command_home);
+        v.took.push_back(static_cast<int>(v.command_home[0]));
+        if (type == 0) return native::Start;
+        return v.state() == native::Start ? 0 : native::Roam;
+    }
+    return 0;
+}
 void game_commands(void* ctx) {
     Villager& v = Villager::of(ctx);
+    if (v.walks_list) v.command_state = command_of_the_list(v);
     v.calls.push_back({'C', v.command_state});
     if (v.command_state) g_engine->game.set_state(ctx, v.command_state);
     // a Reset writes the command's position into his home after SetState(Start) (S 0x1f3664), tracked
@@ -2164,8 +2192,8 @@ struct Service {
         if (host) host();
         book.publish(++step, locating ? &locate : nullptr);
     }
-    void post() {
-        book.post();
+    void post(const std::vector<Command>& sent = {}) {
+        book.post(sent);
         for (auto& c : book.take_completions()) completions.push_back(std::move(c));
         for (auto& e : book.take_events()) events.push_back(std::move(e));
     }
@@ -2836,16 +2864,26 @@ struct CommandList {
         std::memcpy(list + 0x40, &first, sizeof first);
     }
     void clear() { blocks.clear(), count = 0, put(); }
-    void add(uint32_t npc) {
+    void add(uint32_t npc, uint32_t type = 1, float x = 0) {  // since 1.0: type 0 a Reset, 1 a GoTo, to (x, 1, 1)
         const uint32_t in_block = count % 28;  // (0x800 - 8) / 72
         if (!in_block) {
             const uint16_t number = static_cast<uint16_t>(blocks.size() / 0x800 + 1);
             if (number > 1) std::memcpy(blocks.data() + (number - 2) * 0x800 + 2, &number, sizeof number);
             blocks.resize(blocks.size() + 0x800);
         }
-        std::memcpy(blocks.data() + blocks.size() - 0x800 + 8 + in_block * 72 + 12, &npc, sizeof npc);
+        uint8_t* event = blocks.data() + blocks.size() - 0x800 + 8 + in_block * 72;
+        const float at[3] = {x, 1, 1};
+        std::memcpy(event + 8, &type, sizeof type);
+        std::memcpy(event + 12, &npc, sizeof npc);
+        std::memcpy(event + 16, at, sizeof at);
         ++count;
         put();
+    }
+    // since 1.0: as a program of Kiln's reads them in the same step
+    std::vector<Command> events() const {
+        std::vector<Command> all(std::min<size_t>(count, blocks.size() / 0x800 * 28));  // a test's odd count reads nothing
+        for (size_t i = 0; i < all.size(); ++i) std::memcpy(all[i].data(), blocks.data() + i / 28 * 0x800 + 8 + i % 28 * 72, 72);
+        return all;
     }
 };
 
@@ -2854,8 +2892,19 @@ struct Rester {
     Service s;
     Villager v{7};
     CommandList commands;
+    // since 1.0: he has his SteeringAgent. The game's worker is a program over the villagers who have one: who drives him takes
+    // it, and then the game does not call the worker for him, rested or not (npc_active_behavior's write list)
+    bool steering = true;
+    uint64_t body = 1;
+    int looks = 0;
 
     Rester() {
+        s.book.set_looker([this](uint32_t npc, Stance& out) {
+            ++looks;
+            if (npc != 7 || !s.where.count(7)) return false;
+            out = Stance{body, steering, v.state() == native::Idle, (v.common[0] & 0x0b) != 0};
+            return true;
+        });
         s.where[7] = v.dynamic();
         s.saved[7] = v.saved_address();
         commands.clear();
@@ -2870,12 +2919,13 @@ struct Rester {
         dispatch(x, native::PhaseUpdate);
     }
     void send(uint8_t state) { v.command_state = state, commands.add(7); }  // 1: a Reset, 7: a GoTo
+    void tell(uint32_t type, float x) { commands.add(7, type, x); }  // since 1.0: 0 a Reset, 1 a GoTo, read from the list
     // one step with one update of his; a command lives for one step. True: his worker ran
     bool step() {
         const size_t ran = v.threads.size();
         s.pre();
-        s.world.run(v, &whole_worker);
-        s.post();
+        if (steering) s.world.run(v, &whole_worker);
+        s.post(commands.events());
         v.command_state = 0;
         commands.clear();
         return v.threads.size() != ran;
@@ -2906,7 +2956,7 @@ void test_rest_worker_rests_only_in_a_quiet_idle() {
     CHECK(r.v.calls.empty() && r.v.state() == native::Idle && r.v.vanilla == 0 && r.s.events.empty());  // nothing of it ran
     CHECK_EQ(r.s.world.engine.stats.rested_workers.load(), 100u);
     CHECK_EQ(r.s.world.engine.stats.skipped_workers.load(), 0u);
-    // a step in which his worker's job did not run says nothing about him
+    // a step in which his worker did not run though he has all it needs says nothing about him
     r.s.tick();
     CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
     CHECK(!r.step());  // and he still is at rest
@@ -3256,6 +3306,366 @@ void test_rest_worker_threads() {
         }
     }
     CHECK(asleep > 200 && ran > 200);
+}
+
+// Since 1.0: a brain drives him. kiln.creature_control has his SteeringAgent, and the game calls his worker no more.
+struct Driven : Rester {
+    explicit Driven(uint32_t flags = kRest) {
+        v.walks_list = true;
+        CHECK_EQ(s.book.hold(1, 7, flags), KILN_OK);
+        CHECK(until_rest() > 0);
+        CHECK_EQ(rests(), KILN_OK);
+        steering = false;
+        for (int i = 0; i < 5; ++i) step();
+        CHECK_EQ(rests(), KILN_OK);
+        v.took.clear();
+        v.calls.clear();
+    }
+    uint32_t kept() const { return s.book.kept(7); }
+    // he gets it back, and everything kept for him is his worker's again
+    void back() { steering = true; }
+};
+
+void test_driven_he_stays_at_rest() {
+    Driven r;
+    const uint64_t rested = r.s.world.engine.stats.rested_workers.load();
+    for (int i = 0; i < 2000; ++i) {
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_OK);
+    }
+    CHECK_EQ(r.s.world.engine.stats.rested_workers.load(), rested);  // the game never called it
+    CHECK_EQ(r.s.world.engine.stats.away_steps.load(), 2005u);
+    // the drive ends: his worker is called again, and rests on
+    r.back();
+    CHECK(!r.step());
+    CHECK_EQ(r.rests(), KILN_OK);
+    CHECK_EQ(r.s.world.engine.stats.rested_workers.load(), rested + 1);
+    // who was awake when the calls stopped is not at rest before his worker rested
+    Rester awake;
+    awake.s.book.hold(1, 7, kRest);
+    for (int i = 0; i < kRestAfter / 2; ++i) CHECK(awake.step());
+    awake.steering = false;
+    for (int i = 0; i < 4 * kRestAfter; ++i) {
+        CHECK(!awake.step());
+        CHECK_EQ(awake.rests(), KILN_ERR_NOT_FOUND);
+    }
+    awake.steering = true;
+    CHECK(awake.until_rest() > 0);
+    CHECK_EQ(awake.rests(), KILN_OK);
+}
+
+void test_driven_he_is_let_go_in_the_step_something_wants_him() {
+    const auto let_go = [](Rester& r) {
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    };
+    const auto stays_so_until_his_worker_rested = [&](Rester& r) {
+        for (int i = 0; i < 5; ++i) let_go(r);
+        r.steering = true;
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+        CHECK_EQ(r.rests(), KILN_OK);
+    };
+    // a player's talk: turning to them, greeting, a conversation. A player near him or the forced evening is not one
+    for (uint8_t bit : {1, 2, 8}) {
+        Driven r;
+        r.v.common[0] = bit;
+        let_go(r);
+        r.v.common[0] = 0;
+        stays_so_until_his_worker_rested(r);
+    }
+    for (uint8_t bit : {4, 0x10}) {
+        Driven r;
+        r.v.common[0] = bit;
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_OK);
+    }
+    // another program of the game's writes his state
+    for (uint8_t state = 0; state < native::StateCount; ++state) {
+        if (state == native::Idle) continue;
+        Driven r;
+        r.v.state() = state;
+        let_go(r);
+        r.v.state() = native::Idle;
+        stays_so_until_his_worker_rested(r);
+    }
+    // a command of the game's, a player's summon among them; somebody else's is not his
+    for (uint32_t type : {0u, 1u}) {
+        Driven r;
+        r.commands.add(1000);
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_OK);
+        for (int i = 0; i < 40; ++i) r.commands.add(1000 + i);
+        r.tell(type, 5);
+        let_go(r);
+    }
+    // another hold and a routine: from the call on, before the next step
+    for (uint32_t other : {uint32_t{KILN_ROUTINES_HOLD_KEEP_HOME}, KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME, uint32_t{kSkip}}) {
+        Driven r;
+        r.s.book.hold(1, 7, other);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        let_go(r);
+        r.s.book.hold(1, 7, kRest);
+        let_go(r);
+    }
+    Driven routine;
+    routine.s.assign(2, 7, wire("a:day", Kind::Idle, {all_day(Kind::Roam)}));
+    CHECK_EQ(routine.rests(), KILN_ERR_NOT_FOUND);
+    for (int i = 0; i < 5; ++i) let_go(routine);
+    routine.back();
+    for (int i = 0; i < 100; ++i) CHECK(routine.step());
+    CHECK_EQ(routine.rests(), KILN_ERR_NOT_FOUND);
+    // resting goes off on this build while he is driven
+    Driven off;
+    off.s.book.set_hold_flags(kHoldFlags & ~kRestFlags);
+    let_go(off);
+    // his body is another one from one step to the next
+    Driven other;
+    other.body = 2;
+    let_go(other);
+    // a drive that takes no SteeringAgent of his: his worker is called, and what it says counts
+    Driven called;
+    called.s.pre();
+    called.v.common[0] = 1;
+    called.s.world.run(called.v, &Rester::whole_worker);
+    called.v.common[0] = 0;
+    called.s.post();
+    CHECK_EQ(called.rests(), KILN_ERR_NOT_FOUND);
+}
+
+void test_driven_what_is_sent_to_him_is_kept() {
+    using Took = std::vector<int>;
+    // one command: his worker takes it in its first update, once
+    Driven one;
+    one.tell(1, 11);
+    CHECK(!one.step());
+    CHECK_EQ(one.kept(), 1u);
+    for (int i = 0; i < 5; ++i) CHECK(!one.step());
+    CHECK(one.v.took.empty());
+    one.back();
+    CHECK(one.step());
+    CHECK(one.v.took == Took{11} && one.v.state() == native::Roam && one.kept() == 0);
+    for (int i = 0; i < 100; ++i) CHECK(one.step());
+    CHECK(one.v.took == Took{11});
+    one.v.state() = native::Idle;
+    CHECK_EQ(one.until_rest(), int{kRestAfter});
+    CHECK_EQ(one.s.world.engine.stats.kept_commands.load(), 1u);
+    CHECK_EQ(one.s.world.engine.stats.handed_commands.load(), 1u);
+    // several, and more in the steps in which he takes them: in the order they were sent, one an update, each once
+    Driven many;
+    for (int i = 1; i <= 3; ++i) {
+        many.tell(1, static_cast<float>(i));
+        many.tell(1, 100);  // the game's worker takes the first of a step and no other
+        many.step();
+    }
+    CHECK_EQ(many.kept(), 3u);
+    many.back();
+    many.tell(1, 4);
+    CHECK(many.step());
+    many.tell(1, 5);
+    CHECK(many.step());
+    for (int i = 0; i < 10; ++i) CHECK(many.step());
+    CHECK((many.v.took == Took{1, 2, 3, 4, 5}));
+    many.tell(1, 6);  // and from here on his worker reads its own list
+    CHECK(many.step());
+    CHECK((many.v.took == Took{1, 2, 3, 4, 5, 6}));
+    // driven again before he had them all: the rest waits for the next time
+    Driven twice;
+    for (int i = 1; i <= 3; ++i) twice.tell(1, static_cast<float>(i)), twice.step();
+    twice.back();
+    CHECK(twice.step());
+    twice.steering = false;
+    twice.tell(1, 4);
+    CHECK(!twice.step() && !twice.step());
+    twice.back();
+    for (int i = 0; i < 5; ++i) CHECK(twice.step());
+    CHECK((twice.v.took == Took{1, 2, 3, 4}));
+    // a Reset: its home is his home also where the hold keeps the home, and in Start a GoTo is nothing, as the game has it
+    Driven reset(kRest | KILN_ROUTINES_HOLD_KEEP_HOME);
+    reset.v.trackers(true);
+    reset.v.set_home(1, 2, 3);
+    reset.tell(0, 50);
+    reset.step();
+    reset.tell(1, 60);
+    reset.step();
+    reset.back();
+    CHECK(reset.step() && reset.step());
+    CHECK((reset.v.took == Took{50, 60}) && reset.v.state() == native::Start && reset.v.home_is(50, 1, 1));
+    // it suspends a routine that was assigned meanwhile, as any manual command does
+    Driven routine;
+    routine.tell(1, 7);
+    routine.step();
+    routine.s.assign(2, 7, wire("a:day", Kind::Idle, {all_day(Kind::Roam)}));
+    routine.step();
+    CHECK(has(routine.s.inspect(7), "\"assignment\":\"Assigned\""));
+    routine.back();
+    CHECK(routine.step());
+    CHECK(routine.v.took == Took{7} && has(routine.s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+}
+
+void test_driven_the_hold_ends_and_what_was_kept_is_still_his() {
+    using Took = std::vector<int>;
+    // his brain threw, or its mod is gone: he has no hold any more, and his SteeringAgent takes some steps to come back
+    for (int how : {0, 1}) {
+        Driven r(how ? kRest : kRest | KILN_ROUTINES_HOLD_KEEP_HOME);
+        r.tell(1, 1);
+        r.step();
+        if (how) r.s.book.revoke_owner(1);
+        else r.s.book.release(1, 7);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        r.tell(1, 2);
+        CHECK(!r.step());
+        for (int i = 0; i < 4; ++i) CHECK(!r.step());
+        CHECK(!r.s.book.held(7) && r.s.book.attending());
+        r.back();
+        for (int i = 0; i < 4; ++i) CHECK(r.step());
+        CHECK((r.v.took == Took{1, 2}));
+        CHECK(!r.s.book.attending());  // his worker runs, and nothing waits: the book is done with him
+        const int looks = r.looks;
+        for (int i = 0; i < 100; ++i) CHECK(r.step());
+        CHECK_EQ(r.looks, looks);
+    }
+    // nothing sent: only until his worker is back
+    Driven quiet;
+    quiet.s.book.release(1, 7);
+    CHECK(!quiet.step() && quiet.s.book.attending());
+    quiet.back();
+    CHECK(quiet.step() && !quiet.s.book.attending());
+    // a hold that never rests him asks for nothing of it
+    Rester plain;
+    plain.s.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME);
+    for (int i = 0; i < 100; ++i) CHECK(plain.step());
+    CHECK(!plain.s.book.attending() && plain.looks == 0);
+}
+
+void test_driven_nothing_kept_outlives_him() {
+    // he is gone; who comes back under his id gets nothing of it, also when it is there in the next step already
+    for (bool at_once : {false, true}) {
+        Driven r;
+        r.tell(1, 1);
+        r.step();
+        CHECK_EQ(r.kept(), 1u);
+        const uintptr_t at = r.s.where[7];
+        if (!at_once) {
+            r.s.where.erase(7);
+            r.step();
+            CHECK_EQ(r.kept(), 0u);
+            r.s.where[7] = at;
+        }
+        r.body = 2;
+        r.back();
+        for (int i = 0; i < 20; ++i) r.step();
+        CHECK(r.v.took.empty());
+    }
+    // a look that could not read which generation he is says nothing: he is the same, until one says he is another
+    Driven look;
+    look.body = 5ull << 32 | 1;
+    look.step();
+    look.tell(1, 1);
+    look.step();
+    look.body = 1;
+    look.step();
+    CHECK_EQ(look.kept(), 1u);
+    look.body = 5ull << 32 | 1;
+    look.step();
+    CHECK_EQ(look.kept(), 1u);
+    look.body = 6ull << 32 | 1;
+    look.step();
+    CHECK_EQ(look.kept(), 0u);
+    // the world stops: nothing goes into the next, and the stopping thread reads nothing of him
+    Driven world;
+    world.tell(1, 1);
+    world.step();
+    const int looks = world.looks;
+    world.s.book.stop();
+    CHECK_EQ(world.looks, looks);
+    CHECK(!world.s.book.attending());
+    world.back();
+    for (int i = 0; i < 20; ++i) CHECK(world.step());
+    CHECK(world.v.took.empty());
+    // a fight skips his worker: he takes no command in it, and none of before it afterwards
+    Driven fight;
+    fight.tell(1, 1);
+    fight.step();
+    fight.s.book.hold(1, 7, kSkip);
+    fight.tell(1, 2);
+    fight.step();
+    fight.step();
+    fight.s.book.hold(1, 7, kRest);
+    fight.back();
+    CHECK(fight.until_rest() > 0);
+    CHECK(fight.v.took.empty());
+}
+
+void test_driven_the_limit_drops_the_oldest_and_says_so_once() {
+    Driven r;
+    for (uint32_t i = 1; i <= Kept::kMost + 4; ++i) {
+        r.tell(1, static_cast<float>(i));
+        r.step();
+        CHECK_EQ(r.kept(), std::min(i, Kept::kMost));
+        CHECK_EQ(r.s.book.take_overrun().size(), i == Kept::kMost + 1 ? 1u : 0u);
+    }
+    r.back();
+    r.tell(1, 99);
+    for (uint32_t i = 0; i < 2 * Kept::kMost; ++i) CHECK(r.step());
+    CHECK_EQ(r.v.took.size(), size_t{Kept::kMost});
+    CHECK_EQ(r.v.took.front(), 6);  // 1 to 4, and 5 for the last
+    CHECK_EQ(r.v.took.back(), 99);
+    CHECK(std::is_sorted(r.v.took.begin(), r.v.took.end()));
+    CHECK(r.s.book.take_overrun().empty());
+}
+
+// Many villagers are driven, sent to and let go while the jobs of the others run: each command is taken once, in order.
+void test_driven_threads() {
+    constexpr uint32_t kVillagers = 8;
+    Service s;
+    std::vector<std::unique_ptr<Villager>> all;
+    std::vector<std::unique_ptr<CommandList>> lists;
+    std::vector<uint8_t> out(kVillagers, 0);
+    s.book.set_looker([&](uint32_t npc, Stance& now) {
+        Villager& v = *all[npc - 100];
+        now = Stance{npc, !out[npc - 100], v.state() == native::Idle, false};
+        return true;
+    });
+    for (uint32_t i = 0; i < kVillagers; ++i) {
+        all.push_back(std::make_unique<Villager>(100 + i));
+        lists.push_back(std::make_unique<CommandList>());
+        lists.back()->clear();
+        all.back()->put(0x4d8, lists.back()->list);
+        all.back()->state() = native::Idle;
+        all.back()->walks_list = true;
+        s.where[100 + i] = all.back()->dynamic();
+        s.book.hold(1, 100 + i, kRest);
+    }
+    std::vector<int> sent(kVillagers, 0);
+    uint64_t driven = 0;
+    for (int step = 0; step < 600; ++step) {
+        std::vector<Command> events;
+        for (uint32_t i = 0; i < kVillagers; ++i) {
+            lists[i]->clear();
+            if (step > 60 && step % (11 + i) == 0) lists[i]->add(100 + i, 1, static_cast<float>(++sent[i]));
+            for (const Command& c : lists[i]->events()) events.push_back(c);
+            out[i] = s.book.worker_rests(100 + i) == KILN_OK || (out[i] && step % 5);
+            driven += out[i];
+            if (all[i]->state() == native::Roam) all[i]->state() = native::Idle;
+        }
+        s.pre();
+        std::vector<std::thread> jobs;
+        for (uint32_t i = 0; i < kVillagers; ++i) {
+            if (out[i]) continue;
+            jobs.emplace_back([&, x = all[i].get()] {
+                x->script = [](Villager& v) { entry_commands(v.ctx); };
+                s.world.engine.on_worker(x->ctx);
+            });
+        }
+        for (auto& j : jobs) j.join();
+        s.post(events);
+    }
+    for (uint32_t i = 0; i < kVillagers; ++i) {
+        CHECK(sent[i] > 20);
+        CHECK_EQ(static_cast<int>(all[i]->took.size() + s.book.kept(100 + i)), sent[i]);
+        for (size_t n = 0; n < all[i]->took.size(); ++n) CHECK_EQ(all[i]->took[n], static_cast<int>(n) + 1);
+    }
+    CHECK(driven > 200);
 }
 
 // ----------------------------------------------------------------------------- since 1.0: travel in the book ----
@@ -3904,4 +4314,11 @@ void test_rest_worker() {
     test_rest_worker_yields_to_a_routine();
     test_rest_worker_ends_for_good();
     test_rest_worker_threads();
+    test_driven_he_stays_at_rest();
+    test_driven_he_is_let_go_in_the_step_something_wants_him();
+    test_driven_what_is_sent_to_him_is_kept();
+    test_driven_the_hold_ends_and_what_was_kept_is_still_his();
+    test_driven_nothing_kept_outlives_him();
+    test_driven_the_limit_drops_the_oldest_and_says_so_once();
+    test_driven_threads();
 }

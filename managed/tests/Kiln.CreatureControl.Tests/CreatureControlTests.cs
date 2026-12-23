@@ -218,6 +218,58 @@ public sealed unsafe class CreatureControlTests
         Assert.True(release.IsCompletedSuccessfully);
     }
 
+    // A brain that started and stopped in a loop had every one of the 2048 places for ten minutes, and nobody got a lease: an ended lease makes
+    // room now. Whoever still holds it reads that it is over, and never the lease that came after it.
+    [Fact]
+    public void AnEndedLeaseMakesRoomAndItsHandleAnswersForNoOther()
+    {
+        var (kiln, body) = Start();
+        using var _k = kiln;
+        var first = Acquire(kiln, body);
+        var last = first;
+        for (var i = 0; i < 2100; i++)
+        {
+            last = Acquire(kiln, body, i % 2 == 0 ? ControlRole.PetStay : ControlRole.PetFollow);
+            Assert.True(last.Ok, last.Reason);
+            if (i % 500 == 499) kiln.Step(1);
+        }
+        kiln.Step(3);
+        Assert.True(kiln.Run(() => CreatureControl.Inspect(last.Lease))!.CanDrive);
+        Assert.Null(kiln.Run(() => CreatureControl.Inspect(first.Lease)));
+        foreach (var answer in new[] { kiln.Run(() => CreatureControl.Release(first.Lease)), kiln.Run(() => CreatureControl.WaitActive(first.Lease)) })
+        {
+            Assert.True(answer.IsCompletedSuccessfully);
+            Assert.False(answer.Result.Ok);
+            Assert.Null(answer.Result.State);
+            Assert.StartsWith("ExpiredHandle", answer.Result.Reason);
+            Assert.Contains("it ended", answer.Result.Reason);
+        }
+        Assert.True(kiln.Run(() => CreatureControl.Inspect(last.Lease))!.CanDrive);  // the one that is there now kept its lease
+    }
+
+    [Fact]
+    public void WhenNothingIsFreeTheLogSaysForWhichModsAServiceHoldsItsLeases()
+    {
+        var (kiln, _) = Start();
+        using var _k = kiln;
+        ModContext Of(string id)
+        {
+            var mod = kiln.Load<EmptyMod>(new ModManifest(id));
+            return kiln.As(mod, () => ModContext.TryCaller("test", out var context) ? context : null)!;
+        }
+        var (many, few) = (Of("brains-many"), Of("brains-few"));
+        ControlRequestResult Ask(ModContext? mod)
+        {
+            var e = kiln.Entities.Create(new WorldPosition(20, 0, 20));
+            return kiln.Run(() => CreatureControl.AcquireAs("kiln.blocks", mod, new EntityRef(e, 0), ControlRole.PetFollow));
+        }
+        for (var i = 0; i < 256; i++) Assert.True(Ask(i < 200 ? many : i < 250 ? few : null).Ok);
+        Assert.Empty(kiln.FindLogs("holds its open leases for"));
+        for (var i = 0; i < 5; i++) Assert.StartsWith("Capacity", Ask(few).Reason);
+        Assert.EndsWith("kiln.blocks holds its open leases for: brains-many 200, brains-few 50, no mod 6",
+            Assert.Single(kiln.FindLogs("holds its open leases for")).Text);
+    }
+
     [Fact]
     public void BadArgumentsThrowAndRefusalsAreResults()
     {

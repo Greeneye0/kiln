@@ -31,7 +31,7 @@ internal sealed class CreatureControlFake : IKitFake
         "is busy (KilnHarness.CreatureControl.SetBusy; 5 s fails it Quiescence); a release ends drive permission at once, the last " +
         "one is Released four steps later (also for a Pending lease whose removal was queued; otherwise Canceled the next step); a Vehicle that was Active ends only " +
         "with its body (body_retired); quarantine revokes at once, denies the root (root_policy) and ends the leases Retired once " +
-        "the body is gone; a destroyed body fails its leases BodyGone; terminal leases stay queryable 10 minutes; notices per " +
+        "the body is gone; a destroyed body fails its leases BodyGone; terminal leases stay queryable 10 minutes, less when a new lease needs their place; notices per " +
         "owner; KilnHarness.CreatureControl.Calls records each call. Offline: the game's components (nothing is removed or " +
         "zeroed), another owner's AI layer (AiInhibited), the entity counter's identity check, failure injection"));
 
@@ -293,7 +293,7 @@ internal sealed unsafe class CreatureControlModel
             return Refuse(CreatureControlAbi.Busy, reason = "Capacity: 1024 leases are open");
         if (_queued >= 1024)
             return Refuse(CreatureControlAbi.Busy, reason = "QueueFull: the request queue is full this step; try again");
-        if (_leases.Count >= 2048)
+        if (_leases.Count >= 2048 && !MakeRoom())
             return Refuse(CreatureControlAbi.Busy, reason = "Capacity: no lease slot is free");
         if (replace != 0) End(_leases[replace], CreatureControlAbi.Released, CreatureControlAbi.Canceled, "Replaced: the owner asked for another base role");
         var top = body.Leases.Select(h => _leases[h]).Where(l => !l.Releasing).OrderByDescending(l => Priority(l.Role)).FirstOrDefault();
@@ -335,7 +335,7 @@ internal sealed unsafe class CreatureControlModel
             out_->LeaseState = CreatureControlAbi.Failed;
             out_->Result = CreatureControlAbi.ExpiredHandle;
             out_->Lease = handle;
-            CreatureControlAbi.SetReason(out_, "ExpiredHandle: no such lease (unknown, or terminal for more than 10 minutes)");
+            CreatureControlAbi.SetReason(out_, "ExpiredHandle: no such lease: it ended (its answer is kept for 10 minutes, less when a new lease needs its place), or it never was one");
             return FakeTables.Ok;
         }
     }
@@ -553,14 +553,27 @@ internal sealed unsafe class CreatureControlModel
                 SettleReleasing(b);
             }
             foreach (var l in _leases.Values.Where(l => Terminal(l) && _step - l.TerminalStep >= RetainSteps).ToList())
-            {
-                _leases.Remove(l.Handle);
-                if (_owners.TryGetValue(l.Owner, out var o)) o.Requests.Remove(l.RequestId);
-            }
+                Forget(l);
         }
     }
 
     // ---- helpers (under the lock) ----
+
+    private void Forget(Lease l)
+    {
+        _leases.Remove(l.Handle);
+        if (_owners.TryGetValue(l.Owner, out var o)) o.Requests.Remove(l.RequestId);
+    }
+
+    // As the broker: the oldest ended lease of the owner that has the most ended ones makes room for a new one.
+    private bool MakeRoom()
+    {
+        var most = _leases.Values.Where(Terminal).GroupBy(l => l.Owner).OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Min(l => l.TerminalStep)).FirstOrDefault();
+        if (most is null) return false;
+        Forget(most.OrderBy(l => l.TerminalStep).ThenBy(l => l.Order).First());
+        return true;
+    }
 
     private void Preempt(Lease l, Lease by)
     {

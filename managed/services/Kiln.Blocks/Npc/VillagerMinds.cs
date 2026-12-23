@@ -140,6 +140,10 @@ internal interface IVillagerMindGame
     void EndHold(Villager v);
     /// <summary>The brain may act on him in this step (VillagerHolds.BrainHas).</summary>
     bool BrainHas(EntityId e);
+    /// <summary>In the step the brain lost him: somebody Kiln can name wanted him (VillagerHolds.Wanted).</summary>
+    bool Wanted(EntityId e);
+    /// <summary>He is on a command of the game's (VillagerHolds.TookCommand).</summary>
+    bool TookCommand(EntityId e);
     /// <summary>Starts the block's brain on a civilian; <paramref name="threw"/> is called once if it throws. False: it did not start.</summary>
     bool Drive(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody, Action threw);
     /// <summary>The block's brain still has him (its lease has not ended).</summary>
