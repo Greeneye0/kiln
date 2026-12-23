@@ -847,7 +847,7 @@
         "managed/services/Kiln.Build/Structures.cs:296-314",
         "managed/services/Kiln.Build/Structures.cs:350-360",
         "managed/services/Kiln.Build/Structures.cs:420-447",
-        "managed/services/Kiln.Content/GameData.cs:118"
+        "managed/services/Kiln.Content/GameData.cs:130"
       ],
       "confidence": "checked",
       "note": "managed only (since 0.2.0-dev.32.16): the \"structures\" pack section comes through kiln.gamedata's section dispatch (Content.RegisterSection); every game write goes through kiln.build's own API, so the proof of the write paths lives on build.write / build.items / build.persist; kiln.spawn (Spawn.WorldRunning) is read when present to wait for a running world, not required. Adds no sigdb name."
