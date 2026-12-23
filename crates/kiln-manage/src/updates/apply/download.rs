@@ -448,7 +448,7 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
         let Some(api) = manifest(ctx.dirs, &m.to).map(|x| x.api_version) else { continue };
         let range = env::needs_kiln(ctx.dirs, &m.to, games);
         let api = ApiRequirement::try_parse(&api).is_ok_and(|needs| games.iter().filter_map(|g| g.kiln.as_ref())
-            .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| !needs.admits_here(&has)))).then_some(api);
+            .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| needs.asks_newer_here(&has)))).then_some(api);
         if api.is_some() || range.is_some() {
             return Ok(Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), false), api)));
         }

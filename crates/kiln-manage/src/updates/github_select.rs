@@ -497,6 +497,18 @@ pub(super) fn compatibility_for_kind(declared: Option<&Declared>, api_version: &
     if api_ok && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
 }
 
+/// Of a candidate that does not load here ([`compatibility_for_kind`]): a newer Kiln would load it. false: it is made for
+/// an older one.
+pub(crate) fn asks_newer_kiln(declared: &Declared, api_version: &str, kind: ModKind) -> bool {
+    let Some(current) = SemVersion::try_parse(api_version) else { return false };
+    let Ok(requirement) = ApiRequirement::try_parse(&declared.api_version) else { return false };
+    if kind == ModKind::Kiln {
+        requirement.asks_newer_here(&current)
+    } else {
+        !requirement.range.satisfies(&current) && !requirement.range.ends_below(&current)
+    }
+}
+
 /// Compares an installed Kiln mod with a source's selection.
 pub fn compare(installed: &Installed, selection: &Selection, api_version: &str) -> Verdict {
     compare_for_kind(installed, selection, api_version, ModKind::Kiln)

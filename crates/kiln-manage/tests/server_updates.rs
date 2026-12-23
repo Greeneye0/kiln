@@ -914,6 +914,19 @@ fn a_version_that_needs_a_newer_kiln_than_the_server_has_does_not_go_in() {
     assert_eq!(plan.blocked[0].why, Why::NeedsNewerKiln, "{:?}", plan.blocked);
 }
 
+/// A mod API that ends before the server's: it stays out too, and nobody is told to update Kiln.
+#[test]
+fn a_version_for_an_older_kiln_than_the_server_has_does_not_go_in() {
+    let w = world("older-kiln");
+    w.seed(server_mod("lamp", "1.0.0"));
+    w.release(Mod { api: "0.1.x", ..server_mod("lamp", "1.1.0") });
+    let plan = w.plan(&["lamp"]);
+    assert!(plan.groups.is_empty(), "{:?}", plan.groups);
+    let b = &plan.blocked[0];
+    assert_eq!((b.why, b.api.as_deref(), b.message.as_str()), (Why::Unavailable, None,
+        "LAMP 1.1.0 is made for an older Kiln (mod API 0.1.x) and doesn't load on this one. It stays as it is."));
+}
+
 /// The Kiln its `dependencies` ask for is the server's, whatever the players have: nothing is staged or written that the
 /// server's loader would refuse at the next start.
 #[test]

@@ -671,6 +671,28 @@ fn a_version_that_needs_a_newer_kiln_stays_out() {
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
+/// A mod API that ends before this Kiln's: it stays out too, and nobody is told to update Kiln: after the download, and at
+/// once for a version the Library has.
+#[test]
+fn a_version_for_an_older_kiln_stays_out_and_asks_for_no_newer_one() {
+    let w = world("older-kiln");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, Zip { api: "0.1.x", ..zip_of("lamp", "1.1.0") });
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let fetched = apply::fetch(&ctx, &plan, None, &mut NoProgress).unwrap();
+    assert!(fetched.ready.is_empty());
+    let f = &fetched.failed[0];
+    assert_eq!((f.error.code, f.api.as_deref(), &f.error.detail), (ErrorCode::Refused, None, &None), "{f:?}");
+    assert!(f.error.message.starts_with("LAMP 1.1.0 wouldn't load (") && f.error.message.contains("0.1.x"), "{}", f.error.message);
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    let row = apply::offers(&ctx, &w.pid, &w.check(&hub)).unwrap().blocked.remove(0);
+    assert_eq!((row.why, row.api.as_deref(), row.message.as_str()), (Why::Unavailable, None,
+        "LAMP 1.1.0 is made for an older Kiln (mod API 0.1.x) and doesn't load on this one. It stays as it is."));
+}
+
 /// The same for the Kiln its `dependencies` ask for, in the words the cook has for it: after the download, and at once for
 /// a version the Library has.
 #[test]

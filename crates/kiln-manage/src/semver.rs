@@ -460,6 +460,12 @@ impl ApiRequirement {
     pub fn admits_here(&self, runtime: &SemVersion) -> bool {
         self.admits(runtime, last_zero_api().as_ref())
     }
+
+    /// A newer Kiln would load it: it is refused here, and not because this Kiln is past all it names ("0.2.x" on 1.0,
+    /// where updating Kiln is no help).
+    pub fn asks_newer_here(&self, runtime: &SemVersion) -> bool {
+        !self.admits_here(runtime) && !self.range.ends_below(runtime)
+    }
 }
 
 fn is_op_token(t: &str) -> bool {

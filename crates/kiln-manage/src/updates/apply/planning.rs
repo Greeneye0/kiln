@@ -2,7 +2,7 @@
 //! the mods that need each other put together. Nothing is written.
 
 use super::env::{self, newer, version_of, Runtime};
-use super::{Blocked, Ctx, Group, Offer, Offers, Plan, PlanMod, Source, Wanted, Why};
+use super::{for_an_older_kiln, Blocked, Ctx, Group, Offer, Offers, Plan, PlanMod, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side, UpdatesSpec};
 use crate::modpack::pack::Pins;
@@ -237,6 +237,10 @@ fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, in_
     let needs_kiln = in_library.then(|| env::needs_kiln(ctx.dirs, r, games)).flatten();
     if fit == Compatibility::Incompatible {
         if judge(None) == Compatibility::Incompatible {
+            let newer = |d: &Declared| games.iter().filter_map(|g| g.kiln.as_ref()).any(|(_, has)| github_select::asks_newer_kiln(d, has, r.kind));
+            if let Some(d) = declared.filter(|d| needs_kiln.is_none() && !newer(d)) {
+                return Err(blocked(s, Why::Unavailable, for_an_older_kiln(name, version, &d.api_version, false), None));
+            }
             let api = declared.map(|d| d.api_version.clone());
             let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
             let message = format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first.");
