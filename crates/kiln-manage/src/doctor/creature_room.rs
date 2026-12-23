@@ -1,5 +1,5 @@
-//! Almost no room left for mods' creatures (since `0.2.0-dev.33.28`). The game has a fixed number of places for creature
-//! templates and for action sequences (what a creature does when it is hurt, stunned or dies). kiln.content counts both in
+//! Almost no room left for mods' creatures (since `0.2.0-dev.33.28`). A world has a limited number of places for creature
+//! templates (the game's, or Kiln's larger table since `0.2.0-dev.33.29`) and for action sequences (what a creature does when it is hurt, stunned or dies). kiln.content counts both in
 //! every world (native/services/content/creature_room.h) and warns when less than a tenth of the free room is left.
 //!
 //! This check reads those warnings of the latest boot in `kiln/logs/kiln.log`:
@@ -49,7 +49,11 @@ fn warning(body: &str) -> Option<(bool, Short)> {
     let (left, rest) = body.split_once(" left of ")?;
     let left = left.split_once(' ').map_or(left, |(n, _)| n);
     let (of, users) = rest.split_once("; most used by ").unwrap_or((rest, ""));
-    let of = of.strip_prefix("the ").and_then(|o| o.strip_suffix(" the game leaves free")).or_else(|| of.strip_suffix(" places"))?;
+    // the game's table, Kiln's larger one (gamedata.template_room), or a count without the game's own
+    let of = of
+        .strip_prefix("the ")
+        .and_then(|o| o.strip_suffix(" the game leaves free").or_else(|| o.strip_suffix(" the larger table leaves free")))
+        .or_else(|| of.strip_suffix(" places"))?;
     (number(left) && number(of)).then(|| (sequences, Short { left: left.into(), of: of.into(), users: users.into() }))
 }
 
@@ -176,10 +180,12 @@ mod tests {
 
     #[test]
     fn every_warning_kiln_content_writes_is_read() {
-        assert_eq!(LINES.lines().count(), 4);
+        assert_eq!(LINES.lines().count(), 5);
         for l in LINES.lines() {
             assert!(findings_from(&parse(&boot(&[l]))).is_some(), "not read: {l}");
         }
+        let larger = parse(&boot(&[line(4)])).templates.unwrap();
+        assert_eq!((larger.left.as_str(), larger.of.as_str()), ("390", "3,930"));
         let full = parse(&boot(&[line(3)])).templates.unwrap();
         assert_eq!((full.left.as_str(), full.users.as_str()), ("0", "War Horse 400, More Spells 100, Bears 30, Ants 16"));
     }

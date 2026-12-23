@@ -20,6 +20,7 @@
 
 #include "creature_room.h"
 #include "gamedata.h"
+#include "gamedata_template_room.h"
 #include "kiln_manifest_json.hpp"
 #include "refs.h"
 #include "services/kiln_assets.h"
@@ -179,7 +180,11 @@ std::optional<room::Room> measure_templates(uintptr_t world) {
         told = true;
         return std::nullopt;
     }
-    return room::tally(table, additions(kTemplates, type->hash, table.guids), loaders().recorded);
+    room::Room r = room::tally(table, additions(kTemplates, type->hash, table.guids), loaders().recorded);
+    uintptr_t storage = 0;
+    const auto larger = template_room::bridge().larger.load(std::memory_order_acquire);
+    r.larger = larger && read_memory(world + static_cast<uintptr_t>(g_layout.storage), &storage, sizeof storage) && larger(storage);
+    return r;
 }
 
 // The same for the world's action sequence map. Its keys are ids (FNV-1a of a sequence's GUID).

@@ -163,6 +163,7 @@ struct Room {
     uint64_t cap = 0, used = 0;
     std::optional<uint64_t> game;  // the game's own; nullopt: not known
     std::vector<Who> by;           // most first, then by name
+    bool larger = false;           // Kiln's template table of 16,384 places (gamedata_template_room.h), not the game's
     uint64_t added() const {
         uint64_t n = 0;
         for (const Who& w : by) n += w.n;
@@ -211,6 +212,9 @@ inline std::string num(uint64_t n) {
     for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<size_t>(i), ",");
     return s;
 }
+
+// Whose room is left to mods, as the lines say it.
+inline const char* leaves(const Room& r) { return r.larger ? " the larger table leaves free" : " the game leaves free"; }
 
 // The free room the game leaves. Unknown game's own: at least what is left plus what mods are known to use.
 inline uint64_t free_room(const Room& r) { return r.game ? r.cap - *r.game : r.left() + r.added(); }
@@ -264,7 +268,7 @@ inline constexpr const char* kUnrecorded =
 inline std::string part(const Room& r) {
     if (r.game) {
         const std::string who = names(r.by, kNamedInLine);
-        return "mods use " + num(r.added()) + " of the " + num(free_room(r)) + " " + things(r.what) + " the game leaves free" +
+        return "mods use " + num(r.added()) + " of the " + num(free_room(r)) + " " + things(r.what) + leaves(r) +
                (who.empty() ? "" : " (" + who + ")") + "; " + num(r.left()) + " left";
     }
     const std::string mine =
@@ -276,6 +280,7 @@ inline std::string part(const Room& r) {
 inline std::string line(const Room& t, const Room* s = nullptr) {
     if (!s) return kLineStart + part(t) + (t.game ? "" : kUnrecorded);
     if (!t.game || !s->game) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
+    if (t.larger) return kLineStart + part(t) + "; " + part(*s);  // each table says whose room it is
     std::string out = kLineStart + std::string("mods use ") + num(t.added()) + " of the " + num(free_room(t)) + " templates and " +
                       num(s->added()) + " of the " + num(free_room(*s)) + " action sequences the game leaves free";
     const std::string who = names(t, *s, kNamedInLine);
@@ -295,7 +300,7 @@ inline constexpr const char* kWarningStart = "creature room: almost full: ";
 
 inline std::string warning(const Room& r) {
     const std::string of =
-        r.game ? " left of the " + num(free_room(r)) + " the game leaves free" : " left of " + num(r.cap) + " places";
+        r.game ? " left of the " + num(free_room(r)) + leaves(r) : " left of " + num(r.cap) + " places";
     const std::string who = names(r.by, r.left() ? kNamedInLine : kNamedWhenFull);
     return kWarningStart + num(r.left()) + " " + things(r.what, r.left()) + of + (who.empty() ? "" : "; most used by " + who) + ". " +
            (r.what == What::Templates ? "A template" : "An action sequence") + " that does not fit is refused";

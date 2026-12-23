@@ -52,6 +52,7 @@
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "gamedata_template_room.h"
 #include "ground_start.h"
 #include "nearmem.h"
 #ifdef _WIN32
@@ -450,6 +451,21 @@ void note_ground_start(const Def& d) {
     if (d.section == KILN_GD_TEMPLATES && d.data) ground_start::mark(d.guid, d.starts_on_ground && !d.placeholder);
 }
 
+// Why the world's template table takes no new template; empty: it takes one, or `guid` is in it already (a clone the game's
+// own loop registered into this world, gamedata_template_room.h), or the table cannot be read (ensure_info says that).
+std::string table_full(uintptr_t world, const uint8_t* guid) {
+    uintptr_t storage = 0;
+    uint64_t count = 0, cap = 0;
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) ||
+        !rdv(storage + g_tarr + g_tcap, cap) || count + 1 <= cap)
+        return {};
+    const auto holds = template_room::bridge().holds.load(std::memory_order_acquire);
+    if (holds && holds(storage, guid)) return {};
+    const auto reason = template_room::bridge().full_reason.load(std::memory_order_acquire);
+    return "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
+           (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string()) + (reason ? reason(storage) : std::string());
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
@@ -460,9 +476,8 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             d.state = "error", d.problem = "the world's template storage is not readable";
             return false;
         }
-        if (count + 1 > cap) {
-            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
-                                           (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string());
+        if (std::string full = table_full(world, d.guid); !full.empty()) {
+            d.state = "error", d.problem = std::move(full);
             return false;
         }
         std::string span_err;
@@ -1557,6 +1572,13 @@ void register_template(Def& d, uintptr_t world) {
         if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);
         } else {
+            // A resource once served is registered by the game's own loop into every later world: with no place for it in
+            // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
+            if (std::string full = table_full(world, d.guid); !full.empty()) {
+                d.state = "error", d.problem = std::move(full);
+                if (const auto held = template_room::bridge().held_back.load(std::memory_order_acquire)) held(d.mod);
+                return;
+            }
             std::vector<uint8_t> bytes;
             std::string err;
             bool built = false, copy_wait = false;
@@ -3466,6 +3488,16 @@ std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section) {
     return out;
 }
 
+size_t clones_template_defs(size_t* built) {
+    std::lock_guard l1(store_mutex());
+    std::lock_guard lock(g_mu);
+    size_t n = 0, have = 0;
+    for (const Def& d : g_defs)
+        if (d.section == KILN_GD_TEMPLATES) ++n, have += d.data != 0 ? 1 : 0;
+    if (built) *built = have;
+    return n;
+}
+
 uintptr_t creature_sequence_map(uintptr_t world) {
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
@@ -3550,6 +3582,7 @@ void clones_world_ready(uintptr_t world, uint32_t) {
     std::lock_guard lock(g_mu);
     register_animation_sequences(world);
     pending_settle();
+    if (const auto done = template_room::bridge().world_registered.load(std::memory_order_acquire)) done();
 }
 
 void clones_world_reset() {
@@ -3625,6 +3658,8 @@ void clones_tick(uint64_t step) {
         }
     batch_finish(w);
     g_batch = false;
+    // held-back clones said once, and the need of the mods that define late kept for the next start (gamedata_template_room.h)
+    if (const auto done = template_room::bridge().world_registered.load(std::memory_order_acquire)) done();
     if (BM.ok && BM.header) {
         std::string err;
         for (BuffWorld& x : BM.worlds)

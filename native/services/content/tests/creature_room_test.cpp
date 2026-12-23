@@ -371,6 +371,11 @@ void doctor(const char* file) {
     made += room::warning(sequences({{2171, 1800, "War Horse"}}, 1800)) + "\n";
     one(12999, 13000, {}, kUnknown);
     one(13000, 13000, {{12455, 400, "War Horse"}, {12855, 100, "More Spells"}, {12955, 30, "Bears"}, {12985, 16, "Ants"}}, kRecorded);
+    {  // Kiln's larger table (gamedata.template_room): its room is not the game's
+        room::Room r = room::tally(table(12454 + 3540, 16384), owners({{12455, 3540, "War Horse"}}), kRecorded);
+        r.larger = true;
+        made += room::warning(r) + "\n";
+    }
     std::ifstream f(file, std::ios::binary);
     const std::string held((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     same(made, held, "the warnings are those of creature_room_warnings.txt (change it with kiln-manage's reader)");

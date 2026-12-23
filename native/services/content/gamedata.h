@@ -428,6 +428,9 @@ struct CreatureDef {
 // The definitions of one section (KILN_GD_TEMPLATES or KILN_GD_SEQUENCES, the player animations' sequences with the latter) whose
 // resource Kiln made, by GUID. Takes the store and clone locks.
 std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section);
+// The template definitions Kiln holds, and in *built how many already have their resource (gamedata_template_room.cpp: what
+// a world will still be asked for). Takes the store and clone locks.
+size_t clones_template_defs(size_t* built);
 // The world's ActionSequenceRegistry map (0: not found). World thread.
 uintptr_t creature_sequence_map(uintptr_t world);
 // What this start's other loaders added, from their change journals: new templates and action sequences by GUID text ->
