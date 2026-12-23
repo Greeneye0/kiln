@@ -104,7 +104,7 @@ same id with another request is `RequestConflict`, an id at or below one already
 `notices` gives the owner's lease changes in order (1024 per owner; a full queue drops and sets `needs_resync`: query
 every lease you hold). Ceilings: 256 bodies, 1024 open leases and a request queue of 1024 per step, refused before
 anything is allocated. When 256 bodies are bound or 1024 leases are open, the log says who holds how many (at most once a
-minute). The table has 2048 places for open and ended leases together. An ended one is no reason to refuse a new one: when
+minute). When one of Kiln's own services is refused, a second line says for which mods it holds its leases. The table has 2048 places for open and ended leases together. An ended one is no reason to refuse a new one: when
 every place is taken, the oldest ended lease of the owner that has the most of them makes room. So a mod that starts and
 ends leases in a loop loses its own old answers, not another mod's, and an open lease is never touched.
 

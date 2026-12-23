@@ -138,7 +138,27 @@ public static unsafe partial class CreatureControl
         var owner = ServiceOwner(service);
         ulong id = 0;
         if (t->NextRequest(owner, &id) != CreatureControlNative.Ok) return Refused("the request ids of this service are used up");
-        return AcquireCore(t, owner, mod, body, role, new ControlRequestId(id), waitForReady ? CreatureControlNative.WaitForReady : 0);
+        var r = AcquireCore(t, owner, mod, body, role, new ControlRequestId(id), waitForReady ? CreatureControlNative.WaitForReady : 0);
+        if (!r.Ok && r.Reason?.StartsWith("Capacity", StringComparison.Ordinal) == true) LogHolders(service, owner);
+        return r;
+    }
+
+    private static readonly Dictionary<string, double> HoldersTold = new(StringComparer.Ordinal);
+
+    // The broker's own line names the holders it knows, and a service of Kiln's is one of them: this one says for which mods it
+    // holds its leases, as often (once a minute of simulation time).
+    private static void LogHolders(string service, ulong owner)
+    {
+        string who;
+        lock (Gate)
+        {
+            var now = SimSeconds;
+            if (HoldersTold.TryGetValue(service, out var told) && now >= told && now - told < 60) return;
+            HoldersTold[service] = now;
+            who = string.Join(", ", Tracked.Values.Where(l => l.Owner == owner && !l.Last.IsTerminal).GroupBy(l => l.Mod?.Info.Id ?? "no mod", StringComparer.Ordinal)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}"));
+        }
+        if (who.Length > 0) Backend.Current.Log(0, LogLevel.Warn, $"kiln.creature_control: {service} holds its open leases for: {who}");
     }
 
     // can_drive, the broker's authority, for a lease this face tracks (any thread): the lease's own owner, key and the

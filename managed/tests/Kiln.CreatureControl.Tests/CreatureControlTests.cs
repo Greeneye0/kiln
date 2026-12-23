@@ -248,6 +248,29 @@ public sealed unsafe class CreatureControlTests
     }
 
     [Fact]
+    public void WhenNothingIsFreeTheLogSaysForWhichModsAServiceHoldsItsLeases()
+    {
+        var (kiln, _) = Start();
+        using var _k = kiln;
+        ModContext Of(string id)
+        {
+            var mod = kiln.Load<EmptyMod>(new ModManifest(id));
+            return kiln.As(mod, () => ModContext.TryCaller("test", out var context) ? context : null)!;
+        }
+        var (many, few) = (Of("brains-many"), Of("brains-few"));
+        ControlRequestResult Ask(ModContext? mod)
+        {
+            var e = kiln.Entities.Create(new WorldPosition(20, 0, 20));
+            return kiln.Run(() => CreatureControl.AcquireAs("kiln.blocks", mod, new EntityRef(e, 0), ControlRole.PetFollow));
+        }
+        for (var i = 0; i < 256; i++) Assert.True(Ask(i < 200 ? many : i < 250 ? few : null).Ok);
+        Assert.Empty(kiln.FindLogs("holds its open leases for"));
+        for (var i = 0; i < 5; i++) Assert.StartsWith("Capacity", Ask(few).Reason);
+        Assert.EndsWith("kiln.blocks holds its open leases for: brains-many 200, brains-few 50, no mod 6",
+            Assert.Single(kiln.FindLogs("holds its open leases for")).Text);
+    }
+
+    [Fact]
     public void BadArgumentsThrowAndRefusalsAreResults()
     {
         var (kiln, body) = Start();
