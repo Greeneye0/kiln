@@ -577,7 +577,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_net_holds.h `KilnNetHoldsApi.release` @24 `0.2.44` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
 
 ## services/kiln_npcai.h — service `kiln.npcai`
-### KilnNpcAiApi — 104 bytes
+### KilnNpcAiApi — 120 bytes
 - kiln_npcai.h `KilnNpcAiApi.owner_open` @8 `0.2.0` — An owner for a mod's settings: the same name gives the same owner.
 - kiln_npcai.h `KilnNpcAiApi.owner_release` @16 `0.2.0` — Drops everything the owner set.
 - kiln_npcai.h `KilnNpcAiApi.relation_set` @24 `0.2.0` — Faction a toward faction b (0..255).
@@ -590,17 +590,5 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcai.h `KilnNpcAiApi.status` @80 `0.2.0` — Thread-safe; entity counts and mapped count describe the last Pre.
 - kiln_npcai.h `KilnNpcAiApi.entity_lifetime` @88 `0.2.0` — Added in v1; check header.size.
 - kiln_npcai.h `KilnNpcAiApi.tick_step` @96 `0.2.0` — Added in v1; check header.size.
-
-## services/kiln_npcspeech.h — service `kiln.npcspeech`
-### KilnNpcSpeechApi — 96 bytes
-- kiln_npcspeech.h `KilnNpcSpeechApi.set` @8 `0.2.23` — The effective override of one NPC (the caller resolves owners and priorities). mode KILN_SPEECH_*; tags/n...
-- kiln_npcspeech.h `KilnNpcSpeechApi.say` @16 `0.2.23` — One tag in the NPC's bubble for ms (1..KILN_SPEECH_MAX_SAY_MS); tag 0 or ms 0 ends a running Say.
-- kiln_npcspeech.h `KilnNpcSpeechApi.text` @24 `0.2.23` — The texts of a loca tag: "text" or {"en": "...", "de": "..."} ("*" = every language), UTF-8 JSON.
-- kiln_npcspeech.h `KilnNpcSpeechApi.clear_all` @32 `0.2.23` — Ends every override and Say (a world's end, a reset).
-- kiln_npcspeech.h `KilnNpcSpeechApi.status` @40 `0.2.23` — Any thread.
-- kiln_npcspeech.h `KilnNpcSpeechApi.set_lines` @48 `0.2.33` — since 0.2.0-dev.32 (appended; check header.size >= offsetof(KilnNpcSpeechApi, dialog_status) +...
-- kiln_npcspeech.h `KilnNpcSpeechApi.next` @56 `0.2.33` — PICK_HOST lines: the index (0..n-1) the next open of that kind shows, or KILN_SPEECH_LINE_GAME; it stays...
-- kiln_npcspeech.h `KilnNpcSpeechApi.events` @64 `0.2.33` — Up to max events since the last call, oldest first (*n of them).
-- kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
-- kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
-- kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
+- kiln_npcai.h `KilnNpcAiApi.sight_set` @104 `upcoming` — Added in v1 (0.2.0-dev.33.28); check header.size.
+- kiln_npcai.h `KilnNpcAiApi.sight_get` @112 `upcoming` — What counts for e now, a setting made in this step included.

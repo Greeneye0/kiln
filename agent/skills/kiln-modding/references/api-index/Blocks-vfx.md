@@ -115,12 +115,13 @@ enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered
 - `Strength { get; init; } -> float?` — How strongly the map bends the surface (glTF's normal `scale`).
 - `YDown { get; init; } -> bool?` — True for a map whose green points down (a DirectX map).
 
-## ParticleAlign — Which way a camera-facing quad turns.
-enum: Camera, Velocity
+## ParticleAlign — Which way a quad turns.
+enum: Camera, Velocity, Ground `upcoming`, Across `upcoming`
 
 ## ParticleBlock — What spawns and how it looks.
 - `Acceleration { get; init; } -> Vector3?` — Metres per second squared in world space, added to `ParticleBlock.Gravity`.
 - `Align { get; init; } -> ParticleAlign?` — `ParticleAlign.Velocity`: a camera-facing quad turns to point the way it moves (sparks, rain, streaks).
+- `AlignAxis { get; init; } -> Vector3?` `upcoming` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
 - `Blend { get; init; } -> Blend?` — Default `Blend.Alpha`.
 - `Burst { get; init; } -> int?` — Particles at the start, and at each loop.
@@ -153,7 +154,7 @@ enum: Camera, Velocity
 - `SpawnRadius { get; init; } -> float?` — Metres: start inside a sphere this big.
 - `Speed { get; init; } -> VfxRange?` — Metres per second at spawn: a number, or `(min, max)`.
 - `Spin { get; init; } -> VfxRange?` — Degrees per second: a number, or `(min, max)`.
-- `SpinAxis { get; init; } -> Vector3?` `0.2.61` — The axis that `ParticleBlock.Spin` and `ParticleBlock.Roll` turn a model about, in the effect's space (y is the...
+- `SpinAxis { get; init; } -> Vector3?` `0.2.61` — The axis that `ParticleBlock.Spin` and `ParticleBlock.Roll` turn the particle about, in the effect's space (y is the...
 - `Spread { get; init; } -> Shape?` — Direction at spawn, around the effect's up.
 - `Stretch { get; init; } -> float?` — With `ParticleAlign.Velocity`: extra length in metres per metre per second of speed, 0 to 100.
 - `Texture { get; init; } -> VfxTexture?` — A PNG in your mod's folder, power of two on both sides, 4 to 2048.
@@ -218,7 +219,7 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 ## VfxBlockStatus — Whether a `VfxBlock` is in this game.
 enum: Registered, Pending, NotHere
 
-## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h), all factors on what the block says: `color` (a tint...
+## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h).
 - `static Defaults() -> uint[]` — The defaults: white, all factors 1, and the word that says the block is Kiln's.
 - `static readonly Names -> IReadOnlyList<string>` — The names, in the block's order.
 - `static Of(IReadOnlyDictionary<string, VfxValue> values, Func<string, string, Exception> error) -> uint[]` — The block with these values over the defaults.

@@ -404,7 +404,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_widgets.h `KilnUiWidgetsApi.dropdown_highlight` @256 `0.2.63` — dropdown_highlight: the 0-based choice currently highlighted inside an open dropdown's pop-up this frame...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
-### KilnVfxApi — 144 bytes
+### KilnVfxApi — 168 bytes
 - kiln_vfx.h `KilnVfxApi.status` @8
 - kiln_vfx.h `KilnVfxApi.play` @16 — 0: unavailable, bad arguments or too many live
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
@@ -422,6 +422,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
 - kiln_vfx.h `KilnVfxApi.move` @136 `0.2.40` — moving an effect: appended since 0.2.0-dev.32.12 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_param` @144 `upcoming` — reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_block` @152 `upcoming` — The whole block get_param reads (16 words, as keen::VfxUserEffectParameterDataBlock), once the effect has...
+- kiln_vfx.h `KilnVfxApi.usage` @160 `upcoming` — how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1).
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes
