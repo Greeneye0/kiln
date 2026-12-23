@@ -510,6 +510,7 @@
       "synced": "Sincronizado: um servidor envia o valor dele aos clientes.",
       "restart": "Requer reinício: uma mudança vale quando o mod carregar de novo.",
       "from_server": "Tem o valor do servidor enquanto conectado.",
+      "server_reads": "O servidor em que você joga pode ler esta configuração.",
       "soft_min": "O controle começa em {min}; você pode digitar um valor menor.",
       "soft_max": "O controle vai até {max}; você pode digitar um valor maior.",
       "soft_min_any": "Valores menores que {min} também são aceitos.",

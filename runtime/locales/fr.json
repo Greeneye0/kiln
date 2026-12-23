@@ -510,6 +510,7 @@
       "synced": "Synchronisé : un serveur envoie sa valeur aux clients.",
       "restart": "Redémarrage requis : un changement s'applique au prochain chargement du mod.",
       "from_server": "A la valeur du serveur pendant la connexion.",
+      "server_reads": "Le serveur sur lequel vous jouez peut lire ce paramètre.",
       "soft_min": "Le curseur commence à {min} ; vous pouvez saisir une valeur plus basse.",
       "soft_max": "Le curseur s'arrête à {max} ; vous pouvez saisir une valeur plus élevée.",
       "soft_min_any": "Les valeurs inférieures à {min} sont aussi acceptées.",

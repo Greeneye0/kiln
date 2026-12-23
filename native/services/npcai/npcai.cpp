@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (relations: the Gate's entity row is one owner's row here; the old owners' rows, pairs and table keep their rule)
+// gate: binder creatureState (relations: the Gate's entity row is one owner's row here; the old owners' rows, pairs and table keep their rule; taps: npcai.sightRange seenFrom)
 // kiln.npcai: who fights whom. Contract: native/core/abi/services/kiln_npcai.h; evidence: docs/re/npc-internals.md 3.6;
 // usage: docs/kiln/modding/npc-ai.md.
 //
@@ -20,6 +20,10 @@
 // shelters, read from its list() in every Pre, so enemies' target gather and alarm events skip them; kiln.combat drops
 // their hits and clears what an enemy already had. Hostile is never true for two of the players' side in the game, so
 // the shield changes nothing between players, pets and allies.
+//
+// How far a foe sees one entity (0.2.0-dev.33.28, FoeSight): enemy_combat_targets works out, for each foe and each candidate
+// near it, from how far that foe sees that candidate, all of the game's own factors in. One tap there multiplies the
+// finished number by what mods set for the candidate, unless the foe is alarmed about it already (sight.h; docs/re/npc-internals.md 3.8).
 #include <windows.h>
 
 #include <algorithm>
@@ -40,12 +44,14 @@
 
 #include "game_functions/npcai.g.h"
 #include "game_functions/spawn.g.h"
+#include "../decisions/world_gate.h"
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_combat_shelter.h"
 #include "services/kiln_npcai.h"
 #include "services/kiln_villager_guard.h"
 #include "services/kiln_world.h"
+#include "sight.h"
 
 namespace {
 
@@ -111,11 +117,13 @@ bool g_lifecycle = false;
 
 std::shared_ptr<Life> life_of(KilnEntity e) {
     auto& life = g_lives[e];
-    if (!life || !life->alive.load(std::memory_order_acquire)) life = std::make_shared<Life>();
+    if (life && life->alive.load(std::memory_order_acquire)) return life;  // in the index already
+    life = std::make_shared<Life>();
     g_life_index.store(std::make_shared<const Lives>(g_lives), std::memory_order_release);
     return life;
 }
 
+npcai_sight::Published g_seen;  // what the tap reads
 // Entry observer (a before subscriber that changes nothing): the destroyed creature's relations are invalid before the
 // game's DestroyEntity runs, so before memory can be recycled, including a destroy followed by a create in the same
 // step and a job thread asking about the component's address while the destroy runs. An observe subscriber would run
@@ -126,8 +134,9 @@ void on_destroy_entity(gf::spawn::destroyEntity::BeforeEvent& ev) {
     if (!storage || reinterpret_cast<uintptr_t>(ev.storage) != storage) return;
     if (auto lives = g_life_index.load(std::memory_order_acquire)) {
         auto it = lives->find(static_cast<KilnEntity>(ev.entity));
-        if (it != lives->end()) it->second->alive.store(false, std::memory_order_release);
+        if (it != lives->end()) it->second->alive.store(false, std::memory_order_seq_cst);
     }
+    g_seen.forget(static_cast<uint32_t>(ev.entity));  // after its token: Settings::step looks at that one last
 }
 
 struct Row {
@@ -150,6 +159,9 @@ struct Pair {
 using Pairs = std::map<PairKey, Pair>;
 Pairs g_pairs;
 Pairs g_overs;  // since 1.0 (KILN_REL_OVER): marks on top of the pairs, which keep their own value under them
+
+// From how much of its sight a foe sees one entity (sight.h).
+npcai_sight::Settings<std::shared_ptr<Life>> g_sight;
 
 // ------------------------------------------------------------------------------------- published map (job read) ----
 // Open addressing on the Faction component's address. A row slot points at its 256 relations; pairs hash both
@@ -432,6 +444,49 @@ bool entity_support() {
     return true;
 }
 
+// ------------------------------------------------------------------------------------------------ sight ----
+using SightTap = gf::npcai::sightRange::tap_seenFrom;
+kiln::decisions::WorldGate g_sight_gate;  // the server world's own programs: a hosting client steps other worlds too
+int64_t g_sight_context = -1;             // the ProgramContext's place in the function's frame
+gf::Subscription g_sight_sub;
+bool g_sight_failed = false;
+
+// Job threads, once for each foe and each candidate near it. The game has the distance ready, its own factors in it.
+void on_sight(SightTap::ModifyEvent& ev) {
+    if (ev.alarmed) return;  // this foe is after it already: the game's own rule for that one stays
+    const float factor = g_seen.factor(ev.seen);
+    if (factor == 1.0f || !ev.frameBase) return;
+    const void* context = nullptr;
+    std::memcpy(&context, static_cast<const uint8_t*>(ev.frameBase) + g_sight_context, sizeof context);
+    if (g_sight_gate.owns(context, g_api->server_world())) ev.distance *= factor;
+}
+
+// Would sight_set work now: this build has all it needs, nothing was refused, and a server world runs here.
+bool sight_available() {
+    return !g_sight_failed && g_sight_context > 0 && g_sight_gate.layout_known() && SightTap::is_resolved() && g_world && g_faction_hash &&
+           g_lifecycle && g_destroy_at && g_destroy_refused_at != g_destroy_at && server_world_ok();
+}
+
+// In Pre. Nothing is hooked until a mod sets something; the subscription goes when nothing is set.
+void sight_step() {
+    g_sight.step(GetTickCount64(), [](uint32_t e) { return g_world->exists(e) != 0; }, g_seen);
+    if (!g_seen.any()) {
+        g_sight_sub.reset();
+        return;
+    }
+    if (g_sight_sub || g_sight_failed) return;
+    if (g_sight_sub = SightTap::modify(g_owner, &on_sight, 0, KILN_GF_SUB_NO_CALLER, "npcai.sightRange"); g_sight_sub) return;
+    g_sight_failed = true;
+    g_sight.clear(), g_seen.publish({});  // nothing set counts here, and sight_get says so
+    NA_W("how far foes see one entity cannot be changed here: the hook did not go in (%d); foes see as the game says", g_sight_sub.status());
+}
+
+void sight_clear() {
+    g_sight.clear();
+    g_seen.publish({});
+    g_sight_sub.reset();
+}
+
 // ------------------------------------------------------------------------------------------------ Pre ----
 bool g_dirty_table = false;
 
@@ -636,6 +691,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     if (g_world && server_world_ok()) villager_shields();
     if (g_world && server_world_ok()) sheltered_players();
     if (g_world && server_world_ok()) publish();
+    if (g_world && server_world_ok()) sight_step();
     const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_overs.empty() || !g_shielded.empty() ||
                       !g_sheltered.empty();
     if (want && !g_answering.load(std::memory_order_relaxed)) {
@@ -668,6 +724,7 @@ KilnResult KILN_CALL owner_release(uint32_t owner) {
     if (g_cells.erase(owner)) rebuild_table();
     for (auto it = g_rows.begin(); it != g_rows.end();) it = it->second.owner == owner ? g_rows.erase(it) : std::next(it);
     for (Pairs* pairs : {&g_pairs, &g_overs}) std::erase_if(*pairs, [owner](const auto& p) { return p.second.owner == owner; });
+    g_sight.release(owner);
     return KILN_OK;
 }
 
@@ -823,6 +880,36 @@ uint64_t KILN_CALL tick_step() {
     return g_api->tick_info && g_api->tick_info(&info) == KILN_OK ? info.step : 0;
 }
 
+KilnResult KILN_CALL sight_set(uint32_t owner, KilnEntity e, float factor, float seconds) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!owner || !e || !std::isfinite(factor) || factor < 0 || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (factor == 1.0f) {
+        g_sight.take_back(e, owner);
+        return KILN_OK;
+    }
+    if (!sight_available() || !entity_support()) return KILN_ERR_UNAVAILABLE;
+    if (!g_world->exists(e)) return KILN_ERR_NOT_FOUND;
+    const uint64_t until = seconds > 0 ? GetTickCount64() + static_cast<uint64_t>(seconds * 1000.0f) : 0;
+    g_sight.set(e, owner, {factor, until, life_of(e)});
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL sight_get(uint32_t owner, KilnEntity e, KilnNpcAiSight* out) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(KilnNpcAiSight)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint64_t now = GetTickCount64();
+    auto left = [now](uint64_t until) { return until ? static_cast<float>(until - now) / 1000.0f : -1.0f; };
+    const auto total = g_sight.total(e, now);
+    const auto* mine = g_sight.mine(e, owner, now);
+    out->available = sight_available() ? 1u : 0u;
+    out->factor = total.factor;
+    out->seconds = left(total.until);
+    out->own_factor = mine ? mine->factor : 1.0f;
+    out->own_seconds = mine ? left(mine->until) : -1.0f;
+    return KILN_OK;
+}
+
 const KilnNpcAiApi kTable = {{sizeof(KilnNpcAiApi), KILN_NPCAI_VERSION},
                              &owner_open,
                              &owner_release,
@@ -835,7 +922,9 @@ const KilnNpcAiApi kTable = {{sizeof(KilnNpcAiApi), KILN_NPCAI_VERSION},
                              &query_factions,
                              &status,
                              &entity_lifetime,
-                             &tick_step};
+                             &tick_step,
+                             &sight_set,
+                             &sight_get};
 
 void clear_entities() {
     for (auto& [e, life] : g_lives) life->alive.store(false, std::memory_order_release);
@@ -847,6 +936,7 @@ void clear_entities() {
     g_bodies.clear();
     g_shielded.clear();
     g_sheltered.clear();
+    sight_clear();
     g_lives.clear();
     g_rows_n.store(0);
     g_pairs_n.store(0);
@@ -892,6 +982,9 @@ void KILN_CALL on_ready(void*) {
     } else {
         g_destroy_at = 0;
     }
+    int64_t storage_kind = -1;
+    if (g_api->constant(KilnStr{"storage.kind", 12}, &storage_kind) == KILN_OK) g_sight_gate.set_layout(g_storage_offset, storage_kind);
+    if (g_api->constant(KilnStr{"npcai/sight.context", 19}, &g_sight_context) != KILN_OK) g_sight_context = -1;
     if (!g_destroy_at) NA_W("entity lifetime observer unavailable: per-creature relations are refused");
     if (!g_world) NA_W("kiln.world is not here: only the faction table works (no creature's own relations)");
 }

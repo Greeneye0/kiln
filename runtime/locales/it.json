@@ -759,6 +759,7 @@
       "synced": "Sincronizzata: un server invia il suo valore ai client.",
       "restart": "Richiede un riavvio: la modifica vale quando la mod si ricarica.",
       "from_server": "Ha il valore del server mentre sei connesso.",
+      "server_reads": "Il server su cui giochi può leggere questa impostazione.",
       "soft_min": "Il cursore parte da {min}; puoi scrivere un valore più basso.",
       "soft_max": "Il cursore arriva a {max}; puoi scrivere un valore più alto.",
       "soft_min_any": "Sono ammessi anche valori inferiori a {min}.",

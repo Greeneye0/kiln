@@ -912,6 +912,31 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
     }
 
     [Fact]
+    public void The_details_draw_kilns_own_line_below_the_description()
+    {
+        var field = new SettingField
+        {
+            Key = "horse/camera", Label = "Camera", Description = "About it.", Kind = SettingControl.Toggle, Value = true, Default = true,
+        };
+        List<string> Drawn(SettingField f)
+        {
+            var nav = new ShellNav();
+            nav.Open(ShellSection.Settings);
+            var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+            DrawnTexts.Clear();
+            new SettingsInspector().Draw(_ui, ctx, MakeTokens(), new SettingsOwner("horse", "Horse", SettingsOwnerKind.Mod, [f], "horse"), f,
+                true, (_, _) => { }, (_, _) => null, 540, 760);
+            return [.. DrawnTexts];
+        }
+        var plain = Drawn(field);
+        var marked = Drawn(field with { Note = "Read there." });
+        Assert.DoesNotContain("Read there.", plain);
+        Assert.Equal(marked.IndexOf("About it.") + 1, marked.IndexOf("Read there."));
+        Assert.Contains("About it.", marked);
+        Assert.Equal(plain, marked.Where(x => x != "Read there."));
+    }
+
+    [Fact]
     public void Sprite_sheet_2880x1080_6x4_24frames_12fps_row_wraps_loops_pauses_when_clipped_and_respects_reduced_motion()
     {
         var (_, owner, dir, warnings) = MakeFolderMod("worst-map-anim", "mod-anim");

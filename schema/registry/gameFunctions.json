@@ -25695,6 +25695,59 @@
           "notes": "In the collider sweep, once per cast: the upright shape and both poses are on the frame ([rbp + creature-flight/sweep.capsule], [rbp + creature-flight/sweep.poses]), the step's descriptor of that shape is in r15 and is read again by the hit filter, 16-byte aligned. For a creature on a flight with a body Kiln writes the capsule and its rotation on the frame and puts its own copy of the descriptor, with the turned centre, in r15."
         }
       ]
+    },
+    {
+      "id": "npcai.sightRange",
+      "displayName": "Npcai: Sight Range",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "npcai/SightRange",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "npcai.sight",
+      "doc": "Scope anchor for the mid-function tap in the enemies' gather by sight (native/services/npcai/npcai.cpp): how far a foe sees one candidate.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "seenFrom",
+          "symbol": "npcai/SightRange",
+          "mode": "modify",
+          "checked": false,
+          "capability": "npcai.sight",
+          "reads": [
+            {
+              "name": "seen",
+              "reg": "rbx",
+              "type": "u32"
+            },
+            {
+              "name": "alarmed",
+              "reg": "r12b",
+              "type": "u8"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "notes": "Once for each foe and each candidate near it, before the test of distance and angle: distance is how many metres away this foe sees this candidate, with all of the game's own factors in it. Kiln multiplies it by what mods set for the candidate, only while alarmed is 0. The ProgramContext is at [rbp + npcai/sight.context]."
+        }
+      ]
     }
   ]
 }

@@ -195,6 +195,55 @@ lifetime tokens before storage is reused (a refused destroy conservatively drops
 read retained immutable snapshots and atomic table cells. A creature's row and pair changes reach the hooks at the next Pre. A friendly fighter is a creature block with `Faction = Faction.PlayerAlly`. An `NpcBlock` villager takes `ai` and
 `behaviour` too, with or without a combat body ([npc-blocks.md](npc-blocks.md#ai-and-behaviour-for-a-villager)).
 
+### How far foes see someone
+Since 0.2.0-dev.33.28. `FoeSight.Set(seen, factor, seconds)` changes from how much of their sight foes notice one player or creature, as
+long as they haven't noticed it yet. A quiet rider, seen from 60 % of the distance:
+
+```csharp
+void RideQuietly(EntityId player, EntityId horse)
+{
+    if (!FoeSight.Available) return;                  // a client that joined somebody's world
+    FoeSight.Set(player, 0.6);                        // a foe that would see them from 30 m sees them from 18
+    FoeSight.Set(horse, 0.6);                         // foes look at the mount too, so set both
+}
+
+void Gallop(EntityId player, EntityId horse)
+{
+    FoeSight.Reset(player);
+    FoeSight.Reset(horse);
+}
+
+void Smoke(EntityId player)
+{
+    if (FoeSight.Available) FoeSight.Set(player, 0, 8);   // not seen at all for 8 seconds, then as before
+}
+
+string Describe(EntityId player)
+{
+    var now = FoeSight.Of(player);                    // Factor 1 when nobody set anything
+    return now.Seconds is { } left ? $"seen from {now.Factor:P0} for {left:0} s more" : $"seen from {now.Factor:P0}";
+}
+```
+
+- **On top of the game's own rules.** The game works out a distance for each foe and each one near it: the foe's sight, times its factors for
+  night and for standing in water, times the world's enemy perception setting (not for bosses), half for a sneaking player. Kiln multiplies
+  that number. `Of` gives the mods' part of it, not the distance itself, which differs from foe to foe.
+- **A foe that is alarmed about them already is left alone**: it keeps after them as the game has it. One that has only begun to notice them isn't
+  alarmed yet, so the factor counts for it.
+- **Sight only.** Foes still hear them, still notice who hits them, and still come when another foe calls for help. To keep a creature off
+  someone whatever it noticed, use `Factions.RelatePair` above.
+- **Factors:** 0 is never, for a foe that isn't alarmed yet; it doesn't shake off one that hunts them already. 1 gives your setting back (as
+  `Reset` does), above 1 is from farther away. The game only looks among what is within the foe's own sight range or 64 metres, whichever is
+  more, so a factor above 1 doesn't reach beyond that.
+- **Two mods on one entity multiply**, as the game's own factors do: 0.5 from one and 0.8 from another make 0.4. `Of(...).Mine` is your mod's part.
+  Setting it again replaces only your own.
+- **How long:** for `seconds` (0 to 86400), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
+  when the mod unloads. Someone who comes back is a new entity: set it again.
+- **Where:** a server, or a world a client hosts. On a client that joined somebody's world `Available` is false, `Set` throws
+  `NotSupportedException`, `Reset` does nothing and `Of` answers factor 1.
+
+It counts from the next step. Capability: `npcai.sight`. How it works: [npc-internals.md](../../re/npc-internals.md) 3.8.
+
 ## BehaviourBlock rules
 `RuleBlock { On, Every, Cooldown, Chance, When, Do }` sits in the game's own rule list (arsenal data): the game's rule walker decides when, a rule
 can mix the game's kinds and Kiln's, and an unknown kind is ignored safely. Three kinds of condition and action, cheapest first:
@@ -269,6 +318,6 @@ are refused with the block and field. JSON property order does not matter. `kiln
 
 ## Costs
 Faction hooks retain a snapshot for each pointer check and read atomic table cells. With no effective relations the five hooks are taken out (after 64 rounds of that they stay in and answer nothing).
-The destruction observer remains while lifetime tokens are tracked. A SenseFilter is tick-thread work: keep it short and avoid blocking.
+The destruction observer remains while lifetime tokens are tracked. `FoeSight` hooks one place of its own at the first setting: one small lookup for each foe and each candidate near it, without a lock or an allocation. With nothing set it answers at once. A SenseFilter is tick-thread work: keep it short and avoid blocking.
 Summons, casts, heals and status effects also run on the tick thread. The older timings in [npc-internals.md](../../re/npc-internals.md) 3.6 predate
 snapshot lifetime protection and are not measurements of the current implementation.

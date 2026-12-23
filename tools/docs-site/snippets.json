@@ -105,6 +105,12 @@
       "3": { "wrap": "method" },
       "4": { "wrap": "method", "stubs": ["PlayerRef player", "EntityId wolf"] }
     } },
+    "docs/kiln/modding/npc-ai.md": { "cover": "listed", "fences": {
+      "5": { "wrap": "members" }
+    } },
+    "docs/kiln/modding/npc-blocks.md": { "cover": "listed", "fences": {
+      "5": { "wrap": "members", "nowarn": ["KILN121: the creature is the reader's own, so kiln.creatures is there"] }
+    } },
     "docs/kiln/modding/npc-dialogue.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
     } },

@@ -703,9 +703,9 @@
         "Queries.CellsAvailable"
       ],
       "evidence": [
-        "native/services/queries/cells.cpp:112-137",
-        "native/services/queries/cells.cpp:145-177",
-        "native/services/queries/cells.cpp:211-240"
+        "native/services/queries/cells.cpp:120-145",
+        "native/services/queries/cells.cpp:153-185",
+        "native/services/queries/cells.cpp:219-248"
       ],
       "confidence": "checked",
       "note": "Reads only, as kiln.camera and kiln.client.build_cursor read a world's cells: ecs::VoxelGrid's interface of the server world (tick thread) or the client world (any thread), checked against the resolved reader and ready, then the engine's own voxel reader on 8x8x8 blocks, ready asked first so that nothing is streamed in, kept for 250 ms. A fault turns the row off for the process. No game run yet."

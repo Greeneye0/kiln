@@ -6190,7 +6190,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiStatus, by_pair) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiStatus, by_row) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiStatus, by_table) == 64);
-    assert!(core::mem::size_of::<crate::services::kiln_npcai::KilnNpcAiApi>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_npcai::KilnNpcAiSight>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_npcai::KilnNpcAiSight>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, available) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, factor) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, seconds) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, own_factor) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiSight, own_seconds) == 20);
+    assert!(core::mem::size_of::<crate::services::kiln_npcai::KilnNpcAiApi>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_npcai::KilnNpcAiApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, owner_open) == 8);
@@ -6205,6 +6213,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, status) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, entity_lifetime) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, tick_step) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, sight_set) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_npcai::KilnNpcAiApi, sight_get) == 112);
     assert!(core::mem::size_of::<crate::services::kiln_npcspeech::KilnNpcSpeechStatus>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_npcspeech::KilnNpcSpeechStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_npcspeech::KilnNpcSpeechStatus, size) == 0);

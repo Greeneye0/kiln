@@ -323,3 +323,25 @@ Kiln.Clip.Sync.get -> bool?
 Kiln.Clip.Sync.init -> void
 Kiln.PetBlock.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
 Kiln.PetBlock.AlsoTakes.init -> void
+Kiln.FoeSight
+Kiln.FoeSightFactor
+Kiln.FoeSightFactor.<Clone>$() -> Kiln.FoeSightFactor!
+Kiln.FoeSightFactor.Equals(Kiln.FoeSightFactor? other) -> bool
+Kiln.FoeSightFactor.Factor.get -> double
+Kiln.FoeSightFactor.Factor.init -> void
+Kiln.FoeSightFactor.FoeSightFactor() -> void
+Kiln.FoeSightFactor.Mine.get -> double?
+Kiln.FoeSightFactor.Mine.init -> void
+Kiln.FoeSightFactor.MineSeconds.get -> double?
+Kiln.FoeSightFactor.MineSeconds.init -> void
+Kiln.FoeSightFactor.Seconds.get -> double?
+Kiln.FoeSightFactor.Seconds.init -> void
+override Kiln.FoeSightFactor.Equals(object? obj) -> bool
+override Kiln.FoeSightFactor.GetHashCode() -> int
+override Kiln.FoeSightFactor.ToString() -> string!
+static Kiln.FoeSight.Available.get -> bool
+static Kiln.FoeSight.Of(Kiln.EntityId seen) -> Kiln.FoeSightFactor!
+static Kiln.FoeSight.Reset(Kiln.EntityId seen) -> void
+static Kiln.FoeSight.Set(Kiln.EntityId seen, double factor, double seconds = 0) -> void
+static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool

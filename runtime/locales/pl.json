@@ -779,6 +779,7 @@
       "synced": "Synchronizowane: serwer wysyła swoją wartość do klientów.",
       "restart": "Wymaga restartu: zmiana działa, gdy mod wczyta się ponownie.",
       "from_server": "Podczas połączenia ma wartość serwera.",
+      "server_reads": "Serwer, na którym grasz, może odczytać to ustawienie.",
       "soft_min": "Suwak zaczyna się od {min}; niższą wartość możesz wpisać.",
       "soft_max": "Suwak kończy się na {max}; wyższą wartość możesz wpisać.",
       "soft_min_any": "Dozwolone są też wartości poniżej {min}.",
