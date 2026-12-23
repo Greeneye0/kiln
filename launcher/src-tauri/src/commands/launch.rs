@@ -455,20 +455,37 @@ pub(crate) async fn start_game(
         // (0.2.0-dev.32.3) a start handed to Steam or started directly is counted (crate::game_start); with_starter
         // calls neither under KILN_LAUNCH_DRY_RUN, and a refused start or one stopped at its warnings never gets here
         let kind = g.kind;
-        // (1.0) such a start is also the one whose end sends the usage counts (crate::usage_counts)
-        let count = || {
-            crate::game_start::count();
-            crate::usage_counts::asked(&id);
+        let count = crate::game_start::count;
+        // (1.0) how the start went out: such a game's end sends the usage counts (crate::usage_counts)
+        let went = std::cell::RefCell::new(None);
+        let open = |uri: &str| {
+            let at = std::time::SystemTime::now();
+            let r = kiln_manage::launch::desktop_open(uri);
+            went.replace(r.is_ok().then_some((at, crate::usage_counts::By::Steam)));
+            count_if_started(kind, r, &count)
         };
-        let open = |uri: &str| count_if_started(kind, kiln_manage::launch::desktop_open(uri), &count);
         let spawn = |c: &kiln_manage::direct::DirectCommand, log: &Path| {
-            count_if_started(kind, kiln_manage::direct::spawn(c, Some(log)).map(|_| ()), &count)
+            // (a start whose mark could not be made has none to be told by)
+            let mark = kiln_manage::playonce::new_nonce().unwrap_or_default();
+            let mut c = c.clone();
+            c.env.push((crate::usage_counts::MARK.into(), mark.clone()));
+            let at = std::time::SystemTime::now();
+            let r = kiln_manage::direct::spawn(&c, Some(log));
+            went.replace(r.as_ref().ok().filter(|_| !mark.is_empty()).map(|&pid| (at, crate::usage_counts::By::Direct { pid, mark })));
+            count_if_started(kind, r.map(|_| ()), &count)
         };
         let r = with_starter(&id, direct.as_ref().map(|c| (c, log.as_path())), dry_run(), &open,
             &spawn, &crate::commands::app::launcher_log, |starter| run(&dirs, &g, starter));
         match &r {
             // the start's mod set, as the launch record has it
             Ok(res) => {
+                use kiln_manage::launch::LaunchMode;
+                // a start without mods has nothing to count, and a game that follows it is not its own
+                if let Some((asked, by)) = went.take()
+                    && matches!(res.mode, LaunchMode::Profile | LaunchMode::Once)
+                {
+                    crate::usage_counts::asked(&id, crate::usage_counts::Start { asked, by, nonce: res.nonce.clone() });
+                }
                 // the active profile written again before the start (profile::refresh_active): what it kept and noted
                 if let Some(a) = &res.activation {
                     crate::commands::app::launcher_log("profile", &format!("{} written again before the start ({})", a.profile_id, g.path.display()));

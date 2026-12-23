@@ -69,7 +69,14 @@ pub fn settings_write() -> std::sync::MutexGuard<'static, ()> {
 
 pub fn read_settings() -> Result<crate::commands::app::LauncherSettings, Error> {
     let d = dirs()?;
-    Ok(kiln_manage::util::read_json(&d.settings())?.unwrap_or_default())
+    Ok(with_choices(&d.root, kiln_manage::util::read_json(&d.settings())?.unwrap_or_default()))
+}
+
+/// `settings` as the data folder `root` has them: a switch kept beside the file, too, stays off when the file lost it
+/// ([`crate::usage_counts::turned_off`]).
+pub(crate) fn with_choices(root: &std::path::Path, mut settings: crate::commands::app::LauncherSettings) -> crate::commands::app::LauncherSettings {
+    settings.usage_counts &= !crate::usage_counts::turned_off(root);
+    settings
 }
 
 /// A known game install by id (`<data>/installs/`; ids are stable per folder).

@@ -1,13 +1,15 @@
 //! Usage counts (Kiln 1.0): after a game this launcher started has ended, one `POST` to frostdev.io saying which of
-//! Kiln's own hooks, game functions, registries, events and API areas the loaded mods name, and how many mods name each
+//! Kiln's own hooks, game functions and registries are in the loaded mods' code, and in how many of those mods each
 //! (capped at 3). What is in the message is made by [`kiln_manage::usage_counts`]; here is when it is made, where it
-//! goes and what is kept of it.
+//! goes and what is kept of it. The player's text is a promise: Kiln's privacy page, "Which Kiln features are used".
 //!
-//! - On by default, one switch (`usageCounts`). Off: nothing is made and nothing is sent.
-//! - Only after a game whose start was asked of this launcher: not for a dedicated server, not for a start without the
-//!   launcher, not under KILN_LAUNCH_DRY_RUN (which starts nothing). Never while the game runs.
-//! - Only from a build that may be published ([`released`]): a build by hand, a test build of a working tree and a
-//!   `--host-build` one send nothing.
+//! - On by default, one switch (`usageCounts`). Off: nothing is made, read or sent, and the kept last message is deleted
+//!   ([`keep_choice`]).
+//! - Only after a game that came of a start of this launcher ([`Sessions`]): not for a dedicated server, not for a start
+//!   without the launcher, not under KILN_LAUNCH_DRY_RUN (which starts nothing). Never while the game runs. Where it
+//!   cannot be told, nothing is sent.
+//! - Only from a build that is made to be published ([`released`]): any other build of release.sh, a build by hand and a
+//!   test build send nothing.
 //! - One request a game session at most, in its own thread, 5 s bound, no retry, no redirect followed, one line in
 //!   launcher.log. It carries no cookie, id or credential.
 //! - Exactly the bytes of the last message are kept in the data folder ([`LAST_FILE`]) before they go, for Settings to
@@ -29,12 +31,24 @@ const URL: &str = "https://frostdev.io/kiln/usage/{channel}";
 /// Kiln's own names, made from Kiln's sources (tools/launcher/usage_names.py): only these leave the computer.
 const NAMES: &str = include_str!("../usage/names.json");
 
-/// The last message, exactly as it was sent, in the launcher's data folder.
-pub const LAST_FILE: &str = "usage-counts-last.json";
+/// The last message, exactly as it was sent, below the launcher's data folder.
+pub const LAST_FILE: &str = "state/usage-counts-last.json";
 
-/// A start asked of this launcher is taken for the game seen running within this long, as long as the launcher's own
-/// record of a start waits for Steam.
-const START_WINDOW: Duration = Duration::from_millis(kiln_manage::start_progress::STEAM_FORGET_MS);
+/// Beside settings.json's `usageCounts: false`, below the data folder: there while the switch is off. An older launcher
+/// drops a setting it does not know, and the copy from before a test build is older than the choice; neither may turn
+/// this on again.
+const OFF_FILE: &str = "state/usage-counts-off";
+
+/// Steam starts a game the same way for this launcher and for its own Play button, so only the time tells whose start it
+/// was: the game's process has to begin within this long of the launcher asking. Short on purpose. A Steam that takes
+/// longer costs a count; a start Steam dropped, followed by the player's own, must not be counted.
+const STEAM_WINDOW: Duration = Duration::from_secs(30);
+/// How exact a process's start time is (Linux: whole seconds).
+const SLACK: Duration = Duration::from_secs(2);
+
+/// The variable a direct start hands the game's process on Linux, where a runner stands between the launcher and the
+/// game: [`By::Direct`].
+pub const MARK: &str = "KILN_LAUNCHER_START";
 
 /// The address for `channel`.
 pub fn url(channel: &str) -> String {
@@ -43,7 +57,7 @@ pub fn url(channel: &str) -> String {
 
 /// A number as a version writes it.
 fn number(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit())
+    !s.is_empty() && s.len() <= 4 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A release's version: `X.Y.Z`, or `X.Y.Z-dev.N` (`.M` for a quick fix), as tools/release/version.sh takes it. A
@@ -59,8 +73,8 @@ fn release_form(v: &str) -> bool {
         })
 }
 
-/// Whether this build may send: tools/release/release.sh bakes `marker` into a build that may be published, and such a
-/// build has a release's version.
+/// Whether this build may send: tools/release/release.sh bakes `marker` into a build that is made to be published
+/// (`--to-publish`), and such a build has a release's version.
 pub fn released(marker: Option<&str>, version: &str) -> bool {
     marker == Some("1") && release_form(version)
 }
@@ -85,41 +99,82 @@ pub fn kiln_version(ran: &str, installed: Option<&str>) -> Option<String> {
     Some(beta.map_or_else(|| ran.to_string(), |n| format!("{ran}+beta.{n}")))
 }
 
-/// The games this launcher was asked to start, until they ended.
-#[derive(Default)]
-pub struct Sessions(HashMap<String, Start>);
+/// How a start of this launcher went out, and by what the game that came of it is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum By {
+    /// Handed to Steam: by the time ([`STEAM_WINDOW`]).
+    Steam,
+    /// Started by the launcher itself: by the process it started (Windows), or by [`MARK`] in the environment of the
+    /// process a runner started for it (Linux).
+    Direct { pid: u32, mark: String },
+}
 
-struct Start {
-    asked: SystemTime,
-    running: bool,
+/// A start of this launcher that went out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    /// Just before Steam was asked, or the game started.
+    pub asked: SystemTime,
+    pub by: By,
+    /// The play-once nonce of a start with another profile: the game's boot.json repeats it.
+    pub nonce: Option<String>,
+}
+
+/// The game's process as the watcher found it.
+pub struct Process<'a> {
+    pub pid: u32,
+    pub began: Option<SystemTime>,
+    /// Whether [`MARK`] has this value in its environment.
+    pub marked: &'a dyn Fn(&str) -> bool,
+}
+
+/// A game of this launcher's start, from its process's begin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Played {
+    pub pid: u32,
+    pub began: SystemTime,
+    pub nonce: Option<String>,
+}
+
+/// The starts this launcher made, until their game ended or was somebody else's. In memory only: a launcher closed
+/// while the game runs knows nothing of it afterwards, and another launcher's window never does.
+#[derive(Default)]
+pub struct Sessions {
+    asked: HashMap<String, Start>,
+    played: HashMap<String, Played>,
 }
 
 impl Sessions {
     /// This launcher started the game `id` (or asked Steam to).
-    pub fn asked(&mut self, id: &str, now: SystemTime) {
-        // while it runs, the start that made it stands
-        if !self.0.get(id).is_some_and(|s| s.running) {
-            self.0.insert(id.to_string(), Start { asked: now, running: false });
+    pub fn asked(&mut self, id: &str, start: Start) {
+        self.asked.insert(id.to_string(), start);
+    }
+
+    /// The game `id` was seen to start running. Whatever it is, the start that was asked is over.
+    pub fn seen(&mut self, id: &str, process: &Process) {
+        self.played.remove(id);
+        let Some(start) = self.asked.remove(id) else { return };
+        let Some(began) = process.began else { return };
+        let ours = began + SLACK >= start.asked
+            && match &start.by {
+                By::Steam => began <= start.asked + STEAM_WINDOW,
+                By::Direct { pid, mark } => if cfg!(windows) { process.pid == *pid } else { (process.marked)(mark) },
+            };
+        if ours {
+            self.played.insert(id.to_string(), Played { pid: process.pid, began, nonce: start.nonce });
         }
     }
 
-    /// The game `id` was seen to start running.
-    pub fn seen(&mut self, id: &str, now: SystemTime) {
-        let Some(start) = self.0.get_mut(id) else { return };
-        if now.duration_since(start.asked).unwrap_or_default() <= START_WINDOW {
-            start.running = true;
-        } else if !start.running {
-            // long after the launcher gave that start up: this one is somebody else's
-            self.0.remove(id);
-        }
+    /// The game `id`, last seen as process `pid`, ended: what this launcher knows of it if the start was its own.
+    /// Answers once.
+    pub fn ended(&mut self, id: &str, pid: u32) -> Option<Played> {
+        self.played.remove(id).filter(|p| p.pid == pid)
     }
 
-    /// The game `id` ended: when its start was asked, if it was this launcher's. Answers once per start.
-    pub fn ended(&mut self, id: &str) -> Option<SystemTime> {
-        if !self.0.get(id)?.running {
-            return None;
-        }
-        self.0.remove(id).map(|s| s.asked)
+    /// Another process of the game `id` took the place of the one seen (it was started again within a moment): that one is
+    /// not this launcher's start, and the state files are no longer the first one's.
+    pub fn replaced(&mut self, id: &str) {
+        self.asked.remove(id);
+        self.played.remove(id);
     }
 }
 
@@ -128,19 +183,42 @@ pub fn last(data: &Path) -> Option<String> {
     std::fs::read_to_string(data.join(LAST_FILE)).ok()
 }
 
+/// Whether the switch was turned off in the data folder `data`, whatever settings.json says ([`OFF_FILE`]).
+pub fn turned_off(data: &Path) -> bool {
+    data.join(OFF_FILE).exists()
+}
+
+/// A settings save (under `state::settings_write`, before the file is written): a settings file that is there and cannot
+/// be read (`readable` false) may have said "off", so such a save never turns the counts on. Off also takes the kept
+/// message away.
+pub fn keep_choice(data: &Path, settings: &mut crate::commands::app::LauncherSettings, readable: bool) -> Result<(), kiln_manage::Error> {
+    settings.usage_counts &= readable;
+    let gone = |file: &str| match std::fs::remove_file(data.join(file)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(kiln_manage::Error::from(e)),
+        _ => Ok(()),
+    };
+    if settings.usage_counts {
+        return gone(OFF_FILE);
+    }
+    std::fs::create_dir_all(data.join("state"))?;
+    kiln_manage::util::write_atomic(&data.join(OFF_FILE), b"")?;
+    gone(LAST_FILE)
+}
+
 /// One game that ended, and what the launcher knows about it.
 pub struct Ended<'a> {
     /// [`released`], for this build.
     pub released: bool,
-    /// The `usageCounts` setting, read now.
-    pub on: bool,
+    /// The `usageCounts` setting as it is at the moment of the call.
+    pub on: &'a dyn Fn() -> bool,
     pub game_dir: &'a Path,
     /// A path as the game wrote it (mods.json) as a host path.
     pub to_host: &'a dyn Fn(&str) -> Option<PathBuf>,
-    /// When the start was asked, and when the game was gone: the state files of this game were written in between.
-    pub played: (SystemTime, SystemTime),
-    /// Where the last message is kept.
-    pub keep: &'a Path,
+    /// The game's process, and when it was gone: the state files of this game were written in between.
+    pub played: Played,
+    pub gone: SystemTime,
+    /// The data folder now, where the last message is kept; None when it is not this launcher's to write.
+    pub data: &'a dyn Fn() -> Option<PathBuf>,
     pub channel: &'a str,
 }
 
@@ -149,7 +227,7 @@ pub struct Ended<'a> {
 pub enum Outcome {
     Off,
     NotReleased,
-    /// No mod was loaded, or the game left nothing to read, or its Kiln is no release's.
+    /// No mod was loaded, or the game left nothing to read that is surely its own, or its Kiln is no release's.
     Nothing,
     TooLong,
     /// The copy could not be written: what the player cannot look at does not go.
@@ -175,29 +253,48 @@ impl Outcome {
     }
 }
 
-/// Makes the message and keeps it, or says why there is none.
-fn prepare(ended: &Ended) -> Result<Vec<u8>, Outcome> {
-    // off means nothing is made either
-    if !ended.on {
+/// Makes the message, or says why there is none.
+fn make(ended: &Ended) -> Result<Vec<u8>, Outcome> {
+    // off means nothing is read or made either
+    if !(ended.on)() {
         return Err(Outcome::Off);
     }
     if !ended.released {
         return Err(Outcome::NotReleased);
     }
-    let fresh = counts::written_between(ended.played.0, ended.played.1);
+    let fresh = counts::written_between(ended.played.began, ended.gone);
     // the Kiln that ran: this game's boot.json, and the installed runtime's stamp for a test build's number
     if !fresh(&ended.game_dir.join(kiln_manage::paths::game::BOOT_JSON)) {
         return Err(Outcome::Nothing);
     }
     let boot = kiln_manage::state::read_boot(ended.game_dir).ok().flatten().ok_or(Outcome::Nothing)?;
+    // of this very start: a client's, the process seen (under Wine the file has the game's own number for it), and with
+    // the nonce it was started with
+    let nonce = boot.play_once.as_ref().and_then(|p| p.nonce.as_deref());
+    if boot.side != kiln_manage::manifest::RunSide::Client
+        || (cfg!(windows) && boot.pid != ended.played.pid)
+        || ended.played.nonce.as_deref().is_some_and(|n| nonce != Some(n))
+    {
+        return Err(Outcome::Nothing);
+    }
     let installed = kiln_manage::install::read_receipt(ended.game_dir).ok().flatten().map(|r| r.runtime.version);
     let kiln = kiln_version(&boot.kiln, installed.as_deref()).ok_or(Outcome::Nothing)?;
     let names = counts::Names::parse(NAMES).map_err(|_| Outcome::Nothing)?;
     let session = counts::Session { game_dir: ended.game_dir, to_host: ended.to_host, fresh: &fresh };
     let used = counts::summarize(&names, &session).ok_or(Outcome::Nothing)?;
-    let body = counts::message(&kiln, &used).ok_or(Outcome::TooLong)?;
-    kiln_manage::util::write_atomic(ended.keep, &body).map_err(|_| Outcome::NotKept)?;
-    Ok(body)
+    counts::message(&kiln, &used).ok_or(Outcome::TooLong)
+}
+
+/// Keeps `body` as the last message, unless the switch was turned off since (its save deletes the kept one under the same
+/// lock, so none comes back after it).
+fn keep(ended: &Ended, body: &[u8]) -> Result<(), Outcome> {
+    let _settings = crate::state::settings_write();
+    if !(ended.on)() {
+        return Err(Outcome::Off);
+    }
+    let file = (ended.data)().ok_or(Outcome::NotKept)?.join(LAST_FILE);
+    file.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(|_| Outcome::NotKept)?;
+    kiln_manage::util::write_atomic(&file, body).map_err(|_| Outcome::NotKept)
 }
 
 /// One `POST` of `body`: no retry, no redirect.
@@ -214,15 +311,15 @@ pub fn send(transport: &dyn Transport, url: &str, body: Vec<u8>) -> Outcome {
 
 /// The work after a game. `transport` is made only when there is something to send.
 pub fn after_game(ended: &Ended, transport: impl FnOnce() -> Box<dyn Transport>) -> Outcome {
-    let body = {
-        // the data folder is written here: a move of it waits
+    let kept = make(ended).and_then(|body| {
+        // the data folder is written here: a move of it waits (not for the reading before)
         let _writing = crate::state::writing();
-        match prepare(ended) {
-            Ok(body) => body,
-            Err(outcome) => return outcome,
-        }
-    };
-    send(transport().as_ref(), &url(ended.channel), body)
+        keep(ended, &body).map(|()| body)
+    });
+    match kept {
+        Ok(body) => send(transport().as_ref(), &url(ended.channel), body),
+        Err(outcome) => outcome,
+    }
 }
 
 static SESSIONS: std::sync::LazyLock<std::sync::Mutex<Sessions>> = std::sync::LazyLock::new(Default::default);
@@ -231,33 +328,38 @@ fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// This launcher started `game_id` (commands/launch.rs, where the game start is counted).
-pub fn asked(game_id: &str) {
-    sessions().asked(game_id, SystemTime::now());
+/// This launcher started `game_id` with its mods (commands/launch.rs `start_game`, once the start went out).
+pub fn asked(game_id: &str, start: Start) {
+    sessions().asked(game_id, start);
 }
 
-/// The watcher saw `game_id` start running.
-pub fn seen(game_id: &str) {
-    sessions().seen(game_id, SystemTime::now());
+/// The watcher saw `game_id` start running as `pid`.
+pub fn seen(game_id: &str, pid: u32) {
+    let marked = |mark: &str| kiln_manage::proc::has_env(pid, MARK, mark);
+    sessions().seen(game_id, &Process { pid, began: kiln_manage::proc::start_time(pid), marked: &marked });
 }
 
-/// The watcher saw `game` end: the summary and the one request, in their own thread.
-pub fn ended(game: &GameInstall) {
-    let Some(asked) = sessions().ended(&game.id) else { return };
+/// The watcher saw another process of `game_id` in the place of the one before.
+pub fn replaced(game_id: &str) {
+    sessions().replaced(game_id);
+}
+
+/// The watcher saw `game`, last running as `pid`, end: the summary and the one request, in their own thread.
+pub fn ended(game: &GameInstall, pid: u32) {
+    let Some(played) = sessions().ended(&game.id, pid) else { return };
     let (game, gone) = (game.clone(), SystemTime::now());
     let _ = std::thread::Builder::new().name("kiln-usage-counts".into()).spawn(move || {
-        let Ok(dirs) = crate::state::dirs() else { return };
-        // settings that cannot be read say nothing about the player's choice: send nothing then
-        let on = crate::state::read_settings().is_ok_and(|s| s.usage_counts);
         let to_host = |path: &str| kiln_manage::winpath::to_host(path, &game).ok();
         let outcome = after_game(
             &Ended {
                 released: this_build_is_released(),
-                on,
+                // settings that cannot be read say nothing about the player's choice: send nothing then
+                on: &|| crate::state::read_settings().is_ok_and(|s| s.usage_counts),
                 game_dir: &game.path,
                 to_host: &to_host,
-                played: (asked, gone),
-                keep: &dirs.root.join(LAST_FILE),
+                played,
+                gone,
+                data: &|| crate::state::dirs().ok().map(|d| d.root.clone()),
                 channel: crate::game_start::current_channel(),
             },
             || Box::new(kiln_manage::net::UreqTransport::with_timeouts(TIMEOUT, TIMEOUT)),
@@ -371,7 +473,7 @@ mod tests {
             );
             let dll = kiln_manage::usage_counts::build_test_assembly(
                 "zzassembly",
-                &[("Kiln.Api", "Kiln.PlayerJoinedEvent"), ("Kiln.Api", "Kiln.ZzOwnEvent")],
+                &[("Kiln.Api", "Kiln.PlayerJoinedEvent"), ("Kiln.Api", "Kiln.ZzOwnEvent"), ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind"), ("Kiln.Sigs", "Kiln.Sigs.Items.ZzOwn")],
                 &[],
             );
             game.write("zzfolder/zzassembly.dll", &dll);
@@ -384,13 +486,20 @@ mod tests {
             std::fs::write(path, bytes).unwrap();
         }
 
+        fn data(&self) -> PathBuf {
+            self.0.path().join("data")
+        }
+
         fn kept(&self) -> PathBuf {
-            self.0.path().join("data").join(LAST_FILE)
+            self.data().join(LAST_FILE)
         }
 
         /// The work after a game that ran just now, against `server`.
         fn ended(&self, released: bool, on: bool, server: &Server) -> Outcome {
-            std::fs::create_dir_all(self.0.path().join("data")).unwrap();
+            self.ended_as(released, &|| on, None, server)
+        }
+
+        fn ended_as(&self, released: bool, on: &dyn Fn() -> bool, nonce: Option<&str>, server: &Server) -> Outcome {
             let root = self.0.path().to_path_buf();
             let to_host = move |p: &str| p.strip_prefix("Z:\\").map(|rel| root.join(rel));
             let now = SystemTime::now();
@@ -401,8 +510,10 @@ mod tests {
                     on,
                     game_dir: self.0.path(),
                     to_host: &to_host,
-                    played: (now - Duration::from_secs(60), now),
-                    keep: &self.kept(),
+                    // (boot.json's own number for the process)
+                    played: Played { pid: 1, began: now - Duration::from_secs(60), nonce: nonce.map(str::to_string) },
+                    gone: now,
+                    data: &|| Some(self.data()),
                     channel: "beta",
                 },
                 move || Box::new(Loopback(port)),
@@ -430,7 +541,7 @@ mod tests {
             assert!(!released(Some(""), v) && !released(Some("0"), v), "{v}");
         }
         // what a build of a tree calls itself, and what is no version of Kiln's
-        for v in ["0.2.0-dev", "1.0.1-dev", "0.2.0-dev.33.27.local", "1.0.0.local", "1.0.0-beta.1", "1.0.0+x", "1.0", "", "1.0.0-dev.", "1.0.0-dev.1.2.3"] {
+        for v in ["0.2.0-dev", "1.0.1-dev", "0.2.0-dev.33.27.local", "1.0.0.local", "1.0.0-beta.1", "1.0.0+x", "1.0", "", "1.0.0-dev.", "1.0.0-dev.1.2.3", "1.0.76561198"] {
             assert!(!released(Some("1"), v), "{v:?}");
         }
         assert!(!this_build_is_released(), "a test build never sends");
@@ -438,7 +549,7 @@ mod tests {
 
     #[test]
     fn release_sh_marks_only_a_build_that_may_be_published() {
-        let sh = include_str!("../../../tools/release/release.sh");
+        let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/release/release.sh")).unwrap();
         assert!(sh.contains("\nunset KILN_LAUNCHER_RELEASED\n"), "never inherited from the caller");
         assert!(sh.contains("\nif ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi\n"), "only with --to-publish");
         assert!(sh.contains("--env KILN_LAUNCHER_RELEASED "), "the Linux build container gets it");
@@ -478,11 +589,11 @@ mod tests {
             [format!("Content-Length: {}", body.len()), "Content-Type: application/json".to_string(), "Host: frostdev.io".to_string(), format!("User-Agent: {AGENT}")],
             "no cookie, no credential, nothing else"
         );
-        assert_eq!(body, r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"api":{"Kiln.Api":1},"events":{"Kiln.PlayerJoinedEvent":1}},"other":{"events":1}}"#);
+        assert_eq!(body, r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"hooks":{"items/AttrFind":1}}}"#);
         for secret in SECRETS {
             assert!(!request.to_lowercase().contains(secret), "{secret} is in {request}");
         }
-        assert_eq!(last(&game.0.path().join("data")).as_deref(), Some(body), "what Settings shows is what went out");
+        assert_eq!(last(&game.data()).as_deref(), Some(body), "what Settings shows is what went out");
     }
 
     #[test]
@@ -490,7 +601,7 @@ mod tests {
         let (game, server) = (Game::new(), Server::answering(NO_CONTENT));
         for (released, on, want) in [(true, false, Outcome::Off), (false, true, Outcome::NotReleased), (false, false, Outcome::Off)] {
             assert_eq!(game.ended(released, on, &server), want);
-            assert_eq!(last(&game.0.path().join("data")), None, "{want:?}: a message was made");
+            assert_eq!(last(&game.data()), None, "{want:?}: a message was made");
         }
         assert_eq!(server.requests(), Vec::<String>::new());
     }
@@ -543,26 +654,126 @@ mod tests {
     }
 
     #[test]
+    fn a_boot_that_is_not_this_starts_sends_nothing() {
+        let server = Server::answering(NO_CONTENT);
+        let boot = |side: &str, nonce: &str| {
+            format!(r#"{{"format":1,"kiln":"1.0.0","pid":1,"written":"2026-01-01T00:00:00Z","side":"{side}","hooks":true,"profile":{{"mode":"once"}},"playOnce":{{"mode":"profile","nonce":"{nonce}"}}}}"#)
+        };
+        let game = Game::new();
+        game.write("kiln/state/boot.json", boot("client", "aa").as_bytes());
+        assert_eq!(game.ended_as(true, &|| true, Some("bb"), &server), Outcome::Nothing, "another start's profile");
+        game.write("kiln/state/boot.json", boot("server", "aa").as_bytes());
+        assert_eq!(game.ended_as(true, &|| true, Some("aa"), &server), Outcome::Nothing, "a dedicated server");
+        assert_eq!(server.requests(), Vec::<String>::new());
+        game.write("kiln/state/boot.json", boot("client", "aa").as_bytes());
+        assert_eq!(game.ended_as(true, &|| true, Some("aa"), &server), Outcome::Sent);
+    }
+
+    #[test]
+    fn a_switch_turned_off_while_the_message_is_made_keeps_and_sends_nothing() {
+        let (game, server) = (Game::new(), Server::answering(NO_CONTENT));
+        let asked = std::cell::Cell::new(0);
+        let on = || asked.replace(asked.get() + 1) == 0;
+        assert_eq!(game.ended_as(true, &on, None, &server), Outcome::Off);
+        assert_eq!((last(&game.data()), server.requests().len()), (None, 0));
+    }
+
+    #[test]
+    fn turning_it_off_deletes_the_last_message_and_outlives_what_drops_the_setting() {
+        let (game, server) = (Game::new(), Server::answering(NO_CONTENT));
+        assert_eq!(game.ended(true, true, &server), Outcome::Sent);
+        let data = game.data();
+        assert!(last(&data).is_some() && !turned_off(&data));
+        let mut s = crate::commands::app::LauncherSettings { usage_counts: false, ..Default::default() };
+        keep_choice(&data, &mut s, true).unwrap();
+        assert!(last(&data).is_none() && turned_off(&data) && !s.usage_counts);
+        // a file that lost the setting (an older launcher's save, a copy put back) reads as off
+        let old: crate::commands::app::LauncherSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.usage_counts && !crate::state::with_choices(&data, old).usage_counts);
+        // the player turns it on again
+        s.usage_counts = true;
+        keep_choice(&data, &mut s, true).unwrap();
+        assert!(s.usage_counts && !turned_off(&data));
+        // a save over a settings file that cannot be read: it may have said "off"
+        keep_choice(&data, &mut s, false).unwrap();
+        assert!(!s.usage_counts && turned_off(&data));
+    }
+
+    fn process(pid: u32, began: SystemTime, marked: &dyn Fn(&str) -> bool) -> Process<'_> {
+        Process { pid, began: Some(began), marked }
+    }
+
+    #[test]
     fn only_a_game_this_launcher_started_and_saw_end_and_once() {
         let t0 = SystemTime::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
+        let steam = |asked: u64| Start { asked: at(asked), by: By::Steam, nonce: None };
+        let no = |_: &str| false;
         let mut s = Sessions::default();
-        s.seen("a", at(1));
-        assert_eq!(s.ended("a"), None, "started without the launcher");
-        s.asked("a", at(10));
-        assert_eq!(s.ended("a"), None, "not seen running yet");
-        s.seen("b", at(11));
-        assert_eq!(s.ended("b"), None, "another game");
-        s.seen("a", at(70));
-        s.asked("a", at(80));
-        assert_eq!(s.ended("a"), Some(at(10)), "a second Play while it runs keeps the first start");
-        assert_eq!(s.ended("a"), None, "one message a game");
-        s.seen("a", at(100));
-        assert_eq!(s.ended("a"), None, "the next game was not started here");
-        // Steam never started it, and hours later the player did, without the launcher
-        s.asked("a", at(200));
-        s.seen("a", at(200) + START_WINDOW + Duration::from_secs(1));
-        assert_eq!(s.ended("a"), None);
+        s.seen("a", &process(1, at(1), &no));
+        assert_eq!(s.ended("a", 1), None, "started without the launcher");
+        s.asked("a", steam(10));
+        assert_eq!(s.ended("a", 1), None, "not seen running yet");
+        s.seen("b", &process(2, at(11), &no));
+        assert_eq!(s.ended("b", 2), None, "another game, at the same time");
+        s.seen("a", &process(3, at(25), &no));
+        assert_eq!(s.ended("a", 3), Some(Played { pid: 3, began: at(25), nonce: None }));
+        assert_eq!(s.ended("a", 3), None, "one message a game");
+        s.seen("a", &process(4, at(30), &no));
+        assert_eq!(s.ended("a", 4), None, "the next game was not started here");
+    }
+
+    /// Steam never started the launcher's game and the player starts it from Steam: longer than the window after, it is
+    /// known to be theirs.
+    #[test]
+    fn a_start_that_never_began_is_not_taken_for_the_players_own() {
+        let t0 = SystemTime::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let no = |_: &str| false;
+        for (began, ours) in [(8, false), (9, true), (40, true), (41, false), (600, false)] {
+            let mut s = Sessions::default();
+            s.asked("a", Start { asked: at(10), by: By::Steam, nonce: None });
+            // (whole seconds: SLACK before, none after)
+            s.seen("a", &process(1, at(began) - Duration::from_millis(1), &no));
+            assert_eq!(s.ended("a", 1).is_some(), ours, "{began}");
+        }
+        // and it stays theirs: the start that was asked is over once a game was seen
+        let mut s = Sessions::default();
+        s.asked("a", Start { asked: at(10), by: By::Steam, nonce: None });
+        s.seen("a", &process(1, at(100), &no));
+        s.seen("a", &process(2, at(12), &no));
+        assert_eq!(s.ended("a", 2), None);
+        // a process whose start cannot be told
+        s.asked("a", Start { asked: at(10), by: By::Steam, nonce: None });
+        s.seen("a", &Process { pid: 1, began: None, marked: &no });
+        assert_eq!(s.ended("a", 1), None);
+    }
+
+    #[test]
+    fn a_direct_start_is_told_by_its_process() {
+        let t0 = SystemTime::now();
+        let start = || Start { asked: t0, by: By::Direct { pid: 7, mark: "m1".into() }, nonce: None };
+        let run = |pid: u32, mark: &'static str| {
+            let mut s = Sessions::default();
+            s.asked("a", start());
+            s.seen("a", &process(pid, t0 + Duration::from_secs(120), &|m| m == mark));
+            s.ended("a", pid).is_some()
+        };
+        // Windows: the process itself; Linux: what the runner's child carries
+        assert!(run(7, "m1"));
+        assert!(!run(8, "m2"), "the player's own start of the same copy");
+        assert_eq!(run(7, "m2"), cfg!(windows));
+    }
+
+    #[test]
+    fn a_game_that_was_started_again_in_a_moment_is_not_the_launchers() {
+        let t0 = SystemTime::now();
+        let no = |_: &str| false;
+        let mut s = Sessions::default();
+        s.asked("a", Start { asked: t0, by: By::Steam, nonce: None });
+        s.seen("a", &process(1, t0, &no));
+        s.replaced("a");
+        assert_eq!((s.ended("a", 1), s.ended("a", 2)), (None, None));
     }
 
     #[test]
