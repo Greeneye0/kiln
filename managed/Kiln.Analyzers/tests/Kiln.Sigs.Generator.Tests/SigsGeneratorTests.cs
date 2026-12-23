@@ -69,20 +69,72 @@ public sealed class SigsGeneratorTests
         Assert.Empty(shipped.Except(Listed()).Order(StringComparer.Ordinal));  // released, not listed: KILN_SIGS_REGEN=1
     }
 
+    // Every way a released function can change, one at a time. (A descriptor has no in/ref: an argument by reference is a
+    // pointer, u16* a typed one; a returned struct can move into a hidden buffer.)
+    const string Item = "{'name': 'item', 'type': 'keen::Item*'}", Amount = "{'name': 'amount', 'type': 'u32'}", Out = "{'name': 'accessor', 'type': 'u16*'}";
+
+    static SigsModel OneSig(string body, string more = "") => SigsModel.Parse([("s.json",
+        ("{ 'structs': {'Pair': {'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}, {'name': 'b', 'type': 'f32', 'offset': 4}]}}, " +
+         "'sigs': { 'items/Count': { " + body + " }" + more + " } }").Replace('\'', '"'))]);
+
     [Theory]
-    [InlineData("\"args\": [{\"name\": \"item\", \"type\": \"u32\"}]")]      // another argument type
-    [InlineData("\"args\": [{\"name\": \"item\", \"type\": \"ptr\"}, {\"name\": \"n\", \"type\": \"u8\"}]")]  // one more
-    [InlineData("\"ret\": \"u32\", \"args\": [{\"name\": \"item\", \"type\": \"ptr\"}]")]  // another return
+    [InlineData("'ret': 'u32', 'args': [{'name': 'item', 'type': 'u32'}, " + Amount + ", " + Out + "], 'invoke': 'any'")]   // an argument's type
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", {'name': 'amount', 'type': 's32'}, " + Out + "], 'invoke': 'any'")]   // ... its sign alone
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + ", {'name': 'accessor', 'type': 'ptr'}], 'invoke': 'any'")]  // a typed pointer
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + ", {'name': 'accessor', 'type': 'u16'}], 'invoke': 'any'")]  // by value, no pointer
+    [InlineData("'ret': 'u32', 'args': [" + Amount + ", " + Item + ", " + Out + "], 'invoke': 'any'")]                      // the order
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", {'name': 'count', 'type': 'u32'}, " + Out + "], 'invoke': 'any'")]    // an argument's name
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + ", " + Out + ", {'name': 'n', 'type': 'u8'}], 'invoke': 'any'")]  // one more
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + "], 'invoke': 'any'")]                                   // one less
+    [InlineData("'ret': 'u64', 'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'any'")]                      // the return
+    [InlineData("'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'any'")]                                    // ... none any more
+    [InlineData("'sret': 'Pair', 'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'any'")]                    // ... in a hidden buffer
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'tick'")]                     // where it may be called
+    [InlineData("'ret': 'u32', 'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'none'")]                     // ... not at all
     public void AChangedShapeOfAReleasedFunctionSaysWhatToDo(string now)
     {
-        SigsModel Model(string body) => SigsModel.Parse([("s.json", "{ \"sigs\": { \"items/Count\": { " + body + " } } }")]);
-        var released = SigsEmitter.Shapes(Model("\"args\": [{\"name\": \"item\", \"type\": \"keen::Item*\"}]")).ToList();
-        Assert.Empty(SigsEmitter.ReleasedProblems(Model("\"args\": [{\"name\": \"item\", \"type\": \"keen::Other*\"}]"), released));  // nint either way
-        var said = Assert.Single(SigsEmitter.ReleasedProblems(Model(now), released));
-        Assert.Contains("Kiln.Sigs.Items.Count was released as", said);
+        const string was = "'ret': 'u32', 'args': [" + Item + ", " + Amount + ", " + Out + "], 'invoke': 'any'";
+        var released = SigsEmitter.Shapes(OneSig(was)).ToList();
+        Assert.Empty(SigsEmitter.ReleasedProblems(OneSig(was.Replace("keen::Item*", "keen::Other*")), released));  // nint either way
+        Assert.Empty(OneSig(now).Problems);
+        var said = Assert.Single(SigsEmitter.ReleasedProblems(OneSig(now), released));
+        Assert.StartsWith("Kiln.Sigs.Items.Count was released as `sig Items.Count ", said);
         Assert.Contains("never changes", said);
-        Assert.Contains("under a new symbol name", said);
-        Assert.Contains("its sigdb description is gone", Assert.Single(SigsEmitter.ReleasedProblems(Model(now), ["sig Items.Gone symbol=items/Gone"])));
+        Assert.Contains("put the description of \"items/Count\" back", said);
+        Assert.Contains("as \"items/Count2\", which becomes the new type Kiln.Sigs.Items.Count2", said);
+        Assert.Contains("KILN_SIGS_REGEN=1", said);
+        Assert.Contains("hold sig/items/Count in", said);
+        // a second change after Count2: the next free name
+        Assert.Contains("\"items/Count3\"", Assert.Single(SigsEmitter.ReleasedProblems(OneSig(now, ", 'items/Count2': { " + was + " }"), released)));
+        Assert.Contains("its sigdb description is gone", Assert.Single(SigsEmitter.ReleasedProblems(OneSig(now), ["sig Items.Gone symbol=items/Gone"])));
+    }
+
+    // a renamed function: the released type is gone, which is a change too
+    [Fact]
+    public void ARenamedReleasedFunctionIsAProblem()
+    {
+        SigsModel Model(string symbol) => SigsModel.Parse([("s.json", "{ \"sigs\": { \"" + symbol + "\": { \"args\": [] } } }")]);
+        var released = SigsEmitter.Shapes(Model("items/Count")).ToList();
+        Assert.Contains("its sigdb description is gone", Assert.Single(SigsEmitter.ReleasedProblems(Model("items/CountAll"), released)));
+        // the same C# name from another symbol (the symbol is a constant of the type)
+        Assert.Contains("symbol=items/count", Assert.Single(SigsEmitter.ReleasedProblems(Model("items/count"), released)));
+    }
+
+    [Theory]
+    [InlineData("'size': 12, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}, {'name': 'b', 'type': 'f32', 'offset': 4}]")]  // the size
+    [InlineData("'size': 8, 'align': 8, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}, {'name': 'b', 'type': 'f32', 'offset': 4}]")]   // the alignment
+    [InlineData("'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'u32', 'offset': 0}, {'name': 'b', 'type': 'f32', 'offset': 4}]")]   // a field's type
+    [InlineData("'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}, {'name': 'c', 'type': 'f32', 'offset': 4}]")]   // a field's name
+    [InlineData("'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 4}, {'name': 'b', 'type': 'f32', 'offset': 0}]")]   // their places
+    [InlineData("'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}]")]                                              // one less
+    public void AChangedReleasedStructSaysWhatToDo(string now)
+    {
+        SigsModel Model(string body) => SigsModel.Parse([("s.json", ("{ 'structs': {'Pair': {" + body + "}} }").Replace('\'', '"'))]);
+        var released = SigsEmitter.Shapes(Model("'size': 8, 'align': 4, 'fields': [{'name': 'a', 'type': 'f32', 'offset': 0}, {'name': 'b', 'type': 'f32', 'offset': 4}]")).ToList();
+        Assert.Single(released);
+        var said = Assert.Single(SigsEmitter.ReleasedProblems(Model(now), released));
+        Assert.StartsWith("Kiln.Sigs.Pair was released as `struct Pair ", said);
+        Assert.Contains("\"Pair2\"", said);
     }
 
     [Fact]

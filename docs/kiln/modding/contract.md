@@ -224,7 +224,8 @@ changes a function's shape:
   cannot tell the two shapes apart (f32 against f64, say), the build's record holds `sig/<symbol>`
   ([sigport.md](../sigport.md#holds));
 - the new shape gets a new symbol name (the released one with `2` behind it, `items/GetItemVolume2`), which becomes a new
-  type beside the old one. A changed struct gets a new name in `"structs"` the same way.
+  type beside the old one. A changed struct gets a new name in `"structs"` the same way, and so does every function that
+  uses the new layout.
 
 A mod that wants both builds asks each type's `Capability` and uses the one that is on. The released types and their
 shapes are listed in `managed/services/Kiln.Sigs/Sigs.released.txt`; `Kiln.Sigs.Generator.Tests` compares every line
