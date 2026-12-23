@@ -15,7 +15,7 @@ terms were matched to Enshrouded's own Spanish texts (es-ES), read from the game
 (tools/kfc): *el Velo*, *Vigor*, *Diseños*, *espacio*, *mesa de trabajo*, and the world settings' names. "Answered"
 under each question says what changed.
 
-Files: `launcher/src/i18n/es.json` (5,845 of 6,863 texts; newer ones show in English until translated) and
+Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English until translated) and
 `runtime/locales/es.json` (926 of 971). Plural forms written: `one`, `other`.
 
 ## Address form and style
@@ -95,6 +95,19 @@ Files: `launcher/src/i18n/es.json` (5,845 of 6,863 texts; newer ones show in Eng
 | drop-in folders | carpetas drop-in |
 | sign in | iniciar sesión |
 | endorsements (Nexus) | recomendaciones |
+| computer | PC ("equipo" where the text also means a Mac; never "ordenador") |
+| data pack; a Crucible pack or a Pack Studio pack; a runtime bundle | paquete de datos; pack; paquete de runtime |
+| runtime part ("Kiln's {part} part") | componente |
+| ability / skill | aptitud / habilidad |
+| perk / buff (lists of game data) | ventaja / efecto |
+| admin powers; Powers | poderes de admin; Poderes |
+| zone; safe zone; PvP zone | zona; zona segura; zona PvP |
+| spawner / raid / summon | generador / incursión / invocar |
+| combat tally; kills (column) | recuento de combate; víctimas |
+| server characters (menu entry: Characters) | personajes del servidor (Personajes) |
+| Keep / Reset / Set (a part of a character profile) | Conservar / Reiniciar / Fijar |
+| Locked for players (tab) | Bloqueos |
+| New zone here… (the map's menu) | Nueva zona aquí… |
 
 Names stay as they are: Kiln, ShroudForge, EMF, EML, SET, Flame (the loader), Greeneye, Enshwick, XHL-Core,
 shroudlink, Shroudtopia, Ember, Steam, Proton, Wine, Discord, Nexus Mods, GitHub, DLSS, FSR, XeSS, file names, keys.
