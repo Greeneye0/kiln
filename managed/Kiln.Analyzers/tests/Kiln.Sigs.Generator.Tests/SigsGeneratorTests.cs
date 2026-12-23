@@ -45,10 +45,52 @@ public sealed class SigsGeneratorTests
         Assert.Empty(SigsEmitter.Clashes(m));
     }
 
+    static readonly string ReleasedList = Path.Combine(Repo, "managed", "services", "Kiln.Sigs", "Sigs.released.txt");
+
+    // The released types: a line per class and struct a release has shipped. PublicAPI.Shipped.txt names them; this list
+    // keeps their shapes. A graduation adds the new ones (KILN_SIGS_REGEN=1); a line that is there is never rewritten.
+    [Fact]
+    public void NoReleasedTypeChanged()
+    {
+        var model = SigsModel.Parse(CoreFiles());
+        var shipped = File.ReadAllLines(Path.Combine(Repo, "managed", "services", "Kiln.Sigs", "PublicAPI.Shipped.txt"))
+            .Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^Kiln\.Sigs\.(\w+(\.\w+)?)$"))
+            .Where(m => m.Success).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var released = File.ReadAllLines(ReleasedList).ToList();
+        HashSet<string> Listed() => released.Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split(' ')[1]).ToHashSet(StringComparer.Ordinal);
+        if (Environment.GetEnvironmentVariable("KILN_SIGS_REGEN") == "1")
+        {
+            var listed = Listed();
+            var add = SigsEmitter.Shapes(model).Where(l => shipped.Contains(l.Split(' ')[1]) && !listed.Contains(l.Split(' ')[1])).ToList();
+            if (add.Count > 0) File.AppendAllLines(ReleasedList, add);
+            released.AddRange(add);
+        }
+        Assert.Empty(SigsEmitter.ReleasedProblems(model, released));
+        Assert.Empty(shipped.Except(Listed()).Order(StringComparer.Ordinal));  // released, not listed: KILN_SIGS_REGEN=1
+    }
+
+    [Theory]
+    [InlineData("\"args\": [{\"name\": \"item\", \"type\": \"u32\"}]")]      // another argument type
+    [InlineData("\"args\": [{\"name\": \"item\", \"type\": \"ptr\"}, {\"name\": \"n\", \"type\": \"u8\"}]")]  // one more
+    [InlineData("\"ret\": \"u32\", \"args\": [{\"name\": \"item\", \"type\": \"ptr\"}]")]  // another return
+    public void AChangedShapeOfAReleasedFunctionSaysWhatToDo(string now)
+    {
+        SigsModel Model(string body) => SigsModel.Parse([("s.json", "{ \"sigs\": { \"items/Count\": { " + body + " } } }")]);
+        var released = SigsEmitter.Shapes(Model("\"args\": [{\"name\": \"item\", \"type\": \"keen::Item*\"}]")).ToList();
+        Assert.Empty(SigsEmitter.ReleasedProblems(Model("\"args\": [{\"name\": \"item\", \"type\": \"keen::Other*\"}]"), released));  // nint either way
+        var said = Assert.Single(SigsEmitter.ReleasedProblems(Model(now), released));
+        Assert.Contains("Kiln.Sigs.Items.Count was released as", said);
+        Assert.Contains("never changes", said);
+        Assert.Contains("under a new symbol name", said);
+        Assert.Contains("its sigdb description is gone", Assert.Single(SigsEmitter.ReleasedProblems(Model(now), ["sig Items.Gone symbol=items/Gone"])));
+    }
+
     [Fact]
     public void KilnSigsIsTheEmittersOutputOfTheCoresDescriptors()
     {
-        var text = SigsEmitter.Emit(SigsModel.Parse(CoreFiles()), SigsEmitter.DefaultRoot, isPublic: true, origin: KilnSigsOrigin);
+        var model = SigsModel.Parse(CoreFiles());
+        if (File.Exists(ReleasedList)) Assert.Empty(SigsEmitter.ReleasedProblems(model, File.ReadAllLines(ReleasedList)));
+        var text = SigsEmitter.Emit(model, SigsEmitter.DefaultRoot, isPublic: true, origin: KilnSigsOrigin);
         if (Environment.GetEnvironmentVariable("KILN_SIGS_REGEN") == "1") File.WriteAllText(KilnSigsSource, text);
         Assert.True(File.ReadAllText(KilnSigsSource) == text,
             $"{KilnSigsSource} is not the generator's output of the core's descriptors: run KILN_SIGS_REGEN=1 dotnet test " +

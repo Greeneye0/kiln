@@ -16,7 +16,7 @@ namespace Kiln.Sigs.Generator;
 /// returned by value); and one struct per <c>"structs"</c> block in <c>&lt;root&gt;</c>. Used by the generator (a mod's own
 /// fragment) and for Kiln.Sigs (the core's descriptors, committed; a test compares).
 /// </summary>
-internal static class SigsEmitter
+internal static partial class SigsEmitter
 {
     public const string DefaultRoot = "Kiln.Sigs";
 
@@ -196,6 +196,14 @@ internal static class SigsEmitter
         }
     }
 
+    private static string FieldType(string type) => type switch
+    {
+        "s8" => "sbyte", "u8" => "byte", "s16" => "short", "u16" => "ushort", "s32" => "int", "u32" => "uint",
+        "s64" => "long", "u64" => "ulong", "f32" => "float", "f64" => "double",
+        "bool" => "byte",  // the game's bool byte as it is (a value other than 0 or 1 stays visible)
+        _ => "nint",       // ptr, T*
+    };
+
     private static void EmitStruct(StringBuilder sb, SigStruct s, string vis)
     {
         var name = Pascal(s.Name);
@@ -211,13 +219,7 @@ internal static class SigsEmitter
         {
             var fname = Pascal(f.Name);
             while (!used.Add(fname)) fname += "_";
-            var type = f.Type switch
-            {
-                "s8" => "sbyte", "u8" => "byte", "s16" => "short", "u16" => "ushort", "s32" => "int", "u32" => "uint",
-                "s64" => "long", "u64" => "ulong", "f32" => "float", "f64" => "double",
-                "bool" => "byte",  // the game's bool byte as it is (a value other than 0 or 1 stays visible)
-                _ => "nint",       // ptr, T*
-            };
+            var type = FieldType(f.Type);
             sb.AppendLine($"        /// <summary><c>{Xml(f.Name)}</c> ({Xml(f.Type)}) at +0x{f.Offset:x}.</summary>");
             sb.AppendLine($"        [global::System.Runtime.InteropServices.FieldOffset({f.Offset})] public {type} {fname};");
         }

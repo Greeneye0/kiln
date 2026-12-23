@@ -1,0 +1,24 @@
+# The Kiln.Sigs types a release has shipped, with their shapes. A released type never changes: a game update that changes a
+# function's shape gets a new name (docs/kiln/modding/contract.md, "Typed game functions"). Kiln.Sigs.Generator.Tests checks
+# every line; KILN_SIGS_REGEN=1 appends the types a release added to PublicAPI.Shipped.txt. Never edit or remove a line.
+struct AttrRef size=16 align=8 fields=Error:byte@0,Reserved:uint@4,Attr:nint@8
+struct OptS32 size=8 align=4 fields=Value:int@0,Has:byte@4
+struct WeatherSample size=16 align=4 fields=F0:float@0,F1:float@4,F2:float@8,F3:float@12
+sig Core.GetComponent symbol=GetComponent returns=void(Void 0) invoke=tick args=output:nint(Ptr 8),world:nint(Ptr 8),componentHash:uint(U32 4),entity:uint(U32 4)
+sig Abilities.RegisterNative symbol=abilities/RegisterNative returns=bool(Bool 1) invoke=none args=registry:nint(Ptr 8),hash:uint(U32 4),fn:nint(Ptr 8),name:nint(Ptr 8),argc:byte(U8 1)
+sig Items.AttrChanged symbol=items/AttrChanged returns=void(Void 0) invoke=none args=component:nint(Ptr 8),registry:nint(Ptr 8)
+sig Items.AttrFind symbol=items/AttrFind returns=AttrRef(Struct 16 hidden-buffer) invoke=tick args=attribute:uint(U32 4),registry:nint(Ptr 8)
+sig Items.GetItemVolume symbol=items/GetItemVolume returns=OptS32(Struct 8 hidden-buffer) invoke=any args=item:nint(Ptr 8)
+sig Routines.BaseAdoption symbol=routines/BaseAdoption returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8)
+sig Routines.DecideTask symbol=routines/DecideTask returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8),phase:byte(U8 1)
+sig Routines.FinishState symbol=routines/FinishState returns=bool(Bool 1) invoke=none args=ctx:nint(Ptr 8),condition:byte(U8 1)
+sig Routines.ProcessCommands symbol=routines/ProcessCommands returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8)
+sig Routines.SetDecision symbol=routines/SetDecision returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8),decision:byte(U8 1)
+sig Routines.SetState symbol=routines/SetState returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8),state:byte(U8 1)
+sig Routines.SleepCheck symbol=routines/SleepCheck returns=bool(Bool 1) invoke=none args=ctx:nint(Ptr 8)
+sig Routines.VillagerWorker symbol=routines/VillagerWorker returns=void(Void 0) invoke=none args=ctx:nint(Ptr 8)
+sig Rules.QuatRotate symbol=rules/QuatRotate returns=nint(Ptr 8) invoke=any args=output:nint(Ptr 8),rotation:nint(Ptr 8),vector:nint(Ptr 8)
+sig Time.GetGameTime symbol=time/GetGameTime returns=long(S64 8) invoke=tick args=daytime:nint(Ptr 8),ecsNow:long(S64 8)
+sig Time.SetTimeScale symbol=time/SetTimeScale returns=void(Void 0) invoke=tick args=daytime:nint(Ptr 8),scale:float(F32 4),ecsNow:long(S64 8)
+sig Weather.SampleAt symbol=weather/SampleAt returns=WeatherSample(Struct 16 hidden-buffer) invoke=tick args=weather:nint(Ptr 8),at:nint(Ptr 8),now:long(S64 8)
+sig World.ReadOther symbol=world/ReadOther returns=nint(Ptr 8) invoke=none args=output:nint(Ptr 8),storage:nint(Ptr 8),accessor:ushort*(Ptr 8),entity:uint(U32 4)
