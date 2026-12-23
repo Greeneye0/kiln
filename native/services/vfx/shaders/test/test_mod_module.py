@@ -128,6 +128,15 @@ class OlderModules(unittest.TestCase):
         self.assertEqual(report["abi"], "1")   # it reads nothing new, so it is built in the form older Kilns link too
         self.assertEqual(probed(Sim(code)), probed(Sim((ABI1 / "probe.linked-33.27.spv").read_bytes())))
 
+    @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
+    def test_the_same_source_built_today_is_33_27s_module(self):
+        then = (ABI1 / "probe.spv").read_bytes()
+        now, report = hooks.build((ABI1 / "probe.hlsl").read_text(), "probe")
+        self.assertTrue(report["ok"], report)
+        if now[8:12] != then[8:12]:   # the compiler's own version, in the module's header
+            self.skipTest("another glslang than the one that built the module of 33.27")
+        self.assertEqual(now, then)
+
 
 @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
 class Context(unittest.TestCase):

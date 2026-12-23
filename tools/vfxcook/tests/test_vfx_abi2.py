@@ -235,6 +235,21 @@ class ModModule(Base):
         (mod / "shaders" / "eye.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
                                                  'void up(inout KilnSprite s, KilnContext c) { s.velocity += c.cameraForward * c.dt; }\n'
                                                  '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # what it reads counts wherever it is written: in a helper, behind a macro
+        (mod / "shaders" / "helper.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                    'float strength(KilnContext c) { return c.numbers1.w; }\n'
+                                                    'float3 push(KilnContext c) { return c.wind * strength(c); }\n'
+                                                    'void up(inout KilnSprite s, KilnContext c) { s.velocity += push(c); }\n'
+                                                    '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        (mod / "shaders" / "macro.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                   '#define ORDER(ctx) ((float)(ctx).index)\n'
+                                                   'void up(inout KilnSprite s, KilnContext c) { KilnContext mine = c; s.aux = ORDER(mine); }\n'
+                                                   '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # names like the new ones that are the hook's own are nothing new
+        (mod / "shaders" / "own.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                 'struct Mine { uint index; float4 numbers0; };\n'
+                                                 'void up(inout KilnSprite s, KilnContext c) { Mine m; m.index = 2u; m.numbers0 = c.user0; s.aux = m.index * m.numbers0.x; }\n'
+                                                 '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
         p = run("shader", "build", "--mod", mod, "--linked", ok=(1,))
         r = {Path(x["source"]).name: x for x in json.loads(p.stdout)}
         self.assertTrue(r["good.hlsl"]["ok"], r)
@@ -250,6 +265,13 @@ class ModModule(Base):
         self.assertIn(b"kiln-vfx-hooks-2", (mod / "shaders/build/eye.spv").read_bytes())
         self.assertIn("reads cameraForward,", r["eye.hlsl"]["note"])
         self.assertIn(">=0.2.0-dev.33.28", r["eye.hlsl"]["note"])
+        for name, reads in (("helper", "numbers1"), ("macro", "index")):
+            self.assertTrue(r[f"{name}.hlsl"]["ok"], r)
+            self.assertIn(b"kiln-vfx-hooks-2", (mod / f"shaders/build/{name}.spv").read_bytes())
+            self.assertIn(f"reads {reads},", r[f"{name}.hlsl"]["note"])
+        self.assertTrue(r["own.hlsl"]["ok"], r)
+        self.assertIn(b"kiln-vfx-hooks-1", (mod / "shaders/build/own.spv").read_bytes())
+        self.assertNotIn("note", r["own.hlsl"])
         self.assertEqual(list((mod / "shaders/build").glob("*.tmp")), [])
         self.assertTrue((mod / "shaders/build/good.linked.spv").exists())
 

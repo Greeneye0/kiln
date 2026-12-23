@@ -523,6 +523,16 @@ class Aligned(unittest.TestCase):
         self.assertAt((front, top), self.UP)
         self.assertAlmostEqual(top[1], 0.0, 4)
 
+    def test_across_the_way_it_moves_while_drag_all_but_stops_it(self):
+        block = sprite_block(life=(5, 5), speed=(3.0, 3.0), drag=5.0, flags=P["KS_FLAG_ALIGN_ACROSS"])
+        w = World(pair(emitter_block(duration=0.001, burst=1), block), position=(0.0, 0.0, 0.0))
+        w.set_frame(camera_position=(0.0, 40.0, 0.0))
+        for _ in range(180):   # 3 s: a millionth of a metre a second is left, still up
+            w.tick()
+        self.assertTrue(w.draws())
+        for a, b in zip(rotate(w.draws()[0]["rotation"], (0.0, 0.0, -1.0)), self.UP):
+            self.assertAlmostEqual(a, b, 4)
+
     def test_across_the_effects_forward_while_it_stands(self):
         self.assertAt(self.placed(P["KS_FLAG_ALIGN_ACROSS"], (0.0, 0.0, -5.0)), (0.0, 0.0, -1.0), self.UP)
 

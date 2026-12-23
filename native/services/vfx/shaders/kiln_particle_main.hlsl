@@ -177,7 +177,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
                         normal = s.velocity;
                         // not a ?: — that reads both sides, and a block without the flag ends before KS_SPIN_AXIS
                         if ((spriteFlags & KS_FLAG_SPIN_AXIS) != 0) normal = kQuatRotate(c.rotation, kParamF3(p.params + KS_SPIN_AXIS));
-                        if (dot(normal, normal) < 1.0e-8f) normal = top;               // no speed: across the effect's forward
+                        if (dot(normal, normal) < 1.0e-30f) normal = top;              // no speed: across the effect's forward (one that drag slows keeps its way)
                         normal = normalize(normal);
                         top = float3(0.0f, 1.0f, 0.0f);
                     }
