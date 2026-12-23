@@ -21,6 +21,8 @@ import math
 import struct
 import wave
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
+
 FRAMES_PER_SECOND = 48000
 SLICE_LEN = 20
 CHANNELS = {"Mono": 1, "Stereo": 2, "Quadrophonic": 4, "FiveDotOne": 6, "SevenDotOne": 8}

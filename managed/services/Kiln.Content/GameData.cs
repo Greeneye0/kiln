@@ -1630,10 +1630,12 @@ internal static unsafe partial class GameDataMissing
 
     /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines
     /// and has none yet.</summary>
-    internal static void BeforeLoad(Record rec)
+    /// <param name="waitForMods">Leave out what a loaded mod had in the world and has not defined yet.</param>
+    /// <returns>Something was left out so: <see cref="StandInForLoadedMods"/> is due before the game reads the save.</returns>
+    internal static bool BeforeLoad(Record rec, bool waitForMods)
     {
-        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return;
-        StandInPlaced(rec, defs);
+        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return false;
+        var waits = StandInPlaced(rec, defs, waitForMods ? ForWhom.ModsNotLoaded : ForWhom.All);
         var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
         var todo = new List<(Guid Guid, SeenClone Seen)>();
         foreach (var (g, seen) in rec.Clones)
@@ -1641,6 +1643,7 @@ internal static unsafe partial class GameDataMissing
         var before = _placed.Count;
         PlaceAll(todo);
         if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        return waits;
     }
 
     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
@@ -1722,6 +1725,14 @@ internal static unsafe partial class GameDataMissing
         if (_handle == 0 && step % 25 == 5) Subscribe();
         // before the game reads a save (a hosted world's too); never on a client that only joins, which needs no Kiln.Saves
         if (step % 25 == 5 && HasServerWorld) MissingStandIns.Listen();
+        try
+        {
+            if (_handle != 0 && !Kiln.Client.IsClient) MissingStandIns.Tick();
+        }
+        catch (Exception e)
+        {
+            Log(LogLevel.Error, $"stand-ins for the world's placed things failed: {e}");
+        }
         try
         {
             PlacedTick(step);

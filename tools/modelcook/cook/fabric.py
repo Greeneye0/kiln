@@ -24,6 +24,8 @@ import heapq
 import math
 import struct
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from . import physics as P
 
 # Every other cloth scalar of the game's RenderClothMesh, fixed in v1 (docs/kiln/modding/models.md#physics: the values of a fully decoded

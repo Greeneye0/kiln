@@ -12,6 +12,8 @@ Everything is in the game's space (after the mirror on X), where both rigs face 
 """
 import math
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from .gltfdoc import compose, qinv, qmul, qnorm, qrot
 
 

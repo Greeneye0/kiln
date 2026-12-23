@@ -240,6 +240,7 @@ simulation also loses volume while water moves and spreads; across a multi-pass 
 The default is one column per step (`ColumnsPerStep`: 1 or more, no upper limit). Missing voxel/water chunks, and water
 reads the server's strict frame-read budget refuses, wait for later ticks, up to the timeout (default 20 seconds);
 wrong-thread, outside-area, memory and fault refusals have plain reasons.
+Right after a cut, `Fill` and `Pour` take longer (see "Water after a cut" below).
 The game answers "not loaded" both for an inactive water chunk and when its water is not running at all, so a pour
 that keeps getting that answer ends at the timeout with "that water isn't loaded yet, or the game's water isn't running".
 `Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
@@ -330,15 +331,35 @@ the missing volume, in place of the water that left. The columns are looked at f
 a redo takes it out again and a stopped run goes on where it was. What is left within the sampling's precision (above) is
 tried on up to 128 columns only.
 
-**Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
-the water run off. So a reversal (undo, redo or a job's rollback) that has cut cells waits 8 ticks before pouring water,
-and asks again, a tick later each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32
-in all) before that water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. What
-others pour or build there in those ticks stays: the pool is filled up to its old surface, and what no longer fits is in
-`WaterMissing`. In a job's rollback the wait does not count toward its `LoadTimeout`. A mod's own `Water.Pour` or
-`Water.Fill` does not wait: give it those ticks after cutting.
+**Water after a cut (since 1.0).** For some ticks after a cell is cut, the game's add takes nothing, or lets the water
+run off. Kiln waits those ticks out itself.
 
-Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
+`Water.Fill` and `Water.Pour`:
+
+- They wait when one of Kiln's own edits opened cells where the water goes less than 8 ticks ago: a write, a shape, a
+  patch, a broken block, a paste, a job, an undo, a redo or a job's rollback. For a fill that is each column and its
+  neighbours, for a pour the box round its radius and volume. Elsewhere they don't wait.
+- After a cut Kiln did not see (a player's pickaxe, the game) the add takes nothing although there is room. They then
+  ask again, a tick later each time: up to 8 times for a column or a pour, and 32 times in all for one fill.
+- When the game still takes nothing, `Ok` is false and `Reason` says so. What was added stays counted, and a fill goes
+  on with its other columns. A column with no room, or already full, is `Ok`.
+- After each wait, zones, bases, the transaction, the loaded tiles, the server and the mod are checked again, and the
+  volume is planned from what is there then. The waits end at `LoadTimeout`.
+- Await `Fill` and `Pour` before committing a `BuildTransaction`; because they may now wait after a cut, calling
+  `Commit` or `Dispose` while one is still waiting throws `InvalidOperationException`.
+- After a cut Kiln did not see, the game may also put the water a cell higher and report it as taken. Kiln can't tell
+  that apart, and counts it as added.
+
+`Water.Draw` and `Water.Clear` don't wait.
+
+A reversal (undo, redo or a job's rollback) that has cut cells waits 8 ticks before pouring water, and asks again, a
+tick later each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that
+water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. What others pour or build
+there in those ticks stays: the pool is filled up to its old surface, and what no longer fits is in `WaterMissing`. In a
+job's rollback the wait does not count toward its `LoadTimeout`.
+
+Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs` and `WaterAfterCutTests.cs`, using fake water
+writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
 one-column clears and restarts. **Not observed:** what players see (the bot has no water of its own, so replication to

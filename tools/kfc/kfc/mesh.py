@@ -33,6 +33,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
 from .archive import ContentHash, ResourceKey
 from .blob import Decoder
 

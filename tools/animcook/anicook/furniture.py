@@ -20,6 +20,7 @@ import json
 import math
 
 from cook.gltf import _load  # tools/modelcook
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import STATE_INPUT, fnv_guid
 
 from . import graphgen as G
