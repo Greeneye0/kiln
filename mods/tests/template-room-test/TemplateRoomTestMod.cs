@@ -9,13 +9,14 @@ public sealed class TemplateRoomTestConfig
     [Comment("Template clones to define at load. 600 fit the larger table; 5000 do not, and the rest are held back."), Range(0, 6000)]
     public int Clones { get; set; } = 600;
 
-    [Comment("The places a world's table should have: 16384 with Kiln's larger table, 13000 with expandedRoom off in content.json.")]
+    [Comment("The places a world's table should have: 16384 with Kiln's larger table, 13000 with expandedRoom off in content.json and at a server's first start with these mods (its world is made before the mods load).")]
     public int Places { get; set; } = 16384;
 }
 
 /// <summary>
-/// The template room in a real server: <c>Clones</c> clones of a barrel defined in OnLoad, so the world's template table is
-/// counted and made before its first template. Every clone is registered or, past the table's places, refused by name. Two
+/// The template room in a real server: <c>Clones</c> clones of a barrel defined in OnLoad. A server makes its world before the
+/// mods load, so its first start with them has the game's 13,000 places (<c>Places</c> 13000), and the next one the larger
+/// table. Every clone is registered or, past the table's places, refused by name. In the larger table two
 /// more clones (a barrel and an animal) are then defined while the world runs, which puts them at the end of the table, past
 /// place 13,000; one of each is spawned. On the next boot of the same world (the marker file in the mod's data folder) they
 /// are defined in OnLoad, before the save is read, and looked for.

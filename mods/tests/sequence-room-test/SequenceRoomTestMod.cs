@@ -154,6 +154,7 @@ public sealed class SequenceRoomTestMod : Mod
     {
         var def = Content.GameDataDefinitions().FirstOrDefault(d => d.Guid == CloneTemplate);
         Expect(def?.State == "registered", $"the Vukah clone registered ({def?.State}: {def?.Error})");
+        for (var t = 0; t < 3000 && !Spawn.WorldRunning; t++) await Context.Scheduler.NextTick();  // its save loads first
         var e = await Spawn.Entity("Kiln_SeqRoom_Vukah", Pos, 0, new SpawnOptions { Tag = "sequence-room-test", Flags = SpawnFlags.Transient });
         for (var t = 0; t < 100; t++) await Context.Scheduler.NextTick();
         var hurt = await Combat.Damage(e, 5);
