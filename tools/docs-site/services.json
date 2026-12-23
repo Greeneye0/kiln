@@ -1194,6 +1194,10 @@
         {
           "name": "markers.game_rules",
           "members": 2
+        },
+        {
+          "name": "markers.map_pin_size",
+          "members": 1
         }
       ],
       "samples": [

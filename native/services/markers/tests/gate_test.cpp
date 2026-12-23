@@ -46,6 +46,8 @@ uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor lease, uint64_t* s
     return KILN_MARKER_ACCEPTED;
 }
 void anchors_drop(uint64_t) {}
+KilnResult pin_scale_set(KilnOwner, double) { return KILN_ERR_UNAVAILABLE; }
+KilnResult pin_scale_get(double*) { return KILN_ERR_UNAVAILABLE; }
 bool anchors_entity(uint64_t serial, uint32_t* entity) {
     if (serial < 1500 || serial >= 1600) return false;
     *entity = static_cast<uint32_t>(serial - 1400);

@@ -918,11 +918,12 @@ The task-thread world reads and writes (`WorldConcurrent`) are not lab members a
 
 <a id="kilnx002"></a>
 ## KILNX002: not yet proven in the game client
-**What.** The member works in Kiln's labs, but no player has confirmed it in the real game client yet (the guided client
-pass settles it). `[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`)
-and `NativeTaming.PlaceBait`. `NativeTaming.PetStep`, the joined client's journal (`LocalJournal` and its types), the round
-map canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`) and the map's terrain heights
-(`MapTerrain`) had the id until 1.0.0 and are normal API since.
+**What.** No player has confirmed the member in the real game client yet (the guided client pass settles it).
+`[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`), `NativeTaming.PlaceBait`
+(seen in Kiln's labs only), and `MapPinSize` (static analysis and host tests only, not yet seen in a game or lab).
+`NativeTaming.PetStep`, the joined client's journal (`LocalJournal` and its types), the round map canvas
+(`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`) and the map's terrain heights (`MapTerrain`) had the
+id until 1.0.0 and are normal API since.
 
 The round map canvas and the joined client's journal have since been seen in a player's game (0.2.0-dev.33.26); their
 marks are still on.
