@@ -18,6 +18,13 @@ internal static unsafe class AiNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Sight
+    {
+        public uint Size, Available;
+        public float Factor, Seconds, OwnFactor, OwnSeconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Str
     {
         public byte* Ptr;
@@ -40,7 +47,13 @@ internal static unsafe class AiNative
         public delegate* unmanaged<Status*, int> GetStatus;
         public delegate* unmanaged<uint, ulong> EntityLifetime;
         public delegate* unmanaged<ulong> TickStep;
+        public delegate* unmanaged<uint, uint, float, float, int> SightSet;   // since 0.2.0-dev.33.28: HasSight
+        public delegate* unmanaged<uint, uint, Sight*, int> SightGet;
     }
+
+    /// <summary>This table has the two sight functions (an older kiln.npcai ends before them).</summary>
+    public static bool HasSight(Table* t) =>
+        t != null && t->HeaderSize >= 8 + 14 * sizeof(nint) && t->SightSet != null && t->SightGet != null;
 
     private static Table* _t;
     private static bool _looked;
@@ -84,6 +97,21 @@ internal static unsafe class AiNative
         }
     }
 
+    /// <summary>The owner of a mod's sight settings (<see cref="FoeSight"/>), apart from its relations: <see cref="Factions.Reset"/> releases only those.</summary>
+    public static uint SightOwner(string mod) => Owner(mod + SightSuffix);
+
+    private const string SightSuffix = ":sight";
+
+    /// <summary>Gives back what a mod that is going away set for foes' sight. A mod that never set any has no such owner, and none is opened.</summary>
+    public static void ReleaseSight(string mod)
+    {
+        var t = T;
+        uint owner;
+        lock (Owners)
+            if (!Owners.Remove(mod + SightSuffix, out owner)) return;
+        if (t != null && owner != 0) t->OwnerRelease(owner);
+    }
+
     public static IReadOnlyList<(string Mod, uint Owner)> AllOwners()
     {
         lock (Owners) return Owners.Select(x => (x.Key, x.Value)).ToList();
@@ -105,7 +133,7 @@ internal static unsafe class AiNative
         get
         {
             var t = T;
-            return t != null && t->HeaderSize >= sizeof(Table) && t->TickStep != null ? t->TickStep() : 0;
+            return t != null && t->HeaderSize >= 8 + 12 * sizeof(nint) && t->TickStep != null ? t->TickStep() : 0;
         }
     }
 
