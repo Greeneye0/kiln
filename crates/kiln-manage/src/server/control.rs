@@ -987,7 +987,7 @@ fn reconcile_eml_locked(dirs: Option<&DataDirs>, server: &Path, copies: &mut Eng
                 Ok(Some(prev_ext)) => {
                     copies.insert(dir.clone(), saved);
                     if let Err(error) = save_engine_copies(server, copies) {
-                        rollback_ext(&dir, prev_ext);
+                        rollback_ext(&dir, Some(prev_ext));
                         copies.insert(dir.clone(), orig);
                         report_note(format!("{folder}: could not switch on in {} ({}).", rel_of(server, &dir), error.message));
                     } else {
