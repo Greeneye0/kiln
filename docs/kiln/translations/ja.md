@@ -75,7 +75,7 @@ choices) carry the game's own Japanese names. Words for Kiln's own screens are K
 | survivors (NPC roster) | 生存者 |
 | crafting station / Workbench / workshop | クラフトステーション (column head ステーション) / 作業台 / 工房 |
 | health / mana / stamina / body heat | HP / マナ / スタミナ / 体温 |
-| server health (how well it runs) | 健全性 |
+| server health (how well it runs; the column of steps per second) | 処理速度 |
 | XP | 経験値 |
 | chest (golden, silver, wooden) | チェスト (金の箱, 銀の箱, 木製の箱) |
 | backpack / consumables / wildlife / attributes | バックパック / 消耗品 / 野生生物 / 特性 |
