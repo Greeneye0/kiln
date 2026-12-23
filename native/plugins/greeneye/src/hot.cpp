@@ -599,7 +599,8 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
 
 // kiln.hooks' side of a redirected call (ChainFns::redirect; docs/kiln/engines/greeneye.md "A call Kiln hooks too"). A
 // Kiln mid hook on a game's call writes its own jump over the call's bytes: nothing of the mod's may be written there, and
-// the registry passes the call on instead. Not KILN_OK and not KILN_ERR_UNAVAILABLE: no Kiln hook holds the call.
+// the registry passes the call on instead. KILN_OK: a Kiln hook holds the call and can pass it on. NotHeld: none does, the
+// bytes are the plugin's to patch. Every other answer: nothing is known or possible there, so nothing may be written.
 KilnResult HeldCall(const Mod& mod, const uint8_t* call, const void* from, const void* to, uintptr_t* now)
 {
     if (!g_chain || !g_chain->redirect) return KILN_ERR_NOT_FOUND;
@@ -607,15 +608,21 @@ KilnResult HeldCall(const Mod& mod, const uint8_t* call, const void* from, const
                              reinterpret_cast<uintptr_t>(to), now);
 }
 
+bool NotHeld(KilnResult rc) { return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_INVALID_ARGUMENT /* not the game's code */; }
+
 // A redirectCall that is refused: greeneye-loader.log names what holds the place (a Kiln hook by name in kiln.log).
-void* RefuseCall(Generation* g, const uint8_t* call, bool kilnHolds)
+void* RefuseCall(Generation* g, const uint8_t* call, KilnResult kiln)
 {
     std::string why = "something else has changed it";
     uint8_t file = 0, live = 0;
     if (!Copy(&live, call, 1))
         why = "there is no code there";
-    else if (kilnHolds)
+    else if (kiln == KILN_ERR_UNAVAILABLE)
         why = "a Kiln hook covers it and cannot pass a call on (kiln.log names the hook)";
+    else if (kiln == KILN_ERR_REVOKED)
+        why = "the mod was stopped (its Kiln owner is gone)";
+    else if (kiln != KILN_OK && !NotHeld(kiln))
+        why = "Kiln could not say whether one of its hooks is there (error " + std::to_string(static_cast<int>(kiln)) + ")";
     else if (g_kilnCode && g_kilnCode(reinterpret_cast<uintptr_t>(call), &file, 1) && file != 0xE8)
         why = "the game's own code has no call there";
     else {
@@ -647,8 +654,8 @@ void* RedirectCall(uint8_t* call, void* detour)
     uintptr_t now = 0;
     const KilnResult kiln = HeldCall(*g->mod, call, nullptr, nullptr, &now);
     uint8_t opcode = 0;
-    if (kiln == KILN_ERR_UNAVAILABLE || (kiln != KILN_OK && (!Copy(&opcode, call, 1) || opcode != 0xE8)))
-        return RefuseCall(g, call, kiln == KILN_ERR_UNAVAILABLE);
+    if (kiln != KILN_OK && (!NotHeld(kiln) || !Copy(&opcode, call, 1) || opcode != 0xE8))
+        return RefuseCall(g, call, kiln);
     auto s = NewSlot(g, call, 5, detour);
     if (!s) return Refuse(nullptr);
     s->call = true;
@@ -925,7 +932,7 @@ bool SendHeld(Generation* g, const std::vector<Slot*>& held, const std::vector<S
     return true;
 }
 
-// Writes the hook sites mod's new generation staged, with every other thread of the process
+// Writes the hook sites mod's new generation staged (but the calls in heldCalls), with every other thread of the process
 // suspended and none of them inside a range about to change. Busy: one was, try again later.
 // From the first SuspendThread to the last ResumeThread: no allocation, no Log, no lock.
 Patch WriteStaged(Mod& mod, const std::vector<const uint8_t*>& heldCalls, size_t& count, std::vector<Slot*>& held,
@@ -960,7 +967,10 @@ Patch WriteStaged(Mod& mod, const std::vector<const uint8_t*>& heldCalls, size_t
         }
         uint8_t current[32] = {};
         uint8_t operand[32] = {};
+        // A call is written only over an E8: a slot made while a Kiln hook held the call saved Kiln's jump, and when the
+        // registry does not take it now (its owner was revoked since), those four bytes are still Kiln's.
         if (!Copy(current, s->target, s->length) || memcmp(current, s->saved, s->length) ||
+            (s->call && current[0] != 0xE8) ||
             (s->writeLength && (!Copy(operand, s->writeAt, s->writeLength) ||
                                 memcmp(operand, s->beforeWrite, s->writeLength)))) {
             char line[96];
@@ -1140,6 +1150,21 @@ void Decline(Generation* g, const std::string& why, bool reload, std::string& ou
                   std::to_string(active ? active->number : 0) + " stays active";
 }
 
+// WriteStaged with the calls a Kiln hook holds right now. A Kiln hook that takes one of the calls between the question and
+// the write shows as changed code (nothing is written then): asked again, as the registry passes that call on. Every round
+// finds at least one more held call, so it ends.
+Patch AskAndWrite(Mod& mod, size_t& count, std::vector<Slot*>& held, std::vector<Slot*>& wrote, std::string& why)
+{
+    std::vector<const uint8_t*> heldCalls = HeldCalls(mod);
+    for (;;) {
+        const Patch patch = WriteStaged(mod, heldCalls, count, held, wrote, why);
+        if (patch != Patch::Failed) return patch;
+        std::vector<const uint8_t*> now = HeldCalls(mod);
+        if (now.size() <= heldCalls.size()) return patch;
+        heldCalls = std::move(now);
+    }
+}
+
 // Ends the start of g: writes its new hook sites, if any, and swaps. While a thread stands where
 // one goes, g waits in g_committing for the next safe point (outcome empty after the first try).
 void Commit(Generation* g, std::string& outcome)
@@ -1147,14 +1172,13 @@ void Commit(Generation* g, std::string& outcome)
     size_t count = 0;
     std::string why;
     std::vector<Slot*> held, written;
-    const std::vector<const uint8_t*> heldCalls = HeldCalls(*g->mod);
-    Patch patch = WriteStaged(*g->mod, heldCalls, count, held, written, why);
+    Patch patch = AskAndWrite(*g->mod, count, held, written, why);
     // An initial start also stages its patches, but has no active generation or future safe point to fall back to.
     // Retry immediately while other threads leave the affected instructions; never leave a non-hot mod pending.
     if (patch == Patch::Busy && !g->mod->active.load()) {
         for (unsigned attempt = 1; attempt < kCommitTries && patch == Patch::Busy; ++attempt) {
             SwitchToThread();
-            patch = WriteStaged(*g->mod, heldCalls, count, held, written, why);
+            patch = AskAndWrite(*g->mod, count, held, written, why);
         }
     }
     if (patch == Patch::Busy && g->mod->active.load() && ++g_commitTries < kCommitTries) {

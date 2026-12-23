@@ -2057,7 +2057,7 @@ KilnResult redirect_call(KilnOwner owner, uintptr_t site, uintptr_t from, uintpt
     if (now) *now = 0;
     if (!site || (to && !from)) return KILN_ERR_INVALID_ARGUMENT;
     State& s = S();
-    if (!s.ready) return KILN_ERR_UNAVAILABLE;
+    if (!s.ready) return KILN_ERR_NOT_FOUND;  // no detour of ours exists: nothing to hold the call
     const auto alive = [&] { return !s.env.owner_alive || s.env.owner_alive(owner); };
     if (!alive()) return KILN_ERR_REVOKED;
     const Place where = place_of(site);  // before the mutex (see Place)
