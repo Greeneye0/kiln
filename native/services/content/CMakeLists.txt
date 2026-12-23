@@ -7,7 +7,7 @@ endif()
 # The registry stage (registry/): the stage runner, the model and the boot back-end (S5, S10, S11), the live back-end
 # (registry_live.cpp, S9) and the files they share (S2-S8).
 set(KILN_CONTENT_REGISTRY registry_live.cpp registry_entries.cpp registry/visibility.cpp registry/entry_compat.cpp registry/ir.cpp registry/compose.cpp registry/saves.cpp registry/claims.cpp registry/regmap.cpp registry/formulas.cpp
-    registry/report.cpp registry/model.cpp registry/model_bytes.cpp registry/base_parts.cpp registry/stage.cpp registry/plan_cache.cpp registry/archive_journal.cpp registry/replay.cpp registry/stage_service.cpp registry/altar_ui_guard.cpp registry/live_table.cpp registry/boot_bridge.cpp registry/proof.cpp registry/limits.cpp
+    registry/report.cpp registry/model.cpp registry/model_bytes.cpp registry/base_parts.cpp registry/base_early.cpp registry/stage.cpp registry/plan_cache.cpp registry/archive_journal.cpp registry/replay.cpp registry/stage_service.cpp registry/altar_ui_guard.cpp registry/live_table.cpp registry/boot_bridge.cpp registry/proof.cpp registry/limits.cpp
     registry/views.cpp registry/view_service.cpp registry/view_types.cpp registry/view_table.cpp registry/declared.cpp registry/declared_table.cpp registry/declared_service.cpp stationmenus_registry.cpp
     registry/fog_render.cpp fog_live.cpp)
 kiln_service(content content.cpp loot_roll.cpp game.cpp nearmem.cpp refl.cpp registries.cpp store.cpp packs.cpp pack_lowering.cpp code_frontend.cpp newcontent.cpp refs.cpp barber.cpp gear.cpp menulayout.cpp localtexts_gate.cpp ${KILN_CONTENT_REGISTRY} ${KILN_CONTENT_GAMEDATA})

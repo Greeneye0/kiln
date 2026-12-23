@@ -18,10 +18,12 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
 #include "../../../core/src/services/boot_gamedata.h"
+#include "../registry/base_early.h"
 #include "../registry/base_parts.h"
 #include "../registry/model.h"
 #include "../registry/plan_cache.h"
@@ -861,6 +863,124 @@ void test_disk_failures_and_two_processes(const std::string& regmap_dir) {
     }
 }
 
+void test_stage_early_reader_integration(const std::string& regmap_dir) {
+    const fs::path root = fs::temp_directory_path() / ("kiln-stage-early-test-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    struct Cleanup {
+        fs::path p;
+        ~Cleanup() {
+            base_early::global_early_reader().cancel_and_wait(std::chrono::milliseconds(500));
+            std::error_code e;
+            fs::remove_all(p, e);
+        }
+    } guard{root};
+
+    TreeView w = make_world();
+    auto make_disk_env = [&](std::vector<std::string>* log, std::string* report, int* cache_reads) {
+        stage::Env e;
+        e.side = "server";
+        e.exe_sha256 = kExe;
+        e.kiln_version = "0.2.0-dev.33.30";
+        e.pid = 42;
+        e.now = [] { return std::string("2026-12-23T00:00:00Z"); };
+        e.source = [&w](std::string*) {
+            return model::tree_source(w, [&w](const std::string& type, std::vector<KilnAssetKey>* out, std::string*) {
+                for (const auto& gu : w.types[type]) out->push_back(key_of(gu, type));
+                return true;
+            });
+        };
+        e.regmap = [regmap_dir](map::RegMap* out, std::vector<std::string>* errs) {
+            return map::load_dir(regmap_dir, "server", kExe, out, errs);
+        };
+        e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m1", "1.0.0"}}; };
+        e.data = [](const Schema& sc) {
+            return stage::read_sections("m1", "1.0.0",
+                {{"content/a.json", R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:plank"},"field":"maxStack","op":{"add":5}}]}})"}}, sc);
+        };
+        e.write_report = [report](const std::string& t) { return *report = t, true; };
+        e.write_data = [root](const std::string& rel, const std::string& t) {
+            return base_parts::write_file_atomic(root / rel, t);
+        };
+        e.read_data = [root, cache_reads](const std::string& rel) -> std::optional<std::string> {
+            if (rel.rfind("cache/", 0) == 0 && cache_reads) ++(*cache_reads);
+            std::string buf;
+            if (!base_parts::read_file_shared(root / rel, &buf)) return std::nullopt;
+            return buf;
+        };
+        e.log = [log](int, const std::string& l) { log->push_back(l); };
+        return e;
+    };
+    auto has_log = [](const std::vector<std::string>& log, const std::string& sub) {
+        for (const std::string& l : log)
+            if (l.find(sub) != std::string::npos) return true;
+        return false;
+    };
+
+    // 1. Cold start: early reader starts on empty dir (no cache yet); stage decodes, writes KBC1 + cache-last.txt.
+    std::vector<std::string> log1;
+    std::string rep1;
+    int reads1 = 0;
+    base_early::global_early_reader().start(root);
+    while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    {
+        stage::Runner r(make_disk_env(&log1, &rep1, &reads1));
+        r.run({});
+        r.finish({});
+    }
+    check(fs::is_regular_file(root / "cache-last.txt"), "cold Runner::run wrote cache-last.txt via note_written()");
+
+    // 2. Warm start: early reader prefetches on background thread; stage takes prefetched CacheData with 0 cache reads!
+    std::vector<std::string> log2;
+    std::string rep2;
+    int reads2 = 0;
+    base_early::global_early_reader().start(root);
+    while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    {
+        stage::Runner r(make_disk_env(&log2, &rep2, &reads2));
+        r.run({});
+        r.finish({});
+    }
+    check(reads2 == 0, "stage consumed prefetched cache without calling env.read_data on cache/* (reads=" + std::to_string(reads2) + ")");
+    check(has_log(log2, "the cache holds") && has_log(log2, "prefetched in"),
+          "stage logged prefetched early cache hit");
+    {
+        json j1 = json::parse(rep1), j2 = json::parse(rep2);
+        j1.erase("plan");
+        j2.erase("plan");
+        check(j1 == j2, "early prefetched stage report matches cold report");
+    }
+
+    // 3. Replaced cache file before stage arrives -> early reader rejects Replaced, stage falls back to env.read_data!
+    std::vector<std::string> log3;
+    std::string rep3;
+    int reads3 = 0;
+    base_early::global_early_reader().start(root);
+    while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::string fam_txt;
+    check(base_parts::read_file_shared(root / "cache-last.txt", &fam_txt), "read cache-last.txt");
+    const fs::path kbc_path = root / "cache" / (fam_txt.substr(0, 32) + ".kbc");
+    std::string orig_kbc;
+    check(base_parts::read_file_shared(kbc_path, &orig_kbc), "read kbc");
+    // Atomically rewrite the exact same bytes (new inode/mtime!) to trigger Replaced.
+    check(base_parts::write_file_atomic(kbc_path, orig_kbc), "rewrite kbc atomically");
+    {
+        stage::Runner r(make_disk_env(&log3, &rep3, &reads3));
+        r.run({});
+        r.finish({});
+    }
+    check(reads3 == 1, "replaced file forced stage fallback to env.read_data (reads=" + std::to_string(reads3) + ")");
+    check(has_log(log3, "the cache holds") && !has_log(log3, "prefetched in"),
+          "stage fell back cleanly to synchronous disk cache hit");
+    {
+        json j1 = json::parse(rep1), j3 = json::parse(rep3);
+        j1.erase("plan");
+        j3.erase("plan");
+        check(j1 == j3, "fallback stage report matches cold report");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -873,6 +993,7 @@ int main(int argc, char** argv) {
         test_b2_incremental_parity(argv[1]);
         test_stage_kiln_update_and_two_fingerprints(argv[1]);
         test_disk_failures_and_two_processes(argv[1]);
+        test_stage_early_reader_integration(argv[1]);
         std::printf("registry-base-cache-test: %d checks passed\n", g_checks);
         return 0;
     } catch (const std::exception& e) {

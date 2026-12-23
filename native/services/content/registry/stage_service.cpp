@@ -53,6 +53,8 @@
 #include "status_fill.h"
 #include "../../assets/kiln_assets_internal.h"
 #include "game_texts.h"
+#include "base_early.h"
+#include "base_parts.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -169,26 +171,12 @@ void pin_whole_served_bases() {
 }
 
 bool write_whole(const fs::path& p, const std::string& text) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-    fs::path tmp = p;
-    tmp += u8".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
-        if (!f) return false;
-    }
-    if (!MoveFileExW(tmp.wstring().c_str(), p.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
+    return base_parts::write_file_atomic(p, text);
 }
 std::optional<std::string> read_whole(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return std::nullopt;
-    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::string out;
+    if (!base_parts::read_file_shared(p, &out)) return std::nullopt;
+    return out;
 }
 fs::path data_root() { return u8(data_dir()) / u8"content" / u8"registry"; }
 // The thread that makes live registry reports' JSON and state/registry.json (Env.post_report). Never destroyed, as the
@@ -1309,6 +1297,7 @@ void hooks_tick() {
 }
 
 void flush_reports() {
+    base_early::global_early_reader().cancel_and_wait(std::chrono::milliseconds(500));
     if (!live_report_builder().flush(std::chrono::milliseconds(1000)))
         LOGW("registry: a live report was still being built at exit (gave up after 1 s)");
     if (!report_writer().flush(std::chrono::milliseconds(2000)))
@@ -1332,6 +1321,9 @@ void bind_service() {
         LOGE("registry: owner-retiring notification unavailable (rc %d): the registry service was not registered", cleanup);
         return;  // never retain callbacks into mods without their owner's cleanup
     }
+    // B3: start reading and parsing the last KBC1 base cache file on a background thread now, beside game init.
+    if (const std::string dd = data_dir(); !dd.empty())
+        base_early::global_early_reader().start(u8(dd) / u8"content" / u8"registry");
     static const boothook::Hooks hooks{
         [](const std::vector<boothook::OldDoc>& docs) {
             // lab only, nothing without the request file (proof.h). Before the stage: the proof opens its own read generation of

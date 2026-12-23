@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the stage runner (stage.h).
 #include "stage.h"
+#include "base_early.h"
 #include "base_parts.h"
 #include "boot_hooks.h"
 #include "saves.h"
@@ -370,13 +371,30 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
                      std::string* identity = nullptr, std::string* base_how = nullptr) {
     if (!env.read_data) return false;
     const double t0 = env_ms(env);
-    const auto text = env.read_data(cache_path(family));
-    if (!text) return false;
-    const double t_read = env_ms(env);
     base_parts::CacheData parsed;
-    std::string why;
-    if (!base_parts::deserialize(*text, &parsed, &why)) return false;
-    const double t_parsed = env_ms(env);
+    size_t cache_bytes = 0;
+    bool from_early = false;
+    double early_read_parse_ms = 0.0;
+    double early_wait_ms = 0.0;
+    double t_read = t0;
+    double t_parsed = t0;
+    if (auto early = base_early::global_early_reader().take(family, base_parts::active_fingerprint());
+        early.result == base_early::TakeResult::Hit && early.data) {
+        parsed = std::move(*early.data);
+        cache_bytes = early.file_bytes;
+        early_read_parse_ms = early.read_parse_ms;
+        early_wait_ms = early.wait_ms;
+        from_early = true;
+        t_read = t_parsed = env_ms(env);
+    } else {
+        const auto text = env.read_data(cache_path(family));
+        if (!text) return false;
+        t_read = env_ms(env);
+        cache_bytes = text->size();
+        std::string why;
+        if (!base_parts::deserialize(*text, &parsed, &why)) return false;
+        t_parsed = env_ms(env);
+    }
 
     model::Model inc_model(inventory, rm, schema);
     auto list_fn = [&inventory](const std::string& type, std::vector<KilnAssetKey>* keys, std::string* w) {
@@ -400,17 +418,26 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
 
     if (loaded.status == base_parts::LoadStatus::Hit) {
         if (base_how) *base_how = "base cache";
-        if (env.log) env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(loaded.resources_total) +
-            " resource(s), digest " + loaded.digest.substr(0, 16) + "; " + std::to_string(text->size() / 1024) + " KiB read in " +
-            ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " + ms_text(t_done - t_parsed) +
-            "): not decoded again");
+        if (env.log) {
+            if (from_early)
+                env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(loaded.resources_total) +
+                    " resource(s), digest " + loaded.digest.substr(0, 16) + "; " + std::to_string(cache_bytes / 1024) +
+                    " KiB prefetched in " + ms_text(early_read_parse_ms) + ", waited " + ms_text(early_wait_ms) +
+                    ", checked in " + ms_text(t_done - t_parsed) + "): not decoded again");
+            else
+                env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(loaded.resources_total) +
+                    " resource(s), digest " + loaded.digest.substr(0, 16) + "; " + std::to_string(cache_bytes / 1024) +
+                    " KiB read in " + ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " +
+                    ms_text(t_done - t_parsed) + "): not decoded again");
+        }
         return true;
     }
 
     // Incremental B2 update: persist updated per-resource cache.
     if (loaded.updated_cache && env.write_data) {
         std::string bin;
-        if (base_parts::serialize(*loaded.updated_cache, &bin)) env.write_data(cache_path(family), bin);
+        if (base_parts::serialize(*loaded.updated_cache, &bin) && env.write_data(cache_path(family), bin))
+            base_early::global_early_reader().note_written(family);
     }
     if (base_how) *base_how = "base cache (" + std::to_string(loaded.resources_kept) + " of " + std::to_string(loaded.resources_total) + " kept)";
     if (env.log) env.log(0, "registry: base cache updated incrementally (" + std::to_string(loaded.resources_kept) + " of " +
@@ -435,7 +462,8 @@ void write_base_cache(const Env& env, const std::string& family, model::Source& 
                                         base, ids, nums, decoded, &data))
         return;
     std::string bin;
-    if (base_parts::serialize(data, &bin)) env.write_data(cache_path(family), bin);
+    if (base_parts::serialize(data, &bin) && env.write_data(cache_path(family), bin))
+        base_early::global_early_reader().note_written(family);
 }
 
 // ---- inputs ----
