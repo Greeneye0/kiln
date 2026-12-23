@@ -119,12 +119,16 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   `StaleRevision` (nothing changes). Requests start at the next step and complete when they settled.
 - **The error rule:** a bad argument throws `ArgumentException`; an off row throws `KilnUnavailableException` naming it;
   a refusal is `Ok = false` with a reason, and the reason's first word as a value, `PetResult.Refusal` (`PetRefusal`:
-  `Busy`, `NotOwner`, `OwnerOffline`, `AlreadyReleased`, `Capacity`, `NoSafeGround`, `BodyNotReady`, `ControlRefused`,
+  `Busy`, `NotOwner`, `OwnerOffline`, `AlreadyReleased`, `Capacity`, `NoSafeGround`, `GroundNotLooked`, `BodyNotReady`, `ControlRefused`,
   `ProtectionUnavailable`, `TargetProtected`, `RecoveryNotSummoned`, `OutOfRange`, `CostUnavailable`, `RefusedByMod`,
   `CanceledNoCost`, `CanceledCostCommitted`, `ReviveFailedCostCommitted`, `UncertainCommit`, ...; `Other` for a word a
   later Kiln adds). Decide by `Refusal`, never by the text: `if (r.Refusal == PetRefusal.Capacity) ...`. Kiln.Taming's
   `TamingRefusal` uses the same word for the same meaning. A refusal after a cost was taken carries its receipts
   (`PetResult.Costs`, Kiln.Items' `CostReceipt`): no refund is invented.
+- **A place beside the owner** (summon, anchor, revive, catch-up) is looked for with voxel rays, of which the server
+  answers 64 a step for all mods together. Since 0.2.0-dev.33.28 a search that they run out on goes on in the next step
+  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. A search that never got through is
+  `GroundNotLooked`: nothing is known about the ground, and the same request can be made again.
 - **Revive:** quoted before anything starts (`ItemCosts.Check`, a read: nothing moves); a mod may refuse (`PetRevivingEvent`); the
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
   `MaxOwnerDisplacement` and being hurt when the definition says so); at completion everything is checked again, an inert

@@ -12,6 +12,9 @@ internal interface IPlacementProbe
     bool Ground { get; }
     /// <summary>Entity origins near a spot can be asked for (queries.overlap_origins).</summary>
     bool Origins { get; }
+    /// <summary>The last <see cref="Floor"/>, <see cref="Clear"/> or <see cref="Near"/> was not looked at: this step's budget is
+    /// used up (<c>BudgetExceeded</c>, <c>FrameBudget</c>). Its answer then says nothing about the world.</summary>
+    bool Spent { get; }
     /// <summary>The height of the voxel floor at most <paramref name="down"/> metres below <paramref name="from"/>; null: no
     /// loaded, Ok hit.</summary>
     double? Floor(WorldPosition from, double down);
@@ -22,6 +25,33 @@ internal interface IPlacementProbe
     IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude);
     /// <summary>The origin of an entity <see cref="Near"/> gave; null when it cannot be read.</summary>
     WorldPosition? Origin(EntityId entity);
+}
+
+/// <summary>A search for a place that goes on over steps: the step's ground queries are shared by all mods, and what they
+/// did not reach is not "no ground" (<see cref="PetPlacement.Find"/>).</summary>
+internal sealed class PlacementSearch
+{
+    /// <summary>The candidate to look at next.</summary>
+    internal int Next;
+    /// <summary>The spot the candidates are around.</summary>
+    internal WorldPosition Near;
+    /// <summary>The crowded spot with the most room so far.</summary>
+    internal WorldPosition? Crowded;
+    internal double Room = PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded;
+    /// <summary>The last look ran out of queries before an answer: ask again next step.</summary>
+    internal bool NotLooked;
+    /// <summary>Until when the asker goes on looking (seconds of the pets' clock); NaN: not set.</summary>
+    internal double Until = double.NaN;
+
+    /// <summary>A search from the start.</summary>
+    internal void Restart()
+    {
+        Next = 0;
+        Crowded = null;
+        Room = PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded;
+        NotLooked = false;
+        Until = double.NaN;
+    }
 }
 
 internal static class PetPlacement
@@ -36,19 +66,30 @@ internal static class PetPlacement
         public bool Ground => Capabilities.Is("queries.ground");
         public bool Origins => Capabilities.Is("queries.overlap_origins");
 
+        public bool Spent { get; private set; }
+
         public double? Floor(WorldPosition from, double down)
         {
             var r = Queries.GroundBelow(from, down);
+            Looked(r.Reason);
             return r is { Ok: true, Hit: { } hit } ? hit.Position.Y : null;
         }
 
-        public bool Clear(WorldPosition from, WorldPosition to) => Queries.RaycastVoxels(from, to) is { Ok: true, Hit: null };
+        public bool Clear(WorldPosition from, WorldPosition to)
+        {
+            var r = Queries.RaycastVoxels(from, to);
+            Looked(r.Reason);
+            return r is { Ok: true, Hit: null };
+        }
 
         public IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude)
         {
             var q = Queries.EntitiesInSphere(center, radius, exclude);
+            Looked(q.Reason);
             return q.Ok ? q.Entities : null;
         }
+
+        private void Looked(string? reason) => Spent = reason is "BudgetExceeded" or "FrameBudget";
 
         public WorldPosition? Origin(EntityId entity) => World.TryGetPosition(entity, out var p) ? p : null;
     }
@@ -92,53 +133,97 @@ internal static class PetPlacement
         s.Centre is { } c && s.Foot.All(f => f is not null) && s.Foot.Select(f => Math.Abs(f!.Value - c)).DefaultIfEmpty(0).Max() <= MaxFloorSpread &&
         s.Clear && s.Neighbours == 0;
 
+    /// <summary>How far the asker's middle may move before a search that goes on starts over (metres).</summary>
+    internal const double SearchMoved = 1;
+
     /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; when each of them only has something
     /// too near, the one with the most room, more than the footprint + <see cref="KeepAwayCrowded"/> (the rays see voxels only:
     /// room is all that keeps a body out of a wide prop); null when none (or the ground cannot be read here: kiln.queries' ground
-    /// ray is off, or its budget for this step is used up). A refused read only leaves its spot out, and a failed one ends the
-    /// search: a crowded spot found before either still answers. <paramref name="owner"/> and <paramref name="pet"/> are never
-    /// neighbours: the owner stands at the middle of every ring, and a pet caught up is itself near the spot it is put on
-    /// (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
-    internal static WorldPosition? Find(WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner = default, EntityId pet = default)
+    /// ray is off). A refused read only leaves its spot out, and a failed one ends the search: a crowded spot found before
+    /// either still answers. <paramref name="owner"/> and <paramref name="pet"/> are never neighbours: the owner stands at the
+    /// middle of every ring, and a pet caught up is itself near the spot it is put on (19d §4.3a: EntitiesInSphere excludes the
+    /// owner and the current pet).
+    /// <para>The step's queries (64 rays for all mods together) can run out before every candidate was looked at. With a
+    /// <paramref name="search"/> the answer is then null with <see cref="PlacementSearch.NotLooked"/>, and the next call goes
+    /// on at the candidate it stopped at. Without one, what was found so far answers.</para></summary>
+    internal static WorldPosition? Find(WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner = default, EntityId pet = default, PlacementSearch? search = null)
     {
+        var s = search ?? new PlacementSearch();
+        s.NotLooked = false;
         if (!double.IsFinite(near.X) || !double.IsFinite(near.Y) || !double.IsFinite(near.Z)) return null;
         var probe = Probe;
         if (!probe.Ground) return null;
-        var search = def.Movement.GroundSearchMeters;
+        var reach = def.Movement.GroundSearchMeters;
         var height = DefaultHeight * def.Level.Scale;
-        WorldPosition? crowded = null;
-        var room = FootRadius + KeepAwayCrowded;
+        // the middle moved on: what was looked at lies elsewhere now (the time the asker waits still counts)
+        if (s.Next > 0 && s.Near.DistanceTo(near) > SearchMoved)
+        {
+            var until = s.Until;
+            s.Restart();
+            s.Until = until;
+        }
+        if (s.Next == 0) s.Near = near;
+        var index = -1;
+        var spent = false;
+        // the step's queries are used up: this candidate is looked at again, whole, next time
+        WorldPosition? Later()
+        {
+            if (search is null) return s.Crowded;
+            s.Next = index;
+            s.NotLooked = true;
+            return null;
+        }
         try
         {
             foreach (var c in Candidates(near, min, max))
             {
-                double? Floor(WorldPosition at) => probe.Floor(new WorldPosition(at.X, at.Y + search, at.Z), search * 2);
+                if (++index < s.Next) continue;
+                double? Floor(WorldPosition at)
+                {
+                    var f = probe.Floor(new WorldPosition(at.X, at.Y + reach, at.Z), reach * 2);
+                    spent |= probe.Spent;
+                    return f;
+                }
                 var centre = Floor(c);
+                if (spent) return Later();
                 if (centre is null) continue;
                 var foot = new List<double?>();
                 for (var k = 0; k < 4; k++)
                 {
                     var a = k * Math.PI / 2;
                     foot.Add(Floor(new WorldPosition(c.X + FootRadius * Math.Sin(a), centre.Value, c.Z + FootRadius * Math.Cos(a))));
+                    if (spent) return Later();
                 }
                 var clear = probe.Clear(new WorldPosition(c.X, centre.Value + 0.1, c.Z), new WorldPosition(c.X, centre.Value + height, c.Z));
+                if (probe.Spent) return Later();
                 if (!Accept(new Samples(centre, foot, clear, 0))) continue;
                 var spot = new WorldPosition(c.X, centre.Value + 0.05, c.Z);
-                if (!probe.Origins) return spot;
+                if (!probe.Origins) return Done(spot);
                 // One query at the wide radius: each reads every entity of the world and counts them all against the asking
                 // mod's frame-read budget. Where the few it names stand then decides the narrow radius.
                 var at = new WorldPosition(c.X, centre.Value, c.Z);
-                if (probe.Near(at, FootRadius + KeepAway, owner) is not { } found) continue;  // refused: counts as taken
+                if (probe.Near(at, FootRadius + KeepAway, owner) is not { } found)
+                {
+                    if (probe.Spent) return Later();
+                    continue;  // refused: counts as taken
+                }
                 var others = found.Where(e => !e.IsNone && e != owner && e != pet).ToList();
-                if (others.Count == 0) return spot;
+                if (others.Count == 0) return Done(spot);
                 var nearest = others.Min(e => probe.Origin(e) is { } p ? p.DistanceTo(at) : 0);  // unread: may be right here
-                if (nearest > room) (crowded, room) = (spot, nearest);
+                if (nearest > s.Room) (s.Crowded, s.Room) = (spot, nearest);
             }
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
             // a spot found before this stands
         }
-        return crowded;
+        return Done(s.Crowded);
+
+        // the answer: the next call with this search starts from the beginning
+        WorldPosition? Done(WorldPosition? at)
+        {
+            s.Restart();
+            return at;
+        }
     }
 }

@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.PetRefusal.GroundNotLooked = 72 -> Kiln.PetRefusal
 Kiln.PetOrderState
 Kiln.PetOrderState.CarriedOut = 1 -> Kiln.PetOrderState
 Kiln.PetOrderState.None = 0 -> Kiln.PetOrderState

@@ -103,8 +103,8 @@ internal sealed partial class GamePetWorld : IPetWorld
 
     // ---- placement (package 4 refines it: footprint samples, clearance, settling) ----
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner) =>
-        PetPlacement.Find(near, minRadius, maxRadius, definition, creature, owner);
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner, PlacementSearch? search = null) =>
+        PetPlacement.Find(near, minRadius, maxRadius, definition, creature, owner, search: search);
 
     // ---- bodies ----
 

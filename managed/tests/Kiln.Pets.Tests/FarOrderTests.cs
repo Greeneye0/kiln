@@ -119,8 +119,8 @@ public sealed unsafe partial class FarOrderTests : IDisposable
         public PetOwner? Owner(PlayerRef who, out string? reason) => _w.Owner(who, out reason);
         public PetOwner? OnlineOwner(CharacterKey key) => _w.OnlineOwner(key);
         public IReadOnlyList<PetOwner> OnlineOwners() => _w.OnlineOwners();
-        public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition d, PetCreatureInfo? c, EntityId owner) =>
-            _w.SafeGround(near, min, max, d, c, owner);
+        public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition d, PetCreatureInfo? c, EntityId owner, PlacementSearch? s = null) =>
+            _w.SafeGround(near, min, max, d, c, owner, s);
 
         public PetBody? CreateBody(PetBodyRequest request, out string? reason)
         {

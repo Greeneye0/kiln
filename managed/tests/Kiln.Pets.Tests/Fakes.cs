@@ -93,9 +93,21 @@ internal sealed class FakeWorld : IPetWorld
     public double DecorPartsSeconds { get; set; } = -1;
     private double _partsUntil = double.NegativeInfinity;
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner)
+    /// <summary>The next looks that run out of the step's ground queries.</summary>
+    public int NotLooked;
+    public int Looks;
+
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner,
+        PlacementSearch? search = null)
     {
         At("ground");
+        Looks++;
+        if (search is not null) search.NotLooked = NotLooked > 0;
+        if (NotLooked > 0)
+        {
+            NotLooked--;
+            return null;
+        }
         if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;
         return GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
     }

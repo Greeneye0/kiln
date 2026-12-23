@@ -198,7 +198,7 @@ internal sealed class KitPetWorld : IPetWorld
     public PetOwner? OnlineOwner(CharacterKey key) => _online.TryGetValue(key, out var o) ? o : null;
     public IReadOnlyList<PetOwner> OnlineOwners() => _online.Values.ToList();
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner) =>
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner, PlacementSearch? search = null) =>
         new WorldPosition(near.X + (float)Math.Max(minRadius, 1), near.Y, near.Z);
 
     public PetBody? CreateBody(PetBodyRequest request, out string? reason)

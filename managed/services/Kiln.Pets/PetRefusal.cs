@@ -158,6 +158,9 @@ public enum PetRefusal
     SourceDead = 70,
     /// <summary><see cref="Pets.Adopt"/>: the creature is not the definition's creature. Since 0.2.0-dev.32 beta 2.</summary>
     CreatureMismatch = 71,
+    /// <summary>The ground near the spot was not looked at: the step's ground queries (64 rays for all mods together) stayed
+    /// used up. Not "no room"; ask again.</summary>
+    GroundNotLooked = 72,
 }
 
 /// <summary>A reason's first word as a refusal value (Kiln.Pets and Kiln.Taming share it).</summary>

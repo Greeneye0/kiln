@@ -170,7 +170,7 @@ internal sealed partial class PetRoster
                     rv.LaidAsideAt = _world.Now;
                 }
                 if (_world.Now < rv.SearchAgainAt) return;
-                var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
+                if (!Look(op.Search ??= new(), p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
                 if (spot is null)
                 {
                     if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds)
@@ -178,7 +178,7 @@ internal sealed partial class PetRoster
                         rv.SearchAgainAt = _world.Now + PlacementRetrySeconds;   // its parts may still be there: searched again
                         return;
                     }
-                    EndChannel(op, p, "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
+                    EndChannel(op, p, notLooked ?? "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
                     return;
                 }
                 var level = rv.Def.Level.Mode == PetLevelMode.OwnerAtSummon ? op.Owner.Level : rv.Def.Level.Mode == PetLevelMode.Fixed ? rv.Def.Level.Level : p.Level;

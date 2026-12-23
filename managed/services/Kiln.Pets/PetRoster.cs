@@ -259,6 +259,7 @@ internal sealed partial class PetRoster
         public Guid CancelTarget;
         public ItemSelection? Selection;
         public PetAdoptOptions? Adopt;
+        public PlacementSearch? Search;   // a look for the ground that goes on over steps
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
         public int Phase;          // 0: not under way
@@ -1369,10 +1370,10 @@ internal sealed partial class PetRoster
             return;
         }
         level = Math.Clamp(level, 1, creature.LevelMax > 0 ? Math.Min(creature.LevelMax, PetDefinitionRules.MaxLevel) : PetDefinitionRules.MaxLevel);
-        var at = _world.SafeGround(op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id);
+        if (!Look(op.Search ??= new(), op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id, out var at, out var notLooked)) return;   // next step
         if (at is null)
         {
-            Complete(op, false, "NoSafeGround: no safe ground 2 to 4 m from the owner", p);
+            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground 2 to 4 m from the owner", p);
             return;
         }
         p.Snapshot = def;
@@ -1394,8 +1395,41 @@ internal sealed partial class PetRoster
         AdvanceSummon(op, p);
     }
 
+    /// <summary>How long a summon, an anchor, a revive or a catch-up goes on looking while the step's ground queries are used
+    /// up by others (seconds of the pets' clock).</summary>
+    internal const double LookForGroundSeconds = 2;
+
+    // a place near the owner. False: the step's ground queries were used up before an answer, ask again next step. True: at
+    // is the place, or null: no ground, or (notLooked says so) the look never got through
+    private bool Look(PlacementSearch search, WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner,
+        out WorldPosition? at, out string? notLooked)
+    {
+        at = _world.SafeGround(near, min, max, def, creature, owner, search);
+        return Looked(search, _world.Now, ref at, out notLooked);
+    }
+
+    internal static bool Looked(PlacementSearch search, double now, ref WorldPosition? at, out string? notLooked)
+    {
+        notLooked = null;
+        if (at is not null || !search.NotLooked) return true;
+        if (double.IsNaN(search.Until)) search.Until = now + LookForGroundSeconds;
+        if (now < search.Until) return false;
+        at = search.Crowded;   // what was seen so far
+        if (at is null) notLooked = "GroundNotLooked: the step's ground queries stayed used up, so the ground was not looked at (not the same as no room; ask again)";
+        search.Restart();
+        return true;
+    }
+
     private void AdvanceSummon(Op op, PetRecord p)
     {
+        if (op.Phase == 0)
+        {
+            // still looking for the ground: every check again, the world moved on, and near the owner as they stand now
+            if (_world.OnlineOwner(op.OwnerKey) is { } owner) op.Owner = owner;
+            if (p.Life == PetLife.Downed) SummonAnchor(op, p);
+            else Summon(op, p);
+            return;
+        }
         if (op.Phase != 1 || op.Body is not { } body) return;
         var poll = _world.Poll(body, op.Since, out var why);
         if (poll == PetBodyPoll.Pending) return;
@@ -1453,10 +1487,15 @@ internal sealed partial class PetRoster
             Complete(op, true, null, p);   // idempotent
             return;
         }
-        var spot = def is null ? (WorldPosition?)null : _world.SafeGround(op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id);
+        if (def is null)
+        {
+            Complete(op, false, $"DefinitionUnknown: {p.Definition}", p);
+            return;
+        }
+        if (!Look(op.Search ??= new(), op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
         if (spot is null)
         {
-            Complete(op, false, def is null ? $"DefinitionUnknown: {p.Definition}" : "NoSafeGround: no safe ground within 3 m of the owner", p);
+            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground within 3 m of the owner", p);
             return;
         }
         var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRecoveryAnchorChangedEvent(c) };
