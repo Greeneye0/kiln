@@ -4,8 +4,8 @@
 // finds no block stays invisible without a word. Kiln makes the buffer and its allocator bigger by what the mods bring, and holds at
 // most that much (docs/re/vfx.md 11).
 //
-// Arithmetic, wording and the watch only, no game access: data_store_hook.cpp puts the plan into the game, core.cpp holds what the
-// plan allows and runs the watch. Host test: tests/test_data_store.cpp.
+// Arithmetic, wording, the watch and what it reads (through its caller's reader), no game access of its own: data_store_hook.cpp puts
+// the plan into the game, core.cpp holds what the plan allows and runs the watch. Host test: tests/test_data_store.cpp.
 #pragma once
 
 #include <array>
@@ -80,6 +80,19 @@ struct Use {
     uint64_t pending[kIndices / 64] = {};    // by index of the VFX table
     std::vector<ModUse> mods;                // the mods' shares, for the line that says who takes the room
 };
+// Where they are in the game's VFX system (sigdb constants, game.cpp). pending_count: -1 when it is not known on this build.
+struct UseLayout {
+    int64_t data_store = -1, idle_count = -1, pending = -1, pending_count = -1;
+    int64_t pending_bits = 0;  // the pending bits of the game's own table
+};
+// Copies `n` bytes of the game's memory; false when they cannot be read.
+using Reader = std::function<bool(uintptr_t at, void* out, size_t n)>;
+// The numbers of the VFX system `sys`, all but `mods`. false: not there yet (the game is still making the system), not readable, or
+// not what the layout says; `out` is then as it was. The pending bits are read as far as the table's own count goes (one per place: more
+// than the game's when the table is the larger one, expand.h), and the game's number of them when that count is not to be had: the
+// game makes a set of at least that many. The count comes first and the pointer after it, because the game writes them the other way
+// round when it makes the set: a larger count never goes with the pointer of a smaller set.
+bool read_use(const Reader& read, uintptr_t sys, const UseLayout& at, Use* out);
 
 // The log lines. Kiln Doctor reads the "no room" one (crates/kiln-manage/src/doctor/effect_data.rs, tests/effect_data_warnings.txt).
 std::string boot_line(const Plan& p);                                       // empty without effects of mods

@@ -9,6 +9,7 @@ namespace kvx::datastore {
 namespace {
 
 constexpr size_t kNamed = 4;  // mods a line names
+constexpr uint64_t kMaxPendingBits = 0x10000;  // more is no count of a VFX table
 
 // Whole KiB; something small is 1, not 0.
 std::string kib(uint64_t bytes) { return std::to_string(std::max<uint64_t>((bytes + kKiB / 2) / kKiB, bytes ? 1 : 0)); }
@@ -66,6 +67,26 @@ uint32_t hold_limit(const Plan& p) {
     if (p.state == State::grown) return p.size - kGameSize;
     if (p.state == State::textures) return 0;
     return kHoldInGameSize;
+}
+
+bool read_use(const Reader& read, uintptr_t sys, const UseLayout& at, Use* out) {
+    if (!sys || at.data_store <= 0 || at.idle_count <= 0 || at.pending <= 0 || at.pending_bits <= 0) return false;
+    const auto field = [&](int64_t offset, void* to, size_t n) { return read(sys + static_cast<uintptr_t>(offset), to, n); };
+    const uint64_t stock = static_cast<uint64_t>(at.pending_bits);
+    uint64_t bits = 0;
+    if (at.pending_count <= 0 || !field(at.pending_count, &bits, sizeof bits) || bits <= stock || bits > kMaxPendingBits) bits = stock;
+    Use use;
+    uint32_t store[6] = {};  // from +8 of the allocator: size, its blocks, free bytes, used bytes, effects, most so far
+    uintptr_t pending = 0;
+    if (!field(at.data_store + 8, store, sizeof store) || !field(at.idle_count, &use.idle, sizeof use.idle) ||
+        !field(at.pending, &pending, sizeof pending) || !pending ||
+        !read(pending, use.pending, std::min<size_t>(sizeof use.pending, static_cast<size_t>(bits / 64 * 8))))
+        return false;
+    use.size = store[0], use.free = store[2], use.used = store[3], use.effects = store[4], use.most = store[5];
+    // a layout that is not the expected one answers nothing rather than nonsense
+    if (use.size < kGameSize || use.size > kMaxSize || use.used > use.size || use.free > use.size) return false;
+    *out = std::move(use);
+    return true;
 }
 
 std::string boot_line(const Plan& p) {

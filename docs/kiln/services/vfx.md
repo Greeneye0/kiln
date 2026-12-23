@@ -258,8 +258,9 @@ read at `VfxInitResources` is installed; `"expandedRoom"` in `kiln/config/vfx.js
 `vfx.expanded_room` says which is missing. No failure here stops the start, and none lets the game register more than its table
 holds.
 
-- **Another loader that changes the same values.** Before Kiln: the values are not the stock ones, so Kiln writes nothing and lists
-  mods' VFX up to what that table holds, 4,096 at most. After Kiln: what the reading finds counts, not what Kiln wrote.
+- **Another loader that changes the same values.** Before Kiln: the values are not the stock ones, so Kiln writes nothing, and mods
+  keep the room of the game's own table (437) also where that loader's is larger. After Kiln: what the reading finds counts, not
+  what Kiln wrote. A larger effect data store has room for as many effects as the table either way, 4,096 at most.
 - **Another loader's own VFX.** What it adds to the game's archive counts when Kiln decides on the table. What is left for mods
   is settled when the game's resources start: if its VFX took the last places, the effects put last are refused one by one, each
   with its own line.

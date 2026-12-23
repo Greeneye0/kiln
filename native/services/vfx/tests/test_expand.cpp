@@ -248,6 +248,30 @@ void test_write_and_undo_fail() {
     }
 }
 
+// What the code makes as it stands: the stock table, the larger one, and the smallest value of a mixed one.
+void test_code_places() {
+    Fake f;
+    check(code_places(f) == 2048, "the stock code: 2,048 places");
+    Handles handles{};
+    apply(f, false, handles);
+    check(code_places(f) == 4096, "the larger table's: 4,096");
+    for (size_t i = 0; i < kSiteCount; ++i) {
+        Fake g = f;
+        g.poke(kOperands[i], kStock[i]);
+        check(code_places(g) == 2048, std::string("one value at the stock one: 2,048 (") + kSites[i].name + ")");
+    }
+    for (int k = 0; k < static_cast<int>(kSiteCount); ++k) {  // written in part and stuck there: the map's number is the last
+        Fake g;
+        g.fail = Fail::refuses, g.fail_at = k;
+        for (uintptr_t at : kOperands) g.stuck.push_back(at);
+        apply(g, false, handles);
+        check(code_places(g) == 2048, "write " + std::to_string(k + 1) + " refused, nothing undone: still 2,048");
+    }
+    Fake missing;
+    missing.symbols.erase("caps/VfxPendingResizeSite");
+    check(code_places(missing) == 0, "a site that does not resolve: not known");
+}
+
 void test_live_limit() {
     const auto agreed = [] {
         Table t;
@@ -349,6 +373,7 @@ int main() {
     test_nothing_written();
     test_write_fails();
     test_write_and_undo_fail();
+    test_code_places();
     test_live_limit();
     test_read_table();
     test_code_records();

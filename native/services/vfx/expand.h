@@ -98,6 +98,9 @@ uint32_t live_limit(const Table& table);
 // The records the constructor's code allocates and initialises, whichever are fewer. The system keeps neither number, so a
 // table larger than the stock one is checked against its code too. 0: a site does not resolve or cannot be read.
 uint32_t code_records(Code& code);
+// The table the constructor's code makes as it reads now, whoever wrote it: the smallest of the five values, the record bytes counted
+// in records. 0: a site does not resolve or cannot be read.
+uint32_t code_places(Code& code);
 
 }  // namespace expansion
 }  // namespace kvx

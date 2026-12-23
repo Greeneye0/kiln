@@ -252,6 +252,9 @@ uint32_t growable() {
 
 uint32_t places() {
     std::lock_guard lock(g_mu);
+    if (!g_started) return kStockResources;
+    HookCode code(g_start);
+    if (const uint32_t made = code_places(code)) return std::clamp(made, kStockResources, kExpandedResources);
     return g_written ? kExpandedResources : kStockResources;
 }
 

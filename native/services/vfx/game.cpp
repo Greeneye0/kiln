@@ -485,21 +485,9 @@ public:
         datastore::Plan plan = datastore::current_plan();
         if (plan.need.mods.empty()) return false;
         const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
-        uint32_t store[6] = {};  // from +8 of the allocator: size, its blocks, free bytes, used bytes, effects, most so far
-        uintptr_t pending = 0;
+        const auto reader = [](uintptr_t at, void* to, size_t n) { return seh_read(at, to, n); };
         datastore::Use use;
-        // One bit per place of the VFX table: more than the stock number when the table is the larger one (expand.h).
-        const uint64_t stock = static_cast<uint64_t>(L.pending_bits);
-        uint64_t bits = 0;
-        if (!sys || L.pending_count <= 0 || !seh_read(sys + L.pending_count, &bits, sizeof bits) || bits <= stock || bits > 0x10000)
-            bits = stock;
-        if (!sys || !seh_read(sys + L.data_store + 8, store, sizeof store) || !seh_read(sys + L.idle_count, &use.idle, sizeof use.idle) ||
-            !seh_read(sys + L.pending, &pending, sizeof pending) || !pending ||
-            !seh_read(pending, use.pending, std::min<size_t>(sizeof use.pending, static_cast<size_t>(bits) / 8)))
-            return false;
-        use.size = store[0], use.free = store[2], use.used = store[3], use.effects = store[4], use.most = store[5];
-        // a layout that is not the expected one answers nothing rather than nonsense
-        if (use.size < datastore::kGameSize || use.size > datastore::kMaxSize || use.used > use.size || use.free > use.size) return false;
+        if (!datastore::read_use(reader, sys, {L.data_store, L.idle_count, L.pending, L.pending_count, L.pending_bits}, &use)) return false;
         use.mods = std::move(plan.need.mods);
         *out = std::move(use);
         return true;

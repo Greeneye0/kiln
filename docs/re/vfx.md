@@ -1111,9 +1111,10 @@ Fields, the same on the six builds:
 
 kiln.vfx (`data_store.h`, `data_store_hook.cpp`) hooks both functions once mods bring effects, the allocator's first, and only
 for these two calls: the buffer and then the allocator get 512 KiB + the mods' bytes + 64 KiB (steps of 64 KiB, at most 4 MiB).
-The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. Where Kiln wrote the
-larger VFX table (§4.3.3), the grown store's allocator also gets 4,096 blocks for 2,048: Kiln can then hold 2,485 mod effects, and
-with the game's number few or none would be left for any other effect. In every other start it gets the game's number. When the device refuses, the
+The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. Where the
+VFX table is the larger one (§4.3.3), the grown store's allocator also gets 4,096 blocks for 2,048: Kiln can then hold 2,485 mod
+effects, and with the game's number few or none would be left for any other effect. The number is read from the constructor's five
+values, so it also follows a table another loader made (at most 4,096); in every other start it is the game's. When the device refuses, the
 buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
 grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
 this was seen in a running game yet.

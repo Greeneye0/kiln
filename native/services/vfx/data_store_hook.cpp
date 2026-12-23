@@ -81,6 +81,7 @@ void* make_buffer(void* device, void* desc) {
             std::lock_guard lock(g_mu);
             g_plan.state = State::off;
             g_plan.size = kGameSize;
+            g_plan.blocks = kGameBlocks;
         }
         KV_W("effect data: the store's buffer does not read as expected: Kiln leaves the store as the game made it");
         return g_buffer_hook.call<void*>(device, desc);

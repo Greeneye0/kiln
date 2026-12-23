@@ -59,6 +59,7 @@ struct World {
     std::map<KilnHandle, std::pair<uintptr_t, std::vector<uint8_t>>> backups;
     KilnHandle next = 1;
     int raw_patches = 0, code_patches = 0, patch_fail_at = -1;
+    bool stuck = false;  // nothing that was written comes back: unpatch claims success, write refuses
     bool internal_hooks = true, assets_vfx = true, resources_started = false, hook_refused = false, held = false, guard = true;
     KilnMidFn mid = nullptr;
     void* mid_user = nullptr;
@@ -105,6 +106,7 @@ KilnResult read_mem(uintptr_t a, void* out, size_t n) {
     return KILN_OK;
 }
 KilnResult write_mem(uintptr_t a, const void* in, size_t n) {
+    if (w.stuck) return KILN_ERR_INTERNAL;
     uint8_t* p = w.at(a, n);
     if (!p) return KILN_ERR_NOT_FOUND;
     std::memcpy(p, in, n);
@@ -120,6 +122,7 @@ KilnResult do_patch(uintptr_t a, const void* in, size_t n, KilnHandle* out) {
     return KILN_OK;
 }
 KilnResult do_unpatch(KilnHandle h) {
+    if (w.stuck) return KILN_OK;
     const auto it = w.backups.find(h);
     if (it == w.backups.end()) return KILN_ERR_NOT_FOUND;
     std::memcpy(w.at(it->second.first, it->second.second.size()), it->second.second.data(), it->second.second.size());
@@ -366,15 +369,66 @@ void test_code_changed() {
         frame(0);
         check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, true}} && ex::growable() == 0,
               "a value put back after Kiln: the table counts as the stock one, and as a failed check");
+        check(ex::places() == kStockResources, "and the store's allocator gets the game's number");
     }
     fresh();  // another loader's own table of 4,096, there before Kiln
     for (const uintptr_t at : {kPendingSite + 0x0a, kTableSite + 0x22, kTableSite + 0x2d, kMapSite + 0x13}) code_value(at, 0x1000);
     code_value(kTableSite + 0x01, 0xc0000);
     start();
     check(ex::room_for(2500) == kStockResources && w.patches() == 0, "a table another loader made is not written over");
+    check(ex::places() == kExpandedResources, "the store's allocator needs a block for each of its places too");
     table(4096);
     frame(0);
     check(w.live == std::vector<uint32_t>{4096} && w.read == std::vector<std::pair<uint32_t, bool>>{{4096, false}}, "and is used as it is");
+}
+
+// What the effect data store's allocator is made for: the table the game's code makes, whoever wrote it, never below the game's
+// number and never above what Kiln knows.
+void test_places() {
+    const uintptr_t counts[] = {kPendingSite + 0x0a, kTableSite + 0x22, kTableSite + 0x2d, kMapSite + 0x13};
+    const auto all = [&](uint32_t n) {
+        for (const uintptr_t at : counts) code_value(at, n);
+        code_value(kTableSite + 0x01, n * 0xc0);
+    };
+    fresh();
+    all(0x1000);
+    check(ex::places() == kStockResources, "before start(): the game's number");
+    start();
+    all(0x2000);
+    check(ex::places() == kExpandedResources, "another loader's 8,192: what Kiln knows");
+    all(0x400);
+    check(ex::places() == kStockResources, "a smaller table: the game's number");
+    for (const uintptr_t at : counts) {
+        all(0x1000);
+        code_value(at, 0x800);
+        check(ex::places() == kStockResources, "one value left at the game's: the game's number");
+    }
+    fresh();
+    w.symbols.erase("caps/VfxTableAllocationSite");
+    start();
+    check(ex::places() == kStockResources, "code that cannot be read: the game's number");
+    fresh();
+    start();
+    ex::room_for(2500);
+    w.symbols.erase("caps/VfxTableAllocationSite");
+    check(ex::places() == kExpandedResources, "the same once Kiln wrote it: Kiln's");
+}
+
+// An older kiln.assets, whose table ends before the members the larger table needs: nothing past its end is touched, and the start's
+// own build still has the larger table.
+void test_older_assets() {
+    for (const size_t size : {offsetof(KilnAssetsVfxApi, set_room_request), offsetof(KilnAssetsVfxApi, set_live_capacity)}) {
+        fresh();
+        g_vfx_api.header.size = static_cast<uint32_t>(size);
+        const bool room = size > offsetof(KilnAssetsVfxApi, set_room_request);
+        start();
+        check(w.room_registrations == (room ? 1 : 0) && ex::register_room_request() == room, "the room request only where the table has it");
+        table(4096);
+        check(ex::room_for(2500) == kExpandedResources, "the table is still written for the start's build");
+        frame(0);
+        check(w.live.empty() && w.read == std::vector<std::pair<uint32_t, bool>>{{4096, false}}, "the live number goes to the ledger only");
+    }
+    g_vfx_api.header.size = sizeof g_vfx_api;
 }
 
 void test_env_lowers_only() {
@@ -404,6 +458,7 @@ void test_late() {
         check(ex::room_for(3000) == kStockResources && w.patches() == 0,
               std::string("the game's resources are starting: nothing is written (") + (by_assets ? "kiln.assets" : "VfxInitResources") + ")");
         check(ex::growable() == kExpandedResources, "the next start still can");
+        check(ex::places() == kStockResources, "the store's allocator keeps the game's number");
     }
 }
 
@@ -433,6 +488,7 @@ void test_off() {
         start(c.enabled);
         const std::string name = c.what;
         check(ex::room_for(3000) == kStockResources && w.patches() == 0 && ex::growable() == 0, name + ": nothing is written");
+        check(ex::places() == kStockResources, name + ": the store's allocator keeps the game's number");
         check(w.state == KILN_CAP_UNAVAILABLE && w.reason == c.reason && has(w.text, c.text) &&
                   has(w.text, "holds 2048, the next start can hold 2048"),
               name + ": the row says why: " + w.text);
@@ -464,8 +520,23 @@ void test_write_refused() {
         check(ex::room_for(3000) == kStockResources && w.code == original && ex::growable() == 0 &&
                   has(w.text, "could not be written"),
               "write " + std::to_string(k + 1) + " fails: undone, and no larger table");
+        check(ex::places() == kStockResources, "write " + std::to_string(k + 1) + " fails: the store's allocator keeps the game's number");
         w.patch_fail_at = -1;
         check(ex::room_for(3000) == kStockResources && w.code == original, "it is not tried again");
+    }
+    // A write fails and nothing written before it comes back: the map's own number is written last, so the table still takes 2,048.
+    for (int k = 1; k < static_cast<int>(ex::kSiteCount); ++k) {
+        fresh();
+        w.patch_fail_at = k, w.stuck = true;
+        start();
+        const std::string name = "write " + std::to_string(k + 1) + " fails and stays half done: ";
+        check(ex::room_for(3000) == kStockResources && ex::growable() == 0 && has(w.text, "not all of it undone"), name + "no larger table, and why: " + w.text);
+        check(ex::places() == kStockResources, name + "the store's allocator keeps the game's number");
+        table(4096);
+        const uint32_t stock = 2048;
+        std::memcpy(w.sys.data() + 0x1c28, &stock, sizeof stock);
+        frame(0);
+        check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}}, name + "the map takes 2,048");
     }
 }
 
@@ -503,6 +574,8 @@ int main() {
     test_two_renderers();
     test_state_unreadable();
     test_code_changed();
+    test_places();
+    test_older_assets();
     test_env_lowers_only();
     test_late();
     test_off();

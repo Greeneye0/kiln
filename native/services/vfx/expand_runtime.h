@@ -29,7 +29,9 @@ bool register_room_request();
 uint32_t room_for(uint32_t need);
 // 4,096 while the larger table is possible on this game and Kiln (what a next start can hold), else 0.
 uint32_t growable();
-// What the table holds in this start as far as Kiln has written it: 4,096 once it is made larger, else 2,048.
+// The places of the table the game's code makes in this start, 2,048 to 4,096: read from the code, so it is right for a table another
+// loader made and for a value somebody put back. Where the code cannot be read: 4,096 once Kiln wrote it, else 2,048. Asked while the
+// game makes its effect memory (data_store_hook.h), right after the table.
 uint32_t places();
 // The game's own VFX, for the log line about the table.
 void note_game(uint32_t game_vfx);

@@ -126,4 +126,16 @@ uint32_t code_records(Code& code) {
     return std::min(bytes / kRecordBytes, loop);
 }
 
+uint32_t code_places(Code& code) {
+    std::array<uintptr_t, kSiteCount> at{};
+    if (resolve(code, at)) return 0;
+    uint32_t smallest = UINT32_MAX;
+    for (size_t i = 0; i < kSiteCount; ++i) {
+        uint32_t value = 0;
+        if (!code.read(at[i], &value, sizeof value)) return 0;
+        smallest = std::min(smallest, i == kRecordBytesSite ? value / kRecordBytes : value);
+    }
+    return smallest;
+}
+
 }  // namespace kvx::expansion
