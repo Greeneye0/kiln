@@ -147,6 +147,7 @@ struct RegistrySpec {
     // ("playerLevelMax" -> "xpCurve.levelMax", "shroudTime.base" -> "fogResistance.base"). parse_batch reads an edit naming
     // one as the field, always (no step needed); nothing after it sees the other name.
     std::map<std::string, std::string> aliases;
+    bool experimental = false;  // its stability: the C# types ask for an opt-in (KILNX031)
     bool add = true, remove = true;
     // why entries are not added / not removed (the schema's entry.addDoc / removeDoc, dev.32 R3c): the refusal names it
     std::string add_doc, remove_doc;

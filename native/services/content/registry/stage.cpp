@@ -4193,7 +4193,8 @@ std::string Runner::schema_json() {
             if (!f.ref.empty()) row["ref"] = f.ref;
             fields[fn] = std::move(row);
         }
-        regs[name] = {{"version", reg.version}, {"experimental", "KILNX031"}, {"fields", fields}};
+        regs[name] = {{"version", reg.version}, {"fields", fields}};
+        if (reg.experimental) regs[name]["experimental"] = "KILNX031";  // a stable registry (gameFunctions, all of them in 1.0) says nothing
     }
     json doc = {{"registrySchema", d_->schema.format}, {"registries", regs}};
     if (!d_->meta.boot_sync.is_null()) doc["bootSync"] = d_->meta.boot_sync;

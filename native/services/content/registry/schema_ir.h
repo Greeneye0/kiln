@@ -71,6 +71,7 @@ inline Schema generated_schema() {
         RegistrySpec& reg = s.registries[r.name];
         reg.name = r.name;
         reg.version = r.version;
+        reg.experimental = r.experimental;
         reg.add = r.add;
         reg.remove = r.remove[0] != 0;
         reg.raw = r.raw;

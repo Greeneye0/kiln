@@ -169,8 +169,10 @@ class DryRun(unittest.TestCase):
         self.assertNotIn(".api.new", r.stdout)
 
     def test_a_test_build_never_moves_it(self):
+        # one of a version that is no release X.Y.Z has no SDK of its own to publish: refused, nothing moves (the others: tools/release/test_beta_sdk.py)
         r = self.publish(self.folder("0.2.0-dev.29", beta=3, with_api=False), "--sdk-site")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("leave out --sdk-site", r.stderr)
         self.assertNotIn(".api.new", r.stdout)
 
 

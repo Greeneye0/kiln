@@ -35,6 +35,8 @@ internal sealed class FurnitureWorld : IDisposable
 
     private readonly (IReadyHost Host, Func<Guid, string, byte[]?> Served, Func<bool> Draws, Func<string, FurnitureRow?> Template, Func<Guid, string, (FurnitureLeaf?, string)> Slots, IKilnBackend Backend) _was;
 
+    private readonly Func<string, long?> _offered = Compiler.PlacedOfferDistance;
+
     public FurnitureWorld(bool client = true, string mod = Mod)
     {
         Client = client;
@@ -50,6 +52,7 @@ internal sealed class FurnitureWorld : IDisposable
         FurnitureMotion.Draws = () => Client;
         FurnitureMotion.ReadTemplate = t => Rows.GetValueOrDefault(t);
         FurnitureMotion.ReadRest = (g, slot) => Rest(g, slot);
+        Compiler.PlacedOfferDistance = t => Rows.ContainsKey(t) ? 32 : null;  // what the game's chests and doors have
         Backend.Current = new LogBackend(Log);
     }
 
@@ -58,6 +61,7 @@ internal sealed class FurnitureWorld : IDisposable
         Blocks.Reset();
         foreach (var m in new[] { Mod, Blocks.Id }) FurnitureMotion.Forget(m);
         (BlockRuntime.Host, FurnitureMotion.ReadServed, FurnitureMotion.Draws, FurnitureMotion.ReadTemplate, FurnitureMotion.ReadRest, Backend.Current) = _was;
+        Compiler.PlacedOfferDistance = _offered;
         Directory.Delete(Folder, recursive: true);
     }
 
