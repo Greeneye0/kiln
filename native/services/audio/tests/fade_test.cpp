@@ -69,14 +69,24 @@ bool g_sound_set_volume(uint32_t inst, float v, int64_t fade) {
     g_calls.push_back({inst, v, fade, g_ns});
     return true;
 }
-bool g_sound_set_position(uint32_t, const int64_t[3]) { return true; }
+extern std::vector<double> g_moved;
+bool g_sound_set_position(uint32_t, const int64_t at[3]) {
+    g_moved.push_back(double(at[0]) / 4294967296.0);
+    return true;
+}
 bool g_sound_set_pitch(uint32_t inst, float pitch) {
     if (!g_voice_ready) return false;
     g_pitches.push_back({inst, pitch});
     return true;
 }
 bool g_sound_is_playing(uint32_t inst, bool* out) { return *out = inst && g_alive.count(inst), inst != 0; }
-bool g_entity_position(uintptr_t, KilnEntity, KilnVec3*) { return false; }
+KilnVec3 g_entity_at{};
+bool g_entity_there = false;
+std::vector<double> g_moved;  // SoundSetPosition's x in metres
+bool g_entity_position(uintptr_t, KilnEntity, KilnVec3* out) {
+    if (g_entity_there) *out = g_entity_at;
+    return g_entity_there;
+}
 bool g_vo_request(uintptr_t, const uint8_t[16], KilnEntity) { return true; }
 bool g_vo_set_position(uintptr_t, const int64_t[3]) { return true; }
 bool g_lore_push(uintptr_t, const uint8_t[16], uint32_t, uint32_t) { return true; }
@@ -449,6 +459,60 @@ void pitch_first_fade_and_pending() {
     check(pitches_of(p) == std::vector<float>{1.25f}, "the drain after the voice started hands it the pitch");
 }
 
+// A relayed loop on a creature this client doesn't have yet (just spawned): it plays where the creature was and follows it
+// once it is there.
+void follows_an_entity_that_comes_later() {
+    reset();
+    const uint64_t t0 = 110'000'000'000;
+    KilnWorldEvent w{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 11, 0x1000};
+    on_world(&w, nullptr);
+    const auto step = [&](uint64_t ns) {
+        g_ns = ns;
+        g_ms = ns / kMs;
+        drain(true, 0x1000);
+    };
+    const auto on = [&](uint8_t cue) {
+        KilnAudioPlay p{};
+        p.size = sizeof p;
+        p.cue[0] = cue;
+        p.scene = KILN_AUDIO_SCENE_GAME;
+        p.flags = KILN_AUDIO_FOLLOW | KILN_AUDIO_AT | KILN_AUDIO_VERIFY;
+        p.entity = 0x500;
+        p.position = {100, 0, 0};
+        p.verify_radius = 10;
+        p.volume = 1.f;
+        return api_play(kMod, &p);
+    };
+    g_entity_there = false;
+    g_moved.clear();
+    const KilnSound h = on(60);
+    step(t0);
+    check(api_state(h) == KILN_SOUND_PLAYING && !g_entries[h].following, "it starts at the place sent");
+    g_entity_there = true;
+    g_entity_at = {150, 0, 0};
+    step(t0 + 16 * kMs);
+    check(!g_entries[h].following && g_moved.empty(), "an entity of that id far away is not followed");
+    g_entity_at = {104, 0, 0};
+    step(t0 + 32 * kMs);
+    g_entity_at = {160, 0, 0};
+    step(t0 + 48 * kMs);
+    check(g_moved == std::vector<double>{104, 160} && g_entries[h].info_flags & KILN_AUDIO_INFO_FOLLOWING &&
+              !(g_entries[h].info_flags & KILN_AUDIO_INFO_UNMATCHED), "once it is near the sound goes with it");
+
+    g_entity_there = false;
+    g_moved.clear();
+    const KilnSound put = on(61);
+    step(t0 + 64 * kMs);
+    const KilnVec3 there{104, 0, 0};
+    api_set_position(put, &there);
+    g_entity_there = true;
+    g_entity_at = {105, 0, 0};
+    step(t0 + 80 * kMs);
+    step(t0 + 96 * kMs);
+    check(!g_entries[put].following && g_moved == std::vector<double>{104}, "a sound that was given a place stays there");
+    g_entity_there = false;
+}
+
 void pitch_edges() {
     reset();
     H.pitch = true;
@@ -516,6 +580,7 @@ int main() {
     pitch_set_and_fade();
     pitch_first_fade_and_pending();
     pitch_edges();
+    follows_an_entity_that_comes_later();
     std::printf("audio fade_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

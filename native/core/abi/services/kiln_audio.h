@@ -57,7 +57,8 @@ enum {
                                    client step, stop (100 ms fade) when it is gone. Waits for a client-world step */
     KILN_AUDIO_VERIFY = 4u,     /* with FOLLOW and AT: `position` is where the entity should be (e.g. the server's view
                                    of an entity of the same id). Follow only if the client's entity is within
-                                   verify_radius of it; else play at `position` without following (no id mapping) */
+                                   verify_radius of it; else play at `position` without following (no id mapping),
+                                   since 0.2.0-dev.33.28 until the entity is that near while the sound plays */
     KILN_AUDIO_MUSIC_SLOT = 8u, /* Kiln's music slot: stops the sound previously started with this flag (fade_in_ns,
                                    at least 250 ms) */
 };

@@ -419,11 +419,20 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
     if (e.pos_req) {
         e.pos_req = false;
         e.following = false;
-        e.info_flags &= ~KILN_AUDIO_INFO_FOLLOWING;
+        e.info_flags &= ~(KILN_AUDIO_INFO_FOLLOWING | KILN_AUDIO_INFO_UNMATCHED);
         e.position = e.pos_new;
         int64_t f[3];
         fixed3(e.pos_new, f);
         g_sound_set_position(e.instance, f);
+    }
+    // VERIFY: the entity wasn't there at the start, or too far off (a creature the server has just spawned comes to a client
+    // after its sound). A sound that still plays follows it once it is within the radius of where the sound is.
+    if (!e.following && client_tick && (e.info_flags & KILN_AUDIO_INFO_UNMATCHED)) {
+        KilnVec3 ep{};
+        if (g_entity_position(world, e.entity, &ep) && dist(ep, e.position) <= e.verify_radius) {
+            e.following = true;
+            e.info_flags = (e.info_flags & ~KILN_AUDIO_INFO_UNMATCHED) | KILN_AUDIO_INFO_FOLLOWING;
+        }
     }
     if (e.following && client_tick) {
         KilnVec3 ep{};
