@@ -1,0 +1,54 @@
+{
+  "description": "A look whose model of the mod's own shows lying on the ground only (KL316): a weapon, a tool, an arrow and a watering can have a held model of their own. No warning for a potion (the model goes into the hand), a material (never held), a look with a vfx, or a block that points equipment.visualEntity itself.",
+  "diagnostics": [
+    {
+      "code": "KL316",
+      "col": 69,
+      "file": "blocks/looks.json",
+      "line": 8,
+      "message": "block \"club\": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 60,
+      "file": "blocks/looks.json",
+      "line": 10,
+      "message": "block \"named\": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 65,
+      "file": "blocks/looks.json",
+      "line": 16,
+      "message": "block \"dart\": its model shows lying on the ground only, not in the hand: an arrow keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 63,
+      "file": "blocks/looks.json",
+      "line": 17,
+      "message": "block \"can\": its model shows lying on the ground only, not in the hand: a watering can keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 90,
+      "file": "blocks/looks.json",
+      "line": 18,
+      "message": "block \"hatchet\": its model shows lying on the ground only, not in the hand: a tool keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL901",
+      "col": 1,
+      "file": "kiln.mod.json",
+      "line": 1,
+      "message": "no game-data catalog: 1 reference(s) to the game's items, templates, ... were not checked (make one with `kiln catalog`, or pass --catalog)",
+      "severity": "info"
+    }
+  ],
+  "catalog": false
+}

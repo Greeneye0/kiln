@@ -33,7 +33,13 @@ public sealed record VisualBlock : IBlock
     /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
+    /// <remarks>A consumable (a potion, food) has no held model of its own: with a GUID here and no <see cref="Vfx"/> this model is also what a player
+    /// holds in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone
+    /// shows on the ground only.</remarks>
     public string? Model { get; init; }
+    /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
+    /// It sets the item's <c>equipment.primaryAnimationSet</c>. Unset: the starter's. Since 0.2.0-dev.33.28.</summary>
+    public CarryStyle? Carry { get; init; }
     /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder (then <c>clients: mod</c>).</summary>
     public string? Icon { get; init; }
     /// <summary>A game item, or an item of this mod, whose model this item shows lying on the ground. Unset: a <see cref="Model"/> of
@@ -680,6 +686,41 @@ public sealed record ItemKind : IPremade
     /// <summary>A water container's: the water one step of filling or pouring moves, in the game's units (64 a charge): its item's Volume config.</summary>
     internal int Volume { get; }
     internal bool HoldsWater => Water != null;
+    /// <summary>Its starter can be equipped and has no held model: the game holds it in no hand.</summary>
+    internal bool HandLess => this == Consumable || this == Food;
+}
+
+/// <summary>How a thing is carried: the game's weapon families (<c>keen::PrimaryAnimationSet</c>), by which a player's poses are picked. A look's
+/// <see cref="VisualBlock.Carry"/>. Since 0.2.0-dev.33.28.</summary>
+[JsonConverter(typeof(PremadeConverter<CarryStyle>))]
+public sealed record CarryStyle : IPremade
+{
+    private CarryStyle(string key, string displayName) => (Key, DisplayName) = (key, displayName);
+
+    /// <summary>With no weapon family's pose.</summary>
+    public static readonly CarryStyle None = new("None", "Plain");
+    /// <summary>A one-handed weapon beside a shield.</summary>
+    public static readonly CarryStyle SingleAndShield = new("SingleAndShield", "One-handed with a shield");
+    /// <summary>A one-handed weapon on its own.</summary>
+    public static readonly CarryStyle SingleNoShield = new("SingleNoShield", "One-handed");
+    /// <summary>A weapon in each hand.</summary>
+    public static readonly CarryStyle DualWield = new("DualWield", "Dual wield");
+    /// <summary>A two-handed weapon.</summary>
+    public static readonly CarryStyle TwoHanded = new("TwoHanded", "Two-handed");
+    /// <summary>A bow.</summary>
+    public static readonly CarryStyle Bow = new("Bow", "Bow");
+    /// <summary>A staff.</summary>
+    public static readonly CarryStyle Staff = new("Staff", "Staff");
+    /// <summary>A wand.</summary>
+    public static readonly CarryStyle Wand = new("Wand", "Wand");
+    /// <summary>A great sword.</summary>
+    public static readonly CarryStyle GreatSword = new("GreatSword", "Great sword");
+    internal static readonly CarryStyle[] All = [None, SingleAndShield, SingleNoShield, DualWield, TwoHanded, Bow, Staff, Wand, GreatSword];
+
+    /// <summary>How JSON names it: the game's own name.</summary>
+    public string Key { get; }
+    /// <summary>The name to show for it. Never null.</summary>
+    public string DisplayName { get; }
 }
 
 /// <summary>What a tool does: what it is for, and how well. Each class takes the fields it has a number for, and refuses the others by name.</summary>

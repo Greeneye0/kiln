@@ -627,6 +627,18 @@ item ([spells.md](spells.md#eternal-spells)), and with no recipe of its own the 
 blocks/spells.json:7:36: error KL315: block "ember": its recipe.needs names the block itself, which is what the recipe makes: Kiln.Blocks refuses the block ("refers back to itself"); for the eternal twin's recipe, put it under "eternal": ...
 ```
 
+### KL316 look-ground-only
+
+Warning. A block's look gives a model of the mod's own (the GUID of one your `assets/assets.json` serves) to an item that keeps another
+held model: a weapon, a wand, a tool, an arrow, a watering can or a water pouch. The model shows when the item lies on the ground; in the
+hand a player sees the held model of the game item the block starts from. Kiln makes a held template with your model when the look has a
+`vfx` (or `animated`), and for a consumable (a potion, food) without either; your own template goes in with
+`"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held, and gets no warning.
+
+```
+blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
+```
+
 ### KL320 vfx-budget
 Error. More than the game's VFX system holds, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
 Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, nor is what other mods define unless they are checked too.

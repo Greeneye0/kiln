@@ -2662,10 +2662,11 @@ What an item looks like. Empty: its starter's look.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `animated` | [animatedModel](#animatedmodel) |  |  |
+| `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
 | `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder (then clients "mod"). |
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
-| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). |
+| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A consumable (a potion, food) with a GUID here and no vfx shows it in the right hand too; every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
 | `vfx` | [vfx](#vfx) |  | A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing. |
 

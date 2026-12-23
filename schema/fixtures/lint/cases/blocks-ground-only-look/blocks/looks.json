@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "looks": {
+    "bare": { "model": "11111111-2222-3333-4444-555555555555" },
+    "lit": { "model": "11111111-2222-3333-4444-555555555555", "vfx": "85e60392-52e2-4488-8653-2d539c18c80c" }
+  },
+  "weapons": {
+    "club": { "name": "Club", "class": "mace", "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
+    "torch-club": { "name": "Torch Club", "class": "mace", "visual": "lit" },
+    "named": { "name": "Named", "class": "mace", "visual": "bare" },
+    "own-template": { "name": "Own", "class": "mace", "visual": { "model": "11111111-2222-3333-4444-555555555555" }, "tweak": { "equipment.visualEntity": "22222222-3333-4444-5555-666666666666" } }
+  },
+  "items": {
+    "horn": { "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": { "model": "11111111-2222-3333-4444-555555555555", "carry": "GreatSword" } },
+    "bone": { "name": "Bone", "visual": "bare" },
+    "dart": { "name": "Dart", "ammo": { }, "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
+    "can": { "name": "Can", "kind": "watering-can", "visual": "bare" },
+    "hatchet": { "name": "Hatchet", "tool": { "harvests": "wood" }, "visual": { "model": "11111111-2222-3333-4444-555555555555", "like": "Tool_T1_Axe_Scrap_Grassland" } },
+    "pick": { "name": "Pick", "tool": { "harvests": "stone" }, "visual": { "model": "item:Tool_T1_Pickaxe_Scrap_Grassland" } }
+  }
+}

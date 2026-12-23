@@ -2738,6 +2738,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         if word.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
     }
     let game = cat.and_then(|c| c.section("items"));
+    let looks: HashMap<&str, &Node> = files
+        .iter()
+        .flat_map(|f| f.root.as_ref().and_then(|r| r.get("looks")).and_then(Node::as_object).into_iter().flatten())
+        .map(|b| (b.key.as_str(), &b.value))
+        .collect();
     for f in &files {
         let mut names = vec![];
         let mut item_names = vec![];
@@ -2879,6 +2884,43 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                         }
                     }
                 }
+            }
+        }
+        // KL316: a model of the mod's own lies on the ground as itself, but these keep the held model of the game item they start from
+        // (Kiln.Blocks makes a held template for a consumable, and for any look with a vfx or moving parts).
+        for section in ["weapons", "wands", "items"] {
+            for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
+                let noun = if section != "items" {
+                    "a weapon"
+                } else {
+                    let kind = b.value.get("kind").and_then(Node::as_str).or_else(|| ["tool", "ammo"].into_iter().find(|k| b.value.get(k).is_some()));
+                    match kind {
+                        Some("tool") => "a tool",
+                        Some("ammo") => "an arrow",
+                        Some("watering-can") => "a watering can",
+                        Some("water-pouch") => "a water pouch",
+                        _ => continue,
+                    }
+                };
+                let Some(visual) = b.value.get("visual") else { continue };
+                // written in place, or the name of a look of this mod's (another mod's is not read)
+                let look = match visual.as_str() {
+                    Some(name) => {
+                        let own = m.id.as_deref().and_then(|id| name.strip_prefix(id)?.strip_prefix(':')).unwrap_or(name);
+                        match looks.get(own) {
+                            Some(look) => *look,
+                            None => continue,
+                        }
+                    }
+                    None => visual,
+                };
+                let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
+                if look.get("vfx").is_some() || look.get("animated").is_some() || b.value.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                    continue;
+                }
+                let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
+                    "block \"{}\": its model shows lying on the ground only, not in the hand: {noun} keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)
