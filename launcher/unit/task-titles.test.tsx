@@ -47,9 +47,10 @@ test("TaskProgress renders ongoing wording in English for active tasks", () => {
     ["Put back the backup b1", "Putting back the backup b1"],
     ["Change nothing", "No changes"],
   ];
+  const esc = (s: string) => s.replaceAll("'", "&#x27;");
   for (const [raw, want] of cases) {
     const html = renderToStaticMarkup(<TaskProgress task={task(raw)} />);
-    expect(html).toContain(`>${want}</span>`);
+    expect(html).toContain(`>${esc(want)}</span>`);
   }
 });
 
@@ -68,6 +69,7 @@ test("TaskProgress translates active task titles in every built-in language", ()
     resetLocalesForTests();
     registerLocale(tag, data);
     setLanguage(tag);
+    const esc = (s: string) => s.replaceAll("'", "&#x27;");
     for (const raw of [
       "Installing Kiln 0.2.0-dev",
       "Cook mods in the background",
@@ -90,7 +92,7 @@ test("TaskProgress translates active task titles in every built-in language", ()
       "Change nothing",
     ]) {
       const html = renderToStaticMarkup(<TaskProgress task={task(raw)} />);
-      expect(html, `${tag} must translate ${raw}`).not.toContain(`>${raw}</span>`);
+      expect(html, `${tag} must translate ${raw}`).not.toContain(`>${esc(raw)}</span>`);
     }
   }
 });
