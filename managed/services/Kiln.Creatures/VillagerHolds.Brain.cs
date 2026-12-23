@@ -31,6 +31,8 @@ internal sealed partial class VillagerHolds
     internal Func<uint, bool> NativeRests = static npc => HoldsNative.Rests(npc);
     /// <summary>A routine decides for him now: what he is doing is his routine's.</summary>
     internal Func<uint, bool> RoutineDecides = static npc => HoldsNative.RoutineDecides(npc);
+    /// <summary>A player talks to him: he turns to them, greets them or plays a conversation.</summary>
+    internal Func<EntityId, bool> TalksNow = static e => VillagerTalk.Now(e);
     internal Func<string, string> WhyOff = static row => Capabilities.Why(row);
 
     private sealed class Brain : Reached
@@ -78,6 +80,18 @@ internal sealed partial class VillagerHolds
         _held.TryGetValue(e, out var h) && h.Session == Session() && h is { Native: true, Brain: { } b } &&
         (h.Flags & RestWorker) != 0 /* only a hold that is the brain's alone */ && Clock() >= b.ActsAtMs && NativeRests(h.NpcId);
 
+    /// <summary>In the step a brain lost him: somebody Kiln can name wanted him. Another hold (a Follow, a fight), a command of Kiln's, a
+    /// routine, a player who talks to him, a neighbour's chat, a command his worker is on. A command only the game's code saw (a player's
+    /// summon) shows a few steps later, once his worker has it: <see cref="TookCommand"/>.</summary>
+    public bool Wanted(EntityId e) =>
+        _held.TryGetValue(e, out var h) && h.Session == Session() &&
+        ((h.Reasons & ~ForBrain) != 0 || h.Brain is { } b && Clock() < b.ActsAtMs || RoutineDecides(h.NpcId) || TalksNow(e) ||
+         StateOf(e) == VillagerState.NpcSocializing || TookCommand(e));
+
+    /// <summary>He is on a command: a GoTo's walk, or what a Reset starts with. Held for a brain he comes into these states by nothing
+    /// else: his worker only stands him in Idle.</summary>
+    public bool TookCommand(EntityId e) => StateOf(e) is VillagerState.Roam or VillagerState.Start or VillagerState.FindBed;
+
     /// <summary>Tests: the bed radius the brain's layer writes for him now; null without one.</summary>
     internal double? BrainWidened(EntityId e) => _held.TryGetValue(e, out var h) && h.Brain is { Widened: true } b ? b.Radius : null;
 
@@ -106,5 +120,26 @@ internal sealed partial class VillagerHolds
         if (!WantsWaking(state, first: true) || state == VillagerState.Sleep && GetsUp(e) || RoutineDecides(h.NpcId)) return;
         b.GetUpAtMs = now + ResendMs;
         SendGoTo(h.NpcId, at);
+    }
+}
+
+/// <summary>The bits of NpcCommon.interactionStates that are a talk with a player, by the names the running game has for them (the same
+/// three kiln.routines wakes his worker for).</summary>
+internal static class VillagerTalk
+{
+    private enum Bit { IsTurning, IsGreeting, IsPlayingSequence }
+
+    private static readonly ReflectedShape Common = new("keen::ecs::NpcCommon", ("interactionStates", sizeof(byte)));
+    private static readonly ReflectedEnum<Bit> Bits = new("keen::ecs::NpcInteractionState", sizeof(byte));
+
+    /// <summary>False too when this build's game does not name them.</summary>
+    internal static bool Now(EntityId e)
+    {
+        var at = Common.Get();
+        Span<byte> states = stackalloc byte[1];
+        if (at.Why != null || !World.TryReadAt(e, "NpcCommon", at.Offsets[0], states)) return false;
+        foreach (var bit in Enum.GetValues<Bit>())
+            if (Bits.TryTo(bit, out var n, out _) && n < 8 && (states[0] & 1 << (int)n) != 0) return true;
+        return false;
     }
 }
