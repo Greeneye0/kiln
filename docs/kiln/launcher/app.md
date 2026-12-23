@@ -699,7 +699,7 @@ starting."; the cook and the profile write of that start read the profile):
   downloaded and waits for your next Play`). Play's `beforeStart` (`applyQueuedBeforePlay`, `shell/play.ts`) applies it
   first as the task `pack_apply_queued`, then cooks and starts; a failure keeps the version the player had, says so in
   a toast and starts anyway (a waiting update that can never apply, its file gone or changed, stops waiting then:
-  Update fetches it again).
+  Update fetches it again. So does one that needs a newer Kiln than the launcher brings by then; the toast names it).
 - As in 0.2.0-dev.32.24, Play never takes a new pack version on its own (an update can need the player's choice for a
   setting): a pack the player never pressed Update for stays on its version and the banner stays. The old "Update and
   play" is now Update, then Play on the result line.

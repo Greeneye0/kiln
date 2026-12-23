@@ -596,6 +596,11 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
         const out: PackUpdateOutcome[] = [];
         for (const [pid, q] of [...queuedUpdates.entries()]) {
           if (d.activations[gameId]?.profileId !== pid) continue;
+          const fit = fitOf(planFor(pid).p);
+          if (!fit.ok) {
+            queuedUpdates.delete(pid);
+            err("unsupported", "This pack needs Kiln " + fit.needs + ". Update Kiln first.", { kiln: fit });
+          }
           const r = applyUpdate(q.req);
           queuedUpdates.delete(pid);
           out.push({ updated: r, activated: d.activations[gameId] ? [clone(d.activations[gameId]!)] : [], notActivated: [], downloaded: 0, tookMs: 400 });

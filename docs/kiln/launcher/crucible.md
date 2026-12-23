@@ -208,7 +208,8 @@ launcher; a fake in tests); Crucible's asks after the download, which may take m
   profile into the game. Refused while the game runs. A failure leaves the version the player had and the start goes
   on with a toast; a conflict new since keeps the update queued, one that can never apply (its file gone or no longer
   the one pinned, a mod it leaves out gone from the Library) is dropped with "open the pack's update and press Update
-  again". An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
+  again". One that needs a newer Kiln than the launcher brings by then (it may be another launcher than the one that
+  fetched it) is dropped too: the toast names the Kiln it needs. An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
   together for it; so does uninstalling the instance.
 - `UpdateOutcome {updated?: UpdateResult, waiting?, activated[], notActivated[], downloaded, tookMs}`.
 - **Progress per step** (`Task.stage`): `download`, `check`, `import`, `apply`, `game`; the launcher's update screen shows

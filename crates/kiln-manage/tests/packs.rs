@@ -1198,3 +1198,30 @@ fn a_pack_is_held_against_the_kiln_of_the_server_it_goes_on() {
         assert_eq!(plan["kiln"], serde_json::json!({ "needs": range, "has": has, "ok": ok }), "{what}");
     }
 }
+
+/// The launcher may be another one by the time the game is closed: what waits is held against its Kiln again.
+#[test]
+fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() {
+    let t = tmp("kiln-queued");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
+    // put together by the launcher that queued it: gone with the queue. The player's own file stays.
+    let ours = dirs.root.join("crucible/packs/v2.update.kilnpack");
+    std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
+    for (what, file, stays) in [("from Crucible", ours, false), ("from a file", t.0.join("newer.kilnpack"), true)] {
+        let file = with_kiln(&v2.file, file, Some(">=999"));
+        pack::queue(&dirs, &ip, &waiting(&file)).unwrap();
+        refused_for_kiln(what, pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress).unwrap_err());
+        assert_still_v1(&dirs, &ip, &alpha);
+        assert!(pack::queued(&dirs).unwrap().is_empty(), "{what}: said once, not at every Play");
+        assert_eq!(file.exists(), stays, "{what}");
+    }
+    // one that fits is applied, as before
+    pack::queue(&dirs, &ip, &waiting(&v2.file)).unwrap();
+    assert_eq!(pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress).unwrap().updated.unwrap().instance.version, "1.1.0");
+}
+
+fn waiting(file: &Path) -> pack::Queued {
+    pack::Queued { version: "1.1.0".into(), source: ModpackSource::Path { path: file.to_path_buf(), sha256: Some(kiln_manage::hash::sha256_file(file).unwrap().0) },
+        version_id: None, optional: BTreeMap::new(), resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: Vec::new(), queued: "2026-12-23T10:00:00Z".into() }
+}

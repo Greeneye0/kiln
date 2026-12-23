@@ -3456,7 +3456,8 @@ pub(crate) fn empty_outcome() -> UpdateOutcome {
 /// one of them runs. A conflict new since it was asked (the player changed a setting meanwhile) is refused with the plan,
 /// as any update is, and the update keeps waiting. One that can never apply (its file is gone or no longer the one
 /// pinned, or a mod it leaves out left the Library) stops waiting, so Play does not fail on it each time: the pack's
-/// Update fetches it again.
+/// Update fetches it again. So does one that needs a newer Kiln than this launcher brings (another launcher than the one
+/// that fetched it): the pack stays as it is.
 pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameInstall) -> Result<bool>, progress: &mut dyn Progress) -> Result<UpdateOutcome> {
     let q = queued_of(dirs, pid).ok_or_else(|| Error::not_found(format!("profile {pid} has no update waiting")))?;
     if running_game(dirs, pid, running)?.is_some() {
@@ -3477,6 +3478,10 @@ pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameIns
         Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::NotFound) => {
             unqueue(dirs, pid);
             return Err(stale(&e));
+        }
+        Err(e) if e.code == ErrorCode::Unsupported => {
+            unqueue(dirs, pid);
+            return Err(e);
         }
         Err(e) => return Err(e),
     };

@@ -1926,7 +1926,7 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | pack | `pack_update_plan` | profileId, source (local), optional? | `UpdatePlan` (`kiln` `{needs, ok}` as `pack_inspect`'s) |
 | pack | `pack_update` | request: `pack::UpdateRequest` (local source) | TaskId -> `pack::UpdateOutcome` {updated?, waiting?, activated, notActivated, downloaded, tookMs} (0.2.0-dev.32.25: never starts the game; the profile is written into the games it is loaded on, or, while one runs with it, the new mods go into the Library and the update waits for the next Play; error `conflict`, plan in detail) |
 | pack | `pack_queued` | - | `[profileId, pack::Queued][]` (updates waiting for the game to close) |
-| pack | `pack_apply_queued` | gameId | TaskId -> `pack::UpdateOutcome[]` (Play's first step when updates wait: applied from the Library, nothing downloaded; `game_running` while it runs) |
+| pack | `pack_apply_queued` | gameId | TaskId -> `pack::UpdateOutcome[]` (Play's first step when updates wait: applied from the Library, nothing downloaded; `game_running` while it runs; an update that needs a newer Kiln than this launcher brings by then stops waiting: `unsupported`, detail `{kiln}`, the pack as it was) |
 | pack | `pack_undo` | profileId | `Profile` |
 | pack | `pack_uninstall` | profileId | `UninstallResult` {profile, unused} |
 | pack | `pack_build` | request: `BuildRequest`, outDir (absolute) | TaskId -> `BuiltPack` ("Save as file") |
