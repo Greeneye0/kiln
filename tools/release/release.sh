@@ -419,16 +419,18 @@ fi
 
 # ---------------------------------------------------------------- the agent API index
 # Generated before the export so the export carries it. A release exports a commit: the index has to be committed, so a release
-# whose index changed stops here (the files are regenerated in the working tree: commit them, then run again). Only for a
-# release of the checked-out commit with committed inputs; a test build, a launcher-only build and --commit of another revision
-# export the committed index as it is (tools/check.sh's `index` stage holds it current in every commit). --resume of the same
-# commit takes the earlier run's word for it (stamp api-index); its XML build stays in $work/api-index for the second run below.
+# whose index changed stops here (the files are regenerated in the working tree: commit them, then run again). Only when the
+# checkout has the released commit's API inputs (the same commit, or one that only adds release tools), all committed; a test
+# build, a launcher-only build and --commit of a revision with another API export the committed index as it is (tools/check.sh's
+# `index` stage holds it current in every commit). --resume of the same commit takes the earlier run's word for it (stamp
+# api-index); its XML build stays in $work/api-index for the second run below.
 api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml=""
 if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
   step "agent API index"
-  if [[ $(git -C "$repo" rev-parse HEAD) != "$(git -C "$repo" rev-parse --verify "$commit^{commit}" 2>/dev/null)" ]]; then
-    note "API index: $commit is not the checked-out commit: not regenerated, the committed index is exported"
-  elif ! git -C "$repo" diff --quiet HEAD -- managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py; then
+  api_inputs=(managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py)
+  if ! git -C "$repo" diff --quiet "$commit" HEAD -- "${api_inputs[@]}"; then
+    note "API index: the checkout's API inputs are not those of $commit: not regenerated, the committed index is exported"
+  elif ! git -C "$repo" diff --quiet HEAD -- "${api_inputs[@]}"; then
     die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
   elif ((resume)) && resume_py check --work "$work" --stage api-index --commit "$full" --key "$preflight_key"; then
     api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
