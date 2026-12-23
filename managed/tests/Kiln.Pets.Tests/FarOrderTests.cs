@@ -541,6 +541,38 @@ public sealed unsafe class FarOrderTests : IDisposable
         Assert.True(_kiln.Run(() => Control.CanDrive));
     }
 
+    // docs/kiln/services/creature-control.md, "Flying without a rider": a mod flies a pet under a Ridden lease of its own
+    [Fact]
+    public void A_mod_that_holds_the_pet_moves_it_alone_and_it_follows_again_afterwards()
+    {
+        Summon();
+        var body = Pet().Body;
+        var mod = _kiln.Load<RiderMod>(new ModManifest("pet-flyer"));
+        var held = _kiln.As(mod, () => CreatureControl.Acquire(Raw, ControlRole.Ridden, CreatureControl.NewRequestId()));
+        Assert.True(held.Ok, held.Reason);
+        Seconds(1);
+        Assert.True(_kiln.Run(() => CreatureControl.Inspect(held.Lease))!.CanDrive);
+        _m.Writes.Clear();
+        _m.Teleports.Clear();
+        // it flies up and away: past the follow distance, then past the catch-up distance
+        foreach (var x in new double[] { 30, 95 })
+        {
+            _m.At[_entity] = new WorldPosition(x, 40, 10);
+            Seconds(10);
+            Assert.Equal(new WorldPosition(x, 40, 10), _m.At[_entity]);
+        }
+        Assert.Empty(_m.Writes);
+        Assert.Empty(_m.Teleports);
+        Unhurt(body);
+        // down again near its owner, and given back
+        _m.At[_entity] = new WorldPosition(30, 0, 10);
+        _ = _kiln.As(mod, () => CreatureControl.Release(held.Lease));
+        Seconds(3);
+        Assert.Contains(_m.Writes, w => w.Move != System.Numerics.Vector3.Zero);
+        Assert.Empty(_m.Teleports);
+        Unhurt(body);
+    }
+
     [Fact]
     public void Nobody_else_gets_the_body_while_it_waits()
     {

@@ -395,20 +395,44 @@ calls as a ridden one. Only `RideSeats` needs a ride. Which lease to ask for dep
   walks the pet nor puts it next to its owner, however far it flies. After your release it goes on following. It needs
   `creature_control.flight.ridden` as well.
 
-Three things to know:
+What to know before the first flight:
 
-- **Land first, then release.** Neither Kiln nor `Kiln.Pets` lands a creature that is given back in the air.
-- A pet you hold can't be mounted, because a seat needs the same `Ridden` lease. Release yours, then board.
+- **The lease may be refused.** Somebody rides the pet, or another mod holds the creature: `Acquire` answers `Ok = false` with a
+  reason that starts with `Busy`. There is nothing to give back then. Ask again a little later.
+- **Land first, wait until it stands, then release.** Neither Kiln nor `Kiln.Pets` lands a creature that is given back in the air.
+  The landing is over when `ReadFlight` says `Grounded`, not when `Land` says Ok.
+- **Somebody wants to get on.** A pet you hold can't be mounted: a seat needs the same `Ridden` lease, so `RideSeats.Board` is
+  refused with `RideReason.AuthorityLost`. Bring the pet down, release, then board; that may be the same step. A creature you
+  hold with `PetFollow` can be mounted, and the ride takes it from you: your lease can't drive any more (`CanDrive` is false).
 - The game runs a creature only while a player is near it. A lease on one that sleeps stays `Pending`, and a creature you fly
   away from everybody can stop where it is until somebody comes.
 
-This one brings a creature through the air to a place, for a pegasus that comes when it is called. With `stay` it keeps
-flying there instead of landing: give it a place beside an owner who flies themselves, new in every step, and it follows them.
+This is the whole way of a pegasus that flies beside its owner and comes down when they do. Kiln has no mode of its own for
+it: when it takes off, how fast it is and how high it flies are yours to choose. `FlyTo` alone, with `stay` false, brings a
+creature to a place, for one that comes when it is called.
 
 ```csharp
 using System.Numerics;
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s
+private Task<ControlLeaseId?>? _held;          // asked for or held
+private int _pause;                            // steps until it asks again
+
+// Once every server step. wantsOn: the owner asked for the saddle. Board them when this says true.
+private bool Accompany(PetSnapshot pet, WorldPosition owner, bool ownerFlies, bool wantsOn)
+{
+    if (_pause > 0) _pause--;
+    if (_held is null)
+    {
+        if (!ownerFlies || wantsOn || _pause > 0) return wantsOn;
+        _held = Take(pet.Body, pet: true);
+    }
+    if (!_held.IsCompleted) return false;
+    if (_held.Result is not { } lease) _pause = 60;      // refused: somebody rides it. Again in a while
+    else if (FlyTo(lease, pet.Body, new WorldPosition(owner.X + 4, owner.Y, owner.Z), stay: ownerFlies && !wantsOn)) return false;
+    _held = null;                                        // down and given back: Kiln.Pets walks it again
+    return wantsOn;
+}
 
 // Asks for the creature. Null: somebody rides it, or it isn't yours to take.
 private static async Task<ControlLeaseId?> Take(EntityRef creature, bool pet)
@@ -428,17 +452,21 @@ private static bool FlyTo(ControlLeaseId lease, EntityRef creature, WorldPositio
 {
     if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return false;
     if (!Capabilities.Is("creature_control.flight.landing")) return false;
-    if (CreatureControl.Inspect(lease) is not { CanDrive: true } now || World.Position(creature.Id) is not { } at) return false;
+    if (CreatureControl.Inspect(lease) is not { CanDrive: true } now || World.Position(creature.Id) is not { } at)
+    {
+        _ = CreatureControl.Release(lease);   // it is gone, or somebody got on a creature of your own
+        return false;
+    }
     var way = new Vector3((float)(place.X - at.X), 0, (float)(place.Z - at.Z));
     var there = way.Length() < 3;
     var flight = CreatureControl.ReadFlight(now);
-    if (flight.Phase == FlightPhase.Grounded)
+    if (flight.Phase == FlightPhase.LostAuthority || (flight.Phase == FlightPhase.Grounded && there && !stay))
     {
-        if (there && !stay)
-        {
-            _ = CreatureControl.Release(lease);
-            return false;
-        }
+        _ = CreatureControl.Release(lease);   // it stands: now it may go. Or its flight is lost for good
+        return false;
+    }
+    if (flight.Phase == FlightPhase.Grounded || flight.Result == FlightResult.NotStarted)
+    {
         if (flight.TakeOff != FlightResult.Accepted) return true;   // not yet
         _ = CreatureControl.TakeOff(now, new FlightTakeOff { Style = TakeOffStyle.Running });
     }
