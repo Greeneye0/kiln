@@ -112,7 +112,8 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | talent tree (a mod's) / skill tree (the game's) | «дерево талантов» / «древо навыков»: never the same word |
 | inventory slot, gem slot | ячейка, «Ячейка для самоцвета» |
 | Gate (where mods' changes meet) | Gate, as in the launcher |
-| a value a mod holds / live value (conflicts) | удерживать, «Кто удерживает» / значение «на ходу» |
+| a value a mod holds / live value (conflicts) | удерживать, «Кто удерживает» / «живые значения» (as the launcher's registry page) |
+| sneak / sprint (the game's key bindings, in Kiln's sentences) | «Красться» / «спринт» |
 | host, hosting / round trip | хост, «Вы хост» / пинг |
 | server windows / server menus | окна сервера / меню сервера |
 | restart pending (filter chip / marker) | «Перезапуск» / «Нужен перезапуск» |
