@@ -5625,8 +5625,8 @@
         "agree": "동의하고 다운로드"
       },
       "enables": {
-        "amd": "AMD의 FSR 업스케일러(최근 AMD 카드는 FSR 4, 그 외 카드는 FSR 3.1)와 FSR 프레임 생성입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다.",
-        "intel": "Intel의 XeSS 업스케일러(AMD와 NVIDIA 카드에서도 작동)입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다."
+        "amd": "AMD의 FSR 업스케일러(최근 AMD 카드는 FSR 4, 그 외 카드는 FSR 3.1)와 FSR 프레임 생성입니다. Kiln이 게임의 FSR 3 옵션 대신 실행합니다.",
+        "intel": "Intel의 XeSS 업스케일러(AMD와 NVIDIA 카드에서도 작동)입니다. Kiln이 게임의 FSR 3 옵션 대신 실행합니다."
       }
     },
     "art": {
