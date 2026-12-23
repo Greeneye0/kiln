@@ -21,7 +21,7 @@ public sealed unsafe class VfxUsageContractTests : FakeTableTest
     }
 
     [Fact]
-    public void Usage_is_appended_after_two_kept_members()
+    public void Usage_is_appended_after_the_reads()
     {
         Assert.Equal(160, (int)Marshal.OffsetOf<VfxNative.UsageTable>(nameof(VfxNative.UsageTable.GetUsage)));
         Assert.Equal(168, sizeof(VfxNative.UsageTable));
@@ -36,10 +36,10 @@ public sealed unsafe class VfxUsageContractTests : FakeTableTest
         Swap(typeof(VfxNative), "_table", Box((VfxNative.Table*)table));
         foreach (var size in new uint[] { 144, 160, 167 })
         {
-            table->Move.Budget.V1.Header.Size = size;
+            table->Read.Move.Budget.V1.Header.Size = size;
             Assert.Null(Vfx.Usage);
         }
-        table->Move.Budget.V1.Header.Size = 168;
+        table->Read.Move.Budget.V1.Header.Size = 168;
         _answer = VfxNative.Unavailable;
         Assert.Null(Vfx.Usage);
         _answer = VfxNative.Ok;
