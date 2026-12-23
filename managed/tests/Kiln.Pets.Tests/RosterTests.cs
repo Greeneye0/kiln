@@ -472,6 +472,65 @@ public sealed class RosterTests : IDisposable
         Assert.Empty(World.Bodies);
     }
 
+    // seen on a real server (December 23): the ground around a player is not there yet in the step they appear, and a saved
+    // pet stayed away for the whole visit
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pet_whose_place_is_not_there_at_login_comes_back_once_it_is(bool downed)
+    {
+        var p = Summoned(A);
+        if (downed) BodyOf(p.Id).Health = 0;
+        Step();
+        World.Leave(A);
+        Step();
+        World.GroundOn = false;
+        World.Join(A, new WorldPosition(5, 0, 5));
+        Step(300);
+        var waits = Roster.Get(p.Id)!;
+        Assert.Equal((PetPresence.Absent, PetTransition.None, true), (waits.Presence, waits.Transition, waits.WantsSummoned));
+        World.GroundOn = true;
+        Step(130);   // LoginRetrySeconds and the spawn
+        Assert.Equal(downed ? PetPresence.RecoveryAnchor : PetPresence.Live, Roster.Get(p.Id)!.Presence);
+        Assert.Equal(downed ? 0 : 1, World.Bodies.Count);
+    }
+
+    [Fact]
+    public void A_pet_that_waits_for_its_place_after_a_login_still_does_what_its_owner_asks()
+    {
+        var p = Summoned(A);
+        World.Leave(A);
+        Step();
+        World.GroundOn = false;
+        World.Join(A, new WorldPosition(5, 0, 5));
+        Step(10);
+        Assert.StartsWith("NoSafeGround", Do(PetRoster.Kind.Summon, A, p.Id).Reason);   // a request gets its answer
+        Assert.True(Do(PetRoster.Kind.Dismiss, A, p.Id).Ok);
+        World.GroundOn = true;
+        Step(300);
+        Assert.Equal(PetPresence.Absent, Roster.Get(p.Id)!.Presence);   // put away meanwhile: it stays away
+        Assert.Empty(World.Bodies);
+    }
+
+    [Fact]
+    public void A_pet_that_waits_for_its_place_waits_no_longer_than_its_owner_is_here()
+    {
+        var p = Summoned(A);
+        World.Leave(A);
+        Step();
+        World.GroundOn = false;
+        World.Join(A, new WorldPosition(5, 0, 5));
+        Step(10);
+        World.Leave(A);
+        World.GroundOn = true;
+        Step(300);
+        Assert.Equal(PetPresence.Absent, Roster.Get(p.Id)!.Presence);
+        World.Join(A, new WorldPosition(5, 0, 5));
+        Step(300);
+        Assert.Equal(PetPresence.Live, Roster.Get(p.Id)!.Presence);
+        Assert.Single(World.Bodies);   // once, although it was asked for at both logins
+    }
+
     [Fact]
     public void The_world_ending_ends_requests_and_restores_nothing_into_the_next_world()
     {
