@@ -455,6 +455,30 @@ void cook_tests() {
         CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
         CHECK(e.meshes.second == 0 && array(e.vfx, 0x4c).second == 0 && u32(e.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
     }
+    // "spinAxis" on a quad that doesn't face the camera (33.28): the flag and the axis behind the sprite's block. A particle
+    // that doesn't say it gets the block it always got.
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spin":90,"spinAxis":[0,2,0]}]})", kvb::CookOptions{});
+        CHECK(c.r.errors.empty() && c.data.size() == KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE);
+        CHECK(u32(c.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_SPIN_AXIS);
+        CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS), 0) && near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS + 4), 1) &&
+              near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS + 8), 0));
+        const Cooked plain = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spin":90}]})", kvb::CookOptions{});
+        CHECK(plain.r.errors.empty() && plain.data.size() == KE_BLOCK_SIZE + KS_BLOCK_SIZE && u32(plain.data, KE_BLOCK_SIZE + KS_FLAGS) == 0);
+        const Cooked still = cook(R"({"particles":[{"burst":1,"faceCamera":false,"spinAxis":[1,0,0]}]})", kvb::CookOptions{});
+        CHECK(still.r.errors.empty() && u32(still.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_SPIN_AXIS);
+        // two quads in one effect: the longer block moves what follows it, patch points included
+        const Cooked two = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spinAxis":[0,1,0]},{"burst":1}]})", kvb::CookOptions{});
+        CHECK(two.r.errors.empty() && two.meshes.second == 2);
+        CHECK(u32(two.data, KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE + KE_CHILD_STATE) == KS_STATE_SIZE);
+        CHECK(u32(two.data, 2 * KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_FACE_CAMERA);
+    }
+    // a camera-facing quad rolls around the view axis, so an axis there says nothing
+    for (const char* bad : {R"({"burst":1,"spinAxis":[0,1,0]})", R"({"burst":1,"mesh":"quad-xz","faceCamera":true,"spinAxis":[0,1,0]})",
+                            R"({"burst":1,"mesh":"quad-xz","spinAxis":[0,0,0]})"}) {
+        const Cooked c = cook(std::string(R"({"particles":[)") + bad + "]}", kvb::CookOptions{});
+        CHECK(has(c.r.errors, "particles[0].spinAxis"));
+    }
     // One effect, two missing particles with different fallback choices and a known sibling. On the next start the
     // same definition uses the carried model without needing the fallback files or another registration.
     {

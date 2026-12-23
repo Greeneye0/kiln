@@ -139,10 +139,13 @@ public sealed record ParticleBlock
     /// <summary>A circle the model moves around, centred on the particle's path. Needs <see cref="Model"/>. Capability
     /// <c>vfx.model_particle_motion</c>.</summary>
     public ParticleOrbit? Orbit { get; init; }
-    /// <summary>The axis that <see cref="Spin"/> and <see cref="Roll"/> turn a model about, in the effect's space (y is the effect's up). Any length
-    /// but zero. A positive angle turns right-handed: counter-clockwise, seen from the tip of the axis. Default up, (0, 1, 0). The model turns
-    /// about its own centre first, then moves on its <see cref="Orbit"/>. Needs <see cref="Model"/>: a quad rolls in its own plane. Capability
-    /// <c>vfx.model_particle_motion</c>.</summary>
+    /// <summary>The axis that <see cref="Spin"/> and <see cref="Roll"/> turn the particle about, in the effect's space (y is the effect's up). Any
+    /// length but zero. A positive angle turns right-handed: counter-clockwise, seen from the tip of the axis.
+    /// <para>With a <see cref="Model"/>: default up, (0, 1, 0). The model turns about its own centre first, then moves on its <see cref="Orbit"/>.
+    /// Capability <c>vfx.model_particle_motion</c>.</para>
+    /// <para>Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (<see cref="ParticleMesh.QuadXz"/>, or <see cref="FaceCamera"/>
+    /// false): give (0, 1, 0) and a circle on the ground turns like a wheel. Without it such a quad turns about its own z, which tips a flat one over,
+    /// as it always did. A quad that faces the camera rolls around the view axis and refuses this.</para></summary>
     public Vector3? SpinAxis { get; init; }
 
     /// <inheritdoc cref="VfxBlock.Comment"/>

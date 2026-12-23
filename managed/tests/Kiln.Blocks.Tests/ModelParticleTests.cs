@@ -150,11 +150,24 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
-    public void Spin_axis_and_orbit_turn_a_model_only()
+    public void Orbit_turns_a_model_only_and_a_camera_facing_quad_has_no_spin_axis()
     {
         Refused(Burst with { SpinAxis = Vector3.UnitX }, "particles[0].spinAxis");
         Refused(Burst with { Orbit = new ParticleOrbit(Vector3.UnitY, 1f, 90f) }, "particles[0].orbit");
         Lower(new VfxBlock { Particles = [Burst with { Model = Lantern, SpinAxis = new Vector3(3, 0, 4), Orbit = new ParticleOrbit(Vector3.UnitZ, 0f, (-90f, 90f), -720f) }] });
+    }
+
+    [Fact]
+    public void Spin_axis_turns_a_quad_that_does_not_face_the_camera()
+    {
+        var flat = Burst with { Mesh = ParticleMesh.QuadXz, Spin = 90f, SpinAxis = Vector3.UnitY };
+        Lower(new VfxBlock { Particles = [flat] });
+        Lower(new VfxBlock { Particles = [Burst with { FaceCamera = false, SpinAxis = Vector3.UnitX }] });
+        Assert.Equal("[0,1,0]", Json(new VfxBlock { Particles = [flat] }).GetProperty("particles")[0].GetProperty("spinAxis").GetRawText());
+        var e = Refused(Burst with { SpinAxis = Vector3.UnitY }, "particles[0].spinAxis");
+        Assert.Contains("faces the camera", e.Message);
+        Refused(flat with { FaceCamera = true }, "particles[0].spinAxis");
+        Refused(flat with { SpinAxis = Vector3.Zero }, "particles[0].spinAxis");
     }
 
     [Fact]

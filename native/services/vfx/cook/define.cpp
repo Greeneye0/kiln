@@ -485,8 +485,13 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
         for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(a[i] / len);
     };
     if ((it = find(v, "spinAxis")) != v.end()) {
-        if (!model) p.err(at("spinAxis"), "turns a model: it needs \"model\" (a quad rolls in its own plane)");
-        else axis(*it, at("spinAxis"), d->spin_axis);
+        if (!model && d->face_camera)
+            p.err(at("spinAxis"), "a quad that faces the camera rolls around the view axis: \"spinAxis\" turns a model, or a quad that "
+                                  "doesn't face the camera (\"mesh\": \"quad-xz\", or \"faceCamera\": false)");
+        else {
+            axis(*it, at("spinAxis"), d->spin_axis);
+            d->has_spin_axis = true;
+        }
     }
     if ((it = find(v, "orbit")) != v.end()) {
         const std::string o = at("orbit");

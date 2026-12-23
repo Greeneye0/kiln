@@ -121,7 +121,12 @@ void cs_main(uint3 id : SV_DispatchThreadID)
             float cullRadius = (length(sphereCenter) + asfloat(g_vfxMeshes.Load(mesh * 32 + 28))) * max(scale.x, max(scale.y, scale.z));
             if (!kCulled(s.position, cullRadius)) {
                 float4 base = faceCamera ? kUpdateF4(KU_CAMERA_ORIENTATION) : c.rotation;
-                float4 rotation = kQuatMul(base, kQuatRollZ(look.roll));
+                float4 turn = kQuatRollZ(look.roll);
+                // KS_FLAG_SPIN_AXIS (since 33.28): a quad that doesn't face the camera turns about the axis its block names
+                // ("spinAxis"; a circle on the ground: the effect's up). Without it, about the quad's own z as before.
+                if (!faceCamera && (spriteFlags & KS_FLAG_SPIN_AXIS) != 0)
+                    turn = float4(kParamF3(p.params + KS_SPIN_AXIS) * sin(look.roll * 0.5f), cos(look.roll * 0.5f));
+                float4 rotation = kQuatMul(base, turn);
                 float emissive = saturate(kParamF(p.params + KS_EMISSIVE));
                 color *= lerp(1.0f, kUpdateF(KU_EXPOSURE_CORRECTION), emissive);
                 float fps = kParamF(p.params + KS_FLIPBOOK_FPS);

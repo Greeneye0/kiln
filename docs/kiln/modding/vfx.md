@@ -66,6 +66,22 @@ streaks.
   "texture": "vfx/spark.png", "blend": "additive", "emissive": 1 } ] }
 ```
 
+### A circle on the ground that turns
+`spin` and `roll` turn a quad about its own z axis. For a quad that faces the camera that is the view axis, so it turns in the picture. A flat
+one (`"mesh": "quad-xz"`, or `"faceCamera": false`) tips over its own edge that way. Since 0.2.0-dev.33.28 `spinAxis` names the axis instead,
+in the effect's space (y is up):
+
+```jsonc
+"rune_circle": {
+  "particles": [ { "burst": 1, "lifetime": 8, "size": 3, "texture": "vfx/runes.png",
+                   "mesh": "quad-xz", "spin": 45, "spinAxis": [0, 1, 0] } ] }
+```
+
+C#: `new ParticleBlock { Burst = 1, Lifetime = 8f, Size = 3f, Texture = "vfx/runes.png", Mesh = ParticleMesh.QuadXz, Spin = 45f, SpinAxis = Vector3.UnitY }`.
+
+A positive `spin` turns counter-clockwise seen from above. Without `spinAxis` a flat quad turns as it did before. A quad that faces the camera
+refuses `spinAxis`. It also works for a model particle ([model-presentation.md](model-presentation.md)), where the default is already up.
+
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block

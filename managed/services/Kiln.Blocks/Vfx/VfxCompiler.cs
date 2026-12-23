@@ -318,7 +318,8 @@ internal static partial class Compiler
         }
         if (p.SpinAxis is { } spinAxis)
         {
-            if (!isModel) fail($"{at}.spinAxis", "turns a model: it needs \"model\" (a quad rolls in its own plane)");
+            if (!isModel && (p.FaceCamera ?? p.Mesh != ParticleMesh.QuadXz))
+                fail($"{at}.spinAxis", "a quad that faces the camera rolls around the view axis: \"spinAxis\" turns a model, or a quad that doesn't face the camera (\"mesh\": \"quad-xz\", or \"faceCamera\": false)");
             Axis($"{at}.spinAxis", spinAxis);
         }
         if (p.Orbit is { } orbit)

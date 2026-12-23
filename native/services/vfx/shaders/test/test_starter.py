@@ -34,6 +34,14 @@ LIGHT = (BUILD / "kiln_light.spv").read_bytes()
 SHARED = {}
 
 
+def rotate(q, v):
+    x, y, z, w = q
+    u = (x, y, z)
+    cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    t = [2 * c for c in cross(u, v)]
+    return tuple(v[i] + w * t[i] + cross(u, t)[i] for i in range(3))
+
+
 def sim(code):
     return SHARED.setdefault(code, Sim(code))
 
@@ -417,6 +425,48 @@ class Stretch(unittest.TestCase):
         w.tick()
         d = w.draws()[0]
         self.assertAlmostEqual(d["scale"][0], d["scale"][1], 5)
+
+
+class FlatSpin(unittest.TestCase):
+    """KS_FLAG_SPIN_AXIS: a particle that doesn't face the camera turns about the axis its block says, not the quad's own z."""
+    UP = (0.0, 1.0, 0.0)
+
+    def turned(self, flags=0, axis=None, roll=math.pi / 2, spin=0.0, ticks=1, instance=None):
+        block = sprite_block(life=(5, 5), speed=(0.0, 0.0), flags=flags, roll=(roll, roll), spin=(spin, spin), spin_axis=axis)
+        w = World(pair(emitter_block(duration=0.001, burst=1), block), position=(0.0, 0.0, 0.0))
+        if instance:
+            w.set_instance(orientation=instance)
+        for _ in range(ticks):
+            w.tick()
+        return w.draws()[0]["rotation"]
+
+    def assertTurns(self, q, v, expect):
+        for a, b in zip(rotate(q, v), expect):
+            self.assertAlmostEqual(a, b, 4)
+
+    def test_without_an_axis_a_flat_quad_turns_about_z_as_before(self):
+        self.assertTurns(self.turned(), self.UP, (-1.0, 0.0, 0.0))
+
+    def test_an_upright_axis_keeps_the_quad_flat(self):
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP)
+        self.assertTurns(q, self.UP, self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+
+    def test_spin_turns_it_about_that_axis_over_time(self):
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP, roll=0.0, spin=math.pi / 2, ticks=60)
+        self.assertTurns(q, self.UP, self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+
+    def test_the_axis_is_in_the_effects_space(self):
+        half = math.sqrt(0.5)
+        stands = (half, 0.0, 0.0, half)   # the effect turned 90 degrees about x: the quad stands, its normal is +z
+        q = self.turned(flags=P["KS_FLAG_SPIN_AXIS"], axis=self.UP, instance=stands)
+        self.assertTurns(q, self.UP, (0.0, 0.0, 1.0))
+        self.assertTurns(q, (1.0, 0.0, 0.0), rotate(stands, (0.0, 0.0, -1.0)))
+
+    def test_a_camera_facing_quad_still_rolls_about_the_view(self):
+        q = self.turned(flags=P["KS_FLAG_FACE_CAMERA"] | P["KS_FLAG_SPIN_AXIS"], axis=self.UP)
+        self.assertTurns(q, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))   # the camera is the identity in the harness
 
 
 class PlayParameters(unittest.TestCase):

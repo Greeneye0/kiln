@@ -74,11 +74,15 @@
 #define KS_RESERVED2      292   // u32 0
 #define KS_USER           296   // f32[8] constants for a mod's own module (ShaderBlock "constants"). Kiln's sprite doesn't read them
 #define KS_BLOCK_SIZE     328
+// Since 33.28, only in a block with KS_FLAG_SPIN_AXIS (a longer block; every other one ends at KS_BLOCK_SIZE):
+#define KS_SPIN_AXIS      328   // f32[3] unit axis in the instance's space: what KS_SPIN/KS_ROLL turn a quad that doesn't face the camera about
+#define KS_SPIN_BLOCK_SIZE 340
 #define KS_CURVE_SAMPLES    8
 #define KS_USER_COUNT       8
 
 #define KS_FLAG_FACE_CAMERA    1   // rotation = camera * roll. Otherwise instance orientation * roll
 #define KS_FLAG_ALIGN_VELOCITY 2   // a camera-facing quad turns so its +y follows the velocity on screen, and stretches by KS_STRETCH
+#define KS_FLAG_SPIN_AXIS      4   // roll turns about KS_SPIN_AXIS instead of the quad's own z. Not with KS_FLAG_FACE_CAMERA
 
 #define KS_SHAPE_POINT      0   // at the instance's position
 #define KS_SHAPE_SPHERE     1   // inside a sphere, outside the inner radius

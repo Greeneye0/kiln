@@ -391,12 +391,14 @@ def emitter_block(duration=0.0, delay=0.0, rate=0.0, burst=0, loop=False, child_
 
 def sprite_block(life=(1.0, 1.0), speed=(1.0, 2.0), draw_flags=0, flags=None, image=7, sampler=2, mesh=1, spread=0, angle=0.0,
                  accel=(0.0, 0.0, 0.0), drag=0.0, size=None, alpha=None, color=None, flipbook=0, fps=0.0, emissive=0.0, radius=0.0,
-                 spin=(0.0, 0.0), roll=(0.0, 0.0), depth_fade=0.0, shape=None, shape_size=(0.0, 0.0, 0.0), stretch=0.0, user=None):
+                 spin=(0.0, 0.0), roll=(0.0, 0.0), depth_fade=0.0, shape=None, shape_size=(0.0, 0.0, 0.0), stretch=0.0, user=None, spin_axis=None):
     n = P["KS_CURVE_SAMPLES"]
     size = size or [0.5] * n
     alpha = alpha or [1.0] * n
     color = color or [(1.0, 0.5, 0.25)] * n
-    b = bytearray(P["KS_BLOCK_SIZE"])
+    b = bytearray(P["KS_BLOCK_SIZE"] if spin_axis is None else P["KS_SPIN_BLOCK_SIZE"])
+    if spin_axis is not None:   # as the builder writes a particle that says its axis
+        struct.pack_into("<3f", b, P["KS_SPIN_AXIS"], *spin_axis)
     pu = lambda k, v: struct.pack_into("<I", b, P[k], v)
     pf = lambda k, v: struct.pack_into("<f", b, P[k], v)
     pu("KS_VERSION", P["KILN_VFX_ABI"])

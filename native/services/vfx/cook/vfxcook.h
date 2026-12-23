@@ -290,7 +290,8 @@ struct ParticleDef {
     Guid model_guid;
     std::string fallback_texture;       // "fallbackTexture", or the normal soft glow when omitted
     bool fallback_linear = false, draw_fallback = false;
-    float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about
+    float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about, or a quad that
+    bool has_spin_axis = false;         // doesn't face the camera (33.28: only a quad that says it gets KS_FLAG_SPIN_AXIS)
     bool orbit = false;                 // "orbit": circle the simulated position
     float orbit_axis[3] = {0, 1, 0};    // unit, instance space
     float orbit_radius = 0;             // metres

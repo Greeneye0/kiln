@@ -88,7 +88,7 @@
           "description": "Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start."
         },
         "fallbackTexture": { "$ref": "#/$defs/particle/properties/texture", "description": "With model, a PNG on a camera-facing quad until this client has learned a rigid model and restarted. Defaults to the soft round glow." },
-        "spinAxis": { "$ref": "#/$defs/vec3", "description": "With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]." },
+        "spinAxis": { "$ref": "#/$defs/vec3", "description": "The axis spin and roll turn the particle about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). With model: default [0, 1, 0]. Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (mesh quad-xz, or faceCamera false): [0, 1, 0] turns a circle on the ground like a wheel; without it such a quad turns about its own z, as before. A camera-facing quad refuses it." },
         "orbit": {
           "type": "object",
           "description": "With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x).",
