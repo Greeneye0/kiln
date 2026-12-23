@@ -16,7 +16,8 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
 | `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
+| `kiln.markers.map` v4 | the same table's tail (since 1.0, kiln#330) | the size of the player's own map pins (`set_pin_scale`, `pin_scale`) |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, `MapPinSize` (experimental), map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
 The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
 GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its
@@ -572,6 +573,44 @@ The current record for client 26430625 still has its pre-existing `markers.clien
 reads and rules refuse there even though the new visibility and refresh names resolve. Both newer clients resolve the
 base list guard. Kiln does not guess the missing older-build list piece to advertise rule support.
 
+## The size of the player's own pins (`MapPinSize`, kiln#330)
+
+Since 1.0.0, **experimental (`KILNX002`: not yet seen in a game)**. Draws the map pins the player placed larger or
+smaller on this client's world map while a handle is held. Kiln's own markers and the game's markers keep their size,
+including ones that use one of the ten pin icons.
+
+```csharp
+IDisposable? _smallPins;
+
+void SetDotsVisible(bool on)
+{
+    if (on)
+    {
+        if (MapPinSize.Available) _smallPins ??= MapPinSize.SetScale(0.5);
+    }
+    else
+    {
+        _smallPins?.Dispose();
+        _smallPins = null;
+    }
+}
+```
+
+- **`MapPinSize.SetScale(scale)`** (any thread): sets this mod's scale (a finite number above 0 that fits in a float;
+  `0.5` draws half as large, `1` is the game's size), replacing an earlier scale of the same mod until the returned
+  handle is disposed or the mod unloads. With several mods, the newest set scale wins; when it goes, the one before
+  comes back, else `1`. Nothing is stored in game data, settings or a save.
+- **`MapPinSize.Scale`** (any thread): reads the scale in force now (`1` when none is set or where `Available` is
+  false).
+- **Hover and click area.** The pin's hover and click area does not follow the drawn size.
+- **Availability.** `MapPinSize.Available` / `UnavailableReason` report capability `markers.map_pin_size` (a game
+  client, `kiln.markers.map` v4, and a build where `markers.map_pin_size` is qualified). Where it is off, `SetScale`
+  throws `KilnUnavailableException("markers.map_pin_size")` and pins draw as before. With no scale set, no hook is
+  installed until the first mod sets one; once installed, a scale of `1` changes no byte.
+- **Builds and evidence.** Measured statically on clients 26430625, 27054636, 27063612, 27093864, 27234833 and
+  27410447; host-tested on fakes only. Guided by **Worst Map** (GreeneyeDS, `worst-map-mod-enshrouded`, MIT). The
+  game's side: [docs/re/map.md](../../re/map.md#the-size-of-the-players-own-pins).
+
 ## Threads
 
 | Member | Thread |
@@ -584,7 +623,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
 | `Map.GameMarkersAvailable`, `Map.GameMarkersUnavailableReason`, `MapView.GameMarker` | any |
 | `Map.Close`, `Map.Open`, `Map.OpenMenu`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`). The task completes there after the UI frame Kiln acted in |
-| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members | any |
+| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members, `MapPinSize` members | any |
 | `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
 | `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
 | `MapActions.Offer`, `Offers`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
@@ -614,6 +653,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `markers.game_visibility` | sigdb, kiln-markers | named per-build visibility translation, in both directions; missing/unknown bytes refuse |
 | `map.markers.refresh` | sigdb, core | shared native `kiln.map` invalidation: the live map's named dirty byte before its rebuild (the same three builds) |
 | `markers.game_hidden` | sigdb, kiln-markers | `MapGameMarkerRule.Show`'s hidden markers (the same builds; kiln-markers reports it off where it cannot use it) |
+| `markers.map_pin_size` | sigdb, kiln-markers | `MapPinSize` (experimental, `KILNX002`): scales the player's own map pins in the pin draw (`markers/MapIconDraw`); static qualification on six client builds, not yet seen in a game; wrong side on a server |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step,
@@ -643,7 +683,8 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe; since
   0.2.0-dev.32.13 also `map_native_test` (the fog grid and copy, the zoom window), the reveal and zoom steps on fakes in
   `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients), `native/services/markers/tests/run.sh`
-  (`map_hits_test`, `game_rows_test`: the rules on a fake list), `managed/tests/Kiln.Map.Tests` (`MapFogTests`). That project's
+  (`map_hits_test`, `game_rows_test`: the rules on a fake list; `pin_size_test`: own pin vs Kiln/game row, restore on
+  unwind, two mods and unload order), `managed/tests/Kiln.Map.Tests` (`MapFogTests`, `MapPinSizeTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
   async deadline. These are managed fake-world tests, not new in-game evidence. `MapOfferTests` (since 0.2.0-dev.32.17):
