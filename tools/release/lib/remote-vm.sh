@@ -79,7 +79,9 @@ ensure_docker() {
 }
 
 if [[ $cmd == prepare ]]; then
-  sudo mkdir -p "$sdk" "$home" && sudo chown "$(id -u):$(id -g)" "$base" "$sdk" "$home"
+  # (~/.local/state/kiln is there already: the runner's own setup makes it, as root, for a link of its own)
+  own=("$base" "$sdk" "$home" "$home/.local" "$home/.local/state" "$home/.local/state/kiln")
+  sudo mkdir -p "${own[@]}" && sudo chown "$(id -u):$(id -g)" "${own[@]}"
   exec {lk}>>"$sdk/.lock"; flock "$lk"
   t0=$SECONDS pids=() bad=0
   for p in llvm dotnet cmake rust apt; do { "get_$p" && say "$p ready ($((SECONDS - t0)) s)"; } & pids+=($!); done

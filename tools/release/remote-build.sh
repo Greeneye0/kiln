@@ -101,7 +101,7 @@ host=${line[1]}
 ssh+=(-o ControlMaster=auto -o "ControlPath=${XDG_RUNTIME_DIR:-/tmp}/kiln-remote-$$" -o ControlPersist=900 -o ServerAliveInterval=15 -o LogLevel=ERROR)
 on() { "${ssh[@]}" "$host" "$@"; }
 rsh=$(printf '%q ' "${ssh[@]}")
-send() { rsync -a -e "$rsh" "$@" || die "cannot send to $runner"; }
+send() { rsync -a --no-o --no-g -z --compress-choice=zstd -e "$rsh" "$@" || die "cannot send to $runner"; }
 say "sending what the build reads"
 on "mkdir -p '$rin' && find '$rin' -mindepth 1 -delete && mkdir -p '$rin/site'"
 (cd "$HOME" && send -R --exclude='aarch64/' --exclude='arm64/' ./.cache/cargo-xwin/xwin "./${nsis#"$HOME"/}" ./.local/share/kiln/catalog \
