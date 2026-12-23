@@ -460,6 +460,24 @@ impl ApiRequirement {
     pub fn admits_here(&self, runtime: &SemVersion) -> bool {
         self.admits(runtime, last_zero_api().as_ref())
     }
+
+    /// It is refused on `runtime`, and an update of Kiln would bring one that loads it ([`update_helps`]).
+    pub fn asks_newer_here(&self, runtime: &SemVersion) -> bool {
+        update_helps(&self.range, runtime, crate::profile::KILN_API, |v| self.admits_here(v))
+    }
+}
+
+/// Of a mod that names `range` and that `loads` refuses on `has`: an update of Kiln would bring one that loads it. An
+/// update brings this launcher's own version, `own`, or a later one, so it is no help to a mod whose range ends before
+/// that: "0.2.x" on 1.0, and also "~0.2.70" on 0.2.60 once the launcher brings 1.0.
+pub(crate) fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
+    if loads(has) {
+        return false;
+    }
+    match SemVersion::try_parse(own).filter(|own| own.compare(has) == Ordering::Greater) {
+        Some(own) => loads(&own) || !range.ends_below(&own),
+        None => !range.ends_below(has),
+    }
 }
 
 fn is_op_token(t: &str) -> bool {

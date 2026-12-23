@@ -671,6 +671,27 @@ fn a_version_that_needs_a_newer_kiln_stays_out() {
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
+/// A mod API that ends before this Kiln's: it stays out too, and nobody is told to update Kiln: after the download, and at
+/// once for a version the Library has.
+#[test]
+fn a_version_for_an_older_kiln_stays_out_and_asks_for_no_newer_one() {
+    let w = world("older-kiln");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, Zip { api: "0.1.x", ..zip_of("lamp", "1.1.0") });
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    let ctx = ctx(&w, &hub, &CLOSED);
+    let fetched = apply::fetch(&ctx, &plan, None, &mut NoProgress).unwrap();
+    assert!(fetched.ready.is_empty());
+    let f = &fetched.failed[0];
+    let words = "LAMP 1.1.0 is made for an older Kiln (mod API 0.1.x) and doesn't load on this one. It stays as it is.";
+    assert_eq!((f.error.code, f.api.as_deref(), &f.error.detail, f.error.message.as_str()), (ErrorCode::Refused, None, &None, words));
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    let row = apply::offers(&ctx, &w.pid, &w.check(&hub)).unwrap().blocked.remove(0);
+    assert_eq!((row.why, row.api.as_deref(), row.message.as_str()), (Why::Unavailable, None, words));
+}
+
 /// The same for the Kiln its `dependencies` ask for, in the words the cook has for it: after the download, and at once for
 /// a version the Library has.
 #[test]
@@ -695,9 +716,8 @@ fn a_version_whose_kiln_range_is_above_the_games_kiln_stays_out() {
     assert_eq!(failed("lamp"), (ErrorCode::Unsupported, None, range(), "LAMP 1.1.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.".into()));
     assert_eq!(failed("bell"), (ErrorCode::Unsupported, Some("0.2.50"), range(), "BELL 1.1.0 needs a newer Kiln (mod API 0.2.50). Update Kiln first.".into()));
     // one for an older Kiln: a newer Kiln is no help
-    let (code, api, detail, message) = failed("drum");
-    assert_eq!((code, api, detail), (ErrorCode::Refused, None, None), "{message}");
-    assert!(message.contains("needs Kiln <0.1; this is Kiln 0.2.0-dev"), "{message}");
+    let older = "DRUM 1.1.0 is made for an older Kiln (Kiln <0.1) and doesn't load on this one. It stays as it is.";
+    assert_eq!(failed("drum"), (ErrorCode::Refused, None, None, older.into()));
     assert_eq!(w.mods(), ["bell 1.0.0", "cart 1.1.0", "drum 1.0.0", "lamp 1.0.0"]);
 
     let statuses = w.check(&hub);
@@ -705,8 +725,9 @@ fn a_version_whose_kiln_range_is_above_the_games_kiln_stays_out() {
     let row = |blocked: Vec<apply::Blocked>, id: &str| blocked.into_iter().find(|b| b.id == id).map(|b| (b.why, b.api, b.needs_kiln, b.message));
     let lamp = Some((Why::NeedsNewerKiln, None, Some(">=1.0.0-beta.1".to_string()), "LAMP 1.1.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.".to_string()));
     assert_eq!(row(apply::offers(&ctx, &w.pid, &statuses).unwrap().blocked, "lamp"), lamp);
-    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp", "bell"]));
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp", "bell", "drum"]));
     assert!(plan.groups.is_empty(), "{plan:?}");
+    assert_eq!(row(plan.blocked.clone(), "drum"), Some((Why::Unavailable, None, None, older.into())));
     assert_eq!(row(plan.blocked.clone(), "lamp"), lamp);
     let bell = row(plan.blocked, "bell").unwrap();
     assert_eq!((bell.0, bell.1.as_deref(), bell.2.as_deref()), (Why::NeedsNewerKiln, Some("0.2.50"), Some(">=1.0.0-beta.1")));
