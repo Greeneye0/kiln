@@ -308,6 +308,10 @@
           "members": 1
         },
         {
+          "name": "kiln.combat",
+          "members": 1
+        },
+        {
           "name": "kiln.npcai",
           "members": 7
         },
@@ -688,7 +692,7 @@
         },
         {
           "name": "kiln.combat",
-          "members": 7
+          "members": 8
         }
       ],
       "samples": [
@@ -733,6 +737,10 @@
         {
           "name": "gamedata.buff_registration",
           "members": 3
+        },
+        {
+          "name": "gamedata.creature_budget",
+          "members": 1
         },
         {
           "name": "gamedata.template_clones",
@@ -782,11 +790,11 @@
         },
         {
           "name": "creature_control.flight.landing",
-          "members": 5
+          "members": 6
         },
         {
           "name": "creature_control.flight.profiles",
-          "members": 2
+          "members": 3
         },
         {
           "name": "creature_control.ground",
@@ -1407,6 +1415,10 @@
         },
         {
           "name": "players.respawn_choice",
+          "members": 1
+        },
+        {
+          "name": "players.revive",
           "members": 1
         },
         {

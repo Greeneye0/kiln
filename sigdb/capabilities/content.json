@@ -1199,6 +1199,29 @@
       "confidence": "checked",
       "note": "reported available with the table; answers how many buff clones fit (a read)"
     },
+    "gamedata.creature_budget": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "api": [
+        "GameDataRegistry.GetCreatureBudget"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_api.cpp:607-608",
+        "native/services/content/gamedata_creature_room.cpp:388-398"
+      ],
+      "confidence": "checked",
+      "note": "reported available with the table; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
+    },
     "gamedata.buff_lookup": {
       "kind": "sigdb-feature",
       "sides": [
