@@ -376,7 +376,8 @@ internal static partial class Compiler
             var req = new JsonObject();
             if (r.Item != null || r.Time != null)
             {
-                Components(p, "InteractionLock", "ClientInteractionLock");
+                // the lock alone: the game has no ClientInteractionLock any more, and a clone that names a component the game lacks is not made
+                Components(p, "InteractionLock");
                 const string L = "InteractionLock";
                 if (r.Item is { } item)
                 {
