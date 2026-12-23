@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Kiln.CreaturesTests;
 
+[Collection("CreatureModels")]
 public sealed class CreatureModelGoneTests : IDisposable
 {
     private static readonly Guid Horse = new("11111111-1111-1111-1111-111111111111");

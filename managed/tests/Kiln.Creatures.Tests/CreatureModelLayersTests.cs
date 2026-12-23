@@ -6,6 +6,11 @@ using Xunit;
 
 namespace Kiln.CreaturesTests;
 
+/// <summary>CreatureModelSync and CreatureModelLayers are one per process: their tests run alone.</summary>
+[CollectionDefinition("CreatureModels", DisableParallelization = true)]
+public sealed class CreatureModelsCollection;
+
+[Collection("CreatureModels")]
 public sealed class CreatureModelLayersTests : IDisposable
 {
     private static readonly Guid Horse = new("11111111-1111-1111-1111-111111111111");
