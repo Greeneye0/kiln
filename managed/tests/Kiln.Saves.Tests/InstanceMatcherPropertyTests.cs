@@ -631,7 +631,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 {
                     var a = slots[rng.Next(slots.Length)];
                     var b = slots[rng.Next(slots.Length)];
-                    switch (rng.Next(3))
+                    switch (rng.Next(4))
                     {
                         case 0:     // move or swap
                             var (x, y) = (state.GetValueOrDefault(a), state.GetValueOrDefault(b));
@@ -642,6 +642,11 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                         case 1:
                             state.Remove(a);
                             story.Add($"take {a}");
+                            break;
+                        case 2:     // a new level, gem or dye: the same item, of another kind now
+                            if (state.GetValueOrDefault(a) is not { } changed) break;
+                            state[a] = new() { Identity = changed.Identity, Fields = New().Fields };
+                            story.Add($"change {a}");
                             break;
                         default:
                             if (state.TryAdd(a, New())) story.Add($"put {a}");
@@ -669,9 +674,8 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                     // as InstanceStore keeps a save's state and writes a record's slot for it
                     var (items, ownOnly) = saves[i];
                     var read = ownOnly ? items.Where(kv => !LoadOrder.IsStorageSlot(kv.Key)).ToDictionary() : items;
-                    var slotOf = read.ToDictionary(kv => (uint)kv.Value.Identity, kv => kv.Key);
-                    var kept = new InventoryState((uint)i + 1, new EntityId(1), ownOnly ? null : slotOf, ownOnly ? slotOf : null,
-                        OwnKinds: ownOnly ? read.Values.Select(t => t.Fields.Stable).ToHashSet() : null);
+                    var kept = new InventoryState((uint)i + 1, new EntityId(1), ownOnly ? null : read.ToDictionary(kv => (uint)kv.Value.Identity, kv => kv.Key),
+                        ownOnly ? read.ToDictionary(kv => (uint)kv.Value.Identity, kv => (kv.Key, kv.Value.Fields.Stable)) : null, OwnWhole: ownOnly);
                     var slot = kept.SlotFor((uint)thing.Identity, thing.Fields.Stable);
                     all.Add((kept.Id, slot));
                     if (!ownOnly && slot >= 0) (seen, at) = (kept.Id, slot);
@@ -680,10 +684,23 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 identity.Add(thing.Identity);
             }
 
-            // the client is back with the file of any of the saves; the loader makes the items in slot order, the storage's later
+            // the client is back with the file of any of the saves; the loader makes the items in slot order, the storage's later;
+            // and until their storage is there and the values are matched, the player can move items and throw some away
             var file = rng.Next(saves.Count);
-            var loaded = saves[file].Items.OrderBy(kv => kv.Key).ToArray();
-            var ids = loaded.Select((kv, i) => (kv.Key, Id: (uint)(LoadOrder.IsStorageSlot(kv.Key) ? 20001 + i : 10000 + i), kv.Value.Fields)).ToList();
+            var made = saves[file].Items.OrderBy(kv => kv.Key)
+                .Select((kv, i) => (Slot: kv.Key, Thing: kv.Value, Id: (uint)(LoadOrder.IsStorageSlot(kv.Key) ? 20001 + i : 10000 + i))).ToList();
+            story.Add($"back with save {file + 1}");
+            for (var ops = rng.NextDouble() < 0.4 ? rng.Next(1, 3) : 0; ops > 0 && made.Count > 0; ops--)
+            {
+                var a = rng.Next(made.Count);
+                var b = own[rng.Next(own.Length)];
+                if (LoadOrder.IsStorageSlot(made[a].Slot)) continue;
+                story.Add(made.Any(m => m.Slot == b) ? $"throw {made[a].Slot} away" : $"then {made[a].Slot}->{b}");
+                if (made.Any(m => m.Slot == b)) made.RemoveAt(a);
+                else made[a] = made[a] with { Slot = b };
+            }
+            var loaded = made.OrderBy(m => m.Slot).Select(m => KeyValuePair.Create(m.Slot, m.Thing)).ToArray();
+            var ids = made.OrderBy(m => m.Slot).Select(m => (m.Slot, m.Id, m.Thing.Fields)).ToList();
             var holders = slots.Length > own.Length ? new Dictionary<int, EntityId> { [storageGroup] = new(20000) } : null;
             var asMade = LoadOrder.AsMadeByLinks(ids, out _, out var cross, holders);
             var outcomes = InstanceMatcher.Match(records, witnesses, loaded.Select(kv => new MatchItem(kv.Key, kv.Value.Fields)).ToArray(), null, asMade,
@@ -695,7 +712,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 back++;
                 if (records[o.Record].Alt!.Any(a => a.Slot == InstanceMatcher.NothingLikeItSlot)) backAfterNothingLikeIt++;
                 if (loaded[o.Item].Value.Identity != identity[o.Record])
-                    failures.Add($"seed {seed} join {j}, back with save {file + 1} ({string.Join("; ", story)}): the value of #{identity[o.Record]} went to " +
+                    failures.Add($"seed {seed} join {j} ({string.Join("; ", story)}): the value of #{identity[o.Record]} went to " +
                                  $"#{loaded[o.Item].Value.Identity} in slot {loaded[o.Item].Key} [{o.Kind}: {o.Reason}]");
             }
         }
