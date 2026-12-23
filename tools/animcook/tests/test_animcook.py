@@ -316,6 +316,20 @@ class Graphs(Base):
         self.assertEqual(R.Encoder(TYPES).encode(t, Decoder(TYPES, max_array=1 << 20).decode(t, raw)), raw)
         return v, info, c
 
+    def test_a_ground_event_needs_its_slot(self):
+        # the game looks from a slot only when the creature's graph sets it (joint 0 is "not set" in the game's own graphs)
+        clips = self.clips(["a", "b"])
+        clips["a"]["groundSlots"] = ["Head", "Root"]
+        joints = K.from_gltf(self.glb).names
+        states = {"i": {"engine": "Idle", "clip": "a"}}
+        said = lambda slots: [w.split("slot ")[1].split(",")[0] for w in self.compile(states, {"slots": slots} if slots else {}, clips)[1]["warnings"] if "ground" in w]
+        self.assertEqual(said({"Head": joints[1]}), ["Root"])
+        self.assertEqual(said({"Head": joints[1], "Root": joints[0]}), ["Root"])
+        self.assertEqual(said({"Head": joints[1], "Root": joints[2]}), [])
+        self.assertEqual(said({"Pelvis": joints[1]}), ["Head", "Root"])
+        self.assertEqual(said({}), [])
+        self.assertEqual([w for w in self.compile({"i": {"engine": "Idle", "clip": "b"}}, {"slots": {"Head": joints[1]}}, clips)[1]["warnings"] if "ground" in w], [])
+
     def node(self, v, kind):
         return [n["value"] for n in v["nodeDefinitions"] if n["value"]["type"] == kind]
 
