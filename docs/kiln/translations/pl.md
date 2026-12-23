@@ -153,6 +153,18 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | notice, announcement (the launcher's strip of live notices) | ogłoszenie |
 | release notes | lista zmian |
 | Add a game / Add a Non-Steam Game (Steam's labels) | Dodaj grę / Dodaj grę spoza Steam |
+| HUD / arrange the HUD | HUD, not declined ("na stronie HUD") / ułożyć HUD; "Ułóż na ekranie" |
+| HUD part / line box / player bars | element (HUD) / ramka z liniami / paski gracza |
+| status list (buffs and debuffs) | lista efektów; wzmocnienia i osłabienia (game) |
+| snap / nudge | przyciąganie / przesuń |
+| hotbar / vitals (HUD parts) | pasek akcji (game) / cechy życiowe (game) |
+| compass, crosshair, oxygen, quest tracker | kompas, celownik, tlen, śledzenie zadań (game) |
+| Shroud timer (HUD part, creative power) | licznik Mgły |
+| Multi-Tool / gem slot | uniwersalne narzędzie (game) / miejsce na klejnot (game) |
+| build tool | narzędzie budowlane |
+| chat log | log czatu (the launcher's word) |
+| Do not save (a mod's advice to the player) | Nie zapisywać (infinitive, so it does not read as a button) |
+| Off this start | Wył. tym razem |
 
 ## Please check
 1. **Game terms** follow Enshrouded's Polish texts (see the "(game)" rows): Mgła, ocalali, rarity names, attributes,
@@ -191,6 +203,10 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 11. **The 2026-12-23 fill** (296 texts: server characters, locked mod settings, a mod's declared integrations, live
     notices) is machine text awaiting a native read. Look first at "składowa" (a library's member), the short status
     "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
+12. **The in-game texts that still showed in English** (HUD page and arrange window, chat log, confirm questions) were
+    translated on 2026-12-23 and the older in-game texts were read again. Still machine text awaiting a native read.
+    Look first at "Nie zapisywać" (does it read as advice?), "Ramki z liniami" (line boxes), "środek z lewej" (a
+    screen place) and "Bez zmian" (a HUD part left where the game puts it).
 
 ## Labels longer than about 130% of English
 The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Harsh weather occurrences),
