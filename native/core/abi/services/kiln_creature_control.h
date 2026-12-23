@@ -241,7 +241,8 @@ typedef struct KilnFlightState {
 enum { KILN_FLIGHT_FALLING = 6 };
 
 enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
-enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1 };
+/* DROP: the engine stops flying the body where it is, whatever is below it. */
+enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1, KILN_LAND_DROP = 2 };
 
 /* What of an order counts beside its required fields: KilnFlightTakeOff.flags, KilnFlightVelocity.flags and
  * KilnFlightLanding.flags. */
@@ -345,7 +346,7 @@ typedef struct KilnFlightVelocity {
 } KilnFlightVelocity;
 
 typedef struct KilnFlightLanding {
-    uint32_t size, style, flags, reserved; /* style KILN_LAND_SETTLE or _RUNNING; flags KILN_LAND_AT_SITE */
+    uint32_t size, style, flags, reserved; /* style KILN_LAND_*; flags KILN_LAND_AT_SITE */
     /* On the surface: at most 3 m to the side of the body and 32 m below it, and not where the side of the world stops
      * the body, else TOO_FAR. */
     KilnVec3 site;
@@ -477,7 +478,9 @@ typedef struct KilnCreatureControlApi {
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Starts a landing, or says why not. A landing at a run (KILN_LAND_RUNNING) goes on under velocity orders until the
-     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. */
+     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. A drop
+     * (KILN_LAND_DROP) asks nothing of the ground, takes no site and also takes over a landing that runs; the body then
+     * stands, slides, falls or swims by the game's own rules. */
     KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Breaks a landing off; the body flies on. Once the engine has taken over the touchdown nothing happens: NOT_READY,
      * phase LANDING. */

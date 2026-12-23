@@ -461,6 +461,22 @@ falls after the touch. It needs a creature whose
 animation leaves the `touchdown` [flight role](../modding/npc-blocks.md#flying-creatures) empty: with a touchdown
 sequence the body would stand still while it plays, so `Running` is refused as `Unavailable`.
 
+`LandingStyle.Drop` is no landing but the end of the flight, right where the creature is. Nothing is checked: not the ground,
+the slope, the space or the water. The stop goes to the engine in the next step, and one step later the creature is out of flight. It
+also takes over a landing that runs. It is refused only when there is nothing to stop (`NotFlying`) or while the creature isn't
+ready (`Pending`). Use it for a creature that lies on a hillside after a crash, or for a flight that ends in the water. What the
+creature does then is the game's:
+
+| What is there | The creature | `ReadFlight` says |
+|---|---|---|
+| ground less steep than its `slidingAngle` | stands. All the game's own flyers and the vukah have 80 degrees, so they stand on a slope of 50. A player's is 55 | `Grounded` |
+| steeper ground, or from `slidingMaterialMinAngle` (30) on where the ground itself is slippery | slides until it gets flatter | `Grounded` |
+| ground steeper than its `fallDamageAngle` (85), or nothing under its feet | falls | `Falling`, then `Grounded` or, if it takes off again, `Airborne` |
+| deep water | swims | `Grounded` |
+
+The angles are the creature's `SlopeConfig`. A creature with a touchdown clip plays it first. A lean you gave it is taken
+back smoothly. All of this is read in the game's code, not seen in a running game yet.
+
 An unresolved or blocked site pauses commanded movement. Two simulation seconds without a verified site, or 30 seconds
 total approach time, aborts the request. If the body remains airborne, it returns to hover and `InspectFlight` reports
 `LandingAborted`; `FlightPhaseChangedEvent.Refusal` says why. The script can resume driving or choose a new site. When the
