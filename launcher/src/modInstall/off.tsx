@@ -35,4 +35,7 @@ export const beforePlay: typeof On.beforePlay = async () => {};
 export const afterDailyCheck: typeof On.afterDailyCheck = async () => {};
 export const foundDetail: typeof On.foundDetail = () => t("shell.modUpdates.foundDetail");
 export const settingsItems: typeof On.settingsItems = () => [];
+export const whereHint: typeof On.whereHint = () => t("shell.modUpdates.whereHint");
+export const dailyCheckHelp: typeof On.dailyCheckHelp = (_dist, nexus) =>
+  t(nexus ? "settings.launcher.dailyUpdatesHint" : "settings.launcher.dailyUpdatesHintNoNexus");
 export type { ModInstall, RowMod } from "./index";

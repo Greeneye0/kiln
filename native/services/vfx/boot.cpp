@@ -31,6 +31,7 @@
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
 #include "core.h"
+#include "data_store_hook.h"
 #include "generated.h"
 #include "pending.h"
 #include "texture_pool_hook.h"
@@ -1326,6 +1327,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         lb.served = true;
         kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
         texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
+        datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;
             std::memcpy(v.guid.data(), b.guid.b, 16);
@@ -1375,6 +1377,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
 // A boot generation's prepared build that is not published (chapter 08): what kiln.assets serves for it goes, and nothing is known built.
 void build_forget() {
     texpool::set_mods({});
+    datastore::set_mods({});
     std::lock_guard lk(g_mu);
     if (g_assets) {
         g_assets->revert_owner(g_self);
@@ -1629,6 +1632,14 @@ bool build_has_decals(const uint8_t guid[16]) {
     std::lock_guard lk(g_mu);
     const auto it = g_built.find(g);
     return it != g_built.end() && it->second.decals;
+}
+
+std::string build_name(const uint8_t guid[16]) {
+    kvb::Guid g;
+    std::memcpy(g.b, guid, 16);
+    std::lock_guard lk(g_mu);
+    const auto it = g_built.find(g);
+    return it == g_built.end() ? std::string() : it->second.name;
 }
 
 namespace {

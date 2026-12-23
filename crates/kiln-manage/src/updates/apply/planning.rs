@@ -164,6 +164,7 @@ fn blocked(s: &ModUpdateStatus, why: Why, message: String, api: Option<String>) 
         why,
         message,
         api,
+        needs_kiln: None,
         page_url: s.page_url.clone(),
     }
 }
@@ -222,7 +223,7 @@ fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Re
 }
 
 /// Whether the new version loads in the profile's games, by what it declares. Err: it does not.
-fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, declared: Option<&Declared>)
+fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, in_library: bool, declared: Option<&Declared>)
            -> std::result::Result<(Compatibility, Option<Side>), Blocked> {
     let r = &s.library_ref;
     let name = &s.name;
@@ -232,13 +233,20 @@ fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, dec
         None => Compatibility::Unknown,
     });
     let fit = judge(side);
+    // (the Library's own version has its manifest here to read; of any other the download says it)
+    let needs_kiln = in_library.then(|| env::needs_kiln(ctx.dirs, r, games)).flatten();
     if fit == Compatibility::Incompatible {
         if judge(None) == Compatibility::Incompatible {
             let api = declared.map(|d| d.api_version.clone());
             let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
-            return Err(blocked(s, Why::NeedsNewerKiln, format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first."), api));
+            let message = format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first.");
+            return Err(Blocked { needs_kiln, ..blocked(s, Why::NeedsNewerKiln, message, api) });
         }
         return Err(blocked(s, Why::Unavailable, format!("{name} {version} no longer loads where the one you have does."), None));
+    }
+    if let Some(range) = &needs_kiln {
+        let message = format!("{name} {version} needs a newer Kiln (Kiln {range}). Update Kiln first.");
+        return Err(Blocked { needs_kiln, ..blocked(s, Why::NeedsNewerKiln, message, None) });
     }
     Ok((fit, side))
 }
@@ -262,7 +270,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         Ok(x) => x,
         Err(e) => return Ok(Err(blocked(s, e.why, e.message, None))),
     };
-    let (fit, side) = match verdict(ctx, games, s, &version, got.declared.as_ref()) {
+    let (fit, side) = match verdict(ctx, games, s, &version, in_library, got.declared.as_ref()) {
         Ok(x) => x,
         Err(b) => return Ok(Err(b)),
     };
@@ -324,7 +332,7 @@ pub(super) fn offers_of(ctx: &Ctx, profile: &Profile, games: &[Runtime], statuse
                 _ => from_crucible(ctx, s).map(|_| None),
             };
             let declared = declared.map_err(|e| blocked(s, e.why, e.message, None))?;
-            verdict(ctx, games, s, &k.version, declared.as_ref())?;
+            verdict(ctx, games, s, &k.version, k.in_library, declared.as_ref())?;
             Ok(k)
         });
         match checked {

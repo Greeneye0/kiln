@@ -441,7 +441,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`):
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
-  else the game's data file), when its last cook failed, or when a file its last cook made is gone or is not the bytes
+  else the game's data file), when its last cook failed, when its manifest asks for a newer Kiln than the one whose cook
+  tools made it (0.2.0-dev.33.28: `"kiln": ">=…"` in `dependencies`; the launcher cooks with its own tools, so the record
+  names their version, not the game's Kiln; a cook recorded without one is an older Kiln's), or when a file its last cook
+  made is gone or is not the bytes
   that cook made (its receipt in `kiln/state/cook-receipts` says). That rule is one function, `cook::needs_cook`; the
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
@@ -682,6 +685,9 @@ button, **Update**, never "Update and play". It opens on the plan without downlo
 `pack_update_plan`; `Download <size>` is what Update fetches). Update runs `crucible_update` / `pack_update`, which
 never start the game, and waits while a start of the game is under way and the game does not run yet ("The game is
 starting."; the cook and the profile write of that start read the profile):
+- a version that needs a newer Kiln than the launcher brings says so on Play's banner, in Settings > Profiles and on the
+  screen, whose Update stays off and whose **Update Kiln** opens the launcher's own updates; the pack stays as it is.
+  A `.kilnpack` file is held to the same: its preview and its update say so, and neither goes in;
 - while it runs: the steps as a list (Download what changed, Check the files, Add new mods to your Library, Apply it to
   your profile, Get the game folder ready; from `Task.stage`) with the bar and the task's line;
 - then one result line: "Ready: Play starts the game right away. Took 3 s." (the profile was written into the game),
@@ -693,7 +699,7 @@ starting."; the cook and the profile write of that start read the profile):
   downloaded and waits for your next Play`). Play's `beforeStart` (`applyQueuedBeforePlay`, `shell/play.ts`) applies it
   first as the task `pack_apply_queued`, then cooks and starts; a failure keeps the version the player had, says so in
   a toast and starts anyway (a waiting update that can never apply, its file gone or changed, stops waiting then:
-  Update fetches it again).
+  Update fetches it again. So does one that needs a newer Kiln than the launcher brings by then; the toast names it).
 - As in 0.2.0-dev.32.24, Play never takes a new pack version on its own (an update can need the player's choice for a
   setting): a pack the player never pressed Update for stays on its version and the banner stays. The old "Update and
   play" is now Update, then Play on the result line.

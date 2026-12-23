@@ -5,7 +5,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
+#include "data_store.h"
 #include "kiln_api.h"
 #include "services/kiln_vfx.h"
 
@@ -129,9 +131,10 @@ void guard_refused(const uint8_t guid[16], const char* where);
 // played at that `speed` (Kiln's parameter at the start, 1 without it), which the builder knows exactly; 0 for anything else, which keeps
 // one_shot_ns(VfxLengths)'s rule. `has_decals` says a built VFX draws ground decals
 // (since 1.0): the game is given no end time for it, because past the cull distance it destroys an instance that has one and only parks one
-// that has none, so the queue ends the effect itself. Any of them may be null.
+// that has none, so the queue ends the effect itself. `name` is what a built VFX is called
+// (<mod>:<block>), empty for any other. Any of them may be null.
 void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16], float speed),
-                          bool (*has_decals)(const uint8_t guid[16]) = nullptr);
+                          bool (*has_decals)(const uint8_t guid[16]) = nullptr, std::string (*name)(const uint8_t guid[16]) = nullptr);
 bool core_build_refuses(const uint8_t guid[16]);
 
 // ---- what the resource budget reads of the VFX system (package 17a S2; ledger.h, docs/re/vfx.md 4.3) ----
@@ -177,6 +180,17 @@ public:
     // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
     // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
     virtual bool may_hold() const { return true; }
+    // The effects' data store, one buffer every loaded VFX takes a block of (data_store.h): what a VFX takes in it (fxc may be null:
+    // the last system seen; -1: not known), and the bytes preloads may hold.
+    virtual int64_t data_bytes(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }
+    virtual uint32_t hold_limit() const { return UINT32_MAX; }
+    // For the watch: the store's numbers (false: not known on this build, or no mod brings effects), and a VFX's index in the
+    // system's table (-1: not known) and back. data_missing: what the VFX at an index still needs in the store, 0 when it has its
+    // block, takes none or does not read.
+    virtual bool data_use(void* /*fxc*/, datastore::Use* /*out*/) { return false; }
+    virtual uint32_t data_missing(void* /*fxc*/, uint32_t /*index*/) { return 0; }
+    virtual int64_t data_index(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }
+    virtual bool data_guid(void* /*fxc*/, uint32_t /*index*/, uint8_t /*out*/[16]) { return false; }
     // The registry's numbers (fxc may be null: the last system seen), read without a game call. false: not known (no system yet,
     // its layout constants did not resolve, a read faulted). Game memory: on the FxController update thread only (boot.cpp's
     // build_on_update). Not inside the queue's lock.

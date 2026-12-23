@@ -876,8 +876,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             add_resource(out, shared, t.guid, kTypeTexture, std::move(t.resource), mod.id + " texture " + key);
             out.effect_textures.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(t.guid), t.width, t.height, t.levels, t.ranges, 16});
         }
-        for (size_t i = 0; i < built_vfx.size(); ++i)
+        for (size_t i = 0; i < built_vfx.size(); ++i) {
+            const Bytes& resource = built_vfx[i].second;
+            out.effect_data.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(built_vfx[i].first),
+                                       kvx::datastore::data_bytes(resource.data(), resource.size())});
             add_resource(out, shared, built_vfx[i].first, kTypeVfx, std::move(built_vfx[i].second), vfx_names[i], false, mod.id);
+        }
         for (BuiltBlock& b : built_blocks) out.blocks.push_back(std::move(b));
         finish();
     }
@@ -980,6 +984,10 @@ ojson report_json(const CookResult& r) {
     uint64_t texture_bytes = 0;
     for (const auto& t : r.effect_textures) texture_bytes += kvx::texpool::texture_bytes(t, 0);
     b["effectTextures"] = {{"mods", texture_bytes}, {"textures", r.effect_textures.size()}};
+    // What the mods' effects take in the game's effect data store, which Kiln enlarges by this much (and a reserve).
+    uint64_t data_bytes = 0;
+    for (const auto& e : r.effect_data) data_bytes += e.bytes;
+    b["effectData"] = {{"mods", data_bytes}, {"effects", r.effect_data.size()}};
     j["budget"] = std::move(b);
     return j;
 }

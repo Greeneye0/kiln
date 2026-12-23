@@ -1,15 +1,17 @@
 // A mod's update, in its row (both looks) and in the details panel.
 import { useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import * as commands from "../api/commands";
+import type { ModKind } from "../api/commands";
 import { useT } from "../i18n";
 import { safeExternalUrl } from "../pages/mods/details";
-import { checkNow } from "../shell/modUpdates";
-import { Button, Segmented, Spinner, toast } from "../ui";
+import { checkNow, statusOf, useModUpdates } from "../shell/modUpdates";
+import { Banner, Button, Segmented, Spinner, toast } from "../ui";
 import type { ChoiceName, Offer } from "./api";
 import { keyOf, serverOf } from "./api";
-import { cancelWaiting, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
+import { acceptSource, cancelWaiting, detailsOf, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
 
@@ -49,6 +51,7 @@ function GoButton({ busy, label, onClick }: { busy: boolean; label: string; onCl
 function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const state = mi.state(mod);
   if (!state) return null;
   const key = mod.kind ? keyOf({ kind: mod.kind, id: mod.id }) : "";
@@ -80,7 +83,10 @@ function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?:
       return (
         <span className="k-mi-note" data-testid="row-blocked" title={title}>
           <span>{words}</span>
-          <button type="button" className="k-link" onClick={() => void checkNow(qc, [key])}>{t("modInstall.checkAgain")}</button>
+          {/* (a moved source: another check answers the same; the details have the button that confirms it) */}
+          {mi.sourceMoved(mod)
+            ? <button type="button" className="k-link" onClick={() => navigate(detailsOf(key))}>{t("newLook.deck.modDetails")}</button>
+            : <button type="button" className="k-link" onClick={() => void checkNow(qc, [key])}>{t("modInstall.checkAgain")}</button>}
         </span>
       );
     case "needs-newer-kiln":
@@ -149,12 +155,38 @@ export function BackAfterFailure({ mi, mod }: { mi: ModInstall | null; mod: RowM
   );
 }
 
+/** The update source moved: its new place, and the button that says yes to it. */
+function NewSource({ kind, id }: { kind: ModKind; id: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const source = statusOf(useModUpdates().data, kind, id)?.source;
+  const [busy, setBusy] = useState(false);
+  const accept = () => {
+    setBusy(true);
+    void acceptSource(qc, kind, id).finally(() => {
+      setBusy(false);
+      // the button goes with the notice: the keyboard goes on at the panel's Close
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="mod-details-close"]')?.focus({ preventScroll: true });
+      });
+    });
+  };
+  return source ? (
+    <Banner tone="warn" title={t("shell.modUpdates.sourceChanged")} actions={<Button size="s" loading={busy} data-testid="details-new-source" onClick={accept}>{t("shell.modUpdates.useNewSource")}</Button>}>
+      {t("shell.modUpdates.sourceChangedBody", { destination: source.destination })}
+    </Banner>
+  ) : null;
+}
+
 /** The details panel's part: the same, then the three choices, what an automatic update waits for, the modpack and Undo. */
 export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const t = useT();
   const qc = useQueryClient();
-  if (!mod.kind || !mod.entry) return null;
+  if (!mod.kind) return null;
   const kind = mod.kind;
+  const moved = mi.sourceMoved(mod) && <NewSource kind={kind} id={mod.id} />;
+  // (a mod of the Library alone: nothing to update here, but its source can be confirmed)
+  if (!mod.entry) return moved ? <section className="k-mi-details" data-testid="details-update">{moved}</section> : null;
   const pack = mi.pack(mod);
   const back = mi.back(mod);
   const waits = mi.waiting(mod);
@@ -168,7 +200,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   return (
     <section className="k-mi-details" data-testid="details-update">
-      {says && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>}
+      {moved || (says && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>)}
       {why && <p className="k-mi-note" data-testid="details-waits">{t("modInstall.wait.prefix", { why })}</p>}
       {source && (
         <div className="k-mi-choice">

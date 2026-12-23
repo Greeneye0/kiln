@@ -21,6 +21,7 @@
 #include <cstring>
 
 #include "game.h"
+#include "data_store_hook.h"
 #include "resource_read.h"
 #include "texture_pool_hook.h"
 #include "game_functions/vfx.g.h"
@@ -44,6 +45,8 @@ struct Layout {
     // Vfx.Usage's reads (feature vfx.usage): the FxController's pool, the scene's instances, the graphics card's simulations
     int64_t pool_live = -1, pool_peak = -1, pool_chunks = -1, pool_chunk = -1, inst_cap = -1, inst_live = -1, sim = -1,
             sim_cap = -1, sim_live = -1;
+    // the watch's reads of the effects' data store (feature vfx.data_use, data_store.h)
+    int64_t data_store = -1, idle_count = -1, pending = -1, pending_bits = -1;
 } L;
 // Why the registry cannot be read on this build (nullptr: it can). Set once, in real_game.
 const char* g_reg_missing = "kiln.vfx's signatures are not resolved";
@@ -55,6 +58,7 @@ struct ParamSpan {
 
 bool g_can_move = false;      // false: vfx.move or vfx.setTransform is off on this build
 bool g_can_count = false;     // false: vfx.usage is off on this build
+bool g_data_use = false;      // false: vfx.data_use is off on this build
 bool g_has_transform = false; // false: world.getEntityTransform is unresolved
 KilnOwner g_owner = 0;
 
@@ -94,6 +98,30 @@ bool seh_valid(const MapView* v, bool* out) {
     __try {
         *out = map_valid(*v);
         return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// A VFX's place in the system's table, and the VFX at a place (a walk of the map).
+bool seh_index_of(const MapView* v, const uint8_t* guid, uint32_t* index) {
+    __try {
+        const int64_t slot = map_slot(*v, guid);
+        if (slot < 0 || !v->values) return false;
+        *index = v->values[slot];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool seh_guid_of(const MapView* v, uint32_t index, uint8_t* out) {
+    __try {
+        if (!v->bits || !v->keys || !v->values || !v->capacity || v->capacity > (1u << 24)) return false;
+        for (uint64_t i = 0; i < v->capacity; ++i)
+            if (((v->bits[i >> 6] >> (i & 63)) & 1) && v->values[i] == index) {
+                std::memcpy(out, &v->keys[i * 2], 16);
+                return true;
+            }
+        return false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -442,6 +470,64 @@ public:
 
     bool may_hold() const override { return texpool::hold_textures(); }
 
+    int64_t data_bytes(void* fxc, const uint8_t guid[16]) override {
+        uint8_t head[datastore::kResourceHead];
+        return read_resource(fxc, guid, head, sizeof head) ? int64_t{datastore::data_bytes(head, sizeof head)} : -1;
+    }
+
+    uint32_t hold_limit() const override { return datastore::hold_limit(); }
+
+    // Plain reads of the store's allocator, the count of idle effects and the pending bits: never a game call, and none at all
+    // while no mod brings effects.
+    bool data_use(void* fxc, datastore::Use* out) override {
+        if (!g_data_use) return false;
+        datastore::Plan plan = datastore::current_plan();
+        if (plan.need.mods.empty()) return false;
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        uint32_t store[6] = {};  // from +8 of the allocator: size, its blocks, free bytes, used bytes, effects, most so far
+        uintptr_t pending = 0;
+        datastore::Use use;
+        if (!sys || !seh_read(sys + L.data_store + 8, store, sizeof store) || !seh_read(sys + L.idle_count, &use.idle, sizeof use.idle) ||
+            !seh_read(sys + L.pending, &pending, sizeof pending) || !pending ||
+            !seh_read(pending, use.pending, std::min<size_t>(sizeof use.pending, static_cast<size_t>(L.pending_bits) / 8)))
+            return false;
+        use.size = store[0], use.free = store[2], use.used = store[3], use.effects = store[4], use.most = store[5];
+        // a layout that is not the expected one answers nothing rather than nonsense
+        if (use.size < datastore::kGameSize || use.size > datastore::kMaxSize || use.used > use.size || use.free > use.size) return false;
+        use.mods = std::move(plan.need.mods);
+        *out = std::move(use);
+        return true;
+    }
+
+    uint32_t data_missing(void* fxc, uint32_t index) override {
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        ResourceTable table{};
+        uint32_t block = 0;
+        uintptr_t resource = 0;
+        uint8_t head[datastore::kResourceHead];
+        if (!sys || L.slot_resource < 0 || !read_table(sys, &table) || !table.records || index >= table.capacity ||
+            table.capacity > kMaxResourceRecords)
+            return 0;
+        const uintptr_t record = table.records + uint64_t{index} * 0xc0;
+        if (!seh_read(record + datastore::kRecordBlock, &block, sizeof block) || block ||
+            !seh_read(record + L.slot_resource, &resource, sizeof resource) || !resource || !seh_read(resource, head, sizeof head))
+            return 0;
+        return datastore::data_bytes(head, sizeof head);
+    }
+
+    int64_t data_index(void* fxc, const uint8_t guid[16]) override {
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        MapView v;
+        uint32_t index = 0;
+        return sys && read_view(sys, &v) && seh_index_of(&v, guid, &index) ? int64_t{index} : -1;
+    }
+
+    bool data_guid(void* fxc, uint32_t index, uint8_t out[16]) override {
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        MapView v;
+        return sys && read_view(sys, &v) && seh_guid_of(&v, index, out);
+    }
+
     void preload(const Frame& f, const uint8_t guid[16]) override {
         const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(f.fxc)));
         if (sys && !gf::vfx::resolve::call(g_owner, static_cast<uint64_t>(sys), const_cast<uint8_t*>(guid)).ok())
@@ -591,6 +677,9 @@ Game* real_game(const KilnApi* api, KilnOwner owner) {
                   cst("vfx/scene.instance_capacity", &L.inst_cap) && cst("vfx/scene.instance_live", &L.inst_live) &&
                   cst("vfx/scene.sim", &L.sim) && cst("vfx/sim.capacity", &L.sim_cap) && cst("vfx/sim.live", &L.sim_live);
     if (!g_can_count) KV_W("vfx: feature vfx.usage is off on this game build (sigdb client.d/vfx.json): Vfx.Usage answers nothing");
+    // without it the store still grows; only the lines "ready", "in use" and "not ready" are missing (data_store_hook.cpp says so)
+    g_data_use = feat("vfx.data_use") && cst("vfx/sys.data_store", &L.data_store) && cst("vfx/sys.idle_count", &L.idle_count) &&
+                 cst("caps/vfx.pending", &L.pending) && cst("caps/vfx.pending_bits", &L.pending_bits) && L.pending_bits > 0;
     g_has_transform = gf::world::getEntityTransform::is_resolved();
     if (!g_has_transform) KV_W("vfx: GetEntityTransform missing: effects on an entity won't start");
     auto start_sub = gf::vfx::fxStart::before(owner, &on_fx_start_before, 0, 0, "vfx/FxStart");

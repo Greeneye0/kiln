@@ -25,6 +25,23 @@ public sealed class LocalBuildVersionTests
     public void A_local_build_is_after_the_release_it_follows_and_before_the_next(string range, bool accepts) =>
         Assert.Equal(accepts, VersionRange.Parse(range).SatisfiesKiln(SemVersion.Parse(Local)));
 
+    /// <summary>From 0.2 to 1.0, and a beta against its release. The launcher reads a range the same way before a cook and
+    /// before a mod's update (kiln-manage's cook.rs has these cases too).</summary>
+    [Theory]
+    [InlineData(">=0.2.0-dev.33.28", "1.0.0-beta.1", true)]
+    [InlineData(">=0.2.0-dev.33.28", "1.0.0", true)]
+    [InlineData(">=1.0.0-beta.1", "0.2.0-dev.33.28", false)]
+    [InlineData(">=1.0", "0.2.0-dev.33.28", false)]
+    [InlineData(">=1.0.0-beta.2", "1.0.0-beta.1", false)]
+    [InlineData(">=1.0.0-beta.10", "1.0.0-beta.9", false)]
+    [InlineData(">=1.0.0-beta.1", "1.0.0-beta.2", true)]
+    [InlineData(">=1.0.0-beta.1", "1.0.0", true)]
+    [InlineData(">=1.0", "1.0.0-beta.1", true)]
+    [InlineData("^1", "1.0.0-beta.1", true)]
+    [InlineData("^0.2.0-dev.33.28", "1.0.0-beta.1", false)]
+    public void A_floor_is_read_the_same_across_1_0(string range, string kiln, bool accepts) =>
+        Assert.Equal(accepts, VersionRange.Parse(range).SatisfiesKiln(SemVersion.Parse(kiln)));
+
     [Fact]
     public void The_working_version_alone_is_below_every_release()
     {

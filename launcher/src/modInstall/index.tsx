@@ -25,6 +25,14 @@ export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic
 /** Under "3 mods have an update" after a check (shell/modUpdates.tsx). */
 export const foundDetail = () => t("modInstall.toast.found");
 
+/** Under the field that says where a mod is published (shell/modUpdates.tsx). */
+export const whereHint = (dist: Distribution | null) => t(dist === "direct" ? "modInstall.whereHint" : "shell.modUpdates.whereHint");
+
+/** The long help of "Check for mod updates once a day" (pages/settings/searchIndex.ts). `nexus`: Nexus Mods is one of
+ *  the places a check reads. */
+export const dailyCheckHelp = (dist: Distribution | null, nexus: boolean) =>
+  t(dist === "direct" ? "modInstall.settings.checkMore" : nexus ? "settings.launcher.dailyUpdatesHint" : "settings.launcher.dailyUpdatesHintNoNexus");
+
 /** The settings page's search entries for the rows of [`AutoUpdateRows`]. */
 export function settingsItems(dist: Distribution | null): { id: string; label: string; hint: string; words: string[] }[] {
   if (dist !== "direct") return [];

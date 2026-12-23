@@ -256,7 +256,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.info` @48 — out->size set first.
 - kiln_vfx.h `KilnVfxApi.stop_owner` @56
 - kiln_vfx.h `KilnVfxApi.is_registered` @64 — 1 registered, 0 not, -1 the VFX system is not known or not ready yet
-- kiln_vfx.h `KilnVfxApi.preload` @72 — Holds a reference on the VFX, for the session, so its first real play does not start late.
+- kiln_vfx.h `KilnVfxApi.preload` @72 — Holds a reference on the VFX, for the session, so its first real play does not start late; where the...
 - kiln_vfx.h `KilnVfxApi.status_json` @80 — status + recent handles
 - kiln_vfx.h `KilnVfxApi.define_json` @88 — A VFX defined from code: {"format": 1, "mod": id, "dir": folder, "vfx": {...}}, the same blocks as a JSON...
 - kiln_vfx.h `KilnVfxApi.build_status` @96 — JSON: what was built, the budget, the fingerprint

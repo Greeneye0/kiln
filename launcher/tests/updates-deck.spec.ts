@@ -746,6 +746,38 @@ test("a moved source in the list and in Update all: A opens the mod's page, wher
   await expect(list(page).locator(":focus")).toHaveCount(1);
 });
 
+test("servers that update by themselves: the notice names every one of them", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as W;
+    w.__kilnInstallSeed = { servers: ["ember-isles", "hollow-lab"], choices: { "kiln/isle-guard": "automatic" } };
+    w.__kilnDailyMs = 6000;
+  });
+  await page.goto("/?deck=steamdeck&look=new&mock=ready&servers=3#/");
+  await home(page);
+  // Isle Guard is on both, and 1.1.0 is out
+  await page.evaluate(() => {
+    const { __kilnMock: m, __kilnUpdatesMock: u } = window as unknown as {
+      __kilnMock: { addLibraryMod: (kind: string, mod: unknown) => { version: string }; serverMods: { put: (rows: unknown[]) => void } };
+      __kilnUpdatesMock: { source: (kind: string, id: string, repo: string, version: string) => void };
+    };
+    const mod = { id: "isle-guard", name: "Isle Guard", side: "server", clients: "none" };
+    const source = m.addLibraryMod("kiln", { ...mod, version: "1.0.0" });
+    m.addLibraryMod("kiln", { ...mod, version: "1.1.0" });
+    u.source("kiln", "isle-guard", "example-org/isle-guard", "1.1.0");
+    m.serverMods.put([{ id: "isle-guard", name: "Isle Guard", version: "1.0.0", folder: "isle-guard", enabled: true, source, clients: "none", state: null, kind: "kiln" }]);
+  });
+  const said = toast(page, "Mods updated by themselves on 2 servers.");
+  await expect(said).toContainText("Ember Isles, Hollow Lab", { timeout: 30_000 });
+  const box = (await said.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(1280);
+  if (process.env.SHOTS !== "0") {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(SHOTS, "servers-updated.png") });
+  }
+});
+
 test("nothing to update: no badge, no button, and Home's count leads to Mods", async ({ page }) => {
   await open(page, { clean: true, weather: false, mods: { "kiln/new-items": { why: "not-newer" }, "kiln/big-stacks": { offer: "9.0.0", why: "needs-newer-kiln" } } });
   await tab(page, "mods");

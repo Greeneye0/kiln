@@ -20,6 +20,7 @@ the same runtime and notices. It carries its runtime and never downloads one:
 | Updater key (`plugins.updater` in the config) | `tauri.conf.json` | removed by `tauri.nexus.conf.json` (`"updater": null`) |
 | `.sig` files, `latest.json` | yes | none |
 | `app_info.distribution`, `--selftest` | `direct` | `nexus` |
+| Installing mod updates (kiln-manage's feature `mod-updates`, on with `self-update`; [catalog.md](catalog.md#updating-your-mods)) | Update, Update all, Undo, updates that install themselves, a server's mods | not compiled in: the notice that a mod has an update, and a link to its page |
 | `update_*` commands | the self-update | phase `disabled`; `update_install`/`update_restart` reject `unsupported`; no network |
 | Game-start count (0.2.0-dev.32.3: one `GET https://frostdev.io/kiln/game-start/<channel>`, agent `kiln-launcher`, per game start; [app.md](app.md), "What the launcher sends") | yes | yes, the same request (nothing in it tells the builds apart; not an update feed: no `/kiln/updates/`, no updater agent) |
 | UI | the Update word and notice, Settings > Updates, About's Check now, Deck Settings' Launcher updates | none of it: Settings, About and Deck Settings show one line, "New versions: Nexus Mods", a link to the Kiln page (opened in the browser, nothing fetched) |
@@ -408,14 +409,16 @@ launcher's built-in key and version; the AppImage's `--selftest` on a private X 
 silently under Wine into a scratch prefix, then `--selftest` (both also for the Nexus build, in its own folders and
 prefix; each report must name its distribution, `direct` or `nexus`); `release.py updater --absent` on the Nexus
 build: its AppImage (unpacked), its deb, the exe inside its setup (7z) and the exe the setup installed under Wine
-hold none of the update feeds, the updater key (base64 and decoded) or updater plugin signatures (in every native
-binary, including renamed files), and nexus/ holds no `.sig`. Every launcher executable must contain the compiled
-distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
+hold none of the update feeds, the updater key (base64 and decoded), the marks of installing mod updates, or updater
+plugin signatures (in every native binary, including renamed files), and nexus/ holds no `.sig`. The marks
+(`release.py` `MOD_UPDATES`) are a file, a key or a command for each part of the feature, none of them a text a player
+reads. The scan reads the runtime the package carries too, so a mark has to be a name nothing else in Kiln has. Every
+launcher executable must contain the compiled distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
 when no feed string survived optimization. The same scan looks for the runtime: the Nexus build must hold this release's
 runtime zip, the marker `KILN-LAUNCHER-RUNTIME:carried`, no pin and no runtime address; each direct launcher must hold
 `KILN-LAUNCHER-RUNTIME:fetch`, exactly this release's pin, and no runtime. Uninspectable archives, excessive nesting and external symlinks fail
-the check. `release.py updater --present` requires the direct marker and all feeds and the public key in each
-launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
+the check. `release.py updater --present` requires the direct marker, all feeds, the public key and every mark of
+installing mod updates in each launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
 optimized direct build. The front end is packed compressed into the binary, where that scan cannot read it, so it is
 checked as each build is made: `release.py frontend <dist> --absent` after a Nexus build and `--present` after a direct
 one (the English sentences of installing mod updates, `modInstall` in `en.json`, and the names its screens ask for

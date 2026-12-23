@@ -134,7 +134,11 @@ test("Kiln too old blocks; a pack taken down and offline say so", async ({ page 
   await page.getByTestId("crucible-trust").check();
   await expect(page.getByTestId("crucible-install")).toBeDisabled();
   await expect(page.getByTestId("crucible-install-only")).toBeDisabled();
-  await page.keyboard.press("Escape");
+  // only a newer launcher brings a newer Kiln: its updates open
+  await page.getByTestId("crucible-kiln-old").getByRole("button", { name: "Update Kiln" }).click();
+  await expect(page).toHaveURL(/#\/settings#updates$/);
+  await expect(page.getByTestId("crucible-preview")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/"; });
   await code(page, "W3RX-8TDN");
   await expect(page.getByTestId("crucible-code-error")).toHaveText("This pack is no longer on Crucible.");
   await crucible(page, (h) => h.setOnline(false));
@@ -159,6 +163,19 @@ test("a dropped .kilnpack opens the same preview and installs from the file", as
   const req = (await crucible(page, (h) => h.requests())).find((r) => r.cmd === "pack_install");
   expect((req?.args.request as { source: unknown; consent: boolean }).source).toEqual({ path: "cinder-trails-1.2.0.kilnpack" });
   expect((req?.args.request as { name?: string; activate?: boolean })).toMatchObject({ name: "Cinder Trails (Cinderhawk's pack)", activate: true });
+});
+
+test("a dropped .kilnpack that needs a newer Kiln says so and stays out", async ({ page }) => {
+  await open(page);
+  await crucible(page, (h) => (h as unknown as { setKiln: (slug: string, range: string | null) => void }).setKiln("cinder-trails", ">=1.1.0"));
+  await drop(page, "cinder-trails-1.2.0.kilnpack");
+  await expect(page.getByTestId("crucible-kiln-old")).toContainText("Needs Kiln 1.1.0 or newer.");
+  await page.getByTestId("crucible-trust").check();
+  await expect(page.getByTestId("crucible-install")).toBeDisabled();
+  await expect(page.getByTestId("crucible-install-only")).toBeDisabled();
+  await page.getByTestId("crucible-kiln-old").getByRole("button", { name: "Update Kiln" }).click();
+  await expect(page).toHaveURL(/#\/settings#updates$/);
+  expect((await crucible(page, (h) => h.requests())).some((r) => r.cmd === "pack_install")).toBe(false);
 });
 
 const drop = (page: Page, name: string) => page.evaluate((n) => {

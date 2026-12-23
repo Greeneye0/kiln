@@ -561,6 +561,32 @@ test("Update all on a server, with one mod switched off", async ({ page }) => {
   await expect(page.getByTestId("server-updates-count")).toHaveCount(0);
 });
 
+test("a server's window says whether a mod fits the server, not the player's game", async ({ page }) => {
+  await mods(page);
+  await setMod(page, "kiln/isle-guard", { fit: "unknown" });
+  await setMod(page, "kiln/ember-lamps", { fit: "unknown" });
+  await page.getByTestId("update-all").click();
+  const window = page.getByTestId("update-window");
+  await expect(page.getByTestId("update-unknown")).toContainText("Kiln can't tell whether 2 of these mods fit this server.");
+  await expect(window).toContainText("Kiln can't tell whether Isle Guard 1.1.0 fits this server.");
+  await expect(window).not.toContainText("your game");
+});
+
+test("a version the server's Kiln is too old for: the row and the window say so, and Update Kiln opens that server", async ({ page }) => {
+  await mods(page);
+  // (by the versions of Kiln it asks for, without a mod API)
+  await setMod(page, "kiln/isle-guard", { why: "needs-newer-kiln", api: null, kiln: "game" });
+  await reopen(page, "/servers/lab/mods");
+  await serverRow(page, "isle-guard").getByRole("button", { name: "Update Kiln, then the mod" }).click();
+  const w = page.getByTestId("kiln-window");
+  await expect(w).toContainText("Isle Guard 1.1.0 needs a newer Kiln.");
+  await shot(w, "server-needs-newer-kiln");
+  await w.getByRole("button", { name: "Update Kiln" }).click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/servers\/lab\/overview$/);
+  expect(await asked(page, "mod_updates_update")).toEqual([]);
+});
+
 test("a mod its players need too: the button says who has to update together, and the automatic run leaves it", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as Win;

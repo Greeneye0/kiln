@@ -1066,3 +1066,162 @@ fn a_client_only_mod_a_pack_lists_for_the_server_is_named_as_left_out() {
     assert!(!server.join("kiln/mods/hud-tweaks").exists());
     assert_eq!(r.left_out, ["hud-tweaks"], "{r:?}");
 }
+
+// ------------------------------------------------------------------------------------------------ the Kiln a pack needs
+
+/// The pack `file` with this `kiln` range instead of its own (None: it names none).
+fn with_kiln(file: &Path, to: PathBuf, range: Option<&str>) -> PathBuf {
+    let mut index = serde_json::to_value(pack::verify(file, None).unwrap()).unwrap();
+    match range {
+        Some(range) => index["kiln"] = range.into(),
+        None => drop(index.as_object_mut().unwrap().remove("kiln")),
+    }
+    rezip(file, &to, Some(("kiln-modpack.json", &serde_json::to_vec(&index).unwrap())), None);
+    to
+}
+
+const TOO_OLD: &str = "This pack needs Kiln >=999. Update Kiln first.";
+
+fn refused_for_kiln(what: &str, e: kiln_manage::Error) {
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, TOO_OLD), "{what}");
+    assert_eq!(e.detail.unwrap()["kiln"], serde_json::json!({ "needs": ">=999", "ok": false }), "{what}");
+}
+
+fn from_file(file: &Path) -> ModpackSource {
+    ModpackSource::Path { path: file.to_path_buf(), sha256: None }
+}
+
+fn install_of(file: &Path) -> InstallRequest {
+    InstallRequest { source: from_file(file), consent: true, allow_http: false, name: None, optional: BTreeMap::new(), activate: None }
+}
+
+fn update_of(ip: &str, file: &Path) -> UpdateRequest {
+    UpdateRequest { profile: ip.into(), source: from_file(file), consent: true, allow_http: false, optional: BTreeMap::new(), resolve: BTreeMap::new(),
+        all: Some(Pick::Pack), drop: Vec::new() }
+}
+
+#[test]
+fn a_pack_file_that_needs_a_newer_kiln_goes_in_nowhere() {
+    let t = tmp("kiln-file");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let newer = with_kiln(&v2.file, t.0.join("newer.kilnpack"), Some(">=999"));
+    let fit = serde_json::json!({ "needs": ">=999", "ok": false });
+    let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
+
+    // a new install: the preview says it, and nothing is made
+    let new = DataDirs::at(t.0.join("new"));
+    assert_eq!(serde_json::to_value(pack::inspect(&new, &newer, None).unwrap()).unwrap()["kiln"], fit);
+    refused_for_kiln("install", pack::install(&new, None, &install_of(&newer), &mut NoProgress).unwrap_err());
+    assert!(library::list(&new, None).unwrap().is_empty() && profile::list(&new).unwrap().is_empty(), "nothing went in");
+
+    // the installed pack's update: the plan says it, and the pack stays as it is
+    assert_eq!(serde_json::to_value(pack::plan_update(&dirs, &ip, &newer, None, &BTreeMap::new()).unwrap()).unwrap()["kiln"], fit);
+    refused_for_kiln("update", pack::update(&dirs, &update_of(&ip, &newer), &mut NoProgress).unwrap_err());
+    refused_for_kiln("update_now", pack::update_now(&dirs, &update_of(&ip, &newer), &mut |_| Ok(false), &mut NoProgress).unwrap_err());
+    refused_for_kiln("stage_update", pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &mut NoProgress).unwrap_err());
+    assert_still_v1(&dirs, &ip, &alpha);
+    assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "gamma"), "its new mod stayed out");
+
+    // a file without a range goes in, as before
+    let any = with_kiln(&v2.file, t.0.join("any.kilnpack"), None);
+    pack::install(&new, None, &install_of(&any), &mut NoProgress).unwrap();
+    assert_eq!(pack::update(&dirs, &update_of(&ip, &any), &mut NoProgress).unwrap().instance.version, "1.1.0");
+}
+
+#[test]
+fn your_own_pack_from_a_file_that_needs_a_newer_kiln_changes_nothing() {
+    use kiln_manage::modpack::studio;
+    let t = tmp("kiln-own");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let pid = creator(&dirs, &t.0);
+    let st = studio::create(&dirs, &studio::NewPack { name: "Ember run".into(), from: Some(pid.clone()), id: None }).unwrap();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let newer = with_kiln(&built.file, t.0.join("newer.kilnpack"), Some(">=999"));
+    let before = profile::get(&dirs, &pid).unwrap();
+    refused_for_kiln("own", studio::update_own_from(&dirs, &st.source.id, &newer, None, &mut NoProgress).unwrap_err());
+    let after = profile::get(&dirs, &pid).unwrap();
+    assert_eq!((after.generation, after.mods), (before.generation, before.mods));
+    assert!(!dirs.root.join("backups").exists(), "nothing was even backed up");
+}
+
+#[test]
+fn a_pack_is_held_against_the_kiln_of_the_server_it_goes_on() {
+    let t = tmp("kiln-server");
+    let maker = DataDirs::at(t.0.join("maker"));
+    let pid = creator(&maker, &t.0);
+    let built = pack::build(&maker, &request(&pid, &t.0, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap();
+    // each case: the pack's range, the server's Kiln (by its receipt), a core other than the receipt's, then has and ok
+    let new_core = b"a core put there by hand".as_slice();
+    let cases: [(&str, Option<&str>, Option<&str>, bool, Option<&str>, Option<bool>); 9] = [
+        ("older", Some(">=0.2.0-dev.33.28"), Some("0.2.0-dev.33.20+20261210.1a2b3c4"), false, Some("0.2.0-dev.33.20+20261210.1a2b3c4"), Some(false)),
+        ("same", Some(">=0.2.0-dev.33.28"), Some("0.2.0-dev.33.28"), false, Some("0.2.0-dev.33.28"), Some(true)),
+        ("a beta of the release", Some(">=1.0"), Some("1.0.0-beta.1"), false, Some("1.0.0-beta.1"), Some(true)),
+        ("newer than the pack", Some(">=0.2.0-dev"), Some("1.0.0"), false, Some("1.0.0"), Some(true)),
+        // this launcher is far older than 999: only the server's own Kiln counts
+        ("newer than this launcher", Some(">=999"), Some("999.0.0"), false, Some("999.0.0"), Some(true)),
+        ("no range", None, Some("0.1.0"), false, Some("0.1.0"), Some(true)),
+        ("no Kiln", Some(">=999"), None, false, None, None),
+        ("no version", Some(">=999"), Some("unknown"), false, Some("unknown"), None),
+        ("another core than the receipt's", Some(">=999"), Some("0.2.0-dev.33.20"), true, Some("unknown"), None),
+    ];
+    for (i, (what, range, kiln, by_hand, has, ok)) in cases.into_iter().enumerate() {
+        let at = t.0.join(format!("case-{i}"));
+        let (dirs, server) = (DataDirs::at(at.join("data")), at.join("server"));
+        put(&server, "enshrouded_server.json", br#"{ "name": "Isles", "queryPort": 15637, "gameSettings": { "playerHealthFactor": 1 } }"#);
+        if let Some(version) = kiln {
+            put(&server, "kiln/kiln-core.dll", if by_hand { new_core } else { b"core" });
+            put(&server, "kiln/.install.json", serde_json::json!({
+                "format": 1, "installId": "4b8e2c1a-0000-4000-8000-000000000001", "installed": "2026-12-20T12:00:00Z", "side": "server",
+                "runtime": { "version": version, "components": ["core"] },
+                "files": [{ "path": "kiln/kiln-core.dll", "sha256": kiln_manage::hash::sha256_hex(b"core") }],
+            }).to_string().as_bytes());
+        }
+        let file = with_kiln(&built.file, at.join("pack.kilnpack"), range);
+        let inst = kiln_manage::server::instance::steam_instance("pack-kiln", &server, None);
+        let sreq = pack::ServerInstallRequest { source: from_file(&file), consent: true, allow_http: false, optional: BTreeMap::new(), settings: true,
+            modpack_out: None, answers: Default::default() };
+        let settings = std::fs::read(server.join("enshrouded_server.json")).unwrap();
+        let put_on = pack::install_server(&dirs, &inst, &sreq, &mut NoProgress);
+        if ok == Some(false) {
+            let e = put_on.unwrap_err();
+            assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported,
+                "This pack needs Kiln >=0.2.0-dev.33.28, and this server has Kiln 0.2.0-dev.33.20+20261210.1a2b3c4. Update Kiln on the server first."), "{what}");
+            assert_eq!(e.detail.unwrap()["kiln"]["ok"], false, "{what}");
+            assert!(library::list(&dirs, None).unwrap().is_empty(), "{what}: nothing went into the Library");
+            assert!(!server.join("kiln/mods").exists() && !server.join("kiln/config").exists(), "{what}: nothing went onto the server");
+            assert_eq!(std::fs::read(server.join("enshrouded_server.json")).unwrap(), settings, "{what}");
+        } else {
+            put_on.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert!(server.join("kiln/mods/alpha").is_dir(), "{what}");
+        }
+        let plan = serde_json::to_value(pack::plan_server(&dirs, &inst, &sreq, &mut NoProgress).unwrap()).unwrap();
+        assert_eq!(plan["kiln"], serde_json::json!({ "needs": range, "has": has, "ok": ok }), "{what}");
+    }
+}
+
+/// The launcher may be another one by the time the game is closed: what waits is held against its Kiln again.
+#[test]
+fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() {
+    let t = tmp("kiln-queued");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
+    // put together by the launcher that queued it: gone with the queue. The player's own file stays.
+    let ours = dirs.root.join("crucible/packs/v2.update.kilnpack");
+    std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
+    for (what, file, stays) in [("from Crucible", ours, false), ("from a file", t.0.join("newer.kilnpack"), true)] {
+        let file = with_kiln(&v2.file, file, Some(">=999"));
+        pack::queue(&dirs, &ip, &waiting(&file)).unwrap();
+        refused_for_kiln(what, pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress).unwrap_err());
+        assert_still_v1(&dirs, &ip, &alpha);
+        assert!(pack::queued(&dirs).unwrap().is_empty(), "{what}: said once, not at every Play");
+        assert_eq!(file.exists(), stays, "{what}");
+    }
+    // one that fits is applied, as before
+    pack::queue(&dirs, &ip, &waiting(&v2.file)).unwrap();
+    assert_eq!(pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress).unwrap().updated.unwrap().instance.version, "1.1.0");
+}
+
+fn waiting(file: &Path) -> pack::Queued {
+    pack::Queued { version: "1.1.0".into(), source: ModpackSource::Path { path: file.to_path_buf(), sha256: Some(kiln_manage::hash::sha256_file(file).unwrap().0) },
+        version_id: None, optional: BTreeMap::new(), resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: Vec::new(), queued: "2026-12-23T10:00:00Z".into() }
+}

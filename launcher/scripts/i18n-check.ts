@@ -1,6 +1,8 @@
 // Checks the launcher's locale files against en.json (docs/kiln/translating.md):
 //   - a key en.json does not have (a typo, or a text the launcher no longer shows),
 //   - a value that is not text,
+//   - a text that is still the same as English and not on the list of those meant to be (i18n-same.json beside this
+//     file: key → the languages it holds for, both sorted), and, over all of src/i18n, an entry there no longer needed,
 //   - placeholders that differ from en.json's ({0}, {name}, {count:N0}: the names must match; a plural form may leave
 //     out {count}), and number formats that differ ({count:N0} where English has {count}, or the other way round),
 //   - what a translation is never to bring (it is a player's file, read as data): an HTML tag or entity, a Markdown
@@ -21,7 +23,8 @@ import { flatten, placeholders, placeholderTokens, pluralBase, PLURAL_FORMS, typ
 
 export interface Problem {
   key: string;
-  kind: "unknown-key" | "not-text" | "placeholders" | "format" | "markup" | "control" | "empty" | "length" | "confirm-word" | "not-json";
+  kind: "unknown-key" | "not-text" | "placeholders" | "format" | "markup" | "control" | "empty" | "length" | "confirm-word" | "not-json"
+    | "same-as-english" | "same-list";
   message: string;
 }
 
@@ -108,6 +111,40 @@ export function checkLocale(enTable: Table, file: unknown): Problem[] {
   return out;
 }
 
+/** i18n-same.json: the texts meant to be the same as English (product names, file names, units, a word the language
+ * shares), key → the languages it holds for. */
+export type SameList = Record<string, string[]>;
+
+/** The keys of one locale file whose text is English's: at the same key, or, for a plural form English lacks, any of
+ * English's forms. */
+export function sameAsEnglish(enTable: Table, file: unknown): string[] {
+  return Object.entries(flatten(file))
+    .filter(([key, text]) => (enTable[key] !== undefined ? enTable[key] === text : englishFor(enTable, key)?.includes(text)))
+    .map(([key]) => key);
+}
+
+/** What is wrong between the locale files (language tag → the file's object) and the list: a copy of English that is
+ * not on it, and, when `complete` (the files are all the launcher's), an entry that is no longer needed, or keys or
+ * languages out of order. */
+export function sameProblems(enTable: Table, files: Record<string, unknown>, list: SameList, complete: boolean): (Problem & { lang: string })[] {
+  const out: (Problem & { lang: string })[] = [];
+  const copies = new Map(Object.entries(files).map(([lang, file]) => [lang, new Set(sameAsEnglish(enTable, file))]));
+  for (const [lang, keys] of copies)
+    for (const key of keys)
+      if (!list[key]?.includes(lang))
+        out.push({ lang, key, kind: "same-as-english", message: `the same as English: translate it or leave the key out (English shows then), or, if it is meant to be the same in this language, add "${lang}" to it in scripts/i18n-same.json` });
+  if (!complete) return out;
+  const unsorted = (a: string[]) => a.some((x, i) => i > 0 && a[i - 1] >= x);
+  if (unsorted(Object.keys(list))) out.push({ lang: "", key: "", kind: "same-list", message: "scripts/i18n-same.json: keep the keys in order" });
+  for (const [key, langs] of Object.entries(list)) {
+    if (!langs.length || unsorted(langs)) out.push({ lang: "", key, kind: "same-list", message: "scripts/i18n-same.json: name its languages, in order" });
+    for (const lang of langs)
+      if (!copies.get(lang)?.has(key))
+        out.push({ lang, key, kind: "same-list", message: `scripts/i18n-same.json lists "${lang}" here, but ${lang}.json's text there is no longer English's, or gone: remove "${lang}" from that entry` });
+  }
+  return out;
+}
+
 /** en.json keys (plural forms as their base) a locale does not have: they show in English. */
 export function untranslated(enTable: Table, file: unknown): string[] {
   const table = flatten(file);
@@ -184,15 +221,24 @@ function main(argv: string[]): number {
   const enTable = flatten(JSON.parse(readFileSync(join(i18n, "en.json"), "utf8")));
   const given = argv.filter((a) => !a.startsWith("--"));
   const files = given.length ? given : readdirSync(i18n).filter((f) => f.endsWith(".json") && f !== "en.json").map((f) => join(i18n, f));
+  const same = JSON.parse(readFileSync(join(import.meta.dir, "i18n-same.json"), "utf8")) as SameList;
+  const read = files.map((f) => ({ f, lang: basename(f, ".json"), ...readLocaleFile(f) }));
+  const values = Object.fromEntries(read.filter((r) => !r.error && r.lang !== "en").map((r) => [r.lang, r.value]));
+  // a file that cannot be read is reported below: its entries in the list cannot be judged
+  const copies = sameProblems(enTable, values, same, !given.length && read.every((r) => !r.error));
   let wrong = 0;
-  for (const f of files) {
-    const { value, error } = readLocaleFile(f);
-    const problems: Problem[] = error ? [{ key: "", kind: "not-json", message: error }] : checkLocale(enTable, value);
+  for (const { f, lang, value, error } of read) {
+    const problems: Problem[] = error ? [{ key: "", kind: "not-json", message: error }]
+      : [...checkLocale(enTable, value), ...copies.filter((p) => p.lang === lang)];
     const missing = error ? [] : untranslated(enTable, value);
     console.log(`${basename(f)}: ${problems.length ? `${problems.length} problem(s)` : "ok"}, ${missing.length} of ${new Set(Object.keys(enTable).map(pluralBase)).size} texts not translated yet`);
     for (const p of problems) console.log(`  ${p.key || "(file)"}: ${p.message}`);
     wrong += problems.length;
   }
+  // entries for a language without a file, and the list's own order
+  const loose = copies.filter((p) => !(p.lang in values));
+  for (const p of loose) console.log(`  ${p.key || "i18n-same.json"}: ${p.message}`);
+  wrong += loose.length;
   if (!given.length || argv.includes("--source")) {
     const src = join(root, "src");
     for (const p of pluralShapeProblems(enTable)) console.log(`  en.json ${p}`);

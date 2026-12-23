@@ -3,11 +3,12 @@
 // (parts.tsx SettingRow), so a row and its search hit always say the same.
 import type { AppInfo, DesktopInfo, ForceInfo, RenderInfo, SandboxInfo, SchemaSnapshot, SnapshotEntry, X11Info } from "../../api/commands";
 import { getPath } from "../../ui";
-import { t } from "../../i18n";
-import { settingsItems as autoUpdateItems } from "../../modInstall";
+import { inEnglish, t } from "../../i18n";
+import { dailyCheckHelp, settingsItems as autoUpdateItems } from "../../modInstall";
 import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components/GraphicsSettings";
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
 import { choiceOf } from "../../components/upscalerStatus";
+import { withHelp } from "./kilnHelp";
 import { keyWords, moreBeyond, textOr, type SearchItem, type SectionId, type SettingsCtx } from "./model";
 import { NAV_MAIN, NAV_SIDE } from "../../shell/nav";
 
@@ -37,6 +38,7 @@ export function kilnLabels(): Record<string, string> {
     clr: t("settings.kilnFile.labels.clr"),
     plugins: t("settings.kilnFile.labels.plugins"),
     "native.policy": t("settings.kilnFile.labels.nativePolicy"),
+    developer_debugging: t("settings.kilnFile.labels.developerDebugging"),
     "mods.fault_limit": t("settings.kilnFile.labels.faultLimit"),
     "mods.fault_window_s": t("settings.kilnFile.labels.faultWindow"),
     "mods.stop_timeout_ms": t("settings.kilnFile.labels.stopTimeout"),
@@ -57,10 +59,10 @@ export function kilnGroupOf(path: string): "kiln" | "graphics" | "kilnjson" | nu
 /** A kiln.json group's part of the schema: its entries alone, no section heads (the group's title says it). */
 export function kilnSchema(schema: SchemaSnapshot, group: "kiln" | "graphics" | "kilnjson", only?: Set<string> | null): SchemaSnapshot {
   const order = group === "kiln" ? (e: SnapshotEntry) => KILN_GAME_PATHS.indexOf(e.path) : () => 0;
-  return {
+  return withHelp({
     ...schema, sections: [],
     entries: schema.entries.filter((e) => kilnGroupOf(e.path) === group && (!only || only.has(`kj:${e.path}`))).sort((a, b) => order(a) - order(b)),
-  };
+  });
 }
 
 /** Why the fire is off for this start (app_info.noWebgl). */
@@ -134,8 +136,18 @@ export function deckLine(info: AppInfo | undefined): string {
 
 const UPSCALING = ["FSR", "FSR 3", "FSR 4", "XeSS", "AMD", "Intel", "upscaling", "upscaler"];
 
-/** Every search item the page has now. */
+/** Every search item the page has now, each found by its English name too: guides, videos and other players name the
+ *  settings in English. */
 export function buildIndex(c: SettingsCtx): SearchItem[] {
+  const shown = itemsOf(c);
+  const english = new Map(inEnglish(() => itemsOf(c)).map((i) => [i.id, i.label]));
+  return shown.map((i) => {
+    const name = english.get(i.id);
+    return !name || name === i.label ? i : { ...i, words: [...(i.words ?? []), name] };
+  });
+}
+
+function itemsOf(c: SettingsCtx): SearchItem[] {
   const out: SearchItem[] = [];
   // More holds what the line does not say: a More that opens with the line keeps only the rest
   const add = (section: SectionId, group: string, id: string, label: string, hint?: string, more?: string, words?: string[]) =>
@@ -173,8 +185,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   if (c.crucible) add("mods", "crucible", "crucible", t("crucible.profiles.cardTitle"), t("crucible.profiles.cardSub"), undefined, ["Crucible", "pack", "modpack"]);
   add("mods", "adding", "addToActive", t("settings.launcher.addToActive"), t("settings.launcher.addToActiveHint"));
   add("mods", "adding", "folderNotes", t("settings.launcher.folderNotes"), t("settings.rows.folderNotes"), textOr("settings.rows.folderNotesMore", "settings.launcher.folderNotesHint"));
-  add("mods", "adding", "dailyUpdates", t("settings.launcher.dailyUpdates"), t("settings.rows.dailyUpdates"),
-    t(c.nexus ? "settings.launcher.dailyUpdatesHint" : "settings.launcher.dailyUpdatesHintNoNexus"));
+  add("mods", "adding", "dailyUpdates", t("settings.launcher.dailyUpdates"), t("settings.rows.dailyUpdates"), dailyCheckHelp(c.dist, c.nexus));
   for (const i of autoUpdateItems(c.dist)) add("mods", "adding", i.id, i.label, i.hint, undefined, i.words);
   add("mods", "adding", "typeToConfirm", t("settings.typeToConfirm"), t("settings.rows.typeToConfirm"), t("settings.typeToConfirmHint"), ["remove", "confirm"]);
   add("mods", "library", "library", t("librarySettings.title"), t("librarySettings.sub"),
@@ -193,7 +204,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("game", "games", "savesKeep", t("settings.launcher.savesKeep"), t("settings.rows.savesKeep"), undefined, ["backup", "saves"]);
   add("game", "games", "steamcmd", t("settings.launcher.steamcmd"), t("settings.rows.steamcmd"), t("settings.rows.steamcmdMore"), ["SteamCMD", "dedicated server", "server", "update", "steamcmd.exe", "steamcmd.sh"]);
   const labels = { ...kilnLabels(), ...graphicsLabels() };
-  for (const e of c.schema?.entries ?? []) {
+  for (const e of c.schema ? withHelp(c.schema).entries : []) {
     const g = kilnGroupOf(e.path);
     if (!g) continue;
     add(g === "kiln" ? "game" : g === "graphics" ? "graphics" : "advanced", g, `kj:${e.path}`, labels[e.path] ?? keyWords(e.path), e.comment ?? undefined, undefined,

@@ -125,11 +125,11 @@ def joint_at(skeleton, pose, joint):
 
 
 class Compiler(G.Compiler):
-    """graphgen's compiler with the machine of a lid or a door. `sources`: {clip name: clipops.Source}, the cooked clips, sampled here."""
+    """graphgen's compiler with the machine of a lid or a door. `made`: the clipops.Source of a cooked clip by its name, sampled here."""
 
-    def __init__(self, mod, name, spec, skeleton, clips, sources):
+    def __init__(self, mod, name, spec, skeleton, clips, made):
         super().__init__(mod, name, spec, skeleton, clips)
-        self.sources = sources
+        self.made = made
 
     def role(self, path, ref, once):
         c = self.clip(ref, f"furniture{path}")
@@ -184,7 +184,7 @@ class Compiler(G.Compiler):
         return slots
 
     def at(self, ref, end=False):
-        s = self.sources[ref]
+        s = self.made(ref)
         return s.pose(s.n if end else 0)
 
     def moving_leaves(self, f, ways):

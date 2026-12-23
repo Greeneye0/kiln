@@ -29,7 +29,7 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::modpack::ModpackSource;
-use crate::modpack::pack::{self, PackIndex, StoredFile};
+use crate::modpack::pack::{self, KilnFit, PackIndex, StoredFile, kiln_fit, needs_this_kiln};
 use crate::modpack::studio;
 use crate::net::{self, Body, Method, Request, Transport};
 use crate::paths::DataDirs;
@@ -777,24 +777,6 @@ pub struct GameFit {
     pub fits: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KilnFit {
-    pub needs: Option<String>,
-    pub ok: bool,
-}
-
-fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    let ok = match ix.kiln.as_deref() {
-        None => true,
-        Some(r) => match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(crate::VERSION)) {
-            (Ok(range), Ok(v)) => range.satisfies(&v),
-            _ => true,
-        },
-    };
-    KilnFit { needs: ix.kiln.clone(), ok }
-}
-
 fn game_fit(ix: &PackIndex, game: Option<&GameInstall>) -> GameFit {
     let builds = ix.game.as_ref().map(|g| g.builds.clone()).unwrap_or_default();
     let current = game.and_then(|g| g.build_id.as_deref()).and_then(|b| b.trim().parse().ok());
@@ -967,10 +949,15 @@ pub struct Thin {
 /// Library lacks (downloaded, [`PARALLEL_DOWNLOADS`] at once). A mod the Library has as imported is left out (no copy of
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
+/// With `mods`, a version that needs a newer Kiln is refused before anything is downloaded; the plan names it instead
+/// ([`pack::UpdatePlan::kiln`]).
 pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
     progress.stage("download");
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(version_id)?;
+    if mods {
+        needs_this_kiln(&ix)?;
+    }
     let lacking = pack::lacking_cheap(dirs, &ix, &pack::client_skips)?;
     let layer_id = ix.layer.as_ref().map(|l| l.id.clone());
     let is_layer = |id: &str| layer_id.as_deref() == Some(id);
@@ -1160,9 +1147,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
     }
     let previous = game.and_then(|g| crate::profile::active(dirs, g).ok().flatten()).map(|a| a.profile_id);
     let (ix, done, downloaded) = fetch(dirs, c, &req.target, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
-    if !kiln_fit(&ix).ok {
-        return Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", ix.kiln.clone().unwrap_or_default())));
-    }
+    needs_this_kiln(&ix)?;
     let r = pack::install(
         dirs,
         game,
@@ -1202,6 +1187,7 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
     if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
         return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
     }
+    needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
 }
 
@@ -1259,6 +1245,9 @@ pub struct UpdateAvailable {
     pub by: Option<String>,
     /// What the new version changes in mods (from the signed indexes, nothing downloaded): the banner's counts.
     pub counts: Option<UpdateCounts>,
+    /// Whether the new version runs on this Kiln (None: its index could not be read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<KilnFit>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1298,7 +1287,9 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
         let Some(v) = head.version else { continue };
         if v.id != vid {
             let base: Option<PackIndex> = crate::util::read_json(&dirs.profile(&pid).join(pack::INSTANCE_DIR).join("base").join(crate::modpack::MANIFEST)).ok().flatten();
-            let counts = base.zip(c.index(&v.id).ok()).map(|(old, (new, _))| {
+            let new = c.index(&v.id).ok().map(|(new, _)| new);
+            let kiln = new.as_ref().map(kiln_fit);
+            let counts = base.zip(new).map(|(old, new)| {
                 let d = pack::diff(&old, &new);
                 UpdateCounts { added: d.added.len(), updated: d.updated.len(), removed: d.removed.len() }
             });
@@ -1312,6 +1303,7 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
                 to: UpdateTo { version_id: v.id, version: v.version, number: v.number },
                 by,
                 counts,
+                kiln,
             });
         }
     }

@@ -30,7 +30,7 @@ use crate::net::Transport;
 use crate::nexus::catalog::Catalog;
 use crate::paths::DataDirs;
 use crate::task::Progress;
-use crate::{Error, Result};
+use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 
 /// What a caller has that this module cannot find out by itself.
@@ -158,6 +158,10 @@ pub struct Blocked {
     pub message: String,
     /// The mod API version the new version needs ([`Why::NeedsNewerKiln`]).
     pub api: Option<String>,
+    /// The `kiln` range of the new version's `dependencies`, when it asks for a newer Kiln than the game has
+    /// ([`Why::NeedsNewerKiln`]; only of a version the Library has: no source says it before the download).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_kiln: Option<String>,
     pub page_url: Option<String>,
 }
 
@@ -264,11 +268,28 @@ pub struct Failed {
     #[serde(default)]
     pub mods: Vec<String>,
     /// The error: `conflict` with a `detail.reason` asks for [`Wanted::confirmed`] of the mod `detail.mod`
-    /// (`detail.name`), and only of that one; `canceled`, `network` and the rest as usual. `message` is a sentence a
-    /// player can act on.
+    /// (`detail.name`), and only of that one; `unsupported` with `detail.needsKiln`: the `kiln` range that asks for a
+    /// newer Kiln than the game has; `canceled`, `network` and the rest as usual. `message` is a sentence a player can
+    /// act on.
     pub error: Error,
-    /// Set when the fit is why.
+    /// The mod API it needs, when that is why.
     pub api: Option<String>,
+}
+
+/// Why a downloaded version does not go in: it asks for a newer Kiln, by mod API or by its `kiln` range (the API is
+/// named where both are too high; the window gets both for its "Update Kiln").
+fn needs_newer_kiln(m: &ReadyMod, api: Option<&str>, range: Option<&str>, server: bool) -> Error {
+    let (on, there) = if server { (" on this server", " there") } else { ("", "") };
+    let what = match (api, range) {
+        (Some(api), _) => format!(" (mod API {api})"),
+        (None, Some(range)) => format!(" (Kiln {range})"),
+        (None, None) => String::new(),
+    };
+    let e = Error::new(ErrorCode::Unsupported, format!("{} {} needs a newer Kiln{on}{what}. Update Kiln{there} first.", m.name, m.to.version));
+    match range {
+        Some(range) => e.with_detail(serde_json::json!({ "needsKiln": range })),
+        None => e,
+    }
 }
 
 impl Failed {

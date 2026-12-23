@@ -1,11 +1,12 @@
 // Settings' map and search (pages/settings/model.ts, searchIndex.ts): every deep link in use resolves to its section and
 // group, /settings picks the right section, search matches names, help, More text and keywords (accents folded), and
 // every row a section draws has its words in the index (a row without them would not show).
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppInfo, SchemaSnapshot } from "../src/api/commands";
 import snapshot from "../src/data/kiln-json.snapshot.json";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import { GROUPS, SECTIONS, bestHit, countBySection, fold, keyWords, markParts, matchItem, queryWords, resolveAnchor, search, sectionFor, snippet, type SettingsCtx } from "../src/pages/settings/model";
 import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnLabels, kilnSchema } from "../src/pages/settings/searchIndex";
 
@@ -204,4 +205,27 @@ test("Force GPU drawing on NVIDIA: found by NVIDIA, off by default, and it says 
   // the launcher's note says why it turned the switch off, while the switch is off
   expect(hints.turnedOff).toContain(`${turnedOff}.`);
   expect(forceHint({ on: true, step: "shm", why: "on", blocked: false, failedWhy: turnedOff })).not.toContain(turnedOff);
+});
+
+afterAll(() => {
+  setLanguage("en");
+  resetLocalesForTests();
+});
+
+test("in every language a search finds each row by its translated name and by its English one", () => {
+  const english = buildIndex(full);
+  const dir = join(SRC, "i18n");
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json") && x !== "en.json")) {
+    const lang = f.slice(0, -".json".length);
+    registerLocale(lang, JSON.parse(readFileSync(join(dir, f), "utf8")));
+    setLanguage(lang);
+    const index = buildIndex(full);
+    expect(index.map((i) => i.id), lang).toEqual(english.map((i) => i.id));
+    for (const [n, item] of index.entries()) {
+      for (const name of [item.label, english[n].label])
+        expect(search(index, name).some((h) => h.id === item.id), `${lang} ${item.id}: "${name}"`).toBe(true);
+    }
+    // looking the English names up leaves the language as it was
+    expect(t("common.save"), lang).not.toBe("Save");
+  }
 });

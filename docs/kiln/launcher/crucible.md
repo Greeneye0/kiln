@@ -208,7 +208,8 @@ launcher; a fake in tests); Crucible's asks after the download, which may take m
   profile into the game. Refused while the game runs. A failure leaves the version the player had and the start goes
   on with a toast; a conflict new since keeps the update queued, one that can never apply (its file gone or no longer
   the one pinned, a mod it leaves out gone from the Library) is dropped with "open the pack's update and press Update
-  again". An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
+  again". One that needs a newer Kiln than the launcher brings by then (it may be another launcher than the one that
+  fetched it) is dropped too: the toast names the Kiln it needs. An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
   together for it; so does uninstalling the instance.
 - `UpdateOutcome {updated?: UpdateResult, waiting?, activated[], notActivated[], downloaded, tookMs}`.
 - **Progress per step** (`Task.stage`): `download`, `check`, `import`, `apply`, `game`; the launcher's update screen shows
@@ -339,6 +340,12 @@ a Crucible code" ([servers.md](servers.md)) takes a code, a share link or a kiln
   moving mods. If a file changes before Kiln writes it, the install stops. On a failed write, Kiln puts back the
   settings it wrote and the mods it took off. It keeps later edits and tells you if a file could not be restored.
   The pack's own mods stay on the server. You can try the install again.
+- The Kiln versions the pack asks for are held against the server's own Kiln, not the launcher's (`pack::ServerKilnFit`,
+  in the plan and again in `pack::install_server`, so `kilnctl pack server` and Pack Studio's "Put on a server" have it
+  too). A pack that needs a newer one is refused before anything changes; the dialog names both versions, and **Update
+  Kiln** opens the server's page. A server without Kiln, or whose version can't be told (a core put over the installed
+  one), takes the pack as before, and the dialog says that it is not known. In that case a pack that needs a newer Kiln
+  than the launcher's still waits.
 - The dialog waits (Put on the server disabled) until "I trust {creator}'s pack" is ticked, while Crucible's checks
   found problems, and (review) when the pack needs a newer Kiln than this one, as Got a code?'s Install does.
 `install_server` reads only what it uses (`read_partial`), so the server pack without client-only mods passes every
@@ -399,12 +406,12 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 
 | Command | Arguments | Returns | Crate call |
 |---|---|---|---|
-| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
+| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?, kiln{needs?, ok}}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
 | `pack_install` (task) | `gameId, InstallRequest {source, consent, allowHttp?, name?, optional{id: bool}, activate?}` | `InstallResult {profile, instance, imported[], overrides[], backup?, activation?}` | `pack::install` |
 | `pack_instance` | `profileId` | `Instance \| null` | `pack::instance` |
 | `pack_instances` | | `[profileId, Instance][]` | `pack::instances` |
 | `pack_lacking` | `profileId` | `Lacking {version, missing[], names[], download}` | `pack::lacking_of` (read-only) |
-| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts}` | `pack::plan_update` |
+| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts, kiln{needs?, ok}}` | `pack::plan_update` |
 | `pack_update` (task) | `UpdateRequest {profile, source, consent, allowHttp?, optional?, resolve{"path#key": "pack"\|"mine"}, all?, drop?[]}` | `UpdateOutcome` (0.2.0-dev.32.25; was `UpdateResult`); error `conflict` with the plan in `detail` | `pack::update_now` |
 | `pack_queued` | | `[profileId, Queued][]` (updates waiting for the game to close) | `pack::queued` |
 | `pack_apply_queued` (task) | `gameId` | `UpdateOutcome[]` (the queued updates of the profiles loaded on that game); refused while it runs | `pack::apply_queued` |

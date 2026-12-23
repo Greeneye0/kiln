@@ -11,7 +11,12 @@ public sealed class CookReportPackingTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("kiln-report-pack-").FullName;
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose()
+    {
+        // Windows deletes no file that is marked read-only.
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(_root, true);
+    }
 
     private void Write(string file, string text)
     {

@@ -1603,8 +1603,8 @@ function sfResolve(values: Json): SfResolution {
   const s = sfSetting(values);
   const base = { refusal: null, envOffNote: null } as const;
   if (s.kind === "invalid") return { ...base, requested: null, selected: null, source: "setting", refusal: "settingInvalid", reason: `kiln.json shroudforge.backend: ${s.value} is not "hosted", "installed" or "kiln"` };
-  if (s.kind === "default") return { ...base, requested: "hosted", selected: "hosted", source: "default", reason: "no kiln.json setting: hosted, the default" };
-  if (s.kind === "inherited") return { ...base, requested: "installed", selected: "installed", source: "useInstalled", reason: "kiln.json shroudforge.useInstalled: true (the older setting): installed" };
+  if (s.kind === "default") return { ...base, requested: "hosted", selected: "hosted", source: "default", reason: "no kiln.json setting: hosted, the default", reasonCode: "noSetting" };
+  if (s.kind === "inherited") return { ...base, requested: "installed", selected: "installed", source: "useInstalled", reason: "kiln.json shroudforge.useInstalled: true (the older setting): installed", reasonCode: "useInstalled" };
   const held = s.backend === "kiln" ? sfHeldNow(values) : null;
   if (held) return { ...base, requested: "kiln", selected: null, source: "setting", refusal: "interpreterHeld", reason: `kiln.json asks for Kiln's interpreter (shroudforge.backend: "kiln"), but the capability kiln-sfi.interpreter is held (${held})` };
   return { ...base, requested: s.backend, selected: s.backend, source: "setting", reason: `kiln.json shroudforge.backend: "${s.backend}"` };
@@ -1623,7 +1623,7 @@ function sfCard(gameId: string): SfBackendCard {
   const next = sfResolve(v);
   const held = sfHeldNow(v);
   const route = emlRLoader ? "eml-r" : sfRoute;
-  return { gameId, setting: sfSetting(v), next, revision: sfRevision(v), ...(held ? { interpreterHeld: held } : {}),
+  return { gameId, setting: sfSetting(v), next, revision: sfRevision(v), ...(held ? { interpreterHeld: held, interpreterHeldCode: { code: "checks", checks: held.replace("game test pending: ", "") } } : {}),
     ...(next.selected === "kiln" ? { interpreterRoute: route, ...((route === "own-loader" || route === "eml-r") ? { ownLoader: "dbghelp.dll" } : {}) } : {}),
     ...(sfLast[gameId] ? { last: sfLast[gameId] } : {}) };
 }

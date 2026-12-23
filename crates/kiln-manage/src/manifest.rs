@@ -53,6 +53,11 @@ impl KilnManifest {
     pub fn players_clients(&self) -> Clients {
         if self.side == Side::Client && !self.clients_stated { Clients::None } else { self.clients }
     }
+
+    /// The range its `dependencies` ask of Kiln itself (`"kiln": ">=…"`); None when it asks for none, or for any.
+    pub fn kiln_range(&self) -> Option<&str> {
+        self.dependencies.iter().find(|d| d.id == KILN_ID).map(|d| d.range.as_str()).filter(|r| *r != "*")
+    }
 }
 
 /// Library / profile kinds (`library/<kind>/`, profile.json `mods.<kind>`). The first four are Kiln's own; the rest

@@ -81,7 +81,7 @@ function SelfUpdates() {
         control={<Toggle id="st-upd-auto" checked={v.updateCheck !== false} onChange={(on) => save.mutate({ updateCheck: on })} />} />
       <SettingRow id="updates.channel" htmlFor="st-upd-channel"
         hint={s.buildChannel !== "beta" && s.channel === "beta" ? <span data-testid="beta-follow">{t("updateSettings.followBeta")}</span> : undefined}
-        control={<Select id="st-upd-channel" value={s.channel} onChange={setChannel} style={{ width: 200 }} options={channelOptions(s.channel)} />} />
+        control={<Select id="st-upd-channel" value={s.channel} onChange={setChannel} options={channelOptions(s.channel)} />} />
       <SettingRow id="updates.state"
         hint={<span role="status">
           <span data-testid="update-line"><CheckLineText s={s} busy={check.busy} error={check.error} /></span>

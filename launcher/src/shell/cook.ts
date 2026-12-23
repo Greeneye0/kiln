@@ -19,6 +19,7 @@ export function cookReason(reason: NonNullable<CookJob["reason"]>): string {
     case "modChanged": return t("shell.cook.reasonModChanged");
     case "gameChanged": return t("shell.cook.reasonGameChanged");
     case "lastFailed": return t("shell.cook.reasonLastFailed");
+    case "newerKiln": return t("shell.cook.reasonNewerKiln");
     case "filesGone": return t("shell.cook.reasonFilesGone");
     case "asked": return t("shell.cook.reasonAsked");
   }

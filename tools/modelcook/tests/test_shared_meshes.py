@@ -111,6 +111,24 @@ class SharedMeshes(unittest.TestCase):
         self.assertEqual((smod / "assets/assets.json").read_bytes(), (mod / "assets/assets.json").read_bytes())
         self.assertEqual(on_disk(smod), [])
 
+    def test_a_transparent_look_shares_with_transparent_looks_only(self):
+        """Its vertices have another format. A server makes none of them, and still writes what the client does."""
+        def plain(n, stem, material):
+            return {"op": "model", "gltf": SWORD, "guid": f"0e0e0e0e-0000-4000-8000-{n:012x}", "mode": "new", "stem": stem, "material": material}
+
+        steps = [plain(1, "a", "steel"), plain(2, "b", "veil"), plain(3, "c", "brass"), plain(4, "d", "pane")]
+        clear = {"kind": "transparent", "shader": "shaders/veil.spv"}
+        got = []
+        for name, game in (("clear", self.client), ("clear-server", self.server)):
+            r, mod = self.mod(name, steps)
+            (mod / "blocks").mkdir()
+            (mod / "blocks/m.json").write_text(json.dumps({"materials": {"steel": {}, "brass": {}, "veil": clear, "pane": clear}}))
+            self.cook(r, game)
+            got.append((mod / "assets/assets.json").read_text())
+            self.assertEqual(blobs(mod), (["cooked/a.blob", "cooked/b.blob"], {"cooked/a.bin": "cooked/a.blob", "cooked/b.bin": "cooked/b.blob",
+                                                                              "cooked/c.bin": "cooked/a.blob", "cooked/d.bin": "cooked/b.blob"}))
+        self.assertEqual(got[0], got[1])
+
     def test_a_mod_that_has_its_own_copies_is_left_as_it_is(self):
         """As every cook before 0.2.0-dev.33.28 wrote it: a player's cook may not change the file, the mod would differ from the server's."""
         r, mod = self.mod("own")
@@ -255,6 +273,35 @@ class SharedMeshes(unittest.TestCase):
         (player.parents[2] / "enshrouded.exe").write_bytes(b"")
         self.cook(player / "assets/cook.json")
         self.assertEqual((player / "assets/assets.json").read_text(), shipped)
+
+    def test_an_entry_the_author_put_after_the_cooks_stays_after_it(self):
+        """The later entry of a resource wins in Kiln: a finished file of the author's replaces the cooked one, whatever the cook writes."""
+        r, mod = self.mod("replaced")
+        own = {"kind": "resource", "guid": F.BASE_MODEL.upper(), "type": "keen::RenderModel", "part": 0, "file": "own/a.bin", "mode": "override"}
+        self.cook(r)
+        man = entries(mod)
+        at = next(i for i, e in enumerate(man) if e["file"] == "cooked/a.bin")
+        man.insert(at + 1, own)
+        path = mod / "assets/assets.json"
+
+        def write(rows):
+            path.write_text(json.dumps({"format": 1, "entries": rows}, indent=2) + "\n")
+            return path.read_text()
+
+        for game in (self.client, self.server):
+            want = write(man)
+            self.cook(r, game)
+            self.assertEqual(path.read_text(), want, "nothing to write")
+            write([dict(e, mode="new") if e["file"] == "cooked/a.bin" else e for e in man])
+            self.cook(r, game)
+            self.assertEqual(path.read_text(), want, "an entry that differs is replaced where it stands")
+            write([e for e in man if e["file"] != "cooked/a.bin"])
+            self.cook(r, game)
+            self.assertEqual(path.read_text(), want, "one that is missing goes before the author's")
+            write([e for e in man if e["file"] != "cooked/c.bin"])
+            self.cook(r, game)
+            self.assertEqual(entries(mod), [e for e in man if e["file"] != "cooked/c.bin"] + [e for e in man if e["file"] == "cooked/c.bin"],
+                             "one that nothing replaces goes to the end")
 
     def test_a_look_that_gets_another_mesh_gets_its_own_blob(self):
         r, mod = self.mod("changed")

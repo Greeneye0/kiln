@@ -155,13 +155,14 @@ test("search reads the launcher's language", async ({ page }) => {
   await open(page, "/settings");
   await page.locator("#st-lang").selectOption("de");
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe("de");
-  // German names and More texts find their rows; the English name no longer does
+  // German names and More texts find their rows, and so does the English name (guides and other players use it)
   await page.locator(".k-st-rail input").fill("Animiertes Feuer");
   await expect(page.locator('[data-setting="fire"]')).toBeVisible();
   await page.locator(".k-st-rail input").fill("schwache GPUs");
   await expect(page.locator('[data-setting="fire"] .k-st-quote')).toContainText("schwache GPUs");
   await page.locator(".k-st-rail input").fill("Animated fire");
-  await expect(page.locator('[data-setting="fire"]')).toHaveCount(0);
+  await expect(page.locator('[data-setting="fire"]')).toBeVisible();
+  await expect(page.locator('[data-setting="fire"]')).toContainText("Animiertes Feuer");
   // a kiln.json key finds its row in any language
   await page.locator(".k-st-rail input").fill("graphics.fpsCap");
   await expect(page.locator('[data-group="graphics"]')).toBeVisible();
