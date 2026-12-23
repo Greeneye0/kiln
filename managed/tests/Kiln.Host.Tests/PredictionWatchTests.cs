@@ -23,12 +23,12 @@ public sealed class PredictionWatchTests
 
     // `checks` checks of 5 s each with these rates
     private void Feed(int checks, double steps, double rollbacks, double ms, double server = 60, double client = 60, bool quiet = false,
-        float gapMs = 0, float gapAgeMs = 0)
+        float gapMs = 0, float gapAgeMs = 0, DateTime? teleport = null)
     {
         for (var i = 0; i < checks; i++)
         {
             _end = _end.AddSeconds(5);
-            if (_rule.Step(new(_end, 5, steps, rollbacks, ms, server, client, quiet, gapMs, gapAgeMs)) is { } line) _lines.Add(line);
+            if (_rule.Step(new(_end, 5, steps, rollbacks, ms, server, client, quiet, gapMs, gapAgeMs, teleport)) is { } line) _lines.Add(line);
         }
     }
 
@@ -247,6 +247,119 @@ public sealed class PredictionWatchTests
         Assert.Empty(_lines);
     }
 
+    [Fact]
+    public void Rollbacks_at_a_lost_players_cost_count_neither_way()
+    {
+        Healthy(1);
+        Feed(50, 90, 25.7, 0.06);  // before the loss: neither healthy numbers nor the start of one
+        Lost(10);
+        Feed(3, 90, 25.7, 0.06);   // in it: the count goes on
+        Lost(13);
+        Assert.Empty(_lines);
+        Lost(1);
+        Assert.Contains("(0.1 rollbacks/s, 48.0 before; 0.07 ms a step, 0.31 before)", Assert.Single(_lines).Text,
+            StringComparison.Ordinal);
+        Feed(10, 90, 25.7, 0.06);  // and no recovery
+        Assert.Single(_lines);
+        Healthy(2);
+        Assert.EndsWith("(48.0 rollbacks/s, 0.31 ms a step)", _lines[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void After_a_teleport_the_line_says_since_about_the_teleport()
+    {
+        Healthy(1);
+        var teleport = _end.AddSeconds(2);
+        Feed(7, 60, 0.1, 0.07, quiet: true, teleport: teleport);
+        // none of these shows the player predicted, so the loss can still be the teleport's
+        Feed(1, 70, 15, 0.07);
+        Feed(1, 60, 0.1, 0.07, server: 30);
+        Feed(1, 90, 25.7, 0.06);
+        Feed(1, 90, 0.1, 0.07);
+        Lost(24);
+        Assert.Contains($"since about {teleport:HH:mm:ss} (", Assert.Single(_lines).Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(110, 48, 0.31)]    // predicted after the teleport
+    [InlineData(70, 15, 0.31)]     // and by the cost alone
+    [InlineData(60, 0.1, 0.31)]
+    public void A_teleport_the_player_came_through_is_not_where_a_later_loss_began(double steps, double rollbacks, double ms)
+    {
+        Healthy(1);
+        Feed(7, 60, 0.1, 0.07, quiet: true, teleport: _end.AddSeconds(2));
+        Feed(1, steps, rollbacks, ms);
+        var start = _end;
+        Lost(24);
+        Assert.Contains($"since {start:HH:mm:ss} (", Assert.Single(_lines).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_quiet_time_something_else_started_takes_no_teleports_time()
+    {
+        Healthy(1);
+        Feed(7, 60, 0.1, 0.07, quiet: true, teleport: _end.AddSeconds(2));
+        Feed(1, 60, 0.1, 0.07, quiet: true);  // the player dies, say
+        var start = _end;
+        Lost(24);
+        Assert.Contains($"since {start:HH:mm:ss} (", Assert.Single(_lines).Text, StringComparison.Ordinal);
+    }
+
+    // The owner's evening of 2026-12-22 (tick-stats.jsonl, per minute, and the three teleports in kiln.log's and the game's
+    // clock): the first teleport lost the player, the second brought them back, the third lost them until the world closed.
+    // At 20:06:51 something else was predicted (25.7 rollbacks/s at 0.06 ms) and the old rule said "predicted again".
+    [Fact]
+    public void The_evening_session_gives_one_warning_since_about_its_teleport_and_no_recovery()
+    {
+        static DateTime At(string time) => new DateTime(2026, 12, 22) + TimeSpan.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+        void Until(string time, double steps, double rollbacks, double ms, double server, double client)
+        {
+            while (_end < At(time)) Feed(1, steps, rollbacks, ms, server, client);
+        }
+        void Teleport(string time)
+        {
+            while (_end < At(time).AddSeconds(30)) Feed(1, 60, 0, 0.06, quiet: true, teleport: At(time));
+        }
+
+        _end = At("19:51:08");
+        Until("19:52:08", 128.23, 36.96, 0.261, 30.95, 51.68);
+        Until("19:53:08", 107.64, 40.63, 0.269, 44.28, 57.24);
+        Teleport("19:53:10");
+        Until("19:54:08", 71.58, 11.25, 0.065, 57.40, 59.13);
+        Until("19:54:56", 76.05, 15.76, 0.076, 59.52, 59.58);
+        Teleport("19:54:56");
+        Until("19:56:08", 93.41, 32.71, 0.250, 58.95, 58.68);
+        Until("19:57:08", 99.54, 37.41, 0.251, 58.55, 58.65);
+        Until("19:58:08", 104.04, 43.84, 0.250, 58.55, 59.77);
+        Until("19:59:08", 107.23, 46.76, 0.255, 59.43, 59.52);
+        Until("20:00:08", 105.90, 44.40, 0.257, 58.91, 58.63);
+        Until("20:01:18", 106.18, 44.95, 0.249, 58.91, 59.61);
+        Teleport("20:01:20");
+        Until("20:03:08", 60.00, 0.00, 0.050, 59.54, 59.74);
+        Until("20:04:08", 60.00, 0.00, 0.056, 59.54, 59.68);
+        Until("20:05:08", 60.00, 0.00, 0.054, 59.62, 59.74);
+        Until("20:06:08", 60.00, 0.00, 0.060, 58.15, 59.66);
+        Until("20:06:41", 75.78, 14.83, 0.064, 58.15, 58.74);
+        Until("20:06:51", 91.0, 25.7, 0.060, 58.15, 58.74);
+        Until("20:07:08", 75.78, 14.83, 0.064, 58.15, 58.74);
+        Until("20:08:08", 91.04, 30.08, 0.060, 59.13, 59.75);
+        Until("20:09:08", 64.42, 4.33, 0.065, 59.62, 59.76);
+        Until("20:10:08", 62.28, 2.28, 0.064, 57.70, 58.58);
+        Until("20:11:08", 61.88, 1.85, 0.067, 57.70, 59.73);
+        Until("20:12:08", 64.68, 4.68, 0.063, 59.65, 59.76);
+        Until("20:13:08", 60.01, 0.00, 0.054, 59.02, 59.10);
+        Until("20:14:08", 60.00, 0.00, 0.053, 59.02, 59.77);
+        Until("20:15:08", 60.00, 0.00, 0.051, 59.62, 59.78);
+        Until("20:16:08", 60.00, 0.00, 0.053, 58.32, 59.60);
+        Until("20:17:08", 60.00, 0.00, 0.052, 58.32, 58.55);
+        Until("20:18:08", 58.75, 0.00, 0.052, 57.88, 58.17);
+
+        var line = Assert.Single(_lines);
+        Assert.True(line.Warning);
+        Assert.Contains("since about 20:01:20 (0.0 rollbacks/s, ", line.Text, StringComparison.Ordinal);
+        Assert.Contains("0.25 before)", line.Text, StringComparison.Ordinal);
+    }
+
     // ---- the watch: samples about once a second ----
 
     private sealed class World
@@ -311,10 +424,10 @@ public sealed class PredictionWatchTests
 
     // The first thirty seconds after an entity appears, a respawn or a teleport are quiet: the two minutes count from there.
     [Theory]
-    [InlineData("entity", "last seen: nothing")]
-    [InlineData("respawn", "last seen: respawn 14:58:03")]
-    [InlineData("teleport", "last seen: teleport 14:58:03")]
-    public void Where_the_game_loads_it_is_quiet_for_thirty_seconds(string what, string words)
+    [InlineData("entity", "last seen: nothing", "since 14:58:")]
+    [InlineData("respawn", "last seen: respawn 14:58:03", "since 14:58:")]
+    [InlineData("teleport", "last seen: teleport 14:58:03", "since about 14:58:03 (")]
+    public void Where_the_game_loads_it_is_quiet_for_thirty_seconds(string what, string words, string since)
     {
         var w = new World();
         w.Run(60);
@@ -325,7 +438,22 @@ public sealed class PredictionWatchTests
         w.Run(30 + 119);
         Assert.Empty(w.Lines);
         w.Run(16);
-        Assert.Contains(words, Assert.Single(w.Lines).Text, StringComparison.Ordinal);
+        var text = Assert.Single(w.Lines).Text;
+        Assert.Contains(words, text, StringComparison.Ordinal);
+        Assert.Contains(since, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_quiet_time_long_after_a_teleport_does_not_take_its_time()
+    {
+        var w = new World();
+        w.Run(60);
+        w.Out = true;
+        w.Player = new(7, false, 1);
+        w.Run(60);
+        w.Ms += 60_000;  // the world stood still: the quiet check after it is not the teleport's
+        w.Run(150);
+        Assert.DoesNotContain("since about", Assert.Single(w.Lines).Text, StringComparison.Ordinal);
     }
 
     [Fact]

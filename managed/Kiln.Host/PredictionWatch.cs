@@ -9,6 +9,8 @@
 // (likely because each frame's state is newer there than anything the game ran), and one at exactly 60 goes down to 12.
 // Nor is a cheap prediction step alone: some healthy minutes cost a third of others. Out of the prediction it is both at
 // once, next to the same player's own healthy numbers: 0-4.6 rollbacks/s instead of 35-58, 0.07 ms a step instead of 0.31.
+// Rollbacks without the cost say nothing either way: something else can be predicted while the player is not (the same
+// day: 25.7 rollbacks/s at 0.06 ms a step).
 using System.Globalization;
 using System.Runtime.InteropServices;
 
@@ -18,7 +20,8 @@ namespace Kiln.Host;
 internal sealed class PredictionRule(PredictionHistory history)
 {
     /// <summary>A check is bad when the prediction world steps at about the clock's rate (no replays on top) with almost no
-    /// rollbacks, and its steps cost less than <see cref="LostCost"/> of what they cost this player while predicted.</summary>
+    /// rollbacks, and its steps cost less than <see cref="LostCost"/> of what they cost this player while predicted. With
+    /// many rollbacks at that low cost it is neither bad nor good, and teaches nothing about the player's cost.</summary>
     public const double LostStepsMin = 50, LostStepsMax = 75, LostRollbacks = 10, BackRollbacks = 20, LostCost = 0.5;
     /// <summary>Below these steps per second of the hosted server world or of the client world (which steps once a frame,
     /// 60 a second at most) few rollbacks are normal: such a check tells nothing.</summary>
@@ -29,15 +32,17 @@ internal sealed class PredictionRule(PredictionHistory history)
 
     /// <summary>One check: its end (local time) and length, the rates per second, the mean time of a prediction step, and what
     /// was seen at its end of the longest recent gap between server steps. <c>Quiet</c>: nothing can be told from it (no
-    /// living local player, or one that just appeared, respawned or teleported).</summary>
+    /// living local player, or one that just appeared, respawned or teleported). <c>Teleport</c>, on a quiet check: when the
+    /// teleport happened that made it quiet, if one did.</summary>
     public readonly record struct Check(DateTime End, double Seconds, double Steps, double Rollbacks, double StepMs, double Server,
-        double Client, bool Quiet, float GapMs = 0, float GapAgeMs = 0);
+        double Client, bool Quiet, float GapMs = 0, float GapAgeMs = 0, DateTime? Teleport = null);
 
     public readonly record struct Line(bool Warning, string Text);
 
     private int _lost, _back;
-    private bool _out;
+    private bool _out, _about;  // _about: _since is a teleport's time, not the first bad check's
     private DateTime _since;
+    private DateTime? _teleport;  // made the last quiet time, and no check since showed the player predicted
     private double _healthyRollbacks, _healthyMs;  // of this player in this world, the last half minute or so; 0: not seen yet
     private string _around = "";  // as it was at the first bad check of the row
 
@@ -47,12 +52,16 @@ internal sealed class PredictionRule(PredictionHistory history)
         if (c.Quiet)
         {
             _lost = _back = 0;
+            _teleport = c.Teleport;
             return null;
         }
         // a slow moment of the server or the game (or its pause menu): neither a bad check nor a good one
         if (c.Server < ServerStepsMin || c.Client < ClientStepsMin) return null;
+        var cheap = c.StepMs < LostCost * _healthyMs;  // never, while this player was not seen predicted
+        if (!cheap) _teleport = null;  // predicted at this check: a teleport before it is not where a loss began
         if (c.Rollbacks >= BackRollbacks)
         {
+            if (cheap) return null;  // rollbacks of something else: the player's own steps cost far more
             _lost = 0;
             var weight = _healthyMs > 0 ? 0.2 : 1;
             _healthyRollbacks += weight * (c.Rollbacks - _healthyRollbacks);
@@ -66,7 +75,7 @@ internal sealed class PredictionRule(PredictionHistory history)
         if (c.Rollbacks >= LostRollbacks) return null;  // in between: changes nothing
         _back = 0;
         // never seen predicted: no numbers of this player to hold it against
-        if (c.Steps is < LostStepsMin or > LostStepsMax || !(c.StepMs < LostCost * _healthyMs))
+        if (c.Steps is < LostStepsMin or > LostStepsMax || !cheap)
         {
             _lost = 0;
             return null;
@@ -74,7 +83,9 @@ internal sealed class PredictionRule(PredictionHistory history)
         if (_out) return null;  // said already
         if (++_lost == 1)
         {
-            _since = c.End - TimeSpan.FromSeconds(c.Seconds);
+            // the check after a teleport starts half a minute late: the loss is from the teleport itself
+            _about = _teleport is not null;
+            _since = _teleport ?? c.End - TimeSpan.FromSeconds(c.Seconds);
             var gap = c.GapMs > 0
                 ? string.Create(inv, $"longest server gap {c.GapMs:F0} ms at {c.End - TimeSpan.FromMilliseconds(c.GapAgeMs):HH:mm:ss}")
                 : "no server gap measured";
@@ -83,7 +94,7 @@ internal sealed class PredictionRule(PredictionHistory history)
         if (_lost < LostChecks) return null;
         _out = true;
         return new Line(true, string.Create(inv,
-            $"prediction: the local player seems to be out of the game's prediction since {_since:HH:mm:ss} ({c.Rollbacks:F1} rollbacks/s, " +
+            $"prediction: the local player seems to be out of the game's prediction since {(_about ? "about " : "")}{_since:HH:mm:ss} ({c.Rollbacks:F1} rollbacks/s, " +
             $"{_healthyRollbacks:F1} before; {c.StepMs:F2} ms a step, {_healthyMs:F2} before). If movement jitters, leave the world and " +
             $"join it again, or restart the game. Around that time: {_around}."));
     }
@@ -111,6 +122,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
     private uint _entity;
     private bool _dead;
     private byte? _teleports;
+    private DateTime? _teleported;  // the teleport that started the latest quiet time; null when something else did
     private long _graceUntil, _fromMs;
     private Counters _from;
     private bool _based, _quiet;
@@ -123,6 +135,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
         _entity = 0;
         _dead = false;
         _teleports = null;
+        _teleported = null;
         _graceUntil = 0;
         _based = false;
     }
@@ -143,7 +156,9 @@ internal sealed class PredictionWatch(PredictionHistory history)
             steps == 0 ? 0 : (c.PredictionNs - _from.PredictionNs) / 1e6 / steps,
             (c.Server - _from.Server) / seconds, (c.Client - _from.Client) / seconds,
             // a check this long means the server world stood still for a while (nothing sampled): not a check of play
-            _quiet || seconds > 3 * CheckSeconds, c.GapMs, c.GapAgeMs);
+            _quiet || seconds > 3 * CheckSeconds, c.GapMs, c.GapAgeMs,
+            // the last quiet check ends a check's length or so after the quiet time; a later quiet one is not the teleport's
+            ms < _graceUntil + 2 * (long)(CheckSeconds * 1000) ? _teleported : null);
         (_from, _fromMs, _quiet) = (c, ms, quiet);
         return _rule.Step(in check);
     }
@@ -159,6 +174,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
         if (p.Entity != _entity)
         {
             (_entity, _dead, _teleports, _graceUntil) = (p.Entity, p.Dead == true, p.Teleports, ms + GraceMs);
+            _teleported = null;
             return true;
         }
         if (p.Dead is { } dead)
@@ -167,6 +183,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
             {
                 history.Note(HistoryKind.Respawn, null, now);
                 _graceUntil = ms + GraceMs;
+                _teleported = null;
             }
             _dead = dead;
         }
@@ -176,6 +193,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
             {
                 history.Note(HistoryKind.Teleport, null, now);
                 _graceUntil = ms + GraceMs;
+                _teleported = now;
             }
             _teleports = teleports;
         }
