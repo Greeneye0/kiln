@@ -7065,7 +7065,7 @@
     },
     "settings": {
       "show": "Mostrar la página Comunidad",
-      "showHint": "El Discord de Kiln en el launcher. Desactivado oculta la página, su pestaña del Deck y cada Enviar al soporte de Kiln, y el launcher deja de hacer todo lo relacionado con Discord."
+      "showHint": "El Discord de Kiln en el launcher. Desactivado oculta la página, su pestaña del Deck y cada «Enviar al soporte de Kiln», y el launcher deja de hacer todo lo relacionado con Discord."
     },
     "reports": {
       "title": "Tus informes",

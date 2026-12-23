@@ -272,6 +272,8 @@ Deck UI has the same buttons in Mods and on each mod's page. The details:
   checksum, or because it is on Nexus Mods, which lets only Premium members download from an app. A newer copy found only
   in someone's Crucible pack is the pack creator's: Kiln asks before it installs it, unless you installed that pack and
   the copy names the same authors.
+- **Update Kiln, then the mod** instead of Update means the new version needs a newer Kiln than the game (or the server)
+  has. The window behind it has **Update Kiln**, or says that no Kiln that new is out yet. The mod stays as it is.
 - A check that failed or is old says **Couldn't check**, and offers no Update. **Check again** asks that mod's source at
   once and leaves the other mods' sources alone (**Check for updates** waits a while after a failure).
 - While the game runs, the update is downloaded and waits: "Ready. It goes in when you close the game.", with
