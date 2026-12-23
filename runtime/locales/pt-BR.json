@@ -493,7 +493,7 @@
       "one": "{count} mod",
       "other": "{count} mods"
     },
-    "search": "Buscar mods ou autores",
+    "search": "Buscar mod ou autor",
     "sort": {
       "load_order": "Ordem de carregamento",
       "name_az": "Nome de A a Z",
