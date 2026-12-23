@@ -603,7 +603,8 @@
         }
       ],
       "api": [
-        "KilnQueriesApi.playable_bounds"
+        "KilnQueriesApi.playable_bounds",
+        "Queries.PlayableBounds"
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-ground.json:6-11",
@@ -644,7 +645,8 @@
         ]
       },
       "api": [
-        "KilnQueriesApi.shroud_sample"
+        "KilnQueriesApi.shroud_sample",
+        "Queries.ShroudAt"
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-ground.json:12-31",

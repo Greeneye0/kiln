@@ -41,6 +41,10 @@ internal static unsafe class QueriesCaps
     /// <summary>sigdb: the game's voxel reader for <see cref="Queries.GroundHeight"/> and <see cref="Queries.ShapeCast"/>
     /// (kiln.queries.cells, since 0.2.0-dev.33.28). kiln.queries turns it off for the process when a read faults.</summary>
     public const string Cells = "queries.cells";
+    /// <summary>sigdb: the game's reset box for <see cref="Queries.PlayableBounds"/> (since 0.2.0-dev.33.28 in C#).</summary>
+    public const string PlayableBounds = "queries.playable_bounds";
+    /// <summary>sigdb: the game's shroud sampler for <see cref="Queries.ShroudAt"/> (since 0.2.0-dev.33.28 in C#).</summary>
+    public const string Shroud = "queries.shroud";
 
     private const string World = "kiln.world";
     private const string WorldEntities = "world.entities", WorldFind = "world.find";
@@ -51,7 +55,7 @@ internal static unsafe class QueriesCaps
     private static void Report()
     {
         var here = QueriesNative.T != null && Capabilities.Is(Service);
-        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, WaterLakes, "queries.playable_bounds", "queries.shroud", Cells]);
+        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, WaterLakes, PlayableBounds, Shroud, Cells]);
         const string missing = "a required query dependency is unavailable";
         // Static's `needs` only explain an off row: whether each need is on is asked here
         ServiceCaps.Static(Ground, here && Capabilities.Is(VoxelRay), CapabilityReason.ServiceMissing, missing, Service, VoxelRay);
@@ -82,7 +86,8 @@ internal static unsafe class QueriesCaps
         (capability != Water || QueriesNative.Watered != null) &&
         (capability != WaterWrite || QueriesNative.WaterWritten != null) &&
         (capability != WaterLakes || QueriesNative.LakesAvailable) &&
-        (capability != Cells || QueriesNative.Cells != null);
+        (capability != Cells || QueriesNative.Cells != null) &&
+        (capability is not (PlayableBounds or Shroud) || QueriesNative.Ground != null);
 
     /// <summary>Throws <see cref="KilnUnavailableException"/> naming <paramref name="capability"/> unless it is available
     /// now. The composed rows are decided when they are reported, from the table and dependencies as they were then; a

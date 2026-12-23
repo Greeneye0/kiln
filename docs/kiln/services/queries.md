@@ -28,6 +28,8 @@ Two things to know before anything else:
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
 | `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
 | `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
+| `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
+| `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
@@ -510,16 +512,45 @@ readers take), asks whether a tile is loaded first, and writes nothing. A fault 
 
 ## The playable area and the shroud (kiln#142 G2)
 
-Two read-only answers of the native table, made for kiln-emf's `ground_at` (EMF's checks of a map teleport's landing,
-[emf-parity.md](../emf-parity.md)). No managed member yet.
+`Queries.ShroudAt(at)` (since 0.2.0-dev.33.28) samples the shroud of the server's world with the game's own sampler:
+yes, no, or not known.
+
+```csharp
+// No herd in the shroud: asked when a herd's place is chosen, not every step.
+if (!Capabilities.Is("queries.shroud")) return;
+var shroud = Queries.ShroudAt(place);
+if (!shroud.Ok) return;           // "NotLoaded": ask again later
+if (shroud.InShroud) return;      // shroud.Deadly: a player cannot live there at all
+SpawnHerd(place);
+```
+
+| `ShroudReading` | Says |
+|---|---|
+| `Ok`, `Reason` | `Ok = false`: nothing is known. `NotLoaded` (ask again later), `WorldNotReady`, `NoFog`, `FrameBudget` |
+| `InShroud` | the point is in the shroud |
+| `Kind` | `None`; `Cleared` (shroud a Flame has cleared away); `Shroud` (a player's shroud timer runs); `Deadly` (a level above what the world has reached) |
+| `Deadly` | `Kind == ShroudKind.Deadly` |
+| `Level`, `WorldLevel` | the shroud's level there (0 to 15, -1 without shroud) and the level the world has reached |
+| `OnEdge` | the point is on the shroud's very edge (below) |
+
+The game's sample is a set of weights, sorted as the game sorts them for a creature's fog type: `Cleared` and `None` need
+three quarters of the weight, and so does a level (the lowest that has it). On the very edge nothing has that much, and
+the game keeps what the creature had before. A point has no "before": the larger side answers and `OnEdge` says so, so
+a mod that must not flicker keeps its own last answer.
+
+It counts as one read of the mod's frame budget a call. `Queries.PlayableBounds()` gives the box the game keeps players
+inside (`Min`, `Max`, the margins), any thread; `Ok = false` with `NotSet` before the game has set it.
+
+The native members (kiln#142 G2, made for kiln-emf's `ground_at`, EMF's checks of a map teleport's landing,
+[emf-parity.md](../emf-parity.md)):
 
 | Member | Answers |
 |---|---|
 | `playable_bounds(&result)` | the scene's reset box as the game last set it (`KilnQueryPlayableBounds`): `min` and `max` in metres (box 0: outside its x/z sides the game sends a player back to their altar; `max.y` is its top), the source's two margins as given (not applied to the box), and how many times the game set it in this process. Any thread: a copy |
 | `shroud_sample(owner, &request, &result)` | the game's own shroud sampler at a point (`KilnQueryShroudResult`): whether the fog there is loaded, the 18 weights the game classifies a place by (`[0]` no fog, `[1]` to `[16]` fog levels 0 to 15, `[17]` removed fog) and the server world's progress level (a fog level above it is deadly). Tick thread, between steps, as the ray |
 
-Kiln gives the game's numbers: it does not decide whether a box is a sane playable area or what a sample's weights mean
-(kiln-emf does, with EMF's rules). `ok = 0` says why nothing is known:
+The native table gives the game's numbers: it does not decide whether a box is a sane playable area or what a sample's
+weights mean (`Queries.ShroudAt` sorts them as above; kiln-emf uses EMF's rules). `ok = 0` says why nothing is known:
 
 | Reason | Of | Meaning |
 |---|---|---|
@@ -675,6 +706,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.voxel_ray` | the game's voxel ray resolved on this build (a sigdb feature). Turned off for the process if the ray ever faults or the game's data does not look as this build's should |
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
 | `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
+| `queries.shroud`, `queries.playable_bounds` | the game's shroud sampler and reset-box setter resolved: `ShroudAt`, `PlayableBounds` |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |

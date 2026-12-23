@@ -4,7 +4,8 @@
     "docs/kiln/services/queries.md": {
       "cover": "listed",
       "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]}
+        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
+        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
       }
     },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
