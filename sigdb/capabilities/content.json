@@ -1327,7 +1327,7 @@
       "class": 4,
       "writes": [
         {
-          "what": "the arrays of a perk id map Kiln replaced (the bits, keys and values the old header named) freed by the game's own map destroy, called on a copy of that header Kiln keeps, at a later Pre of the world and never on the live map",
+          "what": "the arrays of a perk or action sequence id map Kiln replaced (the bits, keys and values the old header named) freed by the game's own map destroy, called on a copy of that header Kiln keeps, at a later Pre of the world and never on the live map",
           "via": [
             "gamedata/PerkMapDestroy"
           ],
@@ -1407,6 +1407,65 @@
       ],
       "confidence": "checked",
       "note": "reported by perk_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, and then a perk past the game's own room is refused with that reason"
+    },
+    "gamedata.sequence_map_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:461",
+        "sigdb/symbols/client.d/gamedata.json:461"
+      ],
+      "confidence": "checked",
+      "note": "the ActionSequenceRegistry loader's call of the engine's HashMap create, and that create's and destroy's bodies on this registry's own copy: the same bytes and offsets as the perk map's, so the perk map's game functions serve both (gamedata.sequence_room)"
+    },
+    "gamedata.sequence_room": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.perk_map_layout",
+          "gamedata.sequence_map_layout"
+        ],
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a world's ActionSequenceRegistry id map replaced by a bigger one the game's own create made with the registry's allocator (every entry copied by the game's probe and checked first), only at Kiln's Pre of that world and only when the game's own room is full",
+          "via": [
+            "gamedata/PerkMapCreate"
+          ],
+          "constants": [
+            "gamedata/seqreg.map",
+            "gamedata/perkmap.bits",
+            "gamedata/perkmap.keys",
+            "gamedata/perkmap.values",
+            "gamedata/perkmap.limit"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:2005"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1783-1797",
+        "native/services/content/gamedata_clones.cpp:1923-1937",
+        "native/services/content/gamedata_clones.cpp:1941-2026"
+      ],
+      "confidence": "checked",
+      "note": "reported by seq_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, off (policy) with the player's expandedRoom false, and then a sequence past the game's own room is refused with that reason"
     },
     "gamedata.template_clones": {
       "kind": "sigdb-feature",

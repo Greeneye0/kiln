@@ -413,6 +413,36 @@ On a build where the layout does not verify the perk is refused:
   template when mods need them, "Template room" above); buffs are Kiln's own collection (4,096). Only
   the perk map had the small room.
 
+### Sequence room (since 0.2.0-dev.33.29)
+
+The ActionSequenceRegistry's id map is the engine's same `HashMap<u32, T>` as the perk registry's, so "Perk room" above
+serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not tried in a running game yet.
+
+- **The same code** **[dis]**, signatures on all 13 recorded builds (sigdb feature `gamedata.sequence_map_layout`): the
+  loader's first-load branch creates the map at registry+`gamedata/seqreg.map` with the registry's allocator, the list's
+  count and halfLimit 1; that create and the destroy it calls are byte for byte the perk map's, with the same
+  `gamedata/perkmap.*` offsets. So Kiln grows this map with the perk map's two game functions
+  (`gamedata.perkMapCreate`, `gamedata.perkMapDestroy`); no new game function.
+- **Room.** 2,170 game sequences on Patch #2: 8,192 slots, limit 4,096, 1,926 for mods. The game's own insert grows the
+  map at that limit; Kiln writes its entries itself and grows it itself, between two steps of that world.
+- **When.** Only when a sequence does not fit: `ensure_seq` then asks for room for every definition and animation this
+  world does not hold yet. Outside Kiln's `Pre` of that world the sequence is `waiting` (no failed try is counted) and the
+  next `Pre` tries it again, player animations included. The programs that read the map all run inside a step.
+- **Checks before a growth,** on top of the perk room's: the singleton `ActionSequenceRegistry` + `seqreg.map` is the
+  map Kiln found by its contents, its limit is half its slots, its three array allocators are the registry's. A failed
+  check, create or copy leaves the game's map, is not tried again in that world, and the refusal says why. So does the
+  player's `expandedRoom: false`.
+- **Teardown.** Nothing to put back: the new arrays come from the registry's own allocator, so the game frees them with
+  the world as it does its own.
+- **An id held by another sequence** is refused in the grown map as in the game's own.
+- **Joining.** A player whose Kiln cannot grow the map meets the game's room: each definition past it fails in their
+  game with that reason (their `kiln.log`), and the join is refused where a failed content state refuses one (a server
+  that adds buffs). A joining player whose list still has to grow registers the server's sequences at the next step; a
+  server-only routed weapon move checked in the same content state sees them as not registered yet and keeps the base
+  moves until that state is sent again.
+- **Creature room.** Where the map grows, the sequences are no part of the almost-full warning or of "run out first"
+  ([room for creatures](../kiln/services/gamedata.md#room-for-creatures)).
+
 ## 6. In a client **[rt]**
 - Hosted: the same registrations in the server world and, through the client world's own tick, in the hosted client
   world (each world has its own template table: "12270 of 13000" in both). Joined: the content state (27 changes,
