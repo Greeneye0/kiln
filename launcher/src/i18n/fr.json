@@ -4440,6 +4440,17 @@
           "upscaler": "un autre outil de mise à l'échelle (des fichiers de mise à l'échelle d'AMD ou d'Intel à côté du jeu, ou une passe FSR 3 modifiée)",
           "unknown": "un autre outil graphique"
         }
+      },
+      "help": {
+        "fpsCap": "Le jeu affiche au plus ce nombre d'images par seconde (0 : désactivé ; 1 à 19 comptent pour 20). S'applique aussitôt. Si la limite du jeu ou la V-Sync est aussi activée, la plus basse l'emporte",
+        "dlssPreset": "Préréglage de rendu DLSS quand le jeu met à l'échelle avec DLSS (pas DLAA). default le laisse au jeu et à DLSS ; J et K sont les modèles transformer de DLSS 4, L et M les plus récents de DLSS 4.5. S'applique quand le jeu reconfigure DLSS (chargement d'un monde, changement du mode DLSS ou de la résolution dans les paramètres du jeu). Le réglage DLSS forcé de l'application NVIDIA l'emporte. Un réglage DLSS activé pour la première fois pendant le jeu s'applique au prochain lancement",
+        "dlssScale": "Taille DLSS : game (celle de DLSS pour le mode DLSS du jeu), perMode (les quatre échelles ci-dessous, une par mode DLSS) ou custom (l'échelle de rendu ci-dessous pour tous les modes). DLAA rend toujours en pleine taille. S'applique quand le jeu reconfigure DLSS. Un réglage DLSS activé pour la première fois pendant le jeu s'applique au prochain lancement",
+        "dlssRenderScale": "Avec DLSS « custom » : largeur et hauteur du rendu en part de la sortie (0.67 = 67 %)",
+        "dlssQualityScale": "Avec DLSS « perMode » : l'échelle de DLSS Qualité (par défaut, celle de DLSS)",
+        "dlssBalancedScale": "Avec DLSS « perMode » : l'échelle de DLSS Équilibré (par défaut, celle de DLSS)",
+        "dlssPerformanceScale": "Avec DLSS « perMode » : l'échelle de DLSS Performance (par défaut, celle de DLSS)",
+        "dlssUltraPerformanceScale": "Avec DLSS « perMode » : l'échelle de DLSS Ultra Performance (par défaut, celle de DLSS)",
+        "readout": "Un petit indicateur dans un coin du jeu : images rendues et affichées par seconde, temps par image, la mise à l'échelle, son mode, les tailles de rendu et de sortie et le préréglage DLSS"
       }
     },
     "upscalers": {
@@ -4507,6 +4518,10 @@
         "unreadable": "Impossible de lire le texte de la licence",
         "privacy": "Kiln demande ces fichiers à {host} et n'envoie rien d'autre. {host} voit votre adresse IP et un agent utilisateur qui nomme Kiln et sa version.",
         "agree": "J'accepte, télécharger"
+      },
+      "enables": {
+        "amd": "Les mises à l'échelle FSR d'AMD (FSR 4 sur les cartes AMD récentes, FSR 3.1 sur les autres) et la génération d'images FSR, que Kiln exécute derrière l'option FSR 3 du jeu.",
+        "intel": "La mise à l'échelle XeSS d'Intel (elle fonctionne aussi sur les cartes AMD et NVIDIA), que Kiln exécute derrière l'option FSR 3 du jeu."
       }
     },
     "art": {
@@ -4701,6 +4716,21 @@
         "wheelRings": "Anneaux de la roue",
         "outlines": "Contours des mods",
         "kilnMenusAndNotices": "Afficher Kiln dans les menus et les avis du jeu"
+      },
+      "help": {
+        "look": "Apparence des menus et fenêtres de Kiln en jeu : celle du jeu, celle du jeu en transparence, la braise classique de Kiln ou un thème proposé par un mod",
+        "theme": "Le thème pour l'apparence « theme » (<mod id>:<name>). Le réglage d'apparence de Kiln en jeu liste ceux que vos mods proposent.",
+        "background": "Opacité du fond des fenêtres avec l'apparence translucide",
+        "scale": "Taille de l'interface de Kiln en jeu, en plus de l'échelle de l'écran",
+        "chatHistory": "↑/↓ rappellent les lignes envoyées. Ctrl+R les parcourt (Ctrl+Maj+R va vers les plus récentes). Les commandes / sont conservées d'un redémarrage à l'autre",
+        "chatCompletion": "Tab propose les commandes Kiln utilisables dans le HUD et le chat social (Kiln requis sur le serveur). Activé par défaut ; désactivez-le pour laisser Tab au jeu",
+        "offlineChat": "Le chat du jeu dans un monde joué hors ligne (Entrée l'ouvre). Les commandes s'exécutent, le reste n'est visible que de vous et rien n'est envoyé. Activé par défaut ; désactivez-le pour un monde hors ligne sans chat",
+        "chatLinks": "Les liens des lignes de chat des serveurs et des mods, proposés au clic sur une ligne. Chacun demande d'abord (Ouvrir/Copier/Annuler avec le nom complet du site, https uniquement). Activé par défaut ; désactivez-le pour ne jamais les proposer",
+        "chatClicks": "Les lignes de chat de Kiln cliquables (les pages /help d'un serveur, les boutons des mods). Chat ouvert, une indication sous la souris dit ce que fait le clic. Activé par défaut ; désactivez-le pour garder toutes les lignes en texte simple",
+        "chatLog": "Les dernières lignes du chat du jeu, gardées en mémoire pour le journal de chat de Kiln (2000 par défaut, ui.chatLogLines). Effacées à la fin du jeu, jamais écrites dans un fichier. Activé par défaut ; désactivez-le pour n'en garder aucune",
+        "wheelRings": "La roue d'un mod montre les sous-entrées d'une entrée dans un anneau extérieur. Activé par défaut ; désactivez-le pour un seul anneau avec tous les choix, précédés du nom de leur groupe",
+        "outlines": "Les contours des mods sur les objets du monde (Ui.World.Outline) face à la surbrillance du jeu. game-first (la surbrillance du curseur de construction passe au-dessus du contour d'un mod), mods-first (les contours des mods passent au-dessus ; la surbrillance d'un autre outil, comme Quick Deposit de Greeneye, reste toujours visible) ou off (aucun contour de mod). S'applique au prochain lancement du jeu",
+        "kilnMenusAndNotices": "Désactivez pour masquer l'entrée Mods de Kiln, sa ligne et la fenêtre Nouveautés. L'entrée est dans le menu principal et le menu pause, la ligne au bas du menu principal. Vos mods continuent de fonctionner, ce qui demande votre attention s'affiche toujours (un mod qui n'a pas démarré, une installation cassée, un avertissement de plantage ou d'overlay) et le menu de Kiln s'ouvre toujours avec sa touche (Insert, sauf si vous l'avez changée). Réactivez-le ici"
       }
     },
     "kilnFile": {
@@ -4716,7 +4746,23 @@
         "faultWindow": "Période de comptage des erreurs",
         "stopTimeout": "Temps laissé à un mod pour s'arrêter",
         "testTimeout": "Temps laissé à un test de mod",
-        "crashReports": "Rapports de plantage"
+        "crashReports": "Rapports de plantage",
+        "developerDebugging": "Débogage pour développeurs"
+      },
+      "help": {
+        "opacity": "Opacité de toute l'interface de Kiln en jeu, texte compris",
+        "overlay": "Overlay de Kiln : auto (Kiln décide ; il s'efface de lui-même avec NVIDIA Streamline, OptiScaler et après un lancement fermé pendant le démarrage de l'overlay), off (comme KILN_UI_OVERLAY=0 : les raccourcis, l'entrée Mods et les lignes de menu des mods fonctionnent toujours ; les fenêtres de Kiln, les HUD, la page Mods et l'indicateur ne s'affichent pas) ou on (comme KILN_UI_OVERLAY=1 : affiché quand même, à côté de ces outils aussi et à chaque lancement, même après un lancement fermé pendant le démarrage de l'overlay ; à vos risques, il peut planter au démarrage avec la génération d'images). S'applique au prochain lancement du jeu",
+        "policy": "Choisissez ce que Kiln fait sur les versions du jeu non vérifiées",
+        "logLevel": "Niveau de détail de kiln.log",
+        "clr": "Démarrer .NET et les mods gérés",
+        "plugins": "Charger les plugins de Kiln",
+        "nativePolicy": "Quand les mods natifs se chargent",
+        "faultLimit": "Erreurs avant qu'un mod soit désactivé",
+        "faultWindow": "Période de comptage en secondes (0 = toujours)",
+        "stopTimeout": "Temps laissé à un mod pour s'arrêter",
+        "testTimeout": "Temps laissé à un test de mod",
+        "crashReports": "Écrire des rapports de plantage",
+        "developerDebugging": "Permet à un auteur de mods d'attacher un débogueur (kiln debug, VS Code) à ce jeu ou ce serveur. Un débogueur peut mettre tout le jeu en pause. Laissez désactivé sauf si vous déboguez des mods. S'applique au prochain lancement"
       }
     },
     "groups": {

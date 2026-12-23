@@ -5585,6 +5585,17 @@
           "upscaler": "inne narzędzie do skalowania (pliki skalowania AMD lub Intela obok gry albo zmieniony przebieg FSR 3)",
           "unknown": "inne narzędzie graficzne"
         }
+      },
+      "help": {
+        "fpsCap": "Gra rysuje najwyżej tyle klatek na sekundę (0: wyłączone; od 1 do 19 liczy się jako 20). Działa od razu. Gdy włączony jest też limit gry lub V-Sync, decyduje najniższy",
+        "dlssPreset": "Preset renderowania DLSS, gdy gra skaluje przez DLSS (nie DLAA). default zostawia go grze i DLSS; J i K to modele transformer z DLSS 4, L i M nowsze z DLSS 4.5. Działa, gdy gra następnym razem ustawi DLSS (wczytanie świata albo zmiana trybu DLSS lub rozdzielczości w ustawieniach gry). Wymuszenie DLSS z aplikacji NVIDIA ma pierwszeństwo. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
+        "dlssScale": "Rozmiar DLSS: game (własny DLSS dla trybu DLSS gry), perMode (cztery skale poniżej, po jednej na tryb DLSS) albo custom (skala renderowania poniżej dla wszystkich trybów). DLAA zawsze rysuje w pełnym rozmiarze. Działa, gdy gra następnym razem ustawi DLSS. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
+        "dlssRenderScale": "Przy DLSS „custom”: szerokość i wysokość renderu jako część wyjścia (0.67 = 67 %)",
+        "dlssQualityScale": "Przy DLSS „perMode”: skala DLSS Jakość (domyślnie własna DLSS)",
+        "dlssBalancedScale": "Przy DLSS „perMode”: skala DLSS Zrównoważony (domyślnie własna DLSS)",
+        "dlssPerformanceScale": "Przy DLSS „perMode”: skala DLSS Wydajność (domyślnie własna DLSS)",
+        "dlssUltraPerformanceScale": "Przy DLSS „perMode”: skala DLSS Ultrawydajność (domyślnie własna DLSS)",
+        "readout": "Mały odczyt w rogu gry: klatki renderowane i wyjściowe na sekundę, czas klatki, skalowanie, jego tryb, rozmiar renderowania i wyjścia oraz preset DLSS"
       }
     },
     "upscalers": {
@@ -5654,6 +5665,10 @@
         "unreadable": "Nie udało się odczytać tekstu licencji",
         "privacy": "Kiln prosi {host} o te pliki i nie wysyła nic więcej. {host} widzi twój adres IP i user agent z nazwą Kiln i jego wersją.",
         "agree": "Zgadzam się, pobierz"
+      },
+      "enables": {
+        "amd": "Skalowanie FSR od AMD (FSR 4 na nowszych kartach AMD, FSR 3.1 na innych) i generowanie klatek FSR, które Kiln uruchamia za opcją FSR 3 w grze.",
+        "intel": "Skalowanie XeSS od Intela (działa też na kartach AMD i NVIDIA), które Kiln uruchamia za opcją FSR 3 w grze."
       }
     },
     "art": {
@@ -5856,6 +5871,21 @@
         "wheelRings": "Pierścienie koła",
         "outlines": "Obrysy modów",
         "kilnMenusAndNotices": "Pokaż Kiln w menu i powiadomieniach gry"
+      },
+      "help": {
+        "look": "Wygląd menu i okien Kiln w grze: jak w grze, jak w grze z przezroczystością, klasyczny żar Kiln albo motyw oferowany przez moda",
+        "theme": "Motyw dla wyglądu „theme” (<mod id>:<name>). Ustawienie stylu Kiln w grze wymienia motywy oferowane przez twoje mody.",
+        "background": "Krycie tła okien w przezroczystym wyglądzie",
+        "scale": "Rozmiar interfejsu Kiln w grze, dodatkowo do skalowania ekranu",
+        "chatHistory": "↑/↓ przywołują wysłane linie. Ctrl+R je przeszukuje (Ctrl+Shift+R przechodzi do nowszych). Polecenia z / zostają po ponownym uruchomieniu",
+        "chatCompletion": "Tab podpowiada polecenia Kiln, których możesz użyć w HUD i na czacie społecznościowym (wymaga Kiln na serwerze). Domyślnie włączone; wyłącz, aby Tab został dla gry",
+        "offlineChat": "Czat gry w świecie, w który grasz offline (Enter go otwiera). Polecenia działają, inny tekst widzisz tylko ty i nic nie jest wysyłane. Domyślnie włączony; wyłącz, aby mieć świat offline bez czatu",
+        "chatLinks": "Linki w liniach czatu serwerów i modów, proponowane po kliknięciu linii. Każdy najpierw pyta (Otwórz/Kopiuj/Anuluj z pełną nazwą strony, tylko https). Domyślnie włączone; wyłącz, aby ich nigdy nie proponować",
+        "chatClicks": "Linie czatu Kiln, w które możesz kliknąć (strony /help serwera, przyciski modów). Przy otwartym czacie podpowiedź pod myszą mówi, co zrobi kliknięcie. Domyślnie włączone; wyłącz, aby każda linia była zwykłym tekstem",
+        "chatLog": "Ostatnie linie czatu gry dla logu czatu Kiln, tylko w pamięci (domyślnie 2000, ui.chatLogLines). Znikają po zamknięciu gry i nigdy nie trafiają do pliku. Domyślnie włączony; wyłącz, aby nie trzymać żadnych",
+        "wheelRings": "Koło moda pokazuje pozycje pod wpisem jako zewnętrzny pierścień. Domyślnie włączone; wyłącz, aby mieć jeden pierścień ze wszystkimi wyborami, każdy z nazwą grupy",
+        "outlines": "Obrysy modów na rzeczach w świecie (Ui.World.Outline) względem podświetlenia samej gry. game-first (podświetlenie kursora budowania widać nad obrysem moda), mods-first (obrysy modów widać nad nim; podświetlenie innego narzędzia, np. Quick Deposit od Greeneye, widać zawsze) albo off (bez obrysów modów). Działa od następnego uruchomienia gry",
+        "kilnMenusAndNotices": "Wyłącz, aby ukryć pozycję Mody od Kiln, jego linię i okno „Co nowego”. Pozycja jest w menu głównym i w menu pauzy, linia na dole menu głównego. Twoje mody nadal działają, to, na co musisz zareagować, nadal się pokazuje (mod, który się nie uruchomił, zepsuta instalacja, ostrzeżenie o awarii lub nakładce), a menu Kiln nadal otwiera się swoim klawiszem (Insert, chyba że został zmieniony). Tutaj włączysz to ponownie"
       }
     },
     "kilnFile": {
@@ -5871,7 +5901,23 @@
         "faultWindow": "Okno błędów",
         "stopTimeout": "Czas na zatrzymanie moda",
         "testTimeout": "Czas na test moda",
-        "crashReports": "Raporty awarii"
+        "crashReports": "Raporty awarii",
+        "developerDebugging": "Debugowanie dla twórców modów"
+      },
+      "help": {
+        "opacity": "Krycie całego interfejsu Kiln w grze, z tekstem włącznie",
+        "overlay": "Nakładka Kiln: auto (decyduje Kiln; sama ustępuje przy NVIDIA Streamline, OptiScaler i po uruchomieniu, które zamknęło się podczas startu nakładki), off (to samo co KILN_UI_OVERLAY=0: skróty, pozycja Mody i wiersze menu modów działają dalej; okna Kiln, HUD, strona Mody i odczyt się nie pokazują) albo on (to samo co KILN_UI_OVERLAY=1: rysowana mimo to, także obok tych narzędzi i przy każdym starcie, również po takim, który zamknął się podczas startu nakładki; na własne ryzyko, z generowaniem klatek może się wysypać przy starcie). Działa od następnego uruchomienia gry",
+        "policy": "Wybierz, co Kiln robi przy niezweryfikowanych wersjach gry",
+        "logLevel": "Poziom szczegółowości kiln.log",
+        "clr": "Uruchamiaj .NET i mody zarządzane",
+        "plugins": "Wczytuj wtyczki Kiln",
+        "nativePolicy": "Kiedy wczytują się mody natywne",
+        "faultLimit": "Błędy, po których mod jest wyłączany",
+        "faultWindow": "Okno błędów w sekundach (0 = zawsze)",
+        "stopTimeout": "Czas, jaki mod dostaje na zatrzymanie",
+        "testTimeout": "Czas, jaki dostaje test moda",
+        "crashReports": "Zapisuj raporty awarii",
+        "developerDebugging": "Pozwala autorowi modów podłączyć debugger (kiln debug, VS Code) do tej gry lub serwera. Debugger może zatrzymać całą grę. Zostaw wyłączone, jeśli nie debugujesz modów. Działa od następnego uruchomienia"
       }
     },
     "groups": {

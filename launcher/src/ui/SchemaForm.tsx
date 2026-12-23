@@ -243,11 +243,12 @@ function oneLine(text: string, label?: string): string {
   const bare = (s: string) => foldWords(s).replace(/^the /, "");
   if (plain.length <= LINE && (!label || bare(plain) !== bare(label))) return plain;
   let at = -1;
-  for (const sep of [": ", ". ", "; "]) {
+  // 。 and ； end a clause in Japanese and Chinese, which leave no space after them
+  for (const sep of [": ", ". ", "; ", "。", "；"]) {
     const i = outside(plain, sep, 12);
     if (i >= 12 && i <= LINE && (at < 0 || i < at)) at = i;
   }
-  if (at > 0) return plain.slice(0, at) + (plain[at] === "." ? "." : "");
+  if (at > 0) return plain.slice(0, at) + (plain[at] === "." || plain[at] === "。" ? plain[at] : "");
   const cut = plain.lastIndexOf(" ", 80);
   return `${plain.slice(0, cut > 20 ? cut : 80)}…`;
 }

@@ -8,6 +8,7 @@ import { dailyCheckHelp, settingsItems as autoUpdateItems } from "../../modInsta
 import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components/GraphicsSettings";
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
 import { choiceOf } from "../../components/upscalerStatus";
+import { withHelp } from "./kilnHelp";
 import { keyWords, moreBeyond, textOr, type SearchItem, type SectionId, type SettingsCtx } from "./model";
 import { NAV_MAIN, NAV_SIDE } from "../../shell/nav";
 
@@ -37,6 +38,7 @@ export function kilnLabels(): Record<string, string> {
     clr: t("settings.kilnFile.labels.clr"),
     plugins: t("settings.kilnFile.labels.plugins"),
     "native.policy": t("settings.kilnFile.labels.nativePolicy"),
+    developer_debugging: t("settings.kilnFile.labels.developerDebugging"),
     "mods.fault_limit": t("settings.kilnFile.labels.faultLimit"),
     "mods.fault_window_s": t("settings.kilnFile.labels.faultWindow"),
     "mods.stop_timeout_ms": t("settings.kilnFile.labels.stopTimeout"),
@@ -57,10 +59,10 @@ export function kilnGroupOf(path: string): "kiln" | "graphics" | "kilnjson" | nu
 /** A kiln.json group's part of the schema: its entries alone, no section heads (the group's title says it). */
 export function kilnSchema(schema: SchemaSnapshot, group: "kiln" | "graphics" | "kilnjson", only?: Set<string> | null): SchemaSnapshot {
   const order = group === "kiln" ? (e: SnapshotEntry) => KILN_GAME_PATHS.indexOf(e.path) : () => 0;
-  return {
+  return withHelp({
     ...schema, sections: [],
     entries: schema.entries.filter((e) => kilnGroupOf(e.path) === group && (!only || only.has(`kj:${e.path}`))).sort((a, b) => order(a) - order(b)),
-  };
+  });
 }
 
 /** Why the fire is off for this start (app_info.noWebgl). */
@@ -192,7 +194,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("game", "games", "savesKeep", t("settings.launcher.savesKeep"), t("settings.rows.savesKeep"), undefined, ["backup", "saves"]);
   add("game", "games", "steamcmd", t("settings.launcher.steamcmd"), t("settings.rows.steamcmd"), t("settings.rows.steamcmdMore"), ["SteamCMD", "dedicated server", "server", "update", "steamcmd.exe", "steamcmd.sh"]);
   const labels = { ...kilnLabels(), ...graphicsLabels() };
-  for (const e of c.schema?.entries ?? []) {
+  for (const e of c.schema ? withHelp(c.schema).entries : []) {
     const g = kilnGroupOf(e.path);
     if (!g) continue;
     add(g === "kiln" ? "game" : g === "graphics" ? "graphics" : "advanced", g, `kj:${e.path}`, labels[e.path] ?? keyWords(e.path), e.comment ?? undefined, undefined,

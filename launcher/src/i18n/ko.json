@@ -4343,6 +4343,17 @@
           "upscaler": "다른 업스케일러 도구 (게임 옆의 AMD나 Intel 업스케일러 파일, 또는 바뀐 FSR 3 패스)",
           "unknown": "다른 그래픽 도구"
         }
+      },
+      "help": {
+        "fpsCap": "게임이 초당 그리는 프레임 수의 최대값입니다(0 = 끔, 1~19는 20으로 계산). 바로 적용됩니다. 게임 자체의 프레임 제한이나 V-Sync도 켜져 있으면 가장 낮은 값이 적용됩니다",
+        "dlssPreset": "게임이 DLSS로 업스케일할 때(DLAA 제외) 쓰는 DLSS 렌더링 프리셋입니다. default는 게임과 DLSS에 맡깁니다. J와 K는 DLSS 4의 transformer 모델, L과 M은 DLSS 4.5의 새 모델입니다. 게임이 다음에 DLSS를 설정할 때(월드 불러오기, 게임 설정에서 DLSS 모드나 해상도 변경) 적용됩니다. NVIDIA 앱의 DLSS 재정의가 우선합니다. 게임 중에 처음 켠 DLSS 설정은 다음 게임 시작부터 적용됩니다",
+        "dlssScale": "DLSS 크기: game(게임의 DLSS 모드에 맞춘 DLSS 자체 크기), perMode(아래의 네 배율, DLSS 모드마다 하나) 또는 custom(아래의 렌더링 배율을 모든 모드에 사용). DLAA는 항상 원래 크기로 그립니다. 게임이 다음에 DLSS를 설정할 때 적용됩니다. 게임 중에 처음 켠 DLSS 설정은 다음 게임 시작부터 적용됩니다",
+        "dlssRenderScale": "DLSS 렌더링 크기가 custom일 때, 출력 대비 렌더링 가로·세로 비율입니다(0.67 = 67 %)",
+        "dlssQualityScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 품질의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
+        "dlssBalancedScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 균형의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
+        "dlssPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
+        "dlssUltraPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 울트라 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
+        "readout": "게임 화면 구석의 작은 정보 표시입니다. 초당 렌더링·출력 프레임, 프레임 시간, 업스케일러와 모드, 렌더링·출력 크기, DLSS 프리셋을 보여 줍니다"
       }
     },
     "upscalers": {
@@ -4409,6 +4420,10 @@
         "unreadable": "라이선스 텍스트를 읽을 수 없습니다",
         "privacy": "Kiln은 {host}에 이 파일만 요청하고 다른 것은 보내지 않습니다. {host}은(는) IP 주소와, Kiln과 그 버전이 적힌 사용자 에이전트를 볼 수 있습니다.",
         "agree": "동의하고 다운로드"
+      },
+      "enables": {
+        "amd": "AMD의 FSR 업스케일러(최근 AMD 카드는 FSR 4, 그 외 카드는 FSR 3.1)와 FSR 프레임 생성입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다.",
+        "intel": "Intel의 XeSS 업스케일러(AMD와 NVIDIA 카드에서도 작동)입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다."
       }
     },
     "art": {
@@ -4599,6 +4614,21 @@
         "wheelRings": "휠의 고리",
         "outlines": "모드 윤곽선",
         "kilnMenusAndNotices": "게임 메뉴와 알림에 Kiln 표시"
+      },
+      "help": {
+        "look": "게임 안 Kiln 메뉴와 창의 모양입니다. 게임 모양, 비치는 게임 모양, Kiln의 기본 불씨 모양 또는 모드가 제공하는 테마입니다",
+        "theme": "모양이 'theme'일 때의 테마입니다(<mod id>:<name>). 게임 안 Kiln의 모양 설정에 모드가 제공하는 테마가 나열됩니다.",
+        "background": "반투명 모양에서 창 배경의 불투명도입니다",
+        "scale": "화면 배율에 더해지는 게임 안 Kiln UI의 크기입니다",
+        "chatHistory": "↑/↓로 보낸 줄을 다시 불러옵니다. Ctrl+R로 검색합니다(Ctrl+Shift+R은 최신 쪽). / 명령은 다시 시작해도 남습니다",
+        "chatCompletion": "Tab으로 HUD와 소셜 채팅에서 쓸 수 있는 Kiln 명령을 자동 완성합니다(서버에도 Kiln이 필요). 기본으로 켜져 있으며, Tab을 게임 그대로 두려면 끄세요",
+        "offlineChat": "오프라인으로 플레이하는 월드에서도 게임의 채팅을 씁니다(Enter로 열기). 명령은 실행되고, 다른 글은 나에게만 보이며 아무것도 전송되지 않습니다. 기본으로 켜져 있으며, 채팅 없는 오프라인 월드를 원하면 끄세요",
+        "chatLinks": "서버와 모드의 채팅 줄에 있는 링크를 줄을 클릭해 열 수 있습니다. 열기 전에 항상 묻습니다(사이트의 전체 이름과 함께 열기/복사/취소, https만). 기본으로 켜져 있으며, 링크를 아예 원하지 않으면 끄세요",
+        "chatClicks": "클릭할 수 있는 Kiln의 채팅 줄입니다(서버의 /help 페이지, 모드의 버튼). 채팅이 열려 있는 동안 마우스 아래 설명이 클릭의 동작을 알려 줍니다. 기본으로 켜져 있으며, 모든 줄을 일반 글자로 두려면 끄세요",
+        "chatLog": "Kiln 채팅 로그용으로 게임 채팅의 최근 줄을 메모리에만 보관합니다(기본 2000줄, ui.chatLogLines). 게임이 끝나면 지워지며 파일에 쓰지 않습니다. 기본으로 켜져 있으며, 아무것도 보관하지 않으려면 끄세요",
+        "wheelRings": "모드의 휠은 항목 아래의 항목들을 바깥 고리로 보여 줍니다. 기본으로 켜져 있으며, 끄면 그룹 이름을 붙인 모든 선택지가 한 고리에 나옵니다",
+        "outlines": "월드의 물체에 모드가 그리는 윤곽선(Ui.World.Outline)과 게임 자체 강조 표시의 우선순위입니다. game-first(건축 커서의 강조가 모드 윤곽선 위에 표시), mods-first(모드 윤곽선이 위에 표시; Greeneye의 Quick Deposit 같은 다른 도구의 강조는 항상 표시), off(모드 윤곽선 없음). 다음 게임 시작부터 적용됩니다",
+        "kilnMenusAndNotices": "끄면 Kiln의 '모드' 항목, 하단 줄, '새 소식' 창이 숨겨집니다. 항목은 메인 메뉴와 일시정지 메뉴에, 줄은 메인 메뉴 아래에 있습니다. 모드는 계속 작동하고, 조치가 필요한 것(시작하지 못한 모드, 손상된 설치, 충돌이나 오버레이 경고)은 계속 표시되며, Kiln 메뉴는 전용 키(바꾸지 않았다면 Insert)로 열립니다. 여기에서 다시 켤 수 있습니다"
       }
     },
     "kilnFile": {
@@ -4614,7 +4644,23 @@
         "faultWindow": "오류 집계 시간",
         "stopTimeout": "모드 중지 대기 시간",
         "testTimeout": "모드 테스트 제한 시간",
-        "crashReports": "충돌 보고서"
+        "crashReports": "충돌 보고서",
+        "developerDebugging": "개발자 디버깅"
+      },
+      "help": {
+        "opacity": "글자를 포함한 게임 안 Kiln UI 전체의 불투명도입니다",
+        "overlay": "Kiln 오버레이: auto(Kiln이 정합니다. NVIDIA Streamline이나 OptiScaler가 있거나 오버레이가 시작되는 중에 게임이 닫힌 뒤의 실행에서는 스스로 비켜섭니다), off(KILN_UI_OVERLAY=0과 같습니다. 단축키, '모드' 항목, 모드의 메뉴 줄은 계속 작동하고 Kiln 창, HUD, '모드' 페이지, 정보 표시는 나오지 않습니다), on(KILN_UI_OVERLAY=1과 같습니다. 그런 도구 옆에서도, 매 실행마다, 오버레이 시작 중에 닫힌 뒤에도 그립니다. 본인 책임이며 프레임 생성과 함께면 시작할 때 충돌할 수 있습니다). 다음 게임 시작부터 적용됩니다",
+        "policy": "확인되지 않은 게임 빌드에서 Kiln이 할 일을 고릅니다",
+        "logLevel": "kiln.log에 기록하는 상세 수준입니다",
+        "clr": ".NET과 관리형 모드를 시작합니다",
+        "plugins": "Kiln 플러그인을 불러옵니다",
+        "nativePolicy": "네이티브 모드를 불러올 시점입니다",
+        "faultLimit": "모드를 끄기 전까지 허용하는 오류 횟수입니다",
+        "faultWindow": "오류를 세는 시간(초)입니다(0 = 계속)",
+        "stopTimeout": "모드가 멈출 때까지 기다리는 시간입니다",
+        "testTimeout": "모드 테스트에 주는 시간입니다",
+        "crashReports": "충돌 보고서를 작성합니다",
+        "developerDebugging": "모드 제작자가 이 게임이나 서버에 디버거(kiln debug, VS Code)를 연결할 수 있게 합니다. 디버거는 게임 전체를 일시 중지할 수 있습니다. 모드를 디버깅하지 않으면 꺼 두세요. 다음 시작부터 적용됩니다"
       }
     },
     "groups": {

@@ -4419,6 +4419,17 @@
           "upscaler": "ein anderes Upscaler-Werkzeug (Upscaler-Dateien von AMD oder Intel neben dem Spiel oder ein geänderter FSR-3-Durchgang)",
           "unknown": "ein anderes Grafikwerkzeug"
         }
+      },
+      "help": {
+        "fpsCap": "Das Spiel rendert höchstens so viele Bilder pro Sekunde (0: aus; 1 bis 19 zählen als 20). Gilt sofort. Ist auch die Bildratengrenze des Spiels oder V-Sync an, entscheidet die niedrigste Grenze",
+        "dlssPreset": "DLSS-Render-Preset, während das Spiel mit DLSS hochskaliert (nicht DLAA). default überlässt es dem Spiel und DLSS; J und K sind die Transformer-Modelle von DLSS 4, L und M die neueren von DLSS 4.5. Gilt, wenn das Spiel DLSS das nächste Mal einrichtet (beim Laden einer Welt oder beim Ändern des DLSS-Modus oder der Auflösung in den Spieleinstellungen). Die DLSS-Überschreibung der NVIDIA-App hat Vorrang. Eine während des Spielens erstmals eingeschaltete DLSS-Einstellung gilt ab dem nächsten Spielstart",
+        "dlssScale": "DLSS-Rendergröße: game (die eigene von DLSS für den DLSS-Modus des Spiels), perMode (die vier Skalen unten, eine je DLSS-Modus) oder custom (die Renderskala unten für alle Modi). DLAA rendert immer in voller Größe. Gilt, wenn das Spiel DLSS das nächste Mal einrichtet. Eine während des Spielens erstmals eingeschaltete DLSS-Einstellung gilt ab dem nächsten Spielstart",
+        "dlssRenderScale": "Bei DLSS-Rendergröße „custom“: Renderbreite und -höhe als Anteil der Ausgabe (0.67 = 67 %)",
+        "dlssQualityScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Qualität (Standard: die von DLSS selbst)",
+        "dlssBalancedScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ausgewogen (Standard: die von DLSS selbst)",
+        "dlssPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Leistung (Standard: die von DLSS selbst)",
+        "dlssUltraPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ultra-Leistung (Standard: die von DLSS selbst)",
+        "readout": "Eine kleine Anzeige in einer Ecke des Spiels: gerenderte und ausgegebene Bilder pro Sekunde, Bildzeit, der Upscaler, sein Modus, Render- und Ausgabegröße und das DLSS-Preset"
       }
     },
     "upscalers": {
@@ -4486,6 +4497,10 @@
         "unreadable": "Der Lizenztext ließ sich nicht lesen",
         "privacy": "Kiln fragt {host} nach diesen Dateien und sendet sonst nichts. {host} sieht deine IP-Adresse und einen User-Agent, der Kiln und seine Version nennt.",
         "agree": "Zustimmen und laden"
+      },
+      "enables": {
+        "amd": "AMDs FSR-Upscaler (FSR 4 auf neueren AMD-Karten, FSR 3.1 auf anderen) und FSR-Frame-Generierung, die Kiln hinter der FSR-3-Option des Spiels laufen lässt.",
+        "intel": "Intels XeSS-Upscaler (läuft auch auf AMD- und NVIDIA-Karten), den Kiln hinter der FSR-3-Option des Spiels laufen lässt."
       }
     },
     "art": {
@@ -4680,6 +4695,21 @@
         "wheelRings": "Ringe des Rads",
         "outlines": "Umrisse von Mods",
         "kilnMenusAndNotices": "Kiln in den Menüs und Meldungen des Spiels zeigen"
+      },
+      "help": {
+        "look": "Aussehen von Kilns Menüs und Fenstern im Spiel: wie im Spiel, durchscheinend wie im Spiel, Kilns klassische Glut oder ein Design, das eine Mod anbietet",
+        "theme": "Das Design zum Aussehen „theme“ (<mod id>:<name>). Kilns Aussehen-Einstellung im Spiel listet die Designs, die deine Mods anbieten.",
+        "background": "Deckkraft des Fensterhintergrunds beim durchscheinenden Aussehen",
+        "scale": "Größe von Kilns Oberfläche im Spiel, zusätzlich zur Skalierung des Bildschirms",
+        "chatHistory": "↑/↓ holen gesendete Zeilen zurück. Strg+R durchsucht sie (Strg+Umschalt+R geht zu neueren). /-Befehle bleiben auch nach Neustarts erhalten",
+        "chatCompletion": "Tab schlägt die Kiln-Befehle vor, die du im HUD und im Sozial-Chat benutzen darfst (braucht Kiln auf dem Server). Standardmäßig an; ausschalten, damit Tab dem Spiel gehört",
+        "offlineChat": "Der Chat des Spiels in einer Welt, die du offline spielst (Enter öffnet ihn). Befehle laufen, anderen Text siehst nur du, gesendet wird nichts. Standardmäßig an; ausschalten für eine Offline-Welt ohne Chat",
+        "chatLinks": "Links in Chatzeilen von Servern und Mods, angeboten beim Klick auf eine Zeile. Jeder fragt vorher nach (Öffnen/Kopieren/Abbrechen mit dem vollen Namen der Seite, nur https). Standardmäßig an; ausschalten, um sie nie anzubieten",
+        "chatClicks": "Kilns Chatzeilen, die du anklicken kannst (die /help-Seiten eines Servers, Knöpfe von Mods). Bei offenem Chat sagt ein Hinweis unter der Maus, was ein Klick tut. Standardmäßig an; ausschalten für reinen Text in jeder Chatzeile",
+        "chatLog": "Die letzten Chatzeilen des Spiels für Kilns Chatprotokoll, nur im Speicher (standardmäßig 2000, ui.chatLogLines). Sie werden beim Spielende gelöscht und nie in eine Datei geschrieben. Standardmäßig an; ausschalten, um nichts zu behalten",
+        "wheelRings": "Das Rad einer Mod zeigt die Unterpunkte eines Eintrags als Ring außen herum. Standardmäßig an; ausschalten für einen Ring mit allen Punkten, jeder mit dem Gruppennamen davor",
+        "outlines": "Umrisse von Mods an Dingen in der Welt (Ui.World.Outline) gegenüber der Hervorhebung des Spiels. game-first (die Hervorhebung des Bauzeigers liegt über dem Umriss einer Mod), mods-first (Umrisse von Mods liegen darüber; die Hervorhebung eines anderen Werkzeugs, etwa Quick Deposit von Greeneye, ist immer sichtbar) oder off (keine Umrisse von Mods). Gilt ab dem nächsten Spielstart",
+        "kilnMenusAndNotices": "Ausschalten blendet Kilns Mods-Eintrag, die Fußzeile und das Fenster „Was ist neu“ aus. Der Eintrag steht im Hauptmenü und im Pausenmenü, die Zeile unten im Hauptmenü. Deine Mods laufen weiter, alles, worauf du reagieren musst, erscheint trotzdem (eine Mod, die nicht gestartet ist, eine kaputte Installation, eine Absturz- oder Overlay-Warnung), und Kilns Menü öffnet sich weiter mit seiner Taste (Insert, wenn du nichts geändert hast). Hier wieder einschalten"
       }
     },
     "kilnFile": {
@@ -4695,7 +4725,23 @@
         "faultWindow": "Fehlerzeitraum",
         "stopTimeout": "Zeit, die eine Mod zum Stoppen bekommt",
         "testTimeout": "Zeit, die ein Mod-Test bekommt",
-        "crashReports": "Absturzberichte"
+        "crashReports": "Absturzberichte",
+        "developerDebugging": "Entwickler-Debugging"
+      },
+      "help": {
+        "opacity": "Deckkraft von Kilns gesamter Oberfläche im Spiel, Text eingeschlossen",
+        "overlay": "Kilns Ingame-Overlay: auto (Kiln entscheidet; bei NVIDIA Streamline, OptiScaler und nach einem Start, der während des Overlay-Starts beendet wurde, tritt es von selbst zurück), off (wie KILN_UI_OVERLAY=0: Tastenbelegungen, der Mods-Eintrag und die Menüzeilen der Mods funktionieren weiter; Kilns Fenster, HUDs, die Mods-Seite und die Anzeige erscheinen nicht) oder on (wie KILN_UI_OVERLAY=1: wird trotzdem gezeichnet, auch neben diesen Werkzeugen und bei jedem Start, auch nach einem, der während des Overlay-Starts beendet wurde; auf eigenes Risiko, mit Frame-Generierung kann es beim Start abstürzen). Gilt ab dem nächsten Spielstart",
+        "policy": "Lege fest, was Kiln bei nicht geprüften Spiel-Builds tut",
+        "logLevel": "Wie ausführlich kiln.log ist",
+        "clr": ".NET und verwaltete Mods starten",
+        "plugins": "Kiln-Plugins laden",
+        "nativePolicy": "Wann native Mods geladen werden",
+        "faultLimit": "Fehler, bevor eine Mod abgeschaltet wird",
+        "faultWindow": "Fehlerzeitraum in Sekunden (0 = ohne Begrenzung)",
+        "stopTimeout": "Zeit, die eine Mod zum Stoppen bekommt",
+        "testTimeout": "Zeit, die ein Mod-Test bekommt",
+        "crashReports": "Absturzberichte schreiben",
+        "developerDebugging": "Erlaubt Mod-Autoren, einen Debugger (kiln debug, VS Code) an dieses Spiel oder diesen Server anzuhängen. Ein Debugger kann das ganze Spiel anhalten. Aus lassen, außer du debuggst Mods. Gilt ab dem nächsten Start"
       }
     },
     "groups": {

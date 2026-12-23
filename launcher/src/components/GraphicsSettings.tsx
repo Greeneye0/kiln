@@ -5,6 +5,7 @@
 // labels, the step-aside lines (GameStatus.graphicsStepAside, kiln_manage::game::graphics_step_aside).
 import type { GraphicsStepAside, SchemaSnapshot } from "../api/commands";
 import { t as tr } from "../i18n";
+import { withHelp } from "../pages/settings/kilnHelp";
 
 /** The kiln.json section the Graphics card edits. */
 export const GRAPHICS_SECTION = "graphics";
@@ -17,7 +18,7 @@ export const UPSCALER_PATHS = ["graphics.upscaler", "graphics.amdUpscaler"];
 
 /** The Graphics card's form: the `graphics.*` entries alone but the upscaler's, no section head (the card's title says it). */
 export function graphicsSchema(schema: SchemaSnapshot): SchemaSnapshot {
-  return { ...schema, sections: [], entries: schema.entries.filter((e) => isGraphicsPath(e.path) && !UPSCALER_PATHS.includes(e.path)) };
+  return withHelp({ ...schema, sections: [], entries: schema.entries.filter((e) => isGraphicsPath(e.path) && !UPSCALER_PATHS.includes(e.path)) });
 }
 
 /** The card's field labels by kiln.json path (SchemaForm's `labels`): the key names ("fpsCap", "dlssScale") do not read as

@@ -4419,6 +4419,17 @@
           "upscaler": "outra ferramenta de upscaler (arquivos de upscaler da AMD ou da Intel junto do jogo, ou uma passagem do FSR 3 alterada)",
           "unknown": "outra ferramenta gráfica"
         }
+      },
+      "help": {
+        "fpsCap": "O jogo renderiza no máximo esta quantidade de quadros por segundo (0: desativado; de 1 a 19 contam como 20). Vale na hora. Com o limite do próprio jogo ou o V-Sync também ativos, vale o mais baixo",
+        "dlssPreset": "Predefinição de renderização DLSS enquanto o jogo faz upscaling com DLSS (não DLAA). default deixa com o jogo e o DLSS; J e K são os modelos transformer do DLSS 4, L e M os mais novos do DLSS 4.5. Vale quando o jogo configurar o DLSS de novo (ao carregar um mundo ou mudar o modo DLSS ou a resolução nas configurações do jogo). A substituição de DLSS do app NVIDIA tem prioridade. Um ajuste de DLSS ativado pela primeira vez com o jogo aberto vale a partir da próxima inicialização",
+        "dlssScale": "Tamanho DLSS: game (o do próprio DLSS para o modo DLSS do jogo), perMode (as quatro escalas abaixo, uma por modo DLSS) ou custom (a escala de renderização abaixo para todos os modos). DLAA sempre renderiza em tamanho cheio. Vale quando o jogo configurar o DLSS de novo. Um ajuste de DLSS ativado pela primeira vez com o jogo aberto vale a partir da próxima inicialização",
+        "dlssRenderScale": "Com DLSS \"custom\": largura e altura de renderização como parte da saída (0.67 = 67 %)",
+        "dlssQualityScale": "Com DLSS \"perMode\": a escala do DLSS Qualidade (padrão: a do próprio DLSS)",
+        "dlssBalancedScale": "Com DLSS \"perMode\": a escala do DLSS Equilibrado (padrão: a do próprio DLSS)",
+        "dlssPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Desempenho (padrão: a do próprio DLSS)",
+        "dlssUltraPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Ultra Desempenho (padrão: a do próprio DLSS)",
+        "readout": "Um pequeno painel em um canto do jogo: quadros renderizados e exibidos por segundo, tempo de quadro, o upscaler, seu modo, tamanhos de renderização e saída e a predefinição DLSS"
       }
     },
     "upscalers": {
@@ -4486,6 +4497,10 @@
         "unreadable": "Não foi possível ler o texto da licença",
         "privacy": "O Kiln pede estes arquivos a {host} e não envia mais nada. {host} vê seu endereço IP e um user agent com o nome do Kiln e a versão dele.",
         "agree": "Concordo, baixar"
+      },
+      "enables": {
+        "amd": "Os upscalers FSR da AMD (FSR 4 em placas AMD recentes, FSR 3.1 nas demais) e a geração de quadros FSR, para o Kiln rodar por trás da opção FSR 3 do jogo.",
+        "intel": "O upscaler XeSS da Intel (também funciona em placas AMD e NVIDIA), para o Kiln rodar por trás da opção FSR 3 do jogo."
       }
     },
     "art": {
@@ -4680,6 +4695,21 @@
         "wheelRings": "Anéis da roda",
         "outlines": "Contornos dos mods",
         "kilnMenusAndNotices": "Mostrar o Kiln nos menus e avisos do jogo"
+      },
+      "help": {
+        "look": "Visual dos menus e janelas do Kiln no jogo: o do jogo, o do jogo translúcido, a brasa clássica do Kiln ou um tema que um mod oferece",
+        "theme": "O tema para o visual \"theme\" (<mod id>:<name>). O ajuste de visual do Kiln no jogo lista os que os seus mods oferecem.",
+        "background": "Opacidade do fundo das janelas no visual translúcido",
+        "scale": "Tamanho da interface do Kiln no jogo, além da escala da tela",
+        "chatHistory": "↑/↓ trazem de volta as linhas enviadas. Ctrl+R pesquisa nelas (Ctrl+Shift+R vai para as mais novas). Os comandos com / continuam após reiniciar",
+        "chatCompletion": "Tab sugere os comandos do Kiln que você pode usar no HUD e no chat social (precisa do Kiln no servidor). Ativado por padrão; desative para o Tab continuar sendo do jogo",
+        "offlineChat": "O chat do jogo em um mundo jogado offline (Enter abre). Os comandos funcionam, o resto só você vê e nada é enviado. Ativado por padrão; desative para um mundo offline sem chat",
+        "chatLinks": "Links nas linhas de chat de servidores e mods, oferecidos ao clicar em uma linha. Cada um pergunta antes (Abrir/Copiar/Cancelar com o nome completo do site, só https). Ativado por padrão; desative para nunca oferecê-los",
+        "chatClicks": "Linhas de chat do Kiln em que você pode clicar (as páginas /help de um servidor, botões de mods). Com o chat aberto, uma dica sob o mouse diz o que o clique faz. Ativado por padrão; desative para deixar toda linha como texto simples",
+        "chatLog": "As últimas linhas do chat do jogo para o registro do Kiln, só na memória (2000 por padrão, ui.chatLogLines). São apagadas quando o jogo fecha e nunca vão para um arquivo. Ativado por padrão; desative para não guardar nenhuma",
+        "wheelRings": "A roda de um mod mostra as entradas abaixo de uma entrada em um anel externo. Ativado por padrão; desative para um só anel com todas as escolhas, cada uma com o nome do grupo antes",
+        "outlines": "Contornos de mods em coisas do mundo (Ui.World.Outline) diante do destaque do próprio jogo. game-first (o destaque do cursor de construção aparece sobre o contorno de um mod), mods-first (os contornos de mods aparecem por cima; o destaque de outra ferramenta, como o Quick Deposit de Greeneye, sempre aparece) ou off (sem contornos de mods). Vale a partir da próxima inicialização do jogo",
+        "kilnMenusAndNotices": "Desative para ocultar a entrada Mods do Kiln, a linha do rodapé e a janela Novidades. A entrada fica no menu principal e no menu de pausa; a linha, na parte de baixo do menu principal. Seus mods continuam funcionando, o que exige sua atenção ainda aparece (um mod que não iniciou, uma instalação quebrada, um aviso de falha ou de overlay) e o menu do Kiln continua abrindo com a tecla dele (Insert, se você não mudou). Ative novamente aqui"
       }
     },
     "kilnFile": {
@@ -4695,7 +4725,23 @@
         "faultWindow": "Período em que as falhas contam",
         "stopTimeout": "Tempo para um mod parar",
         "testTimeout": "Tempo para um teste de mod",
-        "crashReports": "Relatórios de falhas"
+        "crashReports": "Relatórios de falhas",
+        "developerDebugging": "Depuração para desenvolvedores"
+      },
+      "help": {
+        "opacity": "Opacidade de toda a interface do Kiln no jogo, incluindo o texto",
+        "overlay": "Overlay do Kiln: auto (o Kiln decide; ele sai de cena sozinho com NVIDIA Streamline, OptiScaler e após uma inicialização fechada enquanto o overlay iniciava), off (o mesmo que KILN_UI_OVERLAY=0: atalhos, a entrada Mods e as linhas de menu dos mods continuam funcionando; as janelas do Kiln, HUDs, a página Mods e o painel de desempenho não aparecem) ou on (o mesmo que KILN_UI_OVERLAY=1: desenhado mesmo assim, também ao lado dessas ferramentas e em toda inicialização, mesmo depois de uma fechada enquanto o overlay iniciava; por sua conta e risco, pode travar ao iniciar com geração de quadros). Vale a partir da próxima inicialização do jogo",
+        "policy": "Escolha o que o Kiln faz em versões do jogo não verificadas",
+        "logLevel": "Nível de detalhe do kiln.log",
+        "clr": "Iniciar o .NET e os mods gerenciados",
+        "plugins": "Carregar os plugins do Kiln",
+        "nativePolicy": "Quando os mods nativos carregam",
+        "faultLimit": "Falhas até um mod ser desativado",
+        "faultWindow": "Período das falhas em segundos (0 = sempre)",
+        "stopTimeout": "Tempo que um mod tem para parar",
+        "testTimeout": "Tempo que um teste de mod tem",
+        "crashReports": "Gravar relatórios de falhas",
+        "developerDebugging": "Permite que um autor de mods conecte um depurador (kiln debug, VS Code) a este jogo ou servidor. Um depurador pode pausar o jogo inteiro. Deixe desativado, a menos que você depure mods. Vale a partir da próxima inicialização"
       }
     },
     "groups": {

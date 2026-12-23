@@ -4646,6 +4646,17 @@
           "upscaler": "其他超分辨率工具（游戏目录中有 AMD 或 Intel 的超分辨率组件，或游戏的 FSR 3 渲染流程已被修改）",
           "unknown": "其他图形工具"
         }
+      },
+      "help": {
+        "fpsCap": "游戏每秒最多渲染这么多帧（0 = 关闭，1 到 19 按 20 计）。立即生效。如果游戏自带的帧率限制或 V-Sync 也开启，以最低的限制为准",
+        "dlssPreset": "游戏用 DLSS 超分时（不含 DLAA）使用的 DLSS 渲染预设。default 交给游戏和 DLSS 决定；J 和 K 是 DLSS 4 的 transformer 模型，L 和 M 是 DLSS 4.5 更新的模型。在游戏下次设置 DLSS 时生效（加载世界，或在游戏设置中更改 DLSS 模式或分辨率）。NVIDIA 应用的 DLSS 覆盖设置优先。游戏运行中首次开启的 DLSS 设置从下次启动游戏起生效",
+        "dlssScale": "可选 game、perMode 或 custom。game 使用 DLSS 为游戏所选 DLSS 模式提供的尺寸，perMode 使用下面四个比例（每个 DLSS 模式一个），custom 对所有模式使用下面的渲染比例。DLAA 总是全尺寸渲染。在游戏下次设置 DLSS 时生效。游戏运行中首次开启的 DLSS 设置从下次启动游戏起生效",
+        "dlssRenderScale": "DLSS 渲染分辨率为 custom 时：渲染宽高占输出的比例（0.67 = 67 %）",
+        "dlssQualityScale": "DLSS 渲染分辨率为 perMode 时，DLSS 质量模式的渲染比例（默认用 DLSS 自带值）",
+        "dlssBalancedScale": "DLSS 渲染分辨率为 perMode 时，DLSS 平衡模式的渲染比例（默认用 DLSS 自带值）",
+        "dlssPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 性能模式的渲染比例（默认用 DLSS 自带值）",
+        "dlssUltraPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 超级性能模式的渲染比例（默认用 DLSS 自带值）",
+        "readout": "游戏角落的小型性能监控。显示渲染与输出帧率、帧时间、超分辨率技术及其模式、渲染与输出分辨率和 DLSS 预设"
       }
     },
     "upscalers": {
@@ -4708,6 +4719,10 @@
         "unreadable": "读取许可条款失败",
         "privacy": "Kiln 仅向 {host} 请求下载文件。{host} 可看到你的 IP 地址，以及请求中标明的 Kiln 名称和版本。",
         "agree": "同意并下载"
+      },
+      "enables": {
+        "amd": "AMD 的 FSR 超分辨率（较新的 AMD 显卡用 FSR 4，其他显卡用 FSR 3.1）和 FSR 帧生成，供 Kiln 在游戏的 FSR 3 选项背后运行。",
+        "intel": "Intel 的 XeSS 超分辨率（也能在 AMD 和 NVIDIA 显卡上运行），供 Kiln 在游戏的 FSR 3 选项背后运行。"
       },
       "title": "超分辨率组件",
       "sub": "下载 AMD 或 Intel 的超分辨率组件后，可通过游戏的 FSR 3 选项使用它们。Kiln 仅在你主动下载时获取组件，文件存入游戏目录下的 kiln/vendor。",
@@ -4924,6 +4939,21 @@
         "wheelRings": "轮盘圈层",
         "outlines": "模组绘制的轮廓",
         "kilnMenusAndNotices": "在游戏菜单和通知中显示 Kiln"
+      },
+      "help": {
+        "look": "游戏内 Kiln 菜单和窗口的外观：游戏风格、半透明游戏风格、Kiln 经典余烬，或模组提供的主题",
+        "theme": "外观为“theme”时使用的主题（<mod id>:<name>）。游戏内 Kiln 的外观设置会列出你的模组提供的主题",
+        "background": "半透明外观下窗口背景的不透明度",
+        "scale": "游戏内 Kiln 界面的大小，在屏幕缩放的基础上再缩放",
+        "chatHistory": "↑/↓ 调出发送过的内容。Ctrl+R 搜索（Ctrl+Shift+R 向较新的方向搜索）。/ 命令在重启后仍然保留",
+        "chatCompletion": "按 Tab 补全你在 HUD 和社交聊天中可用的 Kiln 命令（服务器也需要 Kiln）。默认开启；关闭后 Tab 保持游戏原本的功能",
+        "offlineChat": "在离线游玩的世界里也能使用游戏聊天（按 Enter 打开）。命令会执行，其他文字只有你能看到，不会发送任何内容。默认开启；关闭后离线世界没有聊天",
+        "chatLinks": "服务器和模组聊天内容里的链接，点击该行即可打开。每个链接都会先询问（打开/复制/取消，显示完整网站名称，仅限 https）。默认开启；关闭后永远不提供链接",
+        "chatClicks": "可点击的 Kiln 聊天行（服务器的 /help 页面、模组的按钮）。聊天打开时，鼠标下方会提示点击的作用。默认开启；关闭后每一行都是纯文本",
+        "chatLog": "为 Kiln 聊天日志保留游戏聊天的最近内容，只存在内存中（默认 2000 行，ui.chatLogLines）。游戏结束时清除，不会写入文件。默认开启；关闭后什么都不保留",
+        "wheelRings": "模组的轮盘把某一项下的子项显示为外圈。默认开启；关闭后只有一圈，列出所有选项并在前面带上分组名称",
+        "outlines": "模组在世界物体上绘制的轮廓（Ui.World.Outline）与游戏自带高亮的叠放顺序。game-first（建造光标的高亮显示在模组轮廓之上）、mods-first（模组轮廓显示在上面；其他工具的高亮，例如 Greeneye 的 Quick Deposit，总会显示）或 off（不显示模组轮廓）。下次启动游戏时生效",
+        "kilnMenusAndNotices": "关闭后会隐藏 Kiln 的“模组”菜单项、页脚文字和“更新内容”窗口。菜单项位于主菜单和暂停菜单，文字位于主菜单底部。你的模组照常运行，需要处理的事情仍会显示（未启动的模组、损坏的安装、崩溃或叠加层警告），Kiln 菜单仍可用其按键打开（默认 Insert）。在这里可以重新开启"
       }
     },
     "kilnFile": {
@@ -4939,7 +4969,23 @@
         "faultWindow": "错误次数统计时段",
         "stopTimeout": "模组停止时限",
         "testTimeout": "模组测试时限",
-        "crashReports": "崩溃报告"
+        "crashReports": "崩溃报告",
+        "developerDebugging": "开发者调试"
+      },
+      "help": {
+        "opacity": "游戏内 Kiln 整个界面（含文字）的不透明度",
+        "overlay": "可选 auto、off 或 on，下次启动游戏时生效。auto 由 Kiln 决定（遇到 NVIDIA Streamline、OptiScaler，或上次启动在叠加层启动时关闭后，会自动让开）。off 等同于 KILN_UI_OVERLAY=0（按键绑定、“模组”菜单项和模组的菜单行仍然有效，Kiln 的窗口、HUD、“模组”页面和性能监控不显示）。on 等同于 KILN_UI_OVERLAY=1（照样绘制，即使旁边有那些工具、每次启动都绘制，包括上次在叠加层启动时关闭之后；风险自负，搭配帧生成可能在启动时崩溃）",
+        "policy": "选择 Kiln 在未经验证的游戏版本上如何处理",
+        "logLevel": "kiln.log 记录的详细程度",
+        "clr": "启动 .NET 与托管模组",
+        "plugins": "加载 Kiln 插件",
+        "nativePolicy": "原生模组在什么条件下加载",
+        "faultLimit": "模组出错多少次后被停用",
+        "faultWindow": "错误次数的统计时段（秒，0 = 一直）",
+        "stopTimeout": "给模组停止的时间",
+        "testTimeout": "给模组测试的时间",
+        "crashReports": "写入崩溃报告",
+        "developerDebugging": "允许模组作者把调试器（kiln debug、VS Code）连接到此游戏或服务器。调试器可能暂停整个游戏。如果你不调试模组，请保持关闭。下次启动时生效"
       }
     },
     "tray": {
