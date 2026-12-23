@@ -1070,6 +1070,7 @@ Fields, the same on the six builds:
 | sys `+0x2130` (`vfx/sys.idle_count`) | u32: loaded effects nobody uses, which the game throws out when it needs room |
 | sys `+0x20f8` (`caps/vfx.pending`) | pointer to 2,048 bits, one per index of the VFX table: wanted, not loaded yet |
 | VfxResource `+0x30` | u32: the bytes this effect takes in the store |
+| VFX table record `+0x58` | u32: the block the effect has in the store, 0: none yet (Activate tries for it every frame while the effect is pending) |
 
 - **Full store.** Activate (`0x1b1d90` on 27410447) throws out the effect unused longest, one after another, until the new one
   fits. An effect in use, and one somebody holds a reference on, is never thrown out. When nothing is left to throw out, the
@@ -1083,7 +1084,7 @@ Fields, the same on the six builds:
 
 kiln.vfx (`data_store.h`, `data_store_hook.cpp`) hooks both functions once mods bring effects, the allocator's first, and only
 for these two calls: the buffer and then the allocator get 512 KiB + the mods' bytes + 64 KiB (steps of 64 KiB, at most 4 MiB).
-The allocator takes its size from the grown buffer only, so it is never larger than the buffer. When the device refuses, the
+The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. When the device refuses, the
 buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
 grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
 this was seen in a running game yet.
