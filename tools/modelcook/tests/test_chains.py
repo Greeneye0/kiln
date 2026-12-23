@@ -540,6 +540,19 @@ class Recipes(Game, unittest.TestCase):
         self.assertEqual(side["physics"]["chains"], 1)
         self.assertEqual(side["joints"], d["skinningMap"])
 
+    def test_a_server_says_the_same_of_the_chains_as_a_client(self):
+        """A creature block asks for the chains its model was cooked with, on a dedicated server too, which cooks no model."""
+        server = fakegame.build(self.dir / "chains-server-game", "server", self.types)
+        self.addCleanup(server.close)
+        sides = []
+        for name, k in (("chains-on-client", self.k), ("chains-on-server", server)):
+            rp = self.mod(name)
+            self.assertTrue(recipe.run(rp, k, self.types, update_manifest=True)["ok"], name)
+            sides.append(json.loads((rp.parent / "cooked" / "pendant.model.json").read_text()))
+        client, there = sides
+        self.assertEqual(there["physics"]["chains"], 1)
+        self.assertEqual({k: v for k, v in there.items() if k != "skipped"}, {k: client[k] for k in there if k != "skipped"})
+
     def test_an_animated_swinging_joint_is_refused(self):
         rp = self.mod("chains-anim", clips_anim="Wave")
         self.add_animation(rp.parent / "src" / "pendant.gltf", "p1")

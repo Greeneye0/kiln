@@ -314,6 +314,53 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging}
 
 
+def _bound(k, t, gltf_files, target, attach, shared):
+    """A model step's glTF files, bound to its skeleton. -> (docs, the joint "attach" names, warnings)"""
+    docs = [gltf.read(f) for f in gltf_files]
+    warnings = []
+    if attach is not None and target is None:
+        raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
+    joint = shared.once(("joint", target.guid, attach), lambda: attach_joint(k, t, target, attach)) if attach is not None else None
+    for doc in docs:
+        skinned = any("skin" in p for p in doc["primitives"])
+        if joint is not None:
+            warnings += SK.attach(doc, target, joint)
+        elif target is not None:
+            warnings += SK.bind(doc, target)
+        elif skinned:
+            raise StepError(f"{doc['file']} has a skinned mesh: name its skeleton with \"skeleton\" in the step")
+    return docs, joint, warnings
+
+
+def _exact_box(lods):
+    """The box of a model's vertices in game space, which a body of the mod's own is sized and aimed at by."""
+    mn, mx = G.bounds([q for lod in lods for p in lod for q in p["positions"]])
+    return {"min": dict(zip("xyz", map(float, mn))), "max": dict(zip("xyz", map(float, mx)))}
+
+
+def _asked(side, attach, physics):
+    """What the side file says of the step beside the model itself."""
+    if attach is not None:
+        side["attach"] = str(attach)
+    if physics is not None:  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
+        side["physics"] = {"spec": PH.spec_hash(physics), "cloth": len(physics.cloth), "chains": len(physics.chains)}
+    return json.dumps(side, indent=1).encode() + b"\n"
+
+
+def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None, shared=None):
+    """<stem>.model.json as a dedicated server writes it, which makes no model: what Kiln.Blocks reads of it to define a body (its id, skeleton,
+    exact box, and the cloth and chains it was asked for), worked out from the same files in the same way as a client's cook does (model). The
+    creature's template carries the box, so without it the server could not define a creature its players have."""
+    shared = shared or Shared()
+
+    def box():
+        docs, _, _ = _bound(k, t, gltf_files, target, attach, shared)
+        return _exact_box([[RM.prepare(p) for p in doc["primitives"]] for doc in docs])
+    exact_box = shared.once(("box", tuple(gltf_files), _target_id(target), repr(attach)), box)
+    return _asked({"format": 1, "tool": "modelcook", "guid": guid, "name": name, "skeleton": target.guid, "boundingBox": exact_box, "skipped": "server"},
+                  attach, physics)
+
+
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
           physics=None, features=frozenset(), mod=None, animated=None, bounds=None, shared=None, mesh=None):
@@ -362,19 +409,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         materials.append(_material_entry(k, t, g, base_desc["materials"], own_materials, shared))
 
     if made is None:
-        docs = [gltf.read(f) for f in gltf_files]
-        warnings = []
-        if attach is not None and target is None:
-            raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
-        joint = shared.once(("joint", target.guid, attach), lambda: attach_joint(k, t, target, attach)) if attach is not None else None
-        for doc in docs:
-            skinned = any("skin" in p for p in doc["primitives"])
-            if joint is not None:
-                warnings += SK.attach(doc, target, joint)
-            elif target is not None:
-                warnings += SK.bind(doc, target)
-            elif skinned:
-                raise StepError(f"{doc['file']} has a skinned mesh: name its skeleton with \"skeleton\" in the step")
+        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared)
         lods = []
         for doc in docs:
             lod = []
@@ -413,8 +448,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach
         cloth = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset) \
             if physics is not None and physics.cloth else None
-        mn, mx = G.bounds([q for lod in lods for p in lod for q in p["positions"]])
-        exact_box = {"min": dict(zip("xyz", map(float, mn))), "max": dict(zip("xyz", map(float, mx)))}
+        exact_box = _exact_box(lods)
         if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
             bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
         desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
@@ -451,11 +485,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if target is not None:
         side = {"format": 1, "tool": "modelcook", "guid": out_guid, "name": name, "skeleton": target.guid, "joints": desc["skinningMap"], "lods": len(desc["lods"]),
                 "materials": [m["material"] for m in materials], "boundingBox": exact_box, "globalScale": desc["globalScale"], "morphs": morphs}
-        if attach is not None:
-            side["attach"] = str(attach)
-        if physics is not None:  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
-            side["physics"] = {"spec": PH.spec_hash(physics), "cloth": len(physics.cloth), "chains": len(physics.chains)}
-        files[f"{subdir}/{stem}.model.json"] = json.dumps(side, indent=1).encode() + b"\n"
+        files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics)
     return files, entries, report
 
 

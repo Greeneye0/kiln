@@ -27,7 +27,8 @@ A recipe with several models makes them side by side (cook/pool.py), with the sa
 many as this machine carries (at most half its threads and no more than its free memory holds, at a lowered priority); 1 makes one after the other.
 Common options: --game DIR (default Steam's Enshrouded), --exe EXE (default the game's exe; read only).
 --game may be a dedicated server's folder (enshrouded_server.kfc): recipe and looks then skip the model steps, one line each
-("skipped on a dedicated server: only a game client draws it"), and cook the rest. assets.json is the same file as after a client's cook.
+("skipped on a dedicated server: only a game client draws it"), describe the ones a creature's body can have
+(<stem>.model.json) and cook the rest. assets.json is the same file as after a client's cook.
 Everything a cook writes from the game goes into the mod's assets/cooked folder; a recipe whose "out" is elsewhere is refused.
 """
 import argparse
