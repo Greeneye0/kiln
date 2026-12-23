@@ -77,6 +77,7 @@ that every build can use it.
 | The game's messages | Not every channel can be hooked/injected; a rewrite cannot exceed the original size. Unknown schemas are refused. | `Replication.OnMessage`, `Inject`, `Decode` / `Encode` ([messages](../services/replication.md#messages-since-020-dev31-package-15)). | Built since dev.31. |
 | Exact item costs | One selected slot and one request id, not a search or a transaction with pet/world saves. A receipt can be uncertain. | `ItemCosts.Take`, `Wear`, `Refund` ([item costs](item-costs.md)). | Built since dev.32. |
 | Asset catalog, transform scale and key bindings | A blob snapshot is not an asset hot-reload API. Transform scale does not resize colliders. Physical punctuation bindings follow scan-code positions; wheel hold keys and native virtual-key APIs have their own rules. | [Assets](../services/assets.md), [world scale](../services/world.md), [keys](../ui.md#key-bindings). | Built; check each feature page's real-game limits. |
+| What a restart keeps | The game saves props, containers, plants and animals only inside a base (a Flame Altar's build zone), a mod's clones like its own; villagers, other NPCs and tombstones anywhere; templates with NeverSaved or of family None (the wild goat) never. | Define clones in OnLoad with the same GUID each time. For anything outside a base, keep the position yourself and spawn it again ([What a restart keeps](../services/spawn.md#what-a-restart-keeps)). | Seen on a dedicated server for props and animals; the rest is read from the game's code. |
 
 ## Hard caps
 
