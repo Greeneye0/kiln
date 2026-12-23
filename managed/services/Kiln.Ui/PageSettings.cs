@@ -939,9 +939,15 @@ internal sealed partial class PageSettings : IKilnPage
         var backItem = ui.LastItem;
         if (backItem.Focused) ctx.Focused("back");
         SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
-        // plates 16 and 17: the title's middle 91 units under the panel's top
-        var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
-        SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, name, GameTextStyle.UiScreenTitle);
+        // plates 16 and 17: the title's middle 91 units under the panel's top; a name too long for the panel is smaller, then cut
+        var room = p.WindowWidth - 2 * 33 * s;
+        var full = t.TypeOf(GameTextStyle.UiScreenTitle).Size;
+        var size = TextFit.SizeFor(ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Width, room, full, 26);
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiScreenTitle, size)))
+        {
+            var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
+            SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, SettingsDraw.Fit(ui, name, GameTextStyle.UiScreenTitle, room), GameTextStyle.UiScreenTitle);
+        }
     }
 
     // An owner's form that threw while it was drawn (a mod's settings of a shape the form mishandles, the player's report of
@@ -1883,21 +1889,33 @@ internal static class SettingsDraw
     public static string Fit(UiDraw ui, string text, GameTextStyle style, float width)
     {
         if (width <= 0 || ui.MeasureStyledText(text, style).Width <= width) return text;
-        int lo = 0, hi = text.Length;
-        while (lo < hi)
-        {
-            var mid = (lo + hi + 1) / 2;
-            if (ui.MeasureStyledText(text[..mid] + "…", style).Width <= width) lo = mid;
-            else hi = mid - 1;
-        }
-        return text[..lo].TrimEnd() + "…";
+        return Cut(ui, text, style, width);  // (apart: the measuring closure is made only for a text that is cut)
     }
+
+    private static string Cut(UiDraw ui, string text, GameTextStyle style, float width) =>
+        TextFit.Ellipsize(text, width, t => ui.MeasureStyledText(t, style).Width);
+
+    private static readonly Dictionary<(string Text, GameTextStyle Style, int Width, int Whole), IReadOnlyList<string>> Wraps = [];
+
+    /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> pixels, made once per text, style, width
+    /// and the text's whole measured width (another font, size or text scale: made again; the game's faces arrive a few frames
+    /// after the first one).</summary>
+    public static IReadOnlyList<string> Lines(UiDraw ui, string text, GameTextStyle style, float width)
+    {
+        var key = (text, style, (int)width, (int)MathF.Round(ui.MeasureStyledText(text, style).Width * 4));
+        if (Wraps.TryGetValue(key, out var hit)) return hit;
+        if (Wraps.Count >= 256) Wraps.Clear();  // bounded: typed values and other widths leave the old ones here
+        return Wraps[key] = Broken(ui, text, style, width);
+    }
+
+    private static IReadOnlyList<string> Broken(UiDraw ui, string text, GameTextStyle style, float width) =>
+        SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
 
     /// <summary>A wrapped paragraph from (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> pixels wide, one
     /// line under the other at the style's line advance; answers where it ends.</summary>
     public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken ink, float x, float y, float width, float s)
     {
-        var lines = SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
+        var lines = Lines(ui, text, style, width);
         var lh = LineHeight(ui, t, style, s);
         foreach (var line in lines)
         {

@@ -89,7 +89,7 @@ public static partial class Ui
 }
 
 /// <summary>Word, then text-element wrapping to a measured width: a word longer than the width is split between text
-/// elements (graphemes), never inside one. Empty lines stay; the order stays.</summary>
+/// elements (graphemes), never inside one; Japanese and Chinese break at <see cref="LineBreaks"/>. Empty lines stay; the order stays.</summary>
 internal static class UiTooltipWrap
 {
     public static List<string> Wrap(IEnumerable<string> lines, float width, Func<string, float> measure)
@@ -102,39 +102,46 @@ internal static class UiTooltipWrap
                 output.Add("");
                 continue;
             }
-            var current = new StringBuilder();
-            foreach (var word in line.Split(' '))
+            var current = "";
+            foreach (var each in line.Split(' '))
             {
-                var candidate = current.Length == 0 ? word : current + " " + word;
-                if (measure(candidate) <= width)
+                for (string? rest = each; rest is not null;)
                 {
-                    current.Clear().Append(candidate);
-                    continue;
-                }
-                if (current.Length > 0)
-                {
-                    output.Add(current.ToString());
-                    current.Clear();
-                }
-                if (measure(word) <= width)
-                {
-                    current.Append(word);
-                    continue;
-                }
-                // a word longer than the line: split between text elements
-                var e = StringInfo.GetTextElementEnumerator(word);
-                while (e.MoveNext())
-                {
-                    var element = e.GetTextElement();
-                    if (current.Length > 0 && measure(current + element) > width)
+                    if (rest.Length < each.Length)  // what followed a piece wider than the line
                     {
-                        output.Add(current.ToString());
-                        current.Clear();
+                        output.Add(current);
+                        current = "";
                     }
-                    current.Append(element);
+                    var word = rest;
+                    rest = LineBreaks.Flow(output, ref current, ref word, width, measure);
+                    var candidate = current.Length == 0 ? word : current + " " + word;
+                    if (measure(candidate) <= width)
+                    {
+                        current = candidate;
+                        continue;
+                    }
+                    if (current.Length > 0) output.Add(current);
+                    current = "";
+                    if (measure(word) <= width)
+                    {
+                        current = word;
+                        continue;
+                    }
+                    // a word longer than the line: split between text elements
+                    var e = StringInfo.GetTextElementEnumerator(word);
+                    while (e.MoveNext())
+                    {
+                        var element = e.GetTextElement();
+                        if (current.Length > 0 && measure(current + element) > width)
+                        {
+                            output.Add(current);
+                            current = "";
+                        }
+                        current += element;
+                    }
                 }
             }
-            output.Add(current.ToString());
+            output.Add(current);
         }
         return output;
     }

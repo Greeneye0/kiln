@@ -29,6 +29,7 @@
 #include "game_art.h"
 #include "gpu_frames.h"
 #include "imgui.h"
+#include "model_colors.h"
 #include "overlay.h"
 #include "placeholders.h"
 #include "render_texture.h"
@@ -150,6 +151,14 @@ KilnResult KILN_CALL set(KilnOwner, KilnEntity, const KilnRenderOverlayLayer*, u
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderOverlayStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace overlay
+// model_colors.cpp (kiln.render's colours and glow of one entity's model, 0.2.0-dev.33.28; game hooks, left out here): render.cpp's table
+// names its members, and its owner cleanup calls clear_owner.
+namespace mcolor {
+KilnResult KILN_CALL set(KilnOwner, const KilnRenderModelColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear(KilnOwner, KilnEntity, uint32_t) { return KILN_OK; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderModelColorsStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace mcolor
 // gpu_frames.cpp (kiln.render v8; game GPU frame clock, left out here): render.cpp's table names its member.
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
