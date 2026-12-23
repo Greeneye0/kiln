@@ -354,6 +354,19 @@ class Graphs(Base):
         plain = {k: {x: y for x, y in st.items() if x != "sync"} for k, st in states.items()}
         self.assertFalse(any(n["syncStartTime"] for n in self.node(self.compile(plain)[0], "StateMachineState")))
 
+    def test_sync_between_groups_goes_by_the_group(self):
+        # above 34 looks the game takes "sync" from the group a change goes into, so no group mixes states with and without it
+        states = {"idle": {"engine": "Idle", "clip": "a"}}
+        states.update({f"look{i}": {"clip": "b", "sync": i % 3 == 0} for i in range(40)})
+        states["jump"] = {"clip": "c", "then": "air", "sync": True}
+        states["air"] = {"clip": "d"}
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        for name, st in states.items():
+            want = states["jump"]["sync"] if name == "air" else st.get("sync", False)  # the machine above changes to the chain
+            mine = {nodes[group]["syncStartTime"] for group, _, ids in self.ways(v) if int(info["states"][name]["id"], 16) in ids}
+            self.assertEqual(mine, {want}, name)
+
     def test_flat_states(self):
         v, info, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "slam": {"clip": "b", "blendIn": 0.1}}, {"slots": {"HandR": "hand_r"}})
         self.assertEqual(info["states"]["idle"]["id"], "0x1490bed7")

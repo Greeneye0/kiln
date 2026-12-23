@@ -271,7 +271,13 @@ class Compiler:
         items = self.chains(leaves)
         if len(items) <= MAX_GLOBAL:
             return self.machine("sm", self.name, items, entry), False
-        groups = [items[i:i + MAX_GLOBAL] for i in range(0, len(items), MAX_GLOBAL)]
+        # A state entered from another group begins where its group's own "sync" says, for every state of the group (measured), so
+        # the states with "sync" and those without are in groups of their own. Without the key the groups are the block's, in order.
+        def synced(it):
+            return (it[0] if isinstance(it, list) else it)["sync"]
+
+        parts = ([it for it in items if not synced(it)], [it for it in items if synced(it)])
+        groups = [part[i:i + MAX_GLOBAL] for part in parts for i in range(0, len(part), MAX_GLOBAL)]
         if len(groups) > MAX_GLOBAL:
             raise self.err(f"{len(leaves)} states: at most {MAX_GLOBAL * MAX_GLOBAL}")
         ways = self.ways_into(groups)
@@ -284,7 +290,7 @@ class Compiler:
             outer = f"{kind}.{gi}"
             inner = self.machine(f"sm.{gi}", f"group{gi}", group, entry, parent_state=n.nid(outer))
             pose = n.pose(f"pose.{outer}", inner)
-            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False)
+            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False, sync=synced(group[0]))
             outer_states.append(s)
             for i, (fade, curve, states) in enumerate(ways[gi]):
                 gt.append((s, fade, n.id_equals_any(f"cond.{outer}" + (f".{i}" if i else ""), STATE_INPUT, states), curve))
