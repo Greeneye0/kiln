@@ -1178,11 +1178,20 @@ the six clients) and `native/services/markers/tests/pin_size_test.cpp`.
   fills `item + 0x40` from `type + 0x3c` (`iconDisplaySize`, adjusted for hover/zoom) right before the call and **never
   reads `item + 0x40` again after `MapIconDraw` returns** on any of the six builds (after the call it only reads
   `item + 0x48`, computed before the draw from the unscaled size for label offset).
-- **Own-pin byte.** `MapEntry + 0x88` (`markers/entry.own_pin`) is the presence byte right after the custom-pin handle
-  at `+0x84`. `custom_map_markers_ui` sets it to `1` (`@markers/CustomPins.own`); `replicate_map_markers_for_ui` never
-  writes it; the game's map list append clears it (`mov [rax+0x88], cl` with `ecx = 0`); Kiln's `encode_entry` zeroes
-  the whole entry and leaves it `0`. So own pins are told apart from both game markers and Kiln map markers even when
-  they use one of the ten custom-pin icons.
+- **Own-pin byte and every other marker kind.** `MapEntry + 0x88` (`markers/entry.own_pin`) is the presence byte right
+  after the custom-pin handle at `+0x84`. `custom_map_markers_ui` (the sole writer to the custom-pin list) sets it to
+  `1` (`@markers/CustomPins.own`) for entries from the local character's `MapMarkerRegistry` (written only by character
+  save load `0x3b0430`, the local UI command handler `0x863180` via `pins/Create` `0xe8f470` on 27410447, and Kiln's
+  `Markers.Pins`; vanilla custom pins are per-character and not replicated from other players). Every other marker kind
+  reaches `MapIconDraw` with `+0x88 == 0` or bypasses `MapIconDraw`:
+  - **Game markers (quests, Flame Altars, POIs, shrines):** `replicate_map_markers_for_ui` (`0x3198a0` on 27410447) never
+    writes `+0x88`, and `append` (`0x305ee0`) zeroes it (`0x305f4d: mov [rax+0x88], cl` with `ecx = 0`).
+  - **Ping markers (`playerPingMarkersLayer`):** drawn through `CanvasItem.draw` -> `MapIconDraw` from the first loop of
+    the map canvas (`0xc43c20`), but `0xdba400` explicitly zeroes `entry + 0x88` (`0xdba65f: mov byte [rbp-0x18], al`
+    with `eax = 0`).
+  - **Kiln map markers (including mod-shared pins):** `encode_entry` zeroes the whole entry and leaves `+0x88 == 0`.
+  - **Player icons and player waypoints:** drawn in separate canvas passes after `0xc44dc5` and never call `MapIconDraw`.
+  So own pins are told apart from every other marker kind even when they use one of the ten custom-pin icons.
 - **Hover and click area do not follow the drawn size.** On all six builds (26430625 `0xc36070` / `0xd9ee20` -> `0xb30a00`
   through 27410447 `0xc43c20` / `0xdb8e70` -> `0xb37780`), the map canvas runs hover hit-testing before drawing any
   icons, initializing `[canvas+0xf0]` and `[canvas+0xf4]` to `900.0f` (`0x44610000`, a fixed 30 UI-unit squared radius)
@@ -1194,15 +1203,23 @@ the six clients) and `native/services/markers/tests/pin_size_test.cpp`.
 
 ### What Kiln does with it
 - `kiln.markers` installs a `before` and an `after` on `markers.mapIconDraw` at priority `-1000` (innermost, next to the
-  game's code) at the first client world step when any mod has set a scale. Until then no hook is installed.
-- In `before`: one relaxed atomic load of the active scale (`PinScales::current()`). If it is `1.0`, or `entry` / `item`
-  is null, or `entry[own_pin] != 1`, nothing is written. Otherwise `item + item_size` is multiplied by the scale (if both
-  original and scaled floats are finite and positive) and the original float is saved in thread-local state.
+  game's code) with `KILN_GF_SUB_NO_CALLER` and an `on_disabled` callback at the first client world step when any mod
+  has set a scale. Until then no hook is installed. If `kiln.gate.functions` disables the hook on a fault, `on_disabled`
+  switches `markers.map_pin_size` to `FAULTED`, stops further writes in `before`, and `pin_scale_get` reports
+  `UNAVAILABLE` / `1.0`.
+- In `before`: one relaxed atomic load of the active scale (`PinScales::current()`). If the stack is empty and the scale
+  is `1.0`, or `entry` / `item` is null, or `entry[own_pin] != 1`, nothing is written. Otherwise `item + item_size` is
+  multiplied by the scale (if both original and scaled floats are finite and positive, checked against `FLT_MAX` before
+  narrowing) and the original item pointer and float are pushed onto a bounded per-thread LIFO stack (`PinSizeStack`,
+  `kMaxDepth = 16`; draws deeper than `kMaxDepth` write nothing and track overflow count so their pops leave outer frames
+  intact).
 - In `after` (installed before `before`, and invoked by `kiln.gate.functions`' `AfterGuard` even when the draw unwinds):
-  the saved float is written back verbatim.
+  pops the top frame and writes the saved float back to the saved item pointer verbatim, even if an inner `before`
+  replaced `ev.item` or cancelled the call.
 - `PinScales` orders active owners by set time (newest wins; a second set by the same owner replaces its own and makes it
-  newest; disposal or `kiln.hooks` owner retirement drops it and exposes the previous owner, else `1.0`). Nothing is
-  written to game data, settings or saves.
+  newest; disposal or `kiln.hooks` owner retirement drops it and exposes the previous owner, else `1.0`). On the managed
+  side, `MapPinSizeCalls` also subscribes to `ModContext.TryOnRetiring` to drop the mod's `Newest` entry on unload.
+  Nothing is written to game data, settings or saves.
 
 ### Not proven without a game client
 - How a scaled pin looks across zoom steps, including the small dot when zoomed out (`scaleWithZoom` / minimized draw).

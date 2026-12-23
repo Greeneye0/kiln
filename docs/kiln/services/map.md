@@ -575,9 +575,10 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 
 ## The size of the player's own pins (`MapPinSize`, kiln#330)
 
-Since 1.0.0, **experimental (`KILNX002`: not yet seen in a game)**. Draws the map pins the player placed larger or
-smaller on this client's world map while a handle is held. Kiln's own markers and the game's markers keep their size,
-including ones that use one of the ten pin icons.
+Since 1.0.0, **experimental (`KILNX002`: not yet seen in a game)**. Draws the local character's personal map pins (the
+pins the player placed, including pins created through `Markers.Pins`) larger or smaller on this client's world map
+while a handle is held. Ping markers, quest markers, Flame Altars, player waypoints, other players' markers, Kiln's own
+markers and the game's other markers keep their size, including ones that use one of the ten pin icons.
 
 ```csharp
 IDisposable? _smallPins;
@@ -684,7 +685,7 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
   0.2.0-dev.32.13 also `map_native_test` (the fog grid and copy, the zoom window), the reveal and zoom steps on fakes in
   `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients), `native/services/markers/tests/run.sh`
   (`map_hits_test`, `game_rows_test`: the rules on a fake list; `pin_size_test`: own pin vs Kiln/game row, restore on
-  unwind, two mods and unload order), `managed/tests/Kiln.Map.Tests` (`MapFogTests`, `MapPinSizeTests`). That project's
+  unwind, reentrant draws, outer/inner hook composition, fault switch-off, two mods and unload order), `managed/tests/Kiln.Map.Tests` (`MapFogTests`, `MapPinSizeTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
   async deadline. These are managed fake-world tests, not new in-game evidence. `MapOfferTests` (since 0.2.0-dev.32.17):
