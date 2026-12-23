@@ -48,7 +48,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile), nearer to its pivot",
-          "at": "native/services/camera/render_tx.cpp:601"
+          "at": "native/services/camera/render_tx.cpp:611"
         }
       ],
       "api": [

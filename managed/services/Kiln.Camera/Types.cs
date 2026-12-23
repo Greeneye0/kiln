@@ -265,11 +265,11 @@ public sealed record CameraCloser
     /// <summary>The camera does not come nearer to the point it turns around than this, in metres, unless its place at that
     /// distance is in rock too. 1.5 m unless set.</summary>
     public float LeastMetres { get; init; } = 1.5f;
-    /// <summary>How long coming closer takes, in whole milliseconds; a camera that would stand in rock meanwhile is out of it
-    /// in the same frame. 50 ms unless set.</summary>
+    /// <summary>How long coming closer takes, in whole milliseconds: after that long 95 % of the way is done. It starts at once
+    /// and ends softly; a camera that would stand in rock meanwhile is out of it in the same frame. 50 ms unless set.</summary>
     public TimeSpan In { get; init; } = TimeSpan.FromMilliseconds(50);
-    /// <summary>How long going back takes once there is room, in whole milliseconds; it starts and ends softly. 600 ms unless
-    /// set.</summary>
+    /// <summary>How long going back takes once there is room, in whole milliseconds: after that long 95 % of the way is done. It
+    /// starts and ends softly. 600 ms unless set.</summary>
     public TimeSpan Out { get; init; } = TimeSpan.FromMilliseconds(600);
 }
 

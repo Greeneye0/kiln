@@ -46,22 +46,31 @@ public:
     explicit VoxelField(VoxelSource* source) : source_(source) {}
 
     // How old a block may get while it is in use (somebody digs, builds or opens a way), how soon one that was not loaded
-    // is asked for again, and how many blocks one frame reads at most: new ones, and ones that only grew old.
+    // is asked for again, and how many blocks one frame reads at most: new ones (and as many old ones), and ones that were
+    // not loaded.
     static constexpr int64_t kFreshNs = 500'000'000, kRetryNs = 250'000'000;
-    static constexpr uint32_t kNewPerFrame = 48, kAgainPerFrame = 2;
+    static constexpr uint32_t kNewPerFrame = 48, kRetryPerFrame = 2;
 
     // Once per frame, before the first solid(). False: this world has no grid (nothing is solid).
     bool begin(uint32_t epoch, int64_t now) {
         if (epoch != epoch_) {
             for (Block& b : blocks_) b.used = 0;
             epoch_ = epoch;
+            round_ns_ = now;
             there_ = false;
         }
         now_ = now;
         ++frame_;
-        new_ = again_ = 0;
+        new_ = again_ = retried_ = 0;
         last_ = nullptr;
         if (!there_) there_ = epoch && source_ && source_->geometry(epoch, &geo_) && geo_.cell > 0;
+        // The blocks in use grow old together and are read again together: half a roof that is gone and half of it that is
+        // still remembered would be a hole with rock round it, and the view would jump for as long as that lasts.
+        if (there_ && now - round_ns_ >= kFreshNs) {
+            round_ns_ = now;
+            for (Block& b : blocks_)
+                if (b.used && b.used + 1 == frame_ && b.loaded && again_ < kNewPerFrame) ++again_, fetch(&b);
+        }
         return there_;
     }
 
@@ -93,7 +102,7 @@ public:
 
     // What the game was asked for so far (the log and the tests).
     uint64_t reads() const { return reads_; }
-    uint32_t reads_this_frame() const { return new_ + again_; }
+    uint32_t reads_this_frame() const { return new_ + again_ + retried_; }
 
 private:
     static constexpr uint32_t kSets = 32, kWays = 4;
@@ -128,9 +137,10 @@ private:
             Block& b = set[i];
             if (b.used && b.at[0] == x && b.at[1] == y && b.at[2] == z) {
                 b.used = frame_;
-                if (now_ - b.read_ns >= (b.loaded ? kFreshNs : kRetryNs) && again_ < kAgainPerFrame) {
-                    ++again_;
-                    fetch(&b);
+                if (b.loaded) {
+                    if (now_ - b.read_ns >= kFreshNs && again_ < kNewPerFrame) ++again_, fetch(&b);  // back in use after a while
+                } else if (now_ - b.read_ns >= kRetryNs && retried_ < kRetryPerFrame) {
+                    ++retried_, fetch(&b);
                 }
                 return last_ = &b;
             }
@@ -161,9 +171,9 @@ private:
     VoxelGeometry geo_{};
     uint32_t epoch_ = 0;
     bool there_ = false;
-    int64_t now_ = 0;
+    int64_t now_ = 0, round_ns_ = 0;
     uint64_t frame_ = 0, reads_ = 0;
-    uint32_t new_ = 0, again_ = 0;
+    uint32_t new_ = 0, again_ = 0, retried_ = 0;
     const Block* last_ = nullptr;
     Block blocks_[kSets * kWays];  // about 70 KB
 };

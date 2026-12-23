@@ -419,11 +419,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
             carry(&r.release_from, &r.release_hold, t);
-            if (t) out->hold = r.release_hold, out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, natural_had_override, now);
+            if (t) out->hold = r.release_hold, out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, nullptr, natural_had_override, now);
             else {
                 // gone: the view it leaves stays where it is, as near as rock held it in the last frame
                 p.adrift.store(true, std::memory_order_release);
-                if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held;
+                if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held, r.release_moved = {};
             }
         }
         const double w = q.blend_out_ms ? smoothstep(static_cast<double>(now - r.release_start_ns) / 1e6 / q.blend_out_ms) : 1.0;
@@ -434,7 +434,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         }
         // the view it leaves moves with its target: it stays clear of rock on the way too (the game's own does by itself)
         View left = r.release_from;
-        left.position = closer_.keep(&out->closer, left.position, began);
+        // and moves with its turning point when that meets rock on the way
+        if (out->closer.on && began) r.release_shift = out->closer.state.shift;
+        if (out->closer.on) r.release_moved = out->closer.state.shift - r.release_shift;
+        left.position = closer_.keep(&out->closer, left.position + r.release_moved, began);
         r.release_left = left.position, r.release_left_held = out->closer.state.held;
         out->view = mix(left, natural, w);
         out->held = (r.release_held + out->closer.state.held) * (1 - w);
@@ -465,7 +468,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             }
             // out of rock: first the point the camera turns around, and the camera with it
             const Vec3 pivot = a.position + rotate(a.rotation, {0, 0, 1}) * static_cast<double>(q.profile.distance);
-            out->closer = closer_.turn(q, t->entity, pt, &pivot, natural_had_override, now);
+            out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, natural_had_override, now);
             if (first) r.opens = q.blend_in_ms && out->closer.fresh;
             a.position = a.position + out->closer.state.shift;
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);

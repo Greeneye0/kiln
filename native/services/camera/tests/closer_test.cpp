@@ -59,21 +59,26 @@ void test_reads() {
     for (int i = 0; i < 30; ++i) f->begin(1, now += 16 * kMs), f->solid({101, 51, 101});
     CHECK(w.reads == 1);  // kept
     open = true;          // somebody digs: seen within half a second
-    f->begin(1, now += 20 * kMs), CHECK(f->solid({101, 51, 101}) == 0 && w.reads == 2);
+    f->begin(1, now += 20 * kMs);
+    CHECK(f->solid({101, 51, 101}) == 0 && w.reads == 2);
     // a block that is not loaded is air, asked for again after a quarter of a second, and what was known of one stays
     w.loaded = [](double x, double) { return x < 200; };
     open = false;
-    f->begin(1, now += 600 * kMs), CHECK(f->solid({101, 51, 101}) == 1);
+    f->begin(1, now += 600 * kMs);
+    CHECK(f->solid({101, 51, 101}) == 1);
     CHECK(f->solid({301, 51, 101}) == 0);
     w.loaded = [](double, double) { return false; };
     open = true;
-    f->begin(1, now += 600 * kMs), CHECK(f->solid({101, 51, 101}) == 1);
+    f->begin(1, now += 600 * kMs);
+    CHECK(f->solid({101, 51, 101}) == 1);
     w.loaded = [](double, double) { return true; };
     open = false;
-    f->begin(1, now += 100 * kMs), CHECK(f->solid({301, 51, 101}) == 1);
+    f->begin(1, now += 100 * kMs);
+    CHECK(f->solid({301, 51, 101}) == 1);
     // another world: nothing of the old one
     open = true;
-    f->begin(2, now), CHECK(f->solid({101, 51, 101}) == 0);
+    f->begin(2, now);
+    CHECK(f->solid({101, 51, 101}) == 0);
     // a frame reads so many blocks and no more; the rest is air until the next one
     open = false;
     const uint64_t before = w.reads;
@@ -81,11 +86,38 @@ void test_reads() {
     int solid = 0;
     for (int i = 0; i < 100; ++i) solid += f->solid({1001.0 + 4 * i, 51, 101}) == 1;
     CHECK(solid == static_cast<int>(VoxelField::kNewPerFrame) && w.reads - before == VoxelField::kNewPerFrame);
-    // many blocks grown old at once: two of them per frame
     CHECK(f->reads_this_frame() == VoxelField::kNewPerFrame);
-    f->begin(2, now += 700 * kMs);
-    for (int i = 0; i < 8; ++i) f->solid({1001.0 + 4 * i, 51, 101});
-    CHECK(f->reads_this_frame() <= VoxelField::kAgainPerFrame + 8);
+    // blocks in use are read again together: what changed in several of them at once is seen in one frame, not bit by bit
+    const auto count = [&] {
+        int n = 0;
+        for (int i = 0; i < 8; ++i) n += f->solid({1001.0 + 4 * i, 51, 101}) == 1;
+        return n;
+    };
+    // (they came into use one after the other)
+    f->begin(3, now);
+    for (int i = 0; i < 8; ++i) {
+        f->begin(3, now += 30 * kMs);
+        for (int k = 0; k <= i; ++k) f->solid({1001.0 + 4 * k, 51, 101});
+    }
+    CHECK(count() == 8);
+    int seen_at = -1;
+    open = true;
+    for (int i = 0; i < 40; ++i) {
+        f->begin(3, now += 16 * kMs);
+        const int n = count();
+        CHECK(n == 0 || (n == 8 && seen_at < 0));
+        if (!n && seen_at < 0) {
+            seen_at = i;
+            CHECK(f->reads_this_frame() == 8);
+        }
+    }
+    CHECK(seen_at > 0 && seen_at < 32);
+    // one that was not looked at for a while is read when it is needed again
+    open = false;
+    f->begin(3, now += 100 * kMs), f->solid({1001, 51, 101});
+    f->begin(3, now += 300 * kMs), f->solid({1001, 51, 101});
+    f->begin(3, now += 300 * kMs);
+    CHECK(f->solid({1005, 51, 101}) == 1);
 }
 
 void test_way() {
@@ -111,6 +143,15 @@ void test_way() {
     f->begin(2, 0);
     CHECK(free_pivot(f.get(), ball, {100, 51.5, 100}, {100, 50, 100}, &at) && near(at.y, 50.7, 0.03) && at.x == 100 && at.z == 100);
     CHECK(free_pivot(f.get(), ball, {100, 50.2, 100}, {100, 50, 100}, &at) && at.y == 50.2);
+    // a roof of half a metre, the turning point free above it, or a wall between the target and a point beside it: not beyond
+    w.at = [](double x, double y, double) { return (y > 51 && y < 51.5) || (x > 102 && x < 102.5) ? kWall : kAir; };
+    f->begin(5, 0);
+    CHECK(!ball.touches(f.get(), {100, 52.5, 100}) && free_pivot(f.get(), ball, {100, 52.5, 100}, {100, 50, 100}, &at) && near(at.y, 50.7, 0.03));
+    CHECK(free_pivot(f.get(), ball, {104, 50, 100}, {100, 50, 100}, &at) && near(at.x, 101.7, 0.03) && at.y == 50);
+    // a target that stands on its ground: the way begins above that
+    w.at = [](double, double y, double) { return y < 50 ? kRock : kAir; };
+    f->begin(6, 0);
+    CHECK(ball.touches(f.get(), {100, 50, 100}) && free_pivot(f.get(), ball, {100, 51.5, 100}, {100, 50, 100}, &at) && at.y == 51.5);
     w.at = [](double, double y, double) { return y < 51 ? kRock : kAir; };
     f->begin(3, 0);
     CHECK(free_pivot(f.get(), ball, {100, 50.4, 100}, {100, 50, 100}, &at) && near(at.y, 51.3, 0.03));
@@ -155,7 +196,7 @@ void test_least() {
     f->begin(1, 0);
     Vec3 p = clear_view(f.get(), ball, c, start, asked, 0, true, false, &s);
     CHECK(near(from_start(p), 1.5, 1e-6) && near(s.held, 6.5, 1e-6));
-    s.held = 7.75, s.held_speed = 0;  // it stood at 0.25 m
+    s.held = 7.75, s.held_speed = 0, s.reached = 0.25;  // it stood there
     double before = 0.25;
     for (int i = 0; i < 120; ++i) {
         p = clear_view(f.get(), ball, c, start, asked, 0.016, false, false, &s);

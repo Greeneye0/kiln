@@ -1613,10 +1613,11 @@ struct CloserRig : Rig {
         q.closer = KilnCameraCloser{KILN_CAMERA_CLOSER_BALL_METRES, KILN_CAMERA_CLOSER_LEAST_METRES, KILN_CAMERA_CLOSER_IN_MS, KILN_CAMERA_CLOSER_OUT_MS};
         return q;
     }
-    KilnCameraLease show(const KilnCameraRequest& q) {
+    KilnCameraLease show(const KilnCameraRequest& q, KilnOwner owner = 30) {
         Result r;
-        const KilnCameraLease lease = apply(30, q, &r);
+        const KilnCameraLease lease = apply(owner, q, &r);
         pre(), frame(0), pre();
+        if (!r.seen || !r.r.ok) std::fprintf(stderr, "  show: answered %d, reason %u\n", r.seen, r.r.reason_code);
         CHECK(r.seen && r.r.ok);
         return lease;
     }
@@ -1672,9 +1673,21 @@ void test_closer_tight_and_wide() {
 }
 
 void test_closer_never_in_rock() {
-    // backwards into a wall at 20 m/s, a slow frame in between: no frame shows the inside of the wall
+    const auto wall = [](double, double, double z) { return z < 80 ? kRock : kAir; };
+    // backwards into a wall, a slow frame in between: no frame shows the inside of the wall. At 45 m/s it comes nearer
+    // faster than the 50 ms the camera takes to come closer would allow.
+    {
+        CloserRig f;
+        f.world_cells.at = wall;
+        f.show(f.follow());
+        while (f.creature.z > 82) {
+            f.move({100, 50, std::fmax(f.creature.z - 0.045 * 16, 82)});
+            f.tick();
+            CHECK(f.solid(f.position()) < 0.5);
+        }
+    }
     CloserRig g;
-    g.world_cells.at = [](double, double, double z) { return z < 80 ? kRock : kAir; };
+    g.world_cells.at = wall;
     g.show(g.follow());
     for (int i = 0; i < 56; ++i) {
         const double ms = i % 9 == 8 ? 100 : 16;
@@ -1701,13 +1714,13 @@ void test_closer_turning_point_in_rock() {
     g.world_cells.at = [&](double, double y, double) { return roof && y > 51 ? kRock : kAir; };
     g.show(g.follow());
     CHECK(near(g.position(), {100, 50.7, 92}, 0.03));
-    // out of there: the camera goes up softly
+    // out of there: the camera goes up softly, and only up
     roof = false;
-    double before = g.position().y;
+    Vec3 before = g.position();
     for (int i = 0; i < 120; ++i) {
         g.tick();
-        CHECK(g.position().y - before < 0.05);
-        before = g.position().y;
+        CHECK(length(g.position() - before) < 0.05 && g.position().y > before.y - 1e-9);
+        before = g.position();
     }
     CHECK(near(g.position(), {100, 51.5, 92}, 0.001));
     // under a roof again
@@ -1719,6 +1732,66 @@ void test_closer_turning_point_in_rock() {
     h.world_cells.at = [](double, double, double) { return kRock; };
     h.show(h.follow());
     CHECK(near(h.position(), {100, 51.5, 92}, 1e-6));
+}
+
+void test_closer_low_roof() {
+    // A roof 1 m over the creature, half a metre under the point its camera turns around: flown in under and out again,
+    // slowly and in a dive, with a level view and from above. Nothing here changes but the creature's place.
+    for (double speed : {5.0, 20.0, 45.0})
+        for (double down : {0.0, 0.02, 0.2}) {  // half the angle: level, 2 and 23 degrees
+            CloserRig g;
+            g.world_cells.at = [](double, double y, double z) { return y > 51 && y < 60 && z > 100 && z < 160 ? kRock : kAir; };
+            g.set_stock(100, 55, 82, {std::sin(down), 0, 0, std::cos(down)});
+            g.move({100, 50, 90});
+            g.show(g.follow());
+            const Vec3 open = g.position() - g.creature;
+            Vec3 before = open;
+            const auto step = [&](double z) {
+                g.move({100, 50, z});
+                g.tick();
+                CHECK(g.solid(g.position()) < 0.5);
+                const Vec3 at = g.position() - g.creature;
+                const double d = length(at - before);
+                before = at;
+                CHECK(-at.z > 1.3);  // never in the rider's neck: 1.5 m of way, also where the view from above meets the roof
+                return d;
+            };
+            double z = 90, in = 0, under = 0, out = 0;
+            for (; z < 200; z += speed * 0.016) {
+                const double d = step(z);
+                double& most = z < 112 ? in : z < 159.5 ? under : out;
+                most = std::fmax(most, d);
+            }
+            for (int i = 0; i < 150; ++i) out = std::fmax(out, step(z));
+            if (!(under < 0.05 && out < (down == 0 ? 0.05 : 0.45))) std::fprintf(stderr, "  %.0f m/s, %.2f: in %.3f, under %.3f, out %.3f\n", speed, down, in, under, out);
+            if (down == 0) CHECK(in < 0.55);  // down with the turning point, and not nearer
+            CHECK(under < 0.05);
+            CHECK(out < (down == 0 ? 0.05 : 0.45));  // softly up, and back
+            CHECK(near(before, open, 0.002));
+        }
+    // the End of a lease on the way in: the view it leaves goes down with its turning point too
+    CloserRig g;
+    g.world_cells.at = [](double, double y, double z) { return y > 51 && y < 60 && z > 100 && z < 160 ? kRock : kAir; };
+    const auto fly = [&](double z) {
+        g.move({100, 50, z});
+        g.set_stock(100, 50.6, z - 4);
+        g.tick();
+    };
+    g.move({100, 50, 95});
+    g.set_stock(100, 50.6, 91);
+    const KilnCameraLease lease = g.show(g.follow(8, 0, 800));
+    double z = 95;
+    for (; z < 99; z += 0.32) fly(z);
+    Result r;
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    Vec3 before = g.position() - g.creature;
+    for (int i = 0; i < 60; ++i, z += 0.32) {
+        fly(z);
+        const Vec3 at = g.position() - g.creature;
+        CHECK(length(at - before) < 0.55 && at.y < before.y + 1e-6);
+        before = at;
+    }
+    CHECK(r.seen && r.r.ok && near(before, {0, 0.6, -4}, 1e-6));
 }
 
 void test_closer_thin_pole() {
@@ -1778,7 +1851,7 @@ void test_closer_cave_mouth() {
         CHECK(near(g.position() - g.creature, open, 0.002));
         std::printf("  cave mouth at 45 m/s, %.0f frames a second: %.2f blocks read a frame, at most %u; nearest %.2f m\n", fps,
                     static_cast<double>(g.world_cells.reads - reads) / frames, most, nearest);
-        CHECK(most <= 16);
+        CHECK(most <= 32);  // all that are in use, twice a second; new ones in between
     }
 }
 
@@ -1791,14 +1864,14 @@ void test_closer_blends_and_takeover() {
     double before = g.position().z;
     for (int i = 0; i < 60; ++i) {
         g.tick();
-        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.12);
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.2);  // the blend itself: 12 m/s at its fastest
         before = g.position().z;
     }
     CHECK(near(g.position(), {100, 51.5, 95.3}, 0.02) && near(g.held(), 3.3, 0.02));
     // a second lease over it, with a blend: from where the camera is
     KilnCameraRequest q = g.follow(12, 400);
     q.priority = 5;
-    g.show(q);
+    g.show(q, 31);
     for (int i = 0; i < 60; ++i) {
         g.tick();
         CHECK(near(g.position().z, 95.3, 0.03));
@@ -1807,7 +1880,7 @@ void test_closer_blends_and_takeover() {
     // and one without a blend, that asks for less than there is room for: at once, as asked
     q = g.follow(3);
     q.priority = 6;
-    const KilnCameraLease last = g.show(q);
+    const KilnCameraLease last = g.show(q, 32);
     for (int i = 0; i < 3; ++i) g.tick();
     CHECK(near(g.position().z, 97, 0.7));
     for (int i = 0; i < 90; ++i) g.tick();
@@ -1816,15 +1889,15 @@ void test_closer_blends_and_takeover() {
     Result r;
     KilnCameraRequest more = g.follow(9, 200, 0);
     more.priority = 6;
-    CHECK(g.core.update(30, last, KILN_CAMERA_PRESERVE_TIMELINE, &more, &on_done, &r, kOnClient) == KILN_OK);
+    CHECK(g.core.update(32, last, KILN_CAMERA_PRESERVE_TIMELINE, &more, &on_done, &r, kOnClient) == KILN_OK);
     before = g.position().z;
     for (int i = 0; i < 40; ++i) {
         g.tick();
-        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.25);
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.73);  // 6 m in 200 ms
         before = g.position().z;
     }
     CHECK(r.seen && r.r.ok && near(g.position().z, 95.3, 0.02));
-    CHECK(g.core.end(30, last, &on_done, &r, kOnClient) == KILN_OK);
+    CHECK(g.core.end(32, last, &on_done, &r, kOnClient) == KILN_OK);
     g.tick(), g.tick();
     CHECK(g.pose_is_stock());
 }
@@ -2231,6 +2304,7 @@ int main(int argc, char** argv) {
                  {"closer_tight", test_closer_tight_and_wide},
                  {"closer_rock", test_closer_never_in_rock},
                  {"closer_pivot", test_closer_turning_point_in_rock},
+                 {"closer_roof", test_closer_low_roof},
                  {"closer_pole", test_closer_thin_pole},
                  {"closer_cave", test_closer_cave_mouth},
                  {"closer_blends", test_closer_blends_and_takeover},

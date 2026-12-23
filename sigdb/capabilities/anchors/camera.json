@@ -19,7 +19,7 @@
     "native/services/camera/local.cpp:364-388": "const bool snapshot_row",
     "native/services/camera/local.cpp:383": "selection = install_select",
     "native/services/camera/local.cpp:386": "captured = install_capture",
-    "native/services/camera/render_tx.cpp:601": "closer_.begin(can_write",
+    "native/services/camera/render_tx.cpp:611": "closer_.begin(can_write",
     "native/services/camera/voxel_source.cpp:90-118": "bool setup(const KilnApi"
   }
 }

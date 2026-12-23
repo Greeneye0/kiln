@@ -203,6 +203,7 @@ private:
         double release_held = 0;
         Vec3 release_left;             //   where the last frame stood on that side of the blend
         double release_left_held = 0;  //   and how much nearer rock held it there
+        Vec3 release_shift, release_moved;  // COLLISION_CLOSER: its turning point's shift then, and how far that has gone since
     };
     struct Output {
         View view;

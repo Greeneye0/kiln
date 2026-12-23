@@ -247,8 +247,11 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: profile, Durati
   for as long as it is there.
 - **`LeastMetres`** keeps the camera from sitting in the target's neck: behind a thin obstacle it stays at that distance
   even though the obstacle is then in the view. It gives way when the place at that distance is in rock too.
-- **The pivot in rock** (a roof right over the rider's head): the pivot comes down from there to the nearest clear place
-  on the way to the target, and the camera is held from that one.
+- **The pivot in rock or behind it** (a roof right over the rider's head, an offset to the side with a wall in between):
+  the pivot stops on the way from the target to where the profile puts it, before the first rock, and the camera moves
+  along with it. Under a low ceiling and seen from above it comes as far down as `LeastMetres` needs. It goes back within
+  `Out`, and only when there is room behind the camera's new place too: leaving a low cave, the camera stays low until
+  the roof is behind it.
 - **What is in the way:** terrain and building blocks. Not in the way: water, creatures, riders, players, and props
   (trees, doors, furniture). Ground the client has not loaded yet is not in the way either.
 - **A target all in rock** gets the camera where the profile puts it: there is no clear place to hold it at.
