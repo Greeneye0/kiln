@@ -447,7 +447,7 @@
       "removeTitle": "Supprimer {name} ?",
       "removeBody": "Sa protection prend fin tout de suite.",
       "removed": "{name} supprimée",
-      "empty": "Aucune zone protégée. Ajoutez-en une ici, ou faites un clic droit sur la carte et choisissez « Protéger une zone ».",
+      "empty": "Aucune zone protégée. Ajoutez-en une ici, ou faites un clic droit sur la carte et choisissez « Protéger une zone ici… ».",
       "changeName": "Modifier {name}",
       "addZoneTitle": "Ajouter une zone",
       "formHint": "Kiln les refuse dans le code même du jeu. Toutes les actions n'ont pas encore été essayées en vraie partie.",

@@ -5,7 +5,7 @@
 // AlphaNovaLight): name, level, position, abandoned and "Show on the map", from altars_list joined by entity
 // (map/altars.ts baseAltarLines).
 import { ChevronRight, Flame, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPos } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
@@ -13,7 +13,7 @@ import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError,
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { ALTARS_KILN, baseAltarLines, type AltarsResult, type BaseAltarLine } from "../map/altars";
-import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, cx, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, cx, fmtAgo, fmtPos, toastError, toastOk, useContentWidths } from "../ui";
 import { useMapFocus } from "../zones";
 import { Tile } from "../pick/icons";
 import { Name, prettyDebugName } from "../pick/names";
@@ -110,6 +110,9 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [sort, setSort] = useState<0 | 1 | -1>(0);
   const rows = sort ? [...bases].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") * sort) : bases;
+  // the Edit column is as wide as its button in this language (admin.css --act)
+  const box = useRef<HTMLDivElement>(null);
+  const act = useContentWidths(box).act;
   const show = (l: BaseAltarLine) => {
     if (!l.pos) return;
     focus({ x: l.pos.x, z: l.pos.z, zoom: 6, ...(l.entity != null ? { altar: l.entity } : {}) });
@@ -118,7 +121,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
   return (
     <Card title={t("admin.bases.listTitle")} sub={t("admin.bases.listSub")}>
       {error ? <div className="k-error-text">{error}</div> : null}
-      <div className={cx("ka-bases", canSet && "can-edit")} role="table" aria-label={t("admin.bases.listTitle")}>
+      <div ref={box} className={cx("ka-bases", canSet && "can-edit")} style={act ? ({ "--act": `${act}px` } as CSSProperties) : undefined} role="table" aria-label={t("admin.bases.listTitle")}>
         <div className="ka-bases-head" role="row">
           <div role="columnheader" aria-sort={sort === 1 ? "ascending" : sort === -1 ? "descending" : undefined}>
             <button type="button" title={t("admin.bases.sortByName")} onClick={() => setSort(sort === 0 ? 1 : sort === 1 ? -1 : 0)}>{t("admin.bases.name")}{sort ? <i className="k-dia" aria-hidden /> : null}</button>
@@ -165,7 +168,7 @@ function BaseRow({ base: b, lines, listed, open, onToggle, owner, founder, onEdi
         <div role="cell" className="ka-base-owner" data-label={t("admin.bases.owner")}>{owner}</div>
         <div role="cell" className="ka-base-founder" data-label={t("admin.bases.founder")}>{founder ?? <span className="k-muted">{t("admin.bases.unknown")}</span>}</div>
         <div role="cell" className="ka-base-prot">{b.protect.on ? <Badge tone={b.zone?.active === false ? "warn" : "ok"}>{t("admin.bases.protected")}</Badge> : <Badge>{t("admin.bases.open")}</Badge>}</div>
-        {onEdit ? <div role="cell" className="ka-base-act"><Button size="s" variant="ghost" onClick={onEdit}>{t("admin.bases.edit")}</Button></div> : null}
+        {onEdit ? <div role="cell" className="ka-base-act" data-fit="act"><div className="k-fit"><Button size="s" variant="ghost" onClick={onEdit}>{t("admin.bases.edit")}</Button></div></div> : null}
       </div>
       {lines.length ? (
         // closed, the lines are in the page but not shown nor reachable (admin.css .ka-fold): the row opens and shuts smoothly
@@ -261,16 +264,16 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
   const remove = useAdminCall<LockedObject[]>("objects_remove", { invalidates: ["objects_list"], onSuccess: () => toastOk(t("admin.bases.unlocked")), onError: (e) => toastError(e) });
   return (
     <Card title={t("admin.bases.locksTitle")} sub={limitWords(LIMITS.objects, (max) => t("admin.bases.locksSub", { n: objects.length, max }), () => t("admin.bases.locksCount", { count: objects.length }))} actions={canLock ? <Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button> : null}>
-      <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420}
+      <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420} scrollX
         empty={<EmptyState title={t("admin.bases.noLocks")} hint={t("admin.bases.noLocksHint")} />}
         columns={[
-          { key: "n", header: t("admin.bases.object"), render: (o) => <span><b>{o.label || <Name label={objectLabel(o)} />}</b> {o.label ? <span className="k-hint"><Name label={objectLabel(o)} /></span> : null}</span> },
+          { key: "n", header: t("admin.bases.object"), width: "minmax(160px, 1fr)", render: (o) => <span><b>{o.label || <Name label={objectLabel(o)} />}</b> {o.label ? <span className="k-hint"><Name label={objectLabel(o)} /></span> : null}</span> },
           { key: "p", header: t("admin.bases.where"), width: "150px", render: (o) => <span className="k-mono">{fmtPos(o.pos)}</span> },
-          { key: "o", header: t("admin.bases.owner"), render: (o) => ownerText(o.team, o.players, teams, names) },
-          { key: "d", header: t("admin.bases.refuses"), render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
+          { key: "o", header: t("admin.bases.owner"), width: "minmax(90px, 1fr)", render: (o) => ownerText(o.team, o.players, teams, names) },
+          { key: "d", header: t("admin.bases.refuses"), width: "minmax(90px, 1fr)", render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
           { key: "s", header: t("admin.bases.state"), width: "130px", render: (o) => (o.entity != null ? <Badge tone="ok">{t("admin.bases.locked")}</Badge> : <Badge tone="warn" title={o.missingSince ? fmtAgo(o.missingSince) : undefined}>{t("admin.bases.missing")}</Badge>) },
           ...(canLock || canUnlock ? [{
-            key: "x", header: "", width: "150px", render: (o: LockedObject) => (
+            key: "x", header: "", width: "content", render: (o: LockedObject) => (
               <span className="ka-row-actions">
                 {canLock ? <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button> : null}
                 {canUnlock ? <Button size="s" variant="ghost" onClick={async () => {

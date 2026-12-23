@@ -561,7 +561,7 @@
       "removeTitle": "Rimuovere {name}?",
       "removeBody": "La sua protezione finisce subito.",
       "removed": "{name} rimossa",
-      "empty": "Nessuna zona protetta. Aggiungine una qui, o clicca col destro sulla mappa e scegli Proteggi un'area.",
+      "empty": "Nessuna zona protetta. Aggiungine una qui, o clicca col destro sulla mappa e scegli “Nuova zona qui…”.",
       "changeName": "Modifica {name}",
       "addZoneTitle": "Aggiungi una zona",
       "formHint": "Kiln rifiuta queste azioni nel codice stesso del gioco. Non tutte le azioni sono state ancora provate in una partita vera.",

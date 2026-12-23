@@ -182,10 +182,10 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
   return (
     <Card title={t("admin.spawners.listTitle")} sub={t("admin.spawners.listSub")} actions={canSet ? <Button size="s" disabled={rows.length >= LIMITS.spawners} onClick={() => onEdit("new")}>{t("admin.spawners.add")}</Button> : null}>
       {error ? <div className="k-error-text">{error}</div> : null}
-      <Table aria-label={t("admin.spawners.listTitle")} rows={rows} rowKey={(s) => s.id} maxHeight={460}
+      <Table aria-label={t("admin.spawners.listTitle")} rows={rows} rowKey={(s) => s.id} maxHeight={460} scrollX
         empty={<EmptyState title={t("admin.spawners.noneTitle")} hint={t("admin.spawners.noneHint")} />}
         columns={[
-          { key: "n", header: t("admin.spawners.name"), render: (s) => <span><b>{s.name}</b> <span className="k-hint" title={s.what}><Name label={creature(s.what)} /></span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
+          { key: "n", header: t("admin.spawners.name"), width: "minmax(160px, 1fr)", render: (s) => <span><b>{s.name}</b> <span className="k-hint" title={s.what}><Name label={creature(s.what)} /></span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
           { key: "w", header: t("admin.spawners.where"), width: "150px", render: (s) => (s.place ? <Badge>{s.place}</Badge> : <span className="k-mono">{fmtPos(s.pos)}</span>) },
           { key: "a", header: t("admin.spawners.alive"), width: "90px", align: "right", render: (s) => `${s.status.alive} / ${s.count}` },
           {
@@ -198,7 +198,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
           { key: "r", header: t("admin.spawners.nextRespawn"), width: "110px", render: (s) => when(s.status.nextRespawnAt, now) },
           ...(canSet ? [{ key: "on", header: "", width: "60px", render: (s: Spawner) => <Toggle aria-label={t("admin.spawners.enabled")} checked={s.enabled} onChange={(on) => toggle(s, on)} /> }] : []),
           ...(canSet || canReset || canRemove ? [{
-            key: "x", header: "", width: "210px", render: (s: Spawner) => (
+            key: "x", header: "", width: "content", render: (s: Spawner) => (
               <span className="ka-row-actions">
                 {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(s)}>{t("admin.spawners.edit")}</Button> : null}
                 {canReset ? <Button size="s" variant="ghost" onClick={() => reset.mutate({ id: s.id })}>{t("common.reset")}</Button> : null}
@@ -292,13 +292,13 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
         {hasTp && places.length ? (
           <div className="ka-inline"><span className="k-hint">{t("admin.spawners.teleportWho")}</span><PlayerSelect value={who} onChange={setWho} players={players} /></div>
         ) : null}
-        <Table aria-label={t("admin.spawners.placesTitle")} rows={places} rowKey={(p) => p.name} maxHeight={300}
+        <Table aria-label={t("admin.spawners.placesTitle")} rows={places} rowKey={(p) => p.name} maxHeight={300} scrollX
           empty={<EmptyState title={t("admin.spawners.noPlaces")} hint={t("admin.spawners.noPlacesHint")} />}
           columns={[
-            { key: "n", header: t("admin.spawners.placeName"), render: (p) => <span><b>{p.name}</b> {p.note ? <span className="k-hint">{p.note}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+            { key: "n", header: t("admin.spawners.placeName"), width: "minmax(160px, 1fr)", render: (p) => <span><b>{p.name}</b> {p.note ? <span className="k-hint">{p.note}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
             { key: "p", header: t("admin.spawners.position"), width: "150px", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
             {
-              key: "x", header: "", width: "190px", render: (p) => (
+              key: "x", header: "", width: "content", render: (p) => (
                 <span className="ka-row-actions">
                   {hasTp ? <Button size="s" variant="ghost" disabled={who == null} onClick={() => who != null && tp.mutate({ entity: who, ...p.pos })}>{t("admin.spawners.teleport")}</Button> : null}
                   {canRemove ? <Button size="s" variant="ghost" onClick={async () => {

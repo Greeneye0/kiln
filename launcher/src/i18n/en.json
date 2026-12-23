@@ -548,7 +548,7 @@
       "removeTitle": "Remove {name}?",
       "removeBody": "Its protection ends at once.",
       "removed": "Removed {name}",
-      "empty": "No protection zones. Add one here, or right-click the map and pick Protect an area.",
+      "empty": "No protection zones. Add one here, or right-click the map and pick “New zone here…”.",
       "changeName": "Change {name}",
       "addZoneTitle": "Add a zone",
       "formHint": "Kiln refuses these in the game's own code. Not every action has been tried in a real game yet.",

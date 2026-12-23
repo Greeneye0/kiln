@@ -25,7 +25,7 @@ export type { Tone, StatusPillProps, BannerProps } from "../../ui/StatusPill";
 export { EmptyState, Skeleton } from "../../ui/EmptyState";
 export { Tabs, NavTabs, Segmented } from "../../ui/Tabs";
 export type { TabItem, NavTabItem } from "../../ui/Tabs";
-export { Table, NameId } from "../../ui/Table";
+export { Table, NameId, useContentWidths } from "../../ui/Table";
 export type { Column, TableProps } from "../../ui/Table";
 export { Field, TextInput, TextArea, Select, NumberInput, Slider, Toggle, WellInput, FlameToggle, escClearsFilter } from "../../ui/Form";
 export type { FieldProps, ToggleProps, SliderProps, SelectProps, NumberInputProps, WellInputProps } from "../../ui/Form";

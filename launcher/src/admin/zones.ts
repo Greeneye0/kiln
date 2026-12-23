@@ -227,7 +227,7 @@ export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string
 /** A zone the Zones page sends to the map to be shaped there ("Shape it on the map": its box with handles). */
 export const useMapZoneEdit = create<{ name: string | null; set: (name: string | null) => void }>((set) => ({ name: null, set: (name) => set({ name }) }));
 
-/** A centre picked on the map for the Zones form ("Protect an area here…"). */
+/** A centre picked on the map for the Zones form ("New zone here…"). */
 export const useZoneDraft = create<{ draft: AdminPos | null; set: (p: AdminPos | null) => void }>((set) => ({ draft: null, set: (draft) => set({ draft }) }));
 
 /** Where the map goes when it opens (other pages: "Show on map"). `altar`: that Flame Altar's pin flashes (its entity). */
