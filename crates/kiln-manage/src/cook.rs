@@ -1261,22 +1261,16 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
     }
     let Ok(range) = VersionRange::try_parse(range) else { return false };
     match by.and_then(SemVersion::try_parse) {
-        Some(by) => asks_more_than(&range, &by),
+        Some(by) => range.asks_newer_kiln(&by),
         None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
     }
-}
-
-/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it. Mod updates say
-/// "needs a newer Kiln" by it too (`updates::apply`).
-pub(crate) fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
-    !range.satisfies_kiln(has) && !range.admits_kiln_before(has)
 }
 
 /// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
 /// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
 fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
     let (text, has) = (range?, has?);
-    asks_more_than(&VersionRange::try_parse(text).ok()?, has)
+    VersionRange::try_parse(text).ok()?.asks_newer_kiln(has)
         .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
 }
 

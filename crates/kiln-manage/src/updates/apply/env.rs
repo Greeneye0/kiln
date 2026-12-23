@@ -153,9 +153,9 @@ pub(in crate::updates) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String,
 }
 
 /// The `kiln` range of a Library entry that asks for a newer Kiln than one of `games` has: exactly the mods a cook lets
-/// wait for an update of Kiln ([`crate::cook::asks_more_than`]).
+/// wait for an update of Kiln ([`VersionRange::asks_newer_kiln`]).
 pub(super) fn needs_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> Option<String> {
-    kiln_range_where(&manifest(dirs, r)?, games, crate::cook::asks_more_than)
+    kiln_range_where(&manifest(dirs, r)?, games, VersionRange::asks_newer_kiln)
 }
 
 /// The `kiln` range of `manifest` that the loader refuses in one of `games`: it asks for a newer Kiln or an older one.

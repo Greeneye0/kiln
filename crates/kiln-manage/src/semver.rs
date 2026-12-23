@@ -364,6 +364,12 @@ impl VersionRange {
         starts.iter().any(|v| v.compare(first) == Ordering::Less && self.satisfies_kiln(v))
     }
 
+    /// Whether a `kiln` dependency with this range asks for a newer Kiln than `has`: it takes neither `has` nor any Kiln
+    /// before it. Such a mod waits for an update of Kiln (a cook, a mod update).
+    pub fn asks_newer_kiln(&self, has: &SemVersion) -> bool {
+        !self.satisfies_kiln(has) && !self.admits_kiln_before(has)
+    }
+
     pub fn is_any(&self) -> bool {
         self.sets.iter().any(|s| s.is_empty())
     }
