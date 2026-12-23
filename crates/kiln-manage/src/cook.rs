@@ -1514,9 +1514,17 @@ impl CookRun {
     }
 }
 
-/// The end of what the tools said, as a player reads it: the last lines, without the lines that only count clips.
+/// A line that only counts what a tool makes: `modelcook: model 41 of 228`, `animcook: clip 120 of 449`.
+fn only_counts(line: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    line.split_once(": ").is_some_and(|(_, rest)| {
+        matches!(rest.split(' ').collect::<Vec<_>>()[..], ["model" | "clip", n, "of", all] if number(n) && number(all))
+    })
+}
+
+/// The end of what the tools said, as a player reads it: the last lines, without the lines that only count models or clips.
 pub fn error_text(text: &str, why: &str) -> String {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty() && !only_counts(l)).collect();
     let tail: Vec<&str> = lines.iter().rev().take(12).rev().copied().collect();
     if tail.is_empty() { why.to_string() } else { tail.join("\n") }
 }
@@ -1757,6 +1765,10 @@ mod tests {
         assert!(e.ends_with("modelcook: input bronze: not in the game (game update or wrong side?)"), "{e}");
         assert_eq!(e.lines().count(), 12);
         assert_eq!(error_text("  \n", "the cook failed without a word"), "the cook failed without a word");
+        // the lines that count models and clips are progress: they would push out what helps
+        let counted = "modelcook: warning: no uv set\n".to_string() + &(1..=40).map(|i| format!("modelcook: model {i} of 228\nanimcook: clip {i} of 449\n")).collect::<String>()
+            + "modelcook: model 9 of the horse has no material\nmodelcook: src/a.glb: no such file\n";
+        assert_eq!(error_text(&counted, "x"), "modelcook: warning: no uv set\nmodelcook: model 9 of the horse has no material\nmodelcook: src/a.glb: no such file");
     }
 
     #[test]
