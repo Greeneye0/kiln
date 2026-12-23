@@ -127,7 +127,7 @@
       "writes": [
         {
           "what": "Chooses whether a rider's ride may take the flight authority of the creature under them; the writes are creature_control.flight's",
-          "at": "native/services/creature_control/flight.cpp:219-222"
+          "at": "native/services/creature_control/flight.cpp:220-223"
         }
       ],
       "api": ["RideSeats.TakeOff", "RideSeat.Flight"],

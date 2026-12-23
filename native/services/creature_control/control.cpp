@@ -556,7 +556,7 @@ void KILN_CALL on_ready(void*) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING,
                        "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
     } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, guard.flight_entry_ok, guard.flight_run_ok, guard.attitude_ok,
-                                guard.flight_body_ok, guard.contact_ok, &why)) {
+                                guard.flight_body_ok, guard.contact_ok, guard.water_ok, &why)) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING, why);
     } else {
         flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");

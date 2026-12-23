@@ -95,9 +95,10 @@ struct Leaving {
     KilnEntity parent = 0;
     bool point = false;
 };
-// The parent of a seat whose rider was teleported away: no entity has this id. The game's seat programs leave a child
-// whose parent they don't find where it is.
-inline constexpr KilnEntity kNobody = ~KilnEntity{0};
+// The parent of a seat whose rider was teleported away. The game's seat programs leave a child whose parent they don't find
+// where it is, and no entity can have this id: a player's is at most 64, the game counts the others up from 1024, and those
+// of the world's own objects have the top bit. 0 won't do: a slot seat takes the child's own parent for it.
+inline constexpr KilnEntity kNobody = 1023;
 
 struct Game {
     virtual ~Game() = default;
