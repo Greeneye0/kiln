@@ -1254,7 +1254,7 @@
       "evidence": [
         "native/services/items/gear.cpp:1896-1905",
         "native/services/items/costs.cpp:80",
-        "managed/services/Kiln.Items/ItemCosts.cs:905-920"
+        "managed/services/Kiln.Items/ItemCosts.cs:915-930"
       ],
       "confidence": "guess",
       "note": "row follows kiln.item_costs' status (stacks); the write path is gear.cpp's cost_stack (tx_begin shares the equip setup block); exact take/refund lines in cost_stack not each opened."
@@ -1299,7 +1299,7 @@
       "evidence": [
         "native/services/items/gear.cpp:1907-1914",
         "native/services/items/gear.cpp:922-943",
-        "managed/services/Kiln.Items/ItemCosts.cs:905-920"
+        "managed/services/Kiln.Items/ItemCosts.cs:915-930"
       ],
       "confidence": "checked"
     },

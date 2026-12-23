@@ -1,0 +1,39 @@
+// Made by tools/docs-site/snippets.py from docs/kiln/modding/item-blocks.md: do not edit; edit the page or
+// tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
+#pragma warning disable CS1591
+
+namespace DocSnippets.docs_modding_item_blocks_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 54 "docs/kiln/modding/item-blocks.md"
+Blocks.Define("war-horn", new ItemBlock
+{
+    Name = "War Horn",
+    OnUse = [new EffectBlock { Heal = 1 }],
+    Visual = new VisualBlock { Model = "6c1f0c5e-6a4b-4f0a-9c57-2d8f6b1a9e11", Carry = CarryStyle.GreatSword },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_item_blocks_16
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 438 "docs/kiln/modding/item-blocks.md"
+Blocks.Define("war-saddle", new RecipeBlock
+{
+    Output = "war-saddle", Station = "0xbddd74e6",
+    Needs = { [GameItems.Material_T1_Wood_Logs] = 4 },
+    Unlock = "knowledge:horn_made",
+});
+#line default
+        }
+    }
+}
