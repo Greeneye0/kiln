@@ -18,6 +18,7 @@ The cook needs no installed game unless a step names an input: new resources are
 assets/cooked folder or a folder in it; another place is refused: out_dir); next to each resource a JSON sidecar says what it holds
 (`<name>.skeleton.json`, `<name>.graph.json`, `clips.json`). The report is written there too.
 """
+import functools
 import hashlib
 import json
 from pathlib import Path
@@ -57,6 +58,11 @@ def sha256(b):
 
 def tool_of(doc, st):
     return st.get("tool", doc.get("tool", "modelcook"))
+
+
+def made_source(name, raw, sk, rm, sequences):
+    """A clip this recipe made, as the source of a later "from". Its bytes are all that is kept until then: hundreds of decoded clips take a gigabyte."""
+    return CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=sequences)
 
 
 def own_steps(doc):
@@ -306,7 +312,7 @@ class Run:
             self.side["clips"][name] = dict(self.clips[name], frames=info["frames"], bytes=info["bytes"])
             if any("ground" in e for e in events):
                 self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
-            sources[name] = CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=seq_values)
+            sources[name] = functools.partial(made_source, name, raw, sk, rm, seq_values)  # decoded if a later "from" names it
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
         if rt is not None:
@@ -323,7 +329,10 @@ class Run:
             if ref not in sources:
                 raise RecipeError(f"no clip {ref!r}: name an input \"@...\" of type {JOINT_ANIM} or a clip an earlier entry or step made "
                                   f"(made so far: {', '.join(sources) or 'none'})")
-            return sources[ref]
+            src = sources[ref]
+            if callable(src):
+                src = sources[ref] = src()
+            return src
         if ref in sources:
             return sources[ref]
         guid = self.input_guid(ref, JOINT_ANIM)

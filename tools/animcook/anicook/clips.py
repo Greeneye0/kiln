@@ -166,7 +166,7 @@ def sample_animation(doc, anim_name, skel):
     anims = doc.animations()
     if anim_name not in anims:
         raise ClipError(f"{doc.path.name}: no animation {anim_name!r} (has {', '.join(anims) or 'none'})")
-    chans = anims[anim_name]
+    chans = dict(anims[anim_name])  # decodes this animation, no other
     node_of_joint = []
     for j, name in enumerate(skel.names):
         node = doc.by_name.get(name)

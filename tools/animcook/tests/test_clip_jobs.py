@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: MIT
+"""A file with many clips: a clip decodes its own animation only, and a finished clip is kept as its bytes until a later "from" names it.
+
+    python3 -m unittest discover -s tools/animcook/tests -p test_clip_jobs.py -v
+"""
+import contextlib
+import io
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
+
+import make_golem  # noqa: E402
+from anicook import clips as C, gltfdoc, recipe as R, skeleton as K  # noqa: E402
+from kfc.refl import TypeDb  # noqa: E402
+
+TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
+
+CLIPS = {"idle": {"animation": "Idle", "loop": True},
+         "walk": {"animation": "WalkF", "loop": True, "rootMotion": True},
+         "left": {"animation": "WalkL", "loop": True},
+         "slam": {"animation": "Slam", "events": [{"at": 0.5, "noise": 8}]},
+         "quick": {"from": "walk", "speed": 2},  # waits for the clip it comes from
+         "right": {"animation": "WalkR", "tolerance": {"rotation": 0.01}},
+         "back": {"animation": "WalkB"},
+         "idle2": {"animation": "Idle"},
+         "slow": {"from": "quick", "speed": 0.5}}
+RETARGETED = {"r_walk": {"animation": "WalkF"}, "r_slam": {"animation": "Slam"}, "r_idle": {"animation": "Idle", "loop": True}}
+
+
+def recipe(clips=CLIPS, retargeted=RETARGETED):
+    return {"format": 1, "tool": "animcook", "out": "cooked", "mod": "golem-mod",
+            "steps": [{"op": "skeleton", "name": "golem", "gltf": "golem.glb"},
+                      {"op": "clips", "skeleton": "golem", "gltf": "golem.glb", "clips": clips},
+                      {"op": "clips", "skeleton": "golem", "gltf": "golem.glb", "retarget": True, "clips": retargeted}]}
+
+
+def snapshot(mod):
+    return {f.relative_to(mod).as_posix(): f.read_bytes() for f in sorted(mod.rglob("*")) if f.is_file()}
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.glb = cls.root / "golem.glb"
+        make_golem.write(cls.glb)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def mod(self, doc):
+        """The same folder each time, made anew: a report says where its recipe is."""
+        d = self.root / "mod"
+        shutil.rmtree(d, ignore_errors=True)
+        (d / "assets").mkdir(parents=True)
+        (d / "kiln.mod.json").write_text(json.dumps({"id": "golem-mod", "version": "1.0.0", "side": "both", "clients": "mod"}))
+        shutil.copy(self.glb, d / "assets" / "golem.glb")
+        r = d / "assets" / "cook.json"
+        r.write_text(json.dumps(doc, indent=1))
+        return r, d
+
+
+class OneAnimation(Base):
+    def decodes(self):
+        return mock.patch.object(gltfdoc, "Channel", wraps=gltfdoc.Channel)
+
+    def channels(self, name):
+        anim = next(a for a in gltfdoc.Doc(self.glb).doc["animations"] if a["name"] == name)
+        return len(anim["channels"])
+
+    def test_a_clip_decodes_its_own_animation_only(self):
+        doc = gltfdoc.Doc(self.glb)
+        sk = K.from_gltf(doc)
+        for name in ("Idle", "WalkF", "Slam"):
+            with self.decodes() as made:
+                C.cook_clip(doc, name, sk)
+            self.assertEqual(made.call_count, self.channels(name), name)
+
+    def test_the_joints_of_a_file_without_a_skin_and_the_moved_joints_decode_nothing(self):
+        doc = gltfdoc.Doc(self.glb)
+        with_skin = K.from_gltf(doc).names
+        doc.doc = dict(doc.doc, skins=[])
+        with self.decodes() as made:
+            sk = K.from_gltf(doc, root="root")
+            K.from_gltf(doc)
+            moved = C.animated_joints(self.glb)
+            some = C.animated_joints(self.glb, ["Idle"])
+        self.assertEqual(made.call_count, 0)
+        self.assertEqual(sk.names, with_skin)
+        self.assertIn("arm_r", moved)
+        self.assertEqual(some, {"arm_r": ["Idle"]})
+
+    def test_every_animation_still_reads_when_asked(self):
+        doc = gltfdoc.Doc(self.glb)
+        anims = doc.animations()
+        self.assertEqual(list(anims), [a["name"] for a in doc.doc["animations"]])
+        for name, chans in anims.items():
+            self.assertEqual(sum(len(paths) for paths in chans.values()), self.channels(name), name)
+
+    def test_names_and_the_error_of_an_unknown_one(self):
+        doc = gltfdoc.Doc(self.glb)
+        sk = K.from_gltf(doc)
+        names = ", ".join(a["name"] for a in doc.doc["animations"])
+        with self.assertRaisesRegex(C.ClipError, "^" + re.escape(f"golem.glb: no animation 'Nope' (has {names})") + "$"):
+            C.cook_clip(doc, "Nope", sk)
+        del doc.doc["animations"][1]["name"]
+        self.assertEqual(list(doc.animations())[1], "animation1")
+        C.cook_clip(doc, "animation1", sk)
+
+
+class KeptClips(Base):
+    """A finished clip is kept as its bytes, and decoded only when a later "from" names it: a file of hundreds of clips stays small in memory."""
+
+    def decoded(self, clips):
+        """Which clips the cook decoded to rework them, one entry for each time."""
+        seen = []
+
+        class Seen(R.CO.Source):
+            def __init__(self, label, *a, **kw):
+                seen.append(label)
+                super().__init__(label, *a, **kw)
+
+        r, _ = self.mod(recipe(clips, {"r_idle": {"animation": "Idle"}}))
+        with mock.patch.object(R.CO, "Source", Seen), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(R.Run(r, TYPES).run(update_manifest=True)["ok"])
+        return seen
+
+    def test_a_clip_nothing_reworks_is_not_decoded_again(self):
+        self.assertEqual(self.decoded({"walk": {"animation": "WalkF", "loop": True}, "idle": {"animation": "Idle"}}), [])
+
+    def test_the_clip_a_from_names_is_decoded_once(self):
+        got = self.decoded({"walk": {"animation": "WalkF", "loop": True}, "idle": {"animation": "Idle"}, "back": {"from": "walk", "reverse": True},
+                            "fast": {"from": "walk", "speed": 2.0}})
+        self.assertEqual(got, ["walk"])
+
+
+if __name__ == "__main__":
+    unittest.main()
