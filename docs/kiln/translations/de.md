@@ -58,7 +58,7 @@ In the game (`runtime/locales/de.json`)
 - the two reset buttons side by side -> one "... zurücksetzen", the other "Alles auf Standard" / "Alle auf Standard"
 - creative powers -> Kräfte; server windows -> Serverfenster; mod sync -> Mod-Abgleich; round trip -> Ping
 - hosting (state) -> "Du hostest"; joining -> "Verbindet"; restart pending -> "Neustart nötig"; off this start (chip) ->
-  "Diesmal aus"; do not save (safety warning) -> "Speichere nicht!": a du-imperative, so the badge never reads as a
+  "Diesmal aus"; do not save (safety warning) -> "Nicht speichern!": a du-imperative, so the badge never reads as a
   save dialog's "Nicht speichern" button
 - a server refuses a player or game -> ablehnen, state "Abgelehnt" (as in the launcher)
 - the Gate -> das Gate; a value a mod holds (conflicts) -> fixieren, Fixierung (as in the launcher); overlap ->
@@ -106,7 +106,7 @@ Game terms: the game's own words, read from Enshrouded's German texts on 2026-12
   entfernen" and "als bevorzugten Spawn-Altar festlegen" are the game's.
 - Pause menu "Beenden".
 - In the game: gamehud.part.vitals is "Vitalität" (the game's word for Vitals); it may read like an attribute.
-  "Speichere nicht!" on a mod's row (does it read well as a badge?). "Zeilenfelder" for Line boxes.
+  "Nicht speichern!" on a mod's row (does it read well as a badge?). "Zeilenfelder" for Line boxes.
 - "aufbereiten" for cook (alternatives: kompilieren, bauen); "Mitlaufen" for following a log; "Rundruf" for broadcast.
 - Steam UI names quoted in hints: "Eigenschaften", "Startoptionen", "Installierte Dateien", "Spieldateien auf Fehler
   überprüfen", Deck "Zum Desktop wechseln", "Ein Nicht-Steam-Spiel zu meiner Bibliothek hinzufügen": should match

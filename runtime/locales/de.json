@@ -519,7 +519,7 @@
       "error": "Fehler",
       "restart": "Neustart nötig",
       "not_loaded": "Nicht geladen",
-      "do_not_save": "Speichere nicht!",
+      "do_not_save": "Nicht speichern!",
       "off_this_start": "Diesmal aus"
     },
     "list": {
@@ -597,7 +597,7 @@
       "metadata_reason_unreadable": "Datei konnte nicht gelesen werden"
     },
     "safety": {
-      "do_not_save": "Speichere nicht!",
+      "do_not_save": "Nicht speichern!",
       "off_this_start": "Diesmal aus",
       "hide": "Banner ausblenden",
       "hidden": "Das Banner ist ausgeblendet. Es erscheint wieder, wenn du eine Welt betrittst, bei einer neuen Warnung und bei jedem Speichern."
