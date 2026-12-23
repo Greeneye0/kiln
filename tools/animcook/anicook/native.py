@@ -1,0 +1,315 @@
+# SPDX-License-Identifier: MIT
+"""Compiled clip cooker (`kiln --cook-clips` / `kiln-launcher --cook-clips`, named via `KILN_COOK_CLIPS`).
+
+One binary request (`KCC1`) goes on stdin with every float as 8 raw IEEE-754 little-endian bytes; one binary
+response (`KCR1`) streams back on stdout in job order. Any clip the compiled cooker does not support (cubic
+or step curves, root motion, sparse accessors, non-.glb files, invalid inputs), or any failure, timeout, or
+missing/replaced executable, yields `None` so Python cooks the clip itself with the same bytes and errors.
+"""
+import math
+import os
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from cook import pool  # tools/modelcook
+
+from .skeleton import SYNTHETIC_ROOT
+
+ENV = "KILN_COOK_CLIPS"
+ARG = "--cook-clips"
+REQ_MAGIC = b"KCC1"
+RESP_MAGIC = b"KCR1"
+STATUS_FALLBACK = 0
+STATUS_OK = 1
+STUCK = pool.STUCK  # seconds to wait for one clip before ending the helper and falling back to Python
+
+_U8 = struct.Struct("<B")
+_U32 = struct.Struct("<I")
+_U64 = struct.Struct("<Q")
+_F64 = struct.Struct("<d")
+_TRS = struct.Struct("<10d")
+_JOB_TAIL = struct.Struct("<B3d")
+_OUT_META = struct.Struct("<IdBII3dI")
+
+
+def _say(line):
+    print(line, file=sys.stderr, flush=True)
+
+
+def _pack_str(s):
+    b = s.encode("utf-8")
+    return _U32.pack(len(b)) + b
+
+
+def _pack_trs(trs):
+    t, q, s = trs
+    vals = (float(t[0]), float(t[1]), float(t[2]),
+            float(q[0]), float(q[1]), float(q[2]), float(q[3]),
+            float(s[0]), float(s[1]), float(s[2]))
+    if not all(math.isfinite(x) for x in vals):
+        raise ValueError("non-finite TRS")
+    return _TRS.pack(*vals)
+
+
+def _pack_skel(sk):
+    n = len(sk)
+    parts = [_U32.pack(n), struct.pack(f"<{n}H", *sk.parents)]
+    for r in sk.rest:
+        parts.append(_pack_trs(r))
+    return b"".join(parts)
+
+
+def _read_exact(stream, n):
+    if n == 0:
+        return b""
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = stream.read(n - len(buf))
+        if not chunk:
+            raise EOFError("unexpected end of compiled clip stream")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _read_one(stream):
+    status = _U8.unpack(_read_exact(stream, 1))[0]
+    if status == STATUS_FALLBACK:
+        return None
+    if status != STATUS_OK:
+        raise ValueError(f"unknown status {status}")
+    raw_len = _U32.unpack(_read_exact(stream, 4))[0]
+    raw = _read_exact(stream, raw_len)
+    frames, duration, is_loop, segments, keys, err_rot, err_pos, err_scale, warn_count = _OUT_META.unpack(
+        _read_exact(stream, _OUT_META.size)
+    )
+    warnings = []
+    for _ in range(warn_count):
+        wlen = _U32.unpack(_read_exact(stream, 4))[0]
+        warnings.append(_read_exact(stream, wlen).decode("utf-8"))
+    info = {
+        "frames": frames,
+        "duration": duration,
+        "loop": bool(is_loop),
+        "bytes": raw_len,
+        "segments": segments,
+        "keys": keys,
+        "errors": {"rotationDeg": err_rot, "position": err_pos, "scale": err_scale},
+        "warnings": warnings,
+    }
+    return raw, info, None, None
+
+
+def _pack_request(path, doc, sk, rt, jobs, threads):
+    src = rt.src if rt else sk
+    node_of = []
+    for j, name in enumerate(src.names):
+        node = doc.by_name.get(name)
+        if node is None and src.source == "game":
+            node = next((i for i in range(len(doc.nodes)) if doc.extras_joint(i) == j), None)
+        node_of.append(node)
+    # Match clips.sample_animation's parent-node check: any violation falls back so Python raises the exact ClipError.
+    for j, node in enumerate(node_of):
+        p = src.parents[j]
+        if node is None or p == 0xFFFF or src.names[p] == SYNTHETIC_ROOT:
+            continue
+        if node_of[p] is None or doc.parent[node] != node_of[p]:
+            return None
+    above = [
+        None if n is None or not (src.parents[j] == 0xFFFF or node_of[src.parents[j]] is None)
+        else doc.world_of_parent(n)
+        for j, n in enumerate(node_of)
+    ]
+    hh = getattr(sk, "game_hash", None) or sk.hierarchy_hash
+    buf = [REQ_MAGIC, _U32.pack(threads), _pack_str(str(path)), _U64.pack(hh), _pack_skel(src)]
+    buf.append(struct.pack(f"<{len(node_of)}i", *(-1 if n is None else n for n in node_of)))
+    dummy = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
+    for n in node_of:
+        buf.append(_pack_trs(doc.rest(n) if n is not None else dummy))
+    for ab in above:
+        buf.append(b"\x00" if ab is None else b"\x01" + _pack_trs(ab))
+    if rt is not None:
+        buf.append(b"\x01")
+        buf.append(_pack_skel(sk))
+        buf.append(struct.pack(f"<{len(sk)}i", *(rt.pairs.get(j, -1) for j in range(len(sk)))))
+        buf.append(bytes(1 if j in rt.translate else 0 for j in range(len(sk))))
+        sc = float(rt.scale)
+        if not math.isfinite(sc) or sc <= 0.0:
+            return None
+        buf.append(_F64.pack(sc))
+        for r in rt.ref:
+            buf.append(_pack_trs(r))
+        for r in rt.dst_rest:
+            buf.append(_pack_trs(r))
+    else:
+        buf.append(b"\x00")
+    buf.append(_U32.pack(len(jobs)))
+    for anim_name, loop, tol, rm_cfg in jobs:
+        if not isinstance(anim_name, str):
+            return None
+        rot_t = float(tol.get("rotation", 0.0005))
+        pos_t = float(tol.get("position", 0.0002))
+        scl_t = float(tol.get("scale", 0.0005))
+        if not (math.isfinite(rot_t) and math.isfinite(pos_t) and math.isfinite(scl_t)):
+            return None
+        # Only clips with root_motion is None are eligible (rootMotion: false also changes loop-seam warnings).
+        supported = rm_cfg is None
+        flags = (1 if bool(loop) else 0) | (2 if supported else 0)
+        buf.append(_pack_str(anim_name))
+        buf.append(_JOB_TAIL.pack(flags, rot_t, pos_t, scl_t))
+    return b"".join(buf)
+
+
+def _is_glb(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == b"glTF"
+    except OSError:
+        return False
+
+
+class Native:
+    """Drives one `<kiln> --cook-clips` process for a clips step, with the same `result(n)` / `close()` shape as `pool.Farm`."""
+
+    def __init__(self, proc, req, count, warn=None):
+        self.proc = proc
+        self.req = req
+        self.count = count
+        self.warn = warn or _say
+        self.cond = threading.Condition()
+        self.done = {}
+        self.alive = True
+        self.closed = False
+        self.warned = False
+        self.completed = False
+        self.thread = threading.Thread(target=self._drive, daemon=True)
+        self.thread.start()
+
+    def _drive(self):
+        try:
+            try:
+                self.proc.stdin.write(self.req)
+            except OSError:
+                pass
+            finally:
+                try:
+                    self.proc.stdin.close()
+                except OSError:
+                    pass
+            magic = _read_exact(self.proc.stdout, 4)
+            if magic != RESP_MAGIC:
+                raise ValueError(f"unexpected header {magic!r}")
+            for i in range(self.count):
+                made = _read_one(self.proc.stdout)
+                with self.cond:
+                    self.done[i] = made
+                    self.cond.notify_all()
+            with self.cond:
+                self.completed = True
+        except Exception as e:
+            with self.cond:
+                say = not (self.closed or self.warned)
+                self.warned = True
+                self._kill_locked()
+            if say:
+                self.warn(f"animcook: compiled clip helper failed ({type(e).__name__}: {e}): falling back to Python")
+        finally:
+            with self.cond:
+                self.alive = False
+                for i in range(self.count):
+                    self.done.setdefault(i, None)
+                self.cond.notify_all()
+
+    def _kill_locked(self):
+        try:
+            self.proc.kill()
+        except OSError:
+            pass
+
+    def result(self, n):
+        """Return `(raw, info, None, None)` for job `n`, or `None` so Python cooks it."""
+        with self.cond:
+            waited = 0.0
+            while n not in self.done:
+                if not self.alive or self.closed:
+                    return None
+                t = time.monotonic()
+                self.cond.wait(0.5)
+                waited += min(time.monotonic() - t, 1.0)
+                if n in self.done or waited < STUCK:
+                    continue
+                say = not (self.closed or self.warned)
+                self.warned = True
+                self.closed = True
+                self._kill_locked()
+                if say:
+                    self.warn(f"animcook: compiled clip helper did not answer for {STUCK:.0f} seconds: falling back to Python")
+                return None
+            return self.done.pop(n)
+
+    def close(self):
+        """End the helper immediately if it has not finished, close its pipes, and return promptly."""
+        with self.cond:
+            self.closed = True
+            completed = self.completed
+            if not completed:
+                self._kill_locked()
+            self.cond.notify_all()
+        if completed:
+            try:
+                self.proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    self.proc.kill()
+                except OSError:
+                    pass
+                try:
+                    self.proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    pass
+        else:
+            try:
+                self.proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+        self.thread.join(timeout=2.0)
+        if not self.thread.is_alive():
+            for pipe in (self.proc.stdin, self.proc.stdout):
+                try:
+                    if pipe:
+                        pipe.close()
+                except OSError:
+                    pass
+
+
+def start(path, doc, sk, rt, jobs, wanted=0, warn=None):
+    """Start the compiled clip helper for a step if `KILN_COOK_CLIPS` points to a usable binary and at least one
+    job is eligible; otherwise return `None` so the caller uses Python."""
+    exe = os.environ.get(ENV, "").strip()
+    if not exe or not jobs or not os.path.isfile(exe):
+        return None
+    if not any(rm_cfg is None for _, _, _, rm_cfg in jobs):
+        return None
+    path = Path(path)
+    if not _is_glb(path):
+        return None
+    threads = min(wanted, len(jobs)) if wanted > 0 else min(max(1, pool.threads() // 2), len(jobs))
+    try:
+        req = _pack_request(path, doc, sk, rt, jobs, threads)
+    except (TypeError, ValueError, struct.error, UnicodeEncodeError):
+        return None
+    if req is None:
+        return None
+    kw = {}
+    if os.name == "nt":
+        # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        kw["creationflags"] = 0x08000000 | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    try:
+        proc = subprocess.Popen([exe, ARG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+    except OSError as e:
+        (warn or _say)(f"animcook: compiled clip helper could not start ({type(e).__name__}: {e}): falling back to Python")
+        return None
+    return Native(proc, req, len(jobs), warn=warn)

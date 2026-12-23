@@ -167,6 +167,13 @@ pub enum CatalogCmd {
 }
 
 fn main() {
+    let raw_args: Vec<String> = std::env::args().collect();
+    if kiln_manage::cookclips::is_cli_arg(&raw_args) {
+        std::process::exit(kiln_manage::cookclips::run_stdio());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        kiln_manage::cookclips::set_helper(exe);
+    }
     let cli = Cli::parse();
     let json = cli.json;
     // kiln mcp holds no lock on the data folder for its whole session (hours): each command it runs takes its own
