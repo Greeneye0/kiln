@@ -1,2 +1,2 @@
 #nullable enable
-static Kiln.Combat.SetMaxHealth(Kiln.EntityId entity, int maximum) -> Kiln.MaxHealthResult
+static Kiln.Combat.SetMaxHealth(Kiln.EntityId entity, int maximum) -> Kiln.MaxHealthResult!
