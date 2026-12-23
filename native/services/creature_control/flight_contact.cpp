@@ -92,7 +92,7 @@ struct Followed {
     Vec foot{}, middle{};
     float radius = 0, axis = 0;
     float width = 0, height = 0, bottom = 0;  // an upright shape as large, for the step's config
-    FlightVector velocity{};
+    FlightVector velocity{}, turn{};
     Hit hit{};
 };
 
@@ -402,7 +402,7 @@ bool contact_take(KilnEntity entity, KilnFlightContact* out) {
     if (!collider || n < need || !collider[l.collider_enabled] || !collider[l.collider_result_set]) return false;
 
     // The game's own answers: the shape was stopped or turned, and the ray under the feet stands on something.
-    const Vec before{it->velocity.x, it->velocity.y, it->velocity.z};
+    const Vec before{it->velocity.x, it->velocity.y, it->velocity.z};  // the whole way of the step, a turn's part too
     KilnFlightContact contact{};
     float hardest = 0;
     bool any = false;
@@ -439,9 +439,14 @@ bool contact_take(KilnEntity entity, KilnFlightContact* out) {
     }
     if (!any) return false;
     contact.step = last_step;
-    put(contact.before, before);
-    if (const void* velocity = world->component(entity, velocity_hash, &n); velocity && n == sizeof contact.after)
-        std::memcpy(contact.after, velocity, sizeof contact.after);
+    put(contact.before, before - Vec{it->turn.x, it->turn.y, it->turn.z});
+    if (const void* velocity = world->component(entity, velocity_hash, &n); velocity && n == sizeof contact.after) {
+        FlightVector after{};
+        static_assert(sizeof after == sizeof contact.after);
+        std::memcpy(&after, velocity, sizeof after);
+        after = without_turn(after, {it->velocity, it->turn});
+        std::memcpy(contact.after, &after, sizeof after);
+    }
     *out = contact;
     return true;
 }
@@ -484,8 +489,8 @@ void contact_commit(uintptr_t storage) {
     following.store(static_cast<uint32_t>(now.size()), std::memory_order_release);
 }
 
-void contact_moves(KilnEntity entity, const FlightVector& velocity) {
-    if (Followed* body = followed(entity)) body->velocity = velocity;
+void contact_moves(KilnEntity entity, const FlightVector& velocity, const FlightVector& turn) {
+    if (Followed* body = followed(entity)) body->velocity = velocity, body->turn = turn;
 }
 
 uint32_t flight_body_state(std::string* why) {

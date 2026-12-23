@@ -300,12 +300,20 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
 
 - With a rider it was measured as safe up to **80 degrees**, for a roll to the side and for the nose down: speed, height, the
   seat and a touchdown at a run all hold. Kiln sets no limit; more than that hasn't been measured yet.
-- **The body turns about its feet,** the point `CurrentTransform` names, not about its middle. Upside down all of it is below
-  that point, and the rider by the height of the seat and their own. For a roll about the middle, let your velocity orders
-  carry the feet around it, or stay that much higher above the ground.
+- **The body turns about its feet,** the point `CurrentTransform` names, unless the order names another one in
+  `FlightVelocity.Pivot`: metres from the feet, X to the creature's right, Y up, Z ahead. That point then flies at
+  `MetresPerSecond`, and the feet swing round it. Name the middle of the body for a roll or a loop on the spot; about the feet,
+  all of an upside-down body is below them, and the rider by the height of the seat and their own.
+  - Kiln adds the feet's way to the velocity of the same step in which the body turns, so nothing comes a step late. Don't
+    add a way of your own to the velocity as well.
+  - `FlightReading.Velocity`, `CommandedVelocity` and the velocities of a `Contact` are the point's: the swing isn't in them.
+    `FlightReading.Pivot` is the point of the newest order. `Height` still counts from the feet.
+  - A point counts only together with an attitude. A body that Kiln levels by itself turns about its feet again, so give the
+    attitudes back to level too.
 - **The collider a creature has on foot doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the
   ground or a wall. A [body of the flight's own](#what-a-flying-creature-collides-with) turns with the creature.
-- **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side.
+- **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side. With a
+  `Pivot` it is their distance from that point.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
   your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
@@ -323,8 +331,8 @@ Without anything else it is the shape the creature has on foot: small, upright, 
 `MovementColliderConfig.height`. Everything outside of it goes through rock and walls, a rider too.
 
 `FlightTakeOff.Body` gives the flight a body of its own: one capsule between two points in metres from the creature's feet (X
-to its right, Y up, Z ahead). It turns with the creature, pitch and roll included, counts only while the engine flies it, and
-at the touch-down the usual shape is back.
+to its right, Y up, Z ahead). It turns with the creature, pitch and roll included, about the same point (the feet, or the
+`Pivot` of the order), counts only while the engine flies it, and at the touch-down the usual shape is back.
 
 For a rider, half a metre thick all around and from 1 to 3 m up, that is
 `Body = new FlightBody(new Vector3(0, 1.5f, 0.1f), new Vector3(0, 2.5f, 0.1f), 0.5f)`; the

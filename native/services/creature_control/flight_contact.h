@@ -34,8 +34,9 @@ bool contact_take(KilnEntity entity, KilnFlightContact* out);
 void contact_follow(const InTheAir& creature);
 // After the Pre's orders. `storage`: the server world's entity storage, by which the hooks know its steps.
 void contact_commit(uintptr_t storage);
-// On a worker, in the step: Kiln's velocity went into the engine's store for this creature.
-void contact_moves(KilnEntity entity, const FlightVector& velocity);
+// On a worker, in the step: Kiln's velocity went into the engine's store for this creature. `turn`: how much of it only
+// turns the body about a point of it. That part moves the body into things, but it is no speed of the creature's.
+void contact_moves(KilnEntity entity, const FlightVector& velocity, const FlightVector& turn = {});
 // Whether a flight's body counts on this build, and why not (KILN_CAP_REASON_NONE: it does).
 uint32_t flight_body_state(std::string* why);
 void contact_reset_for_test();
