@@ -76,7 +76,7 @@ internal static unsafe class RiderViews
             if (World.Available && World.Position(way.Body) is { } at) channel.SendNear(at, Near, way);
             else channel.SendToAll(way);
         }
-        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException)
+        catch (Exception e)  // whatever it is: thrown on, it would close the ride
         {
             Backend.Current.Log(0, LogLevel.Debug, $"kiln rides: a rider's way was not sent: {e.Message}");
         }
