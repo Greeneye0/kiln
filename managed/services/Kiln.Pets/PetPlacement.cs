@@ -15,6 +15,9 @@ internal interface IPlacementProbe
     /// <summary>The last <see cref="Floor"/>, <see cref="Clear"/> or <see cref="Near"/> was not looked at: this step's budget is
     /// used up (<c>BudgetExceeded</c>, <c>FrameBudget</c>). Its answer then says nothing about the world.</summary>
     bool Spent { get; }
+    /// <summary>The last <see cref="Floor"/> or <see cref="Clear"/> hit an unloaded voxel chunk (<c>NotLoaded</c>). Its
+    /// answer says nothing about the world yet.</summary>
+    bool NotLoaded => false;
     /// <summary>The height of the voxel floor at most <paramref name="down"/> metres below <paramref name="from"/>; null: no
     /// loaded, Ok hit.</summary>
     double? Floor(WorldPosition from, double down);
@@ -40,17 +43,37 @@ internal sealed class PlacementSearch
     internal double Room = PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded;
     /// <summary>The last look ran out of queries before an answer: ask again next step.</summary>
     internal bool NotLooked;
-    /// <summary>Until when the asker goes on looking (seconds of the pets' clock); NaN: not set.</summary>
+    /// <summary>The last finished pass found no spot and at least one candidate's voxel ray answered <c>NotLoaded</c>:
+    /// the land around the spot is not loaded yet, not unsafe.</summary>
+    internal bool NotLoaded;
+    /// <summary>Whether any voxel ray of the current pass answered <c>NotLoaded</c> (kept across budget splits).</summary>
+    internal bool SawNotLoaded;
+    /// <summary>Until when the asker goes on looking while queries are used up (seconds of the pets' clock); NaN: not set.</summary>
     internal double Until = double.NaN;
+    /// <summary>Until when the asker goes on waiting for unloaded ground (seconds of the pets' clock); NaN: not set.</summary>
+    internal double LoadUntil = double.NaN;
+    /// <summary>Earliest world-clock time for the next pass after <see cref="NotLoaded"/>.</summary>
+    internal double NotBefore = double.NegativeInfinity;
 
-    /// <summary>A search from the start.</summary>
-    internal void Restart()
+    /// <summary>Resets candidate progress for another pass while keeping wait deadlines (<see cref="Until"/>,
+    /// <see cref="LoadUntil"/>, <see cref="NotBefore"/>).</summary>
+    internal void RestartPass()
     {
         Next = 0;
         Crowded = null;
         Room = PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded;
         NotLooked = false;
+        SawNotLoaded = false;
+    }
+
+    /// <summary>A search from the start.</summary>
+    internal void Restart()
+    {
+        RestartPass();
+        NotLoaded = false;
         Until = double.NaN;
+        LoadUntil = double.NaN;
+        NotBefore = double.NegativeInfinity;
     }
 }
 
@@ -67,6 +90,7 @@ internal static class PetPlacement
         public bool Origins => Capabilities.Is("queries.overlap_origins");
 
         public bool Spent { get; private set; }
+        public bool NotLoaded { get; private set; }
 
         public double? Floor(WorldPosition from, double down)
         {
@@ -89,7 +113,11 @@ internal static class PetPlacement
             return q.Ok ? q.Entities : null;
         }
 
-        private void Looked(string? reason) => Spent = reason is "BudgetExceeded" or "FrameBudget";
+        internal void Looked(string? reason)
+        {
+            Spent = reason is "BudgetExceeded" or "FrameBudget";
+            NotLoaded = reason == "NotLoaded";
+        }
 
         public WorldPosition? Origin(EntityId entity) => World.TryGetPosition(entity, out var p) ? p : null;
     }
@@ -150,18 +178,14 @@ internal static class PetPlacement
     {
         var s = search ?? new PlacementSearch();
         s.NotLooked = false;
+        s.NotLoaded = false;
         if (!double.IsFinite(near.X) || !double.IsFinite(near.Y) || !double.IsFinite(near.Z)) return null;
         var probe = Probe;
         if (!probe.Ground) return null;
         var reach = def.Movement.GroundSearchMeters;
         var height = DefaultHeight * def.Level.Scale;
         // the middle moved on: what was looked at lies elsewhere now (the time the asker waits still counts)
-        if (s.Next > 0 && s.Near.DistanceTo(near) > SearchMoved)
-        {
-            var until = s.Until;
-            s.Restart();
-            s.Until = until;
-        }
+        if (s.Next > 0 && s.Near.DistanceTo(near) > SearchMoved) s.RestartPass();
         if (s.Next == 0) s.Near = near;
         var index = -1;
         var spent = false;
@@ -182,6 +206,7 @@ internal static class PetPlacement
                 {
                     var f = probe.Floor(new WorldPosition(at.X, at.Y + reach, at.Z), reach * 2);
                     spent |= probe.Spent;
+                    if (probe.NotLoaded) s.SawNotLoaded = true;
                     return f;
                 }
                 var centre = Floor(c);
@@ -196,6 +221,7 @@ internal static class PetPlacement
                 }
                 var clear = probe.Clear(new WorldPosition(c.X, centre.Value + 0.1, c.Z), new WorldPosition(c.X, centre.Value + height, c.Z));
                 if (probe.Spent) return Later();
+                if (probe.NotLoaded) s.SawNotLoaded = true;
                 if (!Accept(new Samples(centre, foot, clear, 0))) continue;
                 var spot = new WorldPosition(c.X, centre.Value + 0.05, c.Z);
                 if (!probe.Origins) return Done(spot);
@@ -219,9 +245,16 @@ internal static class PetPlacement
         }
         return Done(s.Crowded);
 
-        // the answer: the next call with this search starts from the beginning
+        // the answer: the next call with this search starts from the beginning (unless unloaded ground is still waited for)
         WorldPosition? Done(WorldPosition? at)
         {
+            if (at is null && s.SawNotLoaded)
+            {
+                s.RestartPass();
+                s.Until = double.NaN;
+                s.NotLoaded = true;
+                return null;
+            }
             s.Restart();
             return at;
         }
