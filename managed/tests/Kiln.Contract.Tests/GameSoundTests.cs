@@ -169,4 +169,49 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         Mod.Retire();
         Assert.Equal(["subscribe", "unsubscribe 41"], Told());
     }
+
+    [Fact]
+    public void A_handler_added_on_a_mods_own_thread_ends_with_that_mod()
+    {
+        var other = HostAccess.CreateContext(new ModInfo("worker", "Worker", "1.0.0", "."), 79, ".");
+        var ran = new List<string?>();
+        HostAccess.Current = null;  // a thread of the mod's own: no callback of it is running here
+        var outer = ModAttribution.Enter(other);
+        try
+        {
+            Audio.OnGameSound(_ => ran.Add(ModContext.CurrentMod?.Info.Id));
+        }
+        finally
+        {
+            ModAttribution.Restore(outer);
+        }
+        Start(0, 1, 0, 2, 1f);
+        Assert.Equal(["worker"], ran);
+        other.Retire();
+        Start(0, 1, 0, 2, 1f);
+        Assert.Equal(["worker"], ran);
+        Assert.Equal(["subscribe", "unsubscribe 41"], Told());
+    }
+
+    [Fact]
+    public void A_handler_may_end_itself_or_its_mod_while_it_runs()
+    {
+        var other = HostAccess.CreateContext(new ModInfo("leaves", "Leaves", "1.0.0", "."), 80, ".");
+        var ran = new List<string>();
+        IDisposable? once = null;
+        once = Audio.OnGameSound(_ => { ran.Add("once"); once!.Dispose(); });
+        HostAccess.Current = other;
+        Audio.OnGameSound(_ => { ran.Add("leaves"); other.Retire(); });
+        Audio.OnGameSound(_ => ran.Add("its second"));
+        HostAccess.Current = null;
+
+        Start(0, 1, 0, 2, 1f);
+        Assert.Equal(["once", "leaves"], ran);  // what ended during this sound isn't called for it any more
+        Assert.Equal(0, GameSounds.Count);
+        // the unsubscribe waits for this call natively, so it runs on the pool, after the handlers
+        Assert.True(SpinWait.SpinUntil(() => Told().Length == 2, 30_000));
+        Assert.Equal(["subscribe", "unsubscribe 41"], Told());
+        Start(0, 1, 0, 2, 1f);
+        Assert.Equal(["once", "leaves"], ran);
+    }
 }

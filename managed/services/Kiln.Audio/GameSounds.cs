@@ -2,6 +2,7 @@
 // The sounds the game starts (since 0.2.0-dev.33.28): kiln.audio's subscribe_game_sound (kiln_audio.h). One native
 // subscription (Kiln's own owner) serves every managed handler; it exists only while a handler does, so kiln.audio
 // hooks the game only then. The same shape as GamepadVibration.cs. docs/kiln/services/audio.md.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -81,10 +82,12 @@ public static partial class Audio
     /// });
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod, when it subscribes on a thread of its own
     public static IDisposable OnGameSound(Action<GameSoundEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GameSounds.Add(ModContext.CurrentMod, handler);
+        return GameSounds.Add(ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ??
+            ModAttribution.Calling("Audio.OnGameSound", Assembly.GetCallingAssembly()), handler);
     }
 }
 
