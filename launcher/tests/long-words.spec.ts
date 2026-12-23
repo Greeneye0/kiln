@@ -63,7 +63,7 @@ for (const look of ["new", "classic"]) for (const lang of LANGS) {
     });
     expect(room.over).toBeLessThanOrEqual(0);
     expect(room.gap).toBeGreaterThanOrEqual(0);
-    expect(room.input).toBeGreaterThanOrEqual(59);
+    expect(room.input).toBeGreaterThanOrEqual(95);
     expect(room.inside).toBe(true);
   });
 
