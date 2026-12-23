@@ -202,15 +202,16 @@ public sealed partial class ResourceRulesTestMod
     }
 
     // Lab 7: a Gate override written during play sets asset A (the Vukah) to kiln.content's clone B, which has its own scale and
-    // its own viewRange doubled by its rule. A's next spawn has B's scale and B's x2 value (as on 33.22).
+    // the base's viewRange (18) x3 by its rule: a clone's originals are the base's values, so its rule wins over its own 7
+    // (gamedata.md, "Clones"). x3, because A's own rule gives x2. A's next spawn has B's scale and B's x3 value.
     private async Task Lab7()
     {
         await WorldUp();
         var bRes = Template(CloneB);
         var bSight = Num(bRes[P(bRes, Brain, Sight)]);
         var bScale = Num(bRes[P(bRes, ScaleComp, Scale)]);
-        Check(Near(bSight, 14) && Near(bScale, 1.4f),
-            $"precondition: the clone {CloneB} serves its own viewRange 7 x 2 = {F(bSight)} (want 14) and its own uniformScale {F(bScale)} (want 1.4)");
+        Check(Near(bSight, 54) && Near(bScale, 1.4f),
+            $"precondition: the clone {CloneB} serves viewRange 3 x 18 = {F(bSight)} (want 54) and its own uniformScale {F(bScale)} (want 1.4)");
         var a = Template(Vukah);
         var hash = GameTypes.Find(TemplateType)!.Hash;
         var key = $"game:resource.{hash:x8}/{a.Guid}";
@@ -233,7 +234,7 @@ public sealed partial class ResourceRulesTestMod
             var live = ReadLive(e, aNow);
             Note($"spawned {Vukah}: {live}");
             Check(Near(live.Scale, bScale), $"{Vukah}'s next spawn has B's own scale: uniformScale {F(live.Scale)} (want {F(bScale)})");
-            Check(Near(live.Sight, bSight), $"{Vukah}'s next spawn has B's x2 value: viewRange {F(live.Sight)} (want {F(bSight)})");
+            Check(Near(live.Sight, bSight), $"{Vukah}'s next spawn has B's x3 value: viewRange {F(live.Sight)} (want {F(bSight)})");
         }
         finally { Spawn.Destroy(e); }
     }
@@ -405,7 +406,7 @@ public sealed partial class ResourceRulesTestMod
         Check(joined && setter.Error is null && setter.Applied > 0 && setter.Refused == 0, $"the background setter finished: {setter}");
         Overrides.Release(Lab10Target);
         await Steps(10);
-        var lines = LogSince(_lab10Log).Where(l =>
+        var lines = LogSince(_lab10Log).Where(l => !l.Contains(" 0 refused", StringComparison.Ordinal) &&  // the setter's own count
             (l.Contains("refused", StringComparison.OrdinalIgnoreCase) || l.Contains("was not changed", StringComparison.Ordinal) ||
              l.Contains("waits for Overrides", StringComparison.Ordinal)) &&
             (l.Contains("overrides", StringComparison.OrdinalIgnoreCase) || l.Contains("resource-rules-test", StringComparison.Ordinal) ||

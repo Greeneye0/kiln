@@ -29,7 +29,7 @@ public sealed partial class ResourceRulesTestMod : Mod
     private const string Burst1 = "Explosion_Player_Spell_Fireball_1";  // the pack adds PushBackStrength: a list a rule made longer
     private const string Burst2 = "Explosion_Player_Spell_Fireball_2";
     private const string Impact = "ImpactConfiguration";
-    private const string CloneB = "Kiln_RR_Clone_B";                   // the pack's clone of the Vukah: viewRange 7 (x2 by its rule), scale 1.4
+    private const string CloneB = "Kiln_RR_Clone_B";                   // the pack's clone of the Vukah: scale 1.4; viewRange 7, but its x3 rule works on the base's 18 and wins
     private static readonly Guid CloneBGuid = Guid.Parse("4d2b7e10-93c5-4f1a-b6e8-2a7c5d9e1f03");
     private const string TemplateType = "keen::ecs::TemplateResource";
     private const string PackFile = "resource-rules-test.json";

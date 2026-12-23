@@ -17,7 +17,7 @@
       "Enemy01BehaviorState.aggroSetup.viewRange": { "mul": 2 }
     },
     "Kiln_RR_Clone_B": {
-      "Enemy01BehaviorState.aggroSetup.viewRange": {"mul": 2}
+      "Enemy01BehaviorState.aggroSetup.viewRange": {"mul": 3}
     },
     "Explosion_Player_Spell_Fireball_1": {
       "ImpactConfiguration.configValues.PushBackStrength": "Big"
