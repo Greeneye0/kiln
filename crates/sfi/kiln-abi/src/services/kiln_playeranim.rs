@@ -7,8 +7,10 @@ pub const KILN_PA_KIND_POSE: i32 = 2;
 pub const KILN_PA_KIND_STATE: i32 = 0;
 pub const KILN_PA_LIVE: i32 = 0;
 pub const KILN_PA_MERGED: i32 = 3;
+pub const KILN_PA_NUMBER_START: u32 = 0;
 pub const KILN_PA_OFF: i32 = 0;
 pub const KILN_PA_PENDING: i32 = 2;
+pub const KILN_PA_POSE_NUMBERS: i32 = 3;
 pub const KILN_PA_REFUSED: i32 = 1;
 pub const KILN_PA_UNAVAILABLE: i32 = 3;
 pub const KILN_PA_UNTOUCHED: i32 = 2;
@@ -71,6 +73,23 @@ pub struct KilnPaFrame {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnPaPoseInfo {
+    pub size: u32,
+    pub start: u32,
+    pub count: u32,
+    pub numbers: [u32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPaNumber {
+    pub id: u32,
+    pub reserved: u32,
+    pub value: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnPlayerAnimApi {
     pub header: KilnServiceHeader,
     pub state: Option<unsafe extern "C" fn() -> i32>,
@@ -93,4 +112,7 @@ pub struct KilnPlayerAnimApi {
     pub sequence_asset: Option<unsafe extern "C" fn(*const u8, *mut u32) -> KilnResult>,
     pub sequence_frame: Option<unsafe extern "C" fn(*const KilnPaTarget, *mut KilnPaFrame) -> KilnResult>,
     pub sequence_change: Option<unsafe extern "C" fn(*const KilnPaTarget, u32, *const KilnPaSequence, *mut KilnPaSequence) -> KilnResult>,
+    pub pose_info: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut KilnPaPoseInfo) -> KilnResult>,
+    pub pose_numbers: Option<unsafe extern "C" fn(*const KilnPaTarget, *const KilnPaSequence, *const KilnPaNumber, u32) -> KilnResult>,
+    pub clock: Option<unsafe extern "C" fn(*mut i64) -> KilnResult>,
 }
