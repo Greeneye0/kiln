@@ -34,7 +34,7 @@ public static partial class Map
     /// <exception cref="ArgumentException">An empty display name (or one with a NUL character), world bounds that are empty,
     /// not finite or beyond 10 000 km, or an invalid rectangle or scale.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MapCanvas DrawCanvas(MapCanvasView view)
     {
         // a late call's canvas is gone already, as a retired mod's; a live mod's own thread is that mod's

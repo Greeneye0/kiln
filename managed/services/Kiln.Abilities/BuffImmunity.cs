@@ -331,7 +331,7 @@ public static partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
     [RequiresCapability(AbilitiesCaps.BuffList)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuffImmunity GrantImmunity(EntityId target, BuffId buff)
     {
         const string api = "Abilities.GrantImmunity";
@@ -368,7 +368,7 @@ public static partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
     [RequiresCapability(AbilitiesCaps.BuffList)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuffImmunity GrantImmunityForAll(BuffId buff)
     {
         const string api = "Abilities.GrantImmunityForAll";

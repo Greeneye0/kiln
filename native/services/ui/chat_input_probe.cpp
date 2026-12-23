@@ -1262,6 +1262,16 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
 // The player's chat switches for chat_offline.cpp (ui.h): the same environment and kiln.json readers as above.
 int chat_env_switch(const char* name) { return env_switch(name); }
 bool chat_kiln_json_option(const char* key, bool fallback) { return kiln_json_chat_option(key, fallback); }
+bool chat_kiln_json_live(LiveSetting& setting) {
+    return setting.get(now_ms(), [] {
+        char buffer[4096]{};
+        size_t length = 0;
+        if (g_api->path(KILN_PATH_KILN, buffer, sizeof buffer, &length) != KILN_OK || !length || length >= sizeof buffer)
+            return std::filesystem::path();
+        const std::u8string utf8(reinterpret_cast<const char8_t*>(buffer), length);
+        return std::filesystem::path(utf8) / "kiln.json";
+    });
+}
 long long chat_kiln_json_number(const char* key, long long fallback) {
     char buffer[4096]{};
     size_t length = 0;

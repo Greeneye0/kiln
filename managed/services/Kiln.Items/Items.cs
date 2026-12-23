@@ -291,7 +291,7 @@ public static unsafe partial class Items
     /// <seealso cref="Move"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Give(EntityId target, ItemId item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None, SlotId? slot = null) =>
         ModContext.TryCallerOrRetired("Items.Give", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
@@ -328,7 +328,7 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> GiveRecipeResult(EntityId target, uint recipeId, int count = 1,
         GiveOptions options = GiveOptions.None)
     {
@@ -353,7 +353,7 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Give(EntityId target, string item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None)
     {
@@ -389,7 +389,7 @@ public static unsafe partial class Items
     /// <seealso cref="Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Take(EntityId target, ItemId item, int count = 1, SlotId? from = null,
         bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) =>
         ModContext.TryCallerOrRetired("Items.Take", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
@@ -420,7 +420,7 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> TakeSlot(EntityId target, InventorySlot slot, bool dryRun = false)
     {
         if (!ModContext.TryCallerOrRetired("Items.TakeSlot", System.Reflection.Assembly.GetCallingAssembly(), out var mod))

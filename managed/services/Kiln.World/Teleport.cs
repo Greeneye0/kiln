@@ -101,7 +101,7 @@ public static unsafe class Teleport
 
     /// <summary>Teleports <paramref name="entity"/> to <paramref name="target"/> (metres).</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // 1.0 reads the calling assembly of a late call
     public static Task<TeleportResult> To(EntityId entity, WorldPosition target, TeleportOptions? options = null)
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.To", Assembly.GetCallingAssembly()) : null;
@@ -112,7 +112,7 @@ public static unsafe class Teleport
     /// <summary>Teleports <paramref name="entity"/> onto a landing pad of a spawn point (an entity with
     /// PlayerSpawnPoint: flame altar, spire), as when respawning there.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<TeleportResult> ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null)
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.ToSpawnPoint", Assembly.GetCallingAssembly()) : null;
@@ -123,7 +123,7 @@ public static unsafe class Teleport
     /// <summary>Teleports <paramref name="entity"/> next to <paramref name="target"/> (e.g. a player to another player):
     /// <paramref name="offset"/> metres beside it along +X, with the ground search on unless options say otherwise.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<TeleportResult> ToEntity(EntityId entity, EntityId target, double offset = 1.5,
         TeleportOptions? options = null)
     {

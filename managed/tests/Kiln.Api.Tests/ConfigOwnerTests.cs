@@ -3,8 +3,8 @@
 // A callback the framework runs (a CancellationToken's) does not switch ModContext.CurrentMod: one mod's callback, run inside
 // another mod's OnBoot, OnLoad or registry frame, still finds that other mod named there. Its Register is its own mod's: in a
 // boot author's OnBoot a read that is kept nowhere, on the tick a registration of its own, in a registry frame its own read-only
-// input. The running mod's own registration of the same name stands. Every fixture frame is kept (NoOptimization), so Register's
-// caller is the fixture's code, loaded once per mod as Kiln.Host loads and binds a mod's.
+// input. The running mod's own registration of the same name stands. The fixture is plain code, as a mod writes it, loaded once per mod
+// as Kiln.Host loads and binds a mod's: Register keeps the frame of the code that calls it, in a Release build too.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -24,14 +24,12 @@ public sealed class ConfigOwnerSettings
 public static class ConfigOwnerWork
 {
     /// <summary>The earlier mod leaves a callback on a token another mod cancels later.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     public static void LeaveCallback(CancellationToken token, string name, StrongBox<ConfigFile?> got)
     {
         token.Register(() => got.Value = Config.Register<ConfigOwnerSettings>(name: name));
     }
 
     /// <summary>As <see cref="LeaveCallback"/>, for a per-world config.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     public static void LeaveWorldCallback(CancellationToken token, string name, StrongBox<ConfigFile?> got)
     {
         token.Register(() => got.Value = Config.RegisterWorld<ConfigOwnerSettings>(name));
@@ -39,27 +37,21 @@ public static class ConfigOwnerWork
 
     /// <summary>The later mod: cancels the token (the earlier mod's callback runs here, inside this call), then registers its own
     /// config of the same name.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     public static ConfigFile CancelThenRegister(CancellationTokenSource source, string name)
     {
         source.Cancel();
-        var own = Config.Register<ConfigOwnerSettings>(name: name);
-        return own;
+        return Config.Register<ConfigOwnerSettings>(name: name);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     public static ConfigFile Register(string name)
     {
-        var own = Config.Register<ConfigOwnerSettings>(name: name);
-        return own;
+        return Config.Register<ConfigOwnerSettings>(name: name);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     public static ConfigFile CancelThenRegisterWorld(CancellationTokenSource source, string name)
     {
         source.Cancel();
-        var own = Config.RegisterWorld<ConfigOwnerSettings>(name);
-        return own;
+        return Config.RegisterWorld<ConfigOwnerSettings>(name);
     }
 }
 

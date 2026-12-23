@@ -207,7 +207,7 @@ public static unsafe partial class PadInput
     /// });
     /// public void OnUnload() => touch?.Dispose();
     /// </code></example>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnTouchpad(Action<PadTouch> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);

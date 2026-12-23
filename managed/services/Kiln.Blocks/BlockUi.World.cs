@@ -54,7 +54,7 @@ public static partial class BlockUi
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     /// <seealso cref="UiDemandRegistration.Fields"/>
     [ClientOnly, AnyThread, RequiresCapability("ui.blocks.world")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that asks
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that asks
     public static UiDemandRegistration DemandWorld(UiWorldFields fields)
     {
         if (!UiWorldSnapshotNative.ValidFields(fields))

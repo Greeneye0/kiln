@@ -195,7 +195,7 @@ public static class Crafting
     /// registrations already existed (any number since).</exception>
     /// <exception cref="KilnUnavailableException">Wrong side, missing native service/payment symbols, offline or no server session.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(SourcesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod's own code
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod's own code
     public static CraftSourceHandle AddSource(EntityId player, EntityId container, CraftSourceOptions? options = null)
     {
         const string api = "Crafting.AddSource";

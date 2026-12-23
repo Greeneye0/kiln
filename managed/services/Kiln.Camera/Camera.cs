@@ -223,7 +223,7 @@ public static unsafe class Camera
     /// <param name="lease">A lease from <see cref="CameraResult.Lease"/> or <see cref="CameraChange.Lease"/>.</param>
     /// <seealso cref="Set"/> <seealso cref="SetMode"/> <seealso cref="SetLocal"/> <seealso cref="Update"/> <seealso cref="End"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
     public static CameraLeaseInfo? InfoOf(CameraLease lease) =>
         lease.Value != 0 && ModContext.TryReader("Camera.InfoOf", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? Read(lease.Value, new LeaseOwners(reader))
@@ -239,7 +239,7 @@ public static unsafe class Camera
     /// a player.</exception>
     /// <seealso cref="CurrentOf"/> <seealso cref="InfoOf"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
     public static IReadOnlyList<CameraLeaseInfo> LeasesOf(CameraEndpoint endpoint, EntityId player = default) =>
         Leases("Camera.LeasesOf", endpoint, player, System.Reflection.Assembly.GetCallingAssembly());
 
@@ -249,7 +249,7 @@ public static unsafe class Camera
     /// <exception cref="ArgumentException">As <see cref="LeasesOf"/>.</exception>
     /// <seealso cref="LeasesOf"/> <seealso cref="InfoOf"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine), and a late call from the mod's own thread
     public static CameraLeaseInfo? CurrentOf(CameraEndpoint endpoint, EntityId player = default) =>
         Leases("Camera.CurrentOf", endpoint, player, System.Reflection.Assembly.GetCallingAssembly()) is [{ State: not CameraLeaseState.Pending } current, ..] ? current : null;
 

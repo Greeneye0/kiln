@@ -240,7 +240,7 @@ public static partial class Build
     /// <remarks>A late call (the calling mod has unloaded) places nothing: <see cref="StructureRefusal.ModUnloaded"/>. Since
     /// 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("build.structures")]
     public static Task<StructureResult> PlaceStructure(string id, PlaceStructureOptions? options = null)
     {
@@ -257,7 +257,7 @@ public static partial class Build
     /// An event no structure waits for places nothing (an empty list). Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded) places nothing: an empty list. Since 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("build.structures")]
     public static Task<IReadOnlyList<StructureResult>> RaiseStructureEvent(string name, PlaceStructureOptions? options = null)
     {
@@ -274,7 +274,7 @@ public static partial class Build
     /// Does not undo the edit. False for an unknown id, no record, or no running world. Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded) forgets nothing: false. Since 1.0.</remarks>
     /// <exception cref="KilnUnavailableException"><c>build.structures</c> is off.</exception>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("build.structures")]
     public static bool ForgetStructure(string id)
     {

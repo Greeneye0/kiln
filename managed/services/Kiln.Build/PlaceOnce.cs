@@ -87,7 +87,7 @@ public static partial class Build
     /// <paramref name="key"/> in this world. Waits for the world to run and the tiles to load.</summary>
     /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) places
     /// nothing and records nothing. Since 1.0.</remarks>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Schematic schematic, WorldPosition at, PasteOptions? options = null)
     {
@@ -115,7 +115,7 @@ public static partial class Build
     /// <remarks>An edit that takes several ticks and is cut off by a reload or a server stop leaves no record, so the next load
     /// runs it again; such an edit should look at what is already there. A late call (the calling mod has unloaded) runs no
     /// edit and records nothing (since 1.0).</remarks>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Func<Task<bool>> edit)
     {

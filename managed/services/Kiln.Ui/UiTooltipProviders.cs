@@ -100,7 +100,7 @@ public static partial class Ui
         [ClientOnly, AnyThread]
         public static IReadOnlyList<UiTooltipProviderInfo> Providers
         {
-            [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+            [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
             get => ModContext.TryReader("Ui.Tooltip.Providers", Assembly.GetCallingAssembly(), out var reader) ? UiTooltipReads.All(reader, null) : [];
         }
 
@@ -112,7 +112,7 @@ public static partial class Ui
         /// <param name="item">The item they were added for (0: every item; an item's own list leaves those out).</param>
         /// <seealso cref="Providers"/>
         [ClientOnly, AnyThread]
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         public static IReadOnlyList<UiTooltipProviderInfo> ProvidersOf(ItemId item) =>
             ModContext.TryReader("Ui.Tooltip.ProvidersOf", Assembly.GetCallingAssembly(), out var reader) ? UiTooltipReads.All(reader, item) : [];
     }

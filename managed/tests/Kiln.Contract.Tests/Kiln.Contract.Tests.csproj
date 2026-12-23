@@ -60,6 +60,8 @@
     <ProjectReference Include="../../services/Kiln.Taming/Kiln.Taming.csproj" />
     <ProjectReference Include="../../services/Kiln.Terrain/Kiln.Terrain.csproj" />
     <ProjectReference Include="../../services/Kiln.Visuals/Kiln.Visuals.csproj" />
+    <!-- CallingAssemblyRuleTests reads every assembly of Kiln's that asks for its calling assembly -->
+    <ProjectReference Include="../../services/Kiln.Systems/Kiln.Systems.csproj" />
     <!-- EventSubscriptionSitesTests reads every assembly of Kiln's that subscribes to the bus: the host and the checks too -->
     <ProjectReference Include="../../Kiln.Host/Kiln.Host.csproj" />
   </ItemGroup>

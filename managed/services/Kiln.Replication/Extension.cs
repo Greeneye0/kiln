@@ -33,7 +33,7 @@ public static partial class Replication
     /// <remarks>The definition is kept whether or not values can travel here: capability <c>repl.sidecar</c> says whether
     /// they do (the server's tracking and kiln.net's transport; on a client, its receive side).</remarks>
     [TickThreadOnly]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // its caller's assembly
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // its caller's assembly
     public static ReplicatedExtension<T> Extension<T>(string name, int version) where T : unmanaged =>
         Sidecars.Register<T>(name, version, calling: System.Reflection.Assembly.GetCallingAssembly());
 }

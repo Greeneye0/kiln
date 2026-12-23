@@ -15,17 +15,20 @@ namespace Kiln;
 /// </summary>
 /// <remarks>
 /// <para>The first answer is the calling code's own load context (<see cref="Assembly.GetCallingAssembly"/>, taken by the API
-/// method itself, which is <c>NoInlining</c>). It is only as good as the caller's frame: in an optimized build a mod method
-/// whose last call is the API (<c>MapCanvas Make() =&gt; Map.DrawCanvas(view)</c>, a <c>Task.Run(() =&gt; Api())</c>
-/// lambda) is a tail call, and the runtime drops that frame. The caller is then whatever called the method: a framework frame
-/// (a delegate invoker, the thread pool) or another mod's code. The stack alone cannot make that right.</para>
+/// method itself). It is only as good as the caller's frame, and optimized code drops it: a mod method whose last call is the API
+/// (<c>MapCanvas Make() =&gt; Map.DrawCanvas(view)</c>, a <c>Task.Run(() =&gt; Api())</c> lambda) jumps to it, and a small method is
+/// copied into its caller. So every API method that asks is <c>NoInlining</c> and has <c>System.Security.DynamicSecurityMethod</c>,
+/// which keeps the frame of the code that calls it (CallingAssemblyRuleTests holds that for every one). A member that passes no
+/// calling assembly has no such promise, and the walk for a library's code (<see cref="FlowedCaller"/>) can miss a frame there.</para>
+/// <para>No frame of the mod's is left in one case: it hands the API itself to the framework as a delegate
+/// (<c>names.ForEach(Commands.Remove)</c>, <c>Task.Run(Api)</c>).</para>
 /// <para>So when the caller is a framework frame, in order: the nearest mod frame above it (code the framework called on
 /// behalf of the mod: <c>Lazy&lt;T&gt;</c>, <c>List.ForEach</c>), then (for a framework frame or any other code outside Kiln's
 /// own load context) the mod whose callback this logical thread descends from. That last answer is a
 /// <see cref="AsyncLocal{T}"/> Kiln writes where it enters a mod (the host's calls into
 /// <c>OnLoad</c>, <c>OnUnload</c>, tick <c>Pre</c> and <c>Post</c>, scheduled work; a Kiln task's segments; a command or
 /// config handler; <c>OnBoot</c>), so a <c>Task.Run</c>, a thread or a timer the mod started there carries it with the
-/// <see cref="ExecutionContext"/>, whatever the JIT did to the mod's frames. It is weak: a long-lived thread of Kiln's own that
+/// <see cref="ExecutionContext"/>. It is weak: a long-lived thread of Kiln's own that
 /// was started under a mod never keeps that mod's load context alive. Event, game-hook and service dispatchers do not start
 /// a flow of their own on the hot path: a worker started in a handler that runs outside any entry falls back to
 /// the stack. Inside another mod's entry (an event posted or a hook fired during its tick) the dispatch moves the flow to the
@@ -325,28 +328,35 @@ internal static class ModAttribution
 
     /// <summary>The mod a call into an any-thread API belongs to when <see cref="ModContext.CurrentMod"/> is null (and the
     /// API's own argument, a delegate, did not name one): the mod of the calling code, then (only when that frame is a
-    /// framework frame, so the caller's own is gone) the nearest mod frame above it, then the mod this thread descends
-    /// from (that last one for any caller but a mod's: Kiln's own code in between, such as a task runner, is where a lost mod
-    /// frame leaves it). Null, and not logged, for Kiln's own caller that no entry started (code in Kiln.Api's own load context:
-    /// a call it makes for its own sake names no mod); null and logged once per <paramref name="api"/> for what none of these
-    /// name.</summary>
+    /// framework frame, so the API was handed over as a delegate) the nearest mod frame above it (<see cref="CodeOf"/>), then the
+    /// mod this thread descends from (that last one for any caller but a mod's). Null, and not logged, for Kiln's own caller that no
+    /// entry started (code in Kiln.Api's own load context: a call it makes for its own sake names no mod); null and logged once per
+    /// <paramref name="api"/> for what none of these name.</summary>
     /// <param name="api">The API as the log says it: <c>Map.DrawCanvas</c>.</param>
     /// <param name="caller">The assembly of the code that called the API: <see cref="Assembly.GetCallingAssembly"/>, taken
-    /// in the API method (<c>[MethodImpl(NoInlining)]</c>), never here.</param>
+    /// in the API method (<c>[MethodImpl(NoInlining), System.Security.DynamicSecurityMethod]</c>), never here.</param>
     internal static ModContext? Calling(string api, Assembly? caller)
     {
         if (caller is not null)
         {
-            if (ModContext.OwnerOfAssembly(caller) is { } direct) return direct;
-            var kind = KindOf(caller);
-            if (kind == AssemblyKind.Framework && NearestCallerAboveFramework() is { } above &&
-                ModContext.OwnerOfAssembly(above) is { } owner) return owner;
-            if (FlowedCaller is { } flowed) return flowed;
-            if (kind == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
+            if ((CodeOf(caller) ?? FlowedCaller) is { } mod) return mod;
+            if (KindOf(caller) == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
         }
         // a gone mod's worker whose context was collected since: no "could not tell" line; the service's LateCall says it
         if (!FlowGone) LogOnce(api);
         return null;
+    }
+
+    /// <summary>The mod whose code calls, without the flow of the thread for any code that is there: the mod of
+    /// <paramref name="caller"/> (<see cref="Assembly.GetCallingAssembly"/>, taken in the API method). Only for a framework frame
+    /// (the mod handed the API itself to the framework as a delegate) is it the nearest mod frame above it, then the mod this
+    /// thread descends from. None of Kiln's services hands a member over like that (CallingAssemblyRuleTests), so this never
+    /// names a mod for Kiln's own call. Null for Kiln's own code and for code of no loaded mod. Any thread.</summary>
+    internal static ModContext? CodeOf(Assembly caller)
+    {
+        if (ModContext.OwnerOfAssembly(caller) is { } direct) return direct;
+        if (KindOf(caller) != AssemblyKind.Framework) return null;
+        return (NearestCallerAboveFramework() is { } above ? ModContext.OwnerOfAssembly(above) : null) ?? FlowedCaller;
     }
 
     /// <summary>For an API that requires the calling mod's own frame. A constructor can leave a callback
@@ -391,9 +401,9 @@ internal static class ModAttribution
 
     /// <summary>The assembly is one of Kiln's own services (<c>Kiln.Network</c>, <c>Kiln.Audio</c>, ...), so a call its code
     /// makes with no mod on the thread is Kiln's own, whatever mod this logical thread descends from. False for Kiln.Api:
-    /// its task runner and dispatchers stand between a mod and a member when the JIT drops the mod's frame, so such a call is
-    /// the flow's mod's (<see cref="Calling"/>). False for what only shares Kiln's load context and stands in for a mod (the
-    /// tests and the in-process harness).</summary>
+    /// its task runner and dispatchers can call a member a mod handed over as a delegate, so such a call is the flow's mod's
+    /// (<see cref="Calling"/>). False for what only shares Kiln's load context and stands in for a mod (the tests and the
+    /// in-process harness).</summary>
     internal static bool IsKilnService(Assembly assembly) =>
         KindOf(assembly) == AssemblyKind.Kiln && ReferenceEquals(Services.GetValue(assembly, static a =>
             a != typeof(ModAttribution).Assembly && a.GetName().Name is { } name && name.StartsWith("Kiln.", StringComparison.Ordinal) &&

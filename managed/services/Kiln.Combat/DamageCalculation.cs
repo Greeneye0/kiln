@@ -405,7 +405,7 @@ public static unsafe partial class Combat
     [TickThreadOnly]
     [ServerOnly]
     [RequiresCapability("combat.damage_calc")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnDamageCalculated(DamageCalculationHandler handler, int priority = 0)
     {
         var calling = Assembly.GetCallingAssembly();

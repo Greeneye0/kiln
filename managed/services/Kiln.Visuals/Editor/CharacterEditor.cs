@@ -73,35 +73,35 @@ public static class CharacterEditor
     /// <param name="tab">The tab definition and its rows.</param>
     /// <returns>A handle whose disposal removes this tab registration.</returns>
     [ClientOnly, AnyThread, RequiresCapability(NativeTabsCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetTab(EditorTab tab) => CharacterEditorRuntime.SetTab(tab, Assembly.GetCallingAssembly());
 
     /// <summary>Removes the calling mod's tab with the given <paramref name="tabId"/>, if present.</summary>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void RemoveTab(string tabId) => CharacterEditorRuntime.RemoveTab(tabId, Assembly.GetCallingAssembly());
 
     /// <summary>Removes every native tab owned by the calling mod.</summary>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearTabs() => CharacterEditorRuntime.ClearTabs(Assembly.GetCallingAssembly());
 
     /// <summary>Previews a full <see cref="CharacterLook"/> on the creator/barber 3D model without modifying the saved
     /// draft. Pass null to clear the calling mod's editor preview. Clears automatically when the editor closes.</summary>
     [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetPreview(CharacterLook? look) => CharacterEditorRuntime.SetPreview(look, Assembly.GetCallingAssembly());
 
     /// <summary>Previews a body-slot override (<see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>,
     /// <see cref="VisualSlot.Eyes"/>, <see cref="VisualSlot.Hair"/>, or <see cref="VisualSlot.Beard"/>) on the
     /// creator/barber 3D model without modifying the saved draft. Clears automatically when the editor closes.</summary>
     [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetPreview(VisualOverride entry) => CharacterEditorRuntime.SetPreview(entry, Assembly.GetCallingAssembly());
 
     /// <summary>Clears every 3D draft preview override owned by the calling mod.</summary>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearPreview() => CharacterEditorRuntime.ClearPreview(Assembly.GetCallingAssembly());
 
     /// <summary>Updates the open editor's live draft look. Vanilla fields are written directly into the game's live

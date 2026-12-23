@@ -97,7 +97,7 @@ public static partial class Ui
         [ClientOnly, AnyThread]
         public static IReadOnlyList<UiValueProviderInfo> Providers
         {
-            [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
             get => ModContext.TryReader("Ui.Values.Providers", Assembly.GetCallingAssembly(), out var reader) ? UiValueReads.All(reader, null) : [];
         }
 
@@ -109,7 +109,7 @@ public static partial class Ui
         /// <param name="item">The item it was registered for (0: every item).</param>
         /// <seealso cref="Providers"/>
         [ClientOnly, AnyThread]
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         public static IReadOnlyList<UiValueProviderInfo> ProvidersOf(UiValueKind kind, ItemId item = default) =>
             ModContext.TryReader("Ui.Values.ProvidersOf", Assembly.GetCallingAssembly(), out var reader)
                 ? UiValueReads.All(reader, (kind, item))

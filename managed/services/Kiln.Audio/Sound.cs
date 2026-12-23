@@ -444,7 +444,7 @@ public static unsafe class Sound
     /// <seealso cref="Replace"/>
     /// <seealso cref="Restore"/>
     [AnyThread]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
     public static SoundId? ReplacementOf(SoundId cue) => SoundReplacements.Of(cue, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>The asset registry reference of a <see cref="Replace"/> (kiln_assets.h ref_declare), or "" without a mod.</summary>

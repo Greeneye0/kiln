@@ -293,7 +293,7 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // 1.0 reads the calling assembly of a late call
     public static Task<WorldWriteResult> Write<T>(EntityId entity, T value) where T : unmanaged, IGameComponent<T>
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("World.Write", Assembly.GetCallingAssembly()) : null;
@@ -318,7 +318,7 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<WorldWriteResult> Update<T>(EntityId entity, WorldChange<T> change) where T : unmanaged, IGameComponent<T>
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("World.Update", Assembly.GetCallingAssembly()) : null;
@@ -349,7 +349,7 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<WorldWriteResult> WriteField(EntityId entity, string component, string path, object? value)
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("World.WriteField", Assembly.GetCallingAssembly()) : null;
@@ -378,7 +378,7 @@ public static unsafe partial class World
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(TrackedWritesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<WorldWriteResult> WriteAt<T>(EntityId entity, string component, int offset, T value) where T : unmanaged
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("World.WriteAt", Assembly.GetCallingAssembly()) : null;

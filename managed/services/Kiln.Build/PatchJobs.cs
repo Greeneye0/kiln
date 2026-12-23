@@ -96,7 +96,7 @@ public static partial class Build
     /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) starts
     /// nothing and leaves the set unclaimed: the returned job is already completed and canceled. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability(PatchesCapability), RequiresCapability("build.read"), RequiresCapability("build.write")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuildJob StartPatchJob(BuildPatchSet set, BuildOptions? options = null)
     {
         if (!ModContext.TryCallerOrRetired("Build.StartPatchJob", Assembly.GetCallingAssembly(), out var mod))

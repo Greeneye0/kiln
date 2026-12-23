@@ -233,7 +233,7 @@ public static unsafe partial class World
     /// <exception cref="KilnUnavailableException"><c>world.keep_area</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("world.keep_area")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // the caller of a mod's await is the calling assembly's (1.0)
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the caller of a mod's await is the calling assembly's (1.0)
     public static KeepAreaResult KeepAreaLoaded(WorldPosition center, double radius, int? playerSlot = null, TimeSpan? duration = null)
     {
         const string api = "World.KeepAreaLoaded";

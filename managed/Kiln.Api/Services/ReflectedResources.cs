@@ -181,7 +181,7 @@ public sealed class ReflectedResource
             var data = Snapshot();
             return ResourceLayout.Read(data, ResourceLayout.Locate(data, Type, path), path);
         }
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that sets it
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that sets it
         set
         {
             var result = Overrides.SetField(_id, Type, path, value, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
@@ -332,19 +332,19 @@ public sealed class ReflectedResource
     /// </summary>
     /// <exception cref="InvalidOperationException">Called on a background thread for a handle that no mod's code got (see
     /// <see cref="ReflectedResources"/>).</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that calls
     public OverrideResult Set(string path, object? value) =>
         Overrides.SetField(_id, Type, path, value, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 
     /// <summary>Gives the field back what it had before this mod changed it. False when this mod holds no change there, or when
     /// the give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that calls
     public bool Restore(string path) =>
         Overrides.RestoreField(_id, Type, path, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 
     /// <summary>Undoes every change this mod made to this resource. Returns how many fields were given back: 0 also when the
     /// give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that calls
     public int RestoreAll() =>
         Overrides.RestoreResource(_id, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 

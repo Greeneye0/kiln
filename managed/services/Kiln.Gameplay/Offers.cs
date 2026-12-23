@@ -134,7 +134,7 @@ public static class Offers
     /// refused (no such entity, a player, the game's own offer, another mod's offer); use <see cref="TryAdd"/> to get
     /// the reason without an exception.
     /// </summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null)
     {
         // late: nothing is offered and nothing thrown
@@ -144,7 +144,7 @@ public static class Offers
     }
 
     /// <summary><see cref="Add"/> that returns false and the reason instead of throwing.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryAdd(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason,
         OfferOptions? options = null)
     {
@@ -169,7 +169,7 @@ public static class Offers
 
     /// <summary>Spawns <paramref name="template"/> (as <c>Spawn.Entity</c>) and puts an offer on it. The task completes
     /// with the entity once it exists; a refused offer throws (the entity stays: destroy it if you do not want it).</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<EntityId> SpawnWithOffer(string template, WorldPosition position, string? text, uint verb,
         Action<OfferAccepted> handler, OfferOptions? options = null, SpawnOptions? spawn = null) =>
         // the offer is the caller's, whatever runs the continuation; late: nothing is spawned
@@ -192,7 +192,7 @@ public static class Offers
 
     /// <summary>Takes your offer off <paramref name="entity"/>: Kiln removes only the components it added (within a step
     /// or two). False when the calling mod has no offer there. Tick thread.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Remove(EntityId entity)
     {
         // the calling mod's offers, also from its own thread (they are filed under it); late: nothing
@@ -203,13 +203,13 @@ public static class Offers
     }
 
     /// <summary>The calling mod has an offer on <paramref name="entity"/> (pending or active; EMF's offer_active).</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool IsActive(EntityId entity) =>
         ModContext.TryCallerOrRetired("Offers.IsActive", System.Reflection.Assembly.GetCallingAssembly(), out var mod) &&
         StatusAs(mod, entity) is OfferStatus.Pending or OfferStatus.Active;
 
     /// <summary>Where the calling mod's offer on <paramref name="entity"/> stands.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static OfferStatus Status(EntityId entity) =>
         ModContext.TryCallerOrRetired("Offers.Status", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
             ? StatusAs(mod, entity)

@@ -82,7 +82,7 @@ public static unsafe partial class Items
     [RequiresCapability(Caps.Instances)]
     [ServerOnly]
     [TickThreadOnly]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Replace(EntityId owner, ItemInstanceRef old, ItemId item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None)
     {

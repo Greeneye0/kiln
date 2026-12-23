@@ -301,7 +301,7 @@ public static class MapFog
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="scale"/> is out of range or not finite.</exception>
     /// <exception cref="KilnUnavailableException"><c>map.fog.reveal</c> is off here.</exception>
     [AnyThread, RequiresCapability("map.fog.reveal")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable ScaleDiscoveryRange(float scale)
     {
         if (!float.IsFinite(scale) || scale < MinRangeScale || scale > MaxRangeScale)
@@ -351,7 +351,7 @@ public static partial class Map
     /// <exception cref="KilnUnavailableException"><c>map.zoom</c> is off here.</exception>
     /// <seealso cref="ZoomSteps"/>
     [AnyThread, RequiresCapability("map.zoom")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetZoomSteps(params float[] scales)
     {
         ArgumentNullException.ThrowIfNull(scales);
@@ -380,7 +380,7 @@ public static partial class Map
     public static IReadOnlyList<float>? ZoomSteps
     {
         // the mod whose code reads, as the one that set them (its own thread too); a late call reads none
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         get => ModContext.TryReader("Map.ZoomSteps", Assembly.GetCallingAssembly(), out var reader) ? MapFogCalls.ZoomOf(reader) : null;
     }
 }

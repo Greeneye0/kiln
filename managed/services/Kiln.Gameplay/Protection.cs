@@ -253,7 +253,7 @@ public static unsafe partial class Gameplay
     /// as for a zone).</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Objects)]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ObjectProtectionHandle ProtectObject(ProtectedObject value)
     {
         ArgumentNullException.ThrowIfNull(value);

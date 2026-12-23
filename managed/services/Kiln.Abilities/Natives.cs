@@ -984,7 +984,7 @@ public static unsafe partial class Abilities
         /// nothing.</remarks>
         [TickThreadOnly]
         [RequiresCapability(AbilitiesCaps.Service)]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static IDisposable Wrap(string nameOrHash, NativeWrapHandler handler, int priority = 0)
         {
             var calling = Assembly.GetCallingAssembly();
@@ -997,7 +997,7 @@ public static unsafe partial class Abilities
     /// (armour, crit and resistances still apply after). <see cref="DamageCall.AttackMod"/> changes only this call. Since
     /// 1.0, a call from a mod that has unloaded hooks nothing: the handle it answers does nothing.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnDamage(DamageHandler handler, int priority = 0)
     {
         var calling = Assembly.GetCallingAssembly();
@@ -1028,7 +1028,7 @@ public static unsafe partial class Abilities
     /// <remarks>Since 1.0, a call from a mod that has unloaded holds nothing: the handle it answers does
     /// nothing.</remarks>
     /// <seealso cref="HeldPrograms"/>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldPrograms(params uint[] programIds) =>
         AbilitiesDispatch.AddHoldFilter(programIds, Assembly.GetCallingAssembly());
 }
