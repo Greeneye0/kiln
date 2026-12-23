@@ -165,8 +165,13 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
   `Context.Scheduler.Post` / `await NextTick()` (a per-mod SynchronizationContext brings `await` back to the tick
   thread; work queued during a drain waits for the next step).
 - Faults: an exception in a mod's handler is logged; after 5 the mod is disabled and its registrations revoked.
-- GC: workstation + concurrent, 512 MB hard limit; a pacer runs gen0 collections at the end of a step after 8 MB of
-  allocation, where the frame has slack.
+- GC: workstation + concurrent; a pacer runs gen0 collections at the end of a step after 8 MB of allocation, where the
+  frame has slack. No heap limit (since 0.2.0-dev.33.29; 512 MB before, under which saves of mod data failed with large
+  mods). `System.GC.RegionRange` reserves 16 GB of address space for the heap, which is also the most it can reach:
+  without the setting the GC reserves twice the machine's memory (at most 256 GB) and .NET does not start where that is
+  refused (a virtual memory limit). An admin's cap: `DOTNET_GCHeapHardLimit` ([dedicated-servers.md](dedicated-servers.md#memory)).
+  A mod package's bytes are kept outside the managed heap. `kiln.log` gets a `memory:` line, at most once in ten
+  minutes, when an out-of-memory error reaches Kiln or the machine is almost out of memory.
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,
   `refresh-metadata <id>` or `refresh-metadata --all` (re-read Installed Mods details on a worker),
   `reload <id>`, `reload-test <id> <n>` (one reload per step, then a leak check), `gc`, and since 0.2.0-dev.32 `gate show <ref>`

@@ -249,6 +249,15 @@ asynchronous commands can take up to 10 seconds; `"running": true` means a comma
 The lines run as the server console, with full rights. Over FTP, upload the file as `test.txt` and
 then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Details: [commands.md](commands.md).
 
+## Memory
+
+Kiln sets no limit on the memory its mods' code may use (since 0.2.0-dev.33.29). `kiln.log` gets a `memory:` line when
+the machine is almost out of it. To cap it anyway, start the server with the environment variable
+`DOTNET_GCHeapHardLimit`, a number of bytes in hexadecimal (`0x100000000` is 4 GB); too low a cap makes saves of mod
+data fail. .NET also reserves 16 GB of address space, which takes no memory: on a server with a virtual memory limit
+(`ulimit -v`, `LimitAS=`) that does not leave that room, .NET does not start; raise the limit, or set
+`DOTNET_GCRegionRange` (hexadecimal too, `0x100000000`) lower.
+
 ## Mods on the server
 
 | Mod type | Where it goes |
