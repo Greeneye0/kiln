@@ -2546,9 +2546,17 @@ void test_motion_blends_and_takeover() {
     CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
     smooth(1);
     CHECK(g.pose_is_stock() && near(g.degrees(), kNaturalDegrees, 1e-6) && g.fov_reg == kNaturalFov);
+    // a camera without rows takes over and is ended while the lens is still on its way back: that goes on with End's blend
+    put(g.air(true, true, 500), 3, 30);
+    smooth(3);
+    const KilnCameraLease brief = put(g.air(false, false, 500, 800), 4, 31);
+    CHECK(g.degrees() > kNaturalDegrees + 8);
+    CHECK(g.core.end(31, brief, &on_done, &r, kOnClient) == KILN_OK);
+    smooth(1);
+    CHECK(g.pose_is_stock() && g.fov_reg == kNaturalFov);
     // without blends: as asked, at once
     q = g.air(false, false);
-    q.priority = 3;
+    q.priority = 5;
     g.show(q);
     g.fly();
     CHECK(near(g.arm(), {0, 0, -8}, 1e-5) && g.fov_reg == kNaturalFov);

@@ -443,8 +443,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             r.release_start_ns = now;
             r.release_from = natural_had_override ? last_view() : natural;
             r.release_held = natural_had_override ? last_held_ : 0;
+            r.release_opened = natural_had_override && last_opened_;
             began = true;
         }
+        // the lens too goes all the way with this blend, whatever is left of the one before
+        if (r.release_opened && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV)) out->opened = out->fov = true;
         if (r.follow && !p.adrift.load(std::memory_order_acquire)) {
             const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
