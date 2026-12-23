@@ -25,6 +25,10 @@ void attitude_pre(uint64_t epoch, const KilnTickInfo* tick, const KilnWorldLifet
 void attitude_order(KilnEntity entity, uint32_t incarnation, const float (&q)[4]);
 // After the Pre's orders: puts the stage on actor_rotation when a world's first attitude asked for it.
 void attitude_commit();
+// An order for the next step has an attitude, so the stage can be there before it.
+void attitude_want();
+// Whether an attitude ordered now turns the body in this step.
+bool attitude_turns();
 // The body's rotation into `out`; left as it is when there is nothing to read.
 void attitude_read(KilnEntity entity, float (&out)[4]);
 // The rotation it has in this step, after the Pre's orders and attitude_commit: the ordered one, else as attitude_read.

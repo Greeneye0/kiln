@@ -59,6 +59,7 @@ public readonly record struct FlightTakeOff
 /// <summary>What a flying creature collides with: one capsule, a line with a radius. It turns with the creature, pitch and
 /// roll included. Since 0.2.0-dev.33.28.</summary>
 /// <remarks>Everything else of the creature goes through rock, walls and trees, and so does a rider outside the capsule.
+/// It turns about the same point as the creature: the feet, or <see cref="FlightVelocity.Pivot"/>.
 /// Kiln takes any capsule whose ends are within 16 m of the feet and whose radius is 0.05 to 8 m.</remarks>
 /// <param name="From">One end of the line, in metres from the creature's feet, at world size: X to its right, Y up, Z ahead.</param>
 /// <param name="To">The other end. The same place as <paramref name="From"/> makes a ball.</param>
@@ -78,12 +79,22 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
     /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a
-    /// rider it was measured as safe up to 80 degrees, for a roll and for the nose down. The body turns about its feet. A
-    /// <see cref="FlightTakeOff.Body"/> turns with it, the shape a creature has on foot stays upright. The rider swings out by
-    /// the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game
+    /// rider it was measured as safe up to 80 degrees, for a roll and for the nose down. The body turns about its feet, or
+    /// about <see cref="Pivot"/>. A <see cref="FlightTakeOff.Body"/> turns with it, the shape a creature has on foot stays
+    /// upright. Without a pivot the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so
+    /// put the lean here. On a game
     /// version where Kiln can't tilt a body the order counts without it: <see cref="FlightReading.Attitude"/> says how the body
     /// really is. Since 0.2.0-dev.33.28.</summary>
     public Quaternion? Attitude { get; init; }
+
+    /// <summary>The point of the body it turns about on its way to <see cref="Attitude"/>, or null: its feet. In metres from
+    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Within 16 m on each axis.
+    /// That point flies at <see cref="MetresPerSecond"/>, and the feet swing round it: with the middle of the body here, a
+    /// creature rolls and loops on the spot. A <see cref="FlightTakeOff.Body"/> turns about the same point, and
+    /// <see cref="FlightReading.Velocity"/> leaves the feet's swing out. Counts only together with an attitude: a body that
+    /// Kiln levels by itself turns about its feet, so to keep the point, give the attitudes back to level too. Since
+    /// 0.2.0-dev.33.28.</summary>
+    public Vector3? Pivot { get; init; }
 }
 
 /// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
@@ -281,7 +292,8 @@ public readonly record struct FlightReading
     /// <summary>The server step of this reading, zero when nothing was read.</summary>
     public ulong Step { get; init; }
 
-    /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something.</summary>
+    /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something. With a
+    /// <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in here.</summary>
     public Vector3 Velocity { get; init; }
 
     /// <summary>The velocity Kiln gave the engine in this step: a <see cref="FlightVelocity"/> as it came, but for the part cut
@@ -330,6 +342,10 @@ public readonly record struct FlightReading
     /// <summary>The last thing the creature hit since it took off, or null. It stays until the next take-off. Kiln looks from
     /// the first reading of the flight on; a ride is read from its start. Since 0.2.0-dev.33.28.</summary>
     public FlightContact? Contact { get; init; }
+
+    /// <summary>The point of the body the newest order turns it about, or null: its feet, or an order without an attitude.
+    /// <see cref="FlightVelocity.Pivot"/> as it was given. Since 0.2.0-dev.33.28.</summary>
+    public Vector3? Pivot { get; init; }
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which

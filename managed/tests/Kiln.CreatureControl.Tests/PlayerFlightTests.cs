@@ -168,10 +168,10 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(32, sizeof(CreatureControlNative.FlightBody));
         Assert.Equal(80, sizeof(CreatureControlNative.FlightTakeOffCommand));
         Assert.Equal(80, sizeof(CreatureControlNative.FlightContact));
-        Assert.Equal(88, sizeof(CreatureControlNative.FlightVelocityCommand));
+        Assert.Equal(104, sizeof(CreatureControlNative.FlightVelocityCommand));
         Assert.Equal(40, sizeof(CreatureControlNative.FlightLandingCommand));
         Assert.Equal(48, sizeof(CreatureControlNative.LandingCheckReply));
-        Assert.Equal(288, sizeof(CreatureControlNative.FlightReadingReply));
+        Assert.Equal(304, sizeof(CreatureControlNative.FlightReadingReply));
         Assert.Equal(152, sizeof(CreatureControlNative.LandingTable));
         Assert.Equal(200, sizeof(CreatureControlNative.PlayerFlightTable));
 
@@ -181,6 +181,7 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(48, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Velocity)));
         Assert.Equal(60, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Look)));
         Assert.Equal(72, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Attitude)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Pivot)));
         Assert.Equal(16, (int)Marshal.OffsetOf<CreatureControlNative.FlightLandingCommand>(nameof(CreatureControlNative.FlightLandingCommand.Site)));
         Assert.Equal(40, (int)Marshal.OffsetOf<CreatureControlNative.LandingCheckReply>(nameof(CreatureControlNative.LandingCheckReply.Step)));
 
@@ -194,7 +195,7 @@ public sealed unsafe class PlayerFlightTests
             (nameof(CreatureControlNative.FlightReadingReply.Flags), 68), (nameof(CreatureControlNative.FlightReadingReply.Profile), 72),
             (nameof(CreatureControlNative.FlightReadingReply.Landing), 104), (nameof(CreatureControlNative.FlightReadingReply.LandingBroken), 152),
             (nameof(CreatureControlNative.FlightReadingReply.Attitude), 160), (nameof(CreatureControlNative.FlightReadingReply.Body), 176),
-            (nameof(CreatureControlNative.FlightReadingReply.Contact), 208),
+            (nameof(CreatureControlNative.FlightReadingReply.Contact), 208), (nameof(CreatureControlNative.FlightReadingReply.Pivot), 288),
         };
         foreach (var (field, at) in reading)
             Assert.Equal(at, (int)Marshal.OffsetOf<CreatureControlNative.FlightReadingReply>(field));
@@ -429,7 +430,7 @@ public sealed unsafe class PlayerFlightTests
         {
             var velocity = new Vector3(90, -40, 3);
             Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(velocity, new Vector3(0, 0, 1))));
-            Assert.Equal(88u, _stub.LastVelocity.Size);
+            Assert.Equal(104u, _stub.LastVelocity.Size);
             Assert.Equal(0u, _stub.LastVelocity.Flags);
             Assert.Equal(velocity, _stub.LastVelocity.Velocity);
             Assert.Equal(new Vector3(0, 0, 1), _stub.LastVelocity.Look);
@@ -458,6 +459,34 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
             Assert.Equal(0u, _stub.LastVelocity.Flags);
             Assert.Equal(default, Sent(_stub.LastVelocity));
+        });
+    });
+
+    [Fact]
+    public void A_pivot_goes_only_with_an_attitude() => OnStub(kiln =>
+    {
+        kiln.Run(() =>
+        {
+            var middle = new Vector3(0, 1.4f, 0.3f);
+            var order = new FlightVelocity(new Vector3(20, 0, 0), Vector3.UnitX) { Attitude = Quaternion.Identity, Pivot = middle };
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Equal((3u, middle, 0u), (_stub.LastVelocity.Flags, _stub.LastVelocity.Pivot, _stub.LastVelocity.Reserved));
+
+            // the feet by name are a point like any other
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = Vector3.Zero });
+            Assert.Equal((3u, Vector3.Zero), (_stub.LastVelocity.Flags, _stub.LastVelocity.Pivot));
+
+            // a mod that always names its point may leave the attitude out
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Attitude = null });
+            Assert.Equal((0u, Vector3.Zero), (_stub.LastVelocity.Flags, _stub.LastVelocity.Pivot));
+
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = null });
+            Assert.Equal((1u, Vector3.Zero), (_stub.LastVelocity.Flags, _stub.LastVelocity.Pivot));
+
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(-16, 16, 16) });
+            Assert.Equal(new Vector3(-16, 16, 16), _stub.LastVelocity.Pivot);
+            foreach (var bad in new[] { new Vector3(0, 16.01f, 0), new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
+                Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = bad }));
         });
     });
 
@@ -580,9 +609,14 @@ public sealed unsafe class PlayerFlightTests
         foreach (var kind in Enum.GetValues<FlightContactKind>().Append((FlightContactKind)99))
             Assert.False(string.IsNullOrWhiteSpace(new FlightContact { Kind = kind }.DisplayName));
 
+        reply.Pivot = new(0, 1.4f, 0.3f);
+        reply.Flags = 16;
+        Assert.Equal(new Vector3(0, 1.4f, 0.3f), Read().Pivot);
+
         reply.Flags = 0;  // what the service leaves unset is nothing, whatever stands there
         Assert.Null(Read().Body);
         Assert.Null(Read().Contact);
+        Assert.Null(Read().Pivot);
     });
 
     [Fact]

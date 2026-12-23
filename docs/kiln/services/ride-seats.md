@@ -86,8 +86,9 @@ creature away from its own rider, so it could be up to 2 m/s off, sometimes too 
 up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
 
 **Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it, but doesn't follow a clip
-that leans, so put the lean there and not into the clips. See
-[tilting the body](creature-control.md#tilting-the-body).
+that leans, so put the lean there and not into the clips. The creature turns about its feet, or about the point in
+`FlightVelocity.Pivot`: see [tilting the body](creature-control.md#tilting-the-body) and the
+[roll below](#a-roll-about-the-middle).
 
 **Looks.** What the creature looks like in the air is picked the same way as on the ground, with
 `ActorAnimations.OverrideLocomotionStates` and `SetLocomotionStates`, when its animation says
@@ -213,7 +214,8 @@ private bool LeapOutOfTheWater(RideSessionId ride, Vector3 ahead)
 // Once every server step after that, until it says false or the reading says Grounded.
 private bool KeepLeaping(RideSessionId ride, float seconds)
 {
-    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return false;
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return false;
+    if (!Capabilities.Is("creature_control.flight.landing")) return false;
     if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return false;
     _leap.Y -= Pull * seconds;
     if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne)
@@ -229,6 +231,29 @@ private bool KeepLeaping(RideSessionId ride, float seconds)
 ```
 
 Read in the game's code and tested against Kiln's own model of it; not seen in a running game yet.
+
+### A roll about the middle
+
+Without a `Pivot` the body turns about its feet, and the rider swings all the way round them. With the middle of the creature
+named, the middle keeps its way and everything else goes round it, the flight's own `FlightBody` too.
+
+```csharp
+using System.Numerics;
+
+private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from the creature's feet: right, up, ahead
+
+// One server step of a roll on the way `way`. Call it from 0 to 360 degrees: a body that is left halfway is levelled about
+// its feet.
+private void RollOn(RideSessionId ride, Vector3 way, float degrees)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return;
+    if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return;
+    var attitude = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(way.X, way.Z), 0, degrees * MathF.PI / 180);
+    _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way) { Attitude = attitude, Pivot = Middle });
+}
+```
+
+Tested against Kiln's own model of the game; not seen in a running game yet.
 
 ### Moving the rider
 

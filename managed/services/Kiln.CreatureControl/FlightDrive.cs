@@ -293,6 +293,8 @@ public static unsafe partial class CreatureControl
             throw new ArgumentException("the flight velocity and look must be finite", nameof(velocity));
         if (velocity.Attitude is { } given && !UnitRotation(given))
             throw new ArgumentException("the flight attitude must be a finite quaternion of length 1", nameof(velocity));
+        if (velocity.Pivot is { } point && !NearFeet(point))
+            throw new ArgumentException("the pivot of a flight attitude must be within 16 m of the creature's feet on each axis", nameof(velocity));
         if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
         if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
@@ -308,6 +310,11 @@ public static unsafe partial class CreatureControl
             request.Flags = CreatureControlNative.VelocityHasAttitude;
             (request.Attitude[0], request.Attitude[1], request.Attitude[2], request.Attitude[3]) =
                 (attitude.X, attitude.Y, attitude.Z, attitude.W);
+            if (velocity.Pivot is { } pivot)
+            {
+                request.Flags |= CreatureControlNative.VelocityHasPivot;
+                request.Pivot = pivot;
+            }
         }
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
         Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlightVelocity");
@@ -494,11 +501,12 @@ public static unsafe partial class CreatureControl
     // As the service takes it: a NaN or infinite part fails the comparisons.
     private static void RequireBody(in FlightBody b, string name)
     {
-        if (!(Near(b.From) && Near(b.To) && b.Radius is >= 0.05f and <= 8))
+        if (!(NearFeet(b.From) && NearFeet(b.To) && b.Radius is >= 0.05f and <= 8))
             throw new ArgumentOutOfRangeException(name,
                 "a flight body's ends must be within 16 m of the creature's feet on each axis, and its radius 0.05 to 8 m");
-        static bool Near(Vector3 v) => MathF.Abs(v.X) <= 16 && MathF.Abs(v.Y) <= 16 && MathF.Abs(v.Z) <= 16;
     }
+
+    private static bool NearFeet(Vector3 v) => MathF.Abs(v.X) <= 16 && MathF.Abs(v.Y) <= 16 && MathF.Abs(v.Z) <= 16;
 
     private static CreatureControlNative.FlightTakeOffCommand TakeOffRequest(in FlightTakeOff takeOff)
     {
@@ -625,6 +633,7 @@ public static unsafe partial class CreatureControl
             Landing = ConvertLanding(in r.Landing),
             Body = (r.Flags & CreatureControlNative.ReadingHasBody) != 0 ? new FlightBody(r.Body.From, r.Body.To, r.Body.Radius) : null,
             Contact = (r.Flags & CreatureControlNative.ReadingHasContact) != 0 ? ConvertContact(in r.Contact) : null,
+            Pivot = (r.Flags & CreatureControlNative.ReadingHasPivot) != 0 ? r.Pivot : null,
         };
     }
 
