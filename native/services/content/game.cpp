@@ -146,7 +146,7 @@ bool map_read(uintptr_t map, std::vector<uint32_t>* keys, std::vector<uint64_t>*
 // ---- writes ----
 static bool guarded_copy(uintptr_t dst, const void* src, size_t n) {
     __try {
-        std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        copy_in_moves(dst, src, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

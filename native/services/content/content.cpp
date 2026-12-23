@@ -443,6 +443,9 @@ void world_reset(bool revert, const char* why) {
         rr::world_end(revert);  // edited resources served without this world's rules, so the next world applies each once
 #endif
         n = store_reset(revert, &err);
+#if KC_GAMEDATA
+        rr::world_over();
+#endif
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
         D.entries.clear(), D.by_id.clear(), D.by_name.clear(), D.by_lower.clear(), D.by_addr.clear();
@@ -1676,6 +1679,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 // are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
 void KILN_CALL registry_exit_step(void*) {
     gd::res_exit_begins();
+    rr::exit_begins();
     registry::stage::flush_reports();
 }
 void KILN_CALL registry_ready(void*) {

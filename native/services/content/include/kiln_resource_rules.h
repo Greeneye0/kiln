@@ -8,12 +8,13 @@
  * without the table keep their earlier path (Overrides: ResourceCopy, a copy of the served bytes; the Gate: the source's served
  * bytes as they are).
  *
- * Why: a data rule writes into the block the game was served when the world's registries were listed (its "home"). A field edit
- * is served at another address, so kiln.content composes it: the bytes without rules, then the edits made before the world
- * started, then the rules' current values (a list a rule moved out of the resource is copied behind it, its offset corrected),
- * then the edits made while the world runs. It composes again when a rule changes, and puts the bytes without rules, with every
- * edit, when the world ends, so the next world applies each rule once (docs/kiln/services/gamedata.md "Field edits and data
- * rules on one resource").
+ * Why: the game asks for a resource once per world and keeps the pointer, and a data rule writes into that block (its "home"). A
+ * field edit is written there too, so kiln.content does both: an edit made before the world started lies under the rules, one made
+ * while the world runs over them, and when the world ends the rules go and every edit counts as made before the next one, so the
+ * next world applies each rule once (docs/kiln/services/gamedata.md "Field edits and data rules on one resource"). Nothing is put
+ * in kiln.assets for it. The exception is an override another mod put while this world runs: the game holds what was served before
+ * it, so an edit made on it is served at another address, composed in the same order (a list a rule moved out of the resource is
+ * copied behind it, its offset corrected) and composed again when a rule changes.
  *
  * Threads: any. put and remove take kiln.content's store lock; read and copy take only leaf locks (they may be called under
  * another service's lock, as the Gate's write is). Lock order: kiln.content's store lock comes before Overrides' own lock (a pack
@@ -65,17 +66,20 @@ typedef struct KilnResourceRulesApi {
      *   can't compose this resource (kiln.assets or the type's reflection is missing): keep the earlier path.
      *   KILN_ERR_INVALID_ARGUMENT: a list outside could not be read; `why` names it. */
     KilnResult(KILN_CALL* read)(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap);
-    /* put: serves `original` (what read gave) with `edits` in and the rules' current values, for `owner` (an override,
-     *   KILN_ASSET_PUT_OVERRIDE), and keeps the record that follows the rules until remove(). Every edit of the resource is
-     *   passed each time (several mods' fields: one owner composes them). KILN_OK: the game gets the composed bytes.
-     *   KILN_ERR_NOT_FOUND: the resource is not served. KILN_ERR_UNAVAILABLE: as for read. KILN_ERR_INVALID_ARGUMENT: refused,
-     *   nothing changed: an edit lies in a list a data rule replaced, or a rule's list can't be read (`why` names the list).
-     *   KILN_ERR_INTERNAL: kiln.assets did not take it or serves another owner's bytes (`why` says). */
+    /* put: makes the resource (`original`: what read gave) hold `edits` beside the rules' values, for `owner`, and keeps the
+     *   record until remove(). Every edit of the resource is passed each time (several mods' fields: one owner puts them); only
+     *   those that changed are written. In place, or as an override of `owner`'s (KILN_ASSET_PUT_OVERRIDE; Why, above).
+     *   KILN_OK: the game gets the edited bytes.
+     *   KILN_ERR_NOT_FOUND: the resource is not served. KILN_ERR_UNAVAILABLE: as for read, or the process exits.
+     *   KILN_ERR_INVALID_ARGUMENT: refused, nothing changed: an edit lies in a list a data rule replaced, a rule's list can't be
+     *   read (`why` names the list), or the game is served another block than the one the edits lie in.
+     *   KILN_ERR_INTERNAL: the game's memory did not take a write (the block is as it was), or kiln.assets did not take the
+     *   override or serves another owner's bytes (`why` says). */
     KilnResult(KILN_CALL* put)(KilnOwner owner, const KilnAssetKey* key, const void* original, size_t len, const KilnResourceEdit* edits,
                                size_t count, char* why, size_t why_cap);
-    /* remove: `owner` holds no edit of `key` any more. While a world runs and the rules lie on one of these puts, the resource
-     *   is served without edits and with the rules until that world ends, then the override goes; else it goes now. FORGET:
-     *   now in any case. */
+    /* remove: `owner` holds no edit of `key` any more. In place: each edited byte gets the rule's value back, or the game's.
+     *   Served as an override: while a world runs and the rules lie on one of these puts, the resource is served without edits
+     *   and with the rules until that world ends, then the override goes; else it goes now. FORGET: now in any case. */
     KilnResult(KILN_CALL* remove)(KilnOwner owner, const KilnAssetKey* key, uint32_t flags);
     /* copy: what `key` serves now, the data rules' values and every edit in (what a copy of the served bytes held before 1.0:
      *   the Gate's override that names another asset copies what that asset serves at that moment, a clone's own fields

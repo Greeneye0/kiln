@@ -123,6 +123,65 @@ void pristine_erase(uintptr_t addr) {
     g_pristine.erase(addr);
 }
 
+// Field edits in place (store_edit), by the 8-byte word they lie in, a mask bit per byte.
+struct PinWord {
+    uint8_t mask = 0;
+    uint8_t pin[8] = {}, under[8] = {};
+};
+std::map<uintptr_t, PinWord> g_pins;  // under g_mu: the bytes that lie over every layer, and what lies under the layers there
+struct GameWord {
+    uint8_t mask = 0;
+    uint8_t game[8] = {};
+};
+std::map<uintptr_t, GameWord> g_edit_game;  // under g_pristine_mu: the game's own bytes of every edited one
+EditWork g_edit_work;                       // under g_mu
+
+// fn(i, word, b) for every byte addr + i in [addr, addr + n) that m holds, byte b of its word
+template <class Words, class Fn>
+void words_over(Words& m, uintptr_t addr, size_t n, Fn&& fn) {
+    if (m.empty() || !n) return;
+    for (auto it = m.lower_bound(addr & ~uintptr_t{7}); it != m.end() && it->first < addr + n; ++it)
+        for (uint32_t b = 0; b < 8; ++b)
+            if (const uintptr_t a = it->first + b; (it->second.mask >> b & 1) && a >= addr && a < addr + n) fn(static_cast<size_t>(a - addr), it->second, b);
+}
+bool under_pins(uintptr_t addr, size_t n, uint8_t* out) {  // memory's bytes there -> what lies under the layers; true: some was pinned
+    bool any = false;
+    words_over(g_pins, addr, n, [&](size_t i, PinWord& w, uint32_t b) { out[i] = w.under[b], any = true; });
+    return any;
+}
+void over_pins(uintptr_t addr, size_t n, uint8_t* out) {
+    words_over(g_pins, addr, n, [&](size_t i, PinWord& w, uint32_t b) { out[i] = w.pin[b]; });
+}
+void slot_pins(uintptr_t addr, Slot& s) {
+    s.pins = 0;
+    words_over(g_pins, addr, s.n, [&](size_t i, PinWord& w, uint32_t b) { s.pins |= static_cast<uint16_t>(1u << i), s.pin[i] = w.pin[b]; });
+}
+void put_pins(const Slot& s, uint8_t* v) {
+    for (uint32_t i = 0; i < s.n; ++i)
+        if (s.pins >> i & 1) v[i] = s.pin[i];
+}
+// A new slot's bytes: what lies under the layers there, and memory as it is (a pinned byte differs). false: not readable.
+bool read_slot(uintptr_t addr, Slot& s) {
+    if (!rd(addr, s.current, s.n)) return false;
+    std::memcpy(s.original, s.current, s.n);
+    under_pins(addr, s.n, s.original);
+    slot_pins(addr, s);
+    if (std::memcmp(s.current, s.original, s.n) != 0) ++g_changed_count;
+    return true;
+}
+// No layer is left and memory holds what no layer gives: the slot can go.
+bool at_rest(const Slot& s) {
+    uint8_t rest[kSlotBytes];
+    std::memcpy(rest, s.original, s.n);
+    put_pins(s, rest);
+    return s.layers.empty() && std::memcmp(s.current, rest, s.n) == 0;
+}
+void erase_slot(std::map<uintptr_t, Slot>::iterator it) {
+    if (std::memcmp(it->second.current, it->second.original, it->second.n) != 0) --g_changed_count;
+    pristine_erase(it->first);
+    g_slots.erase(it);
+}
+
 // The slots holding an evaluated layer, by the entry they belong to: a formula's layer reads its entry's other fields, so
 // another layer put on or taken off one of them flushes (evaluates) the entry's evaluated slots again.
 std::map<std::pair<uint32_t, uint32_t>, std::set<uintptr_t>> g_evals;
@@ -146,8 +205,15 @@ void sync_eval_slot(uintptr_t addr, const Slot& s) {
 // value below (and keeps the result in its bytes, for conflicts and reports). Registry layers of a foreign slot are left out.
 // below_registry: only the layers under the registry band (what a registry layer's value is computed over). below_stack: every
 // layer under the stack band (what a stack-band layer is computed over: V_old, DESIGN 3.2). The bands are seq ranges and the
-// layers are in seq order, so either is a prefix of the fold; with no stack-band layer the whole fold is today's.
+// layers are in seq order, so either is a prefix of the fold; with no stack-band layer the whole fold is today's. A field edit made
+// while the world runs lies over all of them (store_edit).
 thread_local int t_fold_depth = 0;  // an evaluated layer reading another slot's value (formulas): never in a cycle
+thread_local int t_reader_eval = 0;  // store_effective_without_registry runs a reader's evaluation: another slot is read as inside a fold
+struct ReaderEval {
+    ReaderEval() { ++t_reader_eval; }
+    ~ReaderEval() { --t_reader_eval; }
+};
+bool inside_eval() { return t_fold_depth > 0 || t_reader_eval > 0; }
 enum class Below : uint8_t { All, Registry, Stack };
 void fold(Slot& s, uint8_t* out, Below below = Below::All) {
     uint8_t v[kSlotBytes] = {};
@@ -170,6 +236,7 @@ void fold(Slot& s, uint8_t* out, Below below = Below::All) {
             std::memcpy(v, l.bytes, s.n);
         }
     }
+    if (below == Below::All && t_fold_depth == 1 && !t_reader_eval) put_pins(s, v);  // the slot's own value, not an evaluation's input
     std::memcpy(out, v, s.n);
 }
 bool has_registry_layer(const Slot& s) {
@@ -410,11 +477,10 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     Slot& s = it->second;
     if (fresh) {
         s.kind = kind, s.id = id, s.field = field, s.sub = sub, s.n = n;
-        if (!rd(addr, s.original, n)) {
+        if (!read_slot(addr, s)) {
             g_slots.erase(it);
             return false;
         }
-        std::memcpy(s.current, s.original, n);
         pristine_put(addr, s);
     } else if (s.n != n) {
         return false;
@@ -538,12 +604,17 @@ std::vector<uintptr_t> store_skipped_since(size_t from) {
 }
 
 namespace {
+bool read_under(uintptr_t addr, uint8_t n, uint8_t* out) {  // memory without the pinned bytes: a place no layer lies on
+    if (!rd(addr, out, n)) return false;
+    under_pins(addr, n, out);
+    return true;
+}
 bool input_below(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign, Below below) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     *foreign = false;
     auto it = g_slots.find(addr);
-    if (it == g_slots.end()) return rd(addr, out, n);
+    if (it == g_slots.end()) return read_under(addr, n, out);
     if (it->second.n != n) return false;
     *foreign = it->second.foreign;
     fold(it->second, out, below);
@@ -578,8 +649,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
         if (it == g_slots.end() || it->first != p.addr) {
             Slot fresh;
             fresh.kind = p.kind, fresh.id = p.id, fresh.field = p.field, fresh.sub = p.sub, fresh.n = p.n;
-            if (!rd(p.addr, fresh.original, p.n)) continue;
-            std::memcpy(fresh.current, fresh.original, p.n);
+            if (!read_slot(p.addr, fresh)) continue;
             it = g_slots.emplace_hint(it, p.addr, std::move(fresh));
             pristine_put(p.addr, it->second);
         } else if (it->second.n != p.n) {
@@ -634,9 +704,9 @@ bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
-    if (it == g_slots.end()) return rd(addr, out, n);
+    if (it == g_slots.end()) return inside_eval() ? read_under(addr, n, out) : rd(addr, out, n);
     if (it->second.n != n) return false;
-    const bool cache = t_fold_cache > 0 && t_fold_depth == 0;
+    const bool cache = t_fold_cache > 0 && !inside_eval();
     const uint64_t scope = cache ? t_fold_scope : 0;
     const uint64_t ep = cache ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
     if (cache && scope != 0 && ep != 0 && it->second.fold_scope == scope && it->second.fold_epoch == ep) {
@@ -668,6 +738,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
         applied = true;
         uint8_t r[kSlotBytes] = {};
         std::string why;
+        const ReaderEval reading;
         if (registry && *registry && (*registry)(v, n, r, &why)) std::memcpy(v, r, n);
     };
     // the stack band (generation-1 rows) over everything below it, code included (DESIGN 3.2); replaced the same way
@@ -676,6 +747,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
         stacked = true;
         uint8_t r[kSlotBytes] = {};
         std::string why;
+        const ReaderEval reading;
         if (stack && *stack && (*stack)(v, n, r, &why)) std::memcpy(v, r, n);
     };
     for (const Layer& l : s.layers) {
@@ -685,6 +757,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
         if (l.eval) {
             uint8_t r[kSlotBytes] = {};
             std::string why;
+            const ReaderEval reading;
             if ((*l.eval)(v, n, r, &why)) std::memcpy(v, r, n);
         } else {
             std::memcpy(v, l.bytes, n);
@@ -692,6 +765,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
     }
     apply_registry();
     apply_stack();
+    put_pins(s, v);
     std::memcpy(out, v, n);
     return true;
 }
@@ -700,7 +774,7 @@ bool store_below_registry(uintptr_t addr, uint8_t n, uint8_t* out) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
-    if (it == g_slots.end()) return rd(addr, out, n);
+    if (it == g_slots.end()) return read_under(addr, n, out);
     if (it->second.n != n) return false;
     fold(it->second, out, Below::Registry);
     return true;
@@ -710,7 +784,7 @@ bool store_below_stack(uintptr_t addr, uint8_t n, uint8_t* out) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
-    if (it == g_slots.end()) return rd(addr, out, n);
+    if (it == g_slots.end()) return read_under(addr, n, out);
     if (it->second.n != n) return false;
     fold(it->second, out, Below::Stack);
     return true;
@@ -902,6 +976,7 @@ std::vector<KilnOwner> store_owners() {
 
 uint32_t store_reset(bool revert, std::string* error) {
     std::lock_guard lock(g_mu);
+    store_edits_settle();  // a field edit made in this world lies under the next one's rules
     ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     uint32_t n = 0;
@@ -936,12 +1011,14 @@ void store_originals(uintptr_t addr, size_t size, uint8_t* out) {
     std::lock_guard lock(g_mu);
     for (auto it = g_slots.lower_bound(addr); it != g_slots.end() && it->first < addr + size; ++it)
         if (it->first + it->second.n <= addr + size) std::memcpy(out + (it->first - addr), it->second.original, it->second.n);
+    over_pins(addr, size, out);  // a field edit is no rule: a copy keeps it
 }
 
 void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes) {
     std::lock_guard lock(g_pristine_mu);
     for (auto it = g_pristine.lower_bound(addr); it != g_pristine.end() && it->first < addr + size; ++it)
         if (it->first + it->second.n <= addr + size) std::memcpy(bytes + (it->first - addr), it->second.bytes, it->second.n);
+    words_over(g_edit_game, addr, size, [&](size_t i, GameWord& w, uint32_t b) { bytes[i] = w.game[b]; });  // and the game's, not a field edit's
 }
 
 void store_layered(uintptr_t addr, size_t size, const std::function<void(uintptr_t, uint8_t, const uint8_t*)>& fn) {
@@ -955,6 +1032,12 @@ void store_follow_flushes(StoreFlushFollower follower) { g_follower.store(follow
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
+    if (it == g_slots.end() && n <= kSlotBytes) {  // no layer yet, a field edit over the layers: what a rule's op is computed on lies under it
+        uint8_t now[kSlotBytes] = {};
+        if (g_pins.empty() || !rd(addr, now, n) || !under_pins(addr, n, now)) return false;
+        std::memcpy(out, now, n);
+        return true;
+    }
     if (it == g_slots.end() || it->second.n != n) return false;
     std::memcpy(out, it->second.original, n);
     // J3c: a replayed package's stand-in stands where its archive value stood, below every pack (content.h kStandInSeq)
@@ -992,6 +1075,26 @@ size_t store_follow_stand_ins(uintptr_t from, uintptr_t to, uint8_t n, const uin
         if (put_layer(l.owner, l.seq, src.kind, id ? *id : src.id, src.field, src.sub, to, n, l.eval ? nullptr : l.bytes, l.eval, l.source, l.mod.empty() ? nullptr : &l.mod)) ++put;
     return put;
 }
+
+namespace {
+// Compare-before-write: memory (now) is not what Kiln last wrote on a slot of the registry's, so another writer owns it for this world.
+bool found_foreign(uintptr_t addr, Slot& s, const uint8_t* now) {
+    if (std::memcmp(now, s.current, s.n) == 0) return false;
+    std::string mod, source;
+    bool revert = true;
+    for (const Layer& l : s.layers)
+        if (is_registry_layer_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
+    if (revert)  // the dropped layer is gone: name the slot only
+        mod.clear();
+    g_skipped.push_back(SkippedRaw{addr, s.kind, s.id, s.field, s.sub, mod, source, revert, s.n, {}});
+    std::memcpy(g_skipped.back().was, s.current, s.n);
+    s.foreign = true, ++g_below_gen;
+    g_eval_epoch.fetch_add(1, std::memory_order_release);
+    std::memcpy(s.foreign_was, s.current, s.n);  // sfi R3: a run-time writer is named over Kiln's last write
+    set_slot_current(s, now);
+    return true;
+}
+}  // namespace
 
 size_t store_flush(std::string* error) { return store_flush_checked(error, nullptr); }
 
@@ -1036,19 +1139,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         if ((s.registry || has_registry_layer(s)) && !s.foreign) {
             if (rd(addr, d.cbw_now, s.n)) {
                 d.cbw_read = true;
-                if (std::memcmp(d.cbw_now, s.current, s.n) != 0) {
-                    std::string mod, source;
-                    bool revert = true;
-                    for (const Layer& l : s.layers)
-                        if (is_registry_layer_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
-                    if (revert)  // the dropped layer is gone: name the slot only
-                        mod.clear();
-                    g_skipped.push_back(SkippedRaw{addr, s.kind, s.id, s.field, s.sub, mod, source, revert, s.n, {}});
-                    std::memcpy(g_skipped.back().was, s.current, s.n);
-                    s.foreign = true, ++g_below_gen;
-                    g_eval_epoch.fetch_add(1, std::memory_order_release);
-                    std::memcpy(s.foreign_was, s.current, s.n);  // sfi R3: a run-time writer is named over Kiln's last write
-                    set_slot_current(s, d.cbw_now);
+                if (found_foreign(addr, s, d.cbw_now)) {
                     values_moved = true;  // the slot holds another writer's value now (store_value_revision)
                     fold(s, d.want);  // the registry's layers left out: what an older path's own change in this flush writes (today's behaviour)
                 }
@@ -1148,10 +1239,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         if (max_level && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_level)
             level_guard_maybe(*max_level, s.original, s.current);
         // a slot that is clean and back to the original goes (only a written slot can have become so)
-        if (s.layers.empty() && std::memcmp(s.current, s.original, s.n) == 0) {
-            pristine_erase(d.it->first);
-            g_slots.erase(d.it);
-        }
+        if (at_rest(s)) erase_slot(d.it);
     }
     if (!dirty.empty()) ++g_gen;
     if (values_moved) g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, after every slot landed
@@ -1163,6 +1251,201 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     if (durability_changed) gd_balance_items_written();  // once per batch, after all of it, as above
 #endif
     return done;
+}
+
+// ============================================================================================= field edits ====
+namespace {
+// Another value lies under this slot's layers (a field edit made before the world was put, changed or given back while one runs).
+void set_original(uintptr_t addr, Slot& s, const uint8_t* bytes) {
+    const bool was = std::memcmp(s.current, s.original, s.n) != 0;
+    std::memcpy(s.original, bytes, s.n);
+    const bool is = std::memcmp(s.current, s.original, s.n) != 0;
+    if (was != is) g_changed_count += is ? 1u : static_cast<uint32_t>(-1);
+    ++g_below_gen;
+    pristine_put(addr, s);
+    for (auto& [id, t] : g_txns)  // a rollback that makes the slot again makes it over this value
+        for (auto* slots : {&t.slots, &t.touched})
+            if (const auto ts = slots->find(addr); ts != slots->end() && ts->second.n == s.n) std::memcpy(ts->second.original, bytes, s.n);
+}
+}  // namespace
+
+bool store_edit(const std::vector<EditRange>& ranges, uintptr_t* failed, bool* dependent) {
+    std::lock_guard lock(g_mu);
+    if (failed) *failed = 0;
+    for (const EditRange& r : ranges)
+        if (!r.addr || r.n == 0 || r.n > kSlotBytes) return false;
+    if (ranges.empty()) return true;
+    {
+        std::lock_guard leaf(g_pristine_mu);
+        for (const EditRange& r : ranges)
+            for (uint32_t i = 0; i < r.n; ++i) {
+                const uintptr_t a = r.addr + i, word = a & ~uintptr_t{7};
+                const uint32_t b = static_cast<uint32_t>(a & 7);
+                if (r.edited >> i & 1) {
+                    GameWord& w = g_edit_game[word];
+                    w.mask |= static_cast<uint8_t>(1u << b), w.game[b] = r.game[i];
+                } else if (const auto w = g_edit_game.find(word); w != g_edit_game.end()) {
+                    w->second.mask &= static_cast<uint8_t>(~(1u << b));
+                    if (!w->second.mask) g_edit_game.erase(w);
+                }
+            }
+    }
+    g_edit_work.ranges += ranges.size();
+    std::vector<Write> writes;
+    std::vector<uintptr_t> slots;  // each slot a range reaches into, once
+    for (const EditRange& r : ranges) {
+        for (uint32_t i = 0; i < r.n; ++i) {
+            const uintptr_t a = r.addr + i, word = a & ~uintptr_t{7};
+            const uint32_t b = static_cast<uint32_t>(a & 7);
+            if (r.edited & r.pinned & (1u << i)) {
+                PinWord& w = g_pins[word];
+                w.mask |= static_cast<uint8_t>(1u << b), w.pin[b] = r.pin[i], w.under[b] = r.under[i];
+            } else if (const auto w = g_pins.find(word); w != g_pins.end()) {
+                w->second.mask &= static_cast<uint8_t>(~(1u << b));
+                if (!w->second.mask) g_pins.erase(w);
+            }
+        }
+        uint32_t covered = 0;
+        for (auto it = g_slots.lower_bound(r.addr > kSlotBytes ? r.addr - kSlotBytes : 0); it != g_slots.end() && it->first < r.addr + r.n; ++it) {
+            Slot& s = it->second;
+            if (it->first + s.n <= r.addr) continue;
+            uint8_t under[kSlotBytes];
+            std::memcpy(under, s.original, s.n);
+            for (uint32_t i = 0; i < s.n; ++i)
+                if (const uintptr_t a = it->first + i; a >= r.addr && a < r.addr + r.n) covered |= 1u << (a - r.addr), under[i] = r.under[a - r.addr];
+            if (std::memcmp(under, s.original, s.n) != 0) {
+                set_original(it->first, s, under);
+                if (const auto ev = g_evals.find({s.kind, s.id}); ev != g_evals.end())
+                    for (uintptr_t other : ev->second)
+                        if (other != it->first && dependent) *dependent = true;
+                mark_entry_evals(s.kind, s.id, it->first);
+            }
+            slot_pins(it->first, s);
+            if (std::find(slots.begin(), slots.end(), it->first) == slots.end()) slots.push_back(it->first);
+        }
+        for (uint32_t i = 0; i < r.n; ++i) {  // the bytes no slot holds
+            if (covered >> i & 1) continue;
+            Write w{r.addr + i, 0, {}};
+            for (; i < r.n && !(covered >> i & 1); ++i) w.bytes[w.n++] = (r.edited & r.pinned) >> i & 1 ? r.pin[i] : r.under[i];
+            uint8_t now[kSlotBytes];
+            if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) writes.push_back(w);
+        }
+    }
+    if (!slots.empty()) g_eval_epoch.fetch_add(1, std::memory_order_release);
+    const size_t raw = writes.size();
+    bool moved = false;
+    std::vector<Write> whole;  // each slot's value, in slots' order
+    for (uintptr_t addr : slots) {
+        Slot& s = g_slots.at(addr);
+        uint8_t now[kSlotBytes] = {};
+        if (rd(addr, now, s.n) && (s.registry || has_registry_layer(s)) && !s.foreign) moved = found_foreign(addr, s, now) || moved;
+        Write w{addr, s.n, {}};
+        fold(s, w.bytes);
+        ++g_edit_work.slots;
+        whole.push_back(w);
+        if (std::memcmp(now, w.bytes, s.n) != 0) writes.push_back(w);
+    }
+    const std::vector<Write> want(writes.begin(), writes.begin() + static_cast<std::ptrdiff_t>(raw));
+    g_edit_work.writes += writes.size();
+    uintptr_t missed = 0;
+    if (!writes.empty()) write_batch(writes, &missed);
+    for (const Write& w : want) {  // read back, as a flush does
+        uint8_t now[kSlotBytes] = {};
+        if (!missed && (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0)) missed = w.addr;
+    }
+#if KC_GAMEDATA
+    bool balance_moved = false;
+#endif
+    for (const Write& w : whole) {
+        const uintptr_t addr = w.addr;
+        const auto it = g_slots.find(addr);
+        Slot& s = it->second;
+        uint8_t now[kSlotBytes] = {};
+        if (!rd(addr, now, s.n)) {
+            if (!missed) missed = addr;
+            continue;
+        }
+        if (!missed && std::memcmp(now, w.bytes, s.n) != 0) missed = addr;
+        if (std::memcmp(now, s.current, s.n) != 0) {
+            moved = true;
+#if KC_GAMEDATA
+            if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE) balance_moved = true;
+#endif
+        }
+        set_slot_current(s, now);
+        if (!s.dirty && at_rest(s)) erase_slot(it);
+    }
+    if (moved) {
+        ++g_gen;
+        g_value_revision.fetch_add(1, std::memory_order_acq_rel);
+    }
+#if KC_GAMEDATA
+    if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);
+#endif
+    if (missed) {
+        g_failed_flush_revision.fetch_add(1, std::memory_order_acq_rel);
+        if (failed) *failed = missed;
+        return false;
+    }
+    return true;
+}
+
+void store_edits_settle() {
+    std::lock_guard lock(g_mu);
+    if (g_pins.empty()) return;
+    for (auto& [addr, s] : g_slots) {
+        if (!s.pins) continue;
+        uint8_t under[kSlotBytes];
+        std::memcpy(under, s.original, s.n);
+        put_pins(s, under);
+        set_original(addr, s, under);
+        s.pins = 0;
+    }
+    g_pins.clear();
+    g_eval_epoch.fetch_add(1, std::memory_order_release);
+}
+
+void store_edits_forget(uintptr_t addr, size_t size) {
+    std::lock_guard lock(g_mu);
+    const auto cut = [&](auto& words) {
+        for (auto it = words.lower_bound(addr & ~uintptr_t{7}); it != words.end() && it->first < addr + size;) {
+            for (uint32_t b = 0; b < 8; ++b)
+                if (const uintptr_t a = it->first + b; a >= addr && a < addr + size) it->second.mask &= static_cast<uint8_t>(~(1u << b));
+            it = it->second.mask ? std::next(it) : words.erase(it);
+        }
+    };
+    cut(g_pins);
+    std::lock_guard leaf(g_pristine_mu);
+    cut(g_edit_game);
+}
+
+void store_revert_range(uintptr_t addr, size_t size) {
+    std::lock_guard lock(g_mu);
+    std::vector<Write> writes;
+    for (auto it = g_slots.lower_bound(addr); it != g_slots.end() && it->first < addr + size; ++it) {
+        const Slot& s = it->second;
+        if (it->first + s.n > addr + size || std::memcmp(s.current, s.original, s.n) == 0) continue;
+        Write w{it->first, s.n, {}};
+        std::memcpy(w.bytes, s.original, s.n);
+        writes.push_back(w);
+    }
+    if (writes.empty()) return;
+    uintptr_t failed = 0;
+    write_batch(writes, &failed);
+    for (const Write& w : writes)
+        if (uint8_t now[kSlotBytes] = {}; rd(w.addr, now, w.n)) set_slot_current(g_slots.at(w.addr), now);
+}
+
+EditWork store_edit_work() {
+    std::lock_guard lock(g_mu);
+    return g_edit_work;
+}
+
+void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, const uint8_t* game) {
+    std::lock_guard lock(g_mu);
+    const Registry& items = reg(KILN_CONTENT_ITEMS);
+    if (const Field* f = items.schema.find("maxStackSize"); f && f->offset == offset && f->bytes == n) guard_maybe(*f, KILN_CONTENT_ITEMS, game, value);
+    if (const Field* f = items.schema.find("itemLevelRange.maxLevel"); f && f->offset == offset && f->bytes == n) level_guard_maybe(*f, game, value);
 }
 
 uint64_t store_generation() {
@@ -1291,6 +1574,7 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
                 ++g_changed_count;
                 g_value_revision.fetch_add(1, std::memory_order_acq_rel);
             }
+            slot_pins(addr, s);
             sl = g_slots.emplace(addr, std::move(s)).first;
             pristine_put(addr, sl->second);
         } else if (sl->second.n != ts.n) {
@@ -1332,7 +1616,8 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         }
         uint8_t folded[kSlotBytes] = {};
         if (sl != g_slots.end()) fold(sl->second, folded);
-        const uint8_t* want = sl == g_slots.end() ? x.original : folded;
+        else std::memcpy(folded, x.original, x.n), over_pins(addr, x.n, folded);
+        const uint8_t* want = folded;
         uint8_t now[kSlotBytes] = {};
         if (!rd(addr, now, x.n)) bad(addr, "not readable");
         else if (std::memcmp(now, want, x.n) != 0) bad(addr, "memory does not hold what its layers say");
