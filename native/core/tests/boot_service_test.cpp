@@ -1894,6 +1894,82 @@ void gamedata_cases() {
         ca = open_author();
         CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
         CHECK(json::parse(read_all(ca, "item:Test_Item_Logs", &rc), nullptr, false)["value"].value("stackSize", 0) == 50 && rc == KILN_OK);
+
+        // Background check lifecycle: between decide() and bound() a checksummed snapshot is PENDING (never transiently AVAILABLE
+        // while still unchecked), a read attempted before bound() still verifies and refuses a damaged snapshot, and bound()
+        // publishes AVAILABLE or UNAVAILABLE.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Damaged checksummed snapshot: PENDING before bound(), a read before bound() cannot see unchecked bytes, and bound() flips to UNAVAILABLE.
+        bytes = c.data.at("items");
+        bytes.replace(bytes.find("\"stackSize\":50"), 14, "\"stackSize\":59");
+        write_text(c.dir / "items.data", bytes);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        {
+            uint64_t gen = 0;
+            CHECK(B.begin_owner(49, ks("a"), 1, &gen) == KILN_OK);
+            need = 99;
+            CHECK(B.read_resource(49, ks("item:Test_Item_Logs"), buf, sizeof buf, &need) == KILN_ERR_UNAVAILABLE && need == 99);
+        }
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "damaged: items.data does not match its checksum"));
+
+        // Repeated decide() while a check may still be running finishes cleanly without racing open().
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Snapshot without checksums stays AVAILABLE right after decide() (no background check needed).
+        flush(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Commit without bound() still finishes a running snapshot check and publishes its final state.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        for (int i = 0; i < 7; ++i)
+            B.collector(50 + i, ks(kiln::boot_svc::kCollectors[i]), &fake_prepare, &t_fake[i]);
+        const auto cr = commit_with(envelope({}));
+        CHECK(cr.status == KILN_BOOT_STATUS_PUBLISHED);
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
     }
     pass_line("BOOT-GAMEDATA-CHECKSUMS a file that does not match index.json's checksum makes the snapshot not ready; no checksums: read as before", f0);
 

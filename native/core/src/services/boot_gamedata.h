@@ -128,7 +128,7 @@ inline std::string file_sha256(const std::filesystem::path& file) {
         const auto got = in.gcount();
         if (got > 0) h.update(block.data(), static_cast<size_t>(got));
     }
-    if (in.bad()) return {};
+    if (in.bad() || !in.eof()) return {};
     return hex_of(h.final());
 }
 

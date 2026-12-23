@@ -7,8 +7,8 @@
 // Only files are read here: no game memory, no hook, no other service.
 #pragma once
 #include <chrono>
+#include <exception>
 #include <string>
-#include <system_error>
 #include <thread>
 
 #include "boot_gamedata.h"
@@ -20,6 +20,7 @@ class SnapshotCheck {
     struct Result {
         bool ran = false;       // start() was called since the last finish()
         bool ok = false;        // the files match, or the snapshot has no checksums
+        bool threaded = false;  // the check ran on its own thread (false: fell back to finish()'s thread)
         std::string why;        // !ok: which file is damaged
         long long took_ms = 0;  // the check itself
         long long waited_ms = 0;  // how long finish() waited for it
@@ -29,18 +30,21 @@ class SnapshotCheck {
     void start(Reader& reader) {
         finish();  // a decision made anew (host tests): the earlier check ends first
         reader_ = &reader;
+        result_ = {};
         try {
             thread_ = std::thread([this] { check(); });
-        } catch (const std::system_error&) {
+        } catch (...) {
         }
     }
     Result finish() {
         if (!reader_) return {};
         const auto t0 = std::chrono::steady_clock::now();
-        if (thread_.joinable()) thread_.join();
+        const bool threaded = thread_.joinable();
+        if (threaded) thread_.join();
         else check();
         Result r = std::move(result_);
         r.ran = true;
+        r.threaded = threaded;
         r.waited_ms = since(t0);
         reader_ = nullptr;
         result_ = {};
@@ -58,6 +62,9 @@ class SnapshotCheck {
         } catch (const std::exception& e) {  // out of memory, a path the OS refuses: not checked, so not served
             result_.ok = false;
             result_.why = std::string("the snapshot could not be checked: ") + e.what();
+        } catch (...) {
+            result_.ok = false;
+            result_.why = "the snapshot could not be checked";
         }
         result_.took_ms = since(t0);
     }

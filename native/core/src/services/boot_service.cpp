@@ -887,6 +887,29 @@ void abort_locked(const std::set<std::string>& culprits, const std::string& why)
     KLOG_E("boot: generation 1 aborted, nothing is published: %s", why.c_str());
 }
 
+// The check decide() started: a damaged snapshot is not ready (its row says so) and nothing of it is served; a good one
+// moves mods.boot.game_data from pending to available.
+void finish_snapshot_check(std::vector<Row>* rows) {
+    const boot_gd::SnapshotCheck::Result r = g_snapshot_check.finish();
+    if (!r.ran) return;
+    if (!r.ok) {
+        KLOG_W("boot: %s; OnBoot cannot read the game's data", r.why.c_str());
+        rows->push_back({"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                         std::string(boot_gd::kHint) + " (" + r.why + ")"});
+    } else {
+        rows->push_back({"mods.boot.game_data", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                         "the boot game-data snapshot " + g_gamedata.key() + " matches this game build"});
+        if (g_gamedata.has_checksums()) {
+            if (r.threaded)
+                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, beside the start, which waited %lld ms for it)",
+                       g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms, r.waited_ms);
+            else
+                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, on the start thread)",
+                       g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms);
+        }
+    }
+}
+
 KilnResult KILN_CALL b_commit(KilnOwner host, uint64_t generation, KilnBootCommitResultV1* out) {
     std::vector<Row> rows;
     {
@@ -928,6 +951,7 @@ KilnResult KILN_CALL b_commit(KilnOwner host, uint64_t generation, KilnBootCommi
         KLOG_I("boot: preparing generation 1: %zu participant(s), envelope %zu bytes", g_owners.size(), g_envelope_bytes);
         rows.push_back(phase_row_locked());
     }
+    finish_snapshot_check(&rows);
     send(rows);
     rows.clear();
 
@@ -1283,14 +1307,15 @@ static Row game_data_row(bool hooks, const std::string& idle) {
 // the rows mods.boot.phase, mods.boot.game_data, mods.boot.client and mods.boot.vfx (mods.boot itself is the sigdb
 // feature row; bound() adds to it).
 void decide(bool hooks, const std::string& safe_idle) {
+    g_snapshot_check.finish();  // join any prior check before reopening g_gamedata (host tests)
     if (!g_self) g_self = reg::owner_create("kiln.boot");
     g_base.store(g_base_policy ? g_base_policy() : Base::Snapshot);  // the base OnBoot reads, before its row
     const bool client = image().side == KILN_SIDE_CLIENT;
     const std::string idle = "safe idle: " + safe_idle;
     // The decision reads mods.boot.client, so publish it first. Staged VFX/materials
     // are absent in this release; that informational row must not gate ordinary boot mods.
-    std::vector<Row> rows = {{"mods.boot.phase", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "no boot-author frame is open"},
-                             game_data_row(hooks, idle)};
+    const Row gd_row = game_data_row(hooks, idle);
+    std::vector<Row> rows = {{"mods.boot.phase", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "no boot-author frame is open"}};
     if (client) {
         rows.push_back({"mods.boot.client", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
                         "boot mods on a game client, for the hosted world and the client"});
@@ -1371,18 +1396,25 @@ void decide(bool hooks, const std::string& safe_idle) {
     if (deferred) {
         KLOG_I("boot: deferred generation on for %s: the collectors prepare after OnBoot, before the game's entry point",
                list.c_str());
-        // the game-data snapshot's files against their checksums, beside the services and plugins that load next: bound()
-        // waits for it, before any OnBoot reads them
-        if (g_base.load() == Base::Snapshot && g_gamedata.is_open()) g_snapshot_check.start(g_gamedata);
+        // the game-data snapshot's files against their checksums, beside the services and plugins that load next: keep
+        // mods.boot.game_data pending until bound() finishes the check, before any OnBoot reads them
+        if (g_base.load() == Base::Snapshot && g_gamedata.is_open() && g_gamedata.has_checksums()) {
+            send({{"mods.boot.game_data", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION,
+                   "checking the boot game-data snapshot " + g_gamedata.key() + "'s checksums"}});
+            g_snapshot_check.start(g_gamedata);
+        } else {
+            send({gd_row});
+        }
         return;
     }
     KLOG_I("boot: no deferred generation (%s); the collectors keep their on_ready paths%s%s", why.c_str(),
            list.empty() ? "" : "; boot mods found: ", list.c_str());
-    send({{"mods.boot.phase", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
     // a kiln-backend start binds its generation in bound() in deferred mode only; without a boot phase
     // its row does not stay pending
-    if (hooks && g_base.load() == Base::Committed)
-        send({{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
+    const Row final_gd = (hooks && g_base.load() == Base::Committed)
+                             ? Row{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}
+                             : gd_row;
+    send({final_gd, {"mods.boot.phase", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
 }
 
 void use_committed_generation(const boot_view::CommittedSource* source) { g_committed_source = source; }
@@ -1412,20 +1444,6 @@ static Row bind_committed() {
     }
     KLOG_W("boot: OnBoot cannot read the game's data: %s; the boot snapshot is not read in a kiln-backend start", why.c_str());
     return {"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "game data unavailable: " + why};
-}
-
-// The check decide() started: a damaged snapshot is not ready (its row says so) and nothing of it is served.
-static void finish_snapshot_check(std::vector<Row>* rows) {
-    const boot_gd::SnapshotCheck::Result r = g_snapshot_check.finish();
-    if (!r.ran) return;
-    if (!r.ok) {
-        KLOG_W("boot: %s; OnBoot cannot read the game's data", r.why.c_str());
-        rows->push_back({"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                         std::string(boot_gd::kHint) + " (" + r.why + ")"});
-    } else if (g_gamedata.has_checksums()) {
-        KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, beside the start, which waited %lld ms for it)",
-               g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms, r.waited_ms);
-    }
 }
 
 // boot.cpp, after every service DLL and plugin ran on_ready: registration closes. In deferred mode a collector that did

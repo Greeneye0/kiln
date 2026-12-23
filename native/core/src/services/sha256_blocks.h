@@ -83,7 +83,9 @@ inline bool has_x86() {
 
 /// As portable(), with the processor's SHA instructions. Only where has_x86().
 #if defined(__clang__) || defined(__GNUC__)
-__attribute__((target("sha,sse4.1,ssse3")))
+__attribute__((noinline, target("sha,sse4.1,ssse3")))
+#elif defined(_MSC_VER)
+__declspec(noinline)
 #endif
 inline void x86(uint32_t state[8], const uint8_t* data, size_t blocks) {
     const __m128i swap = _mm_set_epi64x(0x0c0d0e0f08090a0bll, 0x0405060700010203ll);
