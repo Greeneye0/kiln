@@ -9142,6 +9142,12 @@
           "kind": "fix"
         },
         {
+          "title": "Looks of packaged mods in the Editor",
+          "text": "The Editor's 3D preview shows the looks of mods installed as a .kiln file. Before, it read only mods that lie in a folder of their own.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
           "title": "Small launcher fixes",
           "text": "A native mod you turned off by hand stays off, \"Play anyway\" isn't asked again on a slow disk, and the empty More button is gone.",
           "area": "launcher",
