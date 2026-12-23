@@ -46,8 +46,9 @@ enum: Real, RecordingFake, Unavailable
 ## TestKit.FakeCameraCall `0.2.17` — A camera call that reached the fake kiln.camera (one the service would have answered through its callback; a call it turns away at once is not recorded).
 - `FakeCameraCall()`
 - `FakeCameraCall(ulong Step, TestKit.FakeCameraCallKind Kind, ulong Lease, uint Endpoint, EntityId Player, uint Parts, uint DurationMs, int Priority, uint Refusal)`
-- `DurationMs { get; init; } -> uint` — The request's duration; 0 for an end.
+- `DurationMs { get; init; } -> uint` — The request's duration; 0 for an end; a push's two times together.
 - `Endpoint { get; init; } -> uint` — 1 a server mode lock, 2 the local view, 3 a remote view (`CameraEndpoint`'s numbers).
+- `KickMetres { get; init; } -> Vector3` `upcoming` — A push: how far, in the camera's own axes.
 - `Kind { get; init; } -> TestKit.FakeCameraCallKind` — Which call.
 - `Lease { get; init; } -> ulong` — The lease's number: the new one for an apply.
 - `Parts { get; init; } -> uint` — The request's parts as the service's bits: 1 mode, 2 path, 4 profile, 8 shake, 16 lens.
@@ -57,7 +58,7 @@ enum: Real, RecordingFake, Unavailable
 - `Step { get; init; } -> ulong` — The step it was made in.
 
 ## TestKit.FakeCameraCallKind `0.2.17` — What a camera call asked of the fake kiln.camera.
-enum: Apply, Update, End
+enum: Apply, Update, End, Kick `upcoming`
 
 ## TestKit.FakeChatLine `0.2.2` — A line in a fake player's chat (`FakePlayer.Chat`), or a server line a mod sent (`HarnessChat.Sent`).
 - `ModId { get; } -> string?` — The mod that sent a server line; null for a player's typed line and for Kiln's own lines.

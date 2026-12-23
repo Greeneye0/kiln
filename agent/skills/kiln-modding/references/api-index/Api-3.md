@@ -392,3 +392,9 @@ enum: None, Authority, Client
 
 ## LibraryStatus `0.2.64` — Failure codes are stable.
 enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolation, WrongRole, WrongThread, StaleGeneration, Reentrant, DepthExceeded, InvalidRequest, InvalidResponse, ProviderFault, ContractMismatch, QueueFull
+
+## LibrarySubscription `0.2.64` — An owner-bound contribution.
+- `Dispose() -> void` — Stop future delivery.
+- `Readiness { get; } -> LibraryReadiness` — AcceptedPending transfers ownership.
+- `Reason { get; } -> string` — Human-readable explanation of the registration status.
+- `Status { get; } -> LibraryStatus` — Current registration status or the original reason a request was refused.

@@ -127,9 +127,10 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 - `static OnRegen(RegenHandler handler, int priority = 0) -> IDisposable` `0.2.56` — Runs `handler` on every regeneration step of health, stamina, mana and body heat: it may change the...
 - `static OnRelease(ReleaseHandler handler, int priority = 0) -> IDisposable` `0.2.56` — Runs `handler` once for every spawn event of a shot that fires (a bow's arrow, a wand's bolt, a staff's spell, a...
 - `static RaiseMaxHealth(EntityId entity, int atLeast) -> MaxHealthResult` `0.2.39` — Raises `entity`'s maximum health to at least `atLeast`, server side, through the game's own max-health modifier (the...
-- `static ReleaseMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — Ends the calling mod's `Combat.RaiseMaxHealth` of `entity`: its maximum falls back to another mod's raise or to its...
+- `static ReleaseMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — Ends the calling mod's `Combat.RaiseMaxHealth` or `Combat.SetMaxHealth` of `entity`: its maximum goes to another...
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
+- `static SetMaxHealth(EntityId entity, int maximum) -> MaxHealthResult` `upcoming` — Sets `entity`'s maximum health to `maximum`, higher or lower than its own, server side and through the same game...
 - `static Shelter(EntityId player) -> IDisposable` `0.2.34` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
 - `static Status { get; } -> CombatStatus?` — kiln.combat's state and counters, or null when it is not loaded.
 - `static TryGetHealth(EntityId entity, out Health health) -> bool` — The entity's health; false when it has none.
@@ -323,8 +324,10 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Reaction { get; } -> HitReaction` — The hit reaction the hit applied with (after `EntityKnockbackEvent` handlers).
 - `RootTarget { get; } -> EntityId` `0.2.56` — The creature the hit belongs to: the root of the weak spot or body part that was hit, `EntityDamagedEvent.Target`...
 - `Source { get; } -> EntityId` — The direct source: weapon, projectile, spell or the attacker itself.
+- `SourceMaterial { get; } -> HitMaterial?` `upcoming` — What hit: the material of the weapon, claw or arrow (`PendingHitEvent.SourceMaterial`); null when not known.
 - `Step { get; } -> ulong` — The sim step the hit was reported for.
 - `Target { get; } -> EntityId` — The entity whose health changed: the creature, or for a hit on a weak spot with health of its own, the weak spot in...
+- `TargetMaterial { get; } -> HitMaterial?` `upcoming` — What was hit, as the game sees it: `if (e.TargetMaterial?.IsArmour == true) // sparks, else dust`.
 
 ## EntityDeathEvent — An entity died (Forge: LivingDeathEvent; here observe only): the game's EntityDiedEvent, posted in the Pre after the game's death program ran.
 - `Flags { get; } -> HitFlags` — Flags of the killing blow (KillingBlow is always set when there was one).
@@ -433,6 +436,22 @@ enum: Hit, Kiln, Regeneration, Attribute
 ## HitFlags — The engine's HitEventFlags (what the hit was).
 enum: None, Blocked, Parried, BlockBroken, Crit, Visceral, Backstab, Weakspot, SkillShot, Resistance, Immune, Ineffective, KillingBlow, Healing, Terrain, Building, ForceInterrupt
 
+## HitMaterial `upcoming` — What a hit struck, or what struck it, as the game knows it: the game picks a hit's sound and sparks by the two.
+- `HitMaterial()`
+- `HitMaterial(uint Id)`
+- `static All { get; } -> IReadOnlyList<HitMaterial>` — Every material Kiln has a word for, sorted by word.
+- `static ChainMail { get; } -> HitMaterial` — A player's chain mail ("player_armor_chainmail").
+- `DisplayName { get; } -> string` — A name to show: "Plate armour", "Flesh", "Chain mail"; "Material 0x..." for a number without a word.
+- `static Flesh { get; } -> HitMaterial` — Flesh, what most animals are ("armor_flesh").
+- `static FromId(uint id) -> HitMaterial?` — The material of a number; null for 0, which is none.
+- `Id { get; init; } -> uint` — The game's number (`keen::MaterialFeedbackId`).
+- `IsArmour { get; } -> bool?` — True for plate and chain mail and the armoured foggers, what the game calls armoured; false for everything else Kiln...
+- `static Leather { get; } -> HitMaterial` — The leather of the game's creatures ("armor_leather").
+- `static Of(string word) -> HitMaterial` — `HitMaterial.TryFind`, throwing `ArgumentException` for a word the game has not.
+- `static PlateArmour { get; } -> HitMaterial` — The plate of the game's armoured creatures ("armor_plate"): a blade on it rings and sparks.
+- `static TryFind(string word, out HitMaterial material) -> bool` — The material with this word (any case).
+- `Word { get; } -> string` — The game's own word ("armor_plate", "armor_flesh", "player_armor_chainmail", "weapon_blade", "terrain_stone"); ""...
+
 ## HitReaction — The engine's hit reaction (impact::HitReactionType): how hard the target staggers.
 enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowIntoAir
 
@@ -452,22 +471,22 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 ## HitState — Where a hit made by `Combat.Damage`, `Combat.DamageOfKind` or `Combat.Kill` stands.
 enum: Pending, Applied, Dropped
 
-## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
+## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
 enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
 
-## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's raise of it (`Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
+## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's share of it (`Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`
-- `Bonus { get; init; } -> int` — What Kiln adds now: `Max - Natural`, 0 when the creature's own maximum is high enough.
+- `Bonus { get; init; } -> int` — What Kiln adds now: `Max - Natural`.
 - `Current { get; init; } -> int` — Health now (after the call).
 - `Entity { get; init; } -> EntityId` — The entity.
 - `Fraction { get; } -> double` — Current health as a fraction of the maximum (0 when the maximum is 0 or less).
 - `Max { get; init; } -> int` — The maximum now.
-- `Natural { get; init; } -> int` — The maximum without Kiln's raise: what the game makes of the creature's level, the player count and its buffs.
+- `Natural { get; init; } -> int` — The maximum without Kiln's share: what the game makes of the creature's level, the player count and its buffs.
 - `Ok { get; } -> bool` — The call worked (`MaxHealthResult.Refusal` is `MaxHealthRefusal.None`).
-- `OwnTarget { get; init; } -> int` — The calling mod's own "at least", 0 when it holds none.
+- `OwnTarget { get; init; } -> int` — The calling mod's own value ("at least" or "exactly"), 0 when it holds none.
 - `Reason { get; } -> string?` — Why the call did nothing; null when it worked.
 - `Refusal { get; init; } -> MaxHealthRefusal` — Why the call did nothing; `MaxHealthRefusal.None` when it worked.
-- `Target { get; init; } -> int` — The highest "at least" any mod holds on the entity, 0 when none.
+- `Target { get; init; } -> int` — The highest value any mod holds on the entity ("at least" or "exactly"), 0 when none.
 
 ## ModAttribute `0.2.56` — A mod's own attribute (`Attributes.Define`): a value every entity has, which the game's gear, buffs, food, perks, talents and skill nodes grant exactly like its own...
 - `Add(EntityId entity, double delta, ModAttributeSlot slot = ModAttributeSlot.Adder) -> double` — Adds `delta` to a slot of `entity` (default the Adder): a change from code that lasts while the entity is in the...
@@ -556,8 +575,10 @@ enum: Value, Base, Multiplier, Adder
 - `ProgramId { get; } -> uint` `0.2.51` — Program hash for the engine damage calculation call when `kiln.combat.damage` is active; 0 for Kiln true damage or...
 - `Reaction { get; } -> HitReaction` — How hard the hit makes the target stagger, as the engine decided it.
 - `Source { get; } -> EntityId` — The direct source: weapon, projectile, spell or the attacker itself.
+- `SourceMaterial { get; set; } -> HitMaterial?` `upcoming` — What hit: the material of the weapon, claw or arrow, the other half of what the game picks the hit's sound and...
 - `Step { get; } -> ulong` — Sim step in which the engine produced the hit.
 - `Target { get; } -> EntityId` — The entity whose health changes (a creature, not its weakspot).
+- `TargetMaterial { get; set; } -> HitMaterial?` `upcoming` — What was hit, as the game sees it: armour, flesh, leather, wood.
 - `WeaponCategory { get; } -> byte` — The engine's weapon category of the hit, as the raw number the game uses.
 
 ## PlayerDownedEvent `0.2.71` — A player went down (since 0.2.0-dev.33.23): the game marked them Dead.

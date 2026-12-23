@@ -1,5 +1,16 @@
 # Api (Kiln.Api): part 2 of 4
 
+## EventSubscription — One handler on the bus.
+- `Active { get; } -> bool` — False once the subscription was removed: disposed, its mod unloaded, or too many faults.
+- `Dispose() -> void` — Unsubscribes the handler.
+- `Filter { get; } -> EventFilter?` `0.2.2` — What this handler receives (`Events.On`); null: every event of its type.
+- `Name { get; } -> string` — "Type.Method" of the handler (diagnostics).
+- `Owner { get; } -> string` — Id of the mod that subscribed ("kiln" for Kiln's own code).
+- `Priority { get; } -> EventPriority` — Where the handler runs among the handlers of the event.
+- `ReceiveCanceled { get; } -> bool` — Whether it also runs for events an earlier handler canceled.
+- `Stats { get; } -> EventHandlerStats` — The time this handler has used.
+- `Type { get; } -> Type` — The event type the handler subscribed to; a handler of a base class also receives derived events.
+
 ## Game — Process-wide facts about the running server and Kiln.
 - `static AssertTickThread() -> void` — Throws unless this is the tick thread.
 - `static HasFeature(string name) -> bool` — Whether a Kiln capability (e.g. `"tick"`, `"log.mirror"`, `"items.fuel"`) works here: `Capabilities.Is`, which also...

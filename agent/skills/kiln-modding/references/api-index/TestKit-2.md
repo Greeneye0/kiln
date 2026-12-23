@@ -345,6 +345,8 @@
 - `Join(CharacterKey character, WorldPosition at = default(WorldPosition), int level = 10) -> PlayerRef` — The character is in game at `at`: the player its requests name (`Pets.Summon(player, ...)`).
 - `Leave(CharacterKey character) -> void` — The character left: its pets' bodies are retired at the next step (records and wishes kept).
 - `Of(CharacterKey character) -> IReadOnlyList<PetSnapshot>` — The character's pets, as `Pets.Of` answers on the tick thread.
+- `SetAsleep(PetId pet, bool asleep = true) -> void` `upcoming` — No player is near the pet's body (false: one is again), as when its owner is far off.
+- `SetRidden(PetId pet, bool ridden = true) -> void` `upcoming` — A rider takes the pet's body (false: gets off): `PetOrderState.WaitingUnderRide` meanwhile, and the order comes after.
 
 ## TestKit.HarnessPlayers `0.2.1` — The players of a harness's server (`KilnHarness.Players`).
 - `All { get; } -> IReadOnlyList<TestKit.FakePlayer>` — The players the test joined that have not left (in game, or joining until the next step).
