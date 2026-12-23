@@ -1529,13 +1529,13 @@ int main() {
         kc::gd::clones_packs_begin();
         kc::gjson def = {
             {"guid", marked_guid_str},
-            {"name", "Pegasus_GroundStart"},
+            {"name", "Winged_GroundStart"},
             {"base", "Base_Horse"},
             {"startsOnGround", true},
         };
         std::string rep;
         const KilnResult rc = kc::gd::clones_define(10, KILN_GD_TEMPLATES, def.dump(), true, "pack", &rep);
-        if (rc != KILN_OK) std::fprintf(stderr, "define Pegasus_GroundStart failed: %s\n", rep.c_str());
+        if (rc != KILN_OK) std::fprintf(stderr, "define Winged_GroundStart failed: %s\n", rep.c_str());
         assert(rc == KILN_OK);
         kc::gd::clones_packs_end();
 

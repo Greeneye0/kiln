@@ -427,7 +427,7 @@ What to know before the first flight:
 - The game runs a creature only while a player is near it. A lease on one that sleeps stays `Pending`, and a creature you fly
   away from everybody can stop where it is until somebody comes.
 
-This is the whole way of a pegasus that flies beside its owner and comes down when they do. Kiln has no mode of its own for
+This is the whole way of a winged pet that flies beside its owner and comes down when they do. Kiln has no mode of its own for
 it: when it takes off, how fast it is and how high it flies are yours to choose. `FlyTo` alone, with `stay` false, brings a
 creature to a place, for one that comes when it is called.
 

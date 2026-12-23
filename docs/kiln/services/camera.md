@@ -322,7 +322,7 @@ movement. The player's client works it out in every frame, so nothing has to arr
 whole flight is enough. The view's direction stays the player's, whatever the target does.
 
 ```csharp
-var air = new CameraProfile(pegasus, Distance: 8, OffsetLocal: Vector3.Zero, OffsetWorldY: 2,
+var air = new CameraProfile(flyer, Distance: 8, OffsetLocal: Vector3.Zero, OffsetWorldY: 2,
     Collision: CameraCollisionPolicy.Closer)
 {
     // metres a second, metres added to the distance, degrees added to the view
