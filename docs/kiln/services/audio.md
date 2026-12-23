@@ -101,6 +101,39 @@ Voiceover.Stop();
 - **Fail soft**: no kiln.audio (dedicated server, unknown build, symbols missing) → `Sound.Status` null, client calls
   return `SoundHandle.None`; an unknown cue ends `Failed`/`StartFailed`.
 
+### Pitch (since 0.2.0-dev.33.28)
+`Sound.SetPitch(h, pitch, fade)` changes a playing sound's pitch, which is its **speed**: 1 is the sound as recorded,
+2 twice as fast and an octave up, 0.5 half as fast and an octave down (clamped to 0.01..16). The game keeps one pitch per
+voice, so this **replaces** the pitch the cue started with, its random part included. A fade is stepped by Kiln like a
+volume fade, from the pitch set before, from 1 when none was. `Sound.PitchOf(h)` reads it back; null while no pitch was
+set (the sound plays at the cue's own). A voice-over line or narration keeps the manager's. A sound that hasn't started
+starts at the pitch within a frame of its take being loaded. A cooked one-shot played slower is not cut at its cooked
+length (see "Cooked lengths"). A game build without the pitch setter (feature `audio.pitch`) ignores the call.
+
+### A loop on a creature, heard by others (`Sound.PlayLoopOn`, since 0.2.0-dev.33.28)
+Two ways to have every nearby player hear a creature's loop:
+- **Each client plays it** (the mod has a client part that knows which creature it is): `Sound.PlayOn` on each. It
+  follows the entity, ends when the entity is gone and stops with the mod. Change it with `SetVolume` and `SetPitch`.
+- **The server plays it**: `Sound.PlayLoopOn`. Unlike a server's `PlayOn`, which reaches who is near at that moment, it
+  is told to every Kiln client that comes near later as well (twice a second), with the volume and pitch as last set; a
+  client that goes past one and a half times the radius is told to stop.
+
+```csharp
+// server code (tick thread): a wind loop on a flying creature, heard by everyone within 80 m, whenever they arrive
+var wind = SoundId.Named(Context, "wind_loop");                 // a cue cooked with "loop"
+var h = Sound.PlayLoopOn(wind, creature, volume: 0.4f, radius: 80f);
+
+// each step or so, by how fast it flies (0..1): the fade covers the gap between two calls
+Sound.SetVolume(h, 0.2f + 0.8f * speed, TimeSpan.FromMilliseconds(100));
+Sound.SetPitch(h, 0.8f + 0.5f * speed, TimeSpan.FromMilliseconds(100));
+
+Sound.Stop(h, TimeSpan.FromMilliseconds(300));                  // it landed; gone creatures and unloads end it anyway
+```
+
+On a client `PlayLoopOn` is `PlayOn` (that player's own sound). A cue that doesn't loop is sent once, as `PlayOn` sends
+it. `SetPosition` ends following and moves the loop for everyone. A Kiln client from before 0.2.0-dev.33.28 hears the
+loop too, at the cue's own pitch.
+
 ### Server side (relay)
 On a hosting client only the server world's tick thread counts as server code; the main thread, the client thread and thread-pool
 continuations play on the host's own client (a thread-pool call used to count as server code, and `PlayOn` threw there).
@@ -125,8 +158,9 @@ clients (50 ms fade), as a client does with its own.
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
 kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
-since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs} and 5 `Position` {u32 token, f64 x y z}. Tokens have bit 31
-set. 4 and 5 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
+since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs}, 5 `Position` {u32 token, f64 x y z} and 6 `Pitch`
+{u32 token, f32 pitch, i64 fadeNs}. Tokens have bit 31
+set. 4, 5 and 6 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
 know and plays on as before (its sound keeps its volume and place), and a server from before 0.2.0-dev.33.28 never sends them. A
 client applies them only to a sound it got from that server, while it is live.
 
@@ -241,7 +275,9 @@ Older builds of the native audio service supply only the clip identity. With tho
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
 `set_volume`, `set_position`, `state`, `info` (`KilnSoundInfo`), `stop_owner`, `voiceover_play(owner, vo, speaker,
-pos)`, `voiceover_stop`, `narrate(owner, vo, name_loca, desc_loca)`, `status_json`. Any thread. The service cannot see
+pos)`, `voiceover_stop`, `narrate(owner, vo, name_loca, desc_loca)`, `status_json`, and appended since
+0.2.0-dev.33.28 (check `header.size`) `volume`, `set_pitch(sound, pitch, fade_ns)` and `pitch(sound, &out)` (0: none
+set). Any thread. The service cannot see
 `owner_revoke`: call `stop_owner` yourself.
 
 The game's vibration sounds (0.2.0-dev.32.37, mod API 0.2.56; appended slots, check `header.size` against the end of each):
@@ -401,6 +437,10 @@ sound (ids match) answers the remote entity-id question (C9).
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).
 - Narration cannot be withdrawn while queued behind another line; Stop applies when it reaches the head.
 - A streamed take's fade-in runs from its start on the clock (see Fades); `PlayParams` flag bits stay 0 (their meaning is [hyp]).
+- Pitch: Kiln hands the game the pitch each frame while the sound lives (a loop's next take starts at the cue's own), so
+  for up to a frame after a take starts it plays at the cue's pitch.
+- `PlayLoopOn` on a server knows a client's distance by its player's position, twice a second. A client whose own world
+  doesn't have the creature yet plays the loop where the creature was then, without following.
 - The relay has no feedback: server handles cannot be observed; `VolumeOf` there reads the last volume sent, and a
   remote handle's position has no read on the server (`Info` is the client's).
 - Without kiln.ui (no `kiln.ui.tick`) sounds start only in game (client steps).
@@ -415,7 +455,7 @@ Kiln.Audio follows [the API contract](../modding/contract.md) as far as it appli
   steps) says what `Sound.Available` and `Voiceover.Available` say there: available while a Kiln client with the
   `kiln:audio` channel is connected (or this host's own client can play), pending while the channel is open and
   nobody listens, unavailable without the channel (`needs kiln.net`), `wrong-side` in a client that only joined.
-- **Threads.** Reads (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `VolumeOf`, `SetVolume`, `SetPosition`) are `[AnyThread]`
+- **Threads.** Reads and sets (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `VolumeOf`, `PitchOf`, `SetVolume`, `SetPitch`, `SetPosition`) are `[AnyThread]`
   (kiln_audio.h: every function any thread). The play and stop calls carry no thread attribute: any thread in the
   game client, the tick thread on the server side, where they go through the relay. The analyzer rule KILN101 reads
   the code and still lists them as tick-thread calls.

@@ -236,6 +236,9 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
   `Voiceover.Play(VoiceoverId.Named(Context, "hello"), speaker)`, `Voiceover.Narrate`. Any thread. Server calls relay to Kiln clients.
 - `Sound.VolumeOf(h)` (0.2.0-dev.33.28+) reads the volume Kiln last set, mid-fade too (server: the last value sent); null when the
   sound isn't live. Fades of `SetVolume` and `PlayMusic` are linear and stepped by Kiln (instant before 0.2.0-dev.33.24).
+- `Sound.SetPitch(h, pitch, fade)` / `PitchOf(h)` (0.2.0-dev.33.28+): playback speed, 1 = as recorded (replaces the cue's
+  own). `Sound.PlayLoopOn(cue, entity, volume, radius)` (same version, server code): a loop on a creature that clients who
+  come near later hear too; it ends on `Stop`, when the entity is gone and with the mod.
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
 - The game's vibration sounds (dev.32.37+, mod API 0.2.56, client only): Enshrouded vibrates a pad by sending some sounds
   (412 of 7,019 containers) to a "gamepad vibration" output PC never creates. `Audio.OnGamepadVibration(e => PadRumble.Play(
