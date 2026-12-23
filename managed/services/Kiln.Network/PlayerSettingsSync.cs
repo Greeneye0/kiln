@@ -44,7 +44,8 @@ internal static class PlayerSettingsSync
 
     // client role (main thread)
     private static volatile bool _dirty = true;
-    private static uint _sent;  // the hash of what went to this server; 0: nothing went
+    private static uint _sent;  // the hash of what went to this server (or could not: said once); 0: nothing went
+    private const int SendEvery = 12;  // steps, under half a second: a slider that is being dragged is a few messages, not one a step
 
     // server role (tick thread), by peer id
     private sealed class From(NetPeer peer, Dictionary<string, JsonElement> values)
@@ -96,7 +97,7 @@ internal static class PlayerSettingsSync
     {
         if (tick.Step % 25 == 0) ServerTick();
         // every ~10 s as well: values changed in code without Save() still go out
-        if (_dirty || tick.Step % 250 == 0) ClientTick();
+        if ((_dirty && tick.Step % SendEvery == 0) || tick.Step % 250 == 0) ClientTick();
     }
 
     // ------------------------------------------------------------------------------------------------- client ----
@@ -116,6 +117,7 @@ internal static class PlayerSettingsSync
         }
         catch (ArgumentException e)
         {
+            _sent = hash;  // too large for this connection: tried again when the values change, not every 10 s
             Log(LogLevel.Warn, $"player settings: cannot send to the server: {e.Message}");
             return;
         }
