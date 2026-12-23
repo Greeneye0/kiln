@@ -39,6 +39,10 @@ Kiln concepts
 - sign in / out -> anmelden / abmelden; account -> Konto; post -> Beitrag; tester -> Tester; endorsements -> Empfehlungen
 - Runtime page -> "Seite Runtime", "unter Runtime" (never "Laufzeit" for the page); Kiln's {part} part -> Teil
 - data pack -> Datenpaket; drop table -> Drop-Tabelle; registry -> Register; pack layer -> Pack-Ebene
+- pack (a modpack or a Pack Studio pack) -> das Pack; Paket only for a `.kiln` package or a runtime bundle
+  (and in Datenpaket)
+- Edit on the rows of the narrow admin tables (spawners, raids, teams, bases) -> Ändern, "Launch now" there ->
+  Starten: Bearbeiten and "Jetzt starten" do not fit
 - web panel -> Webpanel; uptime -> Betriebszeit; server health (status) -> Zustand
 - server characters -> Server-Charaktere; capture a character -> erfassen (Pack Studio settings: übernehmen)
 - lock a setting -> sperren; a lock -> Sperre; dismiss -> Ausblenden
