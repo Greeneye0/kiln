@@ -164,8 +164,9 @@ string Describe(EntityId player)
   alarmed yet, so the factor counts for it.
 - **Sight only.** Foes still hear them, still notice who hits them, and still come when another foe calls for help. To keep a creature off
   someone whatever it noticed, use `Factions.RelatePair` above.
-- **Factors:** 0 is never, 1 gives your setting back (as `Reset` does), above 1 is from farther away. The game only looks among what is within
-  the foe's own sight range or 64 metres, whichever is more, so a factor above 1 doesn't reach beyond that.
+- **Factors:** 0 is never, for a foe that isn't alarmed yet; it doesn't shake off one that hunts them already. 1 gives your setting back (as
+  `Reset` does), above 1 is from farther away. The game only looks among what is within the foe's own sight range or 64 metres, whichever is
+  more, so a factor above 1 doesn't reach beyond that.
 - **Two mods on one entity multiply**, as the game's own factors do: 0.5 from one and 0.8 from another make 0.4. `Of(...).Mine` is your mod's part.
   Setting it again replaces only your own.
 - **How long:** for `seconds` (0 to 86400), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
@@ -249,6 +250,6 @@ are refused with the block and field. JSON property order does not matter. `kiln
 
 ## Costs
 Faction hooks retain a snapshot for each pointer check and read atomic table cells. With no effective relations the five hooks are taken out (after 64 rounds of that they stay in and answer nothing).
-The destruction observer remains while lifetime tokens are tracked. `FoeSight` hooks one place of its own, which takes no lock and allocates nothing, and only while something is set. A SenseFilter is tick-thread work: keep it short and avoid blocking.
+The destruction observer remains while lifetime tokens are tracked. `FoeSight` hooks one place of its own at the first setting: one small lookup for each foe and each candidate near it, without a lock or an allocation. With nothing set it answers at once. A SenseFilter is tick-thread work: keep it short and avoid blocking.
 Summons, casts, heals and status effects also run on the tick thread. The older timings in [npc-internals.md](../../re/npc-internals.md) 3.6 predate
 snapshot lifetime protection and are not measurements of the current implementation.
