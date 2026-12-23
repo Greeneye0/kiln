@@ -1710,7 +1710,9 @@ int choice = await wheel!.Result;                                           // o
 - A left click on the highlighted entry chooses it. Esc or a right click cancels. The mouse wheel turns the page.
 - `HoldKey` (a generic key code: `UiWheel.HoldShift`, `HoldCtrl`, `HoldAlt`, or a letter): the player holds it while the
   wheel is open, and letting go chooses the highlighted entry (in the middle: cancels). A tap (let go within 300 ms with
-  nothing highlighted) leaves the wheel open for a click. A key that is not held as the wheel opens counts as none.
+  nothing highlighted) leaves the wheel open for a click. A key that is not held as the wheel opens counts as none, unless its
+  press reaches the wheel just after (the caller saw the key first): a repeat of the key, or a new press within 300 ms
+  of the opening, turns the hold on as long as the key was not let go in between.
   No mouse buttons, no left/right-specific codes (they throw `ArgumentException`).
 - "Name (details)" shows the details on a second line. Long labels are shortened; the highlighted entry shows in full
   under the wheel.
