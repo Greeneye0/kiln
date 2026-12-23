@@ -25,6 +25,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,6 +70,16 @@ def known_components(stage_sh):
     raise AssertionError("stage.sh's runtime writer has no known components table")
 
 
+def run_bash(script, *args):
+    """Runs a script in bash with args as $1, $2, ...: on stdin, not through `bash -c`, because Windows' command-line
+    quoting changes a script passed as an argument. The braces make bash read all of it before any of it runs, so no
+    command in it can eat the rest. Paths go in with forward slashes and the script as bytes (text mode would write
+    CR LF there). -> (exit code, stdout + stderr)."""
+    p = subprocess.run([shutil.which("bash") or "bash", "-s", "--", *(Path(a).as_posix() for a in args)],
+                       input=("{\n" + script + "\n}\n").encode("utf-8"), capture_output=True, timeout=120)
+    return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
+
+
 def run_stage(stage_sh, stage, scratch, extra=(), pre=()):
     """A minimal stage: core fixture + stage.sh's own sigdb/regmap step + its kiln-runtime.json writer. extra: component
     folders to add, each with one marker file of its own (their real files need the native, managed and Rust builds).
@@ -89,10 +100,9 @@ def run_stage(stage_sh, stage, scratch, extra=(), pre=()):
         sigdb,
         runtime,
     ]) + "\n"
-    p = subprocess.run(["bash", "-c", script, "stage-cut", str(REPO), str(stage), str(dotnet)],
-                       capture_output=True, text=True, timeout=120)
-    if p.returncode != 0:
-        raise AssertionError(f"the cut of {stage_sh} failed (exit {p.returncode}):\n{p.stdout}{p.stderr}")
+    code, output = run_bash(script, REPO, stage, dotnet)
+    if code != 0:
+        raise AssertionError(f"the cut of {stage_sh} failed (exit {code}):\n{output}")
 
 
 def bundle_files(stage):
@@ -230,7 +240,8 @@ class StageBundle(unittest.TestCase):
         start = script.index('rm -rf "$k/regmap"')
         block = script[start:script.index("rsync ", start)]
         with tempfile.TemporaryDirectory() as target:
-            subprocess.run(["bash", "-euc", "repo=$1 k=$2\n" + block, "deploy-cut", REPO, target], check=True)
+            code, output = run_bash("set -eu\nrepo=$1 k=$2\n" + block, REPO, target)
+            self.assertEqual(code, 0, output)
             self.assertEqual((Path(target) / "regmap/notread.json").read_bytes(), (REPO / "regmap/notread.json").read_bytes())
 
     def test_b_side_regmap_beside_its_sigdb(self):
@@ -263,7 +274,7 @@ class StageBundle(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kiln-stage-gate-dist-") as out:
             p = subprocess.run([KILNCTL, "bundle", "create", str(self.stage), "--out", out,
                                 "--git", "0123abc", "--epoch", "1794072134"],
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(p.returncode, 0, f"kilnctl bundle create refused the stage:\n{p.stdout}{p.stderr}")
 
 
@@ -301,7 +312,7 @@ class EveryComponent(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kiln-stage-gate-sf-") as t:
             stage = Path(t) / "stage"
             run_stage(STAGE_SH, stage, t, ["shroudforge"],
-                      pre=[f'cp -r "{fork}" "$stage/shroudforge/kiln/plugins/shroudforge/profiles"',
+                      pre=[f'cp -r "{fork.as_posix()}" "$stage/shroudforge/kiln/plugins/shroudforge/profiles"',
                            'rm -f "$stage/shroudforge/kiln/plugins/shroudforge/profiles/README.md"'])
             for side in SIDES:
                 for source in sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json')):
@@ -314,7 +325,7 @@ class EveryComponent(unittest.TestCase):
             d = '"$stage/shroudforge/kiln/plugins/shroudforge/profiles/enshrouded/client"'
             with self.assertRaisesRegex(AssertionError, "two profiles for one exe"):
                 run_stage(STAGE_SH, Path(t) / "stage", t, ["shroudforge"],
-                          pre=[f'mkdir -p {d}', f'cp "{source}" {d}/fork-{source.name}'])
+                          pre=[f'mkdir -p {d}', f'cp "{source.as_posix()}" {d}/fork-{source.name}'])
 
     def test_the_cut_knows_the_components(self):
         for c in ("admin", "emf", "samples", "eml", "shroudforge", "enshwick", "greeneye", "sfi"):
@@ -333,7 +344,8 @@ class EveryComponent(unittest.TestCase):
             built = out / "mods" / mod_id
             built.mkdir(parents=True)
             (built / "kiln.mod.json").write_bytes(source)
-            subprocess.run(["bash", "-euc", "out=$1 stage=$2\n" + block, "admin-cut", out, stage], check=True)
+            code, output = run_bash("set -eu\nout=$1 stage=$2\n" + block, out, stage)
+            self.assertEqual(code, 0, output)
             target = stage / "admin/kiln/mods" / mod_id / "kiln.mod.json"
             self.assertEqual(list(stage.rglob("kiln.mod.json")), [target])
             self.assertEqual(target.read_bytes(), source)
@@ -360,7 +372,7 @@ class EveryComponent(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kiln-stage-gate-dist-") as out:
             p = subprocess.run([KILNCTL, "bundle", "create", str(self.stage), "--out", out,
                                 "--git", "0123abc", "--epoch", "1794072134"],
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(p.returncode, 0, f"kilnctl bundle create refused a stage with every component:\n{p.stdout}{p.stderr}")
 
 
