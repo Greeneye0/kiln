@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1391,
-    "constants": 1488,
-    "features": 335
+    "symbols": 1393,
+    "constants": 1489,
+    "features": 336
   },
   "features": {
     "abilities.attributes": true,
@@ -149,6 +149,7 @@
     "gamedata.perk_map_layout": true,
     "gamedata.template_clones": true,
     "gamedata.template_dynamic_spans": true,
+    "gamedata.template_records": true,
     "gamedata.template_span_layout": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
@@ -224,6 +225,7 @@
     "net.transport": true,
     "net.transport_take": true,
     "net.withhold": true,
+    "npcai.sight": true,
     "pacing.loop_wait": true,
     "pacing.server_wait": true,
     "pacing.task_workers": true,
@@ -382,8 +384,7 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
-    "world.write": true,
-    "gamedata.template_records": true
+    "world.write": true
   },
   "symbols": {
     "AddLogListener": "0x549430",
@@ -830,6 +831,7 @@
     "npcai/FactionFriendValue": "0x95c120",
     "npcai/FactionHostile": "0x95bad0",
     "npcai/FactionHostileValue": "0x95bb90",
+    "npcai/SightRange": "0x1423ab",
     "pacing/BackgroundWorkers": "0x5d90e0",
     "pacing/DefaultWorkers": "0x5d90c3",
     "pacing/LoopWait": "0x5cd09b",
@@ -1682,6 +1684,7 @@
     "gamedata/span.inline_cap": "0x53020",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
+    "gamedata/tinfo.size": "0xa8",
     "gamedata/tmpl.array": "0x280",
     "gamedata/tmplinfo.dyn_span_shift": "0x4",
     "gamedata/tmplinfo.dyn_spans": "0x78",
@@ -2021,6 +2024,7 @@
     "net/rec.stride": "0x148",
     "net/session.provider": "0x10",
     "net/sockets.machines": "0x28",
+    "npcai/sight.context": "0x108",
     "playerHolds/context.job": "0x0",
     "playerHolds/frame.consumed_slot": "0x1f",
     "playerHolds/frame.cursor_slot": "0x17",
@@ -2734,8 +2738,7 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
-    "world/world.may_finalize": "0xe19558",
-    "gamedata/tinfo.size": "0xa8"
+    "world/world.may_finalize": "0xe19558"
   },
   "services": {
     "core": {
@@ -4997,6 +5000,24 @@
       },
       "constants": {},
       "features": {}
+    },
+    "npcai-sight": {
+      "level": "static",
+      "date": "2026-12-23",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@npcai/SightRange.context": "unresolved",
+        "npcai/SightRange": "static"
+      },
+      "constants": {
+        "npcai/sight.context": "static"
+      },
+      "features": {
+        "npcai.sight": "static"
+      },
+      "unresolved": {
+        "@npcai/SightRange.context": "no match"
+      }
     },
     "pacing": {
       "level": "static",

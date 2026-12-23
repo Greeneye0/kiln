@@ -2,20 +2,24 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_services_combat_8
+namespace DocSnippets.docs_services_combat_9
 {
-    using static DocSnippets.docs_services_combat_8.Stubs;
+    using static DocSnippets.docs_services_combat_9.Stubs;
     internal static class Stubs
     {
         public static HashSet<EntityId> barded => default!;
     }
     public sealed partial class Snippet : Mod
     {
-#line 381 "docs/kiln/services/combat.md"
-Events.On<EntityDamagedEvent>(e =>
+#line 425 "docs/kiln/services/combat.md"
+[Subscribe]
+private void OnHurt(EntityHurtEvent e)
 {
-    if (e.Attacks.HasFlag(AttackCategories.Magic) && e.OwnerPlayer == caster) spellDamage += e.Amount;
-});
+    if (e.TargetMaterial is { IsArmour: true } armour) Log.Info($"clang: {armour.DisplayName}");
+    if (!barded.Contains(e.Target)) return;
+    e.TargetMaterial = HitMaterial.PlateArmour;   // the sound and sparks every player gets
+    e.Amount = e.Amount * 3 / 4;                  // what the armour does to the number is the mod's own
+}
 #line default
     }
 }

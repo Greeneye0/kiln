@@ -127,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:542",
+          "at": "native/services/world/world.cpp:549",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:501-550"
+        "native/services/world/world.cpp:508-557"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:510",
+        "native/services/world/world.cpp:517",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -446,8 +446,8 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:190",
+        "native/services/world/world.cpp:88",
+        "native/services/world/world.cpp:191",
         "native/services/world/teleport.cpp:295-302"
       ],
       "confidence": "checked",
@@ -678,8 +678,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:563",
-        "native/services/world/world.cpp:84",
-        "native/services/world/world.cpp:122-124"
+        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:123-125"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -710,8 +710,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:577",
-        "native/services/world/world.cpp:84",
-        "native/services/world/world.cpp:149-157"
+        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:150-158"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -1075,7 +1075,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:133-136",
+        "native/services/world/world.cpp:134-137",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1170,8 +1170,8 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:86",
-        "native/services/world/world.cpp:127-131",
+        "native/services/world/world.cpp:87",
+        "native/services/world/world.cpp:128-132",
         "native/services/world/teleport.cpp:323-341",
         "native/services/world/teleport.cpp:710-726",
         "native/services/world/transform_layout.h:20-100"

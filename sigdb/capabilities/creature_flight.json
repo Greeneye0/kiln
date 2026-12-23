@@ -175,12 +175,12 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:352-353"
+          "at": "native/services/creature_control/flight_contact.cpp:356-357"
         },
         {
           "symbol": "creature-flight/BodySweep",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:354"
+          "at": "native/services/creature_control/flight_contact.cpp:358"
         }
       ],
       "writes": [
@@ -247,14 +247,14 @@
         {
           "symbol": "world/RiderContactSweep",
           "mode": "observe",
-          "at": "native/services/creature_control/flight_contact.cpp:366"
+          "at": "native/services/creature_control/flight_contact.cpp:370"
         }
       ],
       "api": ["FlightReading.Contact"],
       "evidence": [
         "sigdb/symbols/server.d/creature-flight-body.json:1",
-        "native/services/creature_control/flight_contact.cpp:309-343",
-        "native/services/creature_control/flight_contact.cpp:438-494",
+        "native/services/creature_control/flight_contact.cpp:310-344",
+        "native/services/creature_control/flight_contact.cpp:442-498",
         "docs/re/flight-body.md:1"
       ],
       "confidence": "checked",
@@ -278,11 +278,11 @@
       "writes": [
         {
           "what": "Chooses whether a flight's body is used; the writes are creature_flight.body_sweep's",
-          "at": "native/services/creature_control/flight_contact.cpp:396-414"
+          "at": "native/services/creature_control/flight_contact.cpp:400-418"
         }
       ],
       "api": ["FlightTakeOff.Body", "FlightReading.Body"],
-      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:388"],
+      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:392"],
       "confidence": "checked",
       "note": "Off, a creature flies with the shape it has on foot, and FlightReading.Body is null."
     }

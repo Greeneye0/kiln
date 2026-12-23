@@ -31,7 +31,7 @@
       "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
     "docs/kiln/services/combat.md": { "cover": "listed", "fences": {
-      "8": { "wrap": "members", "stubs": ["HashSet<EntityId> barded"] }
+      "9": { "wrap": "members", "stubs": ["HashSet<EntityId> barded"] }
     } },
     "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
       "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
