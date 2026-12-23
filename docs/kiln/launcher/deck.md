@@ -73,7 +73,9 @@ The Deck UI keeps the desktop's look and its effects:
 
 Spatial navigation (`src/deck/focus.ts`): only controls whose centre lies beyond the focused one count; the nearest is
 the gap along the direction plus three times the gap across it, so lists move row by row and grids stay in their
-column. No wrap-around at the edges. Each screen remembers what was focused when you left it. Dialogs are layers: the
+column. No wrap-around at the edges. A control scrolled out of sight at a box's
+lower end is still on the way: down comes to it before it leaves the box, and up from below the box comes to it when
+nothing else is above. Each screen remembers what was focused when you left it. Dialogs are layers: the
 screen under one is inert, B closes it and focus returns to what opened it. The ring is a 3 px gold outline with a warm
 glow; the Play arch glows along its shape.
 
