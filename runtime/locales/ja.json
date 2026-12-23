@@ -1911,6 +1911,7 @@
   "widgets": {
     "on": "オン",
     "off": "オフ",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Shift かトリガーを押しながら: 10 ステップずつ · Ctrl か両トリガー: 100 ステップずつ"
     },

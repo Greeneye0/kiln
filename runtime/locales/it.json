@@ -1910,6 +1910,7 @@
   "widgets": {
     "on": "Attiva",
     "off": "Spenta",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Maiusc o un grilletto premuto: 10 passi · Ctrl o entrambi i grilletti: 100"
     },

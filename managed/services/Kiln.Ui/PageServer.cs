@@ -399,6 +399,7 @@ internal sealed class PageServer : IKilnPage
     }
 
     private const float SwitchH = 78, RowH = 52, RingRoom = 6;
+    private const float SwitchTrack = 64;  // the switch itself and the gap to its word (native widgets_state.h kToggleW, kToggleGap)
     private const int TextLines = 4, ReasonLines = 6, ListRows = 4;
 
     // What the inspector keeps over the switches and the list, from all of it down. The motif goes first (as on the Keys page):
@@ -589,7 +590,11 @@ internal sealed class PageServer : IKilnPage
         var cy = y + h / 2;
         var (_, nh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
         var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
-        var room = x1 - x0 - d.U(96);
+        // the switch with its state's word (On / Off), as wide as the longer of the two in the player's language: the name's room ends before it
+        var words = Math.Max(d.Ui.MeasureStyledText(KilnText.T("widgets.on"), GameTextStyle.UiControl).Width,
+            d.Ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
+        var control = Math.Max(d.U(84), d.U(SwitchTrack) + words + 1);
+        var room = x1 - x0 - control - d.U(12);
         var ty = cy - (nh + d.U(4) + sh) / 2;
         // a narrow inspector (a large Kiln size, a long translation) takes a smaller name before it cuts it: it says what the switch does
         float size = 24;
@@ -597,7 +602,7 @@ internal sealed class PageServer : IKilnPage
         d.Text(x0, ty + (nh - d.Measure("Ag", GameTextStyle.UiBody, size).H) / 2, d.Fit(name, GameTextStyle.UiBody, size, room), GameTextStyle.UiBody, size,
             disabled ? UiToken.Muted : UiToken.Ink);
         d.Text(x0, ty + nh + d.U(4), d.Fit(sub, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, UiToken.Sub);
-        d.Ui.PlaceNextWidget(x1 - d.U(92), cy - d.U(20), x1 - d.U(8), cy + d.U(20));
+        d.Ui.PlaceNextWidget(x1 - d.U(8) - control, cy - d.U(20), x1 - d.U(8), cy + d.U(20));
         if (focusNow) d.Ui.FocusKeyboardHere();
         changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled });
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.5f);

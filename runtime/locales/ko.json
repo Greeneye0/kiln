@@ -1352,7 +1352,8 @@
   },
   "widgets": {
     "on": "켜짐",
-    "off": "꺼짐"
+    "off": "꺼짐",
+    "labelled": "{label}: {value}"
   },
   "talents": {
     "key": {

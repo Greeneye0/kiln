@@ -1932,6 +1932,7 @@
   "widgets": {
     "on": "Ativado",
     "off": "Desativado",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Shift ou um gatilho pressionado: 10 passos · Ctrl ou os dois gatilhos: 100"
     },
@@ -2444,7 +2445,7 @@
       "glyphs": "Ícones do controle",
       "glyphs_about": "Os símbolos de botões que as dicas mostram para um controle. Automático mostra o estilo Xbox por enquanto: o Kiln ainda não distingue um controle do outro. Em um controle de PlayStation ou de Nintendo Switch, escolha o estilo dele aqui.",
       "glyph": {
-        "auto": "Automático (estilo Xbox por enquanto)",
+        "auto": "Automático (Xbox por enquanto)",
         "xbox": "Xbox",
         "playstation": "PlayStation",
         "switch": "Nintendo Switch"

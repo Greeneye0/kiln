@@ -1932,6 +1932,7 @@
   "widgets": {
     "on": "Activado",
     "off": "Desactivado",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Mayús o un gatillo pulsado: 10 pasos · Ctrl o ambos gatillos: 100"
     },
@@ -2444,7 +2445,7 @@
       "glyphs": "Iconos del mando",
       "glyphs_about": "Los símbolos de botón que muestran las indicaciones para un mando. Automático muestra por ahora el estilo de Xbox: Kiln aún no distingue los mandos. Con un mando de PlayStation o Nintendo Switch, elige aquí su estilo.",
       "glyph": {
-        "auto": "Automático (estilo Xbox por ahora)",
+        "auto": "Automático (Xbox por ahora)",
         "xbox": "Xbox",
         "playstation": "PlayStation",
         "switch": "Nintendo Switch"
