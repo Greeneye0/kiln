@@ -171,6 +171,45 @@ def manifest(recipe_path, target):
     return Path(mod).joinpath(*MANIFEST)
 
 
+def _served(entry):
+    """What an entry of assets/assets.json serves, as kiln.assets reads it: (kind, GUID, type, part), or None for one without a GUID (a blob)."""
+    if not entry.get("guid"):
+        return None
+    kind, type_name = entry.get("kind"), str(entry.get("type") or "")
+    if type_name[:2].lower() != "0x":  # a type's name stands for its hash (FNV-1a)
+        h = 0x811C9DC5
+        for c in (type_name or ("keen::UiTextureResource" if kind == "texture" else "")).encode():
+            h = (h ^ c) * 0x01000193 & 0xFFFFFFFF
+        type_name = f"0x{h:08x}"
+    return kind, str(entry["guid"]).replace("-", "").lower(), type_name.lower(), entry.get("part") or 0
+
+
+def placed(entries, cooked):
+    """The entries of assets/assets.json with `cooked`, the entries this cook makes, in them. An entry is the cook's by its kind and file.
+
+    Of two entries for one resource the later wins, so where they stand is the author's say: a finished file of their own, named after the
+    cook's entry, replaces the cooked one. One of the cook's stays where it stands, as cooked now. One that is missing goes to the end, but
+    before the author's own entry of the same resource; what lies in assets/cooked is no author's file, and an entry an earlier cook left
+    under another name does not win over the new one. Everything else keeps its order."""
+    def name(e):
+        return e.get("kind"), e.get("file")
+
+    want = {name(e): e for e in cooked}
+    last = {name(e): i for i, e in enumerate(entries)}
+    out = [want.get(name(e), e) for i, e in enumerate(entries) if name(e) not in want or last[name(e)] == i]
+    for e in cooked:
+        if name(e) in last:
+            continue
+        served, at = _served(e), len(out)
+        for i in range(len(out) - 1, -1, -1) if served else ():
+            if _served(out[i]) == served:
+                if os.path.normpath(str(out[i].get("file"))).replace("\\", "/").startswith("cooked/"):
+                    break
+                at = i
+        out.insert(at, e)
+    return out
+
+
 def source(recipe_path, relative):
     """A read-only dependency under this mod, without links or parent traversal; never an output permission."""
     mod = mod_root(recipe_path)

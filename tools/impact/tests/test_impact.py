@@ -529,6 +529,13 @@ class CookTests(unittest.TestCase):
             # everything the cook wrote is in the mod's assets/cooked folder (the report too) and its manifest
             written = sorted(f.relative_to(mod).as_posix() for f in mod.rglob("*") if f.is_file() and f.relative_to(mod).parts[0] != "impact")
             self.assertEqual(written, ["assets/assets.json", "assets/cooked/impact/c.bin", "assets/cooked/impact/cook-report.json", "assets/cooked/impact/new.bin"])
+            # an entry of the author's own for one of the programs stays after the cook's: the later one wins
+            manifest = mod / "assets" / "assets.json"
+            want = [man["entries"][0], dict(man["entries"][0], file="own.bin"), man["entries"][1]]
+            for given in ([dict(want[0], mode="override"), *want[1:]], want[1:]):
+                manifest.write_text(json.dumps({"format": 1, "entries": given}))
+                cook.run(rp, g, update_manifest=True)
+                self.assertEqual(json.loads(manifest.read_text())["entries"], want)
             # a stem that would lead out of that folder is refused before anything is written
             rp.write_text(json.dumps(dict(recipe, steps=[dict(recipe["steps"][0], stem="../../escaped")])))
             before = sorted(str(f) for f in mod.rglob("*"))

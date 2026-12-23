@@ -1178,6 +1178,16 @@ class RecipeRun(Base):
         self.assertEqual(side["states"]["slam"]["guid"], G.derive("m", "state", "slam"))
         clips = json.loads((self.mod / "cooked/clips.json").read_text())
         self.assertEqual(clips["clips"]["slam"]["guid"], G.derive("m", "clip", "slam"))
+        # an entry of the author's own for one of these resources stays after the cook's (the later one wins), one that differs is
+        # replaced where it stands, and one that is missing goes before the author's
+        own = dict(next(e for e in man["entries"] if e["file"] == "cooked/clip_step.bin"), file="own/step.bin")
+        at = man["entries"].index(dict(own, file="cooked/clip_step.bin"))
+        want = man["entries"][:at + 1] + [own] + man["entries"][at + 1:]
+        for given in ([dict(e, mode="override") if e["file"] == "cooked/clip_step.bin" else e for e in want],
+                      [e for e in want if e["file"] != "cooked/clip_step.bin"]):
+            (self.mod / "assets.json").write_text(json.dumps({"format": 1, "entries": given}))
+            self.assertTrue(R.Run(self.r, TYPES).run(update_manifest=True)["ok"])
+            self.assertEqual(json.loads((self.mod / "assets.json").read_text())["entries"], want)
         # a changed source means a cook
         with open(self.mod / "golem.glb", "ab") as f:
             f.write(b"\0" * 4)

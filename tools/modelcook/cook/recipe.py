@@ -798,9 +798,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if missing or mismatched:
             # the entries that differ are written as cooked; one that differs only by a mark the mod's author wrote keeps it (it counts
             # as matching above, and repairing another entry is no reason to take it out)
-            keep = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in want]
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = SH.without_unused(keep + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
+            man["entries"] = SH.without_unused(CP.placed(man.get("entries", []), [authored.get((e["kind"], e["file"]), e) for e in entries]), looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
 

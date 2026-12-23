@@ -150,6 +150,8 @@ While it works, a cook with several models or clips prints a line before each: `
 
 - Ship the recipe, the sources and the manifest the cook writes (`assets/assets.json`, with `--update-manifest`, which
   `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out.
+- A file of your own for the same resource goes after the cook's entry in `assets/assets.json`: the later entry wins, the
+  cook keeps that order, and `kiln lint` names the second entry (KL309).
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`
