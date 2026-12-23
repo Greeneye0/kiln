@@ -30,7 +30,7 @@
 .k-st-nav .k-st-subs { display: flex; flex-direction: column; gap: 2px; margin: 0 10px 9px 22px; }
 .k-st-subs button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 1px 0 1px 12px; cursor: pointer;
   font-size: 16px; line-height: 1.35; color: var(--k-text-1); box-shadow: inset 1px 0 0 var(--k-line-strong);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .15s, box-shadow .15s; }
+  overflow-wrap: break-word; transition: color .15s, box-shadow .15s; }
 .k-st-subs button:hover, .k-st-subs button.on { color: var(--k-bright); }
 .k-st-subs button.on { box-shadow: inset 1px 0 0 var(--k-line-hot); }
 .k-st-subs button:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
@@ -98,10 +98,11 @@ label.k-st-name { cursor: pointer; }
 .k-st-p { margin: 0 0 6px; }
 .k-st-p:last-child { margin-bottom: 0; }
 .k-st-ctl { display: flex; align-items: center; gap: 10px; justify-self: end; min-width: 0; }
-.k-st-ctl .k-select { width: 230px; max-width: 100%; }
+/* a dropdown is as wide as its longest option in the launcher's language, from 230 px up to 360 px */
+.k-st-ctl .k-select { width: auto; min-width: 230px; max-width: 360px; }
 /* Hearth Dusk: room for a whole English option ("Same as the game (default)"): 288 px from a 1108 px window up, 266 px
    at 1024 (33.12 R4); the chevron keeps its own 28 px */
-:root[data-look="new"] .k-st-ctl .k-select { width: clamp(240px, 26vw, 288px); padding-right: 28px; }
+:root[data-look="new"] .k-st-ctl .k-select { min-width: clamp(240px, 26vw, 288px); padding-right: 28px; }
 .k-st-ctl .k-toggle { padding: 4px 0; }
 .k-st-path { width: min(440px, 100%); flex-wrap: nowrap; }
 .k-st-items .k-list-item { padding: 9px 4px 10px 2px; }
@@ -114,6 +115,11 @@ label.k-st-name { cursor: pointer; }
 .k-st-body .k-sform { max-width: none; }
 .k-st-body .k-sform-label > label { font-size: 17.5px; }
 .k-st-body .k-kv { padding: 4px 2px 8px; }
+/* a kiln.json dropdown's column grows with its options (the game-build question is long in several languages), and an
+   upscaler download's name takes a second line rather than losing its end */
+.k-st-body .k-sform-row:has(select.k-select) { grid-template-columns: minmax(0, 1fr) minmax(300px, max-content); }
+.k-st-body .k-sform-control select.k-select { max-width: 360px; }
+.k-st-body .k-upscaler-name { white-space: normal; overflow: visible; }
 
 /* a search's hit: where it lives, and "Open in <section>" */
 .k-st-crumb { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em;
