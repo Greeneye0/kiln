@@ -17,6 +17,7 @@ until translated).
 - Instructions in sentences use the imperative ("Instale o Kiln", "Feche o jogo primeiro").
 - Plurals: `one` and `other`. CLDR `one` in pt-BR covers 0 and 1, so every `one` form keeps `{count}`.
   A "0" may therefore read as singular ("0 mod ativado"). That is correct Brazilian usage.
+- Quoted names and texts in the game stand in “…”; straight quotes only around code (`"hosted": false`, `"ui"`).
 
 ## Glossary (English -> pt-BR)
 | English | pt-BR |

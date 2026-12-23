@@ -26,6 +26,7 @@ Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English 
   ("Instala Kiln primero en Runtime.").
 - Captions that are capitals in English stay capitals ("TODOS LOS MODS", "ESTADO").
 - Confirm words: limpiar, eliminar, olvidar, restaurar, cambiar, desinstalar.
+- Quoted names and texts in the game stand in «…»; straight quotes only around code (`"hosted": false`, `"ui"`).
 
 ## Glossary (English -> Spanish)
 | English | Spanish |

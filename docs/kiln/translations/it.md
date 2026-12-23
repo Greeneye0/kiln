@@ -21,6 +21,7 @@ launcher) uses the same wording as `other`, which Kiln uses as the fallback; dec
 ## Address form
 Informal "tu" everywhere (imperatives: "Chiudi il gioco", "Accedi", "Scegli"), as Italian games and launchers do.
 Buttons use the imperative ("Salva", "Aggiorna"); status lines use past participles ("Salvato", "Rimossa").
+- Quoted names and texts in the game stand in «…»; straight quotes only around code (`"hosted": false`, `"ui"`).
 
 ## Glossary (English -> Italian)
 | English | Italian | Note |

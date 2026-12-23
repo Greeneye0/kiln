@@ -360,7 +360,7 @@
       "loading": "Lettura dell'elenco delle mod...",
       "none": "Nessuna mod installata.",
       "none_hint": "Aggiungi le mod nel Kiln Launcher (Libreria), mettile nel tuo profilo e riavvia il gioco.",
-      "no_match": "Nessuna mod corrisponde a \"{search}\".",
+      "no_match": "Nessuna mod corrisponde a «{search}».",
       "no_match_hint": "Prova un'altra parola o svuota la ricerca.",
       "nothing": "Qui non c'è niente.",
       "nothing_hint": "Scegli Tutte le mod a sinistra."
@@ -390,7 +390,7 @@
     },
     "menus": {
       "open": "Apri",
-      "unavailable": "\"{entry}\" ora non è disponibile qui.",
+      "unavailable": "«{entry}» ora non è disponibile qui.",
       "plugin": "un plugin di Kiln",
       "hidden": "{mod}   ·   ora non è nel menu del gioco"
     }
@@ -475,7 +475,7 @@
       "profile_copy": "Copia del profilo (caricamento non confermato) · {path}",
       "folder_copy": "Cartella del gioco · {path}",
       "skipped_copy": "Non caricata · {path}",
-      "review_duplicate": "Per tenere la copia nella cartella del gioco, chiudi il gioco e scegli \"Rimuovi la copia della Libreria\" nei dettagli della mod nel launcher.",
+      "review_duplicate": "Per tenere la copia nella cartella del gioco, chiudi il gioco e scegli «Rimuovi la copia della Libreria» nei dettagli della mod nel launcher.",
       "remove_duplicate": "Sposta la copia saltata nel backup…",
       "archive_question": "Spostare {path} in kiln/backups? Si sposta l'intera cartella, con le impostazioni che contiene, e non viene eliminato nulla. I profili che caricano i drop-in di kiln/mods non vedono più questa copia. Per annullare, chiudi il gioco e rimetti la cartella al suo posto.",
       "archive_keep": "Lasciala",
@@ -606,7 +606,7 @@
     },
     "shroudtopia": {
       "off": "Disattivata nelle impostazioni di Shroudtopia.",
-      "off_help": "In shroudtopia/shroudtopia.json nella cartella config del profilo, imposta active a true nella voce mods chiamata \"{name}\" (il nome nella riga Registered mod di kiln.log). Salva il file; Shroudtopia lo rilegge mentre il gioco è in esecuzione.",
+      "off_help": "In shroudtopia/shroudtopia.json nella cartella config del profilo, imposta active a true nella voce mods chiamata «{name}» (il nome nella riga Registered mod di kiln.log). Salva il file; Shroudtopia lo rilegge mentre il gioco è in esecuzione.",
       "not_active": "Attivata, ma la mod non risulta attiva.",
       "not_active_help": "Kiln esegue le mod di Shroudtopia tramite l'interfaccia mod di Shroudtopia 0.1.1 e continua a chiamare l'Activate di questa mod. Una mod fatta per un'altra versione del gioco, o compilata per un altro Shroudtopia, può restare così senza fare nulla. kiln/logs/kiln.log ha le sue righe come [shroudtopia:{name}]; l'autore della mod può dirti se supporta questa versione del gioco."
     },
@@ -706,7 +706,7 @@
       "effect": "Il Lua di ShroudForge è attivo; effetto segnalato: {effect}. {detail}",
       "effect_failed_help": "La mod segnala che la sua modifica non è stata applicata. Il log di ShroudForge ha i dettagli.",
       "effect_last_failed": "ShroudForge esegue il suo Lua; la mod segnala che la sua ultima modifica non è stata applicata: {detail}",
-      "effect_last_failed_help": "La mod è ancora caricata e in esecuzione. kiln.log dice perché la modifica non è stata applicata: una riga \"ShroudForge voxel write\" per una modifica dei blocchi del mondo, le righe [sf] per tutto il resto.",
+      "effect_last_failed_help": "La mod è ancora caricata e in esecuzione. kiln.log dice perché la modifica non è stata applicata: una riga «ShroudForge voxel write» per una modifica dei blocchi del mondo, le righe [sf] per tutto il resto.",
       "active": "ShroudForge esegue il suo Lua; la mod non segnala alcun risultato."
     },
     "enshwick": {
@@ -839,7 +839,7 @@
     "count_actions": "Azioni",
     "found": "Impostazioni: {settings}",
     "form_search": "Cerca in queste impostazioni",
-    "form_none": "Nessuna impostazione qui corrisponde a \"{term}\". Cancella la ricerca per vederle tutte.",
+    "form_none": "Nessuna impostazione qui corrisponde a «{term}». Cancella la ricerca per vederle tutte.",
     "marker": {
       "restart": "Richiede riavvio",
       "modified": "Modificato"
@@ -1066,7 +1066,7 @@
     "capture_unknown": "{setting}: Kiln non sa quale tasto sia ({key}), quindi non può salvarlo. Premi un altro tasto o scrivi qui sotto la forma di ShroudForge (SDL: e il numero del tasto).",
     "field_nul": "Questo valore contiene un carattere NUL, che un campo di testo non può mostrare né conservare: cambialo nell'extended.mod.json della mod.",
     "field_long": "Troppo lungo da modificare qui ({length} caratteri): cambialo nell'extended.mod.json della mod.",
-    "not_a_number": "{setting}: \"{text}\" non è un numero",
+    "not_a_number": "{setting}: «{text}» non è un numero",
     "save": {
       "switch_live_on": "Salvato: {mod} è richiesta accesa; uno ShroudForge in esecuzione di solito lo recepisce entro un secondo o due. Controlla il suo stato qui sopra.",
       "switch_live_off": "Salvato: {mod} è richiesta spenta; uno ShroudForge in esecuzione di solito lo recepisce entro un secondo o due. Controlla il suo stato qui sopra.",
@@ -1091,9 +1091,9 @@
       "type": "{setting} vuole un {type}, non un {given}",
       "keep_one": "{setting} deve mantenere almeno una scelta, così ShroudForge mantiene il tipo dell'opzione",
       "finite": "{setting} vuole un numero finito",
-      "null_first": "{setting}: \"{choice}\" non può essere il primo di questo elenco (non ha valore, e ShroudForge rifiuterebbe la mod)",
+      "null_first": "{setting}: «{choice}» non può essere il primo di questo elenco (non ha valore, e ShroudForge rifiuterebbe la mod)",
       "no_value_choice": "una scelta senza valore",
-      "shortcut": "{setting}: Kiln non riesce a leggere \"{text}\" come un tasto. Fai clic sulla casella della scorciatoia e premi il tasto che vuoi, oppure scrivine uno come Ctrl+G, F5 o Mouse4. Funziona anche la forma di ShroudForge (Ctrl+SDL:10, Mouse:4); vuoto disattiva la scorciatoia.",
+      "shortcut": "{setting}: Kiln non riesce a leggere «{text}» come un tasto. Fai clic sulla casella della scorciatoia e premi il tasto che vuoi, oppure scrivine uno come Ctrl+G, F5 o Mouse4. Funziona anche la forma di ShroudForge (Ctrl+SDL:10, Mouse:4); vuoto disattiva la scorciatoia.",
       "length": "{setting} deve essere lungo da {min} a {max} caratteri",
       "length_min": "{setting} deve essere lungo almeno {min} caratteri",
       "range": "{setting} deve essere tra {min} e {max}",
@@ -1984,7 +1984,7 @@
       "caption": "Zaino",
       "holding": "Hai in mano {item} x{count}: clicca uno slot vuoto (o uno con lo stesso oggetto).",
       "put_back": "Rimetti a posto",
-      "hint": "Prendi un oggetto con \"Posiziona...\", poi clicca uno slot.",
+      "hint": "Prendi un oggetto con «Posiziona...», poi clicca uno slot.",
       "reading": "Lettura del tuo zaino...",
       "unknown": "Oggetto sconosciuto"
     },
@@ -2128,9 +2128,9 @@
       "fail_detail": "KO   {what} — {detail}"
     },
     "hud": {
-      "confirming": "Il controllo \"{title}\" prima fa una domanda: apri l'elenco ({open})",
-      "finishing": "Controllo \"{title}\": scrittura dell'esito",
-      "running": "Controllo \"{title}\": {instruction}   [OK {pass} · KO {fail} · salta {skip}]",
+      "confirming": "Il controllo «{title}» prima fa una domanda: apri l'elenco ({open})",
+      "finishing": "Controllo «{title}»: scrittura dell'esito",
+      "running": "Controllo «{title}»: {instruction}   [OK {pass} · KO {fail} · salta {skip}]",
       "setting_up": "preparazione…"
     },
     "key": {
@@ -2189,10 +2189,10 @@
   },
   "blocks": {
     "toast": {
-      "baked_vfx": "{mod}: il vfx \"{name}\" è diverso dalla build della mod: ricompila la mod",
-      "baked_material": "{mod}: il materiale \"{name}\" è diverso dalla build della mod: ricompila la mod",
-      "new_vfx": "{mod}: nuovo VFX \"{name}\": riavvia il gioco per vederlo",
-      "new_material": "{mod}: nuovo materiale \"{name}\": riavvia il gioco per vederlo",
+      "baked_vfx": "{mod}: il vfx «{name}» è diverso dalla build della mod: ricompila la mod",
+      "baked_material": "{mod}: il materiale «{name}» è diverso dalla build della mod: ricompila la mod",
+      "new_vfx": "{mod}: nuovo VFX «{name}»: riavvia il gioco per vederlo",
+      "new_material": "{mod}: nuovo materiale «{name}»: riavvia il gioco per vederlo",
       "no_window": "{window} non è una finestra di questo gioco",
       "too_many": "troppi comandi in attesa: rallenta",
       "command_failed": "{command} non è riuscito",

@@ -105,7 +105,7 @@
     "copy_failed": "Não foi possível copiar o uso.",
     "use": "Usar",
     "open_chat": "Abra o chat para usá-lo",
-    "use_disabled": "Usar precisa do preenchimento do chat ativado e do prefixo de comandos / no servidor.",
+    "use_disabled": "“Usar” precisa do preenchimento do chat ativado e do prefixo de comandos / no servidor.",
     "arguments": "Argumentos",
     "choice": "Escolha",
     "optional": "Opcional",
@@ -422,7 +422,7 @@
       },
       "hide_kiln": {
         "title": "Ocultar o Kiln dos menus e avisos do jogo?",
-        "body": "O Kiln vai ficar quieto: a entrada Mods sai do menu principal e do menu de pausa, assim como a linha dele no rodapé do menu principal e a janela Novidades. Seus mods continuam funcionando, e tudo que pede a sua atenção ainda aparece (um mod que não iniciou, uma instalação quebrada, uma build do jogo que o Kiln não verificou, um aviso de travamento ou do overlay). {key} ainda abre o menu do Kiln. Para trazer tudo de volta, ative \"Mostrar o Kiln nos menus e avisos do jogo\" no menu do Kiln (Configurações > Kiln) ou no Kiln Launcher (Configurações > Jogo e Kiln). Usando só o controle, faça isso no launcher.",
+        "body": "O Kiln vai ficar quieto: a entrada Mods sai do menu principal e do menu de pausa, assim como a linha dele no rodapé do menu principal e a janela Novidades. Seus mods continuam funcionando, e tudo que pede a sua atenção ainda aparece (um mod que não iniciou, uma instalação quebrada, uma build do jogo que o Kiln não verificou, um aviso de travamento ou do overlay). {key} ainda abre o menu do Kiln. Para trazer tudo de volta, ative “Mostrar o Kiln nos menus e avisos do jogo” no menu do Kiln (Configurações > Kiln) ou no Kiln Launcher (Configurações > Jogo e Kiln). Usando só o controle, faça isso no launcher.",
         "safe": "Manter visível",
         "act": "Ocultar"
       }
@@ -452,7 +452,7 @@
       "loading": "Lendo a lista de mods...",
       "none": "Nenhum mod instalado.",
       "none_hint": "Adicione mods no Kiln Launcher (Biblioteca), coloque-os no seu perfil e inicie o jogo de novo.",
-      "no_match": "Nenhum mod corresponde a \"{search}\".",
+      "no_match": "Nenhum mod corresponde a “{search}”.",
       "no_match_hint": "Tente outra palavra ou limpe a busca.",
       "nothing": "Nada aqui.",
       "nothing_hint": "Escolha Todos os mods à esquerda."
@@ -482,7 +482,7 @@
     },
     "menus": {
       "open": "Abrir",
-      "unavailable": "\"{entry}\" não está disponível aqui agora.",
+      "unavailable": "“{entry}” não está disponível aqui agora.",
       "plugin": "um plugin do Kiln",
       "hidden": "{mod}   ·   fora do menu do jogo agora"
     }
@@ -567,7 +567,7 @@
       "profile_copy": "Cópia do perfil (carregamento não confirmado) · {path}",
       "folder_copy": "Pasta do jogo · {path}",
       "skipped_copy": "Não carregado · {path}",
-      "review_duplicate": "Para ficar com a cópia da pasta do jogo, feche o jogo e escolha \"Remover a cópia da Biblioteca\" nos detalhes do mod no launcher.",
+      "review_duplicate": "Para ficar com a cópia da pasta do jogo, feche o jogo e escolha “Remover a cópia da Biblioteca” nos detalhes do mod no launcher.",
       "remove_duplicate": "Mover a cópia ignorada para o backup…",
       "archive_question": "Mover {path} para kiln/backups? A pasta inteira é movida, com as configurações que tiver, e nada é apagado. Os perfis que carregam drop-ins de kiln/mods deixam de ver esta cópia. Para desfazer, feche o jogo e mova a pasta de volta.",
       "archive_keep": "Deixar assim",
@@ -698,7 +698,7 @@
     },
     "shroudtopia": {
       "off": "Desativado nas configurações do Shroudtopia.",
-      "off_help": "Em shroudtopia/shroudtopia.json, na pasta de configuração do perfil, defina active como true na entrada de mods chamada \"{name}\" (o nome na linha Registered mod do kiln.log). Salve o arquivo; o Shroudtopia o lê de novo com o jogo rodando.",
+      "off_help": "Em shroudtopia/shroudtopia.json, na pasta de configuração do perfil, defina active como true na entrada de mods chamada “{name}” (o nome na linha Registered mod do kiln.log). Salve o arquivo; o Shroudtopia o lê de novo com o jogo rodando.",
       "not_active": "Ativado, mas o mod não se diz ativo.",
       "not_active_help": "O Kiln roda mods do Shroudtopia pela interface de mods do Shroudtopia 0.1.1 e continua chamando o Activate deste mod. Um mod feito para outra versão do jogo, ou compilado para outro Shroudtopia, pode ficar assim sem fazer nada. kiln/logs/kiln.log tem as linhas dele como [shroudtopia:{name}]; o autor do mod sabe dizer se ele suporta esta versão do jogo."
     },
@@ -798,7 +798,7 @@
       "effect": "O Lua do ShroudForge está ativo; efeito relatado: {effect}. {detail}",
       "effect_failed_help": "O mod relata que a mudança dele não foi aplicada. O log do ShroudForge tem os detalhes.",
       "effect_last_failed": "O ShroudForge roda o Lua dele; o mod relata que a última mudança não foi aplicada: {detail}",
-      "effect_last_failed_help": "O mod continua carregado e rodando. O kiln.log diz por que a mudança não foi aplicada: uma linha \"ShroudForge voxel write\" para mudança nos blocos do mundo, as linhas [sf] para todo o resto.",
+      "effect_last_failed_help": "O mod continua carregado e rodando. O kiln.log diz por que a mudança não foi aplicada: uma linha “ShroudForge voxel write” para mudança nos blocos do mundo, as linhas [sf] para todo o resto.",
       "active": "O ShroudForge roda o Lua dele; o mod não relata resultado de efeito."
     },
     "enshwick": {
@@ -1013,7 +1013,7 @@
     "capture_unknown": "{setting}: o Kiln não sabe que tecla é esta ({key}), então não pode salvá-la. Pressione outra tecla ou digite abaixo a forma do ShroudForge (SDL: e o número da tecla).",
     "field_nul": "Este valor tem um caractere NUL, que um campo de texto não consegue mostrar nem guardar: mude-o no extended.mod.json do mod.",
     "field_long": "Longo demais para editar aqui ({length} caracteres): mude-o no extended.mod.json do mod.",
-    "not_a_number": "{setting}: \"{text}\" não é um número",
+    "not_a_number": "{setting}: “{text}” não é um número",
     "save": {
       "switch_live_on": "Salvo: foi pedido que {mod} seja ativado; um ShroudForge rodando normalmente percebe isso em um ou dois segundos. Confira o estado dele acima.",
       "switch_live_off": "Salvo: foi pedido que {mod} seja desativado; um ShroudForge rodando normalmente percebe isso em um ou dois segundos. Confira o estado dele acima.",
@@ -1038,9 +1038,9 @@
       "type": "{setting} aceita {type}, não {given}",
       "keep_one": "{setting} precisa manter pelo menos uma escolha para o ShroudForge manter o tipo de opção",
       "finite": "{setting} aceita um número finito",
-      "null_first": "{setting}: \"{choice}\" não pode vir primeiro nesta lista (não tem valor, e o ShroudForge recusaria o mod)",
+      "null_first": "{setting}: “{choice}” não pode vir primeiro nesta lista (não tem valor, e o ShroudForge recusaria o mod)",
       "no_value_choice": "uma escolha sem valor",
-      "shortcut": "{setting}: o Kiln não consegue ler \"{text}\" como uma tecla. Clique na caixa do atalho e pressione a tecla que quiser, ou digite uma como Ctrl+G, F5 ou Mouse4. A forma do próprio ShroudForge (Ctrl+SDL:10, Mouse:4) também funciona; vazio desativa o atalho.",
+      "shortcut": "{setting}: o Kiln não consegue ler “{text}” como uma tecla. Clique na caixa do atalho e pressione a tecla que quiser, ou digite uma como Ctrl+G, F5 ou Mouse4. A forma do próprio ShroudForge (Ctrl+SDL:10, Mouse:4) também funciona; vazio desativa o atalho.",
       "length": "{setting} precisa ter de {min} a {max} caracteres",
       "length_min": "{setting} precisa ter {min} caracteres ou mais",
       "range": "{setting} precisa estar entre {min} e {max}",
@@ -1578,7 +1578,7 @@
     "off": "O modo criativo está desativado",
     "turn_off": "Desativar",
     "turn_on": "Ativar",
-    "admin_turns_on": "(um admin o ativa: /creative on <você>)",
+    "admin_turns_on": "(um admin o ativa: /creative on <seu nome>)",
     "refused": "Recusado: {reason}",
     "needs_creative": "Precisa do modo criativo.",
     "paused": "O jogo está pausado: isto vale quando você continuar.",
@@ -1771,7 +1771,7 @@
       "caption": "Mochila",
       "holding": "Segurando {item} x{count}: clique em um espaço vazio (ou em um com o mesmo item).",
       "put_back": "Devolver",
-      "hint": "Pegue um item com \"Colocar...\" e depois clique em um espaço.",
+      "hint": "Pegue um item com “Colocar...” e depois clique em um espaço.",
       "reading": "Lendo sua mochila...",
       "unknown": "Item desconhecido"
     },
@@ -1915,9 +1915,9 @@
       "fail_detail": "FALHOU {what} — {detail}"
     },
     "hud": {
-      "confirming": "A verificação \"{title}\" faz uma pergunta antes: abra a lista ({open})",
-      "finishing": "Verificação \"{title}\": gravando o resultado",
-      "running": "Verificação \"{title}\": {instruction}   [passou {pass} · falhou {fail} · pular {skip}]",
+      "confirming": "A verificação “{title}” faz uma pergunta antes: abra a lista ({open})",
+      "finishing": "Verificação “{title}”: gravando o resultado",
+      "running": "Verificação “{title}”: {instruction}   [passou {pass} · falhou {fail} · pular {skip}]",
       "setting_up": "preparando…"
     },
     "key": {
@@ -1976,10 +1976,10 @@
   },
   "blocks": {
     "toast": {
-      "baked_vfx": "{mod}: o VFX \"{name}\" difere da build do mod: recompile o mod",
-      "baked_material": "{mod}: o material \"{name}\" difere da build do mod: recompile o mod",
-      "new_vfx": "{mod}: novo VFX \"{name}\": reinicie o jogo para vê-lo",
-      "new_material": "{mod}: novo material \"{name}\": reinicie o jogo para vê-lo",
+      "baked_vfx": "{mod}: o VFX “{name}” difere da build do mod: recompile o mod",
+      "baked_material": "{mod}: o material “{name}” difere da build do mod: recompile o mod",
+      "new_vfx": "{mod}: novo VFX “{name}”: reinicie o jogo para vê-lo",
+      "new_material": "{mod}: novo material “{name}”: reinicie o jogo para vê-lo",
       "no_window": "{window} não é uma janela que este jogo tem",
       "too_many": "comandos demais na fila: vá com calma",
       "command_failed": "{command} falhou",
@@ -2348,7 +2348,7 @@
     "count_actions": "Ações",
     "found": "Configurações: {settings}",
     "form_search": "Buscar nestas configurações",
-    "form_none": "Nenhuma configuração aqui corresponde a \"{term}\". Limpe a busca para ver todas.",
+    "form_none": "Nenhuma configuração aqui corresponde a “{term}”. Limpe a busca para ver todas.",
     "marker": {
       "restart": "Requer reinício",
       "modified": "Alterada"

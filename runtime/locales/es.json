@@ -105,7 +105,7 @@
     "copy_failed": "No se pudo copiar el uso.",
     "use": "Usar",
     "open_chat": "Abre el chat para usarlo",
-    "use_disabled": "Usar necesita el autocompletado del chat activado y el prefijo de comandos / en el servidor.",
+    "use_disabled": "«Usar» necesita el autocompletado del chat activado y el prefijo de comandos / en el servidor.",
     "arguments": "Argumentos",
     "choice": "Opción",
     "optional": "Opcional",
@@ -452,7 +452,7 @@
       "loading": "Leyendo la lista de mods...",
       "none": "No hay mods instalados.",
       "none_hint": "Añade mods en el Kiln Launcher (Biblioteca), ponlos en tu perfil y vuelve a iniciar el juego.",
-      "no_match": "Ningún mod coincide con \"{search}\".",
+      "no_match": "Ningún mod coincide con «{search}».",
       "no_match_hint": "Prueba otra palabra o borra el cuadro de búsqueda.",
       "nothing": "No hay nada aquí.",
       "nothing_hint": "Elige Todos los mods a la izquierda."
@@ -482,7 +482,7 @@
     },
     "menus": {
       "open": "Abrir",
-      "unavailable": "\"{entry}\" no está disponible aquí ahora.",
+      "unavailable": "«{entry}» no está disponible aquí ahora.",
       "plugin": "un plugin de Kiln",
       "hidden": "{mod}   ·   no está en el menú del juego ahora"
     }
@@ -698,7 +698,7 @@
     },
     "shroudtopia": {
       "off": "Desactivado en la configuración de Shroudtopia.",
-      "off_help": "En shroudtopia/shroudtopia.json, en la carpeta de configuración del perfil, pon active en true en la entrada de mods llamada \"{name}\" (el nombre de la línea Registered mod de kiln.log). Guarda el archivo; Shroudtopia lo vuelve a leer mientras el juego está en marcha.",
+      "off_help": "En shroudtopia/shroudtopia.json, en la carpeta de configuración del perfil, pon active en true en la entrada de mods llamada «{name}» (el nombre de la línea Registered mod de kiln.log). Guarda el archivo; Shroudtopia lo vuelve a leer mientras el juego está en marcha.",
       "not_active": "Activado, pero el mod no indica que esté activo.",
       "not_active_help": "Kiln ejecuta los mods de Shroudtopia mediante la interfaz de mods de Shroudtopia 0.1.1 y sigue llamando a Activate de este mod. Un mod hecho para otra versión del juego, o compilado con otro Shroudtopia, puede quedarse así sin hacer nada. kiln/logs/kiln.log tiene sus propias líneas como [shroudtopia:{name}]; el autor del mod puede decirte si admite esta versión del juego."
     },
@@ -798,7 +798,7 @@
       "effect": "El Lua de ShroudForge está activo; efecto indicado: {effect}. {detail}",
       "effect_failed_help": "El mod indica que su cambio no se aplicó. El registro de ShroudForge tiene los detalles.",
       "effect_last_failed": "ShroudForge ejecuta su Lua; el mod indica que su último cambio no se aplicó: {detail}",
-      "effect_last_failed_help": "El mod sigue cargado y en marcha. kiln.log dice por qué no se aplicó el cambio: una línea \"ShroudForge voxel write\" para un cambio de los bloques del mundo, las líneas [sf] para lo demás.",
+      "effect_last_failed_help": "El mod sigue cargado y en marcha. kiln.log dice por qué no se aplicó el cambio: una línea «ShroudForge voxel write» para un cambio de los bloques del mundo, las líneas [sf] para lo demás.",
       "active": "ShroudForge ejecuta su Lua; el mod no indica ningún resultado de efecto."
     },
     "enshwick": {
@@ -1013,7 +1013,7 @@
     "capture_unknown": "{setting}: Kiln no sabe qué tecla es esta ({key}), así que no puede guardarla. Pulsa otra tecla o escribe abajo la forma de ShroudForge (SDL: y el número de la tecla).",
     "field_nul": "Este valor contiene un carácter NUL, que un campo de texto no puede mostrar ni conservar: cámbialo en el extended.mod.json del mod.",
     "field_long": "Demasiado largo para editarlo aquí ({length} caracteres): cámbialo en el extended.mod.json del mod.",
-    "not_a_number": "{setting}: \"{text}\" no es un número",
+    "not_a_number": "{setting}: «{text}» no es un número",
     "save": {
       "switch_live_on": "Guardado: se pidió activar {mod}; un ShroudForge en marcha suele aplicarlo en un segundo o dos. Revisa su estado arriba.",
       "switch_live_off": "Guardado: se pidió desactivar {mod}; un ShroudForge en marcha suele aplicarlo en un segundo o dos. Revisa su estado arriba.",
@@ -1038,9 +1038,9 @@
       "type": "{setting} admite un valor de tipo {type}, no {given}",
       "keep_one": "{setting} debe conservar al menos una opción para que ShroudForge mantenga su tipo de opción",
       "finite": "{setting} admite un número finito",
-      "null_first": "{setting}: \"{choice}\" no puede ir primero en esta lista (no tiene valor, y ShroudForge rechazaría el mod)",
+      "null_first": "{setting}: «{choice}» no puede ir primero en esta lista (no tiene valor, y ShroudForge rechazaría el mod)",
       "no_value_choice": "una opción sin valor",
-      "shortcut": "{setting}: Kiln no puede leer \"{text}\" como una tecla. Haz clic en la casilla del atajo y pulsa la tecla que quieras, o escribe una como Ctrl+G, F5 o Mouse4. La forma propia de ShroudForge (Ctrl+SDL:10, Mouse:4) también vale; vacío desactiva el atajo.",
+      "shortcut": "{setting}: Kiln no puede leer «{text}» como una tecla. Haz clic en la casilla del atajo y pulsa la tecla que quieras, o escribe una como Ctrl+G, F5 o Mouse4. La forma propia de ShroudForge (Ctrl+SDL:10, Mouse:4) también vale; vacío desactiva el atajo.",
       "length": "{setting} debe tener entre {min} y {max} caracteres",
       "length_min": "{setting} debe tener al menos {min} caracteres",
       "range": "{setting} debe estar entre {min} y {max}",
@@ -1578,7 +1578,7 @@
     "off": "El modo creativo está desactivado",
     "turn_off": "Desactivar",
     "turn_on": "Activar",
-    "admin_turns_on": "(lo activa un administrador: /creative on <tú>)",
+    "admin_turns_on": "(lo activa un administrador: /creative on <tu nombre>)",
     "refused": "Rechazado: {reason}",
     "needs_creative": "Requiere el modo creativo.",
     "paused": "El juego está en pausa: esto se aplica al reanudar.",
@@ -1771,7 +1771,7 @@
       "caption": "Mochila",
       "holding": "Llevas {item} x{count}: haz clic en un espacio vacío (o en uno con el mismo objeto).",
       "put_back": "Devolver",
-      "hint": "Toma un objeto con \"Colocar...\" y luego haz clic en un espacio.",
+      "hint": "Toma un objeto con «Colocar...» y luego haz clic en un espacio.",
       "reading": "Leyendo tu mochila...",
       "unknown": "Objeto desconocido"
     },
@@ -1915,9 +1915,9 @@
       "fail_detail": "FALLO {what} — {detail}"
     },
     "hud": {
-      "confirming": "La prueba \"{title}\" hace antes una pregunta: abre la lista ({open})",
-      "finishing": "Prueba \"{title}\": escribiendo el resultado",
-      "running": "Prueba \"{title}\": {instruction}   [superada {pass} · fallida {fail} · omitir {skip}]",
+      "confirming": "La prueba «{title}» hace antes una pregunta: abre la lista ({open})",
+      "finishing": "Prueba «{title}»: escribiendo el resultado",
+      "running": "Prueba «{title}»: {instruction}   [superada {pass} · fallida {fail} · omitir {skip}]",
       "setting_up": "preparando…"
     },
     "key": {
@@ -1976,10 +1976,10 @@
   },
   "blocks": {
     "toast": {
-      "baked_vfx": "{mod}: el VFX \"{name}\" no coincide con la build del mod: vuelve a compilar el mod",
-      "baked_material": "{mod}: el material \"{name}\" no coincide con la build del mod: vuelve a compilar el mod",
-      "new_vfx": "{mod}: nuevo VFX \"{name}\": reinicia el juego para verlo",
-      "new_material": "{mod}: nuevo material \"{name}\": reinicia el juego para verlo",
+      "baked_vfx": "{mod}: el VFX «{name}» no coincide con la build del mod: vuelve a compilar el mod",
+      "baked_material": "{mod}: el material «{name}» no coincide con la build del mod: vuelve a compilar el mod",
+      "new_vfx": "{mod}: nuevo VFX «{name}»: reinicia el juego para verlo",
+      "new_material": "{mod}: nuevo material «{name}»: reinicia el juego para verlo",
       "no_window": "{window} no es una ventana que tenga este juego",
       "too_many": "demasiados comandos en espera: ve más despacio",
       "command_failed": "{command} falló",
@@ -2348,7 +2348,7 @@
     "count_actions": "Acciones",
     "found": "Opciones: {settings}",
     "form_search": "Buscar en estas opciones",
-    "form_none": "Ninguna opción de aquí coincide con \"{term}\". Borra la búsqueda para verlas todas.",
+    "form_none": "Ninguna opción de aquí coincide con «{term}». Borra la búsqueda para verlas todas.",
     "marker": {
       "restart": "Por reiniciar",
       "modified": "Modificado"

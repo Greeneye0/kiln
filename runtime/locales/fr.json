@@ -1578,7 +1578,7 @@
     "off": "Mode créatif désactivé",
     "turn_off": "Désactiver",
     "turn_on": "Activer",
-    "admin_turns_on": "(un admin l'active : /creative on <vous>)",
+    "admin_turns_on": "(un admin l'active : /creative on <votre nom>)",
     "refused": "Refusé : {reason}",
     "needs_creative": "Nécessite le mode créatif.",
     "paused": "Le jeu est en pause : ceci s'applique quand vous reprenez.",
