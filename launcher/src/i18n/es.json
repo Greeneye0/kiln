@@ -4538,7 +4538,7 @@
     "sections": {
       "general": {
         "title": "General",
-        "say": "El launcher habla {language}. El fuego, Steam Deck y la entrada del menú de apps también están aquí."
+        "say": "Idioma del launcher: {language}. El fuego, Steam Deck y la entrada del menú de apps también están aquí."
       },
       "mods": {
         "title": "Mods y perfiles",

@@ -6148,8 +6148,8 @@
       "resetLabel": "{name}을(를) 기본값으로 초기화",
       "removeItem": "{item} 삭제",
       "addItem": "{type} 추가",
-      "more": "자세히",
-      "less": "간략히"
+      "more": "더 보기",
+      "less": "간단히"
     },
     "taskProgress": {
       "titleFailed": "{title} 실패",

@@ -4764,7 +4764,7 @@
     "sections": {
       "general": {
         "title": "常规",
-        "say": "启动器语言为 {language}。在这里也可设置火焰动画、Steam Deck 模式和应用菜单入口。"
+        "say": "启动器语言为{language}。在这里也可设置火焰动画、Steam Deck 模式和应用菜单入口。"
       },
       "mods": {
         "title": "模组与配置方案",

@@ -4538,7 +4538,7 @@
     "sections": {
       "general": {
         "title": "Geral",
-        "say": "O launcher fala {language}. O fogo, o Steam Deck e a entrada no menu de apps também estão aqui."
+        "say": "Idioma do launcher: {language}. O fogo, o Steam Deck e a entrada no menu de apps também estão aqui."
       },
       "mods": {
         "title": "Mods e perfis",

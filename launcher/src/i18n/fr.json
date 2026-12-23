@@ -4276,9 +4276,9 @@
       "x11Intro": "Sur un écran HiDPI sous Wayland, quand WebKit ne peut pas utiliser le GPU, le launcher redémarre une fois via X11 (XWayland) : il dessine en plus basse résolution, donc bien plus vite mais moins net. S'applique au prochain démarrage.",
       "x11Wayland": "Ce démarrage dessine sous Wayland.",
       "x11On": "Ce démarrage dessine via X11.",
-      "x11Tried": "X11 a été essayé sans résultat, le launcher reste donc sous Wayland. Désactive puis réactive cette option pour réessayer.",
+      "x11Tried": "X11 a été essayé sans résultat, le launcher reste donc sous Wayland. Désactivez puis réactivez cette option pour réessayer.",
       "x11Software": "Inutilisé tant que le launcher dessine sans le GPU.",
-      "x11Yours": "Ton GDK_BACKEND={value} décide.",
+      "x11Yours": "Votre GDK_BACKEND={value} décide.",
       "x11NextOn": "Le launcher peut passer à X11 tout seul",
       "x11NextOff": "Le prochain démarrage reste sous Wayland",
       "force": "Forcer l'affichage par le GPU avec NVIDIA",
@@ -4466,8 +4466,8 @@
       "failedTitle": "{name} n'a pas été téléchargé",
       "size": "{size} depuis {host}.",
       "partial": "{done} déjà reçus : le téléchargement reprend à partir de là.",
-      "files": "Fichiers de mise à l'échelle de {vendor} ({package} {version})",
-      "filesVersion": "Fichiers de mise à l'échelle de {vendor} (version {version})",
+      "files": "Fichiers de mise à l'échelle {vendor} ({package} {version})",
+      "filesVersion": "Fichiers de mise à l'échelle {vendor} (version {version})",
       "installed": "Version {version}, {size} sur le disque.",
       "update": "La version {installed} est téléchargée. La version {version} est sortie : {size} depuis {host}.",
       "state": {
@@ -4559,7 +4559,7 @@
     "sections": {
       "general": {
         "title": "Général",
-        "say": "Le lanceur est en {language}. Le feu, le Steam Deck et l'entrée du menu des applications sont aussi ici."
+        "say": "Langue du lanceur : {language}. Le feu, le Steam Deck et l'entrée du menu des applications sont aussi ici."
       },
       "mods": {
         "title": "Mods et profils",
@@ -4636,7 +4636,7 @@
       "addFolder": "Une copie du jeu que Steam n'affiche pas.",
       "defaultGame": "L'installation avec laquelle Jouer s'ouvre.",
       "savesKeep": "Par jeu. La plus ancienne part en premier.",
-      "steamcmd": "Installe et met à jour tes serveurs dédiés.",
+      "steamcmd": "Installe et met à jour vos serveurs dédiés.",
       "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
       "amd": "Auto lance FSR 3.1 pour le moment.",
       "upscalerGroup": "Choisissez FSR 3 comme mise à l'échelle dans les paramètres graphiques du jeu : Kiln exécute votre choix à sa place.",
