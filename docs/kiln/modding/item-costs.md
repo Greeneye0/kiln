@@ -188,6 +188,53 @@ private async Task GiveBack(EntityId player, PaidChangeResult r)
 }
 ```
 
+## Give an item under a number
+
+Since 0.2.0-dev.33.28. `Items.Give` gives, and after a crash you can't tell whether it got to the bag. `ItemCosts.Give` keeps a
+number of yours with the world's save **and** with the player's character (a bag can come back older than the world, so the
+world alone can't know). The same number never gives twice, and `ItemCosts.Arrival` says whether it arrived.
+
+```csharp
+// you saved (player's character, owed) before this; Forget removes it
+private async Task HandOver(Player player, ItemId barding, Guid owed)
+{
+    if (!ItemCosts.StacksAvailable) return;
+    var who = EntityRef.Of(player.Entity);
+    if (ItemCosts.Arrival(who, owed) != ItemArrival.Arrived)
+    {
+        var got = await ItemCosts.Give(who, barding, 1, owed);
+        if (!got.Committed) return;   // no room, or not now: ask again later with the same number
+    }
+    Forget(owed);                     // it is in their bag
+}
+```
+
+| The answer | What happened | What to do |
+|---|---|---|
+| `Committed` | it was given, now or before under this number | forget the debt |
+| `Committed`, `Disposition` `Partial` | only `Taken` of them fit | the number gives no more: give the rest under a new one |
+| `NoRoom` | the bag has room for none: **nothing was given** | ask again later, same number |
+| `Busy`, `StaleSession` | not now: the player's own copy of their character is not here yet, or they are not in game | ask again later, same number |
+| `NotAStack` | an item with durability: this call gives plain stacks only | use `Items.Give` |
+| `State` `Uncertain` | a fault inside the game's change | ask again with the number: it gives (rather twice than lost) |
+
+`Arrival` is `Arrived`, `NotArrived` or `CannotTell`. It is `CannotTell` where the world and the character disagree (the bag
+that came back is older), where how a give ended is not known, while it runs, while the player's copy is on its way and
+while they are away. Asking `Give` with the number then gives in the first two cases: a player rather has an item twice
+than loses it. A mod that would rather have it the other way looks at `Arrival` first and does not ask.
+
+What can still go wrong:
+
+- A server that dies in the moment it sends a character back (at a world save) can leave the character's Kiln file and the
+  game's own copy of the character apart: that one item can then be **doubled or lost**.
+- Of a player **without Kiln** (or on a server that takes nothing from their character's file) only the world's copy of the
+  number exists: a bag that comes back older than the world is not seen, and the item is not given again.
+- **Plain stacks only.** A weapon or a tool (anything with durability) is refused.
+
+The game shows no pickup notice for it, and a give is not refunded (take it back with `Take`). It raises `ItemsGivenEvent`,
+with no slots in its result (the game picks them). A character keeps its newest 256 numbers, the world its newest 4096 costs
+and gives. Nobody has seen this in a real game yet.
+
 ## Errors
 
 Bad arguments throw `ArgumentException` (no owner or slot, an empty request id, a count outside the selection's, wear outside 0 to

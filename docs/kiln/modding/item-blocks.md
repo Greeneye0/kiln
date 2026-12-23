@@ -29,7 +29,7 @@ A part is a block of its own. Write it inline, define it once and share the hand
 
 | Part | Fields | Premades |
 |---|---|---|
-| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts) | |
+| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
 | `WeaponStats` | `Level`, `Power`, `Rarity`, `Damage`, `Block`, `StaminaCost`; since 0.2.0-dev.32.37 `Bonus`, `Overcharge`, `DrawTime`, `ChargeTime`, `FireTime`, `ArrowSpeed`, `ParryPower`, `AttackSpeed`, `ExtraArrows` ([Weapon numbers](#weapon-numbers)) | |
 | `ArmorStats` | `Level`, `Rarity`, `Physical`, `Magical`, `Resist`, `Bonus` | |
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
@@ -45,6 +45,21 @@ Blocks.Define("ember-edge", new WeaponBlock { Name = "Ember Edge", Class = blade
 `VisualBlock.Vfx` is a VFX on the thing itself: in the hand of whoever holds the item (in the right hand at the grip by default; `Offset` moves it up the blade), and on what stands there for a placed thing. In the hand it is a visual template of the item's own, a copy of the game's lit axe with the item's model. `OnHitBlock.Vfx` plays where a hit lands, and a wand attack's `CastBlock.Vfx` plays on the cast.
 ```csharp
 Blocks.Define("glow-sword", new WeaponBlock { Name = "Glow Sword", Class = WeaponClass.Sword, Visual = new VisualBlock { Vfx = new VfxRef("frost_glow") { Offset = new Vector3(0, 0.8f, 0) } } });
+```
+
+**A potion or a food with a model of your own** (since 0.2.0-dev.33.28). The game holds no model of a consumable in anyone's hand. Give the look a `Carry` beside the GUID of a model of your own as `Model`, and Kiln makes a template of the item's own, `<mod>.<item>.held`, so a player holds that model in the right hand; it lies on the ground as before. `CarryStyle.None` holds it plainly. Without `Carry` nothing of it is in the hand, as before: a model made to lie on the ground can be far too large or sit wrong in a hand, so Kiln waits to be asked. `"tweak": { "equipment.visualEntity": "<GUID>" }` puts your own template there instead. A material is never held. A weapon, a wand, a tool, an arrow, a watering can and a water pouch keep the held model of the game item they start from: there a model shows on the ground only until the look has a `Vfx`. Lint [KL316](lint.md#kl316-look-ground-only) points out a look whose model shows on the ground only.
+
+**How it is carried.** `Carry` is also the pose a player takes with the item in hand, one of the game's: `None` (`CarryStyle.None`), `SingleAndShield`, `SingleNoShield`, `DualWield`, `TwoHanded`, `Bow`, `Staff`, `Wand`, `GreatSword`. Unset: the starter's own.
+```csharp
+Blocks.Define("war-horn", new ItemBlock
+{
+    Name = "War Horn",
+    OnUse = [new EffectBlock { Heal = 1 }],
+    Visual = new VisualBlock { Model = "6c1f0c5e-6a4b-4f0a-9c57-2d8f6b1a9e11", Carry = CarryStyle.GreatSword },
+});
+```
+```jsonc
+"items": { "war-horn": { "name": "War Horn", "onUse": [ { "heal": 1 } ], "visual": { "model": "<guid>", "carry": "GreatSword" } } }
 ```
 
 **A held model with moving parts.** `VisualBlock.Animated` (`AnimatedModel`) is a skinned model of the mod's own with the graph that plays its clip, for the hand: a coal that turns in its cage, a bell that rocks. `Model` and `Graph` are each a GUID or the name of the `model` or `graph` step of `assets/cook.json` that makes it (the GUID the cook derives from the mod and that name; skinned models and their skeleton, clips and graph: [models.md](models.md), "Skinned models", and [animations.md](animations.md)).
@@ -413,6 +428,33 @@ Blocks.Define("make-staff", new RecipeBlock
   station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`.
 - When a player's game has no such tab (a game update moved it), the recipe is listed where Kiln would put it, and its definition says why in its
   warnings (`NewContent.Definitions`) and in kiln.log.
+
+### A recipe players unlock (since 0.2.0-dev.33.28)
+A recipe is in every player's menu. With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
+the game's own recipes have, so the menu follows it the way it follows theirs. The knowledge is one the mod's `quests/*.json` declares under
+`"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
+
+```csharp
+Blocks.Define("war-saddle", new ItemBlock { Name = "War Saddle" });
+Blocks.Define("make-war-saddle", new RecipeBlock
+{
+    Output = "war-saddle", Station = "0xbddd74e6",  // the Carpenter
+    Needs = { ["Material_T1_Wood_Logs"] = 4 },
+    Unlock = "knowledge:horn_made",
+});
+```
+```jsonc
+// blocks/recipes.json, for the mod's item "war-saddle"
+"recipes": { "make-war-saddle": { "output": "war-saddle", "station": "0xbddd74e6",
+    "needs": { "Material_T1_Wood_Logs": 4 }, "unlock": "knowledge:horn_made" } }
+// quests/stable.json
+{ "format": 1, "knowledge": { "horn_made": {} } }
+```
+- `unlock` works on every recipe: a block's own `recipe`, a station's list, a recipe of its own. Another mod's knowledge is `knowledge:other-mod:name`.
+- A `bool` (the default) or a `counter` (more than 0); `flags` are refused by field. A knowledge with `"scope": "world"` is asked of the world, so
+  it opens the recipe for everyone.
+- `clients` is `mod` for a knowledge of the mod's own: every player's game builds the knowledge from the mod.
+- A name that no quests file declares is reported when content is ready: nobody gets that recipe.
 
 ### Ids of another loader (since 0.2.0-dev.30.5, mod API 0.2.14)
 An item or recipe takes its GUID from the mod id and the block's name. A mod that takes over items another loader made keeps that loader's GUID

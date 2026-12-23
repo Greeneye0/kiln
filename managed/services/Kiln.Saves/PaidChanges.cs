@@ -455,6 +455,7 @@ public static class PaidChanges
     internal static void Wire()
     {
         ItemCosts.Runtime.Observer = OnReceipt;
+        ItemCosts.Gives.Characters = new ItemGives();  // ItemCosts.Give's numbers travel with the character
         ItemCosts.Runtime.Released = Flush;
         ItemCosts.Durable.Open = () =>
         {

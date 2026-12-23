@@ -363,3 +363,24 @@ public sealed class StatusVfxTests
         Assert.False(VfxCore.CanPlay(strict, VfxNative.HasStrictAttach));
     }
 }
+
+[Collection("block kinds")]  // swaps BlockRuntime.Host
+public sealed class VfxOnlyModTests
+{
+    // 0.2.0-dev.33.28: the content-ready pass loads a mod's VFX (with their shaders) ahead of the first play; a mod of VFX alone gets it too
+    [Fact]
+    public void A_mod_of_effects_alone_gets_the_content_ready_pass()
+    {
+        var mod = new ModBlocks("effects-only", 1) { ManifestClients = "mod" };
+        var was = BlockRuntime.Host;
+        var host = new FakeReadyHost { Deferred = true };   // records the pass without running it: no core here
+        BlockRuntime.Host = host;
+        try
+        {
+            Compiler.Lower(mod, "puff", new VfxBlock { Particles = [new ParticleBlock { Burst = 5, Lifetime = 0.5f }] }).Low.RunAfterCommitForTests();
+            Assert.True(mod.ReadyHooked);
+            Assert.Single(host.Passes);
+        }
+        finally { BlockRuntime.Host = was; }
+    }
+}

@@ -21,3 +21,30 @@
 [KILNX038]override Kiln.FlightBlock.ToString() -> string!
 [KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 [KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.CarryStyle
+Kiln.CarryStyle.<Clone>$() -> Kiln.CarryStyle!
+Kiln.CarryStyle.DisplayName.get -> string!
+Kiln.CarryStyle.Equals(Kiln.CarryStyle? other) -> bool
+Kiln.CarryStyle.Key.get -> string!
+Kiln.VisualBlock.Carry.get -> Kiln.CarryStyle?
+Kiln.VisualBlock.Carry.init -> void
+override Kiln.CarryStyle.Equals(object? obj) -> bool
+override Kiln.CarryStyle.GetHashCode() -> int
+override Kiln.CarryStyle.ToString() -> string!
+static Kiln.CarryStyle.operator !=(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
+static Kiln.CarryStyle.operator ==(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
+static readonly Kiln.CarryStyle.Bow -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.DualWield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.GreatSword -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.None -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleAndShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleNoShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Staff -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.TwoHanded -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Wand -> Kiln.CarryStyle!
+Kiln.CreatureBlock.AddComponents.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.CreatureBlock.AddComponents.init -> void
+Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.CreatureBlock.Tweak.init -> void
+Kiln.RecipeBlock.Unlock.get -> string?
+Kiln.RecipeBlock.Unlock.init -> void

@@ -5,6 +5,7 @@ compared with the same pose evaluated from the glTF per its specification. The l
     python3 -m unittest discover -s tools/modelcook/tests -p test_skin.py
 """
 import json
+import math
 import struct
 import sys
 import tempfile
@@ -516,6 +517,70 @@ class RecipeTests(unittest.TestCase):
         man = json.loads((p.parent / "assets.json").read_text())
         self.assertNotIn("cooked/figure.model.json", {e["file"] for e in man["entries"]})
         self.assertEqual(set(r["sources"]), {"src/figure.glb", "src/lod1.glb"})
+
+    def test_bounds_only_widen_the_stored_box(self):
+        """A model step's "bounds" (glTF space: x is the mirror of the game's) widens what the game culls by and nothing else: a smaller
+        value changes nothing, the vertices and their quantization stay, and the sidecar (sizes and aim boxes are made from it) keeps
+        the exact box."""
+        step = {"op": "model", "gltf": "src/figure.glb", "skeleton": "figure", "material": "@mat", "name": "figure", "stem": "figure"}
+
+        def cooked(name, **more):
+            p = self.mod(name, [self.SKEL, dict(step, **more)])
+            r = recipe.run(p, self.kfc, TYPES, update_manifest=True)
+            self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:1500])
+            d = Decoder(TYPES).decode("keen::RenderModel", (p.parent / "cooked/figure.bin").read_bytes())
+            return p, r, d, json.loads((p.parent / "cooked/figure.model.json").read_text()), (p.parent / "cooked/figure.blob").read_bytes()
+
+        _, plain_report, plain, plain_side, plain_blob = cooked("exact")
+        lo = [plain["boundingBox"]["min"][a] for a in "xyz"]
+        hi = [plain["boundingBox"]["max"][a] for a in "xyz"]
+        self.assertNotIn("bounds", plain_report["steps"][0])
+        # x: glTF [-7, 5] is the game's [-5, 7]. y: the floor is raised (no effect), the top goes up. z: untouched.
+        bounds = {"min": [-7, lo[1] + 0.25, lo[2]], "max": [5, hi[1] + 4, hi[2]]}
+        _, r, d, side, blob = cooked("wide", bounds=bounds)
+        want_lo = [min(lo[0], -5), lo[1], lo[2]]
+        want_hi = [max(hi[0], 7), hi[1] + 4, hi[2]]
+        for i, a in enumerate("xyz"):
+            self.assertAlmostEqual(d["boundingBox"]["min"][a], want_lo[i], places=4)
+            self.assertAlmostEqual(d["boundingBox"]["max"][a], want_hi[i], places=4)
+        corners = [(x, y, z) for x in (want_lo[0], want_hi[0]) for y in (want_lo[1], want_hi[1]) for z in (want_lo[2], want_hi[2])]
+        mid = [(want_lo[i] + want_hi[i]) / 2 for i in range(3)]
+        for i, a in enumerate("xyz"):
+            self.assertAlmostEqual(d["boundingSphere"]["center"][a], mid[i], places=4)
+        self.assertAlmostEqual(d["boundingSphere"]["radius"], max(math.dist(c, mid) for c in corners), places=4)
+        self.assertAlmostEqual(d["wholeModelRadius"], max(math.dist(c, (0, 0, 0)) for c in corners), places=4)
+        self.assertEqual([m["boundingSphere"] for m in d["meshes"]], [d["boundingSphere"]] * len(d["meshes"]))
+        self.assertEqual((d["positionOffset"], d["positionScale"], blob), (plain["positionOffset"], plain["positionScale"], plain_blob))
+        self.assertEqual(side["boundingBox"], plain_side["boundingBox"])
+        self.assertEqual(r["steps"][0]["bounds"], d["boundingBox"])
+
+        for i, bad in enumerate(({"min": [0, 0, 0]}, {"min": [0, 0], "max": [1, 1, 1]}, {"min": [0, 0, 0], "max": [1, "2", 1]},
+                                 {"min": [0, 2, 0], "max": [1, 1, 1]}, {"min": [0, 0, 0], "max": [1, 1e999, 1]},
+                                 {"min": [0, 0, 0], "max": [1, 1, 1], "radius": 2}, [1, 2, 3])):
+            with self.assertRaisesRegex(recipe.RecipeError, "bounds", msg=repr(bad)):
+                recipe.load(self.mod(f"bad{i}", [self.SKEL, dict(step, bounds=bad)]))
+
+    def test_bounds_of_an_attached_model_move_with_it_to_the_joint(self):
+        """"attach" moves the vertices to where the joint is; "bounds" is written in the file's axes, about the file's origin, so it
+        moves with them."""
+        from test_worn import write_gltf
+        step = {"op": "model", "gltf": "src/piece.gltf", "skeleton": "figure", "attach": "j2", "material": "@mat", "name": "piece", "stem": "piece"}
+
+        def cooked(name, **more):
+            p = self.mod(name, [self.SKEL, dict(step, **more)])
+            write_gltf(p.parent / "src/piece.gltf", {})
+            r = recipe.run(p, self.kfc, TYPES, update_manifest=True)
+            self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:1500])
+            d = Decoder(TYPES).decode("keen::RenderModel", (p.parent / "cooked/piece.bin").read_bytes())
+            return [d["boundingBox"]["min"][a] for a in "xyz"], [d["boundingBox"]["max"][a] for a in "xyz"]
+
+        lo, hi = cooked("attached")
+        # the quad's file box is x 0..1, y 0..1, z 0 (test_worn.QUAD); the game mirrors x, so this is where the file's origin landed
+        at = (hi[0], lo[1], lo[2])
+        self.assertGreater(math.hypot(*at), 0.1, "the joint is at the origin: the test would not see a box left behind")
+        wide_lo, wide_hi = cooked("attached-wide", bounds={"min": [-3, -2, -1], "max": [2, 4, 1]})
+        for got, want in zip(wide_lo + wide_hi, [at[0] - 2, at[1] - 2, at[2] - 1, at[0] + 3, at[1] + 4, at[2] + 1]):
+            self.assertAlmostEqual(got, want, places=4)
 
     def test_it_does_not_matter_which_tool_runs_first(self):
         """modelcook runs its own steps before the animation steps: the model has to name the skeleton they will write."""
