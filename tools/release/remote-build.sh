@@ -111,7 +111,7 @@ send "$notes" "$host:$rin/notes.md"
 send "$KILN_API_BASELINE" "$host:$rin/"
 send --rsync-path="sudo mkdir -p /usr/share/licenses && sudo rsync" /usr/share/licenses/spdx "$host:/usr/share/licenses/"
 if [[ -d $KILN_GLIBC_DIR/home/.cache/tauri ]]; then send "$KILN_GLIBC_DIR/home/.cache/tauri" "$host:$rin/"; fi
-git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" src/content/kiln-wiki public/kiln/known-issues.json | on "tar -x -C '$rin/site'"
+git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs src/lib/kilnRoadmap.ts src/content/kiln-wiki public/kiln/known-issues.json | on "tar -x -C '$rin/site'"
 image=$("$here/linux-build/image.sh")
 for i in "$image" kiln-osslsigncode:1; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
