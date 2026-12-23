@@ -14,6 +14,9 @@ internal sealed record PetBodyRequest
     public required ulong OwnerSession { get; init; }
     public required PetDefinition Definition { get; init; }
     public required PetCreatureInfo Creature { get; init; }
+    /// <summary>A taken creature that is one the definition also takes (<see cref="PetDefinition.AlsoTakes"/>): it stays as it
+    /// is, with no variant and no scale of the definition's.</summary>
+    public bool AsItIs { get; init; }
     public required WorldPosition Position { get; init; }
     public required int Level { get; init; }
     public required double HealthFraction { get; init; }
@@ -38,6 +41,8 @@ internal sealed class PetBody(EntityRef entity, ulong worldEpoch, ulong generati
     /// <summary>It is a creature of the world that was taken over, not one the world made: it is let go, never destroyed,
     /// while it is not a pet's live body yet.</summary>
     public bool Taken { get; init; }
+    /// <summary>What a taken body really is; null for a body the world made (the definition's creature).</summary>
+    public PetCreatureInfo? Creature { get; set; }
     public EntityRef Entity { get; } = entity;
     public ulong WorldEpoch { get; } = worldEpoch;
     public ulong Generation { get; } = generation;
@@ -146,7 +151,11 @@ internal interface IPetWorld
 /// <param name="Template">Its template.</param>
 /// <param name="Health">Its health.</param>
 /// <param name="HealthMax">Its maximum health (0: unknown).</param>
-internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax);
+internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax)
+{
+    /// <summary>The creature block it was spawned as (its kiln.creatures variant); null: none.</summary>
+    public string? Variant { get; init; }
+}
 
 /// <summary>The per-character record documents in the world's save, with the receipts of what each staging serialized.</summary>
 internal interface IPetStore

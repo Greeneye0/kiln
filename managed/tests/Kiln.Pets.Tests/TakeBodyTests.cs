@@ -305,4 +305,139 @@ public sealed class TakeBodyTests : IDisposable
         Assert.Single(_t.Roster.Of(_t.A));
         Assert.Equal([Wild], World.Taken);
     }
+
+    // ---- AlsoTakes: a creature the definition also takes a living body of (a wild horse for a tame one's pet) ----
+
+    private static readonly Guid Tame = new("aaaaaaaa-1111-0000-0000-000000000001"), WildHorse = new("bbbbbbbb-1111-0000-0000-000000000001");
+
+    private static void Horses()
+    {
+        PetCreatures.RegisterBlock("mod-a:war-horse", "mod-a:war-horse", Tame, "war-horse", 30, "War Horse");
+        PetCreatures.RegisterBlock("mod-a:wild-horse", "mod-a:wild-horse", WildHorse, "wild-horse", 5, "Wild Horse");
+        var r = Pets.DefineAs(new PetDefinition
+        {
+            Id = "mod-a:horse", Creature = "mod-a:war-horse", AlsoTakes = ["mod-a:wild-horse"], Level = new PetLevelPolicy { Level = 12, Scale = 1.5 },
+        }, "mod-a");
+        Assert.True(r.Ok, r.Reason);
+        PetsRuntime.DrainEventsForTests(out _);
+    }
+
+    private void Horse(Guid template, string? block) => World.Sources[Wild] = new PetSourceReading(true, false, false, template, 30, 60) { Variant = block };
+
+    [Theory]
+    [InlineData(false)]   // Pets.SummonInto
+    [InlineData(true)]    // Pets.Adopt with KeepBody
+    public void A_body_of_a_creature_the_definition_also_takes_is_taken_as_it_is(bool adopt)
+    {
+        Horses();
+        Horse(WildHorse, "mod-a:wild-horse");
+        var r = _t.Run(adopt ? Keep(def: "mod-a:horse") : Into(Owned("mod-a:horse"), keepHealth: true));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(Wild, r.Pet!.Body.Id.Value);
+        var asked = World.Bodies[Wild].Request;
+        Assert.Equal(("mod-a:wild-horse", true), (asked.Creature.Id, asked.AsItIs));   // no variant, no scale of the pet's
+        Assert.Equal(5, asked.Level);                                                  // that creature's highest
+        Assert.Equal(12, r.Pet.Level);                                                 // the pet keeps its own
+        Assert.Equal((30, 60), (r.Pet.Health, r.Pet.HealthMax));                       // the share it had
+        // the next body is the definition's creature, as always
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.A, r.Pet.Id).Ok);
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, r.Pet.Id).Ok);
+        var next = _t.BodyOf(r.Pet.Id).Request;
+        Assert.Equal(("mod-a:war-horse", false, 12), (next.Creature.Id, next.AsItIs, next.Level));
+    }
+
+    [Fact]
+    public void A_plain_adoption_takes_one_of_them_too()
+    {
+        Horses();
+        Horse(WildHorse, "mod-a:wild-horse");
+        World.Join(_t.A, new WorldPosition(10, 0, 10));
+        var r = _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Adopt, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A), Definition = "mod-a:horse",
+            Target = new EntityRef(new EntityId(Wild), 1), Adopt = new PetAdoptOptions { Summon = false }, Payload = "adopt|plain",
+        }));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal([Wild], World.Removed);
+    }
+
+    [Fact]
+    public void A_creature_the_definition_does_not_name_is_refused_with_the_ones_it_would_take()
+    {
+        Horses();
+        var pet = Owned("mod-a:horse");
+        Horse(Other, null);
+        Assert.Equal("CreatureMismatch: the creature is none of mod-a:war-horse, mod-a:wild-horse (the definition's creature and those it also takes)",
+            _t.Run(Into(pet)).Reason);
+        Horse(WildHorse, "mod-a:other-horse");   // another block on the wild one's template
+        Assert.StartsWith("CreatureMismatch", _t.Run(Into(pet)).Reason);
+        Horse(WildHorse, null);                  // the game creature under the named block is not that block
+        Assert.StartsWith("CreatureMismatch", _t.Run(Into(pet)).Reason);
+        Assert.StartsWith("CreatureMismatch", _t.Run(Keep(def: "mod-a:horse")).Reason);
+        Assert.Empty(World.Freed);
+        Untouched(pet);
+        // it is asked again when the held creature is ready
+        Horse(WildHorse, "mod-a:wild-horse");
+        World.HoldSteps = 3;
+        var call = Into(pet);
+        _t.Step();
+        Horse(Other, null);
+        Assert.StartsWith("CreatureMismatch", _t.Run(call).Reason);
+        Assert.Equal([Wild], World.Freed);
+        // the definition's own creature as before: its game creature counts, and gets the definition's looks
+        Horse(Tame, null);
+        Assert.True(_t.Run(Into(pet)).Ok);
+        Assert.False(World.Bodies[Wild].Request.AsItIs);
+    }
+
+    [Fact]
+    public void A_named_block_on_the_definitions_own_template_stays_itself()
+    {
+        PetCreatures.RegisterBlock("mod-a:war-horse", "mod-a:war-horse", Tame, "war-horse", 30, "War Horse");
+        PetCreatures.RegisterBlock("mod-a:old-horse", "mod-a:old-horse", Tame, "old-horse", 30, "Old Horse");
+        Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:horse", Creature = "mod-a:war-horse", AlsoTakes = ["mod-a:old-horse"] }, "mod-a").Ok);
+        var pet = Owned("mod-a:horse");
+        Horse(Tame, "mod-a:old-horse");
+        Assert.True(_t.Run(Into(pet)).Ok);
+        var asked = World.Bodies[Wild].Request;
+        Assert.Equal(("mod-a:old-horse", true), (asked.Creature.Id, asked.AsItIs));
+    }
+
+    [Fact]
+    public void A_taken_body_that_cannot_fight_is_not_sent_to_attack()
+    {
+        Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:pack", Creature = "game:enemy_wildbeast_wolf", AlsoTakes = ["game:animal_wildlife_dog"] }, "mod-a").Ok);
+        var pet = Owned("mod-a:pack");
+        Creature(template: Other);   // the wildlife dog
+        Assert.True(_t.Run(Into(pet)).Ok);
+        PetResult Attack() => _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Command, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A), Pet = pet, Order = PetOrder.Attack,
+            Target = new EntityRef(new EntityId(9000), 1), Payload = $"attack|{Guid.NewGuid()}",
+        }));
+        Assert.StartsWith("CannotFight: game:animal_wildlife_dog", Attack().Reason);
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.A, pet).Ok);
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, pet).Ok);
+        Assert.DoesNotContain("CannotFight", Attack().Reason ?? "", StringComparison.Ordinal);   // its own body fights
+    }
+
+    [Fact]
+    public void Also_taken_creatures_are_checked_when_the_pet_is_defined()
+    {
+        static PetDefinition Def(params string[] also) => new() { Id = "mod-a:x", Creature = "game:enemy_wildbeast_wolf", AlsoTakes = also };
+        var unknown = Pets.DefineAs(Def("game:enemy_vukah_melee", "mod-a:nothing"), "mod-a");
+        Assert.False(unknown.Ok);
+        Assert.StartsWith("CreatureUnknown: ", unknown.Reason);
+        Assert.EndsWith("(alsoTakes[1])", unknown.Reason);
+        Assert.StartsWith("CreatureUnsupported: ", Pets.DefineAs(Def("game:boss_fell"), "mod-a").Reason);
+        Assert.Contains("alsoTakes[0]", Assert.Throws<ArgumentException>(() => Pets.DefineAs(Def("Wolf"), "mod-a")).Message, StringComparison.Ordinal);
+        var guard = Pets.DefineAs(Def("game:animal_wildlife_dog") with { Movement = new PetMovementPolicy { Mode = PetMovementMode.EngineGuard } }, "mod-a");
+        Assert.Contains("EngineGuard", guard.Reason, StringComparison.Ordinal);
+        Assert.Null(Pets.Definition("mod-a:x"));
+        var also = new[] { "game:enemy_vukah_melee" };
+        Assert.True(Pets.DefineAs(Def(also), "mod-a").Ok);
+        also[0] = "game:boss_fell";   // the registered definition does not change under a mod's array
+        Assert.Equal(["game:enemy_vukah_melee"], Pets.Definition("mod-a:x")!.AlsoTakes);
+        Assert.DoesNotContain("alsoTakes", PetsRuntime.CanonicalJson(Def()), StringComparison.Ordinal);
+    }
 }

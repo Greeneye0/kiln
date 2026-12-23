@@ -79,6 +79,11 @@ public sealed record PetBlock : IBlock
     /// <summary>The creature its body is: a <see cref="CreatureBlock"/> (inline, a handle, or a block's name) or a game
     /// creature by its <c>creatures</c> registry id (<c>"game:enemy_wildbeast_wolf_earlygame"</c>).</summary>
     public required PartRef<CreatureBlock> Creature { get; init; }
+    /// <summary>Further creatures whose living body this pet also takes (<see cref="PetDefinition.AlsoTakes"/>), each written
+    /// as <see cref="Creature"/> is: a creature block (inline, a handle, or a block's name, <c>"other-mod:name"</c>) or a game
+    /// creature (<c>"game:..."</c>). A taken body stays what it is; the next one is made of <see cref="Creature"/>. Default
+    /// none. Since 0.2.0-dev.33.28.</summary>
+    public IReadOnlyList<PartRef<CreatureBlock>> AlsoTakes { get; init; } = [];
     /// <summary>The name owners read; default: the creature's own (<see cref="PetDefinition.Name"/>).</summary>
     public string? Name { get; init; }
     /// <summary>The name before a rename: the id comes from the oldest name, so records keep their pets.</summary>
@@ -129,6 +134,15 @@ internal static class PetCompiler
             (block is null || CreatureHandleOf(ctx, p.Creature, $"{name}.creature", "creature").Info.Brain is null))
             throw new BlockError(ctx.Block, "movement.mode", "brain needs a creature block whose behaviour has a brain (BehaviourBlock.Brain); its brain moves the pet");
 
+        // the creatures it also takes a living body of, named as the creature is
+        var also = new List<string>();
+        for (var i = 0; i < (p.AlsoTakes?.Count ?? 0); i++)
+        {
+            var at = $"alsoTakes[{i}]";
+            if (p.AlsoTakes![i] is not { } more) throw new BlockError(ctx.Block, at, "a creature is missing");
+            also.Add(CreatureOf(ctx, low, more, $"{name}.also{i}", at).Id);
+        }
+
         // the revive cost: an item of the game or of a mod, as a plain stack
         // (an item not readable now is checked once content is ready, as loot tables do: the SDK's bake and a game client's
         // OnLoad compile against a catalog without it)
@@ -146,7 +160,7 @@ internal static class PetCompiler
 
         var def = new PetDefinition
         {
-            Id = id, Creature = creatureId, Name = p.Name, Level = p.Level ?? new(), Movement = p.Movement ?? new(),
+            Id = id, Creature = creatureId, AlsoTakes = also, Name = p.Name, Level = p.Level ?? new(), Movement = p.Movement ?? new(),
             Revive = new PetRevivePolicy
             {
                 Allowed = p.Revive.Allowed, ChannelSeconds = p.Revive.ChannelSeconds, RangeMeters = p.Revive.RangeMeters, HealthFraction = p.Revive.HealthFraction,

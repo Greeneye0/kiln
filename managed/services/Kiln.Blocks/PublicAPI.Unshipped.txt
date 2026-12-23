@@ -21,3 +21,5 @@
 [KILNX038]override Kiln.FlightBlock.ToString() -> string!
 [KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 [KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.PetBlock.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
+Kiln.PetBlock.AlsoTakes.init -> void

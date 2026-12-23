@@ -36,3 +36,5 @@ static Kiln.PetSummonIntoOptions.operator ==(Kiln.PetSummonIntoOptions? left, Ki
 static Kiln.Pets.SetFree(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
 Kiln.PetReleasedEvent.FreedBody.get -> Kiln.EntityRef
 static Kiln.Pets.SummonInto(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetSummonIntoOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetDefinition.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PetDefinition.AlsoTakes.init -> void

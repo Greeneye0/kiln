@@ -428,7 +428,10 @@ internal sealed partial class GamePetWorld : IPetWorld
             var template = Spawn.Inspect(creature.Id)?.Template ?? Guid.Empty;
             var c = Creatures.Of(creature.Id).Inspect();
             var alive = c is null || (c.State != EnemyState.Dead && (c.HealthMax <= 0 || c.Health > 0));
-            return new PetSourceReading(alive, false, PetsRuntime.IsPetBody(creature.Id), template, c?.Health ?? 0, c?.HealthMax ?? 0);
+            return new PetSourceReading(alive, false, PetsRuntime.IsPetBody(creature.Id), template, c?.Health ?? 0, c?.HealthMax ?? 0)
+            {
+                Variant = CreatureVariants.Of(creature.Id)?.Id,
+            };
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException)
         {

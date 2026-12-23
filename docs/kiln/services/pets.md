@@ -229,7 +229,7 @@ and it caught up only where its profile has no route and when the owner went far
 farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the
 definition (`DefinitionUnknown`), the owner in game, the definition's creature (`CreatureUnknown`, `CreatureUnsupported`),
 the creature there (`SourceGone`), no player (`NotACreature`), no pet's body (`AlreadyAPet`), alive (`SourceDead`), the
-definition's creature's template (`CreatureMismatch`), the owner's caps (`Capacity`, as Grant). Then the record (Ready,
+definition's creature or one its `AlsoTakes` names (`CreatureMismatch`), the owner's caps (`Capacity`, as Grant). Then the record (Ready,
 `PetGrantedEvent`, the creature's share of health with `KeepHealth`), the creature's own body removed with `RemoveSource`
 (kiln.spawn; a failure is logged and the record stands), and the pet queued for a summon with `Summon` (a refused summon
 leaves it Ready). Kiln.Taming's `TamingDefinition.Pet` still grants and summons on its own (its binder); the game's own
@@ -257,7 +257,18 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
   call answers once the body is live. A refusal or a failure on the way lets the creature go as it was; nothing destroys
   it. One exception: a creature of the plain template taken for a creature block's pet gets that block's changes, and keeps
   them if the taking fails after that (rare: its body never became ready).
-- **Which creature.** The definition's creature, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
+- **Further creatures (`AlsoTakes`).** A definition (`PetDefinition.AlsoTakes`, `PetBlock.AlsoTakes`, JSON
+  `"alsoTakes"`) may name further creatures whose living body its pets take, each as `Creature` is named: a wild horse
+  for a pet whose own creature is the tame one. Empty by default. Such a body stays what it is: Kiln gives it no variant
+  and no scale of the definition; its side, level (the pet's, at most that creature's highest), own maximum and share of
+  health are set as on any taken body, and `SetFree` gives back what it had. The next body (dismiss and summon, restart,
+  revive) is made of `Creature`. A creature block is recognised by its variant, so another block on the same template is
+  not it, nor is the plain game creature under it. A name Kiln does not know is a definition error ending in
+  `(alsoTakes[n])`, and so is a creature such a pet cannot be (a boss; wildlife under `EngineGuard`; no brain under
+  `Brain`). While such a body is the pet's, an attack order goes by what it can do (`CannotFight` on wildlife) and it
+  walks with the path clearance of the definition's creature. The snapshot names no creature:
+  `CreatureVariants.Of(pet.Body.Id)` says which block it is.
+- **Which creature.** The definition's creature or one of `AlsoTakes`, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
   `NotACreature`, `AlreadyAPet`, `SourceGone`). `CreatureSaved`: the game saves it with the world (no `DoNotSave`), so a
   restart would bring it back beside the pet. `CreatureLinked`: something else removes it: a life
   time, the entity it belongs to, one of the game's spawners (boss arenas and quests too), a Kiln quest's step or the

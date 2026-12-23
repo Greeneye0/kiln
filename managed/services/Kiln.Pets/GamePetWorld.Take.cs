@@ -157,9 +157,10 @@ internal sealed partial class GamePetWorld
                 int? level = null;   // wildlife has no level
                 try { level = c.Level; }
                 catch (NotSupportedException) { }
-                var scale = Math.Abs(request.Definition.Level.Scale - 1) > 1e-6 ? c.Scale : (float?)null;
-                // a creature spawned as that block has its changes already
-                if (request.Creature.Variant is { } variant && !string.Equals(CreatureVariants.Of(e)?.Id, variant, StringComparison.OrdinalIgnoreCase))
+                var resize = !request.AsItIs && Math.Abs(request.Definition.Level.Scale - 1) > 1e-6;
+                var scale = resize ? c.Scale : (float?)null;
+                // a creature spawned as that block has its changes already; one the definition also takes stays as it is
+                if (!request.AsItIs && request.Creature.Variant is { } variant && !string.Equals(CreatureVariants.Of(e)?.Id, variant, StringComparison.OrdinalIgnoreCase))
                 {
                     CreatureVariants.Apply(e, variant);
                     scale ??= c.Scale;
@@ -171,7 +172,7 @@ internal sealed partial class GamePetWorld
                     tag.FormerLevel = level;
                 }
                 tag.FormerScale = scale;   // before the change: a throw on the way gives it back too
-                if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
+                if (resize) c.Scale = (float)request.Definition.Level.Scale;
             });
         }
         catch (Exception x)   // whatever it was: the creature is not left half a pet

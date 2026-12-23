@@ -1329,7 +1329,7 @@ internal sealed partial class PetRoster
             return;
         }
         var options = op.Adopt ?? new PetAdoptOptions();
-        if (SourceProblem(op.Target, def, creature, out var src) is { } problem)
+        if (SourceProblem(op.Target, def, creature, out var src, out _) is { } problem)
             Complete(op, false, problem, null);
         else if (_taking.Any(t => t.Op.Target.Id == op.Target.Id) || _pets.Values.Any(x => x.Running?.Held?.Creature.Id == op.Target.Id))
             Complete(op, false, "Busy: the creature is being taken already", null);
@@ -1550,7 +1550,7 @@ internal sealed partial class PetRoster
     /// server) is checked here, when a body is first made.</summary>
     internal static string? MovementProblem(PetDefinition def, PetCreatureInfo creature) =>
         def.Movement.Mode == PetMovementMode.EngineGuard && !creature.CanFight
-            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {def.Creature} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
+            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {creature.Id} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
             : null;
 
     private void SummonAnchor(Op op, PetRecord p)
@@ -1711,7 +1711,7 @@ internal sealed partial class PetRoster
             return;
         }
         if (op.Order == PetOrder.Attack && (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { Movement.Mode: not PetMovementMode.Brain } fights &&
-            PetCreatures.Resolve(fights.Creature, out _) is { CanFight: false } walker)
+            (p.Body.Creature ?? PetCreatures.Resolve(fights.Creature, out _)) is { CanFight: false } walker)
         {
             // wildlife and farm animals have no combat AI: an attack order would hand the body to nothing
             Complete(op, false, $"CannotFight: {walker.Id} is {walker.Kind.ToString().ToLowerInvariant()}, with no combat AI to attack for it", p);

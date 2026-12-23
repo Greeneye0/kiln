@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Pets' runtime: the definitions, the service tick and the rows.
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -33,7 +34,20 @@ internal static partial class PetsRuntime
     /// PetRoster answers; tests may replace it.</summary>
     internal static Func<string, bool> InUse = _ => false;
 
-    internal static string CanonicalJson(PetDefinition d) => JsonSerializer.Serialize(d, Canon);
+    internal static string CanonicalJson(PetDefinition d)
+    {
+        var json = (JsonObject)JsonSerializer.SerializeToNode(d, Canon)!;
+        if (d.AlsoTakes is not { Count: > 0 }) json.Remove("alsoTakes");   // a definition that names none reads as it did
+        return json.ToJsonString(Canon);
+    }
+
+    /// <summary>Why <paramref name="c"/> cannot be a body of a pet of <paramref name="d"/> (null: it can).</summary>
+    internal static string? BodyProblem(PetDefinition d, PetCreatureInfo c) => c.Problem ?? PetRoster.MovementProblem(d, c) ?? BrainProblem(d, c);
+
+    private static string? BrainProblem(PetDefinition d, PetCreatureInfo c) =>
+        d.Movement.Mode == PetMovementMode.Brain && (c.Variant is null || Brains?.HasBrain(c.Variant) != true)
+            ? $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {c.Id} has none"
+            : null;
 
     internal static PetDefinitionResult Define(PetDefinition d, string? mod, ModContext? caller = null,
         ulong? blockOwner = null, bool pendingCost = false, PetDefinition? expected = null)
@@ -47,13 +61,19 @@ internal static partial class PetsRuntime
             var info = PetCreatures.Resolve(d.Creature, out var why);
             if (info is null) return new PetDefinitionResult(false, why, null);
             if (info.Problem is { } problem) return new PetDefinitionResult(false, problem, null);
-            if (d.Movement.Mode == PetMovementMode.Brain && (info.Variant is null || Brains?.HasBrain(info.Variant) != true))
-                return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} has none", null);
+            if (BrainProblem(d, info) is { } brainless) return new PetDefinitionResult(false, brainless, null);
             if (PetRoster.MovementProblem(d, info) is { } movement) return new PetDefinitionResult(false, movement, null);
             levelMax = info.LevelMax;
         }
         else note = "the game's creatures are not readable yet: the creature is checked when a body is first made";
         if (PetDefinitionRules.Check(d, levelMax) is { } bad) throw new ArgumentException($"pet {d.Id}, {bad.Field}: {bad.Problem}", nameof(d));
+        for (var i = 0; i < d.AlsoTakes.Count; i++)
+        {
+            var other = d.AlsoTakes[i];
+            if (!PetCreatures.IsBlock(other) && !PetCreatures.Source.Ready) continue;   // as Creature: judged when one is offered
+            var info = PetCreatures.Resolve(other, out var why);
+            if ((info is null ? why : BodyProblem(d, info)) is { } no) return new PetDefinitionResult(false, $"{no} (alsoTakes[{i}])", null);
+        }
         d = Owned(d);
         PetDefinition? before;
         lock (Gate)
@@ -102,8 +122,11 @@ internal static partial class PetsRuntime
 
     /// <summary>The definition as Kiln keeps it: its lists are Kiln's read-only copies, never the mod's own (any thread reads
     /// it, and a mod that keeps and changes its list must change nothing), as Kiln.Taming's Define does.</summary>
-    internal static PetDefinition Owned(PetDefinition d) =>
-        d.Targets.HostileFactions is { } list ? d with { Targets = d.Targets with { HostileFactions = Array.AsReadOnly(list.ToArray()) } } : d;
+    internal static PetDefinition Owned(PetDefinition d)
+    {
+        if (d.Targets.HostileFactions is { } list) d = d with { Targets = d.Targets with { HostileFactions = Array.AsReadOnly(list.ToArray()) } };
+        return d.AlsoTakes.Count == 0 ? d : d with { AlsoTakes = Array.AsReadOnly(d.AlsoTakes.ToArray()) };
+    }
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 

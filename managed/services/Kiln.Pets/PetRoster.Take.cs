@@ -18,16 +18,33 @@ internal sealed partial class PetRoster
 
     private readonly List<Taking> _taking = [];
 
-    /// <summary>Why <paramref name="target"/> cannot be a body or a pet of <paramref name="def"/> (null: it can).</summary>
-    private string? SourceProblem(EntityRef target, PetDefinition def, PetCreatureInfo creature, out PetSourceReading source)
+    /// <summary>Why <paramref name="target"/> cannot be a body or a pet of <paramref name="def"/> (null: it can).
+    /// <paramref name="body"/> is what it is: the definition's <paramref name="creature"/> or one it also takes.</summary>
+    private string? SourceProblem(EntityRef target, PetDefinition def, PetCreatureInfo creature, out PetSourceReading source, out PetCreatureInfo body)
     {
         source = default;
+        body = creature;
         if (_world.ReadSource(target) is not { } src) return "SourceGone: the creature is not there";
         source = src;
         if (src.IsPlayer) return "NotACreature: a player is never a pet";
         if (src.IsPet) return "AlreadyAPet: the creature is a pet's body";
         if (!src.Alive) return "SourceDead: the creature is dead";
-        return src.Template != creature.Template ? $"CreatureMismatch: the creature is not {def.Creature} (the definition's creature)" : null;
+        if (WhichCreature(src, def, creature) is not { } which)
+            return def.AlsoTakes.Count == 0
+                ? $"CreatureMismatch: the creature is not {def.Creature} (the definition's creature)"
+                : $"CreatureMismatch: the creature is none of {def.Creature}, {string.Join(", ", def.AlsoTakes)} (the definition's creature and those it also takes)";
+        body = which;
+        return ReferenceEquals(which, creature) ? null : PetsRuntime.BodyProblem(def, which);
+    }
+
+    // a creature spawned as a block is that block, also where two blocks share a template; else the definition's own creature
+    // by its template, as it always was, then a game creature the definition also takes (a block is known by its variant)
+    private static PetCreatureInfo? WhichCreature(PetSourceReading src, PetDefinition def, PetCreatureInfo own)
+    {
+        var also = def.AlsoTakes.Select(id => PetCreatures.Resolve(id, out _)).OfType<PetCreatureInfo>().Where(c => c.Template == src.Template).ToList();
+        bool Spawned(PetCreatureInfo c) => c.Variant is { } v && string.Equals(v, src.Variant, StringComparison.OrdinalIgnoreCase);
+        if (own.Template == src.Template) return Spawned(own) ? own : also.FirstOrDefault(Spawned) ?? own;
+        return also.FirstOrDefault(Spawned) ?? also.FirstOrDefault(c => c.Variant is null);
     }
 
     private static double ShareOf(PetSourceReading src, double otherwise) =>
@@ -46,7 +63,7 @@ internal sealed partial class PetRoster
             return;
         }
         if (BodyFor(op, p) is not var (def, creature)) return;
-        if (SourceProblem(op.Target, def, creature, out var src) is { } unfit)
+        if (SourceProblem(op.Target, def, creature, out var src, out _) is { } unfit)
         {
             Complete(op, false, unfit, p);
             return;
@@ -79,17 +96,19 @@ internal sealed partial class PetRoster
         if (poll == PetBodyPoll.Pending) return;
         var def = p.Snapshot!;
         var creature = PetCreatures.Resolve(def.Creature, out var unknown);
-        if (poll == PetBodyPoll.Ready && (creature is null || SourceProblem(held.Creature, def, creature, out _) is not null))
+        var real = creature;
+        if (poll == PetBodyPoll.Ready)
         {
-            why = creature is null ? unknown : SourceProblem(held.Creature, def, creature, out _);
-            poll = PetBodyPoll.Failed;
+            var unfit = unknown;
+            if (creature is not null) unfit = SourceProblem(held.Creature, def, creature, out _, out real!);
+            if (unfit is not null) (poll, why) = (PetBodyPoll.Failed, unfit);
         }
         if (poll == PetBodyPoll.Failed)
         {
             EndStaging(op, p, why ?? "BodyNotReady", PetChangeCause.Request);
             return;
         }
-        var body = _world.TakeBody(held, RequestFor(op, p, def, creature!, op.Level, op.Share), out var refused);
+        var body = Take(held, RequestFor(op, p, def, creature!, real!, op.Level, op.Share), real!, out var refused);
         op.Held = null;   // it is the body now, or was let go (a throw keeps it: the end of the request lets it go)
         if (body is null)
         {
@@ -102,11 +121,19 @@ internal sealed partial class PetRoster
         AdvanceSummon(op, p);
     }
 
-    private static PetBodyRequest RequestFor(Op op, PetRecord p, PetDefinition def, PetCreatureInfo creature, int level, double share) => new()
+    // the pet's level stays the pet's; a body that cannot have it gets its creature's highest
+    private static PetBodyRequest RequestFor(Op op, PetRecord p, PetDefinition def, PetCreatureInfo own, PetCreatureInfo real, int level, double share) => new()
     {
-        Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = def, Creature = creature, Position = op.Owner.Position, Level = level,
-        HealthFraction = share, MaxHealth = p.OwnMaxHealth,
+        Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = def, Creature = real, AsItIs = !ReferenceEquals(real, own),
+        Position = op.Owner.Position, Level = real.LevelMax > 0 ? Math.Min(level, real.LevelMax) : level, HealthFraction = share, MaxHealth = p.OwnMaxHealth,
     };
+
+    private PetBody? Take(PetHeld held, PetBodyRequest request, PetCreatureInfo real, out string? reason)
+    {
+        var body = _world.TakeBody(held, request, out reason);
+        if (body is not null) body.Creature = real;
+        return body;
+    }
 
     // ---- set free: the other way round ----
 
@@ -218,13 +245,14 @@ internal sealed partial class PetRoster
         {
             var poll = _world.PollHeld(op.Held!, op.Since, out var why);
             if (poll == PetBodyPoll.Pending) return;
-            if (poll == PetBodyPoll.Ready && SourceProblem(op.Target, t.Definition, t.Creature, out _) is { } unfit) (poll, why) = (PetBodyPoll.Failed, unfit);
+            var real = t.Creature;
+            if (poll == PetBodyPoll.Ready && SourceProblem(op.Target, t.Definition, t.Creature, out _, out real) is { } unfit) (poll, why) = (PetBodyPoll.Failed, unfit);
             if (poll == PetBodyPoll.Failed)
             {
                 EndTaking(t, why ?? "BodyNotReady");
                 return;
             }
-            op.Body = _world.TakeBody(op.Held!, RequestFor(op, t.Pending, t.Definition, t.Creature, op.Level, op.Share), out var refused);
+            op.Body = Take(op.Held!, RequestFor(op, t.Pending, t.Definition, t.Creature, real, op.Level, op.Share), real, out var refused);
             op.Held = null;
             if (op.Body is null)
             {
