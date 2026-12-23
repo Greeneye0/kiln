@@ -117,7 +117,8 @@ open(report, "w").write(json.dumps(rep, indent=2) + "\n")
     let healed = cook(&root, &server_mod, &root.join("server"));
     let said = format!("{}{}", String::from_utf8_lossy(&healed.stdout), String::from_utf8_lossy(&healed.stderr));
     assert!(healed.status.success(), "{said}");
-    assert!(said.contains("took the \"side\": \"client\" mark of an older cook out of 4 entries"), "{said}");
+    // three: the two models have one mesh, stored once (cooked/a.blob)
+    assert!(said.contains("took the \"side\": \"client\" mark of an older cook out of 3 entries"), "{said}");
     assert_eq!(std::fs::read(server_mod.join("assets/assets.json")).unwrap(), shipped);
     assert_eq!(hash::mod_identity(&server_mod).unwrap(), hash::mod_identity(&client_mod).unwrap());
     std::fs::remove_dir_all(&root).unwrap();
