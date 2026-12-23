@@ -133,7 +133,7 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | server characters | personaggi del server | |
 | starting profile; "Starter {n}" | profilo di partenza; "Base {n}" | "fresh" is a profile's name: «fresh» |
 | capture (a character, a profile) | acquisire | |
-| Keep / Reset / Set (the rule for a part of a character) | Tieni / Azzera / Imposta | |
+| Keep / Reset / Set (the rule for a part of a character) | Tieni / Azzera / Fissa | "Set" elsewhere is Imposta; here the longer word puts the switch beside «Equipaggiamento» on two lines at 1024 wide |
 | lock a mod setting; Locked for players | bloccare; Bloccate per i giocatori | base objects stay "chiudere a chiave" |
 | integration (between mods); member (of a community library) | integrazione; membro | |
 | wire (a protocol's version) | formato di rete | |
@@ -154,7 +154,7 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 - `checks.verdict` PASS / FAIL as "OK" / "KO" (short, common in Italian test talk).
 - English `servers.head.stoppedKiln` / `stopped` look cut ("Start runs it ."): translated as written, without the stray space.
 - Two texts were reworded only to pass the link check (the checker reads "file:" as a URL scheme): `settings.upscalers.gameRunning`, `community.send.check.zipHint`, and in game `catalog.file.unreadable`, `shroudforge.files_unreadable`. Avoid writing "file:" in future edits.
-- **New on 2026-12-23 (machine drafts)**: look first at "Tieni / Azzera / Imposta" on a server character's parts,
+- **New on 2026-12-23 (machine drafts)**: look first at "Tieni / Azzera / Fissa" on a server character's parts,
   "formato di rete" for a protocol's wire version, "voci fuori campo" for voiceover, and "Potenziamenti", which names
   both a character's buffs and an item's upgrades (the game's word for both).
 - **New on 2026-12-06 (machine drafts; reviewed against English and game texts, not yet by a native speaker)**: the admin pages for teams and PvP, bases and locks, raids,
@@ -193,6 +193,6 @@ Italian runs longer; most are under ~130%, these are clearly over and worth a lo
 - `settings.graphics.labels.dlssScale` "Dimensione di rendering DLSS"
 - `shell.drop.dropsUnavailable` / `ui.dropZone.dropsUnavailable` "Trascinamento file non disponibile"
 - `shell.serverNav.serverCharacters` "Personaggi del server", `admin.locks.tabLocks` "Bloccate per i giocatori",
-  `liveNotice.pillNexusUpdate` "NUOVA VERSIONE SU NEXUS", `servers.characters.equipment` "Equipaggiamento"
+  `liveNotice.pillNexusUpdate` "NUOVA VERSIONE SU NEXUS"
 - In game: `mods.details.load_order` "ORDINE DI CARICAMENTO", `checks.key.pass` "Segna come superato il controllo in corso"
 - Deck tab `deck.app.tabs.settings` shortened to "Impostaz." and `addMods` to "Aggiungi" to fit.
