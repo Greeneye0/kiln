@@ -5,7 +5,7 @@
 use kiln_manage::manifest::{RunSide, parse_kiln};
 use kiln_manage::profile::KILN_API;
 use kiln_manage::resolver::{Candidate, Environment, Resolution, resolve};
-use kiln_manage::semver::{self, SemVersion};
+use kiln_manage::semver::{self, ApiRequirement, SemVersion};
 
 fn v(s: &str) -> SemVersion {
     SemVersion::parse(s).unwrap()
@@ -114,6 +114,20 @@ fn a_refusal_on_a_0_x_launcher_says_what_to_do() {
         ("0.2.73", UPDATE), (">=0.2.73", UPDATE), ("^1.0", UPDATE),
         ("~0.1 || ^1", ""),
     ]);
+}
+
+/// "Update Kiln" is said only where the Kiln an update brings, this launcher's or a later one, would load the mod.
+#[test]
+fn only_what_a_newer_kiln_loads_asks_for_one() {
+    let asks = |api: &str, on: &str| ApiRequirement::parse(api).unwrap().asks_newer_here(&v(on));
+    for api in ["1.0.1", "1.1", "2.0", ">=1.2", "^2", "0.2.x || >=2"] {
+        assert!(asks(api, "1.0.0"), "{api}");
+    }
+    // made for 0.x alone, or loaded here
+    for api in ["0.2.x", "=0.2.60", ">=0.2 <1", "^0.2", "0.2", "0.2.74", "1.0", "*"] {
+        assert!(!asks(api, "1.0.0"), "{api}");
+    }
+    assert!(asks("0.2.50", "0.2.20") && !asks("0.1.x", "0.2.20") && !asks("~0.2.50", "0.2.20"));
 }
 
 #[test]

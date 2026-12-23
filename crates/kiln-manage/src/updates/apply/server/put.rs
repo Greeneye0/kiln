@@ -9,14 +9,13 @@ use super::{fail, reach, settings, trouble, Host, Reach};
 use crate::library::{LibraryRef, TempDir};
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
-use crate::semver::{ApiRequirement, SemVersion};
 use crate::server::add::{self, AddOptions};
 use crate::server::effects;
 use crate::server::instance::{InstanceKind, ServerInstance, ServerRunner};
 use crate::server::manage::{self, SwitchOptions};
 use crate::task::Progress;
 use crate::updates::apply::env::{self, Runtime};
-use crate::updates::apply::{download, needs_newer_kiln, planning::canceled, Ctx, Failed, Fetched, Outcome, Plan, Ready, ReadyMod, Switched};
+use crate::updates::apply::{download, for_an_older_kiln, needs_newer_kiln, planning::canceled, Ctx, Failed, Fetched, Outcome, Plan, Ready, ReadyMod, Switched};
 use crate::updates::choice;
 use crate::{Error, ErrorCode, Result};
 use serde_json::{json, Value};
@@ -68,21 +67,15 @@ pub fn fetch(ctx: &Ctx, host: &dyn Host, plan: &Plan, groups: Option<&[String]>,
 /// What would not load on the server after the change: a new version that needs a newer Kiln or a mod the server does
 /// not have, and a mod on the server that the new version would no longer do for.
 fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod]) -> Option<(Error, Option<String>)> {
-    let has_api = games.iter().filter_map(|g| g.kiln.as_ref()).find_map(|(_, api)| SemVersion::try_parse(api));
+    // (the server's loader refuses a version for an older Kiln as well)
+    if let Some((m, asks)) = mods.iter().find_map(|m| Some((m, env::older_kiln(&env::manifest(dirs, &m.to)?, m.kind, games)?))) {
+        return Some((Error::new(ErrorCode::Refused, for_an_older_kiln(&m.name, &m.to.version, &asks, true)), None));
+    }
     for m in mods {
         let Some(manifest) = env::manifest(dirs, &m.to) else { continue };
-        let range = env::needs_kiln(dirs, &m.to, games);
-        let api = match (&has_api, ApiRequirement::try_parse(&manifest.api_version)) {
-            (Some(has), Ok(needs)) if !needs.admits_here(has) => Some(manifest.api_version.clone()),
-            _ => None,
-        };
+        let (api, range) = (env::needs_api(&manifest, m.kind, games), env::needs_kiln(dirs, &m.to, games));
         if api.is_some() || range.is_some() {
             return Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), true), api));
-        }
-        // (a version for an older Kiln only: the server's loader refuses it as well)
-        if let Some(range) = env::refuses_kiln(&manifest, games) {
-            let message = format!("{} {} needs Kiln {range}, which this server doesn't have. It stays as it is.", m.name, m.to.version);
-            return Some((Error::new(ErrorCode::Refused, message), None));
         }
         for (id, range) in env::needs(dirs, &m.to) {
             let have = mods.iter().find(|x| x.kind == m.kind && x.id == id).map(|x| x.to.version.as_str())
