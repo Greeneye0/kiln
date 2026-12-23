@@ -43,9 +43,10 @@ def _naming(resource, blob):
     return dict(resource, patch=[dict(resource["patch"][0], blob=blob)])
 
 
-def place(models, manifest_entries, read, installed=False):
-    """Says which blob each model names (Model.blob). read(file): the bytes of a file in the mod's assets/, or None. installed: the mod is a
-    player's or a server's copy: what its manifest names stays wherever it can, and nothing new is shared."""
+def place(models, manifest_entries, installed=False):
+    """Says which blob each model names (Model.blob): always one a model of this cook makes, since every player's cook begins with an empty
+    assets/cooked. installed: the mod is a player's or a server's copy: what its manifest names stays wherever it can, and nothing new is
+    shared."""
     listed = {e.get("file") for e in manifest_entries if e.get("kind") == "blob"}
     have = {e.get("file"): e for e in manifest_entries if e.get("kind") == "resource"}
     made = {m.fo: m for m in models}
@@ -54,9 +55,11 @@ def place(models, manifest_entries, read, installed=False):
         """Whether `blob` holds m's render data: by its bytes, or on a server, which makes none, by what the other model is made from (in an
         installed mod the author's cook has compared the bytes, also of two files that hold the same mesh)."""
         other = made.get(blob)
+        if other is None:
+            return False  # its look was taken out of the recipe: the file on this disk is an earlier cook's, and nobody else gets one
         if m.data is None:
-            return other is None or installed or other.key == m.key
-        return (other.data if other else read(blob)) == m.data
+            return installed or other.key == m.key
+        return other.data == m.data
 
     kept = {}
     for m in models:

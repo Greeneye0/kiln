@@ -206,6 +206,24 @@ class SharedMeshes(unittest.TestCase):
         self.assertEqual(blobs(mod)[1]["cooked/b.bin"], "cooked/a.blob")
         self.assertEqual(on_disk(mod), ["a.blob", "b.blob", "c.blob"])
 
+    def test_a_look_whose_meshs_first_owner_is_taken_out_gets_a_blob_the_cook_makes(self):
+        """The shared file is named after the first look. Without that step no cook writes it: a player's, which begins with nothing in
+        assets/cooked, would have no mesh for the other look and would change the manifest."""
+        r, mod = self.mod("first-gone")
+        self.cook(r)
+        rec = json.loads(r.read_text())
+        rec["steps"].pop(0)
+        r.write_text(json.dumps(rec, indent=1))
+        rep = self.cook(r)
+        self.assertEqual(blobs(mod)[1]["cooked/b.bin"], "cooked/b.blob")
+        self.assertIn("cooked/b.blob", [o["file"] for o in rep["outputs"]])
+        shipped = (mod / "assets/assets.json").read_text()
+        player = self.root / "first-gone-player" / "kiln" / "mods" / "m"
+        shutil.copytree(mod, player, ignore=shutil.ignore_patterns("cooked"))
+        (player.parents[2] / "enshrouded.exe").write_bytes(b"")
+        self.cook(player / "assets/cook.json")
+        self.assertEqual((player / "assets/assets.json").read_text(), shipped)
+
     def test_a_look_that_gets_another_mesh_gets_its_own_blob(self):
         r, mod = self.mod("changed")
         self.cook(r)

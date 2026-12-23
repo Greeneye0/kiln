@@ -594,14 +594,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     mp = _checked(p, CP.manifest, base_dir / "assets.json")
     report_file = _checked(p, CP.cooked, base_dir / out / report_name(doc), "the cook's report")
     man = json.loads(mp.read_text()) if mp.exists() else {"format": 1, "entries": []}
-
-    def on_disk(rel):
-        try:
-            return CP.fs_path(CP.cooked(p, base_dir / rel, rel)).read_bytes()
-        except (CP.Refused, OSError):
-            return None
-
-    SH.place(looks, man.get("entries", []), on_disk, CP.installed(p))
+    SH.place(looks, man.get("entries", []), CP.installed(p))
     entries = SH.entries(entries, looks)
     for f, data in outputs.items():
         _checked(f, CP.write, data)
