@@ -121,6 +121,14 @@ class Align(Base):
         self.assertEqual(words["axis"][1] - words["plain"][1], P["KS_SPIN_BLOCK_SIZE"] - P["KS_BLOCK_SIZE"])
 
 
+class ModProp(Base):
+    def test_a_mods_own_prop_is_a_particle_model(self):
+        c = cook(Mod(self.tmp, "mp", {"shards": {"particles": [
+            {"burst": 8, "lifetime": 2, "model": "prop:mp.shard.prop", "size": [1, 1, 1, 0], "color": "#80c0ff"}]}}), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        self.assertIn("shards", c.blocks())
+
+
 class Parameters(Base):
     def test_every_vfx_describes_the_same_parameters(self):
         c = cook(Mod(self.tmp, "p", {"a": {"particles": [sprite()]}, "b": {"light": {"color": "#ff0000"}}}), tmp=self.tmp)

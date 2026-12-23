@@ -171,6 +171,28 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
+    public void A_mods_own_prop_names_a_model_particle()
+    {
+        // a prop block's template is "<mod>.<name>.prop": what a model particle looks up by name, so a mod's own glTF draws as a particle
+        var root = Directory.CreateTempSubdirectory("kiln-shard").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "models"));
+            File.WriteAllBytes(Path.Combine(root, "models", "shard.glb"), []);   // lowering only needs the file's place: kiln cook reads it
+            var mod = new ModBlocks("model-particles", 1) { ManifestClients = "mod", BootDirectory = root };
+            var prop = Compiler.Lower(mod, "shard", new PropBlock { Name = "Crystal Shard", Visual = new VisualBlock { Model = "models/shard.glb" } }).Low.Json;
+            var name = prop["templates"]![0]!["name"]!.GetValue<string>();
+            Assert.Equal("model-particles.shard.prop", name);
+            var p = Json(new VfxBlock { Particles = [Burst with { Model = GameModelRef.Prop(name) }] }).GetProperty("particles")[0];
+            Assert.Equal("prop:model-particles.shard.prop", p.GetProperty("model").GetString());
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void Ground_and_across_lay_a_quad_of_their_own()
     {
         var ground = Burst with { Align = ParticleAlign.Ground, Spin = 90f };

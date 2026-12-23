@@ -46,6 +46,8 @@ void table() {
     CHECK(!ref_of("item:0xABCD0000", &r));  // canonical keys are lower case (define.cpp writes them)
     CHECK(!ref_of("item:abcd", &r));
     CHECK(ref_of("prop:Prop_Lantern_01", &r) && r.kind == KILN_MODEL_REF_PROP && std::string(r.key) == "Prop_Lantern_01");
+    // a mod's own prop: its template is "<mod>.<name>.prop", the name the lookup finds it by (33.28: documented)
+    CHECK(ref_of("prop:my-mod.shard.prop", &r) && r.kind == KILN_MODEL_REF_PROP && std::string(r.key) == "my-mod.shard.prop");
     CHECK(!ref_of("prop:", &r));
     CHECK(!ref_of("prop:" + std::string(128, 'a'), &r));
     CHECK(ref_of("prop:" + std::string(127, 'a'), &r));
