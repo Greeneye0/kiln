@@ -41,7 +41,7 @@ namespace Kiln;
 /// (body parts); the character's saved look (its <c>CharacterSetup</c>) stays vanilla-valid for players without Kiln.
 /// <c>Appearance</c> builds on these slots.</para>
 /// </remarks>
-public static class Visuals
+public static partial class Visuals
 {
     /// <summary>Reads the local bounding box of a prop template's model or an item's icon model before placement.
     /// Since 0.2.0-dev.33.7.</summary>

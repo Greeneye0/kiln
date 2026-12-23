@@ -38,6 +38,7 @@
 #include "scene_surface.h"
 #include "surface_shader.h"
 #include "mesh_glow.h"
+#include "model_colors.h"
 #include "overlay.h"
 #include "gpu_frames.h"
 #include "native_images.h"
@@ -1091,6 +1092,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
     overlay::init();        // whole-character overlays: lazy hooks on the first layers
+    mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
         game_ready();
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch

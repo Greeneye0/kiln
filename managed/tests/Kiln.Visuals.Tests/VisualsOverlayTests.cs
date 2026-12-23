@@ -206,7 +206,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
             .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_render.h"));
         Assert.Contains("offsetof(KilnRenderApi, overlay_image_create) == 384", header);
-        Assert.Contains("sizeof(KilnRenderApi) == 424", header);
+        Assert.Contains("offsetof(KilnRenderApi, model_colors_set) == 424", header);  // the overlay tail ends there
         Assert.Contains("sizeof(KilnRenderOverlayLayer) == 64", header);
         Assert.Contains("sizeof(KilnRenderOverlayStatus) == 192", header);
         Assert.Contains("offsetof(KilnRenderOverlayStatus, reason) == 32", header);

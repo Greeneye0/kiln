@@ -1240,6 +1240,46 @@
       ],
       "confidence": "checked",
       "note": "Whole-character overlays (1.0): available on dedicated servers, which keep and send them; on a client it is also kiln.render's ui.model_overlay status, off unless an installed mod uses overlays."
+    },
+    "visuals.model_colors": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.model_colors",
+          "kiln.net",
+          "world.entity_incarnation"
+        ]
+      },
+      "writes": [
+        {
+          "what": "server-kept model colours of one entity sent over kiln:visuals_colors v1 (required: false) to ready Kiln clients and applied there through kiln.render model_colors_set / model_colors_clear; no game ECS or save memory is written",
+          "at": "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:601"
+        }
+      ],
+      "api": [
+        "Visuals.ModelColorsCapability",
+        "Visuals.ModelColorsAvailable",
+        "Visuals.SetModelColors",
+        "Visuals.ClearModelColors",
+        "Visuals.ModelColorsOf",
+        "ModelColors",
+        "ModelPulse",
+        "ShownModelColors"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:16",
+        "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:1",
+        "managed/services/Kiln.Visuals/ModelColorsWire.cs:1",
+        "managed/services/Kiln.Visuals/ModelColors.cs:74"
+      ],
+      "confidence": "checked",
+      "note": "one creature's own tint and glow (0.2.0-dev.33.28): a dedicated server keeps and sends them; on a client it reflects kiln.render's ui.model_colors."
     }
   }
 }

@@ -2825,6 +2825,72 @@
       "confidence": "checked",
       "note": "held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): hooks install lazily on the first glow_set call; SPIR-V patching follows fog_shader's 4-layer safety (structural matcher, driver-refusal fallback, mesh-glow-patch.trying/.off crash marker, kiln.json ui.meshGlowPatch / KILN_MESH_GLOW_PATCH=0). Verified statically on 6 archived client builds (26430625..27410447) and spirv-val across all 1,516 KFC shaders; live in-game client check still pending."
     },
+    "ui.model_colors": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "ui.model_colors"
+        ],
+        "capabilities": [
+          "kiln.ui",
+          "kiln.world",
+          "kiln.types",
+          "systems.wraps.client"
+        ],
+        "constants": [
+          "outline/scene.renderer",
+          "outline/data.sp",
+          "outline/data.tint_sp",
+          "outline/data.glow_sp"
+        ],
+        "layouts": [
+          "keen::ecs::ModelComponent.modelHandle"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "outline/InstanceUpload",
+          "mode": "steer",
+          "at": "native/services/ui/mesh_glow.cpp:594"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the tint word and the emissive factor bits (8..31) of the transient stack RenderInstanceData right before UploadInstance, multiplied by the entity's colours; the CPU RenderInstance is only dirtied with outline/MarkDirty(flag 2)",
+          "via": [
+            "outline/InstanceUpload",
+            "outline/Instance",
+            "outline/MarkDirty"
+          ],
+          "constants": [
+            "outline/scene.renderer",
+            "outline/data.sp",
+            "outline/data.tint_sp",
+            "outline/data.glow_sp"
+          ],
+          "at": "native/services/ui/model_colors.cpp:128"
+        }
+      ],
+      "api": [
+        "KilnRenderApi.model_colors_set",
+        "KilnRenderApi.model_colors_clear",
+        "KilnRenderApi.model_colors_clear_owner",
+        "KilnRenderApi.model_colors_status"
+      ],
+      "evidence": [
+        "native/services/ui/model_colors.cpp:128",
+        "native/services/ui/model_colors.cpp:290",
+        "native/services/ui/model_colors.cpp:337",
+        "native/services/ui/model_colors_core.h:1"
+      ],
+      "confidence": "checked",
+      "note": "tint and glow of one entity's own model (0.2.0-dev.33.28): shares mesh_glow's one upload tap; a client program wrap after dynamic_render_model finds which instance an entity draws. Verified statically on 6 archived client builds (26430625..27410447); not yet seen in the game."
+    },
     "upscale.swap": {
       "kind": "sigdb-feature",
       "sides": [

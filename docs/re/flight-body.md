@@ -25,12 +25,18 @@ There is no limit of speed in it. A wall 1 m thick held at 90 m/s (measured in a
 
 The step height is `maxStepHeightVoxels` against terrain and buildings and `maxStepHeightProps` against everything else, so
 each pass casts twice, with two shapes. Taller than wide the shape is a capsule, otherwise a flat cylinder. The one against
-props is 0.8 times as wide. Both start higher by `MovementCollider`'s first float, which the step smooths.
+props is 0.8 times as wide. Both are moved up by `MovementCollider`'s first float, which the step smooths.
+
+The float after the height in the shape's descriptor is the step height the shape was built with. For a creature that stands
+in soft ground it is `ServerSubmerge.submergeDepth` + 0.1 when that is more. `server_submerge` (0x91600) keeps the depth at 0
+or more, and at 0 in the air. So it is at least 0.1 for both shapes, with the component or without it.
 
 A third shape belongs to a jump (0x3b010): 0.6 m tall, its middle 0.6 m above the feet, as wide as the first one, and 0
 where the other two have their step height. It is cast once, before the passes, while the actor's state has bit 1 and
 neither bit 0 nor bit 38, so also in the first steps of a flight that begins out of a leap. As wide as a horse it is a flat cylinder.
-Its hit can lift the body onto a ledge. Kiln leaves it as it is.
+When it hits, the step looks for a ledge there (0x6adc50). With one it lifts the body onto it, and writes the normal and
+`hasSpheroidCollision` (0x976a1); without one it goes on as if the cast had found nothing. So Kiln leaves the cast as it is
+and doesn't count its hits: `FlightReading.Contact` then has the game's normal, but no kind and no place.
 
 The search takes the shape's offset and axis turned by the **end pose's rotation**, which the step always leaves at none.
 That is what makes a turned capsule possible without a cast of Kiln's own.

@@ -101,8 +101,8 @@ struct Now {
     const void* slots = nullptr;
     Followed* body = nullptr;
     bool shaped = false;     // it flies, and the step got the body's config
-    bool has_centre = false;
-    Vec centre{};            // of the shape in the cast that runs
+    bool has_centre = false, jump = false;
+    Vec centre{};            // of the shape in the cast that runs; `jump`: it is the step's third shape
     bool has_pass = false;
     Vec start{}, end{};      // of the slide pass that runs
     Hit pass{};              // the nearest in it
@@ -260,10 +260,11 @@ void cast_begins(ShapeTap::ModifyEvent& event) {
     const auto centre = at<Vec>(event.shape, 0);
     t_now.centre = centre;
     t_now.has_centre = true;
-    if (!t_now.shaped || body_faulted.load(std::memory_order_relaxed)) return;
-    // The float after the height is how far above the feet the shape begins, never 0 for the two shapes of the body. The
-    // step's third shape has none: a jump's, 0.6 m tall around the shins, as wide as the body. It isn't the body.
-    if (at<float>(event.shape, of.height + static_cast<int64_t>(sizeof(float))) == 0) return;
+    // The float after the height is how far above the feet the shape begins, never 0 for the two shapes of the body: at least
+    // the 0.1 m the builder adds to how deep the creature stands in the ground, which the game keeps at 0 or more. The step's
+    // third shape has none: a jump's, 0.6 m tall around the shins, as wide as the body. It isn't the body.
+    t_now.jump = at<float>(event.shape, of.height + static_cast<int64_t>(sizeof(float))) == 0;
+    if (t_now.jump || !t_now.shaped || body_faulted.load(std::memory_order_relaxed)) return;
     auto* frame = static_cast<uint8_t*>(event.frameBase);
     uint8_t* capsule = frame + of.capsule;
     uint8_t* end = frame + of.poses;
@@ -308,6 +309,9 @@ void cast_begins(ShapeTap::ModifyEvent& event) {
 // pass, with the same two poses.
 void cast_hits(const HitsTap::Event& event) {
     if (!t_now.body || !t_now.body->read || !event.frameBase) return;
+    // The game asks a jump's cast only for a ledge to step onto and moves on as if it had hit nothing when there is none. When
+    // there is one it notes the normal, and that alone is the contact.
+    if (t_now.jump) return;
     const auto* frame = static_cast<const uint8_t*>(event.frameBase);
     const auto* data = at<const uint8_t*>(frame, of.count - static_cast<int64_t>(sizeof(void*)));
     const auto count = at<uint64_t>(frame, of.count);
@@ -355,7 +359,7 @@ void arm_step() {
     if (shape_sub) return;
     step_sub.reset();
     end_sub.reset();
-    body_faulted.store(true, std::memory_order_release);
+    lost(0);
     logf(KILN_LOG_WARN, "a flight can't have a body of its own, and what a flying creature hit has no kind: the movement "
                         "step can't be hooked on this game build");
 }

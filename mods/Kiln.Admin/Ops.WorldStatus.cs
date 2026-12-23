@@ -73,6 +73,8 @@ internal static partial class Ops
         {
             var at = new WorldPosition(Number(req, "x"), Number(req, "y"), Number(req, "z"));
             var radius = req["radius"] is JsonValue rv && rv.TryGetValue<double>(out var r) && double.IsFinite(r) ? Math.Clamp(r, 0.5, 64) : 8;
+            // the lookup never waits for the game's data: an empty list before it is read would read as "no chests here"
+            if (!WorldProgress.PlacesReady) throw new AdminError("the game's data is not read yet: try again in a moment (world_status shows how far it is)");
             return new JsonObject
             {
                 ["chests"] = new JsonArray([.. WorldProgress.Chests(at, radius).Select(c => (JsonNode)new JsonObject

@@ -13,8 +13,9 @@ KilnResult KILN_CALL clear(KilnOwner owner, KilnEntity entity);
 KilnResult KILN_CALL clear_owner(KilnOwner owner);
 KilnResult KILN_CALL status(KilnRenderGlowStatus* out);
 
-// The RenderInstanceData upload tap, shared with character overlays (overlay.cpp): installed once, from a client
-// world's Pre. False with `why` empty: not this time, try again; with `why`: it can't be installed on this build.
+// The RenderInstanceData upload tap, shared with character overlays (overlay.cpp) and model colours (model_colors.cpp):
+// installed once, from a client world's Pre. False with `why` empty: not this time, try again; with `why`: it can't be
+// installed on this build.
 bool ensure_upload_tap(std::string* why);
 bool upload_tap_installed();
 

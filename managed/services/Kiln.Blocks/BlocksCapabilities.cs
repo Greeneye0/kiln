@@ -20,6 +20,8 @@ internal static class BlocksRows
     private static void Report()
     {
         if (!ServiceCaps.Probe("kiln.npcai")) ServiceCaps.NoteMissing("kiln.npcai");  // Factions needs it: its row says whether it is here
+        // npcai.sight is sigdb's row (FoeSight); without kiln.npcai nothing serves it
+        ServiceCaps.LowerFeatures("kiln.npcai", "npcai.sight");
         // routines.decisions is sigdb's row; without kiln.routines nothing serves it
         ServiceCaps.LowerFeatures(BlockCapabilities.RoutinesService, BlockCapabilities.RoutineDecisions);
         // BootDefinitions needs mods.boot, the core's row (sigdb and kiln.boot): with no core it has none, so it is reported here

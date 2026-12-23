@@ -16,12 +16,14 @@ public sealed class LateCallVisualsTests : IDisposable
     private readonly VisualsRuntimeTests.MockVisualsHost _host = new() { IsHosting = true, IsClient = true };
     private readonly CharacterEditorTests.FakeEditorHost _editor = new() { LocalPlayer = new EntityId(10) };
     private readonly VisualsGlowTests.MockGlowHost _glow = new() { IsHosting = true, IsClient = true };
+    private readonly ModelColorsTests.MockHost _colors = new();
 
     public LateCallVisualsTests()
     {
         CharacterEditorRuntime.ResetForTests(_editor);
         VisualsRuntime.Reset(_host);
         VisualsRuntime.ResetGlows(_glow);
+        VisualsRuntime.ResetModelColors(_colors);
         VisualsRuntime.TickThreadCheckOverride = static () => true;
     }
 
@@ -30,6 +32,7 @@ public sealed class LateCallVisualsTests : IDisposable
         CharacterEditorRuntime.ResetForTests(null);
         VisualsRuntime.Reset();
         VisualsRuntime.ResetGlows();
+        VisualsRuntime.ResetModelColors();
     }
 
     private static ModContext NewMod(ulong owner) =>
@@ -42,7 +45,7 @@ public sealed class LateCallVisualsTests : IDisposable
 
     private string State() => string.Join(" ", _host.EntryCount, _host.BroadcastMessages.Count, _editor.Tabs.Count,
         _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _glow.NativeGlows.Count,
-        _glow.BroadcastMessages.Count);
+        _glow.BroadcastMessages.Count, _colors.Drawn.Count, _colors.Broadcasts.Count, Visuals.ModelColorsOf(Player));
 
     /// <summary>Every member that changes something, as a mod's code calls it.</summary>
     private static void Call()
@@ -59,6 +62,7 @@ public sealed class LateCallVisualsTests : IDisposable
         Visuals.ClearAllLocalPreview();
         Visuals.ClearHeldGlow(Player);
         Visuals.ClearLocalHeldGlowPreview();
+        Visuals.ClearModelColors(Player);
         CharacterEditor.SetTab(Tab()).Dispose();
         CharacterEditor.RemoveTab("late-tab");
         CharacterEditor.ClearTabs();
@@ -88,6 +92,7 @@ public sealed class LateCallVisualsTests : IDisposable
             ("ClearAllLocalPreview", () => Visuals.ClearAllLocalPreview()),
             ("ClearHeldGlow", () => Visuals.ClearHeldGlow(Player)),
             ("ClearLocalHeldGlowPreview", () => Visuals.ClearLocalHeldGlowPreview()),
+            ("ClearModelColors", () => Visuals.ClearModelColors(Player)),
             ("SetTab", () => CharacterEditor.SetTab(Tab()).Dispose()),
             ("RemoveTab", () => CharacterEditor.RemoveTab("late-tab")),
             ("ClearTabs", () => CharacterEditor.ClearTabs()),
@@ -107,6 +112,25 @@ public sealed class LateCallVisualsTests : IDisposable
             catch (LateCallException e) { failures.Add(name + ": " + e.Message); }
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    // The retired instance's own call is refused, as SetHeldGlow's is; the late ones change nothing.
+    [Fact]
+    public void A_late_call_gives_no_model_its_colours()
+    {
+        var colors = new ModelColors { Glow = new Color(255, 0, 0) };
+        LateCalls.LateCall(NewMod(7401), () => Visuals.SetModelColors(Player, colors), State,
+            refused: static e => e is InvalidOperationException { Message: "the mod is unloading" });
+        Assert.Null(Visuals.ModelColorsOf(Player));
+
+        // a live mod's stay when another mod's late code clears its own
+        var live = NewMod(7402);
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = live;
+        try { Visuals.SetModelColors(Player, colors); }
+        finally { ModContext.CurrentMod = previous; }
+        LateCalls.LateCall(NewMod(7403), () => Visuals.ClearModelColors(Player), State);
+        Assert.Equal(colors.Glow, Visuals.ModelColorsOf(Player)!.Colors.Glow);
     }
 
     [Fact]

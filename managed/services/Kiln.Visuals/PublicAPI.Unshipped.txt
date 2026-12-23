@@ -83,6 +83,59 @@ override Kiln.OverlayState.ToString() -> string!
 static Kiln.CreatureModels.Available.get -> bool
 static Kiln.CreatureModels.TryGet(Kiln.EntityId creature, out Kiln.CreatureModelInfo info) -> bool
 static Kiln.CreatureModelStates.DisplayName(Kiln.CreatureModelState state) -> string!
+Kiln.ModelColors
+Kiln.ModelColors.Duration.get -> System.TimeSpan?
+Kiln.ModelColors.Duration.init -> void
+Kiln.ModelColors.FadeSeconds.get -> float
+Kiln.ModelColors.FadeSeconds.init -> void
+Kiln.ModelColors.Glow.get -> Kiln.Color
+Kiln.ModelColors.Glow.init -> void
+Kiln.ModelColors.ModelColors() -> void
+Kiln.ModelColors.Priority.get -> int
+Kiln.ModelColors.Priority.init -> void
+Kiln.ModelColors.Pulse.get -> Kiln.ModelPulse?
+Kiln.ModelColors.Pulse.init -> void
+Kiln.ModelColors.Tint.get -> Kiln.Color
+Kiln.ModelColors.Tint.init -> void
+Kiln.ModelPulse
+Kiln.ModelPulse.Deconstruct(out float Low, out float Seconds) -> void
+Kiln.ModelPulse.Equals(Kiln.ModelPulse other) -> bool
+Kiln.ModelPulse.Low.get -> float
+Kiln.ModelPulse.Low.init -> void
+Kiln.ModelPulse.ModelPulse() -> void
+Kiln.ModelPulse.ModelPulse(float Low, float Seconds) -> void
+Kiln.ModelPulse.Seconds.get -> float
+Kiln.ModelPulse.Seconds.init -> void
+Kiln.ShownModelColors
+Kiln.ShownModelColors.Colors.get -> Kiln.ModelColors!
+Kiln.ShownModelColors.Colors.init -> void
+Kiln.ShownModelColors.Mine.get -> bool
+Kiln.ShownModelColors.Mine.init -> void
+Kiln.ShownModelColors.ShownModelColors() -> void
+const Kiln.Visuals.ModelColorsCapability = "visuals.model_colors" -> string!
+override Kiln.ModelPulse.GetHashCode() -> int
+static Kiln.ModelPulse.operator !=(Kiln.ModelPulse left, Kiln.ModelPulse right) -> bool
+static Kiln.ModelPulse.operator ==(Kiln.ModelPulse left, Kiln.ModelPulse right) -> bool
+static Kiln.Visuals.ClearModelColors(Kiln.EntityId entity, float fadeSeconds = 0) -> void
+static Kiln.Visuals.ModelColorsAvailable.get -> bool
+static Kiln.Visuals.ModelColorsOf(Kiln.EntityId entity) -> Kiln.ShownModelColors?
+static Kiln.Visuals.SetModelColors(Kiln.EntityId entity, Kiln.ModelColors! colors) -> void
+~override Kiln.ModelPulse.Equals(object obj) -> bool
+~override Kiln.ModelPulse.ToString() -> string
+Kiln.ModelColors.<Clone>$() -> Kiln.ModelColors!
+Kiln.ModelColors.Equals(Kiln.ModelColors? other) -> bool
+override Kiln.ModelColors.Equals(object? obj) -> bool
+override Kiln.ModelColors.GetHashCode() -> int
+override Kiln.ModelColors.ToString() -> string!
+static Kiln.ModelColors.operator !=(Kiln.ModelColors? left, Kiln.ModelColors? right) -> bool
+static Kiln.ModelColors.operator ==(Kiln.ModelColors? left, Kiln.ModelColors? right) -> bool
+Kiln.ShownModelColors.<Clone>$() -> Kiln.ShownModelColors!
+Kiln.ShownModelColors.Equals(Kiln.ShownModelColors? other) -> bool
+override Kiln.ShownModelColors.Equals(object? obj) -> bool
+override Kiln.ShownModelColors.GetHashCode() -> int
+override Kiln.ShownModelColors.ToString() -> string!
+static Kiln.ShownModelColors.operator !=(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
+static Kiln.ShownModelColors.operator ==(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
 static Kiln.OverlayLayer.operator !=(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
 static Kiln.OverlayLayer.operator ==(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
 static Kiln.OverlayState.operator !=(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool

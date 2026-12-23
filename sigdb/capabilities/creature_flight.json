@@ -175,12 +175,12 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:316-317"
+          "at": "native/services/creature_control/flight_contact.cpp:352-353"
         },
         {
           "symbol": "creature-flight/BodySweep",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:318"
+          "at": "native/services/creature_control/flight_contact.cpp:354"
         }
       ],
       "writes": [
@@ -193,7 +193,7 @@
             "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
             "keen::ecs::MovementColliderConfig.maxStepHeightProps"
           ],
-          "at": "native/services/creature_control/flight_contact.cpp:189-202"
+          "at": "native/services/creature_control/flight_contact.cpp:200-213"
         },
         {
           "what": "In each cast of that step's sweep, on its stack frame: the capsule's end, axis and radius, the rotation of both poses, and a copy of the shape's descriptor with the turned centre in place of the step's",
@@ -211,7 +211,7 @@
             "creature-flight/shape.height",
             "creature-flight/shape.bytes"
           ],
-          "at": "native/services/creature_control/flight_contact.cpp:237-271"
+          "at": "native/services/creature_control/flight_contact.cpp:258-292"
         }
       ],
       "evidence": [
@@ -247,14 +247,14 @@
         {
           "symbol": "world/RiderContactSweep",
           "mode": "observe",
-          "at": "native/services/creature_control/flight_contact.cpp:330"
+          "at": "native/services/creature_control/flight_contact.cpp:366"
         }
       ],
       "api": ["FlightReading.Contact"],
       "evidence": [
         "sigdb/symbols/server.d/creature-flight-body.json:1",
-        "native/services/creature_control/flight_contact.cpp:276-310",
-        "native/services/creature_control/flight_contact.cpp:393-449",
+        "native/services/creature_control/flight_contact.cpp:309-343",
+        "native/services/creature_control/flight_contact.cpp:438-494",
         "docs/re/flight-body.md:1"
       ],
       "confidence": "checked",
@@ -278,11 +278,11 @@
       "writes": [
         {
           "what": "Chooses whether a flight's body is used; the writes are creature_flight.body_sweep's",
-          "at": "native/services/creature_control/flight_contact.cpp:360-378"
+          "at": "native/services/creature_control/flight_contact.cpp:396-414"
         }
       ],
       "api": ["FlightTakeOff.Body", "FlightReading.Body"],
-      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:352"],
+      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:388"],
       "confidence": "checked",
       "note": "Off, a creature flies with the shape it has on foot, and FlightReading.Body is null."
     }

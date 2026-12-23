@@ -28,6 +28,7 @@
 #include "kiln_game_enum.hpp"
 #include "mesh_glow.h"
 #include "mesh_glow_core.h"
+#include "model_colors.h"
 #include "overlay.h"
 #include "overlay_core.h"
 #include "services/kiln_caps.h"
@@ -185,8 +186,14 @@ bool call_mark_dirty(uintptr_t renderer, void* inst) {
 
 // ---- Render thread mid-hook: RenderInstanceData packer upload tap ----
 void on_instance_upload(const kiln::gate::functions::render::instanceUpload::tap_upload::Event& ev) {
-    if (g_uploads.empty_fast() && kui::overlay::instances_empty()) return;
+    const bool coloured = !kui::mcolor::instances_empty();
+    const bool marked = !g_uploads.empty_fast() || !kui::overlay::instances_empty();
+    if (!coloured && !marked) return;
     if (!ev.renderer || !ev.instanceData) return;
+    // model colours first: they write fields of the game's own, and need no patched shader
+    if (coloured)
+        kui::mcolor::on_upload(reinterpret_cast<uintptr_t>(ev.renderer), ev.index, static_cast<uint8_t*>(ev.instanceData));
+    if (!marked) return;
     uint32_t off3 = 0, off4 = 0;
     const bool linked = overlay_shader_linked(&off3, &off4);
     if (!linked && !mesh_glow_shader_offsets(&off3, &off4)) return;

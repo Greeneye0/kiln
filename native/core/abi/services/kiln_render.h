@@ -693,6 +693,34 @@ typedef struct KilnRenderOverlayStatus {
     char detail[156];       /* why overlays are off or faulted, NUL-terminated; "" when ready */
 } KilnRenderOverlayStatus;  /* 192 bytes */
 
+/* ---- colours and glow of one entity's own model (0.2.0-dev.33.28; model_colors_* at the end of the table) ----
+ * The game's shader multiplies every drawn instance's colour by a tint and its materials' emissive by a factor; the
+ * game leaves both white on creatures. glow and tint multiply them: 1 is as the game draws it, less dims (a material
+ * can not get brighter than it is, and one with no emissive never glows). Only an entity's own model (creatures and
+ * objects): not the body of a player or a villager, and not what is attached to one. */
+typedef struct KilnRenderModelColors {
+    uint32_t size;           /* sizeof(KilnRenderModelColors) */
+    KilnEntity entity;       /* the client world's */
+    float glow[3];           /* 0..1 */
+    float tint[3];           /* 0..1 */
+    uint32_t fade_ms;        /* from what is shown to these */
+    int32_t priority;        /* between owners: higher wins, then the later call */
+    float pulse_low;         /* with pulse_ms: the share of glow at the bottom of a beat, 0..1 */
+    uint32_t pulse_ms;       /* 0: steady; else one beat, 50..65535 */
+    uint32_t pulse_phase_ms; /* how far into its beat the call is (below pulse_ms) */
+    uint32_t flags;          /* 0 */
+} KilnRenderModelColors;
+
+typedef struct KilnRenderModelColorsStatus {
+    uint32_t size;
+    uint8_t available, tap_installed, staged, reserved;
+    uint32_t targets; /* entities with colours set */
+    uint32_t applied; /* instances drawn with them */
+    uint64_t uploads; /* instances packed with them since the start */
+    uint64_t marks;   /* instances asked to be packed again since the start */
+    char detail[160]; /* why they are off; empty while available */
+} KilnRenderModelColorsStatus;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -869,6 +897,19 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* overlay_set)(KilnOwner owner, KilnEntity entity, const KilnRenderOverlayLayer* layers, uint32_t count);
     KilnResult(KILN_CALL* overlay_clear_owner)(KilnOwner owner);
     KilnResult(KILN_CALL* overlay_status)(KilnRenderOverlayStatus* out);
+    /* ---- colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check
+     * header.size >= offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) and non-NULL) ----
+     * model_colors_set: sets this owner's colours for colors->entity. KILN_ERR_INVALID_ARGUMENT: a short record,
+     *   entity 0, a value out of its range, flags not 0. KILN_ERR_UNAVAILABLE: off here (model_colors_status says why).
+     *   KILN_ERR_REVOKED: a retired owner.
+     * model_colors_clear: ends this owner's for entity, back over fade_ms (idempotent).
+     * model_colors_clear_owner: ends everything of owner at once (also done when the owner retires).
+     * model_colors_status: counts and why they are off; KILN_ERR_INVALID_ARGUMENT for a short record.
+     * What is set belongs to the client world it was set in, and stays while its entity is out of sight. */
+    KilnResult(KILN_CALL* model_colors_set)(KilnOwner owner, const KilnRenderModelColors* colors);
+    KilnResult(KILN_CALL* model_colors_clear)(KilnOwner owner, KilnEntity entity, uint32_t fade_ms);
+    KilnResult(KILN_CALL* model_colors_clear_owner)(KilnOwner owner);
+    KilnResult(KILN_CALL* model_colors_status)(KilnRenderModelColorsStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -893,14 +934,20 @@ static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRen
               "scene surfaces (0.2.0-dev.33.3) are appended at 312");
 static_assert(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376,
               "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352");
-static_assert(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416 &&
-              sizeof(KilnRenderApi) == 424, "whole-character overlays (1.0) are appended at 384 (424 bytes)");
+static_assert(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416,
+              "whole-character overlays (1.0) are appended at 384");
 static_assert(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, image) == 8 &&
               offsetof(KilnRenderOverlayLayer, from) == 40 && offsetof(KilnRenderOverlayLayer, start_ms) == 48,
               "KilnRenderOverlayLayer is 64 bytes");
 static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverlayStatus, uploads) == 24 &&
                   offsetof(KilnRenderOverlayStatus, reason) == 32,
               "KilnRenderOverlayStatus is 192 bytes");
+static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 &&
+              sizeof(KilnRenderApi) == 456, "model colours (0.2.0-dev.33.28) are appended at 424 (456 bytes)");
+static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&
+              offsetof(KilnRenderModelColors, pulse_ms) == 44, "KilnRenderModelColors is 56 bytes");
+static_assert(sizeof(KilnRenderModelColorsStatus) == 192 && offsetof(KilnRenderModelColorsStatus, uploads) == 16 &&
+              offsetof(KilnRenderModelColorsStatus, detail) == 32, "KilnRenderModelColorsStatus is 192 bytes");
 static_assert(sizeof(KilnRenderGlow) == 32 && offsetof(KilnRenderGlow, intensity) == 12 &&
               offsetof(KilnRenderGlow, reserved) == 28, "KilnRenderGlow is 32 bytes");
 static_assert(sizeof(KilnRenderGlowStatus) == 192 && offsetof(KilnRenderGlowStatus, uploads) == 24 &&
