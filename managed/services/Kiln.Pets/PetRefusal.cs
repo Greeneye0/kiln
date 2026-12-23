@@ -97,7 +97,7 @@ public enum PetRefusal
     /// <summary>The body could not be removed; it stays protected and the record is kept. Of a revive: the body lying at the
     /// anchor (<see cref="PetDownedOutcome.Body"/>), and nothing was taken.</summary>
     RetireFailed = 41,
-    /// <summary>The pet has no body to order.</summary>
+    /// <summary>The pet has no body to order, or a waiting summon ended because the pet was dismissed.</summary>
     NotSummoned = 42,
     /// <summary>The pet's target rule does not allow the target (<see cref="PetTargetPolicy"/>).</summary>
     TargetProtected = 43,
@@ -158,8 +158,8 @@ public enum PetRefusal
     SourceDead = 70,
     /// <summary><see cref="Pets.Adopt"/>: the creature is not the definition's creature. Since 0.2.0-dev.32 beta 2.</summary>
     CreatureMismatch = 71,
-    /// <summary>The ground near the spot was not looked at: the step's ground queries (64 rays for all mods together) stayed
-    /// used up. Not "no room"; ask again.</summary>
+    /// <summary>The ground near the spot was not looked at: the step's ground queries stayed used up, or the ground around
+    /// the spot stayed unloaded. Not "no room"; ask again.</summary>
     GroundNotLooked = 72,
     /// <summary><see cref="Pets.SetMaxHealth"/>: the pet's body has no health (the game's peaceful wildlife).</summary>
     NoHealth = 73,
