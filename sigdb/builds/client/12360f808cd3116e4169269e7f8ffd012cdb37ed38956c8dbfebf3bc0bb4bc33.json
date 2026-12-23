@@ -7418,6 +7418,9 @@
       }
     },
     "markers": {
+      "level": "static",
+      "date": "2026-12-23",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@markers/CustomPins.own": "static",
         "@markers/MapIconDraw.size": "static"

@@ -96,10 +96,10 @@
       ]
     },
     "@markers/CustomPins.own": {
-      "comment": "custom_map_markers_ui marks a player pin's entry as carrying its custom-pin handle: the byte after the handle, set on the player's own pins only",
+      "comment": "custom_map_markers_ui marks a player pin's entry as carrying its custom-pin handle: the byte after the handle, tested and set at the same offset on the player's own pins only",
       "find": [
         {
-          "pattern": "8B 83 A8 00 00 00 45 38 B8 {markers/entry.own_pin:d32} 75 08 41 C6 80 ?? ?? ?? ?? 01 41 89 80 ?? ?? ?? ?? 4C 8D 4B 20"
+          "pattern": "8B 83 A8 00 00 00 45 38 B8 {markers/entry.own_pin:d32} 75 08 41 C6 80 {markers/entry.own_pin:d32} 01 41 89 80 ?? ?? ?? ?? 4C 8D 4B 20"
         }
       ]
     },
@@ -242,7 +242,8 @@
       "comment": "the text view's length (u64), right after its pointer at markers/entry.label"
     },
     "markers/entry.own_pin": {
-      "comment": "a map entry's own-pin byte (1 on the player's own pins): the presence flag of the custom-pin handle"
+      "min_votes": 2,
+      "comment": "a map entry's own-pin byte (1 on the player's own pins): the presence flag of the custom-pin handle, tested and set at the same offset in @markers/CustomPins.own"
     },
     "markers/item.size": {
       "comment": "the draw item's size (f32), the one value markers/MapIconDraw derives the icon from"

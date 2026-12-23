@@ -36,10 +36,14 @@ class PinSizeDefinitions(unittest.TestCase):
     """What needs no exe: the fragment's shape, the composition and the qualification."""
 
     def test_the_feature_names_its_guards_and_constants(self):
-        feature = json.loads(FRAGMENT.read_text())["features"][FEATURE]
+        doc = json.loads(FRAGMENT.read_text())
+        feature = doc["features"][FEATURE]
         self.assertEqual(sorted(["markers/MapIconDraw", "@markers/CanvasItem.draw", "@markers/MapIconDraw.size",
                                  "@markers/CustomPins.own"]), sorted(feature["symbols"]))
         self.assertEqual(sorted(CONSTANTS), sorted(feature["constants"]))
+        self.assertEqual(2, doc["constants"]["markers/entry.own_pin"]["min_votes"])
+        own_pattern = doc["symbols"]["@markers/CustomPins.own"]["find"][0]["pattern"]
+        self.assertEqual(2, own_pattern.count("{markers/entry.own_pin:d32}"))
 
     def test_every_measured_client_is_qualified_with_its_values(self):
         builds = json.loads(FRAGMENT.read_text())["features"][FEATURE]["qualification"]["builds"]
