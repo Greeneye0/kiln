@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: taps (rules.resolveActorCollider before/after; creatureFlight.bodySweep shape; world.riderContact sweepHits)
+// gate: binder creatureState (taps: rules.resolveActorCollider before/after; creatureFlight.bodySweep shape; world.riderContact sweepHits)
 #include "flight_contact.h"
 
 #include <algorithm>
