@@ -30,6 +30,10 @@ public sealed unsafe class BodyOwnerTests
         return 0;
     }
 
+    // the body's side before it is the players' is read first
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGet(uint e, uint field, uint index, CreaturesNative.Value* v) => 0;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakePrefer(ulong owner, uint e, uint target, float seconds)
     {
@@ -72,6 +76,7 @@ public sealed unsafe class BodyOwnerTests
         var creatures = (CreaturesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(CreaturesNative.Table));
         var pets = (PetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(PetsNative.Table));
         creatures->Set = &FakeSet;
+        creatures->Get = &FakeGet;
         creatures->TargetPrefer = &FakePrefer;
         creatures->SendCommand = &FakeCommand;
         pets->Bind = &FakeBind;
