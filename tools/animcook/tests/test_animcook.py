@@ -339,6 +339,14 @@ class Graphs(Base):
         self.assertFalse(refused)  # it cooks today
         self.assertTrue(PS.check(nested, 1360)[2])  # a blend inside a blend did not cook before 33.28
         self.assertIsNone(PS.check(nested, 164)[1])
+        # a raw graph could hold one before, and may leave out fields: it is told, never refused
+        info, said, refused = PS.check(nested, 1360, raw=True)
+        self.assertEqual((info["most"], refused), (4, False))
+        self.assertIn("writes past its memory", said)
+        for broken, words in [({}, "no 'nodeDefinitions'"), ({"nodeDefinitions": [{"value": 4}], "rootNode": {"value": 1}}, "not written as")]:
+            info, said, refused = PS.check(broken, 164, raw=True)
+            self.assertEqual((info, refused), ({"room": 16}, False))
+            self.assertIn(words, said)
         # a node whose cost has not been read is named, not guessed
         self.node(flat, "SampleAnimationClip")[0]["type"] = "RotateBone"
         info, said, refused = PS.check(flat, 164)

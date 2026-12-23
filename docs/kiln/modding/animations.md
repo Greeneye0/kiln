@@ -307,6 +307,8 @@ Give it to each state of the gaits that should hand the stride on, and cut their
 same share of the length. It goes by shares, not seconds, so the clips may differ in length.
 Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
 state at its first picture.
+A state that a `then` leads into begins when the clip before it is at its end, so with `sync` it would begin near its own
+end: leave the key out there (by the rule above, not measured).
 
 #### A blend inside a blend
 
@@ -364,10 +366,10 @@ in, whatever its skeleton, and does not check the end: with 92 joints 29 poses f
 A clip costs one pose (two if it is additive). A blend by a number works out its two neighbouring items one after the
 other and holds the first meanwhile, so a blend of two clips costs two. A state machine costs one more than its deepest
 state, however many of its changes run at once (the game works them off one after the other), and one more again if a
-change has `"blendIn": 0`. A layer and a leg solver cost one more too. The cook counts the most a graph can need and puts it in its report (`poses`: `most`, `room`). It warns
-when fewer than three poses are left to spare. It refuses a graph that needs more than fit only when the graph has a blend
-inside a blend; every graph that cooked before still cooks. A `raw` graph with a node the count does not know is not
-counted, and the warning names the node.
+change has `"blendIn": 0`. A layer and a leg solver cost one more too. The cook counts the most a graph can need and puts
+it in its report (`poses`: `most`, `room`). It warns when fewer than three poses are left to spare. It refuses a graph
+that needs more than fit only when the graph has a blend inside a blend; every graph that cooked before still cooks. A
+`raw` graph is never refused for it, and one with a node the count does not know is not counted: the warning names it.
 
 **Foot solvers.** The cook adds none, and the game's solver has no strength setting, only `disableIK`. A graph that is
 given one after the cook can weaken it with a blend by a number of your own between the pose before the solver and the

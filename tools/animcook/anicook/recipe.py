@@ -426,7 +426,7 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
-        info["poses"], said, refused = PS.check(value, len(sk.names))
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
         if refused:
             raise RecipeError(f"graph {name}: {said}")
         if said:

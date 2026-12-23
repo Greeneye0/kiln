@@ -90,12 +90,18 @@ def new_shapes(value):
     return any(it["inputId"]["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "BlendSpace_1D" for it in n["value"]["items"])
 
 
-def check(value, joints):
-    """-> ({"most", "room"}, the message to say or None, whether the cook refuses)."""
+def check(value, joints, raw=False):
+    """-> ({"most", "room"}, the message to say or None, whether the cook refuses). raw: a graph the mod wrote node by node. It may leave out
+    fields (they are 0 in the game's bytes) and could hold a blend inside a blend before 0.2.0-dev.33.28: it is counted if it can be, never refused."""
     try:
         deep = most(value)
     except Unknown as e:
         return {"room": room(joints)}, f"poses: not counted, the graph holds {e}", False
+    except (KeyError, TypeError, AttributeError, RecursionError) as e:
+        if not raw:
+            raise
+        said = f"a node or the graph has no {e}" if isinstance(e, KeyError) else "its nodes are not written as tools/kfc decodes them"
+        return {"room": room(joints)}, f"poses: not counted, {said}", False
     info = {"most": deep, "room": room(joints)}
     if info["room"] - deep >= CLOSE:
         return info, None, False
@@ -103,4 +109,4 @@ def check(value, joints):
     message = (f"poses: up to {deep} stacked at once; {joints} joints have room for {info['room']}" +
                (". The game does not check: a creature that needs more writes past its memory" if over else ". Close to the end") +
                ". Fewer blends inside blends, layers or joints make room")
-    return info, message, over and new_shapes(value)
+    return info, message, over and not raw and new_shapes(value)
