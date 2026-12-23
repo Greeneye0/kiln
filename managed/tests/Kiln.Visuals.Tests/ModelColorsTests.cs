@@ -194,27 +194,27 @@ public sealed unsafe class ModelColorsTests : IDisposable
     [Fact]
     public void The_higher_priority_then_the_later_call_shows_and_the_get_says_whose()
     {
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
         Set(10, Red);
-        var shown = VisualsRuntime.ModelColorsOf(new EntityId(10))!;
+        var shown = Visuals.ModelColorsOf(new EntityId(10))!;
         Assert.True(shown.Mine);
         Assert.Equal(Red.Glow, shown.Colors.Glow);
         Assert.Null(shown.Colors.Duration);
 
         _mod = 202;
         Set(10, Blue with { Priority = -1 });
-        shown = VisualsRuntime.ModelColorsOf(new EntityId(10))!;
+        shown = Visuals.ModelColorsOf(new EntityId(10))!;
         Assert.False(shown.Mine);
         Assert.Equal(Red.Glow, shown.Colors.Glow);
 
         Set(10, Blue);  // the same priority as the first mod's: the later call
-        Assert.True(VisualsRuntime.ModelColorsOf(new EntityId(10))!.Mine);
+        Assert.True(Visuals.ModelColorsOf(new EntityId(10))!.Mine);
         Clear(10);
-        shown = VisualsRuntime.ModelColorsOf(new EntityId(10))!;
+        shown = Visuals.ModelColorsOf(new EntityId(10))!;
         Assert.False(shown.Mine);
         Assert.Equal(Red.Glow, shown.Colors.Glow);
         VisualsRuntime.OnOwnerUnloaded(101);
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
     }
 
     [Fact]
@@ -223,14 +223,14 @@ public sealed unsafe class ModelColorsTests : IDisposable
         Set(10, Red);
         _mod = 202;
         Set(10, Blue with { Duration = TimeSpan.FromSeconds(2), FadeSeconds = 0.5f });
-        Assert.Equal(TimeSpan.FromSeconds(2), VisualsRuntime.ModelColorsOf(new EntityId(10))!.Colors.Duration);
+        Assert.Equal(TimeSpan.FromSeconds(2), Visuals.ModelColorsOf(new EntityId(10))!.Colors.Duration);
         Steps(20);
-        Assert.Equal(TimeSpan.FromSeconds(1), VisualsRuntime.ModelColorsOf(new EntityId(10))!.Colors.Duration);
+        Assert.Equal(TimeSpan.FromSeconds(1), Visuals.ModelColorsOf(new EntityId(10))!.Colors.Duration);
         _host.Take();
         Steps(20);
         var told = Assert.Single(_host.Take());
         Assert.Equal((10u, Rgb(255, 0, 0), (ushort)500, false), (told.EntityId, told.Glow, told.FadeMs, told.IsClear));
-        Assert.False(VisualsRuntime.ModelColorsOf(new EntityId(10))!.Mine);
+        Assert.False(Visuals.ModelColorsOf(new EntityId(10))!.Mine);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
             Steps(1);
         }
         Assert.Empty(_host.Take());
-        Assert.Equal(new ModelPulse(0.2f, 1f), VisualsRuntime.ModelColorsOf(new EntityId(10))!.Colors.Pulse);
+        Assert.Equal(new ModelPulse(0.2f, 1f), Visuals.ModelColorsOf(new EntityId(10))!.Colors.Pulse);
     }
 
     [Fact]
@@ -291,15 +291,15 @@ public sealed unsafe class ModelColorsTests : IDisposable
         var told = _host.Take();
         Assert.Equal([10u, 20u], told.Select(r => r.EntityId).Order());
         Assert.All(told, r => Assert.True(r.IsClear));
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(20)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(20)));
 
         // a call that finds another life takes nothing over from the old one
         Set(30, Red with { Priority = 10 });
         _host.Alive[30] = 2;
         _mod = 202;
         Set(30, Blue);
-        Assert.True(VisualsRuntime.ModelColorsOf(new EntityId(30))!.Mine);
+        Assert.True(Visuals.ModelColorsOf(new EntityId(30))!.Mine);
     }
 
     [Fact]
@@ -307,14 +307,14 @@ public sealed unsafe class ModelColorsTests : IDisposable
     {
         Set(40, Red);
         Steps(20);
-        Assert.NotNull(VisualsRuntime.ModelColorsOf(new EntityId(40)));
+        Assert.NotNull(Visuals.ModelColorsOf(new EntityId(40)));
         _host.Alive[40] = 3;  // it is there now
         Steps(200);
-        Assert.NotNull(VisualsRuntime.ModelColorsOf(new EntityId(40)));
+        Assert.NotNull(Visuals.ModelColorsOf(new EntityId(40)));
 
         Set(50, Red);
         Steps(120);
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(50)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(50)));
     }
 
     [Fact]
@@ -354,14 +354,14 @@ public sealed unsafe class ModelColorsTests : IDisposable
         Assert.Equal(1f, entry.Glow[0]);
         Assert.Equal(128 / 255f, entry.Glow[1]);
         Assert.Equal((1000u, 500u), (entry.PulseMs, entry.PulsePhaseMs));
-        var shown = VisualsRuntime.ModelColorsOf(new EntityId(10))!;
+        var shown = Visuals.ModelColorsOf(new EntityId(10))!;
         Assert.False(shown.Mine);
         Assert.Equal(new Color(255, 128, 0), shown.Colors.Glow);
 
         var delta = ModelColorsWire.Encode([ModelColorsRecord.Clear(10, 400)], reset: false, 64 * 1024);
         Assert.True(VisualsRuntime.OnModelColorsMessage(false, ModelColorsWire.MsgDelta, delta[0]));
         Assert.Contains((10u, 400u), _host.Cleared);
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
 
         Assert.False(VisualsRuntime.OnModelColorsMessage(false, ModelColorsWire.MsgDelta, [9, 9]));
         Assert.False(VisualsRuntime.OnModelColorsMessage(true, ModelColorsWire.MsgDelta, delta[0]));
@@ -369,7 +369,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
         _host.ClientWorldSession = 2;
         VisualsRuntime.PumpModelColorsClient();
         Assert.Empty(_host.Drawn);
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(20)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(20)));
     }
 
     [Fact]
@@ -385,7 +385,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
         _host.ServerWorldSession = 2;
         VisualsRuntime.PumpModelColors();
         Assert.Empty(_host.Drawn);
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
     }
 
     [Fact]
@@ -435,11 +435,11 @@ public sealed unsafe class ModelColorsTests : IDisposable
         Steps(1);
         Set(10, Red);
         VisualsRuntime.OnModelColorsServerStopping();
-        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        Assert.Null(Visuals.ModelColorsOf(new EntityId(10)));
         _host.ServerWorldSession = 2;
         Set(20, Blue);
         Steps(1);
-        Assert.NotNull(VisualsRuntime.ModelColorsOf(new EntityId(20)));
+        Assert.NotNull(Visuals.ModelColorsOf(new EntityId(20)));
     }
 
     [Fact]

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Colour and glow of one creature's own model (Visuals.SetModelColors, since 0.2.0-dev.33.28): the public types and calls.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>Colour and glow of one creature's own model (<see cref="Visuals.SetModelColors"/>). Both colours are
@@ -87,9 +90,10 @@ public static partial class Visuals
     public static void ClearModelColors(EntityId entity, float fadeSeconds = 0f) => VisualsRuntime.ClearModelColors(entity, fadeSeconds);
 
     /// <summary>The colours that show on <paramref name="entity"/> now, and whether they are the calling mod's; null when
-    /// it is drawn as the game draws it. On a joined client: what the server sent. Any thread. Since
-    /// 0.2.0-dev.33.28.</summary>
+    /// it is drawn as the game draws it. On a joined client: what the server sent. A late call
+    /// (code of a mod that already unloaded) answers null. Any thread. Since 0.2.0-dev.33.28.</summary>
     /// <param name="entity">The creature or object.</param>
     [AnyThread]
-    public static ShownModelColors? ModelColorsOf(EntityId entity) => VisualsRuntime.ModelColorsOf(entity);
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: whose colours are "mine"
+    public static ShownModelColors? ModelColorsOf(EntityId entity) => VisualsRuntime.ModelColorsOf(entity, Assembly.GetCallingAssembly());
 }

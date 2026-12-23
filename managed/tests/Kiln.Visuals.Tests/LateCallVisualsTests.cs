@@ -130,6 +130,7 @@ public sealed class LateCallVisualsTests : IDisposable
         try { Visuals.SetModelColors(Player, colors); }
         finally { ModContext.CurrentMod = previous; }
         LateCalls.LateCall(NewMod(7403), () => Visuals.ClearModelColors(Player), State);
+        LateCalls.LateCall(NewMod(7404), () => Assert.Null(Visuals.ModelColorsOf(Player)), State);
         Assert.Equal(colors.Glow, Visuals.ModelColorsOf(Player)!.Colors.Glow);
     }
 

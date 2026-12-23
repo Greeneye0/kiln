@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Model colours (0.2.0-dev.33.28): the server's layers by entity and mod, which of them shows, its end, a creature that is
 // gone, kiln:visuals_colors v1 to the other players, and kiln.render's model_colors_* on the clients that draw.
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -369,10 +370,10 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
-    internal static ShownModelColors? ModelColorsOf(EntityId entity)
+    internal static ShownModelColors? ModelColorsOf(EntityId entity, Assembly calling)
     {
-        if (entity.IsNone) return null;
-        var caller = CallerOwnerOverride?.Invoke() ?? ModContext.CurrentMod?.Owner ?? 0;
+        if (!ModContext.TryReader("Visuals.ModelColorsOf", calling, out var reader) || entity.IsNone) return null;
+        var caller = CallerOwnerOverride?.Invoke() ?? reader?.Owner ?? 0;
         lock (StateLock)
         {
             if (_colorsHost.IsClient && !_colorsHost.IsHosting)
