@@ -55,10 +55,20 @@ inline KilnResult place(const std::string& id, uintptr_t target, void* fn, void*
 }
 inline void revoke(KilnHandle link) { g_hooks->revoke(link); }
 #endif
+#ifdef KILN_GREENEYE_HAS_HELD_CALL
+inline KilnResult redirect(const std::string& id, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
+    const auto it = g_owners.find(id);
+    return kgreeneye::RedirectHeld(g_hooks, it == g_owners.end() ? 3 : it->second, site, from, to, now);
+}
+#endif
 inline void wire(const KilnHooksApi* hooks) {
     g_hooks = hooks;
 #ifdef KILN_GREENEYE_HAS_CHAIN
+#ifdef KILN_GREENEYE_HAS_HELD_CALL
+    static const hot::ChainFns fns{&place, &revoke, &redirect};
+#else
     static const hot::ChainFns fns{&place, &revoke};
+#endif
     hot::SetChain(&fns);
 #endif
 }

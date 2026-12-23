@@ -12,8 +12,11 @@
 // scenarios run Greeneye's own jump, and the ones that pin the chain fail ("red").
 #include "../src/hot.cpp"
 
+#include <array>
 #include <atomic>
 #include <thread>
+
+#include "nlohmann/json.hpp"
 
 #include "chain_host.h"
 #include "kiln_hook.hpp"
@@ -54,7 +57,7 @@ std::string utc_now() { return "2026-01-01T00:00:00Z"; }
 // The game: functions with unwind data (the real game's have it, and a Greeneye hook is chained only at one that does),
 // each with a call site that calls it directly (E8 rel32).
 namespace {
-std::atomic<int> g_real[24];  // how often game function K really ran
+std::atomic<int> g_real[48];  // how often game function K really ran
 }
 extern "C" {
 __declspec(noinline) uint64_t touch(uint64_t v) { return v ^ 0x5A5Aull; }
@@ -62,7 +65,8 @@ __declspec(noinline) uint64_t touch(uint64_t v) { return v ^ 0x5A5Aull; }
     __declspec(noinline) uint64_t game##K(uint64_t a, uint64_t b) { ++g_real[K]; return touch(a * 7 + b + K) + K; }  \
     __declspec(noinline) uint64_t site##K(uint64_t a, uint64_t b) { return game##K(a, b) + 1; }
 GAME(1) GAME(2) GAME(3) GAME(4) GAME(5) GAME(6) GAME(7) GAME(8) GAME(9) GAME(10) GAME(11) GAME(12) GAME(13) GAME(14)
-GAME(15) GAME(16) GAME(17) GAME(18) GAME(19) GAME(20)
+GAME(15) GAME(16) GAME(17) GAME(18) GAME(19) GAME(20) GAME(21) GAME(22) GAME(23) GAME(24) GAME(25) GAME(26) GAME(27)
+GAME(28) GAME(29)
 }
 // A function Greeneye's loader finds by the pattern of the game's UiCommandLoop (hot::InstallSafePoint), and one with a long
 // body of nops that is never run (a place inside a function to hook).
@@ -130,9 +134,43 @@ game_never:
     .seh_endproc
     .att_syntax
 )");
+// A call site of game29 whose layout is fixed, for the refusals: a 3-byte instruction, the call, then a 4-byte one. A Kiln
+// link at game_cover_mov takes the call with it (its jump covers more than the mov); game_cover_after is no call.
+asm(R"(
+    .intel_syntax noprefix
+    .text
+    .p2align 4
+    .globl game_cover_site
+    .def game_cover_site
+    .scl 2
+    .type 32
+    .endef
+game_cover_site:
+    .seh_proc game_cover_site
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+    .globl game_cover_mov
+game_cover_mov:
+    mov rax, rcx
+    .globl game_cover_call
+game_cover_call:
+    call game29
+    .globl game_cover_after
+game_cover_after:
+    add rax, 1
+    add rsp, 40
+    ret
+    .seh_endproc
+    .att_syntax
+)");
 extern "C" {
 void game_ui_loop(void* app);
 void game_never();
+uint64_t game_cover_site(uint64_t a, uint64_t b);
+void game_cover_mov();
+void game_cover_call();
+void game_cover_after();
 }
 
 namespace {
@@ -140,9 +178,12 @@ using Fn = uint64_t (*)(uint64_t, uint64_t);
 uint8_t* const g_game[] = {nullptr, (uint8_t*)&game1, (uint8_t*)&game2, (uint8_t*)&game3, (uint8_t*)&game4, (uint8_t*)&game5,
                            (uint8_t*)&game6, (uint8_t*)&game7, (uint8_t*)&game8, (uint8_t*)&game9, (uint8_t*)&game10,
                            (uint8_t*)&game11, (uint8_t*)&game12, (uint8_t*)&game13, (uint8_t*)&game14, (uint8_t*)&game15,
-                           (uint8_t*)&game16, (uint8_t*)&game17, (uint8_t*)&game18, (uint8_t*)&game19, (uint8_t*)&game20};
+                           (uint8_t*)&game16, (uint8_t*)&game17, (uint8_t*)&game18, (uint8_t*)&game19, (uint8_t*)&game20,
+                           (uint8_t*)&game21, (uint8_t*)&game22, (uint8_t*)&game23, (uint8_t*)&game24, (uint8_t*)&game25,
+                           (uint8_t*)&game26, (uint8_t*)&game27, (uint8_t*)&game28, (uint8_t*)&game29};
 const Fn g_site[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11, &site12,
-                     &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20};
+                     &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22, &site23, &site24,
+                     &site25, &site26, &site27, &site28, &site29};
 uintptr_t at(int k) { return reinterpret_cast<uintptr_t>(g_game[k]); }
 // What game function K gives for (a, b), and what its call site gives.
 uint64_t want(int k, uint64_t a, uint64_t b) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
@@ -251,6 +292,11 @@ KilnResult KILN_CALL t_code_state(uintptr_t address, size_t, uint32_t* state, ui
     *generation = 0;
     return KILN_OK;
 }
+#ifdef KILN_GREENEYE_HAS_HELD_CALL
+KilnResult KILN_CALL t_redirect_call(KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
+    return chain::redirect_call(owner, site, from, to, now);
+}
+#endif
 KilnHooksApi make_hooks() {
     KilnHooksApi t{};
     t.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
@@ -258,6 +304,9 @@ KilnHooksApi make_hooks() {
     t.revoke = &t_revoke;
     t.stats = &t_stats;
     t.code_state = &t_code_state;
+#ifdef KILN_GREENEYE_HAS_HELD_CALL
+    t.redirect_call = &t_redirect_call;
+#endif
     return t;
 }
 const KilnHooksApi g_hooks_table = make_hooks();
@@ -576,6 +625,308 @@ void scenario_threads() {
           "both generations' detours ran for some of the calls, never more than the calls",
           std::to_string(D<20>::calls.load()) + " + " + std::to_string(D<21>::calls.load()));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 10.. Calls a Kiln hook holds (docs/kiln/engines/greeneye.md "A call Kiln hooks too"): a Kiln mid link on the game's call
+// itself, as ui.itemViewerWindow#place and ui.backpackScreen#collectSlots, and a Greeneye mod that redirects that call.
+
+// The Kiln link: counts, notes the first argument it saw, and marks the trace.
+template <int K>
+struct M {
+    static inline KilnHandle handle = 0;
+    static inline std::atomic<int> calls{0};
+    static inline std::atomic<uint64_t> rcx{0};
+    static void KILN_CALL fn(KilnRegisters* regs, void*) {
+        ++calls;
+        rcx = regs->rcx;
+        std::lock_guard lock(g_trace_mutex);
+        g_trace += 'K';
+    }
+    static bool install(uintptr_t target) {
+        chain::Order o;
+        o.label = "kiln/tap";
+        return chain::install_mid(1, target, o, &fn, nullptr, &handle) == KILN_OK;
+    }
+    static bool install(const uint8_t* target) { return install(reinterpret_cast<uintptr_t>(target)); }
+};
+
+// GreeneyeModStart's redirectCall of `call` to D<K>.
+template <int K>
+bool redirect(const GreeneyeHost* h, uint8_t* call) {
+    D<K>::token = h->token;
+    D<K>::orig = reinterpret_cast<Fn>(h->redirectCall(call, reinterpret_cast<void*>(&D<K>::fn)));
+    return D<K>::orig != nullptr;
+}
+using Bytes = std::array<uint8_t, 5>;
+Bytes live5(const uint8_t* p) {
+    Bytes b;
+    std::memcpy(b.data(), p, b.size());
+    return b;
+}
+Bytes file5(const uint8_t* p) {
+    Bytes b;
+    std::memcpy(b.data(), g_text_file.data() + (p - g_text), b.size());
+    return b;
+}
+Bytes read5(const uint8_t* p) {  // what a mod's host->read gives
+    Bytes b{};
+    hot::ReadForTest(p, b.data(), b.size());
+    return b;
+}
+std::string hex5(const Bytes& b) {
+    char text[24];
+    std::snprintf(text, sizeof text, "%02x %02x %02x %02x %02x", b[0], b[1], b[2], b[3], b[4]);
+    return text;
+}
+// Calls site K and checks: the game ran once, the value is its own plus 1000 a detour, and the trace.
+template <int K>
+void call_site_check(const char* what, const std::string& trace, int detours) {
+    {
+        std::lock_guard lock(g_trace_mutex);
+        g_trace.clear();
+    }
+    const int real = g_real[K];
+    const uint64_t v = g_site[K](2, 3);
+    std::string got;
+    {
+        std::lock_guard lock(g_trace_mutex);
+        got = g_trace;
+    }
+    check(v == want(K, 2, 3) + 1000u * detours + 1 && g_real[K] == real + 1 && got == trace, what,
+          "ran " + got + ", the game " + std::to_string(g_real[K] - real) + " time(s)");
+}
+// hooks.json names `owner` as redirecting the call of the target at `site`.
+bool named_on(const uint8_t* site, const std::string& owner) {
+    const auto doc = nlohmann::json::parse(chain::map_text({}, "test"));
+    char rva[32];
+    std::snprintf(rva, sizeof rva, "0x%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(site) - g_image_lo));
+    for (const auto& t : doc["targets"])
+        if (t["rva"].is_string() && t["rva"].get<std::string>() == rva && t.contains("callRedirects"))
+            for (const auto& o : t["callRedirects"])
+                if (o.get<std::string>() == owner) return true;
+    return false;
+}
+bool kiln_logged(const std::string& part, const std::string& also) {
+    std::lock_guard lock(g_log_mutex);
+    for (const auto& l : g_log)
+        if (l.find(part) != std::string::npos && l.find(also) != std::string::npos) return true;
+    return false;
+}
+
+// 10. Kiln's link is on the call first (the report: Wayfarer 0.2.0), then the mod redirects it
+void scenario_held_kiln_first() {
+    std::puts("== 10 a call Kiln holds: Kiln first");
+    uint8_t* const call = site_call(21);
+    check(M<21>::install(call) && *call == 0xE9, "a Kiln mid link is on the game's call");
+    const Bytes held = live5(call);
+    gh::g_owners["p"] = 31;
+    gh::Mod mod("p");
+    D<30>::tag = 'P';
+    check(mod.start([](const GreeneyeHost* h) { return redirect<30>(h, site_call(21)); }), "the mod redirects the call");
+    check(D<30>::orig == reinterpret_cast<Fn>(at(21)), "what it calls on is the game's function");
+    call_site_check<21>("Kiln's link runs, then the call goes to the detour, then the game", "KP", 1);
+    check(M<21>::rcx == 2, "Kiln's link reads the call's arguments", std::to_string(M<21>::rcx.load()));
+    check(live5(call) == held, "nothing was written into Kiln's jump", hex5(live5(call)));
+    check(read5(call) == file5(call), "read gives the game's bytes", hex5(read5(call)));
+    const Bytes f = file5(call);
+    char pattern[24];
+    std::snprintf(pattern, sizeof pattern, "%02X %02X %02X %02X %02X", f[0], f[1], f[2], f[3], f[4]);
+    check(hot::FindForTest(pattern) == call, "find still finds the game's call under Kiln's jump", pattern);
+    check(named_on(call, "greeneye:p"), "hooks.json names the mod on the site");
+    check(kiln_logged("greeneye:p", "kiln/tap"), "kiln.log says the mod redirects the call behind Kiln's hook");
+    check(kgreeneye::logged("p: 1 call(s) redirected behind a Kiln hook"), "the start says so");
+
+    D<31>::tag = 'Q';
+    check(mod.reload([](const GreeneyeHost* h) { return redirect<31>(h, site_call(21)); }), "the mod reloads");
+    check(D<31>::orig == D<30>::orig, "the new generation calls on the same place");
+    call_site_check<21>("the new generation's detour runs", "KQ", 1);
+    check(!mod.reload([](const GreeneyeHost* h) {
+              redirect<30>(h, site_call(21));
+              return false;
+          }),
+          "a reload that does not start is declined");
+    call_site_check<21>("the generation before keeps running", "KQ", 1);
+
+    check(chain::revoke(M<21>::handle) == KILN_OK && chain::chain_of(reinterpret_cast<uintptr_t>(call)).empty(),
+          "every Kiln link on the call is removed");
+    call_site_check<21>("the redirect stays without them", "Q", 1);
+    check(M<21>::install(call), "the Kiln link is added again");
+    call_site_check<21>("both run again", "KQ", 1);
+    chain::revoke_owner(31);
+    call_site_check<21>("revoking the mod's owner leaves its redirect", "KQ", 1);
+    check(live5(call) == held, "Kiln's jump is as it was", hex5(live5(call)));
+}
+
+// 11. The mod redirects first, Kiln's link comes later
+void scenario_held_mod_first() {
+    std::puts("== 11 a call Kiln holds: the mod first");
+    uint8_t* const call = site_call(22);
+    gh::g_owners["q"] = 32;
+    gh::Mod mod("q");
+    D<32>::tag = 'P';
+    check(mod.start([](const GreeneyeHost* h) { return redirect<32>(h, site_call(22)); }) && *call == 0xE8,
+          "the mod redirects the call");
+    check(M<22>::install(call) && *call == 0xE9, "Kiln's mid link takes the redirected call");
+    const Bytes held = live5(call);
+    call_site_check<22>("Kiln's link runs, then the detour, then the game", "KP", 1);
+    check(read5(call) == file5(call), "read gives the game's bytes under Kiln's jump", hex5(read5(call)));
+    check(named_on(call, "greeneye:q"), "hooks.json names the mod on the site");
+    D<33>::tag = 'Q';
+    check(mod.reload([](const GreeneyeHost* h) { return redirect<33>(h, site_call(22)); }), "the mod reloads");
+    call_site_check<22>("the new generation's detour runs", "KQ", 1);
+    check(live5(call) == held, "the reload wrote nothing into Kiln's jump", hex5(live5(call)));
+}
+
+// 12. Two mods redirect one call, with and without a Kiln link, in every order; the newer mod runs first
+template <int Site, int A, int B, int A2>
+void two_mods(const char* order, char a_id, char b_id) {
+    const std::string name = std::string("order ") + order;
+    std::printf("-- %s\n", name.c_str());
+    static const std::string ida(1, a_id), idb(1, b_id);
+    gh::g_owners[ida] = 100 + Site * 2;
+    gh::g_owners[idb] = 101 + Site * 2;
+    gh::Mod first(ida.c_str()), second(idb.c_str());
+    D<A>::tag = 'a';
+    D<B>::tag = 'b';
+    D<A2>::tag = 'c';
+    bool kiln = false;
+    for (const char* step = order; *step; ++step) {
+        if (*step == 'K') {
+            kiln = true;
+            check(M<Site>::install(site_call(Site)), (name + ": Kiln's link").c_str());
+        } else if (*step == 'A') {
+            check(first.start([](const GreeneyeHost* h) { return redirect<A>(h, site_call(Site)); }),
+                  (name + ": the first mod").c_str());
+        } else {
+            check(second.start([](const GreeneyeHost* h) { return redirect<B>(h, site_call(Site)); }),
+                  (name + ": the second mod").c_str());
+        }
+    }
+    const std::string k = kiln ? "K" : "";
+    call_site_check<Site>((name + ": both detours and the game once").c_str(), k + "ba", 2);
+    check(first.reload([](const GreeneyeHost* h) { return redirect<A2>(h, site_call(Site)); }),
+          (name + ": the first mod reloads").c_str());
+    call_site_check<Site>((name + ": its new detour, behind the second mod's").c_str(), k + "bc", 2);
+    check(second.reload([](const GreeneyeHost* h) { return redirect<B>(h, site_call(Site)); }),
+          (name + ": the second mod reloads").c_str());
+    call_site_check<Site>((name + ": both still run").c_str(), k + "bc", 2);
+    check(read5(site_call(Site)) == file5(site_call(Site)), (name + ": read gives the game's bytes").c_str(),
+          hex5(read5(site_call(Site))));
+    if (kiln)
+        check(named_on(site_call(Site), "greeneye:" + ida) && named_on(site_call(Site), "greeneye:" + idb),
+              (name + ": hooks.json names both").c_str());
+}
+void scenario_held_two_mods() {
+    std::puts("== 12 two mods on one call");
+    two_mods<23, 34, 35, 36>("KAB", 'r', 's');
+    two_mods<24, 37, 38, 39>("AKB", 't', 'u');
+    two_mods<25, 40, 41, 42>("ABK", 'v', 'w');
+    two_mods<26, 43, 44, 45>("AB", 'x', 'y');
+}
+
+// 13. Only a real call rel32 at exactly that address: everything else is refused, with a line that names who holds it
+void scenario_held_refusals() {
+    std::puts("== 13 refusals");
+    auto* const mov = reinterpret_cast<uint8_t*>(&game_cover_mov);
+    auto* const covered = reinterpret_cast<uint8_t*>(&game_cover_call);
+    auto* const after = reinterpret_cast<uint8_t*>(&game_cover_after);
+    check(M<29>::install(mov), "a Kiln link just before a call takes the call with it");
+    const Bytes under = live5(covered);
+    gh::g_owners["z1"] = 61;
+    {
+        gh::Mod mod("z1");
+        D<46>::tag = 'z';
+        check(!mod.start([](const GreeneyeHost* h) { return redirect<46>(h, reinterpret_cast<uint8_t*>(&game_cover_call)); }),
+              "a call inside what Kiln's jump replaced is refused");
+        check(live5(covered) == under, "nothing was written", hex5(live5(covered)));
+        check(kiln_logged("greeneye:z1 cannot redirect a call", "kiln/tap"), "kiln.log names who holds the place");
+        check(kgreeneye::logged("z1: cannot redirect the call"), "and the loader's line names the mod");
+    }
+    check(M<28>::install(after), "a Kiln link on an instruction that is no call");
+    const Bytes jump = live5(after);
+    gh::g_owners["z2"] = 62;
+    {
+        gh::Mod mod("z2");
+        check(!mod.start([](const GreeneyeHost* h) { return redirect<46>(h, reinterpret_cast<uint8_t*>(&game_cover_after)); }),
+              "redirecting it is refused");
+        check(live5(after) == jump && kiln_logged("greeneye:z2 cannot redirect a call", "kiln/tap"), "nothing written, named");
+    }
+    gh::g_owners["z3"] = 63;
+    {
+        gh::Mod mod("z3");
+        check(!mod.start([](const GreeneyeHost* h) { return redirect<46>(h, reinterpret_cast<uint8_t*>(&game_never) + 16); }),
+              "a place where the game has no call is refused");
+        check(kgreeneye::logged("z3: cannot redirect the call") && kgreeneye::logged("the game's own code has no call there"),
+              "and the loader's line says so");
+    }
+    {
+        std::lock_guard lock(g_trace_mutex);
+        g_trace.clear();
+    }
+    const int real = g_real[29];
+    check(game_cover_site(2, 3) == want(29, 2, 3) + 1 && g_real[29] == real + 1 && D<46>::calls == 0,
+          "the site runs as the game made it");
+}
+
+// 14. Threads call the site while the redirect goes in behind Kiln's link and while a reload swaps
+void scenario_held_threads() {
+    std::puts("== 14 threads on a call Kiln holds");
+    check(M<27>::install(site_call(27)), "a Kiln mid link is on the call");
+    gh::g_owners["o"] = 64;
+    gh::Mod mod("o");
+    D<47>::tag = '1';
+    D<48>::tag = '2';
+    static std::atomic<bool> stop{false};
+    static std::atomic<int> issued{0}, wrong{0};
+    stop = false;
+    issued = 0;
+    wrong = 0;
+    const int real = g_real[27], taps = M<27>::calls;
+    std::vector<std::thread> callers;
+    for (int t = 0; t < 4; ++t)
+        callers.emplace_back([] {
+            while (!stop) {
+                const uint64_t v = site27(3, 4);
+                if (v != want(27, 3, 4) + 1 && v != want(27, 3, 4) + 1001) ++wrong;
+                ++issued;
+            }
+        });
+    while (issued < 200) Sleep(1);
+    const bool a = mod.start([](const GreeneyeHost* h) { return redirect<47>(h, site_call(27)); });
+    const int first = issued;
+    while (issued < first + 300) Sleep(1);
+    const bool b = mod.reload([](const GreeneyeHost* h) { return redirect<48>(h, site_call(27)); });
+    const int second = issued;
+    while (issued < second + 300) Sleep(1);
+    stop = true;
+    for (auto& t : callers) t.join();
+    check(a && b, "the mod starts and reloads while four threads call the site");
+    check(g_real[27] - real == issued.load() && M<27>::calls - taps == issued.load() && wrong == 0,
+          "every call ran Kiln's link and the game once, with the game's value",
+          std::to_string(g_real[27] - real) + " game, " + std::to_string(M<27>::calls - taps) + " link, " +
+              std::to_string(issued.load()) + " calls, " + std::to_string(wrong.load()) + " wrong");
+    check(D<47>::calls > 0 && D<48>::calls > 0, "both generations' detours ran",
+          std::to_string(D<47>::calls.load()) + " + " + std::to_string(D<48>::calls.load()));
+}
+
+// 15. Kiln hooks the call while the mod is still starting (after its redirectCall, before anything is written)
+void scenario_held_during_start() {
+    std::puts("== 15 Kiln takes the call while the mod starts");
+    uint8_t* const call = site_call(28);
+    gh::g_owners["y1"] = 65;
+    gh::Mod mod("y1");
+    D<49>::tag = 'P';
+    static Bytes held;
+    check(mod.start([](const GreeneyeHost* h) {
+              if (!redirect<49>(h, site_call(28)) || !M<20>::install(site_call(28))) return false;
+              held = live5(site_call(28));
+              return true;
+          }),
+          "the mod starts");
+    check(live5(call) == held, "the plugin wrote nothing into Kiln's jump", hex5(live5(call)));
+    call_site_check<28>("Kiln's link runs, then the detour, then the game", "KP", 1);
+    check(named_on(call, "greeneye:y1"), "hooks.json names the mod on the site");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -607,7 +958,10 @@ int main(int argc, char** argv) {
                      {"reload-same", scenario_reload_same_place}, {"reload-new", scenario_reload_new_place},
                      {"declined", scenario_declined_start},   {"ordering", scenario_ordering},
                      {"fallbacks", scenario_fallbacks},       {"redirect", scenario_redirect_call},
-                     {"threads", scenario_threads}};
+                     {"threads", scenario_threads},             {"held-kiln-first", scenario_held_kiln_first},
+                     {"held-mod-first", scenario_held_mod_first}, {"held-two-mods", scenario_held_two_mods},
+                     {"held-refusals", scenario_held_refusals}, {"held-threads", scenario_held_threads},
+                     {"held-during-start", scenario_held_during_start}};
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {
