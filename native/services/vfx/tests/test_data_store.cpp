@@ -216,6 +216,8 @@ void late() {
     {
         ds::Watch watch;
         Bits pending;
+        watch.hold(100);
+        tick(watch, 100, use, Bits{}, {1});  // the gate is open
         pending.set(3);
         tick(watch, 1000, use, pending, {1});
         pending.clear(3);
@@ -223,6 +225,7 @@ void late() {
         pending.set(3);
         tick(watch, 1500, use, pending, {1});
         check(tick(watch, 2999, use, pending, {1}).late.empty(), "pending at every tick: a gap starts it again");
+        check(tick(watch, 3000, use, pending, {1}).late == std::vector<uint32_t>{3}, "(late 1,500 ms after the gap)");
     }
     {
         ds::Watch watch;
