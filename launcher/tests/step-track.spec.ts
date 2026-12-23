@@ -83,7 +83,7 @@ test("a task's track follows its progress and its end: failed and canceled keep 
   await expect(tasks.nth(5).locator(".k-step")).toHaveClass([CANCEL, WAIT, WAIT]);
   // tasks have a fraction, not real steps: named by the task, no "step n of m" claimed
   const bar = tasks.nth(1).getByRole("progressbar");
-  await expect(bar).toHaveAttribute("aria-label", "Cook mods");
+  await expect(bar).toHaveAttribute("aria-label", "Cooking mods");
   // ... but the task's own fraction is the bar's value
   await expect(bar).toHaveAttribute("aria-valuenow", "55");
   await expect(bar).toHaveAttribute("aria-valuemax", "100");
@@ -91,7 +91,7 @@ test("a task's track follows its progress and its end: failed and canceled keep 
   await expect(tasks.nth(1).locator(".k-steps-tip")).toHaveCount(0);
   // no fraction yet: no value at all (an indeterminate bar)
   await expect(tasks.nth(2).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
-  await expect(tasks.nth(4)).toHaveAttribute("aria-label", "Install Kiln: Failed");
+  await expect(tasks.nth(4)).toHaveAttribute("aria-label", "Installing Kiln: Failed");
 });
 
 for (const theme of THEMES) {

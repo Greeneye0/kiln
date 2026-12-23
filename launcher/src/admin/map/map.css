@@ -49,6 +49,26 @@
 .ka-map-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 15px; color: var(--k-text-2); margin-bottom: 8px; }
 .ka-map-tools label, .ka-map-look label, .ka-map-inline { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--k-text-1); cursor: pointer; }
 .ka-map-tools select, .ka-map-look select { background: var(--k-well); border: 0; box-shadow: inset 0 0 0 1px var(--k-line-strong); border-radius: var(--k-radius-s); padding: 2px 6px; color: var(--k-text-1); font: inherit; }
+/* dual-thumb sliding chest-level range filter (5..50): header with live numeric readout + inline Reset, full-width rail */
+.ka-map-lv { flex: 1 1 100%; min-width: 0; display: grid; gap: 2px; cursor: default; }
+.ka-map-lv-head { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--k-text-1); }
+.ka-map-lv-val { margin-left: auto; font: 500 13.5px/1 var(--k-font-mono); color: var(--k-text-2); font-variant-numeric: tabular-nums; }
+.ka-map-lv.active .ka-map-lv-val { color: var(--k-gold-400); }
+.ka-map-lv-slider { position: relative; height: 20px; display: flex; align-items: center; cursor: pointer; touch-action: none; user-select: none; }
+.ka-map-lv-rail { position: absolute; left: 0; right: 0; top: 50%; height: 4px; transform: translateY(-50%); border-radius: 999px; background: var(--k-bg-3); box-shadow: inset 0 0 0 1px var(--k-line); pointer-events: none; }
+.ka-map-lv-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, var(--k-ember-500), var(--k-ember-400)); }
+.ka-map-lv.active .ka-map-lv-fill { background: linear-gradient(90deg, var(--k-ember-500), var(--k-gold-400)); }
+.ka-map-lv-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
+.ka-map-lv-thumb { position: absolute; top: 50%; width: 16px; height: 16px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--k-text-0);
+  box-shadow: 0 0 0 3px #0d0907, 0 1px 3px rgba(0, 0, 0, .65); pointer-events: none; transition: transform .12s, box-shadow .12s; }
+.ka-map-lv-thumb.min { z-index: 2; }
+.ka-map-lv-thumb.max { z-index: 3; }
+.ka-map-lv-thumb.min.top { z-index: 4; }
+.ka-map-lv-slider:hover .ka-map-lv-thumb { box-shadow: 0 0 0 2px #0d0907, 0 0 0 3px var(--k-line-hot), 0 1px 4px rgba(0, 0, 0, .7); }
+.ka-map-lv-slider[data-drag="min"] .ka-map-lv-thumb.min,
+.ka-map-lv-slider[data-drag="max"] .ka-map-lv-thumb.max { z-index: 5; transform: translate(-50%, -50%) scale(1.12); box-shadow: 0 0 0 2px #0d0907, 0 0 0 4px var(--k-ember-400); }
+.ka-map-lv-input.min:focus-visible ~ .ka-map-lv-thumb.min,
+.ka-map-lv-input.max:focus-visible ~ .ka-map-lv-thumb.max { z-index: 5; box-shadow: 0 0 0 2px #0d0907, 0 0 0 4px var(--k-gold-400); }
 .ka-map-look { display: grid; gap: 7px; }
 .ka-map-look input[type=range] { flex: 1; accent-color: var(--k-ember-500); }
 .ka-map-root input[type=checkbox] { accent-color: var(--k-ember-500); }
@@ -63,7 +83,10 @@
 .ka-map-cat:hover { background: var(--k-warm-1); }
 .ka-map-cat img { width: 20px; height: 20px; object-fit: contain; flex: none; }
 .ka-map-cat span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ka-map-cat small { color: var(--k-text-2); font-size: 13px; font-family: var(--k-font-mono); }
+.ka-map-cat small { color: var(--k-text-2); font-size: 13px; font-family: var(--k-font-mono); flex: none; white-space: nowrap; }
+.ka-map-cat small.filtered { color: var(--k-gold-400); }
+.ka-map-hidden-note, .ka-map-lv-note { color: var(--k-gold-300, var(--k-warn)); font-style: normal; }
+.ka-map-lv-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .ka-map-cat.off { opacity: .42; }
 .ka-map-cat:not(.off) { box-shadow: inset 0 0 0 1px var(--k-line); }
 .ka-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000a; flex: none; }
@@ -106,6 +129,19 @@
   color: var(--k-text-1); background: rgba(10, 7, 5, .85); box-shadow: inset 0 0 0 1px var(--k-line); border-radius: var(--k-radius-s); padding: 4px 10px; pointer-events: none; }
 /* the hosted art did not answer: the same line with its Retry button (which takes clicks) */
 .ka-map-artnote.retry { pointer-events: auto; display: flex; align-items: center; gap: 8px; }
+/* active marker filter pills (narrowed chest level, hidden found markers): in the map area's top-left flow column so
+   they remain visible when the side panel is closed or on Live / Find & filter, and never collide with corner buttons
+   or an open route panel */
+.ka-map-filters { position: relative; z-index: 1000; flex: none; max-width: 100%; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.ka-map-filter { pointer-events: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; max-width: 100%; font-size: 14.5px; line-height: 1.3;
+  background: rgba(10, 7, 5, .9); box-shadow: inset 0 0 0 1px var(--k-line-hot), 0 12px 30px rgba(0, 0, 0, .6); color: var(--k-text-0); border-radius: var(--k-radius-s); padding: 4px 6px 4px 10px; }
+.ka-map-filter b { font-weight: 500; color: var(--k-text-0); }
+.ka-map-filter small { font-size: 13.5px; color: var(--k-text-2); font-family: var(--k-font-mono); }
+.ka-map-filter-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k-gold-400); box-shadow: 0 0 6px rgba(249, 199, 79, .55); flex: none; }
+.ka-map-filter-dot.found { background: var(--k-ash-1h); box-shadow: none; }
+.ka-map-filter-btn { background: var(--k-warm-2); border: 0; box-shadow: inset 0 0 0 1px var(--k-line-strong); border-radius: var(--k-radius-s); padding: 2px 8px; color: var(--k-gold-400); font: 500 13.5px/1.25 var(--k-font-label); letter-spacing: .01em; cursor: pointer; }
+.ka-map-filter-btn:hover { background: var(--k-warm-1); box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-bright); }
+.ka-map-filter-btn:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
 .ka-map-route { position: relative; z-index: 1000; flex: none; max-width: 100%; display: flex; gap: 12px; align-items: center; font-size: 15px;
   background: rgba(10, 7, 5, .9); box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 12px 30px rgba(0, 0, 0, .6); color: var(--k-text-0); border-radius: var(--k-radius-s); padding: 5px 8px 5px 12px; }
 .ka-map-route .big { font-size: 16px; font-weight: 700; color: var(--k-gold-400); }
@@ -218,7 +254,7 @@
 .ka-altar.flash svg { animation: ka-altar-flash .8s ease-in-out 5; }
 .ka-altar.flash span { color: #fff3e4; }
 @keyframes ka-altar-flash { 50% { transform: scale(1.7); filter: drop-shadow(0 0 10px #ffd08a) drop-shadow(0 0 4px #ff9a3c); } }
-@media (prefers-reduced-motion: reduce) { .ka-altar.flash svg, .ka-map-advanced, .ka-map-zonego, .ka-zone-handle, .ka-box-grip::after { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ka-altar.flash svg, .ka-map-advanced, .ka-map-zonego, .ka-zone-handle, .ka-box-grip::after, .ka-map-lv-thumb { animation: none; transition: none; } }
 .ka-flash { animation: ka-flash 1s ease-in-out infinite; }
 @keyframes ka-flash { 50% { stroke-opacity: .25; } }
 @media (max-width: 1000px) { .ka-map-side { width: 270px; } .ka-map-results { right: 0; } }

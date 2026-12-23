@@ -2579,12 +2579,12 @@ const handlers: Record<string, Handler> = {
       if (a.from) reject("invalid_argument", "character art comes only from the game client");
       if (!assets.character?.canExtract) reject("not_found", "No Enshrouded client found. Add it in Settings → Games.");
       if (assets.character.task && tasks.get(assets.character.task)?.state === "running") return assets.character.task;
-      const id = startTask("app_assets_import", "Prepare character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
+      const id = startTask("app_assets_import", "Preparing character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
         () => { assets.character = { ...charReady(), task: null }; return clone(assets); }, 700);
       assets.character = { ...assets.character, task: id };
       return id;
     }
-    return startTask("app_assets_import", a.kind === "admin" ? "Import map assets" : "Import editor art", ["Copying fonts", "Copying icons", "Copying textures"],
+    return startTask("app_assets_import", a.kind === "admin" ? "Importing map assets" : "Importing editor art", ["Copying fonts", "Copying icons", "Copying textures"],
       () => { if (a.kind === "admin") assets.admin = { map: true, catalog: true, bytes: 55_000_000 }; else assets.editor = { present: true, bytes: 24_000_000 }; return clone(assets); });
   },
 
@@ -2658,7 +2658,7 @@ const handlers: Record<string, Handler> = {
     runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
-    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Rolling back to ${b.version}` : `Installing Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
       const st = runtime[gameId];
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
@@ -2731,7 +2731,7 @@ const handlers: Record<string, Handler> = {
   runtime_uninstall: (a) => {
     const gameId = S(a.gameId);
     if (running[gameId]) reject("game_running", "Close the game first.");
-    return startTask("runtime_uninstall", "Uninstall Kiln", ["Restoring dinput8.dll", "Removing files", "Cleaning chain.ini"], () => {
+    return startTask("runtime_uninstall", "Uninstalling Kiln", ["Restoring dinput8.dll", "Removing files", "Cleaning chain.ini"], () => {
       const prev = runtime[gameId];
       const emf = prev?.receipt?.replaced?.some((r) => r.class === "emf");
       activations[gameId] = null; // kiln/profile.json goes with Kiln's files; the launcher's record of the profile stays
@@ -2863,7 +2863,7 @@ const handlers: Record<string, Handler> = {
   library_import: (a) => {
     const paths = (a.paths as string[]) ?? [];
     if (!paths.length) reject("invalid_argument", "Nothing to import.");
-    return startTask("library_import", paths.length === 1 ? `Import ${paths[0].split(/[\\/]/).pop()}` : `Import ${paths.length} items`,
+    return startTask("library_import", paths.length === 1 ? `Importing ${paths[0].split(/[\\/]/).pop()}` : `Importing ${paths.length} items`,
       ["Reading", "Hashing", "Detecting", "Copying"], () => importPaths(paths), 300);
   },
   library_add: (a) => {
@@ -2876,7 +2876,7 @@ const handlers: Record<string, Handler> = {
     if (makeIt && running[gameId]) reject("game_running", "Close the game first: the new profile is activated in the game folder.");
     const again = !activations[gameId] && !makeIt && remembered[gameId] && profiles.has(remembered[gameId]!) ? remembered[gameId]! : null;
     if (again && running[gameId]) reject("game_running", `Close the game first: Kiln turns ${profiles.get(again)!.name} back on in the game folder.`);
-    return startTask("library_add", paths.length === 1 ? `Add ${paths[0].split(/[\\/]/).pop()}` : `Add ${paths.length} items`,
+    return startTask("library_add", paths.length === 1 ? `Adding ${paths[0].split(/[\\/]/).pop()}` : `Adding ${paths.length} items`,
       ["Reading", "Hashing", "Adding to the profile", "Writing profile.json"], () => quickAdd(gameId, paths, makeIt), 300);
   },
   library_add_to_profile: (a) => {
@@ -3013,7 +3013,7 @@ const handlers: Record<string, Handler> = {
     }
     const due = jobs.filter((j) => j.reason);
     const steps = cookSteps(due);
-    return startTask("cook_run", one ? `Cook ${one}` : "Cook mods", steps.length ? steps : ["Nothing to cook"], () => {
+    return startTask("cook_run", one ? `Cooking ${one}` : "Cooking mods", steps.length ? steps : ["Nothing to cook"], () => {
       if (running[gid]) reject("game_running", "Close the game first: a cook writes the files the game is using.");
       return { mods: cookJobs(due) };
     }, cookStepMs);
@@ -3198,7 +3198,7 @@ const handlers: Record<string, Handler> = {
     const gameId = S(a.gameId), pid = S(a.profileId), path = S(a.path);
     const p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
     const m = foundScan(gameId, p).mods.find((x) => x.path === path) ?? reject("not_found", `${path} is not a mod in the game folder (any more)`);
-    return startTask("found_add", `Add ${path.split("/").pop()}`, ["Reading", "Copying", "Adding to the profile"], () => foundAdd(gameId, pid, m), 300);
+    return startTask("found_add", `Adding ${path.split("/").pop()}`, ["Reading", "Copying", "Adding to the profile"], () => foundAdd(gameId, pid, m), 300);
   },
 
   // configs
@@ -3946,7 +3946,7 @@ const handlers: Record<string, Handler> = {
         { op: r.kiln ? "replace" : "add", path: "dinput8.dll", files: 1, bytes: 1_100_000 },
         { op: r.kiln ? "replace" : "add", path: "kiln/.install.json", files: 1, bytes: 9_000 },
       ];
-      const plan = rentedPlanOf(id, r, "kiln", r.kiln ? `Update Kiln ${r.kiln} to ${version}` : `Install Kiln ${version}`, changes, () => { r.kiln = version; });
+      const plan = rentedPlanOf(id, r, "kiln", r.kiln ? `Updating Kiln ${r.kiln} to ${version}` : `Installing Kiln ${version}`, changes, () => { r.kiln = version; });
       plan.notes = ["Stop the server in your host's panel before Kiln is written, and start it there afterwards: a running server holds Kiln's files.",
         "3 .exe file(s) of the runtime are left out: rented hosts refuse them, and a server does not use them."];
       return plan;
@@ -4198,7 +4198,7 @@ const handlers: Record<string, Handler> = {
     if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
     const paths = (a.paths as string[]) ?? [];
     if (!paths.length) reject("invalid_argument", "Nothing to add.");
-    return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
+    return startTask("server_mods_plan", paths.length === 1 ? `Reading ${paths[0].split(/[\\/]/).pop()}` : `Reading ${paths.length} items`,
       ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
         // (0.2.0-dev.32.3) a .kilnpack: its server-side mods go into the plan, the rest is listed with the reason; a
         // modpack folder (unpacked) is left out, with what to drop instead

@@ -101,7 +101,7 @@ pub async fn mod_link_info(link: String) -> Result<ModLinkInfo, Error> {
 #[tauri::command]
 pub async fn mod_link_fetch(app: AppHandle, link: String) -> Result<TaskId, Error> {
     let l = blocking(move || install_link::parse(&link)).await?;
-    let title = format!("Download a mod from {}", l.host());
+    let title = format!("Downloading a mod from {}", l.host());
     let agent = format!("kiln-launcher/{}", super::crucible::launcher_version());
     Ok(spawn_task(&app, "mod_link_fetch", title, move |p| {
         clear_once();

@@ -255,8 +255,8 @@ pub async fn server_mods_plan(app: AppHandle, server_id: String, paths: Vec<Stri
         return Err(Error::invalid("Nothing to add."));
     }
     let title = match paths.as_slice() {
-        [one] => format!("Read {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
-        many => format!("Read {} items", many.len()),
+        [one] => format!("Reading {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Reading {} items", many.len()),
     };
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
     Ok(spawn_task(&app, "server_mods_plan", title, move |p| {

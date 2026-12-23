@@ -470,6 +470,11 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     if let Some(line) = super::settings::repair_legacy_rights(&dir.join(super::game::CONFIG)) {
         progress.report(None, &line);
     }
+    // launcher-synced EML mods still in kiln/eml/mods on a server where ShroudForge runs: moved to ShroudForge's folder
+    // before the server starts (never overwriting an existing folder or touching hand-placed / modified copies)
+    for line in super::control::reconcile_eml_for_shroudforge(dirs, dir)? {
+        progress.report(None, &line);
+    }
     // (0.2.0-dev.32.9) a world loaded without Kiln's mods loses their blocks and items at its next save: backed up first
     let backups = instance.backups().ok_or_else(|| Error::new(ErrorCode::Unsupported, "this server has no backup folder"))?;
     if let Some(line) = super::backup::before_start(dir, &save_dir(instance)?, &backups, super::backup::mods_off_id(instance))? {

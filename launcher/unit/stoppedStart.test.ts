@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stopForProcess, stopFilter, stopIds, stopKey, stopSentence } from "../src/shell/stoppedStart";
+import { stopCauseLine, stopForProcess, stopFilter, stopIds, stopKey, stopSentence } from "../src/shell/stoppedStart";
 import { filterRows, type ModRow } from "../src/shell/mods";
 import type { StoppedStart } from "../src/api/commands";
 const stop: StoppedStart = { kind: "roster", reason: "128 entries", mods: ["a"], names: ["A"], advice: "Switch one off", utc: "2026-11-15T12:00:00Z", pid: 42, exitCode: 19202 };
@@ -7,6 +7,17 @@ test("stop identity includes time to distinguish a reused pid", () => {
   expect(stopKey(stop)).not.toBe(stopKey({ ...stop, utc: "2026-11-16T12:00:00Z" }));
   expect(stopSentence(stop)).toContain("Survivors roster than the game can hold: A");
   expect(stopSentence({ ...stop, kind: "boot-mod" })).toBe("128 entries (A)");
+});
+test("a boot-mod stop with causes shows a plain lead and each mod's own message", () => {
+  const boot: StoppedStart = {
+    ...stop, kind: "boot-mod", exitCode: 19201, reason: "boot mod(s) backpack-upgrade-sizes (required)",
+    mods: ["backpack-upgrade-sizes"], names: ["Backpack Upgrade Sizes"],
+    causes: [{ modId: "backpack-upgrade-sizes", name: "Backpack Upgrade Sizes", message: "tiny must be a multiple of 8 between 8 and 128. Got 10." }],
+  };
+  expect(stopSentence(boot)).toBe("A mod could not finish preparing the game, so no world was loaded: Backpack Upgrade Sizes");
+  expect(stopSentence({ ...boot, names: [] })).toBe("A mod could not finish preparing the game, so no world was loaded.");
+  expect(stopCauseLine(boot.causes![0])).toBe("Backpack Upgrade Sizes: tiny must be a multiple of 8 between 8 and 128. Got 10.");
+  expect(stopCauseLine({ message: "A and B conflict." })).toBe("A and B conflict.");
 });
 test("the content stop names the mods; its reason and advice are shown beside it", () => {
   const content: StoppedStart = { ...stop, kind: "content", reason: "kiln.assets refused the built GameKnowledgeResource", exitCode: 19203 };

@@ -187,6 +187,7 @@ fn kiln_goes_up_without_exe_files_loader_second_to_last_receipt_last_and_updates
     let v1 = bundle::import(&dirs, &bundle_zip(&t.0, "a", b"core one")).unwrap();
     let p = kiln::plan_at(&dirs, "gtx", layout.clone(), &mut s, &v1.version, &mut NoProgress).unwrap();
     assert_eq!(p.what, "kiln");
+    assert_eq!(p.title, format!("Installing Kiln {}", v1.version));
     let paths: Vec<&str> = p.changes.iter().flat_map(|c| c.places()).collect();
     assert!(paths.contains(&"dinput8.dll") && paths.contains(&"kiln/kiln-core.dll") && paths.contains(&"kiln/.install.json"), "{paths:?}");
     assert!(!paths.iter().any(|p| p.ends_with(".exe")), "{paths:?}");
@@ -206,6 +207,7 @@ fn kiln_goes_up_without_exe_files_loader_second_to_last_receipt_last_and_updates
     // an update: only what changed goes up; the old file goes to kiln/backups on the host
     let v2 = bundle::import(&dirs, &bundle_zip(&t.0, "b", b"core two")).unwrap();
     let p = kiln::plan_at(&dirs, "gtx", layout.clone(), &mut s, &v2.version, &mut NoProgress).unwrap();
+    assert_eq!(p.title, format!("Repairing Kiln {}", v2.version));
     let paths: Vec<&str> = p.changes.iter().flat_map(|c| c.places()).collect();
     assert!(paths.contains(&"kiln/kiln-core.dll") && !paths.contains(&"kiln/host/Kiln.Host.dll"), "{paths:?}");
     kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut s, &p.id, &mut NoProgress).unwrap();
