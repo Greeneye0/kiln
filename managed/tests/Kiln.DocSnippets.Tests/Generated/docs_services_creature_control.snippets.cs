@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_creature_control_3
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 179 "docs/kiln/services/creature-control.md"
+#line 183 "docs/kiln/services/creature-control.md"
 
 
 static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
@@ -28,7 +28,7 @@ namespace DocSnippets.docs_services_creature_control_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 435 "docs/kiln/services/creature-control.md"
+#line 439 "docs/kiln/services/creature-control.md"
 
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s

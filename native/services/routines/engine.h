@@ -137,7 +137,8 @@ namespace commands {
 // kiln-game-value: sigdb @routines/CommandList (its fixed bytes are this walk: shl 0xb, +2, 0x48, 0x7f8, +0x14); kSize and kNpcId are
 // kiln.types keen::ecs::NpcCommandEvent.npcId too (routines.cpp checks both before routines.rest_worker turns on)
 constexpr uint32_t kBlock = 0x800, kHead = 8, kNext = 2, kSize = 72, kNpcId = 12;
-constexpr uint32_t kFieldMost = 0x100;  // the offsets of a list's own fields are not beyond this (routines.cpp checks)
+// kiln-game-value: not a game value: Kiln's own bound, the offsets of a list's own fields are not beyond it (routines.cpp checks them)
+constexpr uint32_t kFieldMost = 0x100;
 constexpr uint32_t kMost = 0xffffu * ((kBlock - kHead) / kSize);  // all a list can hold: its block numbers are 16 bits
 }
 // Since 1.0: the commands sent to a villager in steps in which the game did not call his worker, their one reader
