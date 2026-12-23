@@ -206,6 +206,19 @@ fn wait_for(what: &str, limit: Duration, mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// A cook that was stopped left everything as `before`; one that had just ended made the same files anew, and the mod is
+/// due again for the next moment. -> whether it was stopped
+fn as_before(w: &mut World, before: &mut BTreeMap<String, String>, when: &str) -> bool {
+    if !w.due().is_empty() {
+        same(&w.cooked(), before, when);
+        return true;
+    }
+    same(&files_only(&w.cooked()), &files_only(before), when);
+    w.update_game();
+    *before = w.cooked();
+    false
+}
+
 /// The mods cooked once, as at Play; -> (how long that took, what it made).
 fn cooked_once(w: &World, packages: &[PathBuf]) -> (Duration, BTreeMap<String, String>) {
     for p in packages {
@@ -328,9 +341,10 @@ fn b_the_launcher_is_closed() {
     let Some(mut w) = world("closed") else { return };
     let (whole, _) = cooked_once(&w, &w.packages()[..1]);
     w.update_game();
-    let before = w.cooked();
+    let mut before = w.cooked();
     let folder = w.folder(&w.due()[0]);
-    for part in [0.02, 0.2, 0.4, 0.6, 0.75] {
+    let mut stopped = 0;
+    for part in [0.02, 0.1, 0.2, 0.4, 0.5, 0.6, 0.75] {
         let ahead = Ahead::default();
         std::thread::scope(|s| {
             let round = s.spawn(|| w.pass(&ahead));
@@ -341,54 +355,59 @@ fn b_the_launcher_is_closed() {
             ahead.stop(Duration::from_secs(3));
             let waited = ms(since);
             w.nothing_runs("closed");
-            same(&w.cooked(), &before, &format!("closed at {part}"));
-            println!("CLOSE at {part}: {ran} tool(s) ran, over after {waited} ms, {:?}", round.join().unwrap().stop);
+            let then = w.cooked();
+            let stop = round.join().unwrap().stop;
+            println!("CLOSE at {part}: {ran} tool(s) ran, over after {waited} ms, {stop:?}");
+            assert!(waited < 3000, "the launcher would have left before the cook had stopped");
+            same(&w.cooked(), &then, "after the launcher would have left");
         });
+        stopped += as_before(&mut w, &mut before, &format!("closed at {part}")) as usize;
     }
+    assert!(stopped >= 3, "only {stopped} times in the middle of a cook");
 }
 
 #[test]
 fn c_a_second_mod_a_removal_and_the_same_mod_again() {
-    let Some(w) = world("second") else { return };
-    let p = w.packages();
-    let (large, small) = (p.first().unwrap(), p.last().unwrap());
-    let ahead = Ahead::default();
-    for after in [1500, 4000] {
+    let mut removed_amid = 0;
+    for after in [600, 1500, 3000, 4500] {
+        let Some(w) = world("second") else { return }; // (a mod installed again still has its cooked files)
+        let p = w.packages();
+        let (large, small) = (p.first().unwrap(), p.last().unwrap());
+        let ahead = Ahead::default();
         let entry = w.add(large);
-        // a second mod while the first cooks
-        std::thread::scope(|s| {
-            let round = s.spawn(|| w.pass(&ahead));
-            std::thread::sleep(Duration::from_millis(after));
-            let since = Instant::now();
-            let second = w.add(small);
-            println!("SECOND after {after} ms: added in {} ms", ms(since));
-            println!("  that round: {:?}", round.join().unwrap().stop);
+        let amid = std::thread::scope(|s| {
             // the mod that cooks is removed
             let round = s.spawn(|| w.pass(&ahead));
             std::thread::sleep(Duration::from_millis(after));
             let since = Instant::now();
-            let gone = library::remove_many(&w.dirs, &[entry.clone()], true).unwrap();
+            let gone = library::remove_many(&w.dirs, &[entry], true).unwrap();
             println!("REMOVE after {after} ms: {} ms, {} removed, {:?}", ms(since), gone.removed.len(), gone.failed);
-            assert!(gone.failed.is_empty());
+            assert!(gone.failed.is_empty() && gone.removed.len() == 1);
             let r = round.join().unwrap();
             println!("  that round: {:?} {:?}", r.stop, r.run.mods);
             assert!(r.run.mods.iter().all(|m| m.ok), "{r:?}");
             w.nothing_runs("after the removal");
-            let _ = library::remove_many(&w.dirs, &[second], true).unwrap();
+            // installed again, and a second mod while it cooks
+            w.add(large);
+            let round = s.spawn(|| w.pass(&ahead));
+            std::thread::sleep(Duration::from_millis(after));
+            let since = Instant::now();
+            w.add(small);
+            println!("SECOND after {after} ms: added in {} ms", ms(since));
+            println!("  that round: {:?}", round.join().unwrap().stop);
+            r.stop != Stop::Done
         });
-        // and installed again
-        w.add(large);
-        w.add(small);
+        removed_amid += amid as usize;
         let since = Instant::now();
         let r = w.pass(&ahead);
         println!("AGAIN: {} ms, {:?} {:?}", ms(since), r.stop, r.run.mods.iter().map(|m| (m.id.as_str(), m.ok)).collect::<Vec<_>>());
         assert!(r.stop == Stop::Done && r.run.mods.iter().all(|m| m.ok), "{r:?}");
         assert!(w.due().is_empty(), "{:?}", w.due());
-        let refs: Vec<_> = library::list(&w.dirs, None).unwrap().iter()
-            .flat_map(|e| e.versions.iter().map(|v| library::LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version.clone(), hash: v.hash.clone() }))
-            .collect();
-        assert!(library::remove_many(&w.dirs, &refs, true).unwrap().failed.is_empty());
+        // (a mod with effects only has nothing to list)
+        let made: Vec<_> = cook::plan(&w.game).unwrap().into_iter().map(|j| cook::check_receipts(&w.game.path, &j.folder)).collect();
+        assert!(made.iter().all(|m| m.1) && made.iter().any(|m| m.0 > 0), "{made:?}");
     }
+    assert!(removed_amid >= 2, "only {removed_amid} times in the middle of a cook");
 }
 
 /// A stand-in with the game's file name in the game's folder (the real file is set aside; it is never started).
@@ -400,11 +419,12 @@ fn d_the_cook_waits_while_the_game_runs() {
     }
     let (whole, _) = cooked_once(&w, &w.packages()[..1]);
     w.update_game();
-    let before = w.cooked();
+    let mut before = w.cooked();
+    let mut stopped = 0;
     let ahead = Ahead::default();
     let assets = w.folder(&w.due()[0]).join("assets");
     let (exe, real) = (w.game.path.join("enshrouded.exe"), w.game.path.join("the-real-file.dat"));
-    for part in [0.05, 0.4, 0.7] {
+    for part in [0.05, 0.2, 0.4, 0.7] {
         std::thread::scope(|s| {
             let round = s.spawn(|| w.pass(&ahead));
             wait_for("the cook", Duration::from_secs(60), || w.aside(&assets).is_some());
@@ -416,16 +436,18 @@ fn d_the_cook_waits_while_the_game_runs() {
             let r = round.join().unwrap();
             let took = ms(since);
             w.nothing_runs("the game runs");
-            same(&w.cooked(), &before, "the game runs");
             let again = w.pass(&ahead).stop;
             game.kill().unwrap();
             game.wait().unwrap();
             wait_for("the stand-in's file", Duration::from_secs(10), || std::fs::remove_file(&exe).is_ok());
             std::fs::rename(&real, &exe).unwrap();
             println!("GAME at {part}: {:?} within {took} ms, while it runs {again:?}", r.stop);
-            assert_eq!((r.stop, again), (Stop::Running, Stop::Running));
+            assert_eq!(again, Stop::Running);
+            assert!(matches!(r.stop, Stop::Running | Stop::Done), "{:?}", r.stop);
         });
+        stopped += as_before(&mut w, &mut before, &format!("the game ran at {part}")) as usize;
     }
+    assert!(stopped >= 2, "only {stopped} times in the middle of a cook");
     let r = w.pass(&ahead);
     println!("GAME ended: {:?} {:?}", r.stop, r.run.mods.iter().map(|m| m.ok).collect::<Vec<_>>());
     assert!(r.stop == Stop::Done && r.run.mods.len() == 1 && r.run.mods[0].ok);
@@ -510,7 +532,9 @@ fn e_a_killed_launcher_leaves_nothing_running() {
             let waited = ms(since);
             w.nothing_runs("asked after a kill");
             println!("  asked after the restart: {}", w.state_of(&folder));
-            same(&w.cooked(), &before, &format!("killed at {part}, then asked"));
+            // (killed between its receipt and its record, a cook's new files stay, with the new receipt)
+            same(&files_only(&w.cooked()), &files_only(&before), &format!("killed at {part}, then asked"));
+            assert!(cook::check_receipts(&w.game.path, &folder).1, "killed at {part}: the receipts do not fit the files");
             drop(held);
             round.join().unwrap();
             waited
