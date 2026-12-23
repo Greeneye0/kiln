@@ -19,7 +19,8 @@ public sealed unsafe class PoseInputTests
 
     private static ulong _session, _layout;
     private static uint _calls;
-    private static bool _playing;
+    private static long _clock;           // nanoseconds, what a ticket gets as its time
+    private static bool _playing, _queue; // _queue: a request waits for the game's next step instead of playing at once
     private static Native.Ticket _active, _pending;
     private static int _numbersRc, _defineRc;
     private static string _report = "", _json = "";
@@ -175,6 +176,59 @@ public sealed unsafe class PoseInputTests
         Assert.Throws<ArgumentException>(() => kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose.Lease!, "side", 1)));
     }, size: (uint)sizeof(Native.Table) - 2 * (uint)sizeof(nint));
 
+    [Fact]
+    public void A_pose_that_plays_once_keeps_its_start_when_it_comes_back() => Run((kiln, mod) =>
+    {
+        _clock = 5_000_000_000;
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "fall").Lease!);
+        kiln.Step(3);
+        Assert.Equal((_active, 1), (Assert.Single(Sent).Ticket, Sent[0].Numbers.Length));
+        Assert.Equal((Native.StartNumber, 5f), Sent[0].Numbers[0]);
+        (_active, _clock) = (new(999, 1, 6), 9_000_000_000); // the game plays a hit reaction
+        kiln.Step(2);
+        (_playing, _active) = (false, default);
+        kiln.Step(2);
+        Assert.Equal(2, Sent.Count);
+        Assert.Equal((_active, 9_000_000_000), (Sent[1].Ticket, _active.Time));
+        Assert.Equal((Native.StartNumber, 5f), Assert.Single(Sent[1].Numbers));
+        Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
+        // Asked for again, it is another one.
+        kiln.As(mod, () =>
+        {
+            ActorAnimations.Release(pose);
+            Assert.True(PlayerAnimStates.RequestPose(Rider, "fall").Ok);
+        });
+        kiln.Step(3);
+        Assert.Equal((Native.StartNumber, 9f), Assert.Single(Sent[^1].Numbers));
+    });
+
+    [Fact]
+    public void A_start_nobody_saw_is_not_kept() => Run((kiln, mod) =>
+    {
+        (_clock, _queue) = (5_000_000_000, true);
+        Assert.True(kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "fall").Ok));
+        kiln.Step();
+        Assert.Equal((_pending, (Native.StartNumber, 5f)), (Assert.Single(Sent).Ticket, Assert.Single(Sent[0].Numbers)));
+        (_pending, _active, _playing) = (default, new(999, 1, 6), true); // an action of the game's was faster
+        kiln.Step(2);
+        (_playing, _active, _queue, _clock) = (false, default, false, 9_000_000_000);
+        kiln.Step(2);
+        Assert.Equal((_active, (Native.StartNumber, 9f)), (Sent[^1].Ticket, Assert.Single(Sent[^1].Numbers)));
+    });
+
+    [Fact]
+    public void A_timed_blend_gets_its_start_with_its_inputs() => Run((kiln, mod) =>
+    {
+        _clock = 2_500_000_000;
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "swing").Lease!);
+        kiln.Step(2);
+        Assert.Equal(new[] { (Native.StartNumber, 2.5f), (Side, 0f), (Ahead, 0f) }, Assert.Single(Sent).Numbers);
+        _clock = 3_000_000_000;
+        kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "ahead", 1)));
+        Assert.Equal(new[] { (Native.StartNumber, 2.5f), (Side, 0f), (Ahead, 1f) }, Sent[^1].Numbers);
+        Assert.Equal(2, Sent.Count);
+    });
+
     private static readonly PlayerAnimPose Sway = new("sway")
     {
         BlendIn = 0.5f,
@@ -197,7 +251,24 @@ public sealed unsafe class PoseInputTests
             "\"like\":\"SM_Main/Parry_FullBody\",\"kind\":\"pose\",\"blendIn\":0.5}}", _json);
         Declare(kiln, mod, new PlayerAnimPose("seat") { Clip = "sit" });
         Assert.Equal("{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"seat\",\"pose\":{\"clip\":\"sit\",\"like\":\"SM_Main/Parry_FullBody\",\"kind\":\"pose\",\"blendIn\":0.15}}", _json);
+        foreach (var (pose, tail) in new[]
+        {
+            (new PlayerAnimPose("seat") { Clip = "sit", Loop = false }, ",\"loop\":false}}"),
+            (new PlayerAnimPose("seat") { Clip = "sit", Timed = true }, ",\"timed\":true}}"),
+        })
+        {
+            Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, pose).Status);
+            Assert.EndsWith("\"blendIn\":0.15" + tail, _json);
+        }
     });
+
+    [Fact]
+    public void An_older_native_side_takes_no_pose_with_a_start() => Run((kiln, mod) =>
+    {
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("seat") { Clip = "sit" }).Status);
+        foreach (var pose in new[] { new PlayerAnimPose("seat") { Clip = "sit", Loop = false }, new PlayerAnimPose("seat") { Clip = "sit", Timed = true } })
+            Assert.Equal((PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable"), (Declare(kiln, mod, pose).Status, Declare(kiln, mod, pose).Reason));
+    }, size: (uint)sizeof(Native.Table) - 2 * (uint)sizeof(nint));
 
     [Fact]
     public void A_declaration_that_is_refused_says_why() => Run((kiln, mod) =>
@@ -244,7 +315,8 @@ public sealed unsafe class PoseInputTests
         _session = (ulong)pool.GetType().GetProperty("ServerSession")!.GetValue(pool)!;
         _layout = 1;
         _calls = 0;
-        _playing = false;
+        _playing = _queue = false;
+        _clock = 100;
         _active = _pending = default;
         _numbersRc = _defineRc = 0;
         _report = "{}";
@@ -296,7 +368,9 @@ public sealed unsafe class PoseInputTests
     {
         if (info->Size != sizeof(Native.PoseInfo)) return 1;
         info->Start = info->Count = 0;
-        if (Encoding.UTF8.GetString(name.Ptr, (int)name.Len) != "sway") return 0;
+        var pose = Encoding.UTF8.GetString(name.Ptr, (int)name.Len);
+        if (pose is "fall" or "swing") info->Start = 77;
+        if (pose is not ("sway" or "swing")) return 0;
         info->Count = 2;
         info->Numbers[0] = Side;
         info->Numbers[1] = Ahead;
@@ -344,9 +418,10 @@ public sealed unsafe class PoseInputTests
     {
         if (!Same(target)) return 101;
         if (expected->Id != 0 ? *expected != _active : _playing) return 105;
-        _playing = asset != 0;
-        _active = asset == 0 ? default : new(asset, ++_calls, 100);
-        *queued = _active;
+        var ticket = asset == 0 ? default : new Native.Ticket(asset, ++_calls, _clock);
+        if (_queue) _pending = ticket;
+        else (_playing, _active) = (asset != 0, ticket);
+        *queued = ticket;
         return 0;
     }
 }

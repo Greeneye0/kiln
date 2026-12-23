@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>A looping whole-body pose of a player, for <see cref="PlayerAnimStates.DefinePlayerPose"/>: one clip, or a blend
-/// of clips by inputs the mod sets while the pose runs. The code form of a <c>"kind": "pose"</c> entry of
+/// <summary>A whole-body pose of a player, for <see cref="PlayerAnimStates.DefinePlayerPose"/>: one clip, or a blend
+/// of clips by inputs the mod sets while the pose runs; repeated, or played once and held. The code form of a <c>"kind": "pose"</c> entry of
 /// <c>assets/player-states.json</c>. Since 0.2.0-dev.33.28.</summary>
 /// <param name="Name">The pose's name, 1 to 64 characters without <c>/</c>, unique among the mod's player states.</param>
 [AnyThread]
@@ -21,6 +21,21 @@ public sealed record PlayerAnimPose(string Name)
 
     /// <summary>Seconds it blends in over, 0 to 5.</summary>
     public float BlendIn { get; init; } = 0.15f;
+
+    /// <summary>Repeats the clip, as every pose did before. False: it plays once and stays at its last frame until the mod
+    /// releases it (its lease stays <see cref="AnimationPlaybackStatus.Playing"/>). Such a pose is always
+    /// <see cref="Timed"/>: a screen that gets the news late, a player who comes near while it lies there, or the pose coming
+    /// back after a hit shows it where it is by then, never from the start again.</summary>
+    public bool Loop { get; init; } = true;
+
+    /// <summary>The server's clock says where in its clip the pose is, so every screen shows the same place. False, as
+    /// without it: each screen begins the clip when it first sees the pose, and it begins again when the pose comes back
+    /// after an action of the game's. The clip's place is exact to 8 ms while the server is up for 36 hours, to 31 ms for
+    /// 6 days. Needs capability <c>anim.pose_numbers</c>; without it a repeated clip begins somewhere, and one that plays once
+    /// shows its last frame.</summary>
+    public bool Timed { get; init; }
+
+    internal bool Clocked => Timed || !Loop;
 }
 
 /// <summary>Clips mixed by an input: at each value of the input its clip, blended in between, as in a creature's graph. A
@@ -79,7 +94,7 @@ public static unsafe partial class PlayerAnimStates
     }
 
     /// <summary>Declares a pose of a player in the calling mod's OnBoot, as <see cref="DefinePose"/> does, with everything a
-    /// pose can have: one clip, or clips blended by inputs the mod sets while the pose runs. The mod must be installed on the
+    /// pose can have: one clip, or clips blended by inputs the mod sets while the pose runs, repeated or played once. The mod must be installed on the
     /// server and on every client, and the clips cooked for the player's skeleton without root motion; the clips of one blend
     /// should be equally long, since they play at one pace. The answer is <see cref="PlayerAnimStateStatus.Pending"/>, or
     /// <see cref="PlayerAnimStateStatus.Refused"/> with the reason; <see cref="Find"/> after the boot says whether the pose
@@ -100,7 +115,7 @@ public static unsafe partial class PlayerAnimStates
         if (boot != BootFrame.Current || !boot.Open || !boot.BootOn)
             return Result(PlayerAnimStateStatus.Refused, "declare player poses inside this mod's OnBoot");
         var table = PlayerAnimNative.Get();
-        if (!PlayerAnimNative.HasRuntime(table) || (pose.Blend is not null && !PlayerAnimNative.HasPoses(table)))
+        if (!PlayerAnimNative.HasRuntime(table) || ((pose.Blend is not null || pose.Clocked) && !PlayerAnimNative.HasPoses(table)))
             return Result(PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable");
         if (pose.Blend is not null && pose.Clip is not null) return Result(PlayerAnimStateStatus.Refused, "a pose has a clip or a blend, not both");
         if (pose.Blend is null && string.IsNullOrEmpty(pose.Clip)) return Result(PlayerAnimStateStatus.Refused, "a pose needs a clip or a blend");
@@ -138,6 +153,8 @@ public static unsafe partial class PlayerAnimStates
             w.WriteString("like", PoseLike);
             w.WriteString("kind", "pose");
             w.WriteNumber("blendIn", pose.BlendIn);
+            if (!pose.Loop) w.WriteBoolean("loop", false);
+            if (pose.Timed) w.WriteBoolean("timed", true);
             w.WriteEndObject();
             w.WriteEndObject();
         }
@@ -237,31 +254,42 @@ public static unsafe partial class ActorAnimations
     // The inputs of the pose that plays or was just asked for: once for each ticket, then when one changed.
     private static void SendPoseInputs(PlayerAnimNative.Table* table, ActorLayers layers)
     {
-        if (layers.Sequence is not { Request.Inputs: { Any: true, Off: false } inputs } active || (active.HasInputs && !inputs.Changed)) return;
-        if (!PlayerAnimNative.HasPoses(table)) return;
+        if (layers.Sequence is not { Request.Inputs: { Any: true, Off: false } inputs } active) return;
+        inputs.Shown |= active.Seen;
+        if ((active.HasInputs && !inputs.Changed) || !PlayerAnimNative.HasPoses(table)) return;
         var numbers = stackalloc PlayerAnimNative.Number[PlayerAnimNative.MaximumPoseNumbers];
-        for (var i = 0; i < inputs.Ids.Length; i++) numbers[i] = new(inputs.Ids[i], inputs.Values[i]);
+        uint count = 0;
+        if (inputs.Timed)
+        {
+            // Until somebody has seen it, a pose begins with the ticket that plays it; after that it goes on from there.
+            if (!inputs.Shown) inputs.Start = active.Ticket.Time;
+            numbers[count++] = new(PlayerAnimNative.StartNumber, (float)(inputs.Start / 1e9));
+        }
+        for (var i = 0; i < inputs.Ids.Length; i++) numbers[count++] = new(inputs.Ids[i], inputs.Values[i]);
         var target = layers.Target;
         var ticket = active.Ticket;
-        var rc = table->PoseNumbers(&target, &ticket, numbers, (uint)inputs.Ids.Length);
+        var rc = table->PoseNumbers(&target, &ticket, numbers, count);
         if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
-            rc = table->PoseNumbers(&target, &ticket, numbers, (uint)inputs.Ids.Length);
+            rc = table->PoseNumbers(&target, &ticket, numbers, count);
         if (Retry(rc) || rc is StaleTarget or 4) return; // the next step tries again; 4: from inside a world program
         active.HasInputs = true;
         inputs.Changed = false;
         inputs.Off = rc == PlayerAnimNative.Unavailable;
     }
 
-    private sealed class PoseInputs(uint[] ids)
+    private sealed class PoseInputs(uint[] ids, bool timed)
     {
         public readonly uint[] Ids = ids;
         public readonly float[] Values = new float[ids.Length];
-        public bool Any, Changed, Off;
+        public readonly bool Timed = timed;
+        public bool Any = timed, Changed, Off;
+        public bool Shown;  // the actor has played it
+        public long Start;  // nanoseconds of the server's clock, as a ticket's Time
 
         public int IndexOf(ModContext owner, string input) =>
             Array.IndexOf(Ids, PlayerAnimStates.IdOf(PlayerAnimStates.Derive(owner.Info.Id, "input", input)));
 
-        // What the live pose reads; null for a pose of one clip and on an older native side.
+        // What the live pose reads; null for a repeated pose of one clip and on an older native side.
         public static PoseInputs? Of(string mod, string pose)
         {
             var table = PlayerAnimNative.Get();
@@ -273,8 +301,8 @@ public static unsafe partial class ActorAnimations
             fixed (byte* pm = m)
             fixed (byte* pn = n)
                 rc = table->PoseInfo(new NativeStr { Ptr = pm, Len = (nuint)m.Length }, new NativeStr { Ptr = pn, Len = (nuint)n.Length }, &info);
-            if (rc != 0 || info.Count == 0) return null;
-            return new(new ReadOnlySpan<uint>(info.Numbers, (int)Math.Min(info.Count, (uint)PlayerAnimNative.MaximumPoseNumbers - 1)).ToArray());
+            if (rc != 0 || (info.Count == 0 && info.Start == 0)) return null;
+            return new(new ReadOnlySpan<uint>(info.Numbers, (int)Math.Min(info.Count, (uint)PlayerAnimNative.MaximumPoseNumbers - 1)).ToArray(), info.Start != 0);
         }
     }
 }

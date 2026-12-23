@@ -184,8 +184,8 @@ private void OnDismount(AnimationLease? lease)
 ```
 
 Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A file definition may instead set
-`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph loops the clip and refuses an explicit
-`"loop": false`. Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
+`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph loops the clip; a
+pose can also [play once](#a-pose-that-plays-once). Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
 The graph signature used at join includes only poses with a served animation sequence.
 
 A native hit, an emote or aiming can interrupt the pose. It resumes after the native action ends if the request is still live
@@ -288,3 +288,47 @@ server: that would follow the keys one round trip late.
 each at 0, and `SetPoseInput` returns false. The game goes first: a sequence of its own keeps the places it needs, and yours
 come back after it. If another mod's state makes the player's graph read one of the numbers whose places Kiln uses for this
 (`targetLookYaw`, `ledgeHeight`, `hitDirection`), kiln.log says at boot that a pose with two numbers may miss one of them.
+
+## A pose that plays once
+
+Since 0.2.0-dev.33.28 a pose can play its clip once and stay at the last frame until your mod releases it: a rider who is
+thrown off and stays down.
+
+```csharp
+public sealed class Thrown : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _down = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: the rider falls, and lies there with the clip's last frame.
+    public void ThrowOff(EntityId rider)
+    {
+        if (PlayerAnimStates.RequestPose(rider, "fall", priority: 30).Lease is { } lease) _down[rider] = lease;
+    }
+
+    // On the server tick: the game's own states blend in again.
+    public void GetUp(EntityId rider)
+    {
+        if (_down.Remove(rider, out var lease)) ActorAnimations.Release(lease);
+    }
+}
+```
+
+In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose", "like": "SM_Main/Parry_FullBody", "loop": false }`.
+
+- The pose carries the moment it began, on the server's clock, and every screen shows the clip where it is by then. A
+  message that comes late or twice, a hit in between, or a player who walks up a minute later never shows the fall a second
+  time. A new request plays it anew.
+- Its lease stays `Playing` while the last frame is held.
+- `Timed = true` (`"timed": true`) gives a looping pose the same clock, so that everybody sees two dancers in the same step.
+  Without it each screen begins the clip when it first sees the pose, as before.
+- The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
+  two inputs.
+- The place in the clip is exact to 8 ms while the server is up for 36 hours, to 31 ms for 6 days.
+- Where `anim.pose_numbers` is unavailable, a pose that plays once shows its last frame from the start, and a timed one
+  loops from some place in its clip.

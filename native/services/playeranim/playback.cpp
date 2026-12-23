@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "blob.h"
+#include "states.h"
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/services/animation_sequences.h"
 #include "../world/kiln_world_lifetime_internal.h"
@@ -27,7 +28,11 @@ const KilnAssetsApi* assets;
 const KilnPlayersApi* players;
 const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
-std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
+struct Served {
+    Guid id;
+    uint32_t duration, state;  // 60 Hz ticks; the id of the state it enters
+};
+std::map<uint32_t, Served> sequences;  // populated in the resource-ready callback before the first world
 uint32_t stop_id;
 
 constexpr const char* kLocomotion = "keen::ecs::DynamicNetworkLocomotion";
@@ -240,6 +245,17 @@ bool registered(uint32_t id) {
 
 KilnResult still(const KilnPaTarget* target) { return checked(target); }
 
+int64_t clock() {
+    KilnTickInfo info{};
+    info.size = sizeof info;
+    return api && api->tick_info && api->tick_info(&info) == KILN_OK && info.clock_period > 0 ? info.clock_period * static_cast<int64_t>(info.clock) : 0;
+}
+
+uint32_t start_number(uint32_t sequence) {
+    const auto it = sequences.find(sequence);
+    return it == sequences.end() ? 0 : start_id(it->second.state);
+}
+
 bool active_sequence(const uint8_t* actor, size_t size, KilnPaSequence* out) {
     if (!layout.actor_size || size != layout.actor_size || !(load<uint8_t>(actor, layout.playing) & layout.active_mask)) return false;
     *out = ticket(actor + layout.active);
@@ -406,7 +422,7 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
         return false;
     if (sequences_bridge->stage(key.guid) != KILN_OK) return false;
     if (state.zero()) stop_id = hash;
-    else sequences.emplace(hash, std::pair{id, duration});
+    else sequences.emplace(hash, Served{id, duration, fnv_guid(state)});
     return true;
 }
 
@@ -469,9 +485,9 @@ KilnResult KILN_CALL sequence_asset(const uint8_t guid[16], uint32_t* duration) 
     if (auto rc = phase(); rc != KILN_OK) return rc;
     if (!stop_id) return KILN_ERR_UNAVAILABLE;
     const auto it = sequences.find(fnv1a(guid, 16));
-    if (it == sequences.end() || std::memcmp(it->second.first.b.data(), guid, 16)) return KILN_ERR_NOT_FOUND;
+    if (it == sequences.end() || std::memcmp(it->second.id.b.data(), guid, 16)) return KILN_ERR_NOT_FOUND;
     if (!registered(it->first)) return KILN_ERR_UNAVAILABLE;
-    *duration = it->second.second;
+    *duration = it->second.duration;
     return KILN_OK;
 }
 

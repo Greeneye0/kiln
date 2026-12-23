@@ -420,6 +420,41 @@ def blended(out):
                    types_name=out.types(f"renamed-{field}", tdb))
 
 
+def timed(out):
+    """Rule 14: poses placed by the server's clock."""
+    s = TP.Synth(clock=True)
+    raw = s.raw()
+    F = base_facts(s)
+
+    def m(name, states, raw=raw, graph="synth4clock", facts=None, **kw):
+        return merge_case(out, name, graph, raw, [mod_input(states)], facts or F, **kw)
+    seat = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+    both = {"fall": dict(seat, loop=False), "ok": seat}
+    m("rule14 once, timed and a plain one", {"fall": dict(seat, loop=False), "ride": dict(seat, timed=True, blendIn=0.05), "sit": dict(seat, timed=False, speed=2)})
+    m("rule14 every clip of a blend", {"throw": dict(SWAY, loop=False), "buck": dict(SWAY, timed=True), "sway": SWAY})
+    m("rule14 enough to nest", {f"p{i:02d}": dict(SWAY if i % 2 else seat, loop=False) for i in range(30)})
+    fz = dict(F)
+    fz[TP.mclip("z")] = TP.facts(rm=True, fps=60, frames=61)
+    m("rule14 a clip that moves", {"throw": dict(SWAY, loop=False), "ok": dict(seat, loop=False)}, facts=fz)
+    m("rule14 no clock to copy", both, hook="drop:GameplayStateProgression")
+    m("rule14 a graph without a clock", dict(both, throw=dict(SWAY, loop=False)), raw=TP.Synth().raw(), graph="synth4")
+    dump = json.loads(json.dumps(TYPES.dump))
+    for f in next(x for x in dump["types"] if x["name"] == PG.full_type("GameplayStateProgression"))["fields"]:
+        f["name"] += "Renamed"
+    tdb = TypeDb(dump)
+    m("rule14 renamed gameplayStateSwitchTimeHash", dict(both, throw=dict(SWAY, loop=False), sway=SWAY), types=tdb, types_name=out.types("renamed-switch-time", tdb))
+
+
+def timed_definitions(p):
+    seat = {"kind": "pose", "like": "Parry_FullBody", "clip": "x"}
+    p("timed", json.dumps({"format": 1, "states": {
+        "once": dict(seat, loop=False), "timed": dict(seat, timed=True), "both": dict(seat, loop=False, timed=True), "plain": dict(seat, timed=False), "loop": dict(seat, loop=True),
+        "never": dict(seat, loop=False, timed=False), "word": dict(seat, timed="yes"), "null": dict(seat, timed=None), "one": dict(seat, loop=False, timed=1),
+        "fast": dict(seat, loop=False, speed=2), "fast-loop": dict(seat, timed=True, speed=0), "fast-plain": dict(seat, timed=False, speed=2), "loop-word": dict(seat, loop="no"),
+        "blend": dict(SWAY, loop=False), "no-pose": {"like": "Parry_FullBody", "clip": "x", "timed": True}, "no-pose-off": {"like": "Parry_FullBody", "clip": "x", "timed": False},
+        "kind": dict(seat, kind="seat", timed=True), "all": {"timed": 1, "kind": "pose", "loop": False, "speed": -1, "blend": {}, "clip": "x"}}}))
+
+
 def blend_definitions(p):
     two = {"-1": "x", "1": "z"}
 
@@ -486,7 +521,7 @@ def definitions(out):
                                "clips": None if s.blend is None else [[wtf(ref), guid] for ref, guid in s.clips()],
                                "blends": None if s.blend is None else
                                [[wtf(b.name), b.number, b.own, b.smoothing, b.circular, [x[0] for x in b.items]] for b in s.blend.blends()],
-                               "numbers": [[wtf(n), number] for n, number in s.numbers()]}
+                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed}
                               for s in ms.states]
         except PS.DefinitionError as e:
             case["error"] = wtf(definition_error(e))
@@ -517,6 +552,7 @@ def definitions(out):
     states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False)})
     p("wrong states are refused and named", json.dumps({"format": 1, "states": states}))
     blend_definitions(p)
+    timed_definitions(p)
     p("a state twice", '{"format": 1, "states": {"a": {"clip": "x", "like": "L"}, "b": {"clip": "x", "like": "L"}, "a": {"clip": "y", "like": "L"}}}')
     p("a key twice in a state", '{"format": 1, "states": {"a": {"clip": "x", "clip": "y", "like": "L"}}}')
     for i, text in enumerate(["{", '{"format": 1, "states": {},}', '// c\n{"format": 1, "states": {}}', '{"format": 1, "states": {"a": {"clip": "x", "like": "L", "speed": NaN}}}',
@@ -868,6 +904,7 @@ def main():
     out = Out(Path(a.out))
     _, raw, facts = rules(out)
     blended(out)
+    timed(out)
     definitions(out)
     texts(out)
     graphgen_graphs(out)

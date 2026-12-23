@@ -102,11 +102,12 @@ typedef struct KilnPaFrame {
 #define KILN_PA_POSE_NUMBERS 3 /* the most it reads: two numbers of the mod's own and its start time */
 typedef struct KilnPaPoseInfo {
     uint32_t size;   /* set by the caller */
-    uint32_t start;  /* the id of the number that says when it started; 0 for a pose on the client's own clock */
+    uint32_t start;  /* the id of the number that says when it began ("loop": false, "timed"); 0 for a pose that begins on each screen when it comes */
     uint32_t count;  /* the numbers of the mod's own its "blend" reads */
     uint32_t numbers[KILN_PA_POSE_NUMBERS - 1]; /* FNV-1a-32 of BlockIds.Derive(mod, "input", name)'s bytes */
 } KilnPaPoseInfo;
 
+#define KILN_PA_NUMBER_START 0u /* the id that stands for the start of what the sequence plays, in seconds of the server's clock (KilnPaSequence.time) */
 typedef struct KilnPaNumber {
     uint32_t id;
     float value;

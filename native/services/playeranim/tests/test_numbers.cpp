@@ -90,9 +90,10 @@ struct Body {
     }
 };
 std::map<KilnEntity, Body> server, client;  // the client's: the players it predicts
-int64_t now = 1'000;
+constexpr int64_t kStep = 100'000'000;  // a step of the clock, in nanoseconds
+int64_t now = 1'000 * kStep;
 int no_space = 0;  // the game's "[animation] No space for animation graph float input"
-bool predicting = true, unreadable = false;
+bool predicting = true, unreadable = false, no_clock = false;
 
 struct Wrap {
     uint32_t kind;
@@ -245,7 +246,7 @@ void animate(uint32_t kind, std::map<KilnEntity, Body>& bodies) {
 // One step: Pre, what was asked for begins, the server's animation, then the client's prediction with what the server sent.
 void step(int count = 1) {
     while (count--) {
-        ++now;
+        now += kStep;
         for (auto& [h, w] : wraps)
             if (w.state == KILN_WRAP_PENDING) w.state = KILN_WRAP_ACTIVE;
         n::server_pre();
@@ -288,7 +289,7 @@ void start(std::vector<uint32_t> spare = {kSpareFloats.begin(), kSpareFloats.end
     n::bind(&api, 1, &world, &caps);
     n::load(db);
     std::sort(spare.begin(), spare.end());
-    n::use({{kSide, kAhead, kStart}, spare});
+    n::use({{kSide, kAhead, kStart}, {kStart}, spare});
     server[kRider], server[kOther], server[kWolf], client[kRider];
     step(2);
     no_space = 0;
@@ -358,6 +359,68 @@ void three_numbers() {
     check(number(rider, kStart) == 7 && number(rider, kSide) == 0.25f && number(rider, kAhead) == -0.5f && number(rider, kDaytime) == 6 && no_space == 0, "on a hit too");
 }
 
+void start_time() {
+    start();
+    Body& rider = server.at(kRider);
+    rider.pending = pose(10);
+    check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 100.5f}, {kSide, 0.25f}, {kAhead, -0.5f}}) == KILN_OK, "a start is given without knowing its id");
+    step();
+    check(number(rider, kStart) == 100.5f && number(client.at(kRider), kStart) == 100.5f && number(rider, kAhead) == -0.5f, "and arrives as the pose's own number");
+    check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 1}, {kStart, 2}}) == KILN_ERR_INVALID_ARGUMENT, "twice in two ways is still twice");
+    rider.play({});
+    step();
+    check(number(rider, kStart) == 100.5f && number(client.at(kRider), kStart) == 100.5f && number(rider, kSide) == -1 && rider.requests_of(kSide) == 0,
+          "after the pose its start stays for the fade, the others go");
+    check(n::load_at<int64_t>(rider.request(0) + 8) == now + n::kFade && no_space == 0, "with an end of its own");
+    const int marks = rider.actor_marks;
+    step(4);
+    check(number(rider, kStart) == 100.5f && rider.actor_marks == marks, "nothing is written while it fades");
+    step(3);
+    check(only_the_game(rider), "then it goes");
+    // the game needs the places
+    rider.pending = pose(20);
+    set(kRider, pose(20), {{KILN_PA_NUMBER_START, 200}});
+    step();
+    rider.play({88, 1, 20});
+    rider.ask(1, 2001, 1, now + 100 * kStep);
+    rider.ask(2, 2002, 1, now + 100 * kStep);
+    step();
+    check(only_the_game(rider) && rider.requests_of(2001) == 1 && rider.requests_of(2002) == 1, "no fade when the game's sequence has two of the four");
+    // the next pose needs them
+    for (int i = 0; i < 4; ++i) std::memset(rider.request(i), 0, 24);
+    rider.play({});
+    rider.pending = pose(30);
+    set(kRider, pose(30), {{KILN_PA_NUMBER_START, 300}});
+    step();
+    rider.play({});
+    step();
+    check(number(rider, kStart) == 300, "the start fades");
+    rider.pending = pose(31);
+    set(kRider, pose(31), {{KILN_PA_NUMBER_START, 310}});
+    step();
+    check(number(rider, kStart) == 310 && rider.requests_of(kStart) == 1 && n::load_at<int64_t>(rider.request(0) + 8) == n::kNoEnd, "the same pose again takes the place over");
+    rider.play({});
+    step();
+    rider.ask(1, 2001, 1, now + 100 * kStep);
+    rider.pending = pose(40);
+    set(kRider, pose(40), {{kSide, 1}, {kAhead, 2}});
+    step();
+    check(number(rider, kSide) == 1 && number(rider, kAhead) == 2 && rider.requests_of(2001) == 1 && n::dropped == 0,
+          "a pose with other numbers has its places before the start that fades");
+    // no clock
+    start();
+    Body& two = server.at(kRider);
+    no_clock = true;
+    two.pending = pose(10);
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, 5}});
+    step();
+    check(number(two, kStart) == 5, "a clock that cannot be read changes nothing while the pose plays");
+    two.play({});
+    step();
+    no_clock = false;
+    check(only_the_game(two), "and nothing fades after it");
+}
+
 void game_goes_first() {
     start();
     Body& rider = server.at(kRider);
@@ -366,7 +429,7 @@ void game_goes_first() {
     step();
     // the game starts a sequence of its own (a hit reaction), with numbers of its own
     rider.play({88, 1, 20});
-    for (int i = 0; i < 4; ++i) rider.ask(i, 2001 + i, static_cast<float>(i), now + 100);
+    for (int i = 0; i < 4; ++i) rider.ask(i, 2001 + i, static_cast<float>(i), now + 100 * kStep);
     step();
     check(rider.requests_of(2001) == 1 && rider.requests_of(2004) == 1 && only_the_game(rider), "a sequence of the game's own has all four places");
     // while a pose plays, a request the game still has there stays
@@ -374,7 +437,7 @@ void game_goes_first() {
     Body& two = server.at(kRider);
     two.pending = pose(30);
     set(kRider, pose(30), {{kSide, 0.25f}, {kAhead, -0.5f}});
-    for (int i = 0; i < 3; ++i) two.ask(i, 2001 + i, static_cast<float>(i), now + 100);
+    for (int i = 0; i < 3; ++i) two.ask(i, 2001 + i, static_cast<float>(i), now + 100 * kStep);
     step();
     check(two.requests_of(2001) == 1 && two.requests_of(2003) == 1 && number(two, 2002) == 1 && number(two, kSide) == 0.25f && number(two, kAhead) == -1 &&
               n::status().dropped == 1,
@@ -501,6 +564,8 @@ KilnResult still(const KilnPaTarget* t) {
     if (const auto rc = capture(t->entity, &now); rc != KILN_OK) return rc;
     return std::memcmp(&now, t, sizeof now) ? KILN_ECS_ERR_STALE : KILN_OK;
 }
+int64_t clock() { return no_clock ? 0 : now; }
+uint32_t start_number(uint32_t sequence) { return sequence == pose(0).id ? kStart : 0; }
 bool active_sequence(const uint8_t* actor, size_t size, KilnPaSequence* out) {
     if (size != kActorSize || !actor[kPlaying]) return false;
     std::memcpy(out, actor + kSequenceAt, sizeof *out);
@@ -535,6 +600,7 @@ int main() {
     layouts();
     blended_pose();
     three_numbers();
+    start_time();
     game_goes_first();
     ends();
     refusals();

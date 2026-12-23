@@ -23,9 +23,13 @@ Kiln.PlayerAnimPose.Clip.get -> string?
 Kiln.PlayerAnimPose.Clip.init -> void
 Kiln.PlayerAnimPose.Deconstruct(out string! Name) -> void
 Kiln.PlayerAnimPose.Equals(Kiln.PlayerAnimPose? other) -> bool
+Kiln.PlayerAnimPose.Loop.get -> bool
+Kiln.PlayerAnimPose.Loop.init -> void
 Kiln.PlayerAnimPose.Name.get -> string!
 Kiln.PlayerAnimPose.Name.init -> void
 Kiln.PlayerAnimPose.PlayerAnimPose(string! Name) -> void
+Kiln.PlayerAnimPose.Timed.get -> bool
+Kiln.PlayerAnimPose.Timed.init -> void
 override Kiln.PlayerAnimBlend.Equals(object? obj) -> bool
 override Kiln.PlayerAnimBlend.GetHashCode() -> int
 override Kiln.PlayerAnimBlend.ToString() -> string!

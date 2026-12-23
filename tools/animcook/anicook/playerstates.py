@@ -17,6 +17,9 @@ a creature's graph writes one:
     "sway": { "kind": "pose", "like": "SM_Main/Parry_FullBody",
               "blend": { "input": "side", "clips": { "-1": "left", "0": { "blend": { "input": "ahead", "clips": { ... } } }, "1": "right" } } }
 
+Since 0.2.0-dev.33.28 as well: a pose with "loop": false plays once and holds its last picture, and one with "timed": true loops from a start the
+server sets. Both are placed by the server's clock: a number, start_id(), says at which second of it the clip began.
+
 Ids: the state's GUID is derive(mod, "state", name) (Kiln.Blocks' BlockIds rule); its id in the graph is FNV-1a-32 of the GUID's 16
 bytes. A clip given by name is derive(mod, "clip", name), a clip written as a GUID is that GUID. A number of the mod's own is the FNV-1a-32 of
 derive(mod, "input", name), as in a creature's graph.
@@ -29,13 +32,14 @@ from pathlib import Path
 
 from kfc import modjson as J
 from kfc.animgraph import fnv_guid
+from kfc.util import fnv1a32
 
 from .graphgen import ENGINE_FLOATS, derive
 
 FORMAT = 1
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed")
 BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
 BLEND_MAX = 5.0  # seconds
@@ -71,6 +75,11 @@ def game_float(v):
 def number_id(mod, name):
     """The id of a number of the mod's own in an animation graph."""
     return fnv_guid(derive(mod, "input", name))
+
+
+def start_id(state):
+    """The id of the number that says when a state placed by the clock began, from the state's own id: FNV-1a-32 carried on over "start"."""
+    return fnv1a32("start", state)
 
 
 def state_guid(mod, name):
@@ -124,7 +133,7 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
-        self.pose = False
+        self.pose = self.timed = False
         self.blend = None
         self.status = self.reason = None
 
@@ -155,6 +164,8 @@ class State:
                "machine": self.machine, "status": self.status, "reason": self.reason}
         if self.numbers():
             out["numbers"] = [{"name": name, "id": f"0x{number:08x}"} for name, number in self.numbers()]
+        if self.timed:
+            out["start"] = f"0x{start_id(self.id):08x}"
         return out
 
 
@@ -282,11 +293,21 @@ def _check_state(st, value):
             problems.append("kind: pose")
         else:
             st.pose = True
-            if st.loop is False:
-                problems.append("a pose requires loop: true")
-            st.loop = True
+            st.timed = st.loop is False  # it has to know when it began: a late or lost message must not play it again
+            st.loop = st.loop is not False
     if "blend" in d and not st.pose:
         problems.append("blend: only a pose (\"kind\": \"pose\") blends its clips by a number")
+    if "timed" in d:
+        if not isinstance(d["timed"], bool):
+            problems.append("timed: true or false")
+        elif not st.pose:
+            problems.append("timed: only a pose (\"kind\": \"pose\") is placed by the server's clock")
+        elif st.timed and not d["timed"]:
+            problems.append("timed: a pose that plays once is always placed by the server's clock")
+        else:
+            st.timed = d["timed"] or st.timed
+    if st.timed and "speed" in d:
+        problems.append("speed: a pose placed by the server's clock plays its clip as fast as it is cooked")
     if "speed" in d:
         v = d["speed"]
         ok = _number(v) and v > 0

@@ -32,6 +32,9 @@ What the merge does for a new state N whose neighbour (`like`) is L in machine M
 13. a pose with a blend: instead of rule 1's clip a BlendSpace_1D by the blend's number, a copy of the graph's first one with every field that
     says what it mixes and how written; an item is a clip, or ("Advanced") the blend in it, whose node comes before. Roles "blend",
     then "blend.<item>" for the ones inside. A number the graph does not list yet goes to the end of floatParameters.
+14. a pose placed by the server's clock (played once, or "timed"): first a copy of the graph's first GameplayStateProgression, role "start",
+    that counts from the pose's start number (playerstates.start_id); every clip is a node of its own that reads its place from it
+    (progressionPin, loopMode Auto), in a blend too: roles "clip.<item>", items "Advanced". The start number goes into floatParameters.
 A neighbour has a kind (SUPPORTED): "state" (entered when the state input holds its id) or "overlay" (entered when an overlay is
 active, IsOverlayActive). For an overlay neighbour the conditions of rules 4 to 6 are IsOverlayActive and IsOverlayActiveList on N's id
 (the same FNV-1a of its GUID), rule 7 does not apply, nothing goes into usedInputIds, and rule 8 does not nest: states past the machine's
@@ -173,6 +176,12 @@ USES_BLEND = {
                                         "animationHash", "animationGenderAlternativeHash", "hasSequences", "inputId"),
     "keen::anim_graph::AnimationSpeedController": ("useInputId", "rawValueController"),
     "keen::anim_graph::AnimationSpeedControllerRawValue": ("speedMultiplier", "exposeAsPin", "inputHash"),
+}
+# What rule 14 writes besides.
+USES_TIMED = {
+    GRAPH_TYPE: ("floatParameters",),
+    NODE + "GameplayStateProgressionNodeDefinition": ("id", "type", "gameplayStateSwitchTimeHash"),
+    NODE + "SampleAnimationClipNodeDefinition": ("progressionPin", "loopMode"),
 }
 # Numbers the game gives every player's graph although nothing in the graph reads them: their places are where a pose's own numbers go
 # (native/services/playeranim/numbers.cpp). spare_floats() asks the merged graph, so an update or a mod that reads one takes it off.
@@ -736,17 +745,29 @@ def merge(raw, types, mods, clip_facts):
 
 def _source_roles(st):
     """The roles of the nodes a state's clips and blends take, in the order they are written: what a node reads comes before it."""
+    out = ["start"] if st.timed else []
     if st.blend is None:
-        return ["clip"]
-    out = []
+        return out + ["clip"]
 
-    def add(b, role):
+    def add(b, path):
         for i, (_, _, what) in enumerate(b.items):
             if isinstance(what, PS.Blend):
-                add(what, f"{role}.{i}")
-        out.append(role)
-    add(st.blend, "blend")
+                add(what, f"{path}.{i}")
+            elif st.timed:
+                out.append(f"clip{path}.{i}")
+        out.append("blend" + path)
+    add(st.blend, "")
     return out
+
+
+def _timed_missing(g, types):
+    """Why no pose can be placed by the clock in this graph, or None."""
+    why = uses_missing(types, USES_TIMED)
+    if why:
+        return why + ": a pose cannot be placed by the server's clock"
+    if "GameplayStateProgression" not in g.first:
+        return "the game's graph has no GameplayStateProgression node to copy: a pose cannot be placed by the server's clock"
+    return None
 
 
 def _blend_missing(g, types):
@@ -793,6 +814,8 @@ def _accept(g, types, states, clip_facts, report):
             st.refuse(f"the game's graph has no {ENTRIES[kind].single} node to copy as its condition")
             continue
         why = _blend_missing(g, types) if st.blend is not None else None
+        if not why and st.timed:
+            why = _timed_missing(g, types)
         if why:
             st.refuse(why)
             continue
@@ -895,15 +918,15 @@ def _check_clip(st, nb, ref, guid, clip_facts):
     return None
 
 
-def _clip_node(st, nb):
+def _clip_node(st, nb, clip, role):
     w = {"$type": full_type("SampleAnimationClip"), "value": copy.deepcopy(nb.clip)}
     c = w["value"]
-    f = st.facts[st.clip]
-    h = fnv_guid(st.clip)
-    c["id"] = {"value": st.rids["clip"]}
-    c["animation"], c["animationHash"] = st.clip, {"value": h}
+    f = st.facts[clip]
+    h = fnv_guid(clip)
+    c["id"] = {"value": st.rids[role]}
+    c["animation"], c["animationHash"] = clip, {"value": h}
     c["animationDuration"] = PS.f32(f["frameCount"] / f["fps"])
-    c["rootMotionAnimation"] = st.clip if f["rootMotion"] else ZERO
+    c["rootMotionAnimation"] = clip if f["rootMotion"] else ZERO
     c["rootMotionAnimationHash"] = {"value": h if f["rootMotion"] else 0}
     c["hasSequences"] = bool(f["sequences"])
     for x in GENDER_GUIDS:
@@ -912,13 +935,22 @@ def _clip_node(st, nb):
         c[x] = {"value": 0}
     c["loop"] = st.loop if st.loop is not None else bool(f["loop"])
     if c["additiveType"] == "None":
-        c["additiveReferenceAnimation"], c["additiveReferenceAnimationHash"] = st.clip, {"value": h}
+        c["additiveReferenceAnimation"], c["additiveReferenceAnimationHash"] = clip, {"value": h}
+    if st.timed:
+        c["progressionPin"], c["loopMode"] = {"value": st.rids["start"]}, "Auto"  # its place in seconds; past the end the last picture, or round again
     if st.speed is not None:
         c["speedController"]["rawValueController"]["speedMultiplier"] = st.speed
     return w
 
 
-def _blend_node(g, st, b, role):
+def _start_node(g, st):
+    """Rule 14: the seconds since the pose's start number, on the server's clock."""
+    w = copy.deepcopy(g.first["GameplayStateProgression"])
+    w["value"]["id"], w["value"]["gameplayStateSwitchTimeHash"] = {"value": st.rids["start"]}, {"value": PS.start_id(st.id)}
+    return w
+
+
+def _blend_node(g, st, b, path):
     """Rule 13, one blend: every field that says what is mixed and how is written, the rest is the graph's first BlendSpace_1D's."""
     w = copy.deepcopy(g.first["BlendSpace_1D"])
     c = w["value"]
@@ -926,16 +958,17 @@ def _blend_node(g, st, b, role):
     items = []
     for i, (value, _, what) in enumerate(b.items):
         x = copy.deepcopy(item)
-        clip = None if isinstance(what, PS.Blend) else what
+        node = f"blend{path}.{i}" if isinstance(what, PS.Blend) else f"clip{path}.{i}" if st.timed else None  # an item that is a node of its own
+        clip = None if node else what
         f = st.facts[clip] if clip else None
         x["mode"], x["parameterValue"], x["applySpeedMultiplier"] = "Regular" if clip else "Advanced", value, True
         x["animationDuration"] = PS.f32(f["frameCount"] / f["fps"]) if clip else 0.0
         x["animation"], x["animationHash"] = clip or ZERO, {"value": fnv_guid(clip) if clip else 0}
         x["animationGenderAlternative"], x["animationGenderAlternativeHash"] = ZERO, {"value": 0}
         x["hasSequences"] = bool(f["sequences"]) if clip else False
-        x["inputId"] = {"value": 0 if clip else st.rids[f"{role}.{i}"]}
+        x["inputId"] = {"value": st.rids[node] if node else 0}
         items.append(x)
-    c["id"], c["items"] = {"value": st.rids[role]}, items
+    c["id"], c["items"] = {"value": st.rids["blend" + path]}, items
     c["useParameterInputPin"], c["parameterHash"], c["parameterPinInputHash"] = False, {"value": b.number}, {"value": 0}
     c["loopMode"], c["loop"], c["additiveType"], c["additiveReferenceFrame"] = "Auto", st.loop, "None", 0
     for x in ("additiveReferenceAnimation", "additiveReferenceAnimationGenderAlternative"):
@@ -950,17 +983,19 @@ def _blend_node(g, st, b, role):
 
 
 def _source_nodes(g, st, nb):
-    """The nodes of rule 1, or of rule 13 for a blend. -> (nodes, the id of the one the state plays)."""
+    """The nodes of rule 1, or of rules 13 and 14 for a blend and a pose on the clock. -> (nodes, the id of the one the state plays)."""
+    nodes = [_start_node(g, st)] if st.timed else []
     if st.blend is None:
-        return [_clip_node(st, nb)], st.rids["clip"]
-    nodes = []
+        return nodes + [_clip_node(st, nb, st.clip, "clip")], st.rids["clip"]
 
-    def add(b, role):
+    def add(b, path):
         for i, (_, _, what) in enumerate(b.items):
             if isinstance(what, PS.Blend):
-                add(what, f"{role}.{i}")
-        nodes.append(_blend_node(g, st, b, role))
-    add(st.blend, "blend")
+                add(what, f"{path}.{i}")
+            elif st.timed:
+                nodes.append(_clip_node(st, nb, what, f"clip{path}.{i}"))
+        nodes.append(_blend_node(g, st, b, path))
+    add(st.blend, "")
     return nodes, st.rids["blend"]
 
 
@@ -1028,10 +1063,11 @@ def _build(g, types, plan, report):
             touched_selects[sel["id"]["value"]] = touched_selects.get(sel["id"]["value"], 0) + 1
         if entry.used_ids:
             used.append({"value": st.id})
-        for b in st.blend.blends() if st.blend is not None else ():
+        read = [PS.start_id(st.id)] if st.timed else []
+        for number in read + ([b.number for b in st.blend.blends()] if st.blend is not None else []):
             floats = g.value["floatParameters"]["parameterIds"]
-            if not any(x["value"] == b.number for x in floats):
-                floats.append({"value": b.number})
+            if not any(x["value"] == number for x in floats):
+                floats.append({"value": number})
 
     for M in g.machines:  # rule 11: machines in graph order
         mid = M["id"]["value"]

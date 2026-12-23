@@ -244,7 +244,7 @@ void definitions(const json& cases) {
                 auto boo = [](const json& j, const std::optional<bool>& v) { return j.is_null() ? !v : v && j.get<bool>() == *v; };
                 const bool same = to_hex(s.name) == hexj(w["name"]) && to_hex(s.mod) == hexj(w["mod"]) && s.guid == w["guid"].get<std::string>() &&
                                   s.id == w["id"].get<uint32_t>() && hexopt(s.clip_ref) == hexj(w["clip_ref"]) && hexopt(s.clip) == hexj(w["clip"]) &&
-                                  hexopt(s.like) == hexj(w["like"]) && num(w["blend_in"], s.blend_in) && boo(w["loop"], s.loop) && num(w["speed"], s.speed) &&
+                                  hexopt(s.like) == hexj(w["like"]) && num(w["blend_in"], s.blend_in) && boo(w["loop"], s.loop) && num(w["speed"], s.speed) && w["timed"].get<bool>() == s.timed &&
                                   (w["status"].is_null() ? !s.status : s.status && *s.status == w["status"].get<std::string>()) && hexopt(s.reason) == hexj(w["reason"]);
                 if (!same) ok = false, detail = "state " + s.name + ": reason " + (s.reason ? *s.reason : "-") + " | want " + unhex(hexj(w["reason"]));
                 else if (blends_of(s) != w["blends"] || clips_of(s) != w["clips"] || numbers_of(s) != w["numbers"])

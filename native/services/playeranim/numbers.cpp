@@ -62,6 +62,7 @@ struct Player {
 std::vector<Player> players;  // by entity
 std::atomic<size_t> held{0};  // players.size(), for status
 std::atomic<uint64_t> dropped{0};
+int64_t now = 0;  // the server's clock in this step, for the stage; 0 when no pose has a start time
 
 bool same(const KilnPaSequence& a, const KilnPaSequence& b) { return a.id == b.id && a.time == b.time && a.call == b.call; }
 
@@ -118,15 +119,15 @@ uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* use
     uint8_t* actor = slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size);
     if (!actor) return 0;
     KilnPaSequence active{};
-    const Held* now = nullptr;
+    const Held* plays = nullptr;
     if (const Player* player = find(e); player && playback::active_sequence(actor, layout.actor_size, &active))
         for (const Held& h : player->held)
-            if (same(h.sequence, active)) now = &h;
+            if (same(h.sequence, active)) plays = &h;
     uint8_t next[kMaxRequests * 32];
     const size_t bytes = layout.request_count * layout.request_size;
     std::memcpy(next, actor + layout.requests, bytes);
     uint32_t lost = 0;
-    if (set_requests(next, layout, ids, now ? now->numbers : nullptr, now ? now->count : 0, &lost)) {
+    if (set_requests(next, layout, ids, plays ? plays->numbers : nullptr, plays ? plays->count : 0, now, &lost)) {
         world->game_slice_mark(run.slice, iter, run.part->actor_list, run.part->actor_slot);
         std::memcpy(actor + layout.requests, next, bytes);
     }
@@ -258,7 +259,7 @@ void clear_all() {
         if (playback::still(&p.target) != KILN_OK) continue;
         auto* actor = static_cast<uint8_t*>(const_cast<void*>(world->component(p.target.entity, fnv1a(kActor), &size)));
         uint32_t lost = 0;
-        if (actor && size == layout.actor_size) set_requests(actor + layout.requests, layout, ids, nullptr, 0, &lost);
+        if (actor && size == layout.actor_size) set_requests(actor + layout.requests, layout, ids, nullptr, 0, 0, &lost);
     }
     players.clear();
     held = 0;
@@ -306,15 +307,27 @@ bool read_layout(const TypeDb& db, Layout* out, std::string* why) {
     return true;
 }
 
-bool set_requests(uint8_t* requests, const Layout& l, const Ids& of, const KilnPaNumber* numbers, uint32_t count, uint32_t* lost) {
+bool set_requests(uint8_t* requests, const Layout& l, const Ids& of, const KilnPaNumber* numbers, uint32_t count, int64_t at_time, uint32_t* lost) {
     bool changed = false;
     const auto at = [&](size_t i) { return requests + i * l.request_size; };
     const auto id_at = [&](size_t i) { return load_at<uint32_t>(at(i) + l.request_id); };
-    for (size_t i = 0; i < l.request_count; ++i) {
-        const uint32_t id = id_at(i);
-        if (!of.has(id) || std::any_of(numbers, numbers + count, [&](const KilnPaNumber& n) { return n.id == id; })) continue;
-        std::memset(at(i), 0, l.request_size);
-        changed = true;
+    const auto over = [&](uint32_t id) { return of.has(id) && std::none_of(numbers, numbers + count, [&](const KilnPaNumber& n) { return n.id == id; }); };
+    const auto is_start = [&](uint32_t id) { return std::binary_search(of.start.begin(), of.start.end(), id); };
+    for (const bool starts : {false, true}) {  // the others first: a start may stay when they leave room enough
+        size_t empty = 0;
+        for (size_t i = 0; i < l.request_count; ++i) empty += !id_at(i);
+        for (size_t i = 0; i < l.request_count; ++i) {
+            if (!over(id_at(i)) || is_start(id_at(i)) != starts) continue;
+            const int64_t end = load_at<int64_t>(at(i) + l.request_end);
+            if (starts && at_time > 0 && end >= at_time && empty >= 2) {
+                if (end != kNoEnd) continue;
+                store_at(at(i) + l.request_end, at_time + kFade);
+            } else {
+                std::memset(at(i), 0, l.request_size);
+                ++empty;
+            }
+            changed = true;
+        }
     }
     for (uint32_t k = 0; k < count; ++k) {
         size_t to = l.request_count;
@@ -322,6 +335,8 @@ bool set_requests(uint8_t* requests, const Layout& l, const Ids& of, const KilnP
             if (id_at(i) == numbers[k].id) to = i;
         for (size_t i = 0; i < l.request_count && to == l.request_count; ++i)
             if (!id_at(i)) to = i;
+        for (size_t i = 0; i < l.request_count && to == l.request_count; ++i)
+            if (over(id_at(i))) to = i;  // a start that only fades makes room
         if (to == l.request_count) {
             ++*lost;
             continue;
@@ -350,10 +365,11 @@ void take_out(uint8_t* places, const Layout& l, const Ids& of) {
 }
 
 void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids& of, uint32_t* lost) {
-    for (size_t r = 0; r < l.request_count; ++r) {
-        const uint8_t* request = requests + r * l.request_size;
+    for (size_t k = 0; k < 2 * l.request_count; ++k) {
+        const uint8_t* request = requests + k % l.request_count * l.request_size;
         const uint32_t id = load_at<uint32_t>(request + l.request_id);
-        if (!of.has(id)) continue;
+        const bool fades = k >= l.request_count;  // the numbers of the pose that plays go first
+        if (!of.has(id) || (load_at<int64_t>(request + l.request_end) != kNoEnd) != fades) continue;
         size_t to = l.place_count, spare = l.place_count;
         for (size_t i = 0; i < l.place_count; ++i) {
             const uint32_t there = load_at<uint32_t>(places + i * l.place_size + l.place_id);
@@ -366,7 +382,7 @@ void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids
         const bool have = to < l.place_count && load_at<uint32_t>(places + to * l.place_size + l.place_id) == id;
         if (!have && spare < l.place_count) to = spare;
         if (to == l.place_count) {
-            ++*lost;
+            *lost += !fades;
             continue;
         }
         store_at(places + to * l.place_size + l.place_id, id);
@@ -400,6 +416,7 @@ void use(Ids of) {
 
 void server_pre() {
     if (ids.own.empty() || !layout_why.empty()) return;
+    now = ids.start.empty() ? 0 : playback::clock();
     for (Part& p : parts)
         if (p.kind == KILN_WORLD_SERVER) follow(p);
     if (!off_why.empty()) return clear_all();
@@ -430,10 +447,13 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
     if (const auto rc = playback::still(target); rc != KILN_OK) return rc;
     if (target->entity > kiln::entitystamp::kMaxPlayerId) return KILN_ERR_INVALID_ARGUMENT;
     if (!layout_why.empty() || !off_why.empty()) return KILN_ERR_UNAVAILABLE;
+    KilnPaNumber given[KILN_PA_POSE_NUMBERS]{};
     for (uint32_t i = 0; i < count; ++i) {
-        if (!ids.has(numbers[i].id) || !std::isfinite(numbers[i].value)) return KILN_ERR_INVALID_ARGUMENT;
+        given[i] = numbers[i];
+        if (given[i].id == KILN_PA_NUMBER_START) given[i].id = playback::start_number(sequence->id);
+        if (!ids.has(given[i].id) || !std::isfinite(given[i].value)) return KILN_ERR_INVALID_ARGUMENT;
         for (uint32_t k = 0; k < i; ++k)
-            if (numbers[k].id == numbers[i].id) return KILN_ERR_INVALID_ARGUMENT;
+            if (given[k].id == given[i].id) return KILN_ERR_INVALID_ARGUMENT;
     }
     KilnPaFrame frame{};
     if (const auto rc = playback::sequence_frame(target, &frame); rc != KILN_OK) return rc;
@@ -453,7 +473,7 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
         return KILN_OK;
     }
     if (mine == player->held.end()) mine = player->held.insert(mine, Held{*sequence, {}, 0});
-    std::copy(numbers, numbers + count, mine->numbers);
+    std::copy(given, given + count, mine->numbers);
     mine->count = count;
     held = players.size();
     return KILN_OK;

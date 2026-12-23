@@ -1,0 +1,9 @@
+{
+  "id": "fixture-ps-timed-no-pose",
+  "name": "Fixture: player states, timed-no-pose",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT"
+}

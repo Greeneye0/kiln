@@ -1,6 +1,6 @@
 {
   "catalog": false,
-  "description": "assets/player-states.json (schema/player-states.schema.json, strict JSON as animcook and kiln.playeranim read it): the format note's example, the sample's file and looping poses are clean; a non-looping pose (KL105), an unknown key (KL102), a wrong type (KL101), blendIn out of range (KL107), a comment (KL002), a trailing comma (KL003) and a state given twice (KL004, an error: the readers refuse it)",
+  "description": "assets/player-states.json (schema/player-states.schema.json, strict JSON as animcook and kiln.playeranim read it): the format note's example, the sample's file, looping poses, one that plays once and a timed one are clean; a pose that plays once but not by the server's clock (KL105), an unknown key (KL102), a wrong type (KL101), blendIn out of range (KL107), a comment (KL002), a trailing comma (KL003) and a state given twice (KL004, an error: the readers refuse it)",
   "diagnostics": [
     {
       "code": "KL109",
@@ -44,10 +44,26 @@
     },
     {
       "code": "KL105",
-      "col": 81,
+      "col": 97,
       "file": "pose-no-loop/assets/player-states.json",
       "line": 4,
-      "message": "a pose requires loop: true",
+      "message": "a pose that plays once is always placed by the server's clock",
+      "severity": "error"
+    },
+    {
+      "code": "KL104",
+      "col": 5,
+      "file": "timed-no-pose/assets/player-states.json",
+      "line": 4,
+      "message": "missing \"kind\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "timed-speed/assets/player-states.json",
+      "line": 4,
+      "message": "a pose placed by the server's clock plays its clip as fast as it is cooked",
       "severity": "error"
     },
     {
@@ -71,7 +87,7 @@
       "col": 67,
       "file": "unknown-key/assets/player-states.json",
       "line": 4,
-      "message": "\"colour\" is not allowed here (allowed: blend, blendIn, clip, kind, like, loop, speed)",
+      "message": "\"colour\" is not allowed here (allowed: blend, blendIn, clip, kind, like, loop, speed, timed)",
       "severity": "error"
     },
     {

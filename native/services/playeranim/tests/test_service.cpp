@@ -1033,6 +1033,22 @@ bool boot_state_staging_tests() {
         if (!ok) std::cout << "  wrong definition " << definition.dump() << ": rc " << a.rc << ", " << a.reason << std::endl;
         refused = refused && ok;
     }
+    // DefinePlayerPose: a pose with more than one looping clip goes through the file's reader too.
+    const auto pose_form = [](const char* name, ojson more) {
+        ojson definition = {{"clip", "p"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}};
+        definition.update(more);
+        return ojson{{"mod", "b"}, {"generation", 7}, {"name", name}, {"pose", definition}};
+    };
+    const DefineAnswer once = define_json(pose_form("fall", {{"loop", false}})), timed = define_json(pose_form("swing", {{"timed", true}}));
+    const bool kept = staged("b", "fall") != g_boot_poses.end() && staged("b", "fall")->second.second.value("loop", true) == false &&
+                      staged("b", "swing") != g_boot_poses.end() && staged("b", "swing")->second.second.value("timed", false);
+    const DefineAnswer both = define_json(pose_form("both", {{"loop", false}, {"timed", false}}));
+    say(once.rc == KILN_OK && timed.rc == KILN_OK && kept && both.rc == KILN_ERR_INVALID_ARGUMENT && both.reason.find("timed") != std::string::npos &&
+            staged("b", "both") == g_boot_poses.end(),
+        "define_json: a pose that plays once and one on the server's clock are staged, a contradiction is refused with the reader's reason");
+    g_boot_poses.erase({"b", "fall"});
+    g_boot_poses.erase({"b", "swing"});
+
     a = define_json(boot_state(kLunge, 7, "b", std::string(65, 'n')));
     refused = refused && a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("1 to 64") != std::string::npos;
     refused = refused && define_json(boot_state(kLunge, 7, "b", "x/y")).rc == KILN_ERR_INVALID_ARGUMENT &&

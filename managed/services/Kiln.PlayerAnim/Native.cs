@@ -51,6 +51,9 @@ internal static unsafe class PlayerAnimNative
     /// <summary>KILN_PA_POSE_NUMBERS: the most a pose reads.</summary>
     public const int MaximumPoseNumbers = 3;
 
+    /// <summary>KILN_PA_NUMBER_START: the number that stands for when what the sequence plays began, in seconds of the clock <see cref="Ticket.Time"/> counts.</summary>
+    public const uint StartNumber = 0;
+
     /// <summary>KilnPaPoseInfo: 20 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct PoseInfo

@@ -143,6 +143,11 @@ std::string clip_guid(const std::string& mod, const std::string& clip) { return 
 
 uint32_t number_id(const std::string& mod, const std::string& name) { return fnv_guid_text(derive(mod, "input", name)); }
 
+uint32_t start_id(uint32_t state) {
+    for (const char c : std::string_view("start")) state = (state ^ static_cast<uint8_t>(c)) * 0x01000193u;
+    return state;
+}
+
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients) {
     if (side && *side == "both" && clients && *clients == "mod") return std::nullopt;
     return "mod " + mod + ": player states have to be on the server and on every player's game: set \"side\": \"both\" and \"clients\": \"mod\" in kiln.mod.json";
@@ -211,6 +216,7 @@ nlohmann::ordered_json State::entry() const {
         for (const auto& [n, number] : own) list.push_back({{"name", n}, {"id", hex8(number)}});
         e["numbers"] = std::move(list);
     }
+    if (timed) e["start"] = hex8(start_id(id));
     return e;
 }
 
@@ -654,8 +660,8 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
     const Json* blend = value.find("blend");
@@ -709,11 +715,18 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         if (v->t != Json::Str || v->s != "pose") problems.push_back("kind: pose");
         else {
             st.pose = true;
-            if (st.loop == false) problems.push_back("a pose requires loop: true");
-            st.loop = true;
+            st.timed = st.loop == false;
+            st.loop = !st.timed;
         }
     }
     if (blend && !st.pose) problems.push_back("blend: only a pose (\"kind\": \"pose\") blends its clips by a number");
+    if (const Json* v = value.find("timed")) {
+        if (v->t != Json::True && v->t != Json::False) problems.push_back("timed: true or false");
+        else if (!st.pose) problems.push_back("timed: only a pose (\"kind\": \"pose\") is placed by the server's clock");
+        else if (st.timed && v->t == Json::False) problems.push_back("timed: a pose that plays once is always placed by the server's clock");
+        else st.timed = st.timed || v->t == Json::True;
+    }
+    if (st.timed && value.find("speed")) problems.push_back("speed: a pose placed by the server's clock plays its clip as fast as it is cooked");
     if (const Json* v = value.find("speed")) {
         // _number(v) and v > 0, then 0 < f32(v) < inf; float() of a huge int and a finite value past float32's
         // range raise OverflowError, which refuses it

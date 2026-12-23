@@ -14,7 +14,11 @@
 //
 // The game goes first: a request of a sequence of its own is never overwritten, and ours are in the Actor only while the pose they were set
 // for is the sequence it plays. A stage after actor_animation looks at every player in every step, so the places are free in the step in
-// which the pose ends, whatever ended it.
+// which the pose ends, whatever ended it; the start time of a pose on the server's clock alone stays half a second longer (set_requests).
+//
+// A start time is a number like the others: the second of the server's clock at which the clip was at its first picture. The graph subtracts it
+// from its own time (GameplayStateProgression), so every screen shows the same place in the clip, whenever it hears of the pose, and a pose that
+// plays once cannot be played a second time by a message that comes late or twice.
 //
 // Threads: load, use, server_pre, client_pre and pose_numbers run where no slice of the server world runs (boot, Pre, or the tick thread
 // outside programs), so the stages read what is held without a lock. Two slices can run at once, but a player is in one of them.
@@ -34,7 +38,8 @@ namespace kpa::numbers {
 
 // The numbers a merged graph's poses read. Fixed before the first world.
 struct Ids {
-    std::vector<uint32_t> own;    // ids of mods, sorted
+    std::vector<uint32_t> own;    // ids of mods, the start times too, sorted
+    std::vector<uint32_t> start;  // the start times of the poses on the server's clock, sorted
     std::vector<uint32_t> spare;  // MergeResult::spare_floats
     bool has(uint32_t id) const;
 };
@@ -49,11 +54,14 @@ bool read_layout(const TypeDb& db, Layout* out, std::string* why);
 // The stages' work on one player's bytes. `requests` and `places` point at the first of them.
 //
 // Leaves exactly `numbers` of the own ids in the requests: updates, adds to empty ones, clears the rest. True when a byte changed;
-// *dropped counts those the game's own requests left no place for.
-bool set_requests(uint8_t* requests, const Layout& l, const Ids& ids, const KilnPaNumber* numbers, uint32_t count, uint32_t* dropped);
+// *dropped counts those the game's own requests left no place for. Only the start of a pose that is over stays for kFade more, while two
+// places are empty beside it: the pose still fades out, and without the number its clip would jump to its end. `now`: the server's clock; 0: no fade.
+constexpr int64_t kFade = 500'000'000;
+bool set_requests(uint8_t* requests, const Layout& l, const Ids& ids, const KilnPaNumber* numbers, uint32_t count, int64_t now, uint32_t* dropped);
 // Takes the own numbers out and moves the others up: the game reads up to the first empty place.
 void take_out(uint8_t* places, const Layout& l, const Ids& ids);
-// Writes the own numbers the requests hold: over a spare one, else into an empty place, the last one left to the game.
+// Writes the own numbers the requests hold: over a spare one, else into an empty place, the last one left to the game. A start that only fades comes
+// after the numbers of the pose that plays, and is not counted when it finds none.
 void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids& ids, uint32_t* dropped);
 
 void bind(const KilnApi* api, KilnOwner owner, const KilnWorldApi* world, const KilnCapsApi* caps);

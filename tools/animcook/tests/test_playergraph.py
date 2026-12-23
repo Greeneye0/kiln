@@ -60,10 +60,13 @@ class Synth:
     block legs SM_Block_Locomotion; and an overlay machine SM_Staff_Overlay (a rest state, three overlay states with auto transitions back,
     one also entered through local transitions on an overlay and on a list, a state with no overlay of its own, one entered on a list) behind
     the wrapper Staff_Overlay of SM_Ranged_Attack_Additive, entered on an IsOverlayActiveList. `hammer`: how many plain states the hammer
-    machine has (it has two more); `overlay_fill`: how many more overlay states SM_Staff_Overlay has (it has four global transitions)."""
+    machine has (it has two more); `overlay_fill`: how many more overlay states SM_Staff_Overlay has (it has four global transitions); `clock`: the
+    graph has the game's node that counts the seconds since a time (its clip of the day is placed by one)."""
 
-    def __init__(self, hammer=4, overlay_fill=0):
+    def __init__(self, hammer=4, overlay_fill=0, clock=False):
         n = self.n = A.Nodes("game")
+        if clock:
+            n._add("GameplayStateProgression", "clock", gameplayStateSwitchTimeHash={"value": 0xAC322F74})
         self.facts = {}
         self.hammer = [f"Attack_Hammer_{i:02d}" for i in range(hammer)]
         # the block legs, cached
@@ -449,14 +452,12 @@ class Rules(Base):
             "motion": dict(definition, clip="y"),
             "attack": dict(definition, like="Attack_Hammer_00"),
             "layered": dict(definition, like="Block_FullBody"),
-            "once": dict(definition, loop=False),
         })
         self.assertEqual(self.status(rep, "seat")["kind"], "pose")
         self.assertTrue(self.node(v, "m", "seat", "clip")["loop"])
         self.refused(rep, "motion", "cannot have root motion")
         self.refused(rep, "attack", "full-body neighbour")
         self.refused(rep, "layered", "whole-body clip")
-        self.refused(rep, "once", "requires loop")
 
     def test_rule1_clip_node(self):
         h0 = self.synth.hammer[0]
@@ -883,6 +884,78 @@ class BlendedPoses(Base):
                                    "slash": {"clip": "slash", "like": self.synth.hammer[0]}, "guard": {"clip": "guard", "like": "Block_FullBody", "loop": True}}),
                               mod({"cast": {"clip": "x", "like": "Staff_A"}}, "alpha"))
         self.assertEqual(rep["graphHash"], BYTES_OF_33_27)
+
+
+class TimedPoses(Base):
+    """Rule 14: a pose placed by the server's clock, played once ("loop": false) or looping ("timed": true)."""
+    SEAT = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.synth = Synth(clock=True)
+        cls.raw = cls.synth.raw()
+        cls.pristine = decode(cls.raw)
+
+    def floats(self, v):
+        return [x["value"] for x in v["floatParameters"]["parameterIds"]]
+
+    def test_the_start_number_is_the_states_id_carried_on(self):
+        guid = G.derive("m", "state", "fall")
+        self.assertEqual(PS.start_id(A.fnv_guid(guid)), fnv1a32(A.guid_bytes(guid) + b"start"))
+
+    def test_once_and_timed(self):
+        v, rep = self.merged({"fall": dict(self.SEAT, loop=False), "ride": dict(self.SEAT, timed=True), "sit": self.SEAT})
+        ids = {}
+        for name, loop in (("fall", False), ("ride", True)):
+            ids[name] = PS.start_id(PS.State("m", name).id)
+            clock, clip = self.node(v, "m", name, "start"), self.node(v, "m", name, "clip")
+            self.assertEqual((clock["type"], clock["gameplayStateSwitchTimeHash"]["value"]), ("GameplayStateProgression", ids[name]))
+            self.assertEqual((clip["progressionPin"]["value"], clip["loopMode"], clip["loop"]), (clock["id"]["value"], "Auto", loop))
+            self.assertEqual(self.status(rep, name)["start"], f"0x{ids[name]:08x}")
+        self.assertEqual(self.floats(v), self.floats(self.pristine) + [ids["fall"], ids["ride"]])
+        sit = self.node(v, "m", "sit", "clip")
+        self.assertEqual((sit["progressionPin"]["value"], sit["loop"]), (0, True))
+        self.assertNotIn(PG.node_id("m", "sit", "start"), self.by_id(v))
+        self.assertNotIn("start", self.status(rep, "sit"))
+        self.assertEqual(self.game("clock"), self.by_id(v)[self.synth.n.nid("clock")])
+
+    def test_every_clip_of_a_blend_is_placed(self):
+        v, rep = self.merged({"throw": dict(BlendedPoses.SWAY, loop=False)})
+        start = self.node(v, "m", "throw", "start")["id"]["value"]
+        outer, inner = self.node(v, "m", "throw", "blend"), self.node(v, "m", "throw", "blend.1")
+        clips = {r: self.node(v, "m", "throw", r) for r in ("clip.0", "clip.1.0", "clip.1.1", "clip.2")}
+        self.assertEqual([c["animation"] for c in clips.values()], [mclip(x) for x in ("x", "slash", "guard", "z")])
+        self.assertEqual({(c["progressionPin"]["value"], c["loop"]) for c in clips.values()}, {(start, False)})
+        self.assertEqual([(i["mode"], i["animation"], i["inputId"]["value"]) for i in outer["items"]],
+                         [("Advanced", ZERO, clips["clip.0"]["id"]["value"]), ("Advanced", ZERO, inner["id"]["value"]), ("Advanced", ZERO, clips["clip.2"]["id"]["value"])])
+        self.assertEqual([i["inputId"]["value"] for i in inner["items"]], [clips[r]["id"]["value"] for r in ("clip.1.0", "clip.1.1")])
+        self.assertEqual((outer["loop"], inner["loop"]), (False, False))
+        self.assertEqual(self.floats(v)[-3:], [PS.start_id(PS.State("m", "throw").id)] + [A.fnv_guid(G.derive("m", "input", x)) for x in ("side", "ahead")])
+
+    def test_what_cannot_be_placed_is_said(self):
+        bad = {"word": (dict(self.SEAT, timed=1), "timed: true or false"), "never": (dict(self.SEAT, loop=False, timed=False), "timed: a pose that plays once"),
+               "slash": ({"clip": "x", "like": "Parry_FullBody", "timed": True}, "timed: only a pose"),
+               "fast": (dict(self.SEAT, loop=False, speed=2), "speed: a pose placed by the server's clock"), "fast-loop": (dict(self.SEAT, timed=True, speed=2), "speed: ")}
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=dict(self.SEAT, timed=False, speed=2)))
+        for name, (_, word) in bad.items():
+            with self.subTest(name=name):
+                self.refused(rep, name, word)
+        self.assertEqual(self.status(rep, "ok")["status"], "live")
+
+    def test_a_graph_without_the_clock_refuses_these_only(self):
+        states = {"fall": dict(self.SEAT, loop=False), "sit": self.SEAT}
+        out, rep = self.merge(mod(states), raw=Synth().raw())
+        self.refused(rep, "fall", "no GameplayStateProgression node to copy")
+        self.assertEqual(self.status(rep, "sit")["status"], "live")
+        dump = json.loads(json.dumps(TYPES.dump))
+        for t in dump["types"]:
+            for f in t.get("fields") or () if t["name"] == PG.full_type("SampleAnimationClip") else ():
+                if f["name"] == "progressionPin":
+                    f["name"] = "progression"
+        with mock.patch.dict(PG.REFS, SampleAnimationClip=()):
+            out, rep = self.merge(mod(states), types=TypeDb(dump))
+        self.refused(rep, "fall", "has no field progressionPin (renamed?): a pose cannot be placed by the server's clock")
+        self.assertEqual(self.status(rep, "sit")["status"], "live")
 
 
 class NewFields(Base):

@@ -53,6 +53,8 @@ uint32_t fnv_guid_text(std::string_view guid);
 std::string clip_guid(const std::string& mod, const std::string& clip);
 // The id of a number of the mod's own in an animation graph (playerstates.number_id).
 uint32_t number_id(const std::string& mod, const std::string& name);
+// The id of the number that says when a state placed by the clock began, from the state's own id (playerstates.start_id).
+uint32_t start_id(uint32_t state);
 // Why a mod's player states cannot load at all, or nullopt: the manifest must state "side": "both" and "clients": "mod".
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients);
 
@@ -81,6 +83,7 @@ struct State {
     std::optional<bool> loop;
     std::shared_ptr<const Blend> blend;  // instead of the clip: a pose only
     bool pose = false;
+    bool timed = false;  // a pose placed by the server's clock: it plays once, or loops from a start the server sets
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
@@ -94,7 +97,7 @@ struct State {
     std::vector<const Blend*> blends() const;
     // (name, id) of the numbers of the mod's own it reads, each once, in the order a server fills them.
     std::vector<std::pair<std::string, uint32_t>> numbers() const;
-    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, and "numbers" when it has any.
+    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed.
     nlohmann::ordered_json entry() const;
 };
 

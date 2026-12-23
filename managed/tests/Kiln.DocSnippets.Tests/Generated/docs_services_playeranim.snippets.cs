@@ -54,3 +54,31 @@ public sealed class Rodeo : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_playeranim_6
+{
+#line 298 "docs/kiln/services/playeranim.md"
+public sealed class Thrown : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _down = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: the rider falls, and lies there with the clip's last frame.
+    public void ThrowOff(EntityId rider)
+    {
+        if (PlayerAnimStates.RequestPose(rider, "fall", priority: 30).Lease is { } lease) _down[rider] = lease;
+    }
+
+    // On the server tick: the game's own states blend in again.
+    public void GetUp(EntityId rider)
+    {
+        if (_down.Remove(rider, out var lease)) ActorAnimations.Release(lease);
+    }
+}
+#line default
+}

@@ -535,10 +535,14 @@ void use_numbers() {
     numbers::Ids ids;
     if (g_state.load() == KILN_PA_MERGED) {
         for (const State& st : g_states)
-            if (st.status && *st.status == "live")
+            if (st.status && *st.status == "live") {
                 for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
-        std::sort(ids.own.begin(), ids.own.end());
-        ids.own.erase(std::unique(ids.own.begin(), ids.own.end()), ids.own.end());
+                if (st.timed) ids.own.push_back(start_id(st.id)), ids.start.push_back(start_id(st.id));
+            }
+        for (auto* list : {&ids.own, &ids.start}) {
+            std::sort(list->begin(), list->end());
+            list->erase(std::unique(list->begin(), list->end()), list->end());
+        }
         ids.spare = g_spare;
     }
     numbers::use(std::move(ids));
@@ -1273,7 +1277,8 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         if (const auto pose = doc.find("pose"); pose != doc.end()) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
-            return pose->contains("blend") ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
+            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed");  // DefinePlayerPose
+            return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "define_json takes \"playerState\", \"pose\", or \"state\" and \"duration\"");
@@ -1342,6 +1347,7 @@ KilnResult KILN_CALL t_pose_info(KilnStr mod, KilnStr name, KilnPaPoseInfo* out)
         if (!st.pose || !st.status || *st.status != "live") break;
         KilnPaPoseInfo info{};
         info.size = out->size;
+        info.start = st.timed ? start_id(st.id) : 0;
         for (const auto& [number, id] : st.numbers())
             if (info.count < std::size(info.numbers)) info.numbers[info.count++] = id;
         *out = info;
