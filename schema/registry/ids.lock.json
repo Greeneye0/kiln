@@ -24490,23 +24490,120 @@
         },
         "audio.instanceLookup": {
           "id": 665,
-          "since": "0.1.47"
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "audio/InstanceLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "soundSystem:opaquePtr@rcx",
+            "instance:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         },
         "audio.voiceSetPitch": {
           "id": 664,
-          "since": "0.1.47"
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "audio/VoiceSetPitch",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "soundSystem:opaquePtr@rcx",
+            "voice:u32@edx",
+            "pitch:f32@xmm2"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         },
         "audio.fxSoundAt": {
           "id": 666,
-          "since": "0.1.47"
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "audio/FxSoundAt",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "fxController:u64@rcx",
+            "guid:opaquePtr@rdx",
+            "now:s64@r8",
+            "position:opaquePtr@r9",
+            "params:opaquePtr@stack0",
+            "timing:opaquePtr@stack1"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": []
         },
         "audio.fxSoundAttached": {
           "id": 667,
-          "since": "0.1.47"
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "audio/FxSoundAttached",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "fxController:u64@rcx",
+            "source:u32@edx",
+            "guid:opaquePtr@r8",
+            "now:s64@r9",
+            "attach:opaquePtr@stack0",
+            "params:opaquePtr@stack1",
+            "timing:opaquePtr@stack2"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": []
         },
         "audio.clipEvents": {
           "id": 668,
-          "since": "0.1.47"
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "audio/NotifierEvents",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         },
         "audio.soundPlay": {
           "id": 576,
