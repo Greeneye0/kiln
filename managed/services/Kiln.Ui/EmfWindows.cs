@@ -532,7 +532,7 @@ internal sealed class EmfWindowView
     private bool _detailReset;
     private uint _serial;
     private EmfWindowModel? _laidOut;
-    private string? _focusKey;
+    private string? _focusKey, _selectedRowKey;
     private string? _hintChoose, _hintBack;
     private UiHint[]? _hints;
 
@@ -598,6 +598,29 @@ internal sealed class EmfWindowView
         return -1;
     }
 
+    /// <summary>Geometry of the detail scrolling body: extends by <paramref name="pad"/> on top, bottom and left so focus
+    /// rings stay unclipped while a card ending at or above <paramref name="flowBottom"/> keeps zero scroll and identical
+    /// coordinates. False when there is not enough vertical room for a body region.</summary>
+    internal static bool DetailBodyBox(float x0, float x1, float y, float flowBottom, float scale,
+        out float childX0, out float childX1, out float childTop, out float childBottom, out float pad)
+    {
+        pad = 5f * scale;
+        if (flowBottom - y < 30f * scale)  // plus 2 * pad = 40 units, matching UiKit.BeginBody's minimum height
+        {
+            childX0 = childX1 = childTop = childBottom = 0;
+            return false;
+        }
+        childX0 = x0 - pad;
+        childX1 = x1;
+        childTop = y - pad;
+        childBottom = flowBottom + pad;
+        return true;
+    }
+
+    /// <summary>End coordinate passed to <see cref="UiKit.EndBody"/> so its 1-pixel spacer reaches exact <paramref name="pad"/>
+    /// below <paramref name="contentBottom"/> (a card ending at flowBottom then produces ScrollMaxY == 0).</summary>
+    internal static float DetailBodyEnd(float contentBottom, float pad) => contentBottom + Math.Max(0f, pad - 1f);
+
     /// <summary>Footer hints in the current language (refreshes automatically when <see cref="KilnText"/> changes).</summary>
     internal UiHint[] Hints()
     {
@@ -633,10 +656,45 @@ internal sealed class EmfWindowView
             _serial = window.Serial;
             _boxes.Clear();
             _focusKey = null;
+            _selectedRowKey = null;
             _list.Selected = -1;
             _list.ScrollToTop();
             _detailReset = true;
             _laidOut = null;
+        }
+        if (!ReferenceEquals(window, _laidOut))
+        {
+            _laidOut = window;
+            _listRows.Clear();
+            _footButtons.Clear();
+            _captionRows.Clear();
+            string? selectedKey = null;
+            foreach (var r in window.Rows)
+            {
+                (r.Type == EmfWindowRow.Button ? _footButtons : _listRows).Add(r);
+                if (selectedKey is null && r.Selected && r.Key.Length > 0) selectedKey = r.Key;
+            }
+            if (window.Detail.Count == 0) _footButtons.AddRange(window.Actions);  // one pane: its foot has them
+            for (var i = 0; i < _listRows.Count; i++)
+                if (_listRows[i].Type is EmfWindowRow.Heading or EmfWindowRow.Separator) _captionRows.Add(i);
+            _list.SetCaptions(_captionRows);
+            _pictures = _listRows.Exists(r => r.Icon != 0);
+            if (selectedKey is not null && _selectedRowKey is not null && selectedKey != _selectedRowKey) _detailReset = true;
+            _selectedRowKey = selectedKey;
+            // prune text box state for keys removed by an update
+            if (_boxes.Count > 0)
+            {
+                HashSet<string>? live = null;
+                foreach (var r in window.Detail)
+                    if (r.Type == EmfWindowRow.Text_ && r.Input) (live ??= []).Add(r.Key);
+                if (live is null) _boxes.Clear();
+                else foreach (var key in _boxes.Keys.ToArray()) if (!live.Contains(key)) _boxes.Remove(key);
+            }
+            // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
+            var was = _list.Selected;
+            var at = ResolveFocus(_listRows, _focusKey);
+            _list.Selected = at;
+            if (at >= 0 && at != was) _list.Reveal();
         }
         var k = _kit.Begin(ui);
         var area = k.ContentArea;
@@ -669,33 +727,6 @@ internal sealed class EmfWindowView
     // The left pane: every row but the buttons as a list row, the buttons in the pane's foot.
     private void DrawList(UiDraw ui, UiKit k, UiRect book, EmfWindowModel window, IEmfWindowService service)
     {
-        if (!ReferenceEquals(window, _laidOut))
-        {
-            _laidOut = window;
-            _listRows.Clear();
-            _footButtons.Clear();
-            _captionRows.Clear();
-            foreach (var r in window.Rows) (r.Type == EmfWindowRow.Button ? _footButtons : _listRows).Add(r);
-            if (window.Detail.Count == 0) _footButtons.AddRange(window.Actions);  // one pane: its foot has them
-            for (var i = 0; i < _listRows.Count; i++)
-                if (_listRows[i].Type is EmfWindowRow.Heading or EmfWindowRow.Separator) _captionRows.Add(i);
-            _list.SetCaptions(_captionRows);
-            _pictures = _listRows.Exists(r => r.Icon != 0);
-            // prune text box state for keys removed by an update
-            if (_boxes.Count > 0)
-            {
-                HashSet<string>? live = null;
-                foreach (var r in window.Detail)
-                    if (r.Type == EmfWindowRow.Text_ && r.Input) (live ??= []).Add(r.Key);
-                if (live is null) _boxes.Clear();
-                else foreach (var key in _boxes.Keys.ToArray()) if (!live.Contains(key)) _boxes.Remove(key);
-            }
-            // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
-            var was = _list.Selected;
-            var at = ResolveFocus(_listRows, _focusKey);
-            _list.Selected = at;
-            if (at >= 0 && at != was) _list.Reveal();
-        }
         k.BookHead(book, window.Title.Length > 0 ? window.Title : window.Id, window.Counter.Length > 0 ? window.Counter : null);
         var (search, list, foot) = k.BookLayout(book);
         var top = search.Y;  // no search box: the list starts where it would be
@@ -812,18 +843,14 @@ internal sealed class EmfWindowView
             return sum;
         }
 
-        // the scrolling flow: a row under the last one, or beside it with same_line
-        if (first < pinned)
+        // the scrolling flow: a row under the last one, or beside it with same_line; uses the game look's thin rail
+        // when the card is longer than the pane, and draws no rail or scroll when it fits
+        if (first < pinned && DetailBodyBox(x0, x1, y, flowBottom, k.Scale, out var cx0, out var cx1, out var ctop, out var cbot, out var pad))
         {
             _seenBoxKeys.Clear();
-            var body = k.BeginBody("kemf.detail", x0, x1, y, flowBottom);
-            if (_detailReset)
-            {
-                ui.ScrollHere(0);
-                _detailReset = false;
-            }
-            float bx0 = body.X0, bx1 = body.X1;
-            float lineX = bx0, lineY = body.Top, lineH = 0;
+            var body = k.BeginBody("kemf.detail", cx0, cx1, ctop, cbot);
+            float bx0 = body.X0 + pad, bx1 = body.X1;
+            float lineX = bx0, lineY = body.Top + pad, lineH = 0;
             for (var i = first; i < pinned; i++)
             {
                 var r = rows[i];
@@ -968,7 +995,12 @@ internal sealed class EmfWindowView
                 lineY = top;
                 lineX = x + w + gap;
             }
-            k.EndBody(lineY + lineH);
+            if (_detailReset)
+            {
+                _detailReset = false;
+                k.ScrollTo(0);
+            }
+            k.EndBody(DetailBodyEnd(lineY + lineH, pad));
         }
 
         // the actions, in lines of up to four pinned at the bottom (after the body for natural Tab/d-pad order)

@@ -332,6 +332,18 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Equal(2, EmfWindowView.ResolveFocus(rows, null));
         Assert.Equal(1, EmfWindowView.ResolveFocus(rows, "a"));
         Assert.Equal(2, EmfWindowView.ResolveFocus(rows, "gone"));
+        Assert.Equal(-1, EmfWindowView.ResolveFocus([], "a"));  // a mod with no list rows
+
+        // detail scroll body geometry: a card that fits has identical content coordinates and zero overflow
+        Assert.True(EmfWindowView.DetailBodyBox(100, 500, 200, 600, 1f, out var cx0, out var cx1, out var ctop, out var cbot, out var pad));
+        Assert.Equal(100f, cx0 + pad);
+        Assert.Equal(500f, cx1);
+        Assert.Equal(200f, ctop + pad);
+        var fitEnd = EmfWindowView.DetailBodyEnd(600f, pad);
+        Assert.Equal(cbot - ctop, (fitEnd + 1f) - ctop);  // exact fit: 0 scroll overflow (no rail)
+        // when vertical room is squeezed below the minimum body height, no child is opened over pinned actions
+        Assert.False(EmfWindowView.DetailBodyBox(100, 500, 200, 210, 1f, out _, out _, out _, out _, out _));
+        Assert.False(EmfWindowView.DetailBodyBox(100, 500, 200, 190, 1f, out _, out _, out _, out _, out _));
 
         var view = new EmfWindowView();
         var root = RepoRoot();
