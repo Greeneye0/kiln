@@ -118,6 +118,7 @@ public static class CreatureModels
     public const string Capability = "visuals.creature_model";
 
     /// <summary>Whether a creature's model can be changed (or, on a dedicated server, chosen for the players).</summary>
+    [CapabilityGuard(Capability)]
     public static bool Available => CreatureModelSync.Available;
 
     /// <summary>The creature's look in this game, also for one nobody changed (then <see cref="CreatureModelInfo.Model"/>
