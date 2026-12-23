@@ -162,7 +162,7 @@ bool same_definition_json(const gjson& a, const gjson& b) {
 std::recursive_mutex g_mu;
 std::vector<Def> g_defs;
 std::map<uint32_t, Def> g_animation_sequences;  // pinned assets; discovered independently in each live action registry
-uint64_t g_export_changes = 0;  // g_mu: actual body/exportability mutations, not listing-version churn
+std::atomic<uint64_t> g_export_changes{0};  // written under g_mu: actual body/exportability mutations, not listing-version churn
 // g_defs by GUID: the place of each clone (registry-fixes item 4: a pack's every definition and its journal's rollback looked
 // each GUID up in every clone, quadratic per mod). Kept with g_defs (define_parsed adds, clones_forget_unbound rebuilds).
 struct GuidHash {
@@ -4640,6 +4640,7 @@ bool gd_template_defined(const uint8_t guid[16]) {
 }
 
 uint64_t gd_template_generation() { return gd::g_template_gen.load(std::memory_order_relaxed); }
+uint64_t gd_definition_changes() { return gd::g_export_changes.load(std::memory_order_relaxed); }  // no lock: the client's Pre asks
 
 // A perk clone kiln.gamedata defines and has not refused (a mod's PerkBlock lowers to one, a data pack's "add" list too): an
 // item's kitbash "perks" may name it before a world registers it in its perk registry (0.2.0-dev.32.37).

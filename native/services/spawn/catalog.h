@@ -23,7 +23,8 @@ struct Entry {
 };
 
 void init();                                   // loads the shipped list
-size_t merge_engine(const std::vector<TemplateRow>& rows);  // returns engine templates now known
+size_t merge_engine(const std::vector<TemplateRow>& rows);  // returns engine templates now known; the rows merged last: nothing
+size_t merges();                               // how often merge_engine rebuilt the catalog (tests)
 bool engine_loaded();                          // the engine's template map was read at least once
 bool engine_has(const Guid& g);                // the engine knows this template (valid only if engine_loaded)
 

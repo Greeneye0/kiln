@@ -56,6 +56,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int _itemDefineRc;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the template stand-ins it has
+    private static int _itemReads;  // full reads of the definitions list
+    private static ulong _definitionsRevision;
 
     // the core's copy: the requests, added by the pool thread that runs the copy (read them through Copies)
     private static readonly List<JsonObject> Asked = [];
@@ -113,6 +115,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         _copyRc = _itemDefineRc = ContentNative.Ok;
         _standInRefusal = null;
         _standInState = "registered";
+        (_itemReads, _definitionsRevision) = (0, 1);
         _disk = null;
         _worldFile = Path.Combine(_saveDir, "world");
         _world = WorldA;
@@ -339,6 +342,47 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(120);
         Save();
         Assert.Empty(Copies);
+    }
+
+    // ---- the record reads the definitions list only once it moved ----
+
+    /// <summary>kiln.internal.registry v6, as kiln-content.dll publishes it: its export revision.</summary>
+    private void ServeRevision()
+    {
+        var registry = Alloc<ContentSync.BalanceRevisionTable>();
+        (registry->Size, registry->Version) = (ContentSync.BalanceRevisionTable.SizeV6, ContentSync.BalanceRevisionTable.Version6);
+        registry->ExportRevision = &FakeDefinitionsRevision;
+        Backend.Tables[ContentSync.BalanceRevisionTable.Name] = (nint)registry;
+    }
+
+    private bool Recorded(string line) => AllLines().Any(l => l.Contains(line, StringComparison.Ordinal));
+
+    [Fact]
+    public void The_record_reads_the_definitions_again_only_after_they_moved()
+    {
+        ServeRevision();
+        Items.Add(new Item(ChestItem, "chest_item"));
+        StartServer(WorldA, 4);
+        Run(120);  // one look of the tick: the record's first since the world's start
+        var reads = _itemReads;
+        Run(1000);
+        Assert.Equal(reads, _itemReads);
+
+        Items.Add(new Item(Bench, "bench_item"));  // a mod loaded late
+        _definitionsRevision++;
+        Run(100);  // the next due step
+        Assert.Equal(reads + 1, _itemReads);
+        Assert.True(Recorded("1 new item(s) recorded (2 in all)"), string.Join('\n', AllLines()));
+    }
+
+    [Fact]
+    public void Without_the_export_revision_the_record_reads_the_definitions_every_100_steps()
+    {
+        Items.Add(new Item(ChestItem, "chest_item"));
+        StartServer(WorldA, 4);
+        var reads = _itemReads;
+        Run(1000);
+        Assert.Equal(reads + 10, _itemReads);
     }
 
     // ---- the cases ----
@@ -1617,13 +1661,20 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeItems(byte* buf, nuint cap, nuint* len) =>
-        Text(JsonSerializer.Serialize(Items.Select(i => new
+    private static int FakeItems(byte* buf, nuint cap, nuint* len)
+    {
+        var rc = Text(JsonSerializer.Serialize(Items.Select(i => new
         {
             kind = "item", guid = i.Guid.ToString("D"), id = $"0x{NewContent.IdOf(i.Guid):x8}", name = i.Name, state = "registered",
             worlds = new[] { "server" }, owner = "mod:" + i.Mod, mod = i.Mod, placeholder = i.Placeholder,
             definition = JsonNode.Parse(i.Definition),
         })), buf, cap, len);
+        if (rc == ContentNative.Ok) _itemReads++;
+        return rc;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static ulong FakeDefinitionsRevision() => _definitionsRevision;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeTemplates(byte* buf, nuint cap, nuint* len) =>

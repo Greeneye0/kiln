@@ -45,6 +45,7 @@ internal static unsafe class MissingContent
     private static int _lastCount = -1;
     private static string? _world;
     private static bool _stalled;  // the tick's last check for this world failed (logged): retried every ~4 s, not every step
+    private static ulong? _seen;  // the definitions' revision the tick's last completed look had
     private static readonly List<string> _placed = new();
     private static EventSubscription? _saving, _loaded;
     private static readonly List<SavedItem> _atLastSave = new();
@@ -97,6 +98,7 @@ internal static unsafe class MissingContent
         _lastCount = -1;
         _world = null;
         _stalled = false;
+        _seen = null;
         _placed.Clear();
         _atLastSave.Clear();
         MissingStandIns.ResetForTests();
@@ -180,6 +182,7 @@ internal static unsafe class MissingContent
             {
                 _world = world;
                 _stalled = false;
+                _seen = null;
                 _placed.Clear();
                 _atLastSave.Clear();
                 // a record of before 0.2.0-dev.33.23 has no time of its save: its items of then share the newest time in it
@@ -236,7 +239,7 @@ internal static unsafe class MissingContent
     internal static void Tick(ulong step)
     {
         if (_ctx == null || !HasServerWorld) return;
-        var due = step % 100 == 0;
+        var due = step % 100 == 17;
         try
         {
             if (!due && (_world != null || _stalled || !Saves.WorldDataReady)) return;
@@ -251,11 +254,11 @@ internal static unsafe class MissingContent
                 }
                 return;
             }
-            if (_world == null || !due) return;
+            if (_world == null || !due || !NewContent.DefinitionsMoved(_seen, out var now)) return;
             var defs = NewContent.Definitions();
             var n = defs.Count(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder);
-            if (n == _lastCount) return;
-            Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            if (n != _lastCount) Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            _seen = now;  // after the record has them: a failed update is tried again
         }
         catch (Exception e)
         {

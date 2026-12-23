@@ -368,7 +368,7 @@ internal static class TamingCompiler
             lock (Gate)
             {
                 Waiting.Add((def, mod, block, late, problem, 0));
-                _tick ??= ServiceTick.Add("kiln.blocks tamings waiting for items", static (in TickInfo t) => { if (t.Step % 25 == 0) Pump(); });
+                _tick ??= ServiceTick.Add("kiln.blocks tamings waiting for items", static (in TickInfo t) => { if (t.Step % 25 == 20) Pump(); });
             }
             return;
         }

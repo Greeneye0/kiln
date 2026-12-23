@@ -30,7 +30,7 @@ internal static unsafe class WorldCapabilities
         {
             Refresh();
             // the write program waits for a server world, and a hosted game closes and opens worlds
-            if (WorldWrites.T != null) _tick = ServiceTick.Add("kiln.world capabilities", (in TickInfo t) => { if (t.Step % 25 == 0) Refresh(); });
+            if (WorldWrites.T != null) _tick = ServiceTick.Add("kiln.world capabilities", (in TickInfo t) => { if (t.Step % 25 == 21) Refresh(); });
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {

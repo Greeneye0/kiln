@@ -211,7 +211,7 @@ public static unsafe partial class Items
             RefreshMoves();
             _capabilityTick ??= ServiceTickAccess.Add("kiln.items capabilities", step =>
             {
-                if (step % 25 != 0) return;
+                if (step % 25 != 10) return;
                 RefreshMoves();
                 RefreshTransfers();
                 RefreshEquip();
@@ -224,7 +224,7 @@ public static unsafe partial class Items
         }
         // gear (v8): the rows are Kiln.Items' own, followed every 25 steps on a tick of their own (the kit's table has no v3)
         RefreshGear();
-        if (V8 != null) _gearTick ??= ServiceTickAccess.Add("kiln.items gear capabilities", step => { if (step % 25 == 0) RefreshGear(); });
+        if (V8 != null) _gearTick ??= ServiceTickAccess.Add("kiln.items gear capabilities", step => { if (step % 25 == 14) RefreshGear(); });
         // per-instance values (v8, package P7): sigdb rows of their own, lowered here only by a table without the scales
         if (t->Header.Size < ItemsNative.V8ScaleEnd)
             foreach (var name in (string[])[Caps.GearPower, Caps.GearArmor]) Lower(name, CapabilityReason.ServiceOlder, string.Format(older, "per-instance values"));

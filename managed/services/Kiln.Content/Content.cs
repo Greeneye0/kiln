@@ -31,7 +31,8 @@ public static unsafe partial class Content
     private static readonly List<(ModContext Mod, Action<ContentReadyEvent> Handler)> ReadyHandlers = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static bool _initialized;
-    private static string? _lastModList;
+    private static string? _lastModList;  // the list kiln.content was last sent (JSON), null before the first
+    private static string[] _lastModIds = [];  // and its ids
     internal static PackModLoads Loads = new();  // replaced by tests
     private static EventSubscription? _reloads;
     private static bool _syncSoon;
@@ -428,9 +429,10 @@ public static unsafe partial class Content
         {
             // from the service's own tick, so the subscription is the service's (a mod's would end with the mod)
             _reloads ??= Events.On<ModReloadedEvent>(OnModReloaded);
-            if (tick.Step % 25 == 0 || _lastModList == null || _syncSoon) SyncMods();
+            // each periodic check on a step of its own, so that they do not all land in one
+            if (tick.Step % 25 == 2 || _lastModList == null || _syncSoon) SyncMods();
             MissingContent.Tick(tick.Step);
-            if (tick.Step % 25 == 0) DefinitionsExport.Tick();  // kiln/state/content-definitions.json (launcher)
+            if (tick.Step % 25 == 12) DefinitionsExport.Tick(tick.Step);  // kiln/state/content-definitions.json (launcher)
         });
         ContentSync.Start();  // server -> client content sync (ContentSync.cs, docs/kiln/sync.md)
         StationMenuSync.Start();  // station menus with tabs of their own: channel kiln:station-menu (StationMenuSync.cs)
@@ -441,6 +443,14 @@ public static unsafe partial class Content
         Loads.Reloaded(e.Id, null);
         foreach (var dependent in e.Cascade) Loads.Reloaded(dependent, e.Id);
         _syncSoon = true;  // at the next tick, not within 25 steps
+    }
+
+    private static bool SameIds(ModEntry[] loaded, string[] ids)
+    {
+        if (loaded.Length != ids.Length) return false;
+        for (var i = 0; i < ids.Length; i++)
+            if (!string.Equals(loaded[i].Id, ids[i], StringComparison.Ordinal)) return false;
+        return true;
     }
 
     /// <summary>Tells the native service which mods are loaded, in the data-pack order (the load order, each mod keeping the place it
@@ -461,13 +471,12 @@ public static unsafe partial class Content
             loads.Add((entry.Id, context?.Owner ?? 0, entry.Version));
         }
         var again = Loads.Next(loads);
-        var ids = loaded.Select(m => m.Id).ToArray();
-        var json = JsonSerializer.Serialize(ids);
-        var listChanged = json != _lastModList;
+        var listChanged = _lastModList is null || !SameIds(loaded, _lastModIds);  // a new load or version alone is `again`
         if (listChanged)
         {
-            _lastModList = json;
-            using var s = new ContentNative.Utf8(json);
+            _lastModIds = Array.ConvertAll(loaded, m => m.Id);
+            _lastModList = JsonSerializer.Serialize(_lastModIds);
+            using var s = new ContentNative.Utf8(_lastModList);
             _table->PackMods(s.Str);
         }
         if (again.Count == 0) return;

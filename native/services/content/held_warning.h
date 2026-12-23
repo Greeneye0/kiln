@@ -27,9 +27,11 @@ struct HeldWarning {
         since = now_ms ? now_ms : 1;
         warned = false;
     }
+    // Its time is up and it has not warned (asking changes nothing: a retry that waits for a change comes by for it).
+    bool waiting(uint64_t now_ms) const { return since && !warned && now_ms - since >= kHeldMs; }
     // True once, the first time it is asked at or after kHeldMs: then the still unresolved held problems warn.
     bool due(uint64_t now_ms) {
-        if (!since || warned || now_ms - since < kHeldMs) return false;
+        if (!waiting(now_ms)) return false;
         warned = true;
         return true;
     }

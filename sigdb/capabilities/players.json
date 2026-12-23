@@ -887,7 +887,7 @@
             "players/event.xp_gained",
             "players/event.xp_gained_size"
           ],
-          "at": "native/services/players/progression.cpp:282"
+          "at": "native/services/players/progression.cpp:298"
         }
       ],
       "api": [
@@ -1017,7 +1017,7 @@
             "players/know.skill_points",
             "players/know.block_stride"
           ],
-          "at": "native/services/players/progression.cpp:273"
+          "at": "native/services/players/progression.cpp:289"
         }
       ],
       "api": [
@@ -1051,7 +1051,7 @@
             "players/SkillNodeById",
             "players/SkillReachable"
           ],
-          "at": "native/services/players/progression.cpp:233"
+          "at": "native/services/players/progression.cpp:249"
         }
       ],
       "api": [
@@ -1086,14 +1086,14 @@
         {
           "symbol": "players/KnowledgePoints",
           "mode": "steer",
-          "at": "native/services/players/progression.cpp:322"
+          "at": "native/services/players/progression.cpp:338"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:315-382",
+        "native/services/players/progression.cpp:331-398",
         "sigdb/symbols/server.d/progression.json:119"
       ],
       "confidence": "checked",

@@ -138,6 +138,37 @@ int main() {
               "a later read without the constant clears both (each read of the engine's list wins)");
     }
 
+    // since 0.2.0-dev.33.28: the same rows again rebuild nothing (a name nobody has made kiln.spawn merge the unchanged list
+    // every 5 s, over 100 ms each); any change in what a merge takes from the rows does
+    {
+        std::vector<TemplateRow> rows(2);
+        rows[0].guid = guid_of(80001), rows[0].name = "Same_Rows_A", rows[0].flags_known = true;
+        rows[1].guid = guid_of(80002), rows[1].name = "Same_Rows_B", rows[1].family_known = true;
+        const size_t known_now = catalog::merge_engine(rows), before = catalog::merges();
+        check(catalog::merge_engine(rows) == known_now && catalog::merges() == before, "the same rows again: no rebuild, same answer");
+        const auto again = [&](const char* what) {
+            const size_t m = catalog::merges();
+            catalog::merge_engine(rows);
+            check(catalog::merges() == m + 1, std::string("rebuilt after ") + what);
+        };
+        catalog::Entry x;
+        rows[0].name = "Same_Rows_A2", again("another name");
+        check(catalog::get(rows[0].guid, &x) && x.name == "Same_Rows_A2", "the new name is there");
+        rows[0].do_not_save = true, again("DoNotSave");
+        rows[0].lifetime = true, again("LifeTime");
+        rows[0].transform = true, again("CurrentTransform");
+        rows[0].random_loot = true, again("random loot");
+        rows[0].flags_known = false, again("component bits no longer read");
+        rows[1].family = 4, again("another family");
+        check(catalog::get(rows[1].guid, &x) && x.family == 4, "the new family is there");
+        rows[1].family_known = false, again("a family no longer read");
+        rows.push_back(rows[1]), rows.back().guid = guid_of(80003), rows.back().name = "Same_Rows_C", again("one more template");
+        check(catalog::find("Same_Rows_C", &x) && catalog::engine_has(guid_of(80003)), "a template loaded later is found");
+        catalog::init();
+        again("init()");
+        check(catalog::get(guid_of(80003), &x) && (x.source & 2), "after init() the engine's rows go in again");
+    }
+
     // the cost of one lookup at the engine's size (the Gate turn's budget is 1 ms for everything it runs)
     const double unknown = us_per(200, "No_Such_Template_G9"), known = us_per(200, "base_loot_12266_ag2");
     std::printf("  find over %zu entries: unknown name %.1f us, a name in another case %.1f us\n", catalog::count(), unknown, known);

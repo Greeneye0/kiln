@@ -4,9 +4,12 @@
 // evidence docs/re/progression.md, symbols sigdb/symbols/server.d/progression.json).
 //
 //  - Reads (Pre, tick thread): the player's Level / Experience attributes through the game's attribute lookup, the
-//    skill points through the game's own sums (total = SkillPointsTotal, spent = SkillPointsSpent over masks rebuilt
-//    with the game's SkillUiRebuild from UnlockedSkillNodes), the skill-point knowledge through the game's knowledge
-//    blocks. A snapshot of every player in game is taken every 8 steps; the diff gives the level / skills events.
+//    skill points through the game's own sums (total = SkillPointsTotal, spent = SkillPointsSpent over the player's own
+//    PlayerSkillsUi, or over masks rebuilt with the game's SkillUiRebuild while that component is behind
+//    UnlockedSkillNodes), the skill-point knowledge through the game's knowledge blocks. A snapshot of every player in
+//    game is taken every 8 steps; the diff gives the level / skills events. For that snapshot the sums are asked again only
+//    when something they depend on changed, and every 320 steps for what other mods' hooks add (progression_kept.h). A read
+//    somebody asks for (get, a request's result, a plan) always asks them.
 //  - Writes: queued requests are applied by the program kiln_players_progression (kiln.world, write Experience, Level,
 //    UnlockedSkillNodes; with PlayerState; host only) for its current entity, after MarkWritten, with the game's
 //    functions: attribute formulas re-run like player_level does, nodes set with the game's SkillNodeSet, the tree
@@ -27,6 +30,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "kiln_api.h"
@@ -41,6 +45,7 @@
 #include "game_functions/skills.g.h"
 #include "progression.h"
 #include "progression_caches.h"
+#include "progression_kept.h"
 #include "progression_plan.h"
 #include "progression_xp_tags.h"
 #include "knowledge_points.h"
@@ -168,6 +173,17 @@ bool g_memcpy(void* dst, const void* src, size_t n) {
     if (!src) return false;
     __try {
         std::memcpy(dst, src, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Adds `n` bytes of game memory to a fingerprint; false: unreadable (the fingerprint is then no use).
+bool g_print(kept::Print& out, const void* p, size_t n) {
+    if (!p) return false;
+    __try {
+        out.bytes(p, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -565,7 +581,7 @@ uint64_t session_of(KilnEntity e) {
 }
 
 // kiln.skills' shadow table (nodes past the game's caps; loaded after this DLL, so looked up on first use). Their levels
-// are not in UnlockedSkillNodes, and the sums here run on scratch masks the shadow hooks can't attribute to a player, so
+// are not in UnlockedSkillNodes, and the sums here can run on scratch masks the shadow hooks can't attribute to a player, so
 // without this the player's points ignore them, /skill lock can't see them and a respec leaves them.
 const KilnSkillsApi* shadow_api() {
     static const KilnSkillsApi* s = nullptr;
@@ -616,7 +632,7 @@ struct Comps {
     void* exp = nullptr;
     void* level = nullptr;
     void* unlocked = nullptr;
-    void* ui = nullptr;  // the game's PlayerSkillsUi (only for the record; sums use masks rebuilt from unlocked)
+    void* ui = nullptr;  // the game's PlayerSkillsUi: the sums read it while it is in step with unlocked (masks_current)
 };
 
 bool comps_of(KilnEntity e, Comps* c) {
@@ -647,7 +663,186 @@ struct Ctx {
     void* know;
 };
 
-KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) {
+// ---- the game's answers, kept while nothing they depend on changed (progression_kept.h) ----
+struct SkillAnswer {
+    uint32_t spent = 0, nodes = 0;
+    bool ok = false;  // false: the game gave no answer for these inputs (a node its tree does not know)
+};
+struct PointsAnswer {
+    uint32_t total = 0, givable = 0;
+    bool has_total = false, has_givable = false;
+};
+// The player's unlock list and the game's masks of it (PlayerSkillsUi), as the sums read them.
+struct TreeSeen {
+    uint64_t list = 0, masks = 0;  // fingerprints: the learned nodes and their levels in any order; the whole PlayerSkillsUi
+    uint8_t list_change = 0, masks_change = 0;
+    bool set_up = false, has_masks = false;
+};
+struct PlayerKept {
+    uint64_t session = 0;  // whose answers these are (session_of)
+    TreeSeen current;      // when the masks were last known to be the list's (masks_current)
+    kept::Kept<SkillAnswer> skills;
+    kept::Kept<PointsAnswer> points;
+};
+std::array<PlayerKept, 65> g_kept{};  // by entity (1..64), tick thread
+struct Asked {  // tick thread, this world: for one kiln.log line at its end
+    uint64_t samples = 0, spent = 0, total = 0, rebuilt = 0;
+    uint64_t requested = 0;  // reads for a mod, a request or a plan: they always ask
+} g_asked;
+
+// What every player's answers depend on: the world's skill tree (another mod or a tree edit may write a price in place) and
+// the skill-point rewards. 0: unreadable, nothing is kept.
+struct WorldPrint {
+    uint64_t tree = 0, rewards = 0;
+};
+WorldPrint print_world(const Ctx& x) {
+    WorldPrint w;
+    uintptr_t res = 0;
+    int32_t rel = 0;
+    uint32_t count = 0;
+    int32_t head[2] = {};  // the node list's header as setup_world reads it: relative start, count
+    if (g_skills_ok && x.tree && g_memcpy(&res, static_cast<uint8_t*>(x.tree) + kTreeResource, 8) && res &&
+        g_memcpy(head, reinterpret_cast<void*>(res), sizeof head) && head[0] && head[1] > 0 && head[1] <= 4096) {
+        rel = head[0], count = static_cast<uint32_t>(head[1]);
+        kept::Print p;
+        p.add(reinterpret_cast<uintptr_t>(x.tree)), p.add(res), p.add(count);
+        if (g_print(p, reinterpret_cast<void*>(res + static_cast<intptr_t>(rel)), size_t{count} * kNodeSize)) w.tree = p.value();
+    }
+    uintptr_t sys = 0, data = 0;
+    if (g_know_ok && x.know && g_memcpy(&sys, static_cast<uint8_t*>(x.know) + L.know_system, 8) && sys &&
+        g_memcpy(&data, reinterpret_cast<void*>(sys + L.know_data), 8) && data &&
+        g_memcpy(&res, reinterpret_cast<void*>(data + L.know_res), 8) && res &&
+        g_memcpy(&rel, reinterpret_cast<void*>(res + L.know_points), 4) &&
+        g_memcpy(&count, reinterpret_cast<void*>(res + L.know_points + 4), 4) && rel && count && count <= 4096) {
+        kept::Print p;
+        p.add(sys), p.add(res), p.add(count);
+        if (g_print(p, reinterpret_cast<void*>(res + L.know_points + static_cast<intptr_t>(rel)), size_t{count} * 8)) w.rewards = p.value();
+    }
+    return w;
+}
+
+// Only what the game's rebuild and sum read (server 27410843: 0x93ef60, 0x933be0): not the nodes' running effects (activeSkillImpacts) nor
+// the version of the client's last request, which move without a skill changing. In any order: an unlearn that is taken back
+// can put its node into another slot.
+bool see_tree(const Comps& c, TreeSeen* out) {
+    uint8_t u[kUnlockedSize], ui[kUiSize];
+    if (!g_memcpy(u, c.unlocked, sizeof u)) return false;
+    out->set_up = u[0] != 0;
+    out->list_change = u[kU_Change];
+    out->list = 0;
+    for (size_t i = 0; i < kU_Count; ++i) {
+        uint32_t id;
+        std::memcpy(&id, u + kU_Known + i * 4, 4);
+        if (!id) continue;
+        kept::Print one;
+        one.add(uint64_t{id} << 8 | u[kU_Levels + i]);
+        out->list += one.value();
+    }
+    out->has_masks = c.ui != nullptr;
+    if (!c.ui) return true;
+    if (!g_memcpy(ui, c.ui, sizeof ui)) return false;
+    out->masks_change = ui[kUi_Change];
+    kept::Print p;
+    p.bytes(ui, sizeof ui);
+    out->masks = p.value();
+    return true;
+}
+
+// The player's part of the skill sum: the unlock list, the game's masks of it, and kiln.skills' levels and cost records.
+uint64_t print_skills(KilnEntity e, const TreeSeen& t, const WorldPrint& w) {
+    if (!w.tree) return 0;
+    kept::Print p;
+    p.add(w.tree), p.add(t.list), p.add(t.masks);
+    p.add(uint64_t{t.list_change} << 2 | uint64_t{t.set_up} << 1 | uint64_t{t.has_masks});
+    if (const KilnSkillsApi* s = shadow_api()) {
+        KilnSkillsShadowEntry entries[256];
+        uint32_t n = 0;
+        if (s->shadow_get(KILN_WORLD_SERVER, e, entries, 256, &n) != KILN_OK || n > 256) return 0;
+        uint64_t sum = 0;  // the table has no order of its own
+        for (uint32_t i = 0; i < n; ++i) {
+            kept::Print one;
+            one.add(uint64_t{entries[i].node} << 8 | entries[i].level);
+            sum += one.value();
+        }
+        p.add(n), p.add(sum);
+        p.add(s->cost_seq ? s->cost_seq() : 0);
+    }
+    return p.value();
+}
+
+// The player's part of the knowledge sum: the level, the points per level and the knowledge block's map. The lookup
+// (KnowledgeIndex) reads the map's fields in front of and right behind the values pointer (occupancy, capacity, keys, count).
+// kiln-game-value: not a game value: how far behind the values pointer Kiln compares; never read as a field, a wrong size only moves a re-read
+constexpr int64_t kMapTail = 0x18;
+uint64_t print_points(uint32_t level, const Ctx& x, KilnEntity e, const BalanceValues& balance, const WorldPrint& w) {
+    if (!w.rewards) return 0;
+    const uint8_t* block = know_block(x.know, e);
+    uint64_t cap = 0;
+    const void* values = nullptr;
+    if (!block || !g_memcpy(&cap, block + L.know_cap, 8) || !g_memcpy(&values, block + L.know_values, 8) || cap > 0x10000) return 0;
+    kept::Print p;
+    p.add(w.rewards), p.add(level), p.add(balance.per_level), p.add(reinterpret_cast<uintptr_t>(x.bal));
+    p.add(reinterpret_cast<uintptr_t>(block));
+    if (!g_print(p, block, static_cast<size_t>(std::min(L.know_values + kMapTail, L.know_stride)))) return 0;
+    if (cap && !g_print(p, values, static_cast<size_t>(cap) * 8)) return 0;
+    return p.value();
+}
+
+// The game's own masks are the unlock list's: player_skilltree derives them again whenever the two change counts differ. Then
+// the sum runs on that component, as the game's own calls do, and another mod's hook sees whose it is. A scratch copy is
+// nobody's to such a hook (KR-HV2G: it took every one for a new player).
+// Equal counts are not enough: a mod can change the list and leave its count alone. The game then keeps its old masks, and so
+// would every read here, for good. So a list that changed while count and masks did not is ahead of the masks.
+bool masks_current(const TreeSeen& now, PlayerKept* mine) {
+    if (!now.has_masks || !now.set_up || now.list_change != now.masks_change) return false;
+    if (!mine) return true;
+    TreeSeen& was = mine->current;
+    if (!was.has_masks || was.list_change != now.list_change || was.masks != now.masks) return was = now, true;
+    return was.list == now.list;
+}
+
+// `rebuilt`: on a copy, for masks that are not current.
+bool ask_skills(KilnEntity e, const Comps& c, const Ctx& x, bool rebuilt, SkillAnswer* out) {
+    ShadowScope scope(e);
+    alignas(8) uint8_t scratch[kUiSize] = {};
+    const void* ui = c.ui;
+    if (rebuilt) {
+        if (g_ui_rebuild(scratch, c.unlocked, x.tree) != 1) return false;
+        ui = scratch;
+    }
+    const int64_t spent = g_points_spent(ui, x.tree);
+    uint64_t masks[4] = {};
+    if (spent < 0 || !g_memcpy(masks, ui, sizeof masks)) return false;
+    out->spent = static_cast<uint32_t>(spent);
+    out->nodes = shadow_taken(e);
+    for (const uint64_t m : masks) out->nodes += static_cast<uint32_t>(__builtin_popcountll(m));
+    return out->ok = true;
+}
+
+// The points still to give: every skill-point knowledge the player does not own.
+bool ask_givable(const Ctx& x, KilnEntity e, uint32_t* out) {
+    const uint8_t* block = know_block(x.know, e);
+    if (!block) return false;
+    uint32_t givable = 0;
+    for (const KnowEntry& k : g_know) {
+        if (!k.amount) continue;
+        const int o = g_know_owned(block, k.id);
+        if (o < 0) return false;
+        if (o == 0) givable += k.amount;
+    }
+    *out = givable;
+    return true;
+}
+
+// How a read may use the kept answers (tick thread only). Without one it asks the game and keeps nothing.
+struct Reuse {
+    WorldPrint world;
+    // ask the game whatever is kept, and keep the answers: every read but the sample. Who reads may have changed something a
+    // moment ago that no fingerprint shows (points from its own hook, a reward amount kiln.assets carries inside the sum)
+    bool ask = false;
+};
+
+KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step, const Reuse* reuse = nullptr) {
     KilnProgression p{};
     p.size = sizeof p;
     p.entity = e;
@@ -655,6 +850,11 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
     const auto balance = g_balance.values();
     p.level_cap = balance.level_cap;
     p.points_per_level = balance.per_level;
+    PlayerKept* mine = reuse && e >= 1 && e < g_kept.size() ? &g_kept[e] : nullptr;
+    if (mine)
+        if (const uint64_t session = session_of(e); mine->session != session) *mine = PlayerKept{}, mine->session = session;
+    const bool sampled = mine && !reuse->ask;
+    if (mine && !sampled) ++g_asked.requested;
     if (g_level_ok && c.level && c.exp) {
         uint32_t* lv = attr_slot(c.level, L.attr_level, x.reg);
         uint32_t* xp = attr_slot(c.exp, L.attr_xp, x.reg);
@@ -669,54 +869,59 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
             if (p.level_cap && p.level >= p.level_cap) p.flags |= KILN_PROG_AT_CAP;
         }
     }
-    if (g_skills_ok && c.unlocked && x.tree) {
-        ShadowScope scope(e);
-        alignas(8) uint8_t ui[kUiSize] = {};
-        if (g_ui_rebuild(ui, c.unlocked, x.tree) == 1) {
-            const int64_t spent = g_points_spent(ui, x.tree);
-            if (spent >= 0) {
-                p.points_spent = static_cast<uint32_t>(spent);
-                uint32_t nodes = shadow_taken(e);
-                for (int i = 0; i < 4; ++i) {
-                    uint64_t m;
-                    std::memcpy(&m, ui + i * 8, 8);
-                    nodes += static_cast<uint32_t>(__builtin_popcountll(m));
-                }
-                p.nodes = nodes;
-                p.flags |= KILN_PROG_HAS_SKILLS;
-            }
+    const bool tree = g_skills_ok && c.unlocked && x.tree;
+    if (tree) {
+        TreeSeen seen;
+        const bool read_ok = see_tree(c, &seen);
+        const uint64_t print = mine && read_ok ? print_skills(e, seen, reuse->world) : 0;
+        const bool rebuilt = !read_ok || !masks_current(seen, mine);
+        const SkillAnswer* have = sampled ? mine->skills.find(print, step) : nullptr;
+        SkillAnswer now;
+        if (!have) {
+            ask_skills(e, c, x, rebuilt, &now);
+            have = &now;
+            // no answer is kept too: the same inputs give none again, and each try could make a copy
+            if (mine) mine->skills.keep(print, step, e, now);
+            if (sampled) ++g_asked.spent, g_asked.rebuilt += rebuilt;
         }
-        if ((p.flags & KILN_PROG_HAS_LEVEL) && x.know && p.level >= 1) {
-            const int64_t total = g_points_total(x.know, x.bal, p.level, e);
-            if (total >= 0) {
-                p.points_total = static_cast<uint32_t>(total);
-                p.points_from_level = balance.points_from_level(p.level);
-                p.points_from_knowledge = p.points_total >= p.points_from_level ? p.points_total - p.points_from_level : 0;
-                p.flags |= KILN_PROG_HAS_POINTS;
-                if (p.flags & KILN_PROG_HAS_SKILLS) {
-                    p.points_available = static_cast<int32_t>(p.points_total) - static_cast<int32_t>(p.points_spent);
-                    if (p.points_available < 0) p.flags |= KILN_PROG_OVER_BUDGET;
-                }
-            }
+        if (have->ok) {
+            p.points_spent = have->spent;
+            p.nodes = have->nodes;
+            p.flags |= KILN_PROG_HAS_SKILLS;
         }
     }
-    if (g_know_ok) {
-        if (const uint8_t* block = know_block(x.know, e)) {
-            uint32_t givable = 0;
-            bool fault = false;
-            for (const KnowEntry& k : g_know) {
-                if (!k.amount) continue;
-                const int o = g_know_owned(block, k.id);
-                if (o < 0) {
-                    fault = true;
-                    break;
-                }
-                if (o == 0) givable += k.amount;
+    const bool want_total = tree && (p.flags & KILN_PROG_HAS_LEVEL) && x.know && p.level >= 1;
+    if (want_total || g_know_ok) {
+        const uint64_t print = mine ? print_points(want_total ? p.level : 0, x, e, balance, reuse->world) : 0;
+        const PointsAnswer* have = sampled ? mine->points.find(print, step) : nullptr;
+        PointsAnswer now;
+        if (!have) {
+            if (want_total) {
+                ShadowScope scope(e);
+                const int64_t total = g_points_total(x.know, x.bal, p.level, e);
+                if (total >= 0) now.total = static_cast<uint32_t>(total), now.has_total = true;
             }
-            if (!fault) {
-                p.points_givable = givable;
-                p.flags |= KILN_PROG_HAS_KNOWLEDGE;
+            if (g_know_ok) now.has_givable = ask_givable(x, e, &now.givable);
+            if (sampled) g_asked.total += want_total;
+            if (mine) {
+                if (now.has_total == want_total && now.has_givable == g_know_ok) mine->points.keep(print, step, e, now);
+                else mine->points.forget();
             }
+            have = &now;
+        }
+        if (have->has_total) {
+            p.points_total = have->total;
+            p.points_from_level = balance.points_from_level(p.level);
+            p.points_from_knowledge = p.points_total >= p.points_from_level ? p.points_total - p.points_from_level : 0;
+            p.flags |= KILN_PROG_HAS_POINTS;
+            if (p.flags & KILN_PROG_HAS_SKILLS) {
+                p.points_available = static_cast<int32_t>(p.points_total) - static_cast<int32_t>(p.points_spent);
+                if (p.points_available < 0) p.flags |= KILN_PROG_OVER_BUDGET;
+            }
+        }
+        if (have->has_givable) {
+            p.points_givable = have->givable;
+            p.flags |= KILN_PROG_HAS_KNOWLEDGE;
         }
     }
     return p;
@@ -1657,7 +1862,9 @@ KilnResult KILN_CALL t_get(KilnEntity e, KilnProgression* out) {
     setup_world();
     Comps c;
     if (!comps_of(e, &c)) return KILN_ERR_NOT_FOUND;
-    *out = read(e, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
+    const Ctx x{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+    const Reuse reuse{print_world(x), true};
+    *out = read(e, c, x, g_step.load(), &reuse);
     return KILN_OK;
 }
 
@@ -1953,7 +2160,9 @@ KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint3
             for (uint32_t i = 0; i < n && i < 256; ++i)
                 if (entries[i].level) current.push_back({entries[i].node, entries[i].level});
     }
-    const KilnProgression p = read(e, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
+    const Ctx x{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+    const Reuse reuse{print_world(x), true};
+    const KilnProgression p = read(e, c, x, g_step.load(), &reuse);
     // the spent points: the player's now, or none after a reset (then only the player's total has to read)
     const bool sums = (p.flags & KILN_PROG_HAS_POINTS) && (assume_reset || (p.flags & KILN_PROG_HAS_SKILLS));
     const int64_t start = !sums ? -1 : assume_reset ? int64_t{0} : int64_t{p.points_spent};
@@ -2034,8 +2243,11 @@ void finish(Pending& q) {
     r.steps = static_cast<uint32_t>(g_step.load() - q.submitted_step);
     const bool here = q.same_character();  // else another character's values would be read as this one's
     Comps c;
-    if (here && comps_of(r.entity, &c))
-        r.after = read(r.entity, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
+    if (here && comps_of(r.entity, &c)) {
+        const Ctx x{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+        const Reuse reuse{print_world(x), true};
+        r.after = read(r.entity, c, x, g_step.load(), &reuse);
+    }
     if (r.status == KILN_OK && !r.after.size && !r.reason[0])
         set_res_reason(r, r.op == KILN_PROG_OP_GIVE_POINTS
                               ? "queued for the game, but the player left or the world closed before the points were read"
@@ -2271,6 +2483,9 @@ void pre(uint64_t step) {
     for (Pending& q : done) finish(q);
     // Snapshot + events every 8 steps, or the next sample after a changed balance pair.
     if (!W || !g_balance.sample_due(step)) return;
+    const Ctx x{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+    Reuse reuse;
+    bool printed = false;  // once for all players, and not at all on an empty server
     for (KilnEntity e = 1; e <= 64; ++e) {
         if (!kiln::players::in_game(e)) {
             if (g_seen[e].valid || g_seen[e].skills) {
@@ -2282,7 +2497,9 @@ void pre(uint64_t step) {
         }
         Comps c;
         if (!comps_of(e, &c)) continue;
-        observe(read(e, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, step), 0);
+        if (!std::exchange(printed, true)) reuse.world = print_world(x);
+        ++g_asked.samples;
+        observe(read(e, c, x, step, &reuse), 0);
     }
 }
 
@@ -2304,6 +2521,14 @@ void session_end() {
     }
     for (auto& s : g_seen) s = SlotSeen{};
     for (Pending& p : drop) finish(p);
+    if (g_asked.samples)
+        PI("the players were sampled %llu time(s); for that the game was asked for the spent skill points %llu time(s) (%llu on "
+           "masks Kiln rebuilt) and for the points in all %llu time(s); %llu read(s) for mods and requests asked it as well",
+           static_cast<unsigned long long>(g_asked.samples), static_cast<unsigned long long>(g_asked.spent),
+           static_cast<unsigned long long>(g_asked.rebuilt), static_cast<unsigned long long>(g_asked.total),
+           static_cast<unsigned long long>(g_asked.requested));
+    g_asked = Asked{};
+    g_kept = {};
     g_w = World{};
     g_balance.reset();
     g_world_logged = false;

@@ -29,6 +29,8 @@ std::vector<Entry> g_sorted;                 // by lower-case name, then guid
 std::map<Guid, size_t> g_by_guid;            // -> index in g_sorted
 std::set<Guid> g_engine;
 bool g_engine_loaded = false;
+uint64_t g_merged_print = 0;                 // fingerprint of the rows merged last (0: none, or init() since)
+size_t g_merges = 0;                         // merges that rebuilt the catalog (tests)
 // find()'s indexes (review of G9): the first entry in g_sorted's order per exact name, per lower-case name and per
 // lower-case in-game name. find() made three passes over the 12,000+ entries with a lower-case copy of each name, inside
 // the Gate turn when a spawn named its template.
@@ -68,6 +70,22 @@ void rebuild(std::vector<Entry>&& list) {
     for (size_t i = 0; i < g_sorted.size(); ++i) g_by_guid[g_sorted[i].guid] = i;
 }
 
+// Everything merge_engine takes from the rows, in their order (FNV-1a; never 0). The game's map walks in the same order
+// while nothing is added; after a growth the order may change, which only costs one merge.
+uint64_t print_of(const std::vector<TemplateRow>& rows) {
+    uint64_t h = 14695981039346656037ull;
+    const auto add = [&h](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
+    };
+    for (const TemplateRow& r : rows) {
+        const uint8_t bits = static_cast<uint8_t>(r.family_known | r.flags_known << 1 | r.do_not_save << 2 | r.lifetime << 3 |
+                                                  r.transform << 4 | r.random_loot << 5);
+        const uint32_t len = static_cast<uint32_t>(r.name.size());
+        add(r.guid.b, sizeof r.guid.b), add(&r.family, 1), add(&bits, 1), add(&len, sizeof len), add(r.name.data(), len);
+    }
+    return h ? h : 1;
+}
+
 }  // namespace
 
 uint32_t kind_of(std::string_view template_name) {  // same rules as gen_catalog.py
@@ -95,11 +113,16 @@ void init() {
         list.push_back(std::move(e));
     }
     std::lock_guard lock(g_mu);
+    g_merged_print = 0;
     rebuild(std::move(list));
 }
 
 size_t merge_engine(const std::vector<TemplateRow>& rows) {
+    // A name that stays unknown has the engine's list read every 5 s (spawn.cpp refresh_templates). The same rows again
+    // change nothing here, and merging 12,269 of them is most of that read's cost.
+    const uint64_t print = print_of(rows);
     std::lock_guard lock(g_mu);
+    if (print == g_merged_print) return g_engine.size();
     std::vector<Entry> list = g_sorted;
     std::map<Guid, size_t> idx;
     for (size_t i = 0; i < list.size(); ++i) idx[list[i].guid] = i;
@@ -134,7 +157,14 @@ size_t merge_engine(const std::vector<TemplateRow>& rows) {
     }
     g_engine_loaded = g_engine_loaded || !rows.empty();
     rebuild(std::move(list));
+    g_merged_print = print;
+    ++g_merges;
     return g_engine.size();
+}
+
+size_t merges() {
+    std::lock_guard lock(g_mu);
+    return g_merges;
 }
 
 std::vector<Guid> match_names(std::string_view lower_substring) {

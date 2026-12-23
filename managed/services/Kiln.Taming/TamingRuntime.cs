@@ -223,7 +223,7 @@ internal static class TamingRuntime
             e.Tick();
             if (step % 5 == 0) Publish(e);
         }
-        else if (step % 25 == 0 && Network.Available && Network.Server is not { State: NetPeerState.Ready }) TamingClient.Disconnected();
+        else if (step % 25 == 8 && Network.Available && Network.Server is not { State: NetPeerState.Ready }) TamingClient.Disconnected();
         NativeTamingRuntime.Tick(step);
     }
 
