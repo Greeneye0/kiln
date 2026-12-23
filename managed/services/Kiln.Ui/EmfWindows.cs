@@ -18,8 +18,8 @@ internal sealed record EmfWindowRow(uint Type, uint Flags, string Key, string Te
     string Badge, string Hint, uint Count, float Value, uint Rgba, uint Icon, uint Fps, int Max, float Height)
 {
     internal const uint Text_ = 0, Heading = 1, Button = 2, Row = 3, Slot = 4, Bar = 5, Separator = 6, Image = 7;
-    internal const uint SameLineFlag = 0x01, DisabledFlag = 0x02, SelectedFlag = 0x04, DimFlag = 0x08, EmptyFlag = 0x10, LockedFlag = 0x20,
-        InputFlag = 0x100;
+    // kiln-game-value: not a game value: EmfUiWidget and kiln.emf.window ABI flag bits (emf_api.h, window_service.h).
+    internal const uint SameLineFlag = 0x01, DisabledFlag = 0x02, SelectedFlag = 0x04, DimFlag = 0x08, EmptyFlag = 0x10, LockedFlag = 0x20, InputFlag = 0x100;
 
     internal bool SameLine => (Flags & SameLineFlag) != 0;
     internal bool Disabled => (Flags & (DisabledFlag | LockedFlag)) != 0;
@@ -33,7 +33,7 @@ internal sealed record EmfWindowRow(uint Type, uint Flags, string Key, string Te
 /// <summary>The open window: which opening it is, its two panes and the buttons pinned under the right one (under the
 /// list when there is no detail).</summary>
 internal sealed record EmfWindowModel(uint Serial, string Id, string Title, string Counter, IReadOnlyList<EmfWindowRow> Rows,
-    IReadOnlyList<EmfWindowRow> Detail, IReadOnlyList<EmfWindowRow> Actions);
+    IReadOnlyList<EmfWindowRow> Detail, IReadOnlyList<EmfWindowRow> Actions, uint CloseVk = 0);
 
 /// <summary>What the drawer needs of kiln-emf's window, as one seam (tests have a fake; <see cref="EmfWindowNative"/> is the table).</summary>
 internal interface IEmfWindowService
@@ -180,7 +180,7 @@ internal static unsafe class EmfWindowNative
                             Str(it.Subtitle), Str(it.Trailing), Str(it.Badge), Str(it.Hint), it.Count, Math.Clamp(it.Value / 1000f, 0, 1), it.Rgba,
                             it.Icon, it.Fps, (int)Math.Clamp(it.Max, 0, 256), float.IsFinite(it.Height) ? it.Height : 0));
                     }
-                    window = new EmfWindowModel(s.Serial, Str(s.Id), Str(s.Title), Str(s.Counter), rows, detail, actions);
+                    window = new EmfWindowModel(s.Serial, Str(s.Id), Str(s.Title), Str(s.Counter), rows, detail, actions, s.CloseVk);
                     return true;
                 }
             }
@@ -209,11 +209,13 @@ internal static unsafe class EmfWindowNative
 }
 
 /// <summary>The screen the window is drawn on, as one seam (tests have a fake).</summary>
-internal interface IEmfWindowSurface
+internal interface IEmfWindowSurface : IDisposable
 {
     bool IsOpen { get; }
+    bool Owns(UiScreen screen) => false;
     void Open(string title, bool twoPanes);
     void Close();
+    void IDisposable.Dispose() { }
 }
 
 /// <summary>The window's keeper: the claim, the copy and the screen. <see cref="Tick"/> on the UI tick thread, the drawing on
@@ -222,6 +224,9 @@ internal static class EmfWindows
 {
     /// <summary>How often the claim is renewed (kiln-emf's lasts five seconds).</summary>
     internal const long ClaimEveryMs = 1000;
+
+    /// <summary>How long kiln-emf holds a claim without renewal (KILN_EMF_WINDOW_CLAIM_MS).</summary>
+    internal const long ClaimTimeoutMs = 5000;
 
     /// <summary>Finds the service (a test gives its fake).</summary>
     internal static Func<IEmfWindowService?> Finder = EmfWindowNative.Find;
@@ -235,19 +240,23 @@ internal static class EmfWindows
     /// <summary>Makes the screen (a test gives its fake): <c>draw</c> for its frames, <c>closed</c> when it closed for any reason.</summary>
     internal static Func<Action<UiDraw>, Action, IEmfWindowSurface> MakeSurface = static (draw, closed) => new ScreenSurface(draw, closed);
 
+    // One atomic pair for the render thread so it never pairs a new window with a released service.
+    private sealed record Held(IEmfWindowService Service, EmfWindowModel Window);
+
     private static readonly object Gate = new();
     private static IEmfWindowService? _service;
     private static IEmfWindowSurface? _surface;
     private static uint _generation;
+    private static uint _closedSerial;  // the opening the player closed, so a racing update of it does not reopen the screen
     private static bool _synced, _claimed;
     private static long _claimedAt;
     private static int _unloadHooked;
     private static bool _closing;  // this side is closing the screen: its Closed is not the player's
-    private static EmfWindowModel? _window;  // the open window (Volatile: the render thread reads it)
+    private static Held? _held;    // the open window and its service (Volatile: the render thread reads it)
     private static readonly EmfWindowView View = new();
 
     /// <summary>The window shown now (tests).</summary>
-    internal static EmfWindowModel? Shown => Volatile.Read(ref _window);
+    internal static EmfWindowModel? Shown => Volatile.Read(ref _held)?.Window;
 
     /// <summary>Every game UI frame: holds and renews the claim, copies the window when kiln-emf's generation moved and opens,
     /// retitles or closes the screen to match. Nothing happens when there is no service or Kiln's overlay drawing is off.</summary>
@@ -272,11 +281,12 @@ internal static class EmfWindows
                 _service = service;
             }
             var now = Clock();
-            if (!_claimed || now - _claimedAt >= ClaimEveryMs || now < _claimedAt)
+            var claimedAt = Volatile.Read(ref _claimedAt);
+            if (!_claimed || now - claimedAt >= ClaimEveryMs || now < claimedAt)
             {
                 service.Claim(true);
                 _claimed = true;
-                _claimedAt = now;
+                Volatile.Write(ref _claimedAt, now);
                 HookUnload();
             }
             var generation = service.Generation;
@@ -290,18 +300,25 @@ internal static class EmfWindows
 
     private static void ShowLocked(EmfWindowModel? window)
     {
-        var before = Volatile.Read(ref _window);
-        Volatile.Write(ref _window, window);
         if (window is null)
         {
+            _closedSerial = 0;
+            Volatile.Write(ref _held, null);
             CloseSurfaceLocked();
             return;
         }
+        if (window.Serial == _closedSerial)
+        {
+            Volatile.Write(ref _held, null);
+            return;
+        }
+        _closedSerial = 0;
+        var before = Volatile.Read(ref _held)?.Window;
         _surface ??= MakeSurface(Draw, OnSurfaceClosed);
         // another opening, or the same one with a pane more or less: the screen opens anew at its size
         var again = before is not null && (before.Serial != window.Serial || (before.Detail.Count > 0) != (window.Detail.Count > 0));
         if (again) CloseSurfaceLocked();
-        Volatile.Write(ref _window, window);
+        Volatile.Write(ref _held, new Held(_service!, window));
         _surface.Open(window.Title.Length > 0 ? window.Title : window.Id, window.Detail.Count > 0);
     }
 
@@ -313,27 +330,97 @@ internal static class EmfWindows
         finally { _closing = false; }
     }
 
-    // The screen closed: by the player (its X, Esc, B) unless this side did it. kiln-emf then tells the mod.
+    private static void DisposeSurfaceLocked()
+    {
+        if (_surface is null) return;
+        _closing = true;
+        try
+        {
+            _surface.Close();
+            _surface.Dispose();
+        }
+        finally
+        {
+            _closing = false;
+            _surface = null;
+        }
+    }
+
+    // The screen closed: by the player (its X, Esc, B, or close_key) unless this side did it. kiln-emf then tells the mod.
     private static void OnSurfaceClosed()
     {
-        IEmfWindowService? service;
-        EmfWindowModel? window;
+        Held? held;
         lock (Gate)
         {
             if (_closing) return;
-            service = _service;
-            window = Volatile.Read(ref _window);
-            Volatile.Write(ref _window, null);
+            held = Volatile.Read(ref _held);
+            Volatile.Write(ref _held, null);
+            if (held is not null) _closedSerial = held.Window.Serial;
         }
-        if (service is not null && window is not null) service.Event(window.Serial, EmfWindowNative.Closed, "", "");
+        if (held is not null) held.Service.Event(held.Window.Serial, EmfWindowNative.Closed, "", "");
+    }
+
+    /// <summary>The window's own close_key on the window thread (UiEngine.Key, after Escape/Back and when no modal covers it):
+    /// closes the screen when it is the top open screen and <paramref name="vk"/> matches its close_key without modifiers.</summary>
+    internal static bool TryCloseKey(uint vk, KeyMods mods, UiScreen? topScreen)
+    {
+        if (vk == 0 || mods != KeyMods.None) return false;
+        IEmfWindowSurface? surface;
+        lock (Gate)
+        {
+            if (Volatile.Read(ref _held) is not { Window.CloseVk: var closeVk } || closeVk == 0 || closeVk != vk) return false;
+            surface = _surface;
+            if (surface is not { IsOpen: true }) return false;
+            if (topScreen is not null ? !surface.Owns(topScreen) : surface is ScreenSurface) return false;
+        }
+        surface.Close();
+        return true;
+    }
+
+    /// <summary>Checks whether the render thread may draw the current window now: skips if the claim expired (kiln-emf may
+    /// already be drawing the plain window this frame), and renews non-blockingly if only the UI tick stalled.</summary>
+    internal static bool DrawReady(out IEmfWindowService? service, out EmfWindowModel? window)
+    {
+        var held = Volatile.Read(ref _held);
+        if (held is null || !DrawingEnabled())
+        {
+            service = null;
+            window = null;
+            return false;
+        }
+        var now = Clock();
+        var elapsed = now - Volatile.Read(ref _claimedAt);
+        if (elapsed >= ClaimTimeoutMs)
+        {
+            service = null;
+            window = null;
+            return false;
+        }
+        if ((elapsed >= ClaimEveryMs || elapsed < 0) && Monitor.TryEnter(Gate))
+        {
+            try
+            {
+                if (_claimed && DrawingEnabled() && ReferenceEquals(_service, held.Service))
+                {
+                    var again = Clock() - Volatile.Read(ref _claimedAt);
+                    if (again >= ClaimEveryMs || again < 0)
+                    {
+                        held.Service.Claim(true);
+                        Volatile.Write(ref _claimedAt, Clock());
+                    }
+                }
+            }
+            finally { Monitor.Exit(Gate); }
+        }
+        service = held.Service;
+        window = held.Window;
+        return true;
     }
 
     private static void Draw(UiDraw ui)
     {
-        var window = Volatile.Read(ref _window);
-        var service = _service;
-        if (window is null || service is null) return;
-        View.Draw(ui, window, service);
+        if (!DrawReady(out var service, out var window)) return;
+        View.Draw(ui, window!, service!);
     }
 
     // The claim and the screen belong to this Kiln.Ui load: hand the window back to kiln-emf immediately on unload.
@@ -348,22 +435,27 @@ internal static class EmfWindows
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { }
     }
 
-    /// <summary>Kiln.Ui stops: gives up kiln-emf's claim immediately (kiln-emf draws the window again) and closes the screen.</summary>
+    /// <summary>Kiln.Ui stops: gives up kiln-emf's claim immediately (kiln-emf draws the window again) and disposes the screen.</summary>
     internal static void Shutdown()
     {
-        lock (Gate) ReleaseLocked(releaseClaim: true);
+        lock (Gate)
+        {
+            ReleaseLocked(releaseClaim: true);
+            DisposeSurfaceLocked();
+        }
     }
 
     private static void ReleaseLocked(bool releaseClaim)
     {
         if (releaseClaim && _claimed && _service is not null) _service.Claim(false);
-        Volatile.Write(ref _window, null);
+        Volatile.Write(ref _held, null);
         CloseSurfaceLocked();
         _service = null;
         _generation = 0;
+        _closedSerial = 0;
         _synced = false;
         _claimed = false;
-        _claimedAt = 0;
+        Volatile.Write(ref _claimedAt, 0);
     }
 
     internal static void ResetForTests()
@@ -371,7 +463,7 @@ internal static class EmfWindows
         lock (Gate)
         {
             ReleaseLocked(releaseClaim: false);
-            _surface = null;
+            DisposeSurfaceLocked();
         }
         Finder = EmfWindowNative.Find;
         Clock = static () => Environment.TickCount64;
@@ -386,6 +478,8 @@ internal static class EmfWindows
         private UiScreen? _screen;
 
         public bool IsOpen => _screen is { IsOpen: true };
+
+        public bool Owns(UiScreen screen) => ReferenceEquals(_screen, screen);
 
         public void Open(string title, bool twoPanes)
         {
@@ -411,6 +505,14 @@ internal static class EmfWindows
         }
 
         public void Close() => _screen?.Close();
+
+        public void Dispose()
+        {
+            if (_screen is null) return;
+            _screen.Closed -= closed;
+            _screen.Dispose();
+            _screen = null;
+        }
     }
 }
 

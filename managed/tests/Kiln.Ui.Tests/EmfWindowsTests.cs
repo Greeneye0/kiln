@@ -51,6 +51,7 @@ internal sealed class FakeSurface(Action closed) : IEmfWindowSurface
 {
     public readonly List<string> Log = [];
     public bool IsOpen { get; private set; }
+    public bool Disposed { get; private set; }
 
     public void Open(string title, bool twoPanes)
     {
@@ -65,6 +66,8 @@ internal sealed class FakeSurface(Action closed) : IEmfWindowSurface
         Log.Add("close");
         closed();
     }
+
+    public void Dispose() => Disposed = true;
 
     /// <summary>The player closes the screen (its X, Esc, B).</summary>
     public void PlayerCloses() => Close();
@@ -87,14 +90,19 @@ public sealed class EmfWindowsTests : IDisposable
         EmfWindows.MakeSurface = (_, closed) => _surface = new FakeSurface(closed);
     }
 
-    public void Dispose() => EmfWindows.ResetForTests();
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        UiLetterBoard.ResetForTests();
+        EmfWindows.ResetForTests();
+    }
 
     private static EmfWindowRow Row(uint type, string key = "", string text = "", uint flags = 0) =>
         new(type, flags, key, text, "", "", "", "", "", 0, 0, 0, 0, 0, 0, 0);
 
-    private static EmfWindowModel Window(uint serial, string title = "Beasts", bool detail = true) =>
+    private static EmfWindowModel Window(uint serial, string title = "Beasts", bool detail = true, uint closeVk = 0) =>
         new(serial, "bm.stable", title, "Active 1/2", [Row(EmfWindowRow.Row, "beast.Fang", "Fang")],
-            detail ? [Row(EmfWindowRow.Heading, "", "Fang")] : [], [Row(EmfWindowRow.Button, "call", "Call")]);
+            detail ? [Row(EmfWindowRow.Heading, "", "Fang")] : [], [Row(EmfWindowRow.Button, "call", "Call")], closeVk);
 
     [Fact]
     public void The_claim_is_held_from_the_first_tick_and_renewed_every_second()
@@ -155,6 +163,10 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Null(EmfWindows.Shown);
         EmfWindows.Tick();  // kiln-emf has not said so yet: the screen stays closed
         Assert.False(_surface.IsOpen);
+        // even if a concurrent window_update moved the generation for the same serial before kiln-emf processed CLOSED
+        _svc.Show(Window(7, "Beasts (updated)"));
+        EmfWindows.Tick();
+        Assert.False(_surface.IsOpen);
         _svc.Show(null);
         EmfWindows.Tick();
         Assert.Single(_svc.Events);
@@ -200,7 +212,59 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.True(_surface!.IsOpen);
         EmfWindows.Shutdown();
         Assert.False(_surface.IsOpen);
+        Assert.True(_surface.Disposed);
         Assert.False(_svc.Claims[^1]);
+    }
+
+    [Fact]
+    public void The_windows_close_key_closes_the_top_screen_unless_typing_or_covered()
+    {
+        _svc.Show(Window(3, closeVk: 0x72));  // F3
+        EmfWindows.Tick();
+        // while typing in a text field, or with modifiers, or with another key: nothing closes
+        Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Down = 1, TextInput = 1, Captured = 1 }));
+        Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Mods = (uint)KeyMods.Ctrl, Down = 1, Captured = 1 }));
+        Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x73, Down = 1, Captured = 1 }));
+        // while a confirmation panel is active over screens: close_key does not close the window behind it
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        ConfirmPanel.Ask(new ConfirmQuestion("Confirm?", "Body", "No", "Yes"), _ => { });
+        _ = ConfirmPanel.Current;
+        Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Down = 1, Captured = 1 }));
+        ConfirmPanel.ResetForTests();
+        // while another screen sits on top: close_key does not close the window underneath
+        using (var cover = Ui.Screen("Cover", _ => { }))
+        {
+            cover.Open();
+            Assert.True(cover.IsOpen);
+            Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Down = 1, Captured = 1 }));
+        }
+        Assert.True(_surface!.IsOpen);
+        // plain F3 on top closes the screen and sends CLOSED once
+        Assert.True(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Down = 1, Captured = 1 }));
+        Assert.False(_surface.IsOpen);
+        Assert.Equal([(3u, EmfWindowNative.Closed, "", "")], _svc.Events);
+    }
+
+    [Fact]
+    public void Draw_renews_a_stalled_tick_claim_and_skips_once_the_claim_has_expired()
+    {
+        _svc.Show(Window(4));
+        EmfWindows.Tick();
+        Assert.Equal([true], _svc.Claims);
+        Assert.True(EmfWindows.DrawReady(out var svc, out var win));
+        Assert.Same(_svc, svc);
+        Assert.Equal(4u, win!.Serial);
+        // UI tick stalled for 2 s, render thread still running: DrawReady renews the claim
+        _now += 2_000;
+        Assert.True(EmfWindows.DrawReady(out _, out _));
+        Assert.Equal([true, true], _svc.Claims);
+        // whole process froze for 6 s: kiln-emf may already draw the plain window, so DrawReady skips until Tick reclaims
+        _now += 6_000;
+        Assert.False(EmfWindows.DrawReady(out _, out _));
+        Assert.Equal([true, true], _svc.Claims);
+        EmfWindows.Tick();
+        Assert.Equal([true, true, true], _svc.Claims);
+        Assert.True(EmfWindows.DrawReady(out _, out _));
     }
 
     [Fact]
@@ -279,6 +343,7 @@ public sealed unsafe class EmfWindowNativeTests : IDisposable
         io->Generation = 9;
         io->Open = _open;
         io->Serial = 4;
+        io->CloseVk = 0x72;
         io->Id = id;
         io->Title = title;
         io->Counter = counter;
@@ -367,7 +432,7 @@ public sealed unsafe class EmfWindowNativeTests : IDisposable
         Assert.True(svc.TryRead(out var gen, out var w));
         Assert.Equal(9u, gen);
         Assert.NotNull(w);
-        Assert.Equal((4u, "bm.stable", "Beasts é", "1/2"), (w.Serial, w.Id, w.Title, w.Counter));
+        Assert.Equal((4u, "bm.stable", "Beasts é", "1/2", 0x72u), (w.Serial, w.Id, w.Title, w.Counter, w.CloseVk));
         var row = Assert.Single(w.Rows);
         Assert.Equal(("beast.Fang", "Fäng 日本", "wolf"), (row.Key, row.Text, row.Subtitle));
         Assert.True(row.Selected);
