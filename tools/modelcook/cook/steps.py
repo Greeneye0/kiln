@@ -200,6 +200,15 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
             "instances": instances}
 
 
+def _chain_collider(chain, target):
+    """One chain's keen::RenderModelColliderData: its spheres in the bind pose, written as a cloth's."""
+    if not chain.colliders:
+        return dict(CH.EMPTY_COLLIDER)
+    spheres = [{"center": FB._v3(FB.to_game((x.x, x.y, x.z))), "radius": x.radius,
+                "skinningData": _collider_skin(target, x.joint, f"{chain.where}.colliders[{i}]")} for i, x in enumerate(chain.colliders)]
+    return {"hasSkinning": True, "spheres": spheres, "capsules": []}
+
+
 def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0)):
     """The cloth of a model step: its RenderClothMesh per entry, its colliders, which primitives they are (rendermodel.cloth_block). doc: LOD 0's glTF,
     bound; lod0: its prepared primitives (game space). swinging: {skeleton joint: the chain that swings it} of the same model: a cloth vertex may
@@ -271,6 +280,7 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
                                 "animation in this version (the game simulates it); take its channels out of the clip")
         smap, index = CH.palette(lods, plan)
         data, report = CH.chain_data(plan, target, index, mod, physics.model)
+        data["chainColliders"] = [_chain_collider(c, target) for c, _, _ in plan.chains]
     except CH.ChainError as e:
         raise StepError(str(e)) from e
     ordinary = smap[:len(smap) - len(plan.simulated)]

@@ -83,12 +83,15 @@ public sealed record ModelChainBlock
     public double BendStiffness { get; init; } = 5;
     /// <summary>Metres, [0, 1] (stored in millimetres). Default 0.</summary>
     public double ParticleRadius { get; init; }
+    /// <summary>Spheres the chain does not pass through: a mane against the neck, a tail against the rump. At most 4, each a
+    /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Since 0.2.0-dev.33.28.</summary>
+    public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
 }
 
 internal static class NpcPhysics
 {
     internal const string ClothRow = "modelcook.cloth", ChainsRow = "modelcook.chains2";
-    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliderSpheres = 32;
+    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliderSpheres = 32, MaxChainSpheres = 4;
     private const double Weld = 1e-6;
     private const string Spec = "kiln-physics-1;";
 
@@ -190,6 +193,17 @@ internal static class NpcPhysics
             Range(ctx, c.Stiffness, 1, 1_000_000, $"{at}.stiffness");
             Range(ctx, c.BendStiffness, 0, 1_000_000, $"{at}.bendStiffness");
             Range(ctx, c.ParticleRadius, 0, 1, $"{at}.particleRadius");
+            var spheres = c.Colliders ?? [];
+            for (var k = 0; k < spheres.Count; k++)
+            {
+                var cw = $"{at}.colliders[{k}]";
+                if (spheres[k] is ClothCapsuleBlock) throw new BlockError(ctx.Block, $"{cw}.type", "a chain collides with spheres only, the game reads no capsule for it: use two or more spheres");
+                if (spheres[k] is not ClothSphereBlock s) throw new BlockError(ctx.Block, cw, "a ClothSphereBlock");
+                CheckSphere(ctx, s, cw);
+                if (s.Joint is null) throw new BlockError(ctx.Block, $"{cw}.joint", "the joint it follows: a model with chains has a skeleton");
+            }
+            if (spheres.Count > MaxChainSpheres)
+                throw new BlockError(ctx.Block, $"{at}.colliders", $"{spheres.Count} spheres: a chain has at most {MaxChainSpheres} (the game skips all of a chain's colliders above that)");
         }
     }
 
@@ -281,9 +295,17 @@ internal static class NpcPhysics
         w.List(chains.Count);
         foreach (var c in chains)
         {
-            w.List(7);
+            var spheres = c.Colliders ?? [];
+            w.List(spheres.Count > 0 ? 8 : 7); // a chain without any is written as before there were any
             w.Str(c.RootJoint); w.Str(c.TipJoint);
             w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);
+            if (spheres.Count > 0)
+            {
+                w.List(spheres.Count);
+                foreach (var x in spheres)
+                    if (x is ClothSphereBlock s) { w.List(5); SphereFields(w, s); w.End(); }
+                w.End();
+            }
             w.End();
         }
         w.End();
