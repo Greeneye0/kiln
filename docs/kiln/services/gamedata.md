@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -28,7 +28,8 @@ sizes and the counts are read from the world's template table and the action seq
 template table itself is larger when mods need it ([Template room](#template-room)); the line and the warning then
 count its places and say "the larger table leaves free" instead of "the game leaves free".
 
-**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
+**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change. With the game's
+own table and map, on a game build where Kiln cannot make the map bigger (where it can, see "Action sequences grow"):
 
 ```
 creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first

@@ -706,6 +706,12 @@ void test_switch_off() {
     CapRow row = g_rows["gamedata.sequence_room"];
     check(row.state == KILN_CAP_UNAVAILABLE && row.reason == KILN_CAP_REASON_POLICY && row.text.find("expandedRoom") != std::string::npos,
           "the capability row says the player switched it off: " + row.text);
+    const gjson off = clones_status()["sequenceRoom"];
+    check(off["canGrow"] == false && off.value("why", "").find("expandedRoom") != std::string::npos, "so does the status: " + off.dump());
+    check(clones_status()["perkRoom"]["canGrow"] == true && !clones_status()["perkRoom"].contains("why"), "the perk list has no such switch");
+    clones_sequence_room_switch(true);
+    check(clones_status()["sequenceRoom"]["canGrow"] == true && !clones_status()["sequenceRoom"].contains("why"), "on again: the status too");
+    clones_sequence_room_switch(false);
     add_defs("off", kRoom + 1);
     const Shape before = shape(s.map);
     {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content: the room left for creatures (0.2.0-dev.33.28). Each world has two tables a mod's creature takes places in,
-// both with a fixed size: the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
+// both with a fixed size in the game (since 0.2.0-dev.33.29 Kiln gives a world bigger ones when mods need them: `larger`,
+// `grows_to` and `grown` below): the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
 // ActionSequenceRegistry's map, "Other id maps Kiln inserts into": a creature with a body of its own takes several). The
 // game's own fill most of each and everything a mod adds takes a place of what is left. This file reads one world's two
 // tables, says who added what and words the result; pure (no Windows, no game pointers of its own: the reader and the
@@ -215,8 +216,10 @@ inline std::string num(uint64_t n) {
     return s;
 }
 
+// The table is Kiln's bigger one: the template table of 16,384 places, or an action sequence list Kiln has made bigger.
+inline bool bigger(const Room& r) { return r.larger || r.grown; }
 // Whose room is left to mods, as the lines say it.
-inline const char* leaves(const Room& r) { return r.larger ? " the larger table leaves free" : " the game leaves free"; }
+inline const char* leaves(const Room& r) { return bigger(r) ? " the larger table leaves free" : " the game leaves free"; }
 
 // The free room the game leaves. Unknown game's own: at least what is left plus what mods are known to use.
 inline uint64_t free_room(const Room& r) { return r.game ? r.cap - *r.game : r.left() + r.added(); }
@@ -290,7 +293,7 @@ inline std::string line(const Room& t, const Room* s = nullptr) {
     if (s && s->grows_to) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
     if (!s) return kLineStart + part(t) + (t.game ? "" : kUnrecorded);
     if (!t.game || !s->game) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
-    if (t.larger) return kLineStart + part(t) + "; " + part(*s);  // each table says whose room it is
+    if (bigger(t) || bigger(*s)) return kLineStart + part(t) + "; " + part(*s);  // each table says whose room it is
     std::string out = kLineStart + std::string("mods use ") + num(t.added()) + " of the " + num(free_room(t)) + " templates and " +
                       num(s->added()) + " of the " + num(free_room(*s)) + " action sequences the game leaves free";
     const std::string who = names(t, *s, kNamedInLine);

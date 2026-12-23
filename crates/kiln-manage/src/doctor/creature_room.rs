@@ -1,6 +1,8 @@
 //! Almost no room left for mods' creatures (since `0.2.0-dev.33.28`). A world has a limited number of places for creature
-//! templates (the game's, or Kiln's larger table since `0.2.0-dev.33.29`) and for action sequences (what a creature does when it is hurt, stunned or dies). kiln.content counts both in
-//! every world (native/services/content/creature_room.h) and warns when less than a tenth of the free room is left.
+//! templates (the game's, or Kiln's larger table since `0.2.0-dev.33.29`) and for action sequences (what a creature does when
+//! it is hurt, stunned or dies). kiln.content counts both in every world (native/services/content/creature_room.h) and warns
+//! when less than a tenth of the free room is left. Since `0.2.0-dev.33.29` the list of action sequences grows where Kiln can
+//! make it bigger, and then no warning is about it.
 //!
 //! This check reads those warnings of the latest boot in `kiln/logs/kiln.log`:
 //! - `creature room: almost full: 54 templates left of the 546 the game leaves free; most used by War Horse 492. A template
@@ -8,7 +10,8 @@
 //! - `creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800.
 //!   An action sequence that does not fit is refused`
 //!
-//! (`left of 13,000 places` while the game's own number is not known; `; most used by ...` only when a mod adds any.)
+//! (`the larger table leaves free` where a table is Kiln's bigger one; `left of 13,000 places` while the game's own number is
+//! not known; `; most used by ...` only when a mod adds any.)
 
 use super::{Check, DoctorFinding, Fix, FixKind};
 use crate::logs;
@@ -184,12 +187,14 @@ mod tests {
 
     #[test]
     fn every_warning_kiln_content_writes_is_read() {
-        assert_eq!(LINES.lines().count(), 5);
+        assert_eq!(LINES.lines().count(), 6);
         for l in LINES.lines() {
             assert!(findings_from(&parse(&boot(&[l]))).is_some(), "not read: {l}");
         }
         let larger = parse(&boot(&[line(4)])).templates.unwrap();
         assert_eq!((larger.left.as_str(), larger.of.as_str()), ("390", "3,930"));
+        let grown = parse(&boot(&[line(5)])).sequences.unwrap();
+        assert_eq!((grown.left.as_str(), grown.of.as_str(), grown.users.as_str()), ("522", "6,022", "Bears 5,500"));
         let full = parse(&boot(&[line(3)])).templates.unwrap();
         assert_eq!((full.left.as_str(), full.users.as_str()), ("0", "War Horse 400, More Spells 100, Bears 30, Ants 16"));
     }

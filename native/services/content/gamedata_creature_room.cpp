@@ -208,7 +208,7 @@ void publish_budget_locked(size_t i) {
     KilnCapacityInfo n{};
     n.size = sizeof n;
     const auto scope = kiln::capacity::Scope::process();
-    const bool larger = g_rooms[i] && (g_rooms[i]->larger || g_rooms[i]->grown);  // the template or sequence room: CapacityInfo.Expanded
+    const bool larger = g_rooms[i] && room::bigger(*g_rooms[i]);  // the template or sequence room: CapacityInfo.Expanded
     if (!g_rooms[i]) {
         kiln::capacity::not_ready(&n, KILN_CAPACITY_NOT_READY, scope, 0);
     } else if (const room::Counts c = room::counts(*g_rooms[i]); c.known) {
