@@ -1210,9 +1210,12 @@ void failed_typed_restart_in_deferred_base(const std::string& dir) {
         if (fboot.empty()) errs += "full-live start did not plan typed balance edits; ";
         full_runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
         if (full_live.partial_base || bool(full_live.prepare)) errs += "full-live start unexpectedly deferred base; ";
-        if (full_live.result.fields.count(cap)) errs += "full-live handoff revived failed levelCap; ";
-        if (!full_live.result.fields.count(sp) || !(full_live.result.fields.at(sp).result == Value::integer(7)))
-            errs += "full-live handoff lost adjusted skillPointsPerLevel=7; ";
+        if (!full_live.result) errs += "full-live handoff missing result; ";
+        else {
+            if (full_live.result->fields.count(cap)) errs += "full-live handoff revived failed levelCap; ";
+            if (!full_live.result->fields.count(sp) || !(full_live.result->fields.at(sp).result == Value::integer(7)))
+                errs += "full-live handoff lost adjusted skillPointsPerLevel=7; ";
+        }
     }
     check(errs.empty(), errs);
 }

@@ -5760,7 +5760,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
                 }
                 std::erase_if(bt.edits, [&](const registry::Edit& e) {
                     if (!e.raw.empty()) {
-                        const registry::RawEdit* missing = nullptr;
+                        const registry::RawWrite* missing = nullptr;
                         for (const auto& rw : e.raw)
                             if (!g.start_raw.count(e.registry + "#raw:" + rw.key)) { missing = &rw; break; }
                         if (!missing) return false;
