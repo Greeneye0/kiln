@@ -90,8 +90,9 @@ class Creature(unittest.TestCase):
         self.assertEqual((code, len(ran)), (0, 1), said)
 
     def test_no_recipe_is_written_through_a_link(self):
-        root, elsewhere = self.mod(), Path(tempfile.mkdtemp())
-        self.addCleanup(__import__("shutil").rmtree, elsewhere, True)
+        root = self.mod()  # a link out of the mod is no case: the cook finds no mod above where it leads, and nothing is written either
+        elsewhere = root / "art"
+        elsewhere.mkdir()
         (root / "assets").symlink_to(elsewhere)
         with contextlib.redirect_stderr(io.StringIO()) as why:
             code, _, ran = self.looks(root)
