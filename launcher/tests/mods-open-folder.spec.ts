@@ -108,3 +108,36 @@ test("a mod found in the game folder opens its own folder there and offers the g
   await expect.poll(async () => (await opened(page)).length).toBe(1);
   expect((await opened(page))[0]).toMatch(/mods\/.*Hoarder/i);
 });
+
+// Hearth Dusk's details panel keeps the folder entries and a game-folder mod's fix in its More menu, and Open folder has
+// its own button beside it: a mod with nothing left for the menu has no More button.
+test("Hearth Dusk's details panel has a More button only when its menu has an entry", async ({ page }) => {
+  await page.goto("/?look=new#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const actions = page.getByTestId("mod-details").getByTestId("mod-details-actions");
+  const more = actions.getByRole("button", { name: /^More for / });
+  // the list of this look (not the hero's); a game-folder row and a profile row can have the same name
+  const rows = page.locator(".k-d6-load").getByRole("list", { name: "Mods" });
+  const named = (css: string, name: string) => rows.locator(css).filter({ has: page.getByText(name, { exact: true }) });
+  const folderRow = (name: string) => named("li.found", name);
+  const listRow = (name: string) => named("li:not(.found)", name);
+
+  // a drop-in that loads, of a kind that writes nothing next to enshrouded.exe
+  await folderRow("Fly Mode").locator(".k-mod-name").click();
+  await expect(actions.getByRole("button", { name: "Open folder", exact: true })).toBeVisible();
+  await expect(more).toHaveCount(0);
+
+  // a mod of the Library
+  await listRow("Better Chests").locator(".k-mod-name").click();
+  await more.click();
+  await expect(item(page.getByRole("menu"), "Open library copy")).toBeVisible();
+  await expect(item(page.getByRole("menu"), "Remove")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // it goes with the state: a drop-in whose one entry is its fix has no button once that is done
+  await folderRow("Better Map").locator(".k-mod-name").click();
+  await more.click();
+  await item(page.getByRole("menu"), "Load the game-folder Greeneye mods").click();
+  await expect(more).toHaveCount(0);
+  await expect(actions.getByRole("button", { name: "Open folder", exact: true })).toBeVisible();
+});
