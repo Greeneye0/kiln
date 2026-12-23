@@ -105,6 +105,8 @@ pub fn run() {
         .setup(|app| {
             // the release version the relay hears, as About shows it (commands/community.rs)
             commands::community::set_version(app.handle());
+            // the Python a cook runs on, told before anything can wake the background cook
+            commands::cook_ahead::set_python(commands::cook::bundled_python(app.handle()));
             // the main window (`create: false` in tauri.conf.json), sized and positioned from its saved bounds before first paint
             window::create_main_window(app)?;
             // the window exists: the render watchdog's clock starts, software mode reaches the webview (render.rs)
@@ -648,8 +650,6 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
             commands::app::launcher_log("saves", &line);
         }
     }
-    // the Python a cook runs on, told before the watcher first wakes the background cook
-    commands::cook_ahead::set_python(commands::cook::bundled_python(app));
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)
     supervise::apply_steamcmd(state::read_settings().ok().and_then(|s| s.steamcmd_path).as_deref());
