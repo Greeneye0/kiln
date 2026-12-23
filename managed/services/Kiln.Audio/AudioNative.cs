@@ -98,6 +98,9 @@ internal static unsafe class AudioNative
         public delegate* unmanaged[Cdecl]<ulong, int> UnsubscribeVibration;
         // ---- appended in 0.2.0-dev.33.28 (and in 1.0, same offset): the get of a sound's volume (header.size >= VolumeSize) ----
         public delegate* unmanaged[Cdecl]<uint, float*, int> Volume;
+        // ---- appended in 0.2.0-dev.33.28: the pitch of a playing sound (header.size >= PitchSize) ----
+        public delegate* unmanaged[Cdecl]<uint, float, long, int> SetPitch;
+        public delegate* unmanaged[Cdecl]<uint, float*, int> Pitch;
     }
 
     /// <summary>kiln.audio v1's first slots (through status_json): a table at least this big is taken.</summary>
@@ -108,6 +111,9 @@ internal static unsafe class AudioNative
 
     /// <summary>kiln.audio with the volume read (0.2.0-dev.33.28, through volume).</summary>
     public const uint VolumeSize = 128;
+
+    /// <summary>kiln.audio with the pitch slots (0.2.0-dev.33.28, through pitch).</summary>
+    public const uint PitchSize = 144;
 
     /// <summary>The lookup's view of kiln.audio: its v1 slots only, so an older Kiln's smaller table is still taken
     /// (Services.Get refuses a table smaller than the type asked for).</summary>
@@ -138,6 +144,16 @@ internal static unsafe class AudioNative
         }
     }
 
+    /// <summary>This kiln.audio has the pitch slots; an older one's table ends before them.</summary>
+    public static bool HasPitch
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= PitchSize && t->SetPitch != null && t->Pitch != null;
+        }
+    }
+
     private static Table* _table;
     private static int _looked;  // 0 not yet, 1 looked up
 
@@ -149,7 +165,7 @@ internal static unsafe class AudioNative
             if (_table != null) return _table;
             if (Volatile.Read(ref _looked) != 0) return null;
             // looked up by its v1 size: the slots appended since (vibration 0.2.0-dev.32.37, volume 0.2.0-dev.33.28) are checked on their own
-            // (HasVibration, HasVolume)
+            // (HasVibration, HasVolume, HasPitch)
             var t = (Table*)Services.Get<TableV1>(Name, Version);
             _table = t != null && t->Header.Size >= V1Size ? t : null;
             Volatile.Write(ref _looked, 1);
@@ -161,7 +177,7 @@ internal static unsafe class AudioNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 72 && sizeof(Info) == 88 && sizeof(Status) == 144 && sizeof(Vibration) == 160 &&
-                                                sizeof(TableV1) == V1Size && sizeof(Table) == VolumeSize);
+                                                sizeof(TableV1) == V1Size && sizeof(Table) == PitchSize);
     }
 
     /// <summary>Tests: a fake kiln.audio (null: look the service up again).</summary>

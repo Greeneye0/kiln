@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.audio's own volume fades and the volume read (the real audio.cpp; the game layer stubbed, the fade clock injected).
+// kiln.audio's own volume fades and the volume read, and the pitch of a playing sound (the real audio.cpp; the game layer
+// stubbed, the fade clock injected).
 // The game's SoundSetVolume never reads its fade argument (docs/re/audio.md, "SoundSetVolume's fade"), so kiln.audio steps
 // set_volume's fade and play's fade_in_ns itself: each drain hands the game the fade's value for the time with a fade of 0.
 // What this proves on the host: the values handed to the game (start, every step, the exact end), a set_volume during a
@@ -28,6 +29,12 @@ std::vector<Call> g_calls;                    // SoundSetVolume
 std::vector<std::pair<uint32_t, int64_t>> g_stops;  // SoundStop
 std::map<uint32_t, bool> g_alive;
 std::map<uint8_t, float> g_start_volume;      // cue[0] -> PlayParams.volume
+struct PitchCall {
+    uint32_t instance;
+    float pitch;
+};
+std::vector<PitchCall> g_pitches;  // what reached the sound's voices
+bool g_voice_ready = true;         // false: the take still loads, the instance has no voice yet
 uint32_t g_next_instance = 0x200001;
 }  // namespace
 
@@ -63,6 +70,11 @@ bool g_sound_set_volume(uint32_t inst, float v, int64_t fade) {
     return true;
 }
 bool g_sound_set_position(uint32_t, const int64_t[3]) { return true; }
+bool g_sound_set_pitch(uint32_t inst, float pitch) {
+    if (!g_voice_ready) return false;
+    g_pitches.push_back({inst, pitch});
+    return true;
+}
 bool g_sound_is_playing(uint32_t inst, bool* out) { return *out = inst && g_alive.count(inst), inst != 0; }
 bool g_entity_position(uintptr_t, KilnEntity, KilnVec3*) { return false; }
 bool g_vo_request(uintptr_t, const uint8_t[16], KilnEntity) { return true; }
@@ -90,6 +102,8 @@ void reset() {
     g_stops.clear();
     g_alive.clear();
     g_start_volume.clear();
+    g_pitches.clear();
+    g_voice_ready = true;
 }
 KilnSound play(uint8_t cue, float volume, int64_t fade_in = 0, uint32_t scene = KILN_AUDIO_SCENE_UI, uint32_t flags = 0,
                KilnOwner owner = kMod) {
@@ -360,8 +374,133 @@ void reads() {
     vol(vo, &rc);
     check(rc == KILN_ERR_UNAVAILABLE, "a voice-over line has no volume of its own (the player's setting)");
     check(api_set_volume(vo, 0.5f, 0) == KILN_ERR_UNAVAILABLE, "and set_volume refuses it, as before");
-    check(kTable.volume == &api_volume && kTable.header.size == sizeof(KilnAudioApi) && sizeof(KilnAudioApi) == 128,
-          "the table carries volume, appended after unsubscribe_vibration (128 bytes)");
+    check(kTable.volume == &api_volume && kTable.header.size == sizeof(KilnAudioApi) && offsetof(KilnAudioApi, volume) == 120,
+          "the table carries volume, appended after unsubscribe_vibration");
+}
+
+// ---- pitch (since 0.2.0-dev.33.28): the playback speed of a playing sound, stepped like the volume ----
+std::vector<float> pitches_of(KilnSound h) {
+    std::vector<float> out;
+    const uint32_t inst = g_entries[h].instance;
+    for (const PitchCall& c : g_pitches)
+        if (c.instance == inst) out.push_back(c.pitch);
+    return out;
+}
+float pit(KilnSound h, KilnResult* rc = nullptr) {
+    float v = -1.f;
+    const KilnResult r = api_pitch(h, &v);
+    if (rc) *rc = r;
+    return r == KILN_OK ? v : -1.f;
+}
+
+void pitch_set_and_fade() {
+    reset();
+    H.pitch = true;
+    const uint64_t t0 = 70'000'000'000;
+    g_ns = t0;
+    const KilnSound h = play(50, 1.f);
+    drain_at(t0);
+    check(pitches_of(h).empty() && pit(h) == 0.f,
+          "no pitch was set: nothing is handed to the game and pitch() reads 0 (the cue's own)");
+    check(api_set_pitch(h, 1.5f, 0) == KILN_OK && pit(h) == 1.5f, "set_pitch without a fade reads at once");
+    drain_at(t0 + 16 * kMs);
+    drain_at(t0 + 32 * kMs);
+    check(pitches_of(h) == std::vector<float>{1.5f, 1.5f},
+          "every drain hands the game the pitch (a loop's next take starts at the cue's own)");
+
+    g_ns = t0 + 40 * kMs;
+    api_set_pitch(h, 0.5f, 1000 * kMs);
+    drain_at(t0 + 540 * kMs);
+    check(near(pit(h), 1.0) && near(pitches_of(h).back(), 1.0), "half way from 1.5 to 0.5 is 1.0, read and handed over");
+    drain_at(t0 + 2000 * kMs);
+    check(pit(h) == 0.5f && pitches_of(h).back() == 0.5f, "the fade ends on the target exactly");
+
+    g_ns = t0 + 2000 * kMs;
+    api_set_pitch(h, 1.5f, 1000 * kMs);  // 0.5 -> 1.5
+    g_ns = t0 + 2500 * kMs;
+    api_set_pitch(h, 2.f, 1000 * kMs);  // cut at 1.0, on to 2
+    drain_at(t0 + 3000 * kMs);
+    check(near(pit(h), 1.5), "a set during a fade goes on from where the fade stood");
+}
+
+void pitch_first_fade_and_pending() {
+    reset();
+    H.pitch = true;
+    uint64_t t0 = 80'000'000'000;
+    g_ns = t0;
+    const KilnSound h = play(51, 1.f);
+    drain_at(t0);
+    g_ns = t0 + 10 * kMs;
+    api_set_pitch(h, 2.f, 1000 * kMs);
+    drain_at(t0 + 510 * kMs);
+    check(near(pit(h), 1.5), "the first fade of a sound starts from 1, the pitch as recorded");
+
+    reset();
+    t0 = 90'000'000'000;
+    g_ns = t0;
+    g_voice_ready = false;
+    const KilnSound p = play(52, 1.f);
+    check(api_set_pitch(p, 1.25f, 500 * kMs) == KILN_OK && pit(p) == 1.25f,
+          "a pending sound starts at the pitch set (nothing to fade from)");
+    drain_at(t0);  // started; the take still loads, so no voice yet
+    check(g_pitches.empty(), "no voice yet: nothing reaches the game");
+    g_voice_ready = true;
+    drain_at(t0 + 16 * kMs);
+    check(pitches_of(p) == std::vector<float>{1.25f}, "the drain after the voice started hands it the pitch");
+}
+
+void pitch_edges() {
+    reset();
+    H.pitch = true;
+    const uint64_t t0 = 100'000'000'000;
+    g_ns = t0;
+    const KilnSound h = play(53, 1.f);
+    drain_at(t0);
+    check(api_set_pitch(h, NAN, 0) == KILN_ERR_INVALID_ARGUMENT && api_set_pitch(h, 0.f, 0) == KILN_ERR_INVALID_ARGUMENT &&
+              api_set_pitch(h, -1.f, 0) == KILN_ERR_INVALID_ARGUMENT &&
+              api_set_pitch(h, INFINITY, 0) == KILN_ERR_INVALID_ARGUMENT,
+          "a pitch that is not a number above 0 is refused");
+    api_set_pitch(h, 100.f, 0);
+    check(pit(h) == 16.f, "clamped to 16 (the mixer decodes that many times as much)");
+    api_set_pitch(h, 0.001f, 0);
+    check(pit(h) == 0.01f, "clamped to 0.01, the game's own floor");
+    check(api_pitch(h, nullptr) == KILN_ERR_INVALID_ARGUMENT, "out NULL is refused");
+    KilnResult rc = KILN_OK;
+    pit(999999, &rc);
+    check(rc == KILN_ERR_NOT_FOUND && api_set_pitch(999999, 1.f, 0) == KILN_ERR_NOT_FOUND, "an unknown handle");
+
+    api_stop(h, 0);
+    pit(h, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "a stop asked for: pitch() reads nothing at once");
+    g_pitches.clear();
+    drain_at(t0 + 16 * kMs);
+    check(api_set_pitch(h, 2.f, 0) == KILN_OK && g_pitches.empty(), "a stopped sound is handed nothing more");
+
+    const KilnSound g = play(54, 1.f);
+    drain_at(t0 + 32 * kMs);
+    api_set_pitch(g, 2.f, 0);
+    g_alive.erase(g_entries[g].instance);  // the game ended it
+    g_pitches.clear();
+    drain_at(t0 + 48 * kMs);
+    check(g_pitches.empty(), "a sound the game ended is handed nothing");
+
+    H.voiceover = true;
+    H.narration = true;
+    KilnWorldEvent w{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 9, 0x1000};
+    on_world(&w, nullptr);
+    const uint8_t line[16] = {0x41};
+    const KilnSound vo = api_voiceover_play(kMod, line, 0, nullptr);
+    pit(vo, &rc);
+    check(vo != 0 && rc == KILN_ERR_UNAVAILABLE && api_set_pitch(vo, 2.f, 0) == KILN_ERR_UNAVAILABLE,
+          "a voice-over line's pitch is the manager's");
+
+    const KilnSound q = play(55, 1.f);
+    H.pitch = false;
+    check(api_set_pitch(q, 2.f, 0) == KILN_ERR_UNAVAILABLE, "a game build without the pitch setter says so");
+    H.pitch = true;
+    check(kTable.set_pitch != nullptr && kTable.pitch == &api_pitch &&
+              offsetof(KilnAudioApi, set_pitch) == 128 && offsetof(KilnAudioApi, pitch) == 136,
+          "the table carries set_pitch and pitch, appended after volume");
 }
 }  // namespace
 
@@ -374,6 +513,9 @@ int main() {
     ends_mid_fade();
     frame_rate_independent();
     reads();
+    pitch_set_and_fade();
+    pitch_first_fade_and_pending();
+    pitch_edges();
     std::printf("audio fade_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

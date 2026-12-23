@@ -43,9 +43,9 @@ struct VoLayout {
 };
 extern VoLayout VL;
 
-// What resolved (features audio.play / audio.voiceover / audio.narration).
+// What resolved (features audio.play / audio.voiceover / audio.narration / audio.pitch).
 struct Have {
-    bool play = false, voiceover = false, narration = false, transform = false, probe = false;
+    bool play = false, voiceover = false, narration = false, transform = false, probe = false, pitch = false;
 };
 extern Have H;
 
@@ -85,6 +85,8 @@ bool g_sound_start(uint32_t scene_id, const uint8_t guid[16], const PlayParams* 
 bool g_sound_stop(uint32_t instance, int64_t fade_ns);
 bool g_sound_set_volume(uint32_t instance, float volume, int64_t fade_ns);
 bool g_sound_set_position(uint32_t instance, const int64_t pos[3]);
+// The pitch of the instance's voices. false: it has none yet (its take still loads), or the call faulted.
+bool g_sound_set_pitch(uint32_t instance, float pitch);
 bool g_sound_is_playing(uint32_t instance, bool* out);
 // The client world's entity position (main thread, inside a client step). false = no such entity / no transform.
 bool g_entity_position(uintptr_t world, KilnEntity entity, KilnVec3* out);

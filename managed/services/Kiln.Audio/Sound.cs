@@ -90,7 +90,7 @@ public enum SoundState
     /// <summary>Queued: starts on the game's main thread within a frame (FOLLOW waits for a client step).</summary>
     Pending = 1,
     /// <summary>The game's instance exists. Looping cues stay here until <see cref="Sound.Stop"/>; a one-shot of a mod's cooked
-    /// audio leaves it at the latest a margin past its cooked length (stretched by a cue pitch below 1).</summary>
+    /// audio leaves it at the latest a margin past its cooked length (stretched by a pitch below 1, the cue's or <see cref="Sound.SetPitch"/>'s).</summary>
     Playing = 2,
     /// <summary>Ended, stopped or silent (see <see cref="SoundInfo.Reason"/>).</summary>
     Stopped = 3,
@@ -253,6 +253,28 @@ public static unsafe class Sound
         return AudioCore.PlayLocal(cue, SoundScene.Game, AudioNative.Follow, entity, default, volume, 0);
     }
 
+    /// <summary>A looping sound that stays on <paramref name="entity"/> for whoever comes near (a creature's wind, a
+    /// burning golem). Since 0.2.0-dev.33.28.
+    /// <para>Server: every Kiln client within <paramref name="radius"/> metres (0 = the cue's max distance, else 60 m) hears
+    /// it, those who are there now and those who come later (checked twice a second); it stops for one who goes past one
+    /// and a half times the radius. A client that comes near gets the volume, pitch and place as last set
+    /// (<see cref="SetVolume"/>, <see cref="SetPitch"/>, <see cref="SetPosition"/>, which ends following). It ends for
+    /// everyone on <see cref="Stop"/>, when the entity is gone, and when the mod unloads. A cue that doesn't loop plays as
+    /// <see cref="PlayOn"/> does. A client from before this version that is there hears it too, at the cue's own pitch.</para>
+    /// <para>Client: as <see cref="PlayOn"/>: this player's own sound only.</para></summary>
+    /// <seealso cref="PlayOn"/>
+    public static SoundHandle PlayLoopOn(SoundId cue, EntityId entity, float volume = 1f, float radius = 0)
+    {
+        if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
+        if (AudioCore.ServerSide)
+        {
+            Services.RequireTickThread("Sound.PlayLoopOn (server)");
+            var at = AudioRelay.Place(entity) ?? throw new ArgumentException($"entity {entity} has no position", nameof(entity));
+            return AudioRelay.PlayLoop(cue, entity, at, volume, AudioCore.Radius(cue, radius));
+        }
+        return AudioCore.PlayLocal(cue, SoundScene.Game, AudioNative.Follow, entity, default, volume, 0);
+    }
+
     /// <summary>Server: a 2D sound for one player (their Kiln client). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
     /// <seealso cref="VolumeOf"/>
@@ -341,6 +363,46 @@ public static unsafe class Sound
         if (!AudioNative.HasVolume) return null;
         float v;
         return AudioNative.T->Volume(h.Value, &v) == AudioNative.Ok ? v : null;
+    }
+
+    /// <summary>Changes a playing sound's pitch, which is its speed: 1 is the sound as recorded, 2 is twice as fast and an
+    /// octave up, 0.5 half as fast and an octave down. It replaces the pitch the cue started with (a cue with a random
+    /// pitch no longer has it). Clamped to 0.01..16; a value that is not a number above 0 is ignored. With
+    /// <paramref name="fade"/> Kiln moves from the pitch set before (from 1 when none was) to this one, a step each frame.
+    /// A sound that has not started yet starts at it. A cooked one-shot played slower is not cut at its cooked length.
+    /// A voice-over line or narration keeps its own. Since 0.2.0-dev.33.28; nothing happens where kiln.audio is older or
+    /// this game build has no pitch setter. <see cref="PitchOf"/> reads it back.
+    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it (an older client
+    /// ignores it) and set on a host's own copy, as <see cref="SetVolume"/> is.</para></summary>
+    /// <seealso cref="PitchOf"/>
+    [AnyThread]
+    public static void SetPitch(SoundHandle h, float pitch, TimeSpan fade = default)
+    {
+        if (h.IsNone || !float.IsFinite(pitch) || pitch <= 0) return;
+        var v = Math.Clamp(pitch, AudioCore.PitchMin, AudioCore.PitchMax);
+        if (h.IsRemote)
+        {
+            AudioRelay.SetPitch(h, v, fade);
+            return;
+        }
+        if (!AudioNative.HasPitch) return;
+        Lengths.Pitched(h, v);  // before the set: the length sweep must never see the slow sound with the old deadline
+        AudioNative.T->SetPitch(h.Value, v, Math.Max(0, fade.Ticks * 100));
+    }
+
+    /// <summary>The pitch set on a playing sound (<see cref="SetPitch"/>), during a fade the point it has reached. Null when
+    /// none was set (it plays at its cue's own pitch), for an unknown, ended or stopped sound, a voice-over line or
+    /// narration, and where kiln.audio is older. A server's (relayed) handle: the last pitch sent, while the server can
+    /// know the sound plays (as <see cref="VolumeOf"/>). Never throws. Since 0.2.0-dev.33.28.</summary>
+    /// <seealso cref="SetPitch"/>
+    [AnyThread]
+    public static float? PitchOf(SoundHandle h)
+    {
+        if (h.IsNone) return null;
+        if (h.IsRemote) return AudioRelay.PitchOf(h.Value);
+        if (!AudioNative.HasPitch) return null;
+        float v;
+        return AudioNative.T->Pitch(h.Value, &v) == AudioNative.Ok && v > 0 ? v : null;
     }
 
     /// <summary>Moves a playing sound (ends following an entity). <see cref="Info"/> reads the position back on a client.
@@ -503,6 +565,7 @@ public static unsafe class Sound
 internal static unsafe class AudioCore
 {
     public const uint RemoteBit = 0x8000_0000;
+    public const float PitchMin = 0.01f, PitchMax = 16f;  // kiln.audio's own clamp (kiln_audio.h set_pitch)
     public static readonly uint ContainerType = Assets.TypeHash("keen::SoundContainerResource");
     private static readonly object Lock = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
@@ -613,7 +676,10 @@ internal static unsafe class AudioCore
 internal static unsafe class Lengths
 {
     // Stretch: by cue (a line has one per voice language), how much longer than cooked its take can run
-    private sealed record Tracked(SoundHandle Handle, int DurationMs, VoiceoverInfo? Line, Guid Cue, Dictionary<Guid, double> Stretch);
+    private sealed record Tracked(SoundHandle Handle, int DurationMs, VoiceoverInfo? Line, Guid Cue, Dictionary<Guid, double> Stretch)
+    {
+        public double Slowest { get; init; } = 1;  // the lowest pitch SetPitch asked for, if below 1
+    }
 
     private static readonly object Lock = new();
     private static readonly Dictionary<uint, Tracked> Live = new();
@@ -664,6 +730,14 @@ internal static unsafe class Lengths
         }
     }
 
+    /// <summary>SetPitch on a watched sound: a lower pitch makes it run longer. The lowest asked for counts for the whole
+    /// sound, so it is never cut early (it may be ended a little later than it could have been).</summary>
+    public static void Pitched(SoundHandle h, float pitch)
+    {
+        lock (Lock)
+            if (Live.TryGetValue(h.Value, out var x) && pitch < x.Slowest) Live[h.Value] = x with { Slowest = pitch };
+    }
+
     public static bool EndedByLength(SoundHandle h)
     {
         lock (Lock) return Ended.ContainsKey(h.Value);
@@ -698,7 +772,7 @@ internal static unsafe class Lengths
             if (!x.Line.Languages.TryGetValue(CookIndex.Slots[languageSlot], out var l) || l is null) return default;
             (length, cue) = (l.DurationMs, l.Cue);
         }
-        return ((int)Math.Min(1e9, Math.Ceiling(length * x.Stretch.GetValueOrDefault(cue, 1))), cue);
+        return ((int)Math.Min(1e9, Math.Ceiling(length * Math.Max(x.Stretch.GetValueOrDefault(cue, 1), 1 / x.Slowest))), cue);
     }
 
     private static void Sweep()
@@ -752,7 +826,7 @@ internal static unsafe class Lengths
             var unheard = AudioNative.NeverRead(CookIndex.Takes(cue));
             lock (Lock) (unheard ? Unheard : Ended)[x.Handle.Value] = now;  // before the Stop: a read right after it says why
             t->Stop(x.Handle.Value, 30_000_000);
-            var pitched = x.Stretch.GetValueOrDefault(cue, 1) > 1 ? " at its lowest pitch" : "";
+            var pitched = x.Stretch.GetValueOrDefault(cue, 1) > 1 || x.Slowest < 1 ? " at its lowest pitch" : "";
             var text = $"{x.Handle} still playing {MarginMs(length)} ms past its cooked length{pitched} ({length} ms): ended";
             text += unheard ? ", never heard (the game never read its sound)" : " (the game did not end it)";
             if (Interlocked.Increment(ref _logged) > 20) AudioLog.Debug(text);

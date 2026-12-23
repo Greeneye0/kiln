@@ -1,2 +1,5 @@
 #nullable enable
 static Kiln.Sound.VolumeOf(Kiln.SoundHandle h) -> float?
+static Kiln.Sound.PitchOf(Kiln.SoundHandle h) -> float?
+static Kiln.Sound.PlayLoopOn(Kiln.SoundId cue, Kiln.EntityId entity, float volume = 1, float radius = 0) -> Kiln.SoundHandle
+static Kiln.Sound.SetPitch(Kiln.SoundHandle h, float pitch, System.TimeSpan fade = default(System.TimeSpan)) -> void

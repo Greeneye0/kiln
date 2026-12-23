@@ -258,6 +258,18 @@ typedef struct KilnAudioApi {
      *   revoked). KILN_ERR_UNAVAILABLE: a voice-over line or narration (their volume is the player's setting).
      *   KILN_ERR_INVALID_ARGUMENT: out NULL. Any thread. */
     KilnResult(KILN_CALL* volume)(KilnSound sound, float* out);
+
+    /* ---- since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----
+     * set_pitch: the playback speed of a sound, 1 = as recorded (2: twice as fast and an octave up). It replaces the pitch
+     *   the cue started with (the game keeps one number per voice). Above 0; clamped to 0.01..16. fade_ns: Kiln steps
+     *   from the pitch set before (from 1 when none was) to this one, as set_volume's fade. On a PENDING sound it starts at
+     *   this pitch. KILN_OK on an ended sound (nothing happens). KILN_ERR_NOT_FOUND: unknown or expired handle.
+     *   KILN_ERR_UNAVAILABLE: a voice-over line or narration, or this game build has no pitch setter (feature
+     *   audio.pitch off). KILN_ERR_INVALID_ARGUMENT: pitch not a number above 0. Any thread.
+     * pitch: the get: the pitch set (during a fade, the point it has reached), or 0 when none was set and the sound plays
+     *   at its cue's own. NOT_FOUND / UNAVAILABLE as volume (but not for a missing setter: 0). Any thread. */
+    KilnResult(KILN_CALL* set_pitch)(KilnSound sound, float pitch, int64_t fade_ns);
+    KilnResult(KILN_CALL* pitch)(KilnSound sound, float* out);
 } KilnAudioApi;
 
 #ifdef __cplusplus

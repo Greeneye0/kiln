@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -13135,6 +13135,65 @@
       "capability": "audio.narration",
       "doc": "Game function audio/VoiceoverLorePush.",
       "stackArgs": 1
+    },
+    {
+      "id": "audio.voiceSetPitch",
+      "displayName": "Audio: Voice Set Pitch",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/VoiceSetPitch",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "soundSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "voice",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "pitch",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.pitch",
+      "doc": "Sets the playback speed of one playing voice (1 = as recorded)."
+    },
+    {
+      "id": "audio.instanceLookup",
+      "displayName": "Audio: Instance Lookup",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/InstanceLookup",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "soundSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.play",
+      "doc": "Finds a sound instance by its id (null when it has ended)."
     },
     {
       "id": "audio.soundPlay",
