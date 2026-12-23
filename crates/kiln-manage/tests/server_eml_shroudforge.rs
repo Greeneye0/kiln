@@ -216,4 +216,77 @@ fn hand_placed_player_changed_and_colliding_eml_folders_are_never_moved_or_overw
     assert!(notes.0.iter().any(|n| n.contains("byhand") && n.contains("mods/byhand")), "{:?}", notes.0);
     assert!(notes.0.iter().any(|n| n.contains("edited") && n.contains("mods/edited")), "{:?}", notes.0);
     assert!(notes.0.iter().any(|n| n.contains("collide") && n.contains("already exists")), "{:?}", notes.0);
+
+    // Dead EML copies left in kiln/eml/mods while ShroudForge runs are NOT advertised to joining clients;
+    // only active mods/ copies are advertised.
+    let advertised: Vec<String> = modpack::client_mods(&server).unwrap().into_iter().map(|m| m.id).collect();
+    assert!(!advertised.iter().any(|id| id == "byhand" || id == "edited"), "dead kiln/eml/mods must not advertise: {advertised:?}");
+
+    // Duplicate on both sides reports a duplicate-folder conflict (not "both on and off" or "more than one engine").
+    let err_sw = control::set_enabled(&inst, "collide", false).unwrap_err().message;
+    assert!(err_sw.contains("more than one folder"), "got: {err_sw}");
+    let err_rm = manage::remove(&dirs, &inst, &[manage::ModTarget { kind: Some(ModKind::Eml), folder: "collide".into() }],
+        manage::RemoveOptions { by_hand: true, skill_costs: true }, &mut NoProgress).unwrap_err().message;
+    assert!(err_rm.contains("more than one folder"), "got: {err_rm}");
+
+    // Installing a mod whose hand-placed copy sits in kiln/eml/mods refuses rather than creating a second copy in mods/.
+    let byhand_ref = import_one(&dirs, &make_eml(&t.0, "byhand", "1.0.0"));
+    let plan = add::plan_refs(&dirs, &server, &[byhand_ref], false).unwrap();
+    assert_eq!(plan[0].action, add::AddAction::Refused, "{plan:?}");
+    assert!(plan[0].reason.as_deref().unwrap_or("").contains("placed by hand"), "{plan:?}");
+}
+
+#[test]
+fn sf_off_then_eml_update_then_sf_back_on_re_enables_extended_mod_json() {
+    let t = tmp("sf-toggle-cycle");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server, &t.0.join("backups"));
+    with_hosted_sf_plugins(&server);
+
+    let sf = import_one(&dirs, &make_sf(&t.0, "sf-core", "1.0.0"));
+    let eml1 = import_one(&dirs, &make_eml(&t.0, "stacks", "1.0.0"));
+    add::add(&dirs, &inst, &[sf, eml1], &mut NoProgress).unwrap();
+    assert!(shroudforge::read_mod(&server.join("mods/stacks")).unwrap().enabled);
+
+    // Switch SF off -> update EML in place in mods/ (no extended.mod.json needed while kiln-eml runs it)
+    control::set_enabled(&inst, "sf-core", false).unwrap();
+    let eml2 = import_one(&dirs, &make_eml(&t.0, "stacks", "2.0.0"));
+    add::add(&dirs, &inst, &[eml2], &mut NoProgress).unwrap();
+    assert!(server.join("mods/stacks/mod.json").is_file());
+    assert!(!server.join("mods/stacks/extended.mod.json").exists(), "updated while SF is off");
+
+    // Switch SF back on -> reconcile switches mods/stacks back on for ShroudForge
+    control::set_enabled(&inst, "sf-core", true).unwrap();
+    let m = shroudforge::read_mod(&server.join("mods/stacks")).unwrap();
+    assert!(m.extended && m.enabled, "EML copy in mods/ must be switched on again: {m:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn readonly_mods_dir_does_not_abort_server_start_and_rolls_back_cleanly() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("readonly-mods");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server, &t.0.join("backups"));
+    with_hosted_sf_plugins(&server);
+    put(&server, "enshrouded_server.exe", b"exe");
+    let eml = import_one(&dirs, &make_eml(&t.0, "stacks", "1.0.0"));
+    add::add(&dirs, &inst, &[eml], &mut NoProgress).unwrap();
+    put(&server, "shroudforge/state.json", br#"{"assets":{"status":"applied"}}"#);
+    std::fs::create_dir_all(server.join("mods")).unwrap();
+    std::fs::set_permissions(server.join("mods"), std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let mut notes = Notes(Vec::new());
+    let mut reached_spawn = false;
+    let mut spawn = |_: &ServerInstance, _: run::StartLogs, _: &[String], _: &mut dyn Progress| {
+        reached_spawn = true;
+        Err(kiln_manage::Error::new(kiln_manage::ErrorCode::Canceled, "test stop"))
+    };
+    let _ = run::start_via(Some(&dirs), &inst, &mut notes, &mut spawn);
+    std::fs::set_permissions(server.join("mods"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(reached_spawn, "read-only mods/ must not prevent server start; notes={:?}", notes.0);
+    assert!(server.join("kiln/eml/mods/stacks/mod.json").is_file(), "source stays intact");
+    assert!(notes.0.iter().any(|n| n.contains("stacks") && n.contains("could not move")), "{:?}", notes.0);
 }

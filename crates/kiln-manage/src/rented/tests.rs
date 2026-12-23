@@ -852,10 +852,32 @@ fn rented_server_with_shroudforge_places_and_moves_eml_mods_into_mods_folder() {
     assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_some() && f2.read("mods/stacks/mod.json").is_none());
 
     let p2b = super::ops::plan_at(&dirs, "r2", layout2.clone(), &mut session(&f2), &super::ops::Request::Add { entries: vec![sf] }, &mut NoProgress).unwrap();
+    assert!(p2b.notes.iter().any(|n| n.contains("stacks") && n.contains("moved from")), "plan notes must explain EML move: {:?}", p2b.notes);
     let applied = super::ops::apply_at(&dirs, "r2", &spec(), layout2.clone(), &mut session(&f2), &p2b.id, &mut NoProgress).unwrap();
     assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_none(), "old kiln/eml/mods copy removed on host");
     assert!(f2.read("mods/stacks/mod.json").is_some(), "moved to mods/ on host");
     let ext2: serde_json::Value = serde_json::from_slice(&f2.read("mods/stacks/extended.mod.json").expect("extended.mod.json")).unwrap();
     assert_eq!((ext2["launcher"].as_str(), ext2["enabled"].as_bool()), (Some("EML"), Some(true)));
     assert!(applied.status.mods.iter().any(|m| m.id == "stacks" && m.source.as_ref() == Some(&eml)), "{:?}", applied.status.mods);
+
+    // Restoring that backup puts kiln/eml/mods/stacks back and removes mods/stacks without re-moving it.
+    let backup = applied.backup.expect("backup made");
+    let p_undo = super::ops::plan_at(&dirs, "r2", layout2.clone(), &mut session(&f2), &super::ops::Request::Restore { backup }, &mut NoProgress).unwrap();
+    super::ops::apply_at(&dirs, "r2", &spec(), layout2.clone(), &mut session(&f2), &p_undo.id, &mut NoProgress).unwrap();
+    assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_some(), "backup restored kiln/eml/mods/stacks");
+    assert!(f2.read("mods/stacks/mod.json").is_none(), "backup removed mods/stacks");
+
+    // 3. Custom ShroudForge mods folder outside mods/ must not break rented server plans for other mods
+    let kiln_src = t.path().join("src/kiln-ok");
+    write(&kiln_src, "kiln.mod.json", br#"{"id":"kiln-ok","name":"Kiln Ok","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Ok.dll"}"#);
+    write(&kiln_src, "Ok.dll", b"dll");
+    let kiln_mod = crate::library::import(&dirs, &[kiln_src], &mut NoProgress).unwrap().imported.pop().unwrap();
+    let f3 = Fake::new();
+    f3.file("kiln/.install.json", receipt);
+    f3.file("shroudforge/state.json", br#"{"assets":{"status":"applied"}}"#);
+    f3.file("shroudforge/config/modloader-config.json", br#"{"paths":{"mods":"custom_sf_mods"}}"#);
+    f3.file("kiln/eml/mods/stacks/mod.json", br#"{"id":"stacks","name":"Stacks","version":"1.0.0"}"#);
+    let layout3 = Layout::new(t.path().join("srv3"));
+    let p3 = super::ops::plan_at(&dirs, "r3", layout3, &mut session(&f3), &super::ops::Request::Add { entries: vec![kiln_mod] }, &mut NoProgress).unwrap();
+    assert!(p3.notes.iter().any(|n| n.contains("custom_sf_mods") && n.contains("outside mods/")), "{:?}", p3.notes);
 }

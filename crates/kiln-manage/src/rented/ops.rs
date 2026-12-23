@@ -248,14 +248,17 @@ pub enum Request {
     },
 }
 
-/// Where a kind's mods sit on a server: refused for a rented one unless inside kiln/ or mods/.
+/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/ or mods/.
 fn rented_kind_ok(kind: ModKind, mirror: &Path) -> Result<()> {
     let root = match kind {
         ModKind::Kiln | ModKind::Native => return Ok(()),
         k if k.is_engine() => crate::engine_mods::server_root(k, mirror),
         _ => None,
     };
-    let ok = root.as_deref().and_then(|r| RPath::of_local(mirror, r).ok()).is_some_and(|r| super::transport::may_write(&r, false));
+    let ok = root.as_deref()
+        .and_then(|r| RPath::of_local(mirror, r).ok())
+        .is_some_and(|r| super::transport::may_write(&r, false)
+            && plan::CONTAINERS.iter().any(|(c, _)| *c == r.as_str()));
     if ok {
         Ok(())
     } else {
@@ -308,6 +311,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     let (_, listing) = here.ready_listing(s, progress)?;
     let m = here.layout.mirror();
     plan::snapshot(&m, &here.base())?;
+    let mut reconcile_notes: Vec<String> = Vec::new();
     let made = (|| -> Result<Vec<Change>> {
         let inst = here.instance();
         match req {
@@ -335,9 +339,19 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
                 }
             }
         }
-        if !matches!(req, Request::Restore { .. }) {
-            for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), &m)? {
+        if !matches!(req, Request::Restore { .. })
+            && let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(&m)
+        {
+            if crate::winpath::same_folder(&sf_mods, &m.join("mods")) {
+                for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), &m)? {
+                    progress.report(None, &line);
+                    reconcile_notes.push(line);
+                }
+            } else if m.join("kiln/eml/mods").is_dir() {
+                let shown = RPath::of_local(&m, &sf_mods).map(|p| p.as_str().to_string()).unwrap_or_else(|_| sf_mods.display().to_string());
+                let line = format!("ShroudForge is configured to read mods from {shown}, outside mods/: EML mods in kiln/eml/mods were left in place; move them by hand.");
                 progress.report(None, &line);
+                reconcile_notes.push(line);
             }
         }
         plan::diff(&here.base(), &m)
@@ -358,6 +372,8 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         Request::Change { add, .. } if add.is_empty() => "remove",
         Request::Change { .. } => "change",
     };
+    let mut plan_notes = if changes.is_empty() { vec!["Nothing changes: the server has this already.".into()] } else { notes(&changes) };
+    plan_notes.extend(reconcile_notes);
     let mut p = Plan {
         format: 1,
         id: push::token()?,
@@ -367,7 +383,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         title: title_of(req, dirs),
         upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
         upload_files: changes.iter().map(|c| match c { Change::Add { files, .. } | Change::Replace { files, .. } => *files, _ => 0 }).sum(),
-        notes: if changes.is_empty() { vec!["Nothing changes: the server has this already.".into()] } else { notes(&changes) },
+        notes: plan_notes,
         changes,
         base: Default::default(),
     };

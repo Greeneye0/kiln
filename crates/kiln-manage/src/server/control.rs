@@ -389,6 +389,10 @@ pub(super) fn sync_add_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[
 
 /// `exact`: the list is the whole set of launcher-synced mods (synced folders not in it go); else only an addition.
 fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], exact: bool, keep_off: &[LibraryRef], progress: &mut dyn Progress) -> Result<(Vec<ServerMod>, bool)> {
+    sync_impl_with(dirs, instance, mods, exact, keep_off, false, progress)
+}
+
+fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], exact: bool, keep_off: &[LibraryRef], server_running: bool, progress: &mut dyn Progress) -> Result<(Vec<ServerMod>, bool)> {
     // Kiln entries an older Kiln recorded with their cook outputs in the hash move to their identity first; a caller
     // that still names one by its old hash means the entry it became, whichever call moved it (library::moved_to)
     crate::library::migrate_identities(dirs)?;
@@ -399,9 +403,10 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
     let server = instance.local_dir()?.to_path_buf();
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
+    let engine_busy = server_running || super::run::pid(instance).is_some() || engine_running(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
     if mods.iter().any(|r| r.kind.is_engine()) || (exact && copies.values().any(|c| c.library.kind.is_engine())) {
-        refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
+        refuse_running_engine(engine_busy)?;
     }
     for r in mods {
         if !folder_ok(&r.id) { return Err(Error::invalid(format!("mod id {:?} cannot be a folder name", r.id))); }
@@ -445,8 +450,10 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
         }
     }
     // Reconcile any launcher-owned EML copies in kiln/eml/mods into ShroudForge's folder before step 2 so updates carry
-    // over player files in place instead of creating a second copy.
-    reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
+    // over player files in place instead of creating a second copy. Never move engine folders while the server runs.
+    if !engine_busy {
+        reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
+    }
     // 2. installs and updates
     for (i, r) in mods.iter().enumerate() {
         if progress.canceled() {
@@ -631,8 +638,10 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
         }
     }
     // If step 2 installed or updated a ShroudForge mod, move any previously-synced EML mods from kiln/eml/mods into
-    // ShroudForge's folder now so they load on the next start.
-    reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
+    // ShroudForge's folder now so they load on the next start (only while the server is stopped).
+    if !engine_busy {
+        reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
+    }
     let answered = live.is_some();
     if let Some(c) = live {
         c.shutdown();
@@ -862,19 +871,24 @@ fn move_dir_safe(from: &Path, to: &Path) -> Result<()> {
             crate::util::copy_tree(from, to).and_then(|_| crate::durable::flush_contents(to)).inspect_err(|_| {
                 let _ = std::fs::remove_dir_all(to);
             })?;
-            std::fs::remove_dir_all(from).map_err(crate::util::io_at(from, "removing"))
+            if let Err(e) = std::fs::remove_dir_all(from) {
+                let _ = std::fs::remove_dir_all(to);
+                return Err(crate::util::io_at(from, "removing")(e));
+            }
+            Ok(())
         }
         Err(e) => Err(crate::util::io_at(from, "moving")(e)),
     }
 }
 
 /// Moves launcher-owned EML mods still sitting in `kiln/eml/mods/` into ShroudForge's mods folder when ShroudForge
-/// runs EML mods on `server`. Never moves a hand-placed or player-modified folder, and never overwrites an existing
-/// destination folder; reports plain lines for both moved and left-alone folders.
+/// runs EML mods on `server`, and ensures launcher-owned EML mods already in ShroudForge's folder are switched on.
+/// Never moves a hand-placed or player-modified folder, and never overwrites an existing destination folder; per-folder
+/// I/O errors roll back and report a note instead of aborting the caller.
 pub(crate) fn reconcile_eml_for_shroudforge(dirs: Option<&DataDirs>, server: &Path) -> Result<Vec<String>> {
     let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(server) else { return Ok(Vec::new()) };
     let eml_dir = server.join("kiln/eml/mods");
-    if crate::winpath::same_folder(&eml_dir, &sf_mods) || !eml_dir.is_dir() {
+    if !eml_dir.is_dir() && !sf_mods.is_dir() {
         return Ok(Vec::new());
     }
     let _lock = server_library_lock(server)?;
@@ -886,57 +900,104 @@ pub(crate) fn reconcile_eml_for_shroudforge(dirs: Option<&DataDirs>, server: &Pa
 fn reconcile_eml_locked(dirs: Option<&DataDirs>, server: &Path, copies: &mut EngineCopies, progress: &mut dyn Progress) -> Result<Vec<String>> {
     let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(server) else { return Ok(Vec::new()) };
     let eml_dir = server.join("kiln/eml/mods");
-    if crate::winpath::same_folder(&eml_dir, &sf_mods) || !eml_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    crate::engine_mods::refuse_symlink_path(server, &eml_dir)?;
-    crate::engine_mods::refuse_symlink_path(server, &sf_mods)?;
     let mut notes = Vec::new();
-    for from in kind_dirs(server, &eml_dir, ModKind::Eml) {
-        let Some(folder) = from.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
-        let owned_player = engine_player_files(server, &from, ModKind::Eml, copies, dirs)?;
-        if owned_player.is_none() {
-            let line = format!("{folder}: left in {} because it was placed by hand or changed on the server; while ShroudForge runs here, \
-                move it to {} and set \"enabled\": true in extended.mod.json so it loads.",
-                rel_of(server, &from), rel_of(server, &sf_mods.join(&folder)));
-            progress.report(None, &line);
-            notes.push(line);
-            continue;
-        }
-        let to = sf_mods.join(&folder);
-        crate::engine_mods::refuse_symlink_path(server, &to)?;
-        if loader_folder(server, &to) || to.exists() {
-            let line = format!("{folder}: left in {} because {} already exists; remove or move the duplicate so ShroudForge loads the right copy.",
-                rel_of(server, &from), rel_of(server, &to));
-            progress.report(None, &line);
-            notes.push(line);
-            continue;
-        }
-        let Some(mut saved) = copies.remove(&from) else { continue };
-        let orig = saved.clone();
-        if let Err(e) = move_dir_safe(&from, &to) {
-            copies.insert(from, orig);
-            return Err(e);
-        }
-        let prev_ext = match ensure_sf_eml_enabled_in_copy(dirs, server, &to, &mut saved) {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = move_dir_safe(&to, &from);
-                copies.insert(from, orig);
-                return Err(e);
-            }
-        };
-        copies.insert(to.clone(), saved);
-        if let Err(error) = save_engine_copies(server, copies) {
-            rollback_ext(&to, prev_ext);
-            let _ = move_dir_safe(&to, &from);
-            copies.remove(&to);
-            copies.insert(from, orig);
-            return Err(error);
-        }
-        let line = format!("{folder}: moved from {} to {} so ShroudForge runs it.", rel_of(server, &from), rel_of(server, &to));
+    let mut report_note = |line: String| {
         progress.report(None, &line);
         notes.push(line);
+    };
+    if !crate::winpath::same_folder(&eml_dir, &sf_mods) && eml_dir.is_dir() {
+        if let Err(e) = crate::engine_mods::refuse_symlink_path(server, &eml_dir)
+            .and_then(|_| crate::engine_mods::refuse_symlink_path(server, &sf_mods))
+        {
+            report_note(format!("Could not check EML mod folders for ShroudForge ({}).", e.message));
+            return Ok(notes);
+        }
+        for from in kind_dirs(server, &eml_dir, ModKind::Eml) {
+            let Some(folder) = from.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+            let owned_player = match engine_player_files(server, &from, ModKind::Eml, copies, dirs) {
+                Ok(p) => p,
+                Err(e) => {
+                    report_note(format!("{folder}: left in {} ({}).", rel_of(server, &from), e.message));
+                    continue;
+                }
+            };
+            if owned_player.is_none() {
+                report_note(format!("{folder}: left in {} because it was placed by hand or changed on the server; while ShroudForge runs here, \
+                    move it to {} and set \"enabled\": true in extended.mod.json so it loads.",
+                    rel_of(server, &from), rel_of(server, &sf_mods.join(&folder))));
+                continue;
+            }
+            let to = sf_mods.join(&folder);
+            if let Err(e) = crate::engine_mods::refuse_symlink_path(server, &to) {
+                report_note(format!("{folder}: left in {} ({}).", rel_of(server, &from), e.message));
+                continue;
+            }
+            if loader_folder(server, &to) || to.exists() {
+                report_note(format!("{folder}: left in {} because {} already exists; remove or move the duplicate so ShroudForge loads the right copy.",
+                    rel_of(server, &from), rel_of(server, &to)));
+                continue;
+            }
+            let Some(mut saved) = copies.remove(&from) else { continue };
+            let orig = saved.clone();
+            if let Err(e) = move_dir_safe(&from, &to) {
+                copies.insert(from.clone(), orig);
+                report_note(format!("{folder}: could not move from {} to {} ({}); left in {}.",
+                    rel_of(server, &from), rel_of(server, &to), e.message, rel_of(server, &from)));
+                continue;
+            }
+            let prev_ext = match ensure_sf_eml_enabled_in_copy(dirs, server, &to, &mut saved) {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = move_dir_safe(&to, &from);
+                    copies.insert(from.clone(), orig);
+                    report_note(format!("{folder}: could not enable in {} ({}); left in {}.",
+                        rel_of(server, &to), e.message, rel_of(server, &from)));
+                    continue;
+                }
+            };
+            copies.insert(to.clone(), saved);
+            if let Err(error) = save_engine_copies(server, copies) {
+                rollback_ext(&to, prev_ext);
+                let _ = move_dir_safe(&to, &from);
+                copies.remove(&to);
+                copies.insert(from.clone(), orig);
+                report_note(format!("{folder}: could not update server mod receipt after moving to {} ({}); left in {}.",
+                    rel_of(server, &to), error.message, rel_of(server, &from)));
+                continue;
+            }
+            let active = crate::shroudforge::read_mod(&to).is_ok_and(|m| m.enabled);
+            let line = if active {
+                format!("{folder}: moved from {} to {} so ShroudForge runs it.", rel_of(server, &from), rel_of(server, &to))
+            } else {
+                format!("{folder}: moved from {} to {}, but its extended.mod.json is switched off and was left as it is.",
+                    rel_of(server, &from), rel_of(server, &to))
+            };
+            report_note(line);
+        }
+    }
+    // Launcher-owned EML copies already in ShroudForge's mods folder (e.g. updated while ShroudForge was off):
+    // ensure extended.mod.json says enabled: true when ShroudForge runs again.
+    if sf_mods.is_dir() && crate::engine_mods::refuse_symlink_path(server, &sf_mods).is_ok() {
+        for dir in kind_dirs(server, &sf_mods, ModKind::Eml) {
+            let Some(folder) = dir.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+            let Ok(Some(_)) = engine_player_files(server, &dir, ModKind::Eml, copies, dirs) else { continue };
+            let Some(mut saved) = copies.get(&dir).cloned() else { continue };
+            let orig = saved.clone();
+            match ensure_sf_eml_enabled_in_copy(dirs, server, &dir, &mut saved) {
+                Ok(Some(prev_ext)) => {
+                    copies.insert(dir.clone(), saved);
+                    if let Err(error) = save_engine_copies(server, copies) {
+                        rollback_ext(&dir, prev_ext);
+                        copies.insert(dir.clone(), orig);
+                        report_note(format!("{folder}: could not switch on in {} ({}).", rel_of(server, &dir), error.message));
+                    } else {
+                        report_note(format!("{folder}: switched on in {} so ShroudForge runs it.", rel_of(server, &dir)));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => report_note(format!("{folder}: could not switch on in {} ({}).", rel_of(server, &dir), e.message)),
+            }
+        }
     }
     Ok(notes)
 }
@@ -946,7 +1007,16 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool)
     let _lock = server_library_lock(server)?;
     let mut copies = engine_copies(server)?;
     let mut candidates = engine_switch_candidates(server, folder, enabled)?;
-    if candidates.len() > 1 { return Err(Error::new(ErrorCode::Conflict, format!("more than one engine has a mod folder {folder}"))); }
+    if candidates.len() > 1 {
+        let same_kind = candidates.iter().all(|(_, _, k)| *k == candidates[0].2);
+        let msg = if same_kind {
+            let paths: Vec<String> = candidates.iter().map(|(from, _, _)| rel_of(server, from)).collect();
+            format!("{folder} exists in more than one folder ({}); remove or move the duplicate copy first", paths.join(", "))
+        } else {
+            format!("more than one engine has a mod folder {folder}")
+        };
+        return Err(Error::new(ErrorCode::Conflict, msg));
+    }
     let Some((from, to, kind)) = candidates.pop() else { return Err(Error::not_found(format!("no mod folder {folder} to switch"))); };
     if to.exists() { return Err(Error::new(ErrorCode::Conflict, format!("{} exists already", to.display()))); }
     let owned = owned_engine(server, &from, kind, &copies)?;
@@ -1147,5 +1217,40 @@ mod tests {
             assert_eq!(refuse_running_engine(running).unwrap_err().code, ErrorCode::GameRunning);
         }
         assert!(engine_running_with(|_| Err(Error::invalid("query failed"))).is_err());
+    }
+
+    #[test]
+    fn hot_adding_kiln_mod_while_server_runs_does_not_move_eml_mods() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "running-hot-add").unwrap();
+        let dirs = DataDirs::at(temp.path().join("data"));
+        let server = temp.path().join("server");
+        std::fs::create_dir_all(server.join("kiln/plugins/shroudforge")).unwrap();
+        std::fs::write(server.join("kiln/plugins/kiln-shroudforge.dll"), b"sf").unwrap();
+        std::fs::write(server.join("kiln/plugins/shroudforge/shroudforge-runtime.dll"), b"rt").unwrap();
+        let instance: ServerInstance = serde_json::from_value(serde_json::json!({
+            "id": "t", "name": "t", "kind": "local", "dir": server,
+            "port": 27140, "queryPort": 27140, "wine": null, "policy": "any",
+            "source": "launcher", "remote": null
+        })).unwrap();
+        let eml_src = temp.path().join("src/stacks");
+        std::fs::create_dir_all(eml_src.join("src")).unwrap();
+        std::fs::write(eml_src.join("mod.json"), br#"{"id":"stacks","name":"Stacks","version":"1.0.0"}"#).unwrap();
+        std::fs::write(eml_src.join("src/mod.lua"), b"return {}").unwrap();
+        let eml = crate::library::import(&dirs, &[eml_src], &mut crate::task::NoProgress).unwrap().imported.pop().unwrap();
+        sync_add(&dirs, &instance, &[eml], &mut crate::task::NoProgress).unwrap();
+        assert!(server.join("kiln/eml/mods/stacks/mod.json").is_file());
+        std::fs::create_dir_all(server.join("shroudforge")).unwrap();
+        std::fs::write(server.join("shroudforge/state.json"), br#"{"assets":{"status":"applied"}}"#).unwrap();
+
+        let kiln_src = temp.path().join("src/hot");
+        std::fs::create_dir_all(&kiln_src).unwrap();
+        std::fs::write(kiln_src.join("kiln.mod.json"), br#"{"id":"hot","name":"Hot","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Hot.dll"}"#).unwrap();
+        std::fs::write(kiln_src.join("Hot.dll"), b"dll").unwrap();
+        let kiln_mod = crate::library::import(&dirs, &[kiln_src], &mut crate::task::NoProgress).unwrap().imported.pop().unwrap();
+
+        let (listed, _) = sync_impl_with(&dirs, &instance, &[kiln_mod], false, &[], true, &mut crate::task::NoProgress).unwrap();
+        assert!(listed.iter().any(|m| m.id == "hot"), "{listed:?}");
+        assert!(server.join("kiln/eml/mods/stacks/mod.json").is_file(), "EML mod must not move while server runs");
+        assert!(!server.join("mods/stacks").exists());
     }
 }

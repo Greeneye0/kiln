@@ -304,11 +304,10 @@ a switched-on ShroudForge mod, or when ShroudForge ran there before (its `shroud
 mods). ShroudForge then runs the EML mods instead of Kiln, and it runs one only while the mod's `extended.mod.json` says
 `"enabled": true`.
 
-When you manage the server with the Kiln launcher (local or rented, since 0.2.0-dev.33.30), the launcher puts new EML
-mods straight into ShroudForge's mods folder with `"enabled": true` in `extended.mod.json`. Any launcher-synced EML
-copies already sitting in `kiln/eml/mods/` move there automatically when you sync or switch mods, when you start a local
-server, or at the next change on a rented server — without overwriting an existing folder or moving a copy you placed or
-changed by hand.
+When you manage the server with the Kiln launcher (local or rented), the launcher puts new EML mods straight into
+ShroudForge's mods folder with `"enabled": true` in `extended.mod.json`. Any launcher-synced EML copies already sitting
+in `kiln/eml/mods/` move there automatically when you sync or switch mods, when you start a local server, or at the next
+change on a rented server, without overwriting an existing folder or moving a copy you placed or changed by hand.
 
 An EML mod you unzip yourself has no `extended.mod.json`, so ShroudForge keeps it off, and a server has no in-game menu
 to switch it on. Put this file into each hand-placed EML mod's folder in `mods/` as `extended.mod.json` (a mod that
