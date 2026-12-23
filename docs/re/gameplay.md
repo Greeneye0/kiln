@@ -93,6 +93,30 @@ descriptor, **[dis]** disassembly, **[dec]** decompile, **[cap]** typed-hole cap
   test's villager → chest attempt (offer 0): `InteractionResultEvent guest 1318 host 1126 offer 0 accepted False`.
   An accepted attempt needs a client.
 
+### Who sets PlayerInRange **[static]**
+
+Server 27410843 (S) and client 27410447 (C, a host's own world), read as bytes, nothing run. The rule below (both
+thresholds, by pattern) is in all 5 server and 6 client builds kept, from 26430253 / 26430625 on.
+
+- No ECS program does it: none lists `PlayerInRange` under `add`. The world update S `0x6cccd0` starts one job a step (S
+  `0x676d00`, work S `0x64c1f0`, C `0x9b33f0`) over **every** archetype. The component registry keeps the indices it uses (S
+  `0x6219d0`: CheckPlayerInRange at `+0x132`, PlayerInRange at `+0x134`).
+- **What it looks at, every step:** each entity with `CurrentTransform` and `CheckPlayerInRange` and without `PlayerState`.
+  No changed cell, moved flag or interval starts a look, so a component just added is seen in the next step. The entity grid
+  cell is updated in the same loop (S `0x64c5cf`) and does not gate the check.
+- **What it compares:** squared distance in three axes between **whole metres**: `CurrentTransform` and each player's
+  `PlayerFocus` (his own position, or the camera's while an input flag says so: `player_focus` S `0x104550`), both 32.32
+  shifted right by 32. With `d` = `CheckPlayerInRange.distanceInMeter`:
+  - without `PlayerInRange`: on when a player is at most `d - 2` away (0 when `d` is 0 or 1) (S `0x64ca54`, C `0x9b3c54`);
+  - with it: off when every player is farther than `d + 2` (S `0x64c8e1`, C `0x9b3ae1`).
+- **Then:** at most 32 changes a job and step (the rest in the next). S `0x605b00` puts the component on or takes it off at the
+  next world update, before that step's job. An entity that loses `CheckPlayerInRange` keeps the `PlayerInRange` it has.
+- `interaction_offer` (S `0xa8c90`, `with PlayerInRange`) then sets `isOffered`. It does not run without the component, so the
+  byte keeps its last value once the players have left; the prompt then ends by `interaction_query_new`'s own geometry.
+- **So `d` = 4 lights at 2 m,** not at 4: a player 2.4 to 4 m away stays dark until he or the entity enters another whole
+  metre that brings the two within 2. Cutting to whole metres can add up to 1.73 m, so `d` = range + 4 is the
+  smallest margin that lights at every point within any range. `Offers` writes that (255 at most).
+
 ## 5. Building and terraforming (hooks; no player in the lab, so installed-and-silent only)
 
 | Function | 1285601 | 1273043 | Signature / refusal |
