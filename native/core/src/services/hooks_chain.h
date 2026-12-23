@@ -130,6 +130,12 @@ bool is_link_handle(KilnHandle h);
 KilnResult revoke(KilnHandle h);
 size_t revoke_owner(KilnOwner owner);  // returns the number of links removed
 
+// Redirects the game's `call rel32` at `site` where a detour of the registry covers it (kiln.hooks redirect_call,
+// kiln_hooks.h states the contract): the chain's end calls `to` and jumps back behind the call, so the links run as
+// before. KILN_ERR_NOT_FOUND: no detour there, the call's bytes are the caller's to patch (`to` is still remembered for
+// hooks.json and the line install() writes when a detour arrives).
+KilnResult redirect_call(KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now);
+
 // Another owner name the link answers to in other links' (and its own) before/after, besides its owner's: matched like
 // an owner name (the kind prefix and ".dll" optional, '-' = '.'). kiln.gate.functions gives its multiplexer link (owner
 // 0, one per cataloged function or tap) the names of the Kiln services subscribed there, so a link that orders itself
@@ -214,6 +220,7 @@ struct TargetInfo {
     bool has_before = false, has_over = false;
     Dest before;                      // a foreign hook was on the function when Kiln hooked it
     Dest over;                        // a foreign hook was found on top of Kiln's detour at the last check
+    std::vector<std::string> call_redirects;  // redirect_call: who redirected the call at this address (hooks.json)
 };
 std::vector<TargetInfo> targets();
 

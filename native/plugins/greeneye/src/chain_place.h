@@ -55,4 +55,14 @@ inline KilnResult PlaceLink(const KilnHooksApi* h, KilnOwner owner, const std::s
     return rc;
 }
 
+// redirectCall where a Kiln hook holds the call's bytes (hot.cpp HeldCall; kiln.hooks redirect_call). A core without the
+// member has no way to do it: the call is the plugin's own to patch or refuse, as before.
+inline KilnResult RedirectHeld(const KilnHooksApi* h, KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to,
+                               uintptr_t* now) {
+    if (now) *now = 0;
+    if (!h || h->header.size < offsetof(KilnHooksApi, redirect_call) + sizeof(h->redirect_call) || !h->redirect_call)
+        return KILN_ERR_NOT_FOUND;
+    return h->redirect_call(owner, site, from, to, now);
+}
+
 }  // namespace kgreeneye

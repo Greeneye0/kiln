@@ -13,6 +13,8 @@
 // Greeneye's hooks at a function's start are links in kiln.hooks' chain (SetChain below, hot.cpp ChainHook). The host tests build
 // their chain wiring only when this is defined, so they run Greeneye's own jump on a base without it.
 #define KILN_GREENEYE_HAS_CHAIN 1
+// redirectCall on a call a Kiln hook holds goes to kiln.hooks (ChainFns::redirect, hot.cpp HeldCall); the same for the tests.
+#define KILN_GREENEYE_HAS_HELD_CALL 1
 
 namespace kgreeneye {
 
@@ -106,9 +108,13 @@ void SetRetry(RetryFn fn);
 using PlaceFn = KilnResult (*)(const std::string& mod_id, uintptr_t target, void* fn, void** original, KilnHandle* link,
                                const char** why);
 using RevokeLinkFn = void (*)(KilnHandle link);
+// kiln.hooks redirect_call for the mod's redirectCall (chain_place.h RedirectHeld). KILN_OK: a Kiln hook holds the call and
+// (with `to`) now passes it on to `to`. KILN_ERR_UNAVAILABLE: one holds it and cannot. Anything else: none does.
+using RedirectFn = KilnResult (*)(const std::string& mod_id, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now);
 struct ChainFns {
     PlaceFn place;
     RevokeLinkFn revoke;
+    RedirectFn redirect = nullptr;
 };
 void SetChain(const ChainFns* fns);
 

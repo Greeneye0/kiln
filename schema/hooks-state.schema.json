@@ -111,6 +111,7 @@
         "gameFunction": { "type": "string", "description": "Canonical gameFunctions registry id (or id#tap / id+0xoff) matching this hooked target, when registered." },
         "label": { "type": "string", "description": "The symbol, else the first link's label, else `rva 0x...`." },
         "links": { "type": "array", "items": { "$ref": "#/$defs/link" }, "description": "In chain order: the first one runs first." },
+        "callRedirects": { "type": "array", "items": { "type": "string" }, "description": "Since 0.2.0-dev.33.29: the owners that redirected the call instruction at this target (`redirect_call`, a Greeneye mod's redirectCall). Absent when there are none." },
         "foreignBefore": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foreignDest" }], "description": "Another module's jump was on the function when Kiln hooked it: Kiln's detour sits in front, the call goes on into it." },
         "foreignOver": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foreignDest" }], "description": "Another module hooked over Kiln's detour (found at the boot-end or first-world check). Kiln's detour stays armed behind their jump." }
       },
