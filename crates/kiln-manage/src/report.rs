@@ -4426,6 +4426,9 @@ pub fn build(input: &ReportInput) -> Report {
         if b.profile.mode == crate::state::ProfileMode::Invalid && !facts.profile_broken {
             cx.find("profile-invalid", Level::Problem, format!("The last start found the profile invalid and loaded no mods: {}.", b.profile.error.as_deref().unwrap_or("no reason given")));
         }
+        if let Some((level, text)) = boot_refusal(&game) {
+            cx.find("boot-content", level, text);
+        }
     }
     // kiln.log: the last boot as the log tells it (logs::boot_state)
     let kiln_text = kiln_log_read
@@ -4881,6 +4884,58 @@ struct Facts {
     webview_version: Option<String>,
     /// Sanitized active keyboard layout (e.g. `00000409 (hkl 0x04090409)`, `us`, `de (nodeadkeys)`).
     keyboard_layout: Option<String>,
+}
+
+// ---------------------------------------------------------------- the definition phase (boot.json "boot")
+
+const BOOT_JSON_MAX: u64 = 8 << 20;
+const BOOT_CAUSES_MAX: usize = 5;
+
+/// What the definition phase (Mod.OnBoot's content) refused at the last start: the causes, not the mods that fell with
+/// them ("GenerationAborted"). A problem when Kiln stopped the start over it (boot.json `boot.exitCode`), a warning when
+/// the start went on without it. KR-Q5EY: two boot mods set one field, Kiln ended the start with 0x4B01, and the report
+/// said it found nothing.
+fn boot_refusal(game: &Path) -> Option<(Level, String)> {
+    let bytes = read_plain_bounded(&game.join(crate::paths::game::BOOT_JSON), BOOT_JSON_MAX)?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let boot = v.get("boot")?;
+    let text = |i: &serde_json::Value, k: &str| i.get(k).and_then(serde_json::Value::as_str).and_then(|s| clean_build_text(s, 400));
+    let mut causes: Vec<String> = Vec::new();
+    for i in boot.get("issues")?.as_array()? {
+        if i.get("warning").and_then(serde_json::Value::as_bool) == Some(true) || text(i, "code").as_deref() == Some("GenerationAborted") {
+            continue;
+        }
+        let Some(reason) = text(i, "reason") else { continue };
+        let cause = match (text(i, "mod"), two_mods_one_field(&reason)) {
+            (Some(one), Some((other, field))) => format!("{one} and {other} both change the same value of the game ({field}), \
+                and Kiln does not combine two mods on one value: switch one of them off"),
+            (Some(one), None) => format!("{one}: {reason}"),
+            (None, _) => reason.clone(),
+        };
+        if !causes.contains(&cause) {
+            causes.push(cause);
+        }
+    }
+    if causes.is_empty() {
+        return None;
+    }
+    let more = if causes.len() > BOOT_CAUSES_MAX { "; ..." } else { "" };
+    causes.truncate(BOOT_CAUSES_MAX);
+    let causes = causes.join("; ");
+    Some(if boot.get("exitCode").is_some_and(|c| !c.is_null()) {
+        (Level::Problem, format!("Kiln stopped the last start before the game's main menu, so no save was loaded: {causes}{more}."))
+    } else {
+        (Level::Warning, format!("Kiln left out mod content at the last start: {causes}{more}."))
+    })
+}
+
+/// The other mod and the field's name in the collectors' conflict sentence:
+/// `collector patches: "A.b": Conflict: mod NAME sets this field of ... too (72); two mods on one field are not combined`.
+fn two_mods_one_field(reason: &str) -> Option<(&str, &str)> {
+    let (before, after) = reason.split_once("Conflict: mod ")?;
+    let other = after.split_once(" sets this field")?.0;
+    let field = before.rsplit('"').nth(1)?;
+    Some((other, field))
 }
 
 // ---------------------------------------------------------------- build verification and build packs
@@ -8319,5 +8374,45 @@ mod prefer_system32_report_tests {
         assert_eq!(pii_doc["webviewVersion"], "WebView2 v135.0.200.45-<user>");
         assert_eq!(pii_doc["keyboardLayout"], "us (<user>_dvorak)");
         assert!(!String::from_utf8_lossy(pii_raw).contains("alice"));
+    }
+}
+
+#[cfg(test)]
+mod boot_refusal_tests {
+    use super::*;
+
+    // boot.json "boot" of a player's report (KR-Q5EY), shortened
+    const CONFLICT: &str = r#"{"boot":{"exitCode":19201,"status":"aborted","published":false,"issues":[
+        {"code":"PrepareRefused","mod":"chest-storage-sizes","kind":"resourcePatches","phase":"prepare","warning":false,
+         "reason":"collector patches: \"InventorySetup.availableSlotCount\": Conflict: mod naji_quality_of_life_pack sets this field of 669facd1-dc9a-41ab-8fa5-6b9f98c6a382/keen::ecs::TemplateResource/0 too (72); two mods on one field are not combined"},
+        {"code":"GenerationAborted","mod":"backpack-upgrade-sizes","phase":"commit","warning":false,
+         "reason":"not published: chest-storage-sizes's boot content is required and a collector refused it"}]}}"#;
+
+    fn finding(tag: &str, boot_json: &str) -> Option<(Level, String)> {
+        let game = std::env::temp_dir().join(format!("km-boot-refusal-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        std::fs::write(game.join(crate::paths::game::BOOT_JSON), boot_json).unwrap();
+        let out = boot_refusal(&game);
+        std::fs::remove_dir_all(&game).unwrap();
+        out
+    }
+
+    #[test]
+    fn two_boot_mods_on_one_field_are_named_as_the_cause() {
+        let (level, text) = finding("conflict", CONFLICT).expect("finding");
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("chest-storage-sizes and naji_quality_of_life_pack both change the same value of the game (InventorySetup.availableSlotCount)"), "{text}");
+        assert!(text.contains("stopped the last start") && !text.contains("backpack-upgrade-sizes"), "the mods that fell with it are not causes: {text}");
+    }
+
+    #[test]
+    fn a_refusal_the_start_went_on_without_is_a_warning_and_a_published_start_says_nothing() {
+        let (level, text) = finding("optional", r#"{"boot":{"exitCode":null,"issues":[
+            {"code":"PrepareRefused","mod":"one-mod","warning":false,"reason":"collector vfx: no such effect"},
+            {"code":"PrepareRefused","mod":"noisy","warning":true,"reason":"only a warning"}]}}"#).expect("finding");
+        assert_eq!(level, Level::Warning);
+        assert!(text.contains("one-mod: collector vfx: no such effect") && !text.contains("noisy"), "{text}");
+        assert!(finding("fine", r#"{"boot":{"exitCode":null,"status":"published","issues":[]}}"#).is_none());
+        assert!(finding("none", r#"{"format":1}"#).is_none());
     }
 }
