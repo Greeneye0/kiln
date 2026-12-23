@@ -69,10 +69,10 @@
             "movq rdi, xmm0"
           ],
           "[rsp+{visuals/drm.component}]": [
-            "entry"
+            "mov rax, qword [rsp+{visuals/drm.component}]"
           ],
           "[rbp+{visuals/drm.scene:s8}]": [
-            "entry"
+            "mov rcx, qword [rbp+{visuals/drm.scene}]"
           ]
         },
         "writes": {
@@ -273,11 +273,6 @@
         "level": "static",
         "builds": [
           {
-            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
-            "steam_build": 26404966,
-            "constants": {}
-          },
-          {
             "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
             "steam_build": 26430625,
             "constants": {}
@@ -335,11 +330,6 @@
         "side": "client",
         "level": "static",
         "builds": [
-          {
-            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
-            "steam_build": 26404966,
-            "constants": {}
-          },
           {
             "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
             "steam_build": 26430625,

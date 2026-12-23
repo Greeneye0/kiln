@@ -20,6 +20,8 @@ internal static class CreatureModelLayers
     private static readonly Dictionary<uint, Entry> ByEntity = new();
     private static long _seq;
 
+    static CreatureModelLayers() => CreatureModelSync.ServerReset += Clear;
+
     /// <summary>The creature's template and spawn serial now, null when nothing has the id (tests replace it).</summary>
     internal static Func<EntityId, (Guid Template, ulong Serial)?> Identity { get; set; } = static e =>
     {

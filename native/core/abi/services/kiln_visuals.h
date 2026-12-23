@@ -213,6 +213,43 @@ typedef struct KilnVisualsBodyShape {
 /* body_shapes flags */
 #define KILN_VISUALS_BODY_REPLACE 1u /* drop every row this owner set before applying these */
 
+/* ---- creature models (0.2.0-dev.33.28): the model a living creature is drawn with ---- */
+#define KILN_VISUALS_CREATURE_MODELS_REPLACE 0x1u /* the owner's rows become exactly these */
+#define KILN_VISUALS_CREATURE_MODELS_DROP 0x2u    /* the bodies are gone (a world change): nothing to take off them */
+
+/* creature_models: one creature of one owner. model_guid all zero takes the owner's row away. The row counts only while
+ * the entity has template_guid. GUIDs are in the game's byte order. */
+typedef struct KilnVisualsCreatureModel {
+    uint32_t entity_id;
+    uint8_t template_guid[16];
+    uint8_t model_guid[16];
+} KilnVisualsCreatureModel;
+
+enum {
+    KILN_VISUALS_MODEL_OWN = 0,     /* drawn (or to be drawn) with its own model */
+    KILN_VISUALS_MODEL_LOADING = 1, /* a row whose model isn't on the screen yet */
+    KILN_VISUALS_MODEL_CHOSEN = 2,  /* the row's model is loaded and drawn */
+    KILN_VISUALS_MODEL_REFUSED = 3, /* keeps its own model: see reason */
+};
+enum {
+    KILN_VISUALS_MODEL_REASON_NONE = 0,
+    KILN_VISUALS_MODEL_REASON_UNKNOWN_MODEL = 1, /* no such model in this game */
+    KILN_VISUALS_MODEL_REASON_SKELETON = 2,      /* another skeleton than the creature's own model */
+    KILN_VISUALS_MODEL_REASON_NOT_LOADED = 3,    /* not loaded after 10 seconds */
+    KILN_VISUALS_MODEL_REASON_LOAD_FAILED = 4,   /* the game could not load it */
+    KILN_VISUALS_MODEL_REASON_NOT_SWAPPED = 5,   /* the game kept the old body */
+    KILN_VISUALS_MODEL_REASON_NO_OWN_MODEL = 6,  /* this game can't name the creature's own model */
+};
+
+typedef struct KilnVisualsCreatureModelState {
+    uint32_t size;     /* in: sizeof(KilnVisualsCreatureModelState) */
+    uint32_t state;    /* KILN_VISUALS_MODEL_* */
+    uint32_t reason;   /* KILN_VISUALS_MODEL_REASON_* */
+    uint32_t revision; /* 0 while no body of a creature with a row was seen here */
+    uint8_t own_model[16];
+    uint8_t drawn_model[16]; /* what this game last drew; own_model while revision is 0 */
+} KilnVisualsCreatureModelState;
+
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
     KilnResult (KILN_CALL* set)(KilnOwner owner, const KilnVisualOverride* entry);
@@ -271,6 +308,21 @@ typedef struct KilnVisualsApi {
      * All or nothing. */
     KilnResult (KILN_CALL* body_shapes)(KilnOwner owner, const KilnVisualsBodyShape* rows, uint32_t count,
                                         uint32_t row_size, uint32_t flags);
+    /* Appended at 136 (0.2.0-dev.33.28; check header.size >= 160). Sets which creatures are drawn with another model, per
+     * owner; of several owners the newest row wins. Server: the list only (a dedicated server draws nothing). Client: the
+     * change is made inside the game's own drawing program, once the model is loaded. Tick thread (server or client).
+     * A model this game doesn't have, or one with another skeleton, is kept as a REFUSED row: the call still succeeds.
+     * KILN_ERR_INVALID_ARGUMENT: rows NULL with count > 0, row_size smaller than a row, entity 0, a zero template with a
+     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures. KILN_ERR_UNAVAILABLE: the
+     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing. */
+    KilnResult (KILN_CALL* creature_models)(KilnOwner owner, const KilnVisualsCreatureModel* rows, uint32_t count,
+                                            uint32_t row_size, uint32_t flags);
+    /* Appended at 144. What one creature is drawn with, also one nobody changed (then OWN and its template's model).
+     * Tick thread. KILN_ERR_NOT_FOUND: no such creature here. KILN_ERR_UNAVAILABLE: the game data isn't ready. */
+    KilnResult (KILN_CALL* creature_model_state)(uint32_t entity_id, KilnVisualsCreatureModelState* out);
+    /* Appended at 152. The model an item (item_id != 0) or a template (by name) is drawn with. Tick thread.
+     * KILN_ERR_NOT_FOUND: no such item or template, or it names no model. */
+    KilnResult (KILN_CALL* model_guid)(uint32_t item_id, KilnStr template_name, uint8_t out_guid[16]);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -282,8 +334,14 @@ static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex 
 static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 0.2.0-dev.33.3 tail after the v2 table");
 static_assert(offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, attachment_current) == 104 &&
               offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 &&
-              offsetof(KilnVisualsApi, body_shapes) == 128 && sizeof(KilnVisualsApi) == 136,
+              offsetof(KilnVisualsApi, body_shapes) == 128 && offsetof(KilnVisualsApi, creature_models) == 136 &&
+              offsetof(KilnVisualsApi, creature_model_state) == 144 && offsetof(KilnVisualsApi, model_guid) == 152 &&
+              sizeof(KilnVisualsApi) == 160,
               "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
+              "creature model row layout");
+static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, drawn_model) == 32,
+              "creature model state layout");
 static_assert(sizeof(KilnVisualsBodyShape) == 16 && offsetof(KilnVisualsBodyShape, labels) == 12, "body shape layout");
 static_assert(sizeof(KilnVisualsModelBox) == 24 && offsetof(KilnVisualsModelBox, local_max) == 12, "model box layout");
 static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "KilnVisualsAttachmentHide layout");
