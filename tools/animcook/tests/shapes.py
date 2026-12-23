@@ -22,7 +22,7 @@ def horse():
         "sprint": {"engine": "Sprint", "blendIn": 0.3, "blend": _blend({"7.8": "gallop_slow", "12": "gallop"}, circular=False), "speed": 1.1},
         "fall": {"engine": "Fall", "clip": "fall", "loop": True, "blendIn": 0.2},
         "dead": {"engine": "Dead", "clip": "death", "blendIn": 0.1},
-        "stagger": {"engine": "Stagger", "clip": "hit", "blendIn": 0.06},
+        "stagger": {"clip": "hit", "blendIn": 0.06},
         "trot": {"blendIn": 0.18, "blend": _blend({"2.8": "trot_slow", "6": "trot_fast"}, circular=False, smoothing=0.1)},
         "canter_off": {"blendIn": 0.2, "blend": _blend({"5.4": "canter_off_slow", "9": "canter_off_fast"}, circular=False)},
         "gallop_off": {"blendIn": 0.3, "blend": _blend({"7.8": "gallop_off_slow", "12": "gallop_off"}, "turn", circular=False, smoothing=-1)},
