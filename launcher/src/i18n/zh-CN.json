@@ -10351,12 +10351,12 @@
         "shroudforgeOffTitle": {
           "other": "ShroudForge 目录中有 {count} 个模组已关闭"
         },
-        "shroudforgeOff": "当 ShroudForge 模组启用时，手动放入的 EML 目录由 ShroudForge 管理，且当前已关闭：{mods}。「开始游戏」页面不会为它们提供添加按钮。请在游戏内打开 MODS > Mods > ShroudForge 将其开启并重启，或从 mods/ 移除手动目录后通过「添加模组」重新添加。",
+        "shroudforgeOff": "当 ShroudForge 模组启用时，手动放入的 EML 目录由 ShroudForge 管理，且当前已关闭：{mods}。「开始游戏」页面不会为它们提供添加按钮。请在游戏内打开 模组 > 模组 > ShroudForge 将其开启并重启，或从 mods/ 移除手动目录后通过「添加模组」重新添加。",
         "shroudforgeOffServerTitle": {
           "other": "ShroudForge 目录中有 {count} 个模组已关闭"
         },
         "shroudforgeOffServer": "当 ShroudForge 模组启用时，手动放入的 EML 目录由 ShroudForge 管理，且当前已关闭：{mods}。服务器没有游戏内菜单：请从 mods/ 移除手动目录，再通过「添加模组」添加，让 Kiln 放置自己开启的副本。",
-        "mixedShroudforgeOff": "你可以在「开始游戏」页面将 {mods} 添加到配置方案。{sfMods} 是手动放入 ShroudForge 目录且已关闭的模组（「开始游戏」没有添加按钮）：请在游戏内打开 MODS > Mods > ShroudForge 开启并重启，或从 mods/ 移除目录后通过「添加模组」添加。",
+        "mixedShroudforgeOff": "你可以在「开始游戏」页面将 {mods} 添加到配置方案。{sfMods} 是手动放入 ShroudForge 目录且已关闭的模组（「开始游戏」没有添加按钮）：请在游戏内打开 模组 > 模组 > ShroudForge 开启并重启，或从 mods/ 移除目录后通过「添加模组」添加。",
         "mixedShroudforgeOffServer": "你可以在「开始游戏」页面将 {mods} 添加到配置方案。{sfMods} 是手动放入 ShroudForge 目录且已关闭的模组（服务器没有游戏内菜单）：请从 mods/ 移除目录后通过「添加模组」添加，让 Kiln 放置自己开启的副本。"
       },
       "kiln-update": {
@@ -10486,7 +10486,7 @@
         "unresolvedBinary": "Kiln 保留了 {files} 未作改动，因为其内容不匹配任何已识别的加载器。\n在删除或替换前，请先确认是哪个安装程序放入了该文件。"
       },
       "unlisted-mods": {
-        "shroudforgeOff": "启动游戏并打开 MODS > Mods > ShroudForge。\n开启 {mods}，然后重启游戏。\n或者，若想改由 Kiln 管理该模组，请从 mods/ 移除手动目录并通过「添加模组」重新添加。",
+        "shroudforgeOff": "启动游戏并打开 模组 > 模组 > ShroudForge。\n开启 {mods}，然后重启游戏。\n或者，若想改由 Kiln 管理该模组，请从 mods/ 移除手动目录并通过「添加模组」重新添加。",
         "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
       },
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",

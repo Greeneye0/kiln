@@ -10349,12 +10349,12 @@
         "shroudforgeOffTitle": {
           "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
         },
-        "shroudforgeOff": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 플레이 페이지에는 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켠 뒤 다시 시작하거나, mods/에서 해당 폴더를 제거하고 모드 추가로 다시 추가하세요.",
+        "shroudforgeOff": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 플레이 페이지에는 추가 버튼이 없습니다. 게임 내 모드 > 모드 > ShroudForge에서 켠 뒤 다시 시작하거나, mods/에서 해당 폴더를 제거하고 모드 추가로 다시 추가하세요.",
         "shroudforgeOffServerTitle": {
           "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
         },
         "shroudforgeOffServer": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 서버에는 게임 내 메뉴가 없으므로 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요.",
-        "mixedShroudforgeOff": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있어 플레이에 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켜고 다시 시작하거나, mods/에서 폴더를 제거하고 모드 추가로 추가하세요.",
+        "mixedShroudforgeOff": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있어 플레이에 추가 버튼이 없습니다. 게임 내 모드 > 모드 > ShroudForge에서 켜고 다시 시작하거나, mods/에서 폴더를 제거하고 모드 추가로 추가하세요.",
         "mixedShroudforgeOffServer": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있으며 서버에는 게임 내 메뉴가 없습니다. mods/에서 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요."
       },
       "kiln-update": {
@@ -10484,7 +10484,7 @@
         "unresolvedBinary": "바이트가 인식된 로더와 일치하지 않아 Kiln이 {files} 파일을 변경하지 않고 그대로 두었습니다.\n제거하거나 교체하기 전에 어떤 설치 프로그램이 배치한 파일인지 확인하세요."
       },
       "unlisted-mods": {
-        "shroudforgeOff": "게임을 시작하고 MODS > Mods > ShroudForge를 엽니다.\n{mods}을(를) 켠 다음 게임을 다시 시작하세요.\n또는 Kiln이 관리하도록 하려면 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하세요.",
+        "shroudforgeOff": "게임을 시작하고 모드 > 모드 > ShroudForge를 엽니다.\n{mods}을(를) 켠 다음 게임을 다시 시작하세요.\n또는 Kiln이 관리하도록 하려면 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하세요.",
         "shroudforgeOffServer": "서버의 mods/에서 {mods}의 수동 폴더를 제거하세요.\n모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 한 뒤 서버를 다시 시작하세요."
       },
       "runtime-in-library": "해당 런타임 DLL 중 프로필에 추가된 항목이 있다면 먼저 프로필에서 제거하세요.\nEnshrouded를 닫은 뒤 설정 > 모드와 프로필 > 라이브러리에서 정리를 눌러 사용하지 않는 복사본을 제거하세요.",
