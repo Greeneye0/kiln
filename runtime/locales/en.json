@@ -1712,6 +1712,9 @@
     "render_off_errors": "{mod}: a render handler was turned off (errors)",
     "render_off_slow": "{mod}: a render handler was turned off (too slow)"
   },
+  "saves": {
+    "not_saved": "Kiln could not save some mod data; kiln.log says which."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod did not start.",

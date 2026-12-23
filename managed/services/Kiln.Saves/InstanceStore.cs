@@ -552,6 +552,7 @@ internal sealed partial class InstanceStore
         {
             s.MarkSerialized();
             Note($"ser:{record}:{mod}:{key}", LogLevel.Error, $"Kiln.Saves: instance data {mod} key '{key}' (record {record}) could not be serialized ({e.Message}); its last form is kept");
+            SaveFailures.Failed(e);
             return s.Json;
         }
         var bytes = Encoding.UTF8.GetByteCount(json);

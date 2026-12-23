@@ -62,6 +62,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
     {
         Failure = reason;
         SavesRuntime.Log(LogLevel.Error, "player-storage: persistence degraded: " + reason + "; pairs kept in memory, next save retries");
+        SaveFailures.Failed();
         ReportCapability();
     }
     internal void ReportCapability()

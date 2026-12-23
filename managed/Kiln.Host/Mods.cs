@@ -2227,6 +2227,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         LogLifecycle(mod, LogLevel.Error, alreadyLogged
             ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
             : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
+        if (MemoryWarning.Thrown(cause ?? e) is { } shortOfMemory) _host.Log(LogLevel.Warn, shortOfMemory);
         // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it): said once, plainly.
         if (mod.NeedsNewerRuntime == null && NewerRuntime.MissingKilnMember(cause ?? e) is { } member)
         {

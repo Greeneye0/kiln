@@ -249,6 +249,18 @@ asynchronous commands can take up to 10 seconds; `"running": true` means a comma
 The lines run as the server console, with full rights. Over FTP, upload the file as `test.txt` and
 then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Details: [commands.md](commands.md).
 
+## Memory
+
+Kiln sets no limit on the memory its mods' code may use (since 0.2.0-dev.33.29). `kiln.log` gets a `memory:` line when
+the machine's memory gets nearly full. To cap it anyway, start the server with the environment variable
+`DOTNET_GCHeapHardLimit`, a number of bytes in hexadecimal (`0x100000000` is 4 GB); too low a cap makes saves of mod
+data fail. In a container with a memory limit, Wine shows .NET the whole machine's memory, not the container's limit, so
+the `memory:` line does not know about it: give the container room for the game and its mods, or set the cap.
+
+.NET also reserves 16 GB of address space, which takes no memory; the mods' memory can grow to that. On a server with a
+virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
+2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
+
 ## Mods on the server
 
 | Mod type | Where it goes |

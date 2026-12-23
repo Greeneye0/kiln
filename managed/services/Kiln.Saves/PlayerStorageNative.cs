@@ -62,6 +62,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         try { _bound?.Drain(kind); }
         catch (Exception e)
         {
+            SaveFailures.Failed(e);  // with the exception: an out-of-memory one writes the memory warning
             try { SavesRuntime.Store.Storage.Failed("storage stage failed: " + e.Message); }
             catch { /* No exception may cross the unmanaged callback. */ }
         }

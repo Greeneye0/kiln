@@ -5,10 +5,12 @@ using System.Security.Cryptography;
 
 namespace Kiln.Host;
 
-/// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code.</summary>
+/// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code. Its bytes are
+/// outside the managed heap (<see cref="PackageMemory"/>), and never a mapped file: the launcher and authors replace a
+/// package while the game runs, which Windows refuses for a mapped one.</summary>
 internal sealed class ModPackage
 {
-    private readonly byte[] _bytes;
+    private readonly PackageMemory _bytes;
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private sealed record Entry(int Offset, int Compressed, long Size, ushort Method, uint Crc)
     {
@@ -16,24 +18,40 @@ internal sealed class ModPackage
     }
     public IEnumerable<string> Names => _entries.Keys;
     public string Hash { get; }
-    private ModPackage(byte[] bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)); }
+    private ModPackage(PackageMemory bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)); }
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
 
     public static ModPackage Read(string path, ModPackage? previous = null)
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Read(input, previous);
+    }
+
+    /// <summary>The snapshot of an open, seekable stream (tests hand their own, and watch the memory).</summary>
+    internal static ModPackage Read(Stream input, ModPackage? previous, Action<PackageMemory>? allocated = null)
+    {
         if (previous != null && input.Length == previous._bytes.Length)
         {
             if (Convert.ToHexStringLower(SHA256.HashData(input)) == previous.Hash) return previous;
             input.Position = 0;
         }
-        if (input.Length > Array.MaxLength) throw Bad("snapshot cannot be represented in memory");
-        var bytes = GC.AllocateUninitializedArray<byte>((int)input.Length);
-        input.ReadExactly(bytes);
-        if (input.ReadByte() != -1) throw Bad("package changed while reading");
-        var package = new ModPackage(bytes);
-        package.Validate();
-        return package;
+        var length = input.Length;
+        if (length > Array.MaxLength) throw Bad("snapshot cannot be represented in memory");  // offsets here are int
+        var bytes = new PackageMemory((int)length);
+        try
+        {
+            allocated?.Invoke(bytes);
+            input.ReadExactly(bytes.Span);  // into the native memory: no second copy on the way
+            if (input.ReadByte() != -1) throw Bad("package changed while reading");
+            var package = new ModPackage(bytes);
+            package.Validate();
+            return package;
+        }
+        catch
+        {
+            bytes.Dispose();  // a file that broke off, changed or does not check leaves nothing behind
+            throw;
+        }
     }
 
     internal bool Matches(string name, FileStream file) => _entries.TryGetValue(name, out var e) &&
@@ -45,7 +63,8 @@ internal sealed class ModPackage
     public Stream Open(string path)
     {
         if (!_entries.TryGetValue(path, out var entry)) throw new FileNotFoundException("no package entry", path);
-        var compressed = new MemoryStream(_bytes, entry.Offset, entry.Compressed, writable: false);
+        // The stream holds the memory's handle: it stays readable after the package is replaced or dropped.
+        var compressed = new UnmanagedMemoryStream(_bytes, entry.Offset, entry.Compressed);
         return entry.Method == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress);
     }
     public byte[] ReadBytes(string path)
@@ -64,11 +83,11 @@ internal sealed class ModPackage
         if (at < 0 || length < 0 || at > _bytes.Length || length > _bytes.Length - at) throw Bad("truncated header or entry size");
         return (int)at;
     }
-    private ushort U16(long at) => BinaryPrimitives.ReadUInt16LittleEndian(_bytes.AsSpan(Index(at, 2)));
-    private uint U32(long at) => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(Index(at, 4)));
+    private ushort U16(long at) => BinaryPrimitives.ReadUInt16LittleEndian(_bytes.Span[Index(at, 2)..]);
+    private uint U32(long at) => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.Span[Index(at, 4)..]);
     private long U64(long at)
     {
-        var value = BinaryPrimitives.ReadUInt64LittleEndian(_bytes.AsSpan(Index(at, 8)));
+        var value = BinaryPrimitives.ReadUInt64LittleEndian(_bytes.Span[Index(at, 8)..]);
         return value <= long.MaxValue ? (long)value : throw Bad("unrepresentable size");
     }
 
@@ -93,7 +112,7 @@ internal sealed class ModPackage
         else if (U16(end + 8) != count) throw Bad("entry count mismatch");
         Index(at, size);
         if (size != directoryEnd - at || count > size / 46) throw Bad("directory size or entry count mismatch");
-        using var archive = new ZipArchive(new MemoryStream(_bytes, writable: false), ZipArchiveMode.Read);
+        using var archive = new ZipArchive(new UnmanagedMemoryStream(_bytes, 0, _bytes.Length), ZipArchiveMode.Read);
         if (archive.Entries.Count != count) throw Bad("entry count mismatch");
         var directory = at;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -116,7 +135,7 @@ internal sealed class ModPackage
             if (U16(at + 34) != 0) throw Bad("split entry");
             // Read the same ZIP name as the launcher: UTF-8 when valid, otherwise legacy CP437.
             // ZipArchive's platform default can substitute U+FFFD, changing both lookup and the logical hash.
-            var rawName = _bytes.AsSpan(Index(at + 46, nameLength), nameLength);
+            ReadOnlySpan<byte> rawName = _bytes.Span.Slice(Index(at + 46, nameLength), nameLength);
             var name = System.Text.Unicode.Utf8.IsValid(rawName) ? System.Text.Encoding.UTF8.GetString(rawName)
                 : System.Text.CodePagesEncodingProvider.Instance.GetEncoding(437)!.GetString(rawName);
             var key = (name.EndsWith('/') ? name[..^1] : name).Normalize();
@@ -138,7 +157,7 @@ internal sealed class ModPackage
             if ((localFlags & 0x41) != 0) throw Bad("encrypted local entry: " + name);
             var localName = U16(local + 26); var localExtra = U16(local + 28);
             if (flags != localFlags || method != U16(local + 8) || localName != nameLength ||
-                !_bytes.AsSpan(Index(at + 46, nameLength), nameLength).SequenceEqual(_bytes.AsSpan(Index(local + 30, localName), localName)))
+                !_bytes.Span.Slice(Index(at + 46, nameLength), nameLength).SequenceEqual(_bytes.Span.Slice(Index(local + 30, localName), localName)))
                 throw Bad("central/local header mismatch: " + name);
             var data = local + 30 + localName + localExtra;
             if ((flags & 8) == 0)

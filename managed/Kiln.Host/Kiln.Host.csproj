@@ -24,7 +24,12 @@
     <InternalsVisibleTo Include="Kiln.LibraryCheck" />
   </ItemGroup>
   <ItemGroup>
-    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="536870912" />
-    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="true" />
+    <!-- No heap limit (owner, 2026-12-23): under a 512 MB one, saves of mod data failed with large mods. Without any
+         setting the GC reserves address space for twice the machine's memory (at most 256 GB), and where that is refused
+         (a Linux server with a virtual memory limit: ulimit -v, LimitAS=) .NET does not start. RegionRange reserves 16 GB
+         instead: it is also the most the managed heap can reach, far above what a game process needs. No memory is taken
+         by the reservation; where even 16 GB cannot be reserved, the native host takes less (native/core/src/clr_gc.h).
+         An admin's cap: the environment variable DOTNET_GCHeapHardLimit. -->
+    <RuntimeHostConfigurationOption Include="System.GC.RegionRange" Value="17179869184" />
   </ItemGroup>
 </Project>
