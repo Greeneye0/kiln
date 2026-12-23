@@ -435,16 +435,18 @@ the game's own recipes have, so the menu follows it the way it follows theirs. T
 `"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
 
 ```csharp
-Blocks.Define("war-saddle", new RecipeBlock
+Blocks.Define("war-saddle", new ItemBlock { Name = "War Saddle" });
+Blocks.Define("make-war-saddle", new RecipeBlock
 {
-    Output = "war-saddle", Station = "0xbddd74e6",
-    Needs = { [GameItems.Material_T1_Wood_Logs] = 4 },
+    Output = "war-saddle", Station = "0xbddd74e6",  // the Carpenter
+    Needs = { ["Material_T1_Wood_Logs"] = 4 },
     Unlock = "knowledge:horn_made",
 });
 ```
 ```jsonc
-// blocks/recipes.json
-"recipes": { "war-saddle": { "output": "war-saddle", "needs": { "Material_T1_Wood_Logs": 4 }, "unlock": "knowledge:horn_made" } }
+// blocks/recipes.json, for the mod's item "war-saddle"
+"recipes": { "make-war-saddle": { "output": "war-saddle", "station": "0xbddd74e6",
+    "needs": { "Material_T1_Wood_Logs": 4 }, "unlock": "knowledge:horn_made" } }
 // quests/stable.json
 { "format": 1, "knowledge": { "horn_made": {} } }
 ```
