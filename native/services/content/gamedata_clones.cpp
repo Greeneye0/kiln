@@ -477,15 +477,18 @@ std::string table_full(uintptr_t world, const uint8_t* guid, uint64_t keep = 0) 
            (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string()) + (reason ? reason(storage) : std::string());
 }
 
+// The last places a definition leaves free (a joined client takes every stand-in its server has: the server kept the room).
+uint64_t places_kept(bool placeholder, KilnOwner owner) {
+    return placeholder && owner_label(owner) != "server sync" ? kStandInReserve : 0;
+}
+
 // Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
 bool has_template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
     if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcap, *cap)) {
         d.state = "error", d.problem = "the world's template storage is not readable";
         return false;
     }
-    // (a joined client takes every stand-in its server has: the server kept the room)
-    const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
-    if (std::string full = table_full(world, d.guid, keep); !full.empty()) {
+    if (std::string full = table_full(world, d.guid, places_kept(d.placeholder, d.owner)); !full.empty()) {
         d.state = "error", d.problem = std::move(full);
         return false;
     }
@@ -4162,6 +4165,13 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             r["warning"] = "defined by " + owner_label(it->owner) + ": no placeholder needed";
             *report = r.dump();
             return KILN_OK;
+        }
+        if (d.placeholder && !it->placeholder && !it->orphan) {
+            // No place for the stand-in either (it needs more of them than the mod's own): the mod's definition stays, and the
+            // next world, whose table is larger, takes that one and not the stand-in.
+            const uintptr_t w = active_world();
+            if (w && g_api->on_world_thread(active_kind()) && res_ready())
+                if (const std::string full = table_full(w, d.guid, places_kept(true, owner)); !full.empty()) return fail(full);
         }
         if (section == KILN_GD_TEMPLATES && it->placeholder && !d.placeholder && it->data) {
             // What stands in the world was built from the stand-in, and a template is not swapped under it: the stand-in stays
