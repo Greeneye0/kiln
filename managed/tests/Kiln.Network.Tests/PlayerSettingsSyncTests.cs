@@ -69,6 +69,16 @@ public sealed class PlayerSettingsSyncTests : IDisposable
     }
 
     [Fact]
+    public void The_log_names_the_entries_and_not_what_the_player_typed()
+    {
+        var cfg = Register<SentConfig>("horse");
+        Assert.True(cfg.TrySet("camera", "my own words", out var error), error);
+        var items = PlayerSettingsSync.Collect(Config.All, Server("horse"));
+        Assert.Contains("my own words", Assert.Single(items).Values);
+        Assert.Equal("horse: camera", PlayerSettingsSync.Names(Config.All, items));
+    }
+
+    [Fact]
     public void The_message_round_trips()
     {
         var m = new PlayerSettingsSync.Settings(PlayerSettingsSync.Format,

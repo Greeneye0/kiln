@@ -182,7 +182,7 @@ public sealed class RidingMod : Mod
 ```
 - **What leaves the player's PC:** the running values of the entries marked this way, of mods the server also has, sent
   when they join a server and when they change. Nothing else of any config goes to a server, and without the mark nothing
-  does. The game's log lists what was sent.
+  does. The player's `kiln.log` names the entries that were sent, not their values.
 - `PlayerValue(player, "path")` answers what that player's game runs. It is the **declared default** when their game sent
   nothing: no Kiln there or an older one, the mod not installed there, or the message has not arrived yet. The server's
   own file value is never used as a player's. `PlayerValueSource` says which it is (`Player`, `Default` or `Locked`).

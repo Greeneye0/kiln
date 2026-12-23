@@ -122,8 +122,13 @@ internal static class PlayerSettingsSync
         _sent = hash;
         Log(LogLevel.Info, items.Count == 0
             ? "player settings: none to send to the server now"
-            : $"player settings sent to the server (their mods marked them for it): {string.Join("; ", items.Select(i => $"{i.Id} {i.Values}"))}");
+            : $"player settings sent to the server (their mods marked them for it): {Names(Config.All, items)}");
     }
+
+    /// <summary>For the player's own log: which entries went, never what is in them (players post their logs, and a text
+    /// entry holds what they typed).</summary>
+    internal static string Names(IReadOnlyList<ConfigFile> files, IEnumerable<Item> items) =>
+        string.Join("; ", items.Select(i => $"{i.Id}: {string.Join(", ", files.First(f => f.Id == i.Id).ServerReadPaths)}"));
 
     /// <summary>What goes to a server that has <paramref name="serverMods"/>: per config of one of those mods, the running
     /// values of its marked entries and nothing else.</summary>
