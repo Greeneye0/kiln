@@ -5,6 +5,7 @@
 // In a small window and a language with long words the tables with row buttons (Spawners, Places, Bases, the locked
 // objects, Raids, Teams) keep every button whole and every column under its head, and scroll sideways as one.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { harnessLanguage } from "./fixtures/harnessLanguage";
 import { kapServer } from "./fixtures/kapServer";
 import { installProtect } from "./fixtures/protectMock";
 
@@ -111,7 +112,6 @@ for (const [which, count] of [["spawners", 2], ["bases", 2], ["raids", 3], ["tea
   test(`${which} in German at 1024 px: whole buttons, columns under their heads, scrolling as one`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 640 });
     await page.addInitScript(() => {
-      Object.defineProperty(navigator, "languages", { get: () => ["de", "en"] });
       (window as unknown as { __kilnHarnessProtect: boolean }).__kilnHarnessProtect = true;
     });
     await kilnwardenHost(page);
@@ -131,7 +131,7 @@ for (const [which, count] of [["spawners", 2], ["bases", 2], ["raids", 3], ["tea
       for (let i = 1; i <= 15; i++) world.run("spawners_set", { name: `Wolves at gate ${i}`, what, x: 10240, y: 512, z: 10240, count: 3, respawnSeconds: 300, radius: 64, spread: 4, enabled: true });
     });
     await page.goto(HARNESS(which));
-    await page.waitForFunction(() => document.documentElement.lang === "de", undefined, LOAD);
+    await harnessLanguage(page, "de");
     const tables = page.getByRole("table");
     await expect(tables).toHaveCount(count, LOAD);
     const first = tables.first();
