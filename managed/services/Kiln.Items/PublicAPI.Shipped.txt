@@ -157,6 +157,7 @@ Kiln.CostDisposition.WearWaivedByWorld = 2 -> Kiln.CostDisposition
 Kiln.CostKind
 Kiln.CostKind.GearRestore = 4 -> Kiln.CostKind
 Kiln.CostKind.GearWear = 2 -> Kiln.CostKind
+Kiln.CostKind.StackGive = 5 -> Kiln.CostKind
 Kiln.CostKind.StackRefund = 3 -> Kiln.CostKind
 Kiln.CostKind.StackTake = 1 -> Kiln.CostKind
 Kiln.CostReceipt
@@ -998,6 +999,10 @@ Kiln.InventoryTransferEvent.Moved.get -> int
 Kiln.InventoryTransferEvent.Player.get -> Kiln.EntityId
 Kiln.InventoryTransferEvent.Step.get -> ulong
 Kiln.InventoryTransferEvent.To.get -> Kiln.EntityId
+Kiln.ItemArrival
+Kiln.ItemArrival.Arrived = 1 -> Kiln.ItemArrival
+Kiln.ItemArrival.CannotTell = 2 -> Kiln.ItemArrival
+Kiln.ItemArrival.NotArrived = 0 -> Kiln.ItemArrival
 Kiln.ItemCategory
 Kiln.ItemCategory.Ammunition = 8 -> Kiln.ItemCategory
 Kiln.ItemCategory.AnimalFood = 13 -> Kiln.ItemCategory
@@ -2135,8 +2140,10 @@ static Kiln.InventorySnapshotToken.operator !=(Kiln.InventorySnapshotToken left,
 static Kiln.InventorySnapshotToken.operator ==(Kiln.InventorySnapshotToken left, Kiln.InventorySnapshotToken right) -> bool
 static Kiln.ItemChange.operator !=(Kiln.ItemChange left, Kiln.ItemChange right) -> bool
 static Kiln.ItemChange.operator ==(Kiln.ItemChange left, Kiln.ItemChange right) -> bool
+static Kiln.ItemCosts.Arrival(Kiln.EntityRef player, System.Guid requestId) -> Kiln.ItemArrival
 static Kiln.ItemCosts.Check(Kiln.ItemSelection! selection, int amount, bool allowBreak = false) -> string?
 static Kiln.ItemCosts.Choose(Kiln.EntityRef owner, Kiln.ItemId item, int count = 1) -> Kiln.ItemSelection?
+static Kiln.ItemCosts.Give(Kiln.EntityRef player, Kiln.ItemId item, int count, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId, Kiln.EntityRef holder) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.StacksAvailable.get -> bool

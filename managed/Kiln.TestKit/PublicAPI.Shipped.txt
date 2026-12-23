@@ -77,6 +77,8 @@ Kiln.TestKit.FakeCameraCall.Endpoint.init -> void
 Kiln.TestKit.FakeCameraCall.Equals(Kiln.TestKit.FakeCameraCall other) -> bool
 Kiln.TestKit.FakeCameraCall.FakeCameraCall() -> void
 Kiln.TestKit.FakeCameraCall.FakeCameraCall(ulong Step, Kiln.TestKit.FakeCameraCallKind Kind, ulong Lease, uint Endpoint, Kiln.EntityId Player, uint Parts, uint DurationMs, int Priority, uint Refusal) -> void
+Kiln.TestKit.FakeCameraCall.KickMetres.get -> System.Numerics.Vector3
+Kiln.TestKit.FakeCameraCall.KickMetres.init -> void
 Kiln.TestKit.FakeCameraCall.Kind.get -> Kiln.TestKit.FakeCameraCallKind
 Kiln.TestKit.FakeCameraCall.Kind.init -> void
 Kiln.TestKit.FakeCameraCall.Lease.get -> ulong
@@ -94,6 +96,7 @@ Kiln.TestKit.FakeCameraCall.Step.init -> void
 Kiln.TestKit.FakeCameraCallKind
 Kiln.TestKit.FakeCameraCallKind.Apply = 0 -> Kiln.TestKit.FakeCameraCallKind
 Kiln.TestKit.FakeCameraCallKind.End = 2 -> Kiln.TestKit.FakeCameraCallKind
+Kiln.TestKit.FakeCameraCallKind.Kick = 3 -> Kiln.TestKit.FakeCameraCallKind
 Kiln.TestKit.FakeCameraCallKind.Update = 1 -> Kiln.TestKit.FakeCameraCallKind
 Kiln.TestKit.FakeChatLine
 Kiln.TestKit.FakeChatLine.ModId.get -> string?
@@ -202,6 +205,13 @@ Kiln.TestKit.FakeCraftSourceRegistration.Player.get -> Kiln.EntityId
 Kiln.TestKit.FakeCraftSourceRegistration.Player.init -> void
 Kiln.TestKit.FakeCraftSourceRegistration.Respec.get -> bool
 Kiln.TestKit.FakeCraftSourceRegistration.Respec.init -> void
+Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.LoadFailed = 4 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NoOwnModel = 6 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NotLoaded = 3 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NotSwapped = 5 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.Skeleton = 2 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.UnknownModel = 1 -> Kiln.TestKit.FakeCreatureModelRefusal
 Kiln.TestKit.FakeCrosshair
 Kiln.TestKit.FakeDamageNumber
 Kiln.TestKit.FakeDamageNumber.<Clone>$() -> Kiln.TestKit.FakeDamageNumber!
@@ -1132,6 +1142,12 @@ Kiln.TestKit.HarnessCreatureControl
 Kiln.TestKit.HarnessCreatureControl.Calls.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeControlCall!>!
 Kiln.TestKit.HarnessCreatureControl.IsControlled(Kiln.EntityId body) -> bool
 Kiln.TestKit.HarnessCreatureControl.SetBusy(Kiln.EntityId body, bool busy = true) -> void
+Kiln.TestKit.HarnessCreatureModels
+Kiln.TestKit.HarnessCreatureModels.Draw(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureModels.Drawn(Kiln.EntityId creature) -> Kiln.GameModelRef
+Kiln.TestKit.HarnessCreatureModels.Hold(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureModels.ModelOf(Kiln.GameModelRef model) -> Kiln.GameModelRef
+Kiln.TestKit.HarnessCreatureModels.Refuse(Kiln.GameModelRef model, Kiln.TestKit.FakeCreatureModelRefusal reason) -> void
 Kiln.TestKit.HarnessCrosshair
 Kiln.TestKit.HarnessCrosshair.Age(System.TimeSpan age) -> void
 Kiln.TestKit.HarnessCrosshair.Aim(Kiln.WorldPosition position, System.Numerics.Vector3? normal = null, float? distance = null, Kiln.EntityId entity = default(Kiln.EntityId), byte? voxelMaterial = null) -> void
@@ -1277,6 +1293,8 @@ Kiln.TestKit.HarnessPets.HostilePairs.get -> System.Collections.Generic.IReadOnl
 Kiln.TestKit.HarnessPets.Join(Kiln.CharacterKey character, Kiln.WorldPosition at = default(Kiln.WorldPosition), int level = 10) -> Kiln.PlayerRef
 Kiln.TestKit.HarnessPets.Leave(Kiln.CharacterKey character) -> void
 Kiln.TestKit.HarnessPets.Of(Kiln.CharacterKey character) -> System.Collections.Generic.IReadOnlyList<Kiln.PetSnapshot!>!
+Kiln.TestKit.HarnessPets.SetAsleep(Kiln.PetId pet, bool asleep = true) -> void
+Kiln.TestKit.HarnessPets.SetRidden(Kiln.PetId pet, bool ridden = true) -> void
 Kiln.TestKit.HarnessPlayerStorage
 Kiln.TestKit.HarnessPlayerStorage.Apply(Kiln.TestKit.FakePlayer! player) -> void
 Kiln.TestKit.HarnessPlayerStorage.Capture(Kiln.TestKit.FakePlayer! player, ulong witness) -> ulong
@@ -1569,6 +1587,7 @@ Kiln.TestKit.KilnHarness.ControlDirectory.get -> string!
 Kiln.TestKit.KilnHarness.Crafting.get -> Kiln.TestKit.HarnessCrafting!
 Kiln.TestKit.KilnHarness.CreatureAttackSpeed.get -> Kiln.TestKit.HarnessCreatureAttackSpeed!
 Kiln.TestKit.KilnHarness.CreatureControl.get -> Kiln.TestKit.HarnessCreatureControl!
+Kiln.TestKit.KilnHarness.CreatureModels.get -> Kiln.TestKit.HarnessCreatureModels!
 Kiln.TestKit.KilnHarness.Crosshair.get -> Kiln.TestKit.HarnessCrosshair!
 Kiln.TestKit.KilnHarness.CurrentStep.get -> ulong
 Kiln.TestKit.KilnHarness.DataDirectory.get -> string!

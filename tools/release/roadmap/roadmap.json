@@ -1,6 +1,190 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.28",
+      "date": "2026-12-23",
+      "title": "Ride and fly on creatures, more room for effects",
+      "summary": "A feature patch: mods can let you ride and fly on creatures, Kiln makes more room for mods' effects, your game shows the values of the server you play on, and pets behave better while you travel.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fly on a creature",
+          "text": "Mods can make mounts that take off, fly and land with you, in your own world and on servers. They fly into caves, stop at rock and can take off out of deep water. Server owners can turn it off. Experimental, and it needs a mod that uses it.",
+          "area": "api"
+        },
+        {
+          "title": "A camera that flies along",
+          "text": "The camera can pull back with speed, lean into turns and stay out of rock and buildings while you ride a creature.",
+          "area": "api"
+        },
+        {
+          "title": "Riders and creatures that move naturally",
+          "text": "Mods can let you go with the animal's back and get on and off without jumps. Creatures can turn on their hind legs, look at you and set their feet on a slope.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Tame a creature where it stands",
+          "text": "A mod can turn a wild creature into your pet in its own body, set it free again, and make creatures notice you later.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "New looks for living creatures",
+          "text": "Mods can give a living creature another model, a tint or a glow. Everyone sees it.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Sounds and hits under a mod's control",
+          "text": "Mods can change the pitch of a playing sound, make the game's own sounds quieter, and read what a hit struck and what struck it.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "More for effects, items and the world",
+          "text": "Effects can lie on the ground or spin about their own axis. Mods can ask for the ground, the Shroud and free space at a place, and give items so that a crash neither doubles nor loses them.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "From Blender to a creature",
+          "text": "New guides show how to make a creature from the Blender export to the finished package. Cooking a mod stops at a word an animation block doesn't know, instead of the creature missing in the game.",
+          "area": "tools",
+          "kind": "improved"
+        },
+        {
+          "title": "More room for effects from mods",
+          "text": "The game has two fixed stores for effects, one for their pictures and one for their data. When mods fill them, new effects may not show. Kiln makes both bigger by what your mods bring, as far as the graphics card allows, and Kiln Doctor says when something still doesn't fit.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Effects with fewer or more particles",
+          "text": "An effect played with fewer particles keeps its single-particle layers, and one played with more no longer comes in two waves.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The server's values in your game",
+          "text": "When a server uses the same mods as you, your game shows the server's values. Before, a change could count twice, or your own settings could hide the server's.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Servers with many animations or materials",
+          "text": "Mods that add many animations or building materials no longer make a server look as if it had no Kiln. If a mod list is too big to be sent, kiln.log says so.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Personal settings a server mod may read",
+          "text": "A server mod can read a personal setting of yours if the mod marks it for that. No other setting is sent.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "All windows on the Server page",
+          "text": "The Server page lists every window a server offers and scrolls with mouse, keyboard and controller.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Pets keep up while you travel",
+          "text": "Pets no longer turn back for a few steps while they follow you, or teleport around you while you glide, fly or fall. They catch up after you land.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Orders to a pet far away",
+          "text": "A pet that gets an order while you are far away no longer counts as fallen. It keeps its health and comes when it is told to follow.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Less stutter in hosted worlds and on servers",
+          "text": "Skill points are asked for only after a change, looking for chests no longer makes a server hitch in a new area, and Kiln does less extra work with many mods.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Aiming costs less",
+          "text": "In worlds with many creatures, Kiln's own work for aiming should take much less of each server step.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "The extra-equipment panel moves aside",
+          "text": "The panel no longer covers your level bar, the All Attributes button or your buffs. It sits at the left edge of the screen.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Kiln Doctor finds more",
+          "text": "The check before Play finds EML's and ShroudForge's own loaders left in the game folder. Kiln Doctor also names Granny's Embervale Toolkit and warns when little room is left for mod creatures.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Jitter in your own world is named",
+          "text": "kiln.log says when your character drops out of the game's movement prediction, which makes it jitter in a world you host. A rider who is teleported should no longer cause that.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Lua mods that need a newer Kiln",
+          "text": "A Lua mod that needs a newer Lua host than EMF's release has now tells you to update Kiln.",
+          "area": "compat",
+          "kind": "fix"
+        },
+        {
+          "title": "Changes to a mod's own items",
+          "text": "A mod can change its own items when content is ready without a wait of several seconds, in the load order with other mods' edits.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Chest lookups that never wait",
+          "text": "Looking for a chest is empty until Kiln's list of places is ready. Before, it could stop the server for up to 30 seconds.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A ridden creature runs as fast as ordered",
+          "text": "The game no longer changes the speed of a ridden creature by pushing it away from its own rider.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A mod that hangs",
+          "text": "A mod that hangs no longer holds up other mods in extension points, windows, the wheel, world tables and controller vibration.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "More stored effects and materials",
+          "text": "More than 473 stored effects and materials over all mods are now read at the start. The rest never appeared before.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.27",
       "date": "2026-12-22",
       "title": "Long mod sounds play, long calculations no longer freeze the game on Linux",
@@ -8855,12 +9039,17 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.28",
+      "version": "0.2.0-dev.33.29",
       "status": "next",
-      "title": "Fixes as they are reviewed",
-      "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
+      "title": "More places for effects",
+      "summary": "The next patch: more places for mods' effects, and fixes from players' reports as each is reviewed.",
       "patch": true,
       "features": [
+        {
+          "title": "Effect Room",
+          "text": "The game has a fixed number of places for effects, shared by all mods. Kiln would make room for more, so that several mods with many effects fit together.",
+          "area": "core"
+        },
         {
           "title": "Fixes from players' reports",
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
@@ -8871,12 +9060,6 @@
     }
   ],
   "later": [
-    {
-      "title": "More room for VFX",
-      "text": "Mods can already see how many VFX slots are free. More slots would let them register more effects.",
-      "area": "core",
-      "note": "Not scheduled yet"
-    },
     {
       "title": "World light",
       "text": "Mods could adjust sunlight, sky light and indirect light on your own screen.",

@@ -1,9 +1,2 @@
 #nullable enable
-Kiln.CostKind.StackGive = 5 -> Kiln.CostKind
 Kiln.GearValuesStatus.ModUnloaded = 3 -> Kiln.GearValuesStatus
-Kiln.ItemArrival
-Kiln.ItemArrival.Arrived = 1 -> Kiln.ItemArrival
-Kiln.ItemArrival.CannotTell = 2 -> Kiln.ItemArrival
-Kiln.ItemArrival.NotArrived = 0 -> Kiln.ItemArrival
-static Kiln.ItemCosts.Arrival(Kiln.EntityRef player, System.Guid requestId) -> Kiln.ItemArrival
-static Kiln.ItemCosts.Give(Kiln.EntityRef player, Kiln.ItemId item, int count, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!

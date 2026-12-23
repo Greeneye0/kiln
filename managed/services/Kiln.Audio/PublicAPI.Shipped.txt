@@ -70,6 +70,16 @@ Kiln.CueInfo.Override.get -> bool
 Kiln.CueInfo.Override.init -> void
 Kiln.CueInfo.Volume.get -> float
 Kiln.CueInfo.Volume.init -> void
+Kiln.GameSoundEvent
+Kiln.GameSoundEvent.AttachedTo.get -> Kiln.EntityId
+Kiln.GameSoundEvent.DisplayName.get -> string!
+Kiln.GameSoundEvent.Entity.get -> Kiln.EntityId
+Kiln.GameSoundEvent.FromAnimation.get -> bool
+Kiln.GameSoundEvent.Position.get -> Kiln.WorldPosition?
+Kiln.GameSoundEvent.Scene.get -> Kiln.SoundScene?
+Kiln.GameSoundEvent.Sound.get -> Kiln.SoundId
+Kiln.GameSoundEvent.Volume.get -> float
+Kiln.GameSoundEvent.Volume.set -> void
 Kiln.GamepadVibrationEvent
 Kiln.GamepadVibrationEvent.<Clone>$() -> Kiln.GamepadVibrationEvent!
 Kiln.GamepadVibrationEvent.Controller.get -> int
@@ -238,7 +248,9 @@ override Kiln.VoiceoverInfo.ToString() -> string!
 override Kiln.VoiceoverLanguage.Equals(object? obj) -> bool
 override Kiln.VoiceoverLanguage.GetHashCode() -> int
 override Kiln.VoiceoverLanguage.ToString() -> string!
+static Kiln.Audio.GameSoundsAvailable.get -> bool
 static Kiln.Audio.GamepadVibrationAvailable.get -> bool
+static Kiln.Audio.OnGameSound(System.Action<Kiln.GameSoundEvent!>! handler) -> System.IDisposable!
 static Kiln.Audio.OnGamepadVibration(System.Action<Kiln.GamepadVibrationEvent!>! handler) -> System.IDisposable!
 static Kiln.AudioStatus.operator !=(Kiln.AudioStatus? left, Kiln.AudioStatus? right) -> bool
 static Kiln.AudioStatus.operator ==(Kiln.AudioStatus? left, Kiln.AudioStatus? right) -> bool
@@ -250,13 +262,16 @@ static Kiln.Sound.Available.get -> bool
 static Kiln.Sound.Describe(Kiln.SoundId cue) -> Kiln.CueInfo?
 static Kiln.Sound.Info(Kiln.SoundHandle h) -> Kiln.SoundInfo?
 static Kiln.Sound.IsPlaying(Kiln.SoundHandle h) -> bool
+static Kiln.Sound.PitchOf(Kiln.SoundHandle h) -> float?
 static Kiln.Sound.Play2D(Kiln.SoundId cue, float volume = 1, Kiln.SoundScene? scene = null) -> Kiln.SoundHandle
 static Kiln.Sound.PlayAt(Kiln.SoundId cue, Kiln.WorldPosition at, float volume = 1, float radius = 0) -> Kiln.SoundHandle
 static Kiln.Sound.PlayFor(Kiln.EntityId player, Kiln.SoundId cue, float volume = 1) -> Kiln.SoundHandle
+static Kiln.Sound.PlayLoopOn(Kiln.SoundId cue, Kiln.EntityId entity, float volume = 1, float radius = 0) -> Kiln.SoundHandle
 static Kiln.Sound.PlayMusic(Kiln.SoundId cue, float volume = 1, System.TimeSpan fadeIn = default(System.TimeSpan)) -> Kiln.SoundHandle
 static Kiln.Sound.PlayOn(Kiln.SoundId cue, Kiln.EntityId entity, float volume = 1) -> Kiln.SoundHandle
 static Kiln.Sound.Replace(Kiln.SoundId cue, Kiln.SoundId replacement) -> bool
 static Kiln.Sound.Restore(Kiln.SoundId cue) -> void
+static Kiln.Sound.SetPitch(Kiln.SoundHandle h, float pitch, System.TimeSpan fade = default(System.TimeSpan)) -> void
 static Kiln.Sound.SetPosition(Kiln.SoundHandle h, Kiln.WorldPosition at) -> void
 static Kiln.Sound.SetVolume(Kiln.SoundHandle h, float volume, System.TimeSpan fade = default(System.TimeSpan)) -> void
 static Kiln.Sound.State(Kiln.SoundHandle h) -> Kiln.SoundState
@@ -264,6 +279,7 @@ static Kiln.Sound.Status.get -> Kiln.AudioStatus?
 static Kiln.Sound.StatusJson() -> string!
 static Kiln.Sound.Stop(Kiln.SoundHandle h, System.TimeSpan fade = default(System.TimeSpan)) -> void
 static Kiln.Sound.StopAll(System.TimeSpan fade = default(System.TimeSpan)) -> int
+static Kiln.Sound.VolumeOf(Kiln.SoundHandle h) -> float?
 static Kiln.SoundHandle.operator !=(Kiln.SoundHandle left, Kiln.SoundHandle right) -> bool
 static Kiln.SoundHandle.operator ==(Kiln.SoundHandle left, Kiln.SoundHandle right) -> bool
 static Kiln.SoundId.Named(Kiln.ModContext! mod, string! name) -> Kiln.SoundId

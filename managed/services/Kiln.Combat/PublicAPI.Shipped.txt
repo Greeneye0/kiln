@@ -330,8 +330,10 @@ Kiln.EntityDamagedEvent.PushBack.get -> int
 Kiln.EntityDamagedEvent.Reaction.get -> Kiln.HitReaction
 Kiln.EntityDamagedEvent.RootTarget.get -> Kiln.EntityId
 Kiln.EntityDamagedEvent.Source.get -> Kiln.EntityId
+Kiln.EntityDamagedEvent.SourceMaterial.get -> Kiln.HitMaterial?
 Kiln.EntityDamagedEvent.Step.get -> ulong
 Kiln.EntityDamagedEvent.Target.get -> Kiln.EntityId
+Kiln.EntityDamagedEvent.TargetMaterial.get -> Kiln.HitMaterial?
 Kiln.EntityDeathEvent
 Kiln.EntityDeathEvent.Flags.get -> Kiln.HitFlags
 Kiln.EntityDeathEvent.Health.get -> int
@@ -466,6 +468,16 @@ Kiln.HitFlags.SkillShot = 128 -> Kiln.HitFlags
 Kiln.HitFlags.Terrain = 32768 -> Kiln.HitFlags
 Kiln.HitFlags.Visceral = 16 -> Kiln.HitFlags
 Kiln.HitFlags.Weakspot = 64 -> Kiln.HitFlags
+Kiln.HitMaterial
+Kiln.HitMaterial.Deconstruct(out uint Id) -> void
+Kiln.HitMaterial.DisplayName.get -> string!
+Kiln.HitMaterial.Equals(Kiln.HitMaterial other) -> bool
+Kiln.HitMaterial.HitMaterial() -> void
+Kiln.HitMaterial.HitMaterial(uint Id) -> void
+Kiln.HitMaterial.Id.get -> uint
+Kiln.HitMaterial.Id.init -> void
+Kiln.HitMaterial.IsArmour.get -> bool?
+Kiln.HitMaterial.Word.get -> string!
 Kiln.HitReaction
 Kiln.HitReaction.Boss = 5 -> Kiln.HitReaction
 Kiln.HitReaction.Heavy = 4 -> Kiln.HitReaction
@@ -638,8 +650,12 @@ Kiln.PendingHitEvent.Position.get -> Kiln.WorldPosition
 Kiln.PendingHitEvent.ProgramId.get -> uint
 Kiln.PendingHitEvent.Reaction.get -> Kiln.HitReaction
 Kiln.PendingHitEvent.Source.get -> Kiln.EntityId
+Kiln.PendingHitEvent.SourceMaterial.get -> Kiln.HitMaterial?
+Kiln.PendingHitEvent.SourceMaterial.set -> void
 Kiln.PendingHitEvent.Step.get -> ulong
 Kiln.PendingHitEvent.Target.get -> Kiln.EntityId
+Kiln.PendingHitEvent.TargetMaterial.get -> Kiln.HitMaterial?
+Kiln.PendingHitEvent.TargetMaterial.set -> void
 Kiln.PendingHitEvent.WeaponCategory.get -> byte
 Kiln.PlayerDownedEvent
 Kiln.PlayerDownedEvent.Involves(Kiln.EntityId entity) -> bool
@@ -812,6 +828,8 @@ override Kiln.DamageOptions.ToString() -> string!
 override Kiln.DamageVector.ToString() -> string!
 override Kiln.Health.GetHashCode() -> int
 override Kiln.Health.ToString() -> string!
+override Kiln.HitMaterial.GetHashCode() -> int
+override Kiln.HitMaterial.ToString() -> string!
 override Kiln.HitResult.Equals(object? obj) -> bool
 override Kiln.HitResult.GetHashCode() -> int
 override Kiln.HitResult.ToString() -> string!
@@ -908,6 +926,7 @@ static Kiln.Combat.RaiseMaxHealth(Kiln.EntityId entity, int atLeast) -> Kiln.Max
 static Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
 static Kiln.Combat.SetHealth(Kiln.EntityId entity, int value) -> int
 static Kiln.Combat.SetInvulnerable(Kiln.EntityId entity, bool on = true) -> void
+static Kiln.Combat.SetMaxHealth(Kiln.EntityId entity, int maximum) -> Kiln.MaxHealthResult!
 static Kiln.Combat.Shelter(Kiln.EntityId player) -> System.IDisposable!
 static Kiln.Combat.Status.get -> Kiln.CombatStatus?
 static Kiln.Combat.TryGetHealth(Kiln.EntityId entity, out Kiln.Health health) -> bool
@@ -930,6 +949,16 @@ static Kiln.DamageTypes.All.get -> System.Collections.Generic.IReadOnlyList<Kiln
 static Kiln.DamageTypes.DisplayNameOf(Kiln.DamageType type) -> string!
 static Kiln.Health.operator !=(Kiln.Health left, Kiln.Health right) -> bool
 static Kiln.Health.operator ==(Kiln.Health left, Kiln.Health right) -> bool
+static Kiln.HitMaterial.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.HitMaterial>!
+static Kiln.HitMaterial.ChainMail.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.Flesh.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.FromId(uint id) -> Kiln.HitMaterial?
+static Kiln.HitMaterial.Leather.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.Of(string! word) -> Kiln.HitMaterial
+static Kiln.HitMaterial.PlateArmour.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.TryFind(string! word, out Kiln.HitMaterial material) -> bool
+static Kiln.HitMaterial.operator !=(Kiln.HitMaterial left, Kiln.HitMaterial right) -> bool
+static Kiln.HitMaterial.operator ==(Kiln.HitMaterial left, Kiln.HitMaterial right) -> bool
 static Kiln.HitResult.operator !=(Kiln.HitResult? left, Kiln.HitResult? right) -> bool
 static Kiln.HitResult.operator ==(Kiln.HitResult? left, Kiln.HitResult? right) -> bool
 static Kiln.MaxHealthResult.operator !=(Kiln.MaxHealthResult? left, Kiln.MaxHealthResult? right) -> bool
@@ -972,6 +1001,7 @@ virtual Kiln.ReleaseHandler.Invoke(ref Kiln.ReleaseEvent release) -> void
 ~override Kiln.AttributeIds.ToString() -> string
 ~override Kiln.AttributeReading.Equals(object obj) -> bool
 ~override Kiln.Health.Equals(object obj) -> bool
+~override Kiln.HitMaterial.Equals(object obj) -> bool
 ~override Kiln.ModAttributeBonus.Equals(object obj) -> bool
 ~override Kiln.ModAttributeValues.Equals(object obj) -> bool
 ~override Kiln.ModAttributeValues.ToString() -> string

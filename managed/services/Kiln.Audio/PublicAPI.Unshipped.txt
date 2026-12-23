@@ -1,18 +1,2 @@
 #nullable enable
-static Kiln.Sound.VolumeOf(Kiln.SoundHandle h) -> float?
-static Kiln.Sound.PitchOf(Kiln.SoundHandle h) -> float?
-static Kiln.Sound.PlayLoopOn(Kiln.SoundId cue, Kiln.EntityId entity, float volume = 1, float radius = 0) -> Kiln.SoundHandle
-static Kiln.Sound.SetPitch(Kiln.SoundHandle h, float pitch, System.TimeSpan fade = default(System.TimeSpan)) -> void
 static Kiln.Sound.ReplacementOf(Kiln.SoundId cue) -> Kiln.SoundId?
-Kiln.GameSoundEvent
-Kiln.GameSoundEvent.AttachedTo.get -> Kiln.EntityId
-Kiln.GameSoundEvent.DisplayName.get -> string!
-Kiln.GameSoundEvent.Entity.get -> Kiln.EntityId
-Kiln.GameSoundEvent.FromAnimation.get -> bool
-Kiln.GameSoundEvent.Position.get -> Kiln.WorldPosition?
-Kiln.GameSoundEvent.Scene.get -> Kiln.SoundScene?
-Kiln.GameSoundEvent.Sound.get -> Kiln.SoundId
-Kiln.GameSoundEvent.Volume.get -> float
-Kiln.GameSoundEvent.Volume.set -> void
-static Kiln.Audio.GameSoundsAvailable.get -> bool
-static Kiln.Audio.OnGameSound(System.Action<Kiln.GameSoundEvent!>! handler) -> System.IDisposable!

@@ -426,15 +426,15 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
 - `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
-- `Slot { get; init; } -> RideSlot?` `upcoming` — A slot of the body the rider goes with, from the first step on.
+- `Slot { get; init; } -> RideSlot?` `0.2.74` — A slot of the body the rider goes with, from the first step on.
 - `Target { get; init; } -> AttachmentTarget` — The seat frame, defaulting to the body root.
 
 ## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
-- `static SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default(TimeSpan)) -> RideSnapshot` `upcoming` — Lets the rider go with a slot of the creature's body, or with its root again (null).
-- `static SlotPlace(AttachmentEntity body, string slot) -> AttachmentOffset?` `upcoming` — Where a slot of a creature's body is on its root now: metres, with the body's scale in them, and the joint's turn.
+- `static SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default(TimeSpan)) -> RideSnapshot` `0.2.74` — Lets the rider go with a slot of the creature's body, or with its root again (null).
+- `static SlotPlace(AttachmentEntity body, string slot) -> AttachmentOffset?` `0.2.74` — Where a slot of a creature's body is on its root now: metres, with the body's scale in them, and the joint's turn.
 
 ## RideSessionId `0.2.58` — Identifies one ride of one body generation in a server world.
 - `RideSessionId()`
@@ -444,7 +444,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `Sequence { get; init; } -> ulong` — The sequence assigned to this ride.
 - `World { get; init; } -> ulong` — The server world session in which boarding began.
 
-## RideSlot `upcoming` — A slot of the mount's body that carries the rider along: its back when it leans, its body between the wings.
+## RideSlot `0.2.74` — A slot of the mount's body that carries the rider along: its back when it leans, its body between the wings.
 - `RideSlot()`
 - `RideSlot(string Name)`
 - `Name { get; init; } -> string` — The game's name of the slot, as in the body's `slots`: `Generic00`, `Chest`.
@@ -455,10 +455,10 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
-- `Placed { get; init; } -> AttachmentOffset` `upcoming` — Where the server has the rider on the creature's root now, what a `RideSnapshot.Slot` did to them included.
+- `Placed { get; init; } -> AttachmentOffset` `0.2.74` — Where the server has the rider on the creature's root now, what a `RideSnapshot.Slot` did to them included.
 - `Reason { get; init; } -> RideReason` — The reason for a refusal or exit, or `RideReason.None`.
 - `Rider { get; init; } -> EntityId` — The player's entity ID, when known.
-- `Slot { get; init; } -> RideSlot?` `upcoming` — The slot of the body the rider goes with, or null: with its root.
+- `Slot { get; init; } -> RideSlot?` `0.2.74` — The slot of the body the rider goes with, or null: with its root.
 - `Status { get; init; } -> RideStatus` — The current session phase or request outcome.
 
 ## RideStatus `0.2.58` — The phase of one seat session.

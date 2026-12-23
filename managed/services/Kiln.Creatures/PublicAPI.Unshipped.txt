@@ -42,7 +42,3 @@ static Kiln.Arsenals.FindJobHandler(uint id) -> Kiln.JobHandlerInfo?
 static Kiln.Arsenals.JobHandlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.JobHandlerInfo!>!
 static Kiln.JobHandlerInfo.operator !=(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
 static Kiln.JobHandlerInfo.operator ==(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
-Kiln.CreatureRef.Model.get -> Kiln.GameModelRef
-Kiln.CreatureRef.Model.set -> void
-Kiln.CreatureSpawnOptions.Model.get -> Kiln.GameModelRef
-Kiln.CreatureSpawnOptions.Model.init -> void

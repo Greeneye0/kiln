@@ -120,10 +120,10 @@ int main() {
     TaskBodyFn body = nullptr, fault_body = nullptr, stack_body = nullptr;
     TaskDoneFn done = nullptr;
     const auto resolve = [&] {
-        body = reinterpret_cast<TaskBodyFn>(GetProcAddress(module, "kiln_test_body"));
-        done = reinterpret_cast<TaskDoneFn>(GetProcAddress(module, "kiln_test_done"));
-        fault_body = reinterpret_cast<TaskBodyFn>(GetProcAddress(module, "kiln_test_fault_body"));
-        stack_body = reinterpret_cast<TaskBodyFn>(GetProcAddress(module, "kiln_test_stack_body"));
+        body = reinterpret_cast<TaskBodyFn>(reinterpret_cast<void*>(GetProcAddress(module, "kiln_test_body")));
+        done = reinterpret_cast<TaskDoneFn>(reinterpret_cast<void*>(GetProcAddress(module, "kiln_test_done")));
+        fault_body = reinterpret_cast<TaskBodyFn>(reinterpret_cast<void*>(GetProcAddress(module, "kiln_test_fault_body")));
+        stack_body = reinterpret_cast<TaskBodyFn>(reinterpret_cast<void*>(GetProcAddress(module, "kiln_test_stack_body")));
         return body && done && fault_body && stack_body;
     };
     check(resolve(), "exports found");

@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 5 of 5
+# Native ABI rows (mod API 0.2.74): part 5 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -265,9 +265,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
 - kiln_vfx.h `KilnVfxApi.move` @136 `0.2.40` — moving an effect: appended since 0.2.0-dev.32.12 (version stays 1).
-- kiln_vfx.h `KilnVfxApi.get_param` @144 `upcoming` — reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1).
-- kiln_vfx.h `KilnVfxApi.get_block` @152 `upcoming` — The whole block get_param reads (16 words, as keen::VfxUserEffectParameterDataBlock), once the effect has...
-- kiln_vfx.h `KilnVfxApi.usage` @160 `upcoming` — how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_param` @144 `0.2.74` — reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_block` @152 `0.2.74` — The whole block get_param reads (16 words, as keen::VfxUserEffectParameterDataBlock), once the effect has...
+- kiln_vfx.h `KilnVfxApi.usage` @160 `0.2.74` — how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1).
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes
@@ -294,9 +294,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.hide_attachments` @112 `0.2.63` — Client presentation only.
 - kiln_visuals.h `KilnVisualsApi.model_bounds` @120 `0.2.63` — Tick thread.
 - kiln_visuals.h `KilnVisualsApi.body_shapes` @128 `0.2.68` — Appended at 128 (char-1b-body; check header.size >= 136).
-- kiln_visuals.h `KilnVisualsApi.creature_models` @136 `upcoming` — Appended at 136 (0.2.0-dev.33.28; check header.size >= 160).
-- kiln_visuals.h `KilnVisualsApi.creature_model_state` @144 `upcoming` — Appended at 144.
-- kiln_visuals.h `KilnVisualsApi.model_guid` @152 `upcoming` — Appended at 152.
+- kiln_visuals.h `KilnVisualsApi.creature_models` @136 `0.2.74` — Appended at 136 (0.2.0-dev.33.28; check header.size >= 160).
+- kiln_visuals.h `KilnVisualsApi.creature_model_state` @144 `0.2.74` — Appended at 144.
+- kiln_visuals.h `KilnVisualsApi.model_guid` @152 `0.2.74` — Appended at 152.
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

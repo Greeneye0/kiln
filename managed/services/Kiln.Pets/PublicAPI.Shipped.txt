@@ -2,6 +2,8 @@
 Kiln.PetAdoptOptions
 Kiln.PetAdoptOptions.<Clone>$() -> Kiln.PetAdoptOptions!
 Kiln.PetAdoptOptions.Equals(Kiln.PetAdoptOptions? other) -> bool
+Kiln.PetAdoptOptions.KeepBody.get -> bool
+Kiln.PetAdoptOptions.KeepBody.init -> void
 Kiln.PetAdoptOptions.KeepHealth.get -> bool
 Kiln.PetAdoptOptions.KeepHealth.init -> void
 Kiln.PetAdoptOptions.PetAdoptOptions() -> void
@@ -129,6 +131,8 @@ Kiln.PetCostDefinition.Item.init -> void
 Kiln.PetCostDefinition.PetCostDefinition(Kiln.ItemId Item, int Count) -> void
 Kiln.PetDefinition
 Kiln.PetDefinition.<Clone>$() -> Kiln.PetDefinition!
+Kiln.PetDefinition.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PetDefinition.AlsoTakes.init -> void
 Kiln.PetDefinition.Creature.get -> string!
 Kiln.PetDefinition.Creature.init -> void
 Kiln.PetDefinition.Downed.get -> Kiln.PetDownedPolicy!
@@ -274,6 +278,14 @@ Kiln.PetOrder
 Kiln.PetOrder.Attack = 2 -> Kiln.PetOrder
 Kiln.PetOrder.Follow = 0 -> Kiln.PetOrder
 Kiln.PetOrder.Stay = 1 -> Kiln.PetOrder
+Kiln.PetOrderState
+Kiln.PetOrderState.CarriedOut = 1 -> Kiln.PetOrderState
+Kiln.PetOrderState.None = 0 -> Kiln.PetOrderState
+Kiln.PetOrderState.Starting = 2 -> Kiln.PetOrderState
+Kiln.PetOrderState.Unknown = 5 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingForBody = 3 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingUnderRide = 4 -> Kiln.PetOrderState
+Kiln.PetOrderStateChangedEvent
 Kiln.PetOwnerView
 Kiln.PetOwnerView.<Clone>$() -> Kiln.PetOwnerView!
 Kiln.PetOwnerView.CharacterSession.get -> ulong
@@ -309,6 +321,7 @@ Kiln.PetRefusal
 Kiln.PetRefusal.AlreadyAPet = 69 -> Kiln.PetRefusal
 Kiln.PetRefusal.AlreadyCompleted = 12 -> Kiln.PetRefusal
 Kiln.PetRefusal.AlreadyEnded = 13 -> Kiln.PetRefusal
+Kiln.PetRefusal.AlreadyOut = 77 -> Kiln.PetRefusal
 Kiln.PetRefusal.AlreadyReleased = 11 -> Kiln.PetRefusal
 Kiln.PetRefusal.BodyDowned = 32 -> Kiln.PetRefusal
 Kiln.PetRefusal.BodyGone = 33 -> Kiln.PetRefusal
@@ -326,7 +339,9 @@ Kiln.PetRefusal.ControlRefused = 35 -> Kiln.PetRefusal
 Kiln.PetRefusal.ControlUnavailable = 34 -> Kiln.PetRefusal
 Kiln.PetRefusal.CostUnavailable = 50 -> Kiln.PetRefusal
 Kiln.PetRefusal.CreatureAmbiguous = 21 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureLinked = 75 -> Kiln.PetRefusal
 Kiln.PetRefusal.CreatureMismatch = 71 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureSaved = 74 -> Kiln.PetRefusal
 Kiln.PetRefusal.CreatureUnknown = 19 -> Kiln.PetRefusal
 Kiln.PetRefusal.CreatureUnsupported = 20 -> Kiln.PetRefusal
 Kiln.PetRefusal.CreaturesUnavailable = 22 -> Kiln.PetRefusal
@@ -334,11 +349,14 @@ Kiln.PetRefusal.DefinitionInUse = 18 -> Kiln.PetRefusal
 Kiln.PetRefusal.DefinitionUnknown = 16 -> Kiln.PetRefusal
 Kiln.PetRefusal.DefinitionUnloaded = 17 -> Kiln.PetRefusal
 Kiln.PetRefusal.Disconnected = 60 -> Kiln.PetRefusal
+Kiln.PetRefusal.Downed = 76 -> Kiln.PetRefusal
 Kiln.PetRefusal.Failed = 64 -> Kiln.PetRefusal
+Kiln.PetRefusal.GroundNotLooked = 72 -> Kiln.PetRefusal
 Kiln.PetRefusal.LevelUnavailable = 15 -> Kiln.PetRefusal
 Kiln.PetRefusal.NoAnswer = 59 -> Kiln.PetRefusal
 Kiln.PetRefusal.NoChannel = 55 -> Kiln.PetRefusal
 Kiln.PetRefusal.NoCharacter = 9 -> Kiln.PetRefusal
+Kiln.PetRefusal.NoHealth = 73 -> Kiln.PetRefusal
 Kiln.PetRefusal.NoOwner = 8 -> Kiln.PetRefusal
 Kiln.PetRefusal.NoSafeGround = 29 -> Kiln.PetRefusal
 Kiln.PetRefusal.None = 0 -> Kiln.PetRefusal
@@ -379,6 +397,7 @@ Kiln.PetRefusal.Unsupported = 56 -> Kiln.PetRefusal
 Kiln.PetRefusal.WorldEnded = 26 -> Kiln.PetRefusal
 Kiln.PetRefusal.WorldNotRunning = 25 -> Kiln.PetRefusal
 Kiln.PetReleasedEvent
+Kiln.PetReleasedEvent.FreedBody.get -> Kiln.EntityRef
 Kiln.PetRequest
 Kiln.PetRequest.<Clone>$() -> Kiln.PetRequest!
 Kiln.PetRequest.Deconstruct(out System.Guid RequestId, out ulong ExpectedStateRevision) -> void
@@ -462,6 +481,10 @@ Kiln.PetSnapshot.Level.get -> int
 Kiln.PetSnapshot.Level.init -> void
 Kiln.PetSnapshot.Life.get -> Kiln.PetLife
 Kiln.PetSnapshot.Life.init -> void
+Kiln.PetSnapshot.OrderState.get -> Kiln.PetOrderState
+Kiln.PetSnapshot.OrderState.init -> void
+Kiln.PetSnapshot.OwnMaxHealth.get -> int?
+Kiln.PetSnapshot.OwnMaxHealth.init -> void
 Kiln.PetSnapshot.Owner.get -> Kiln.CharacterKey
 Kiln.PetSnapshot.Owner.init -> void
 Kiln.PetSnapshot.PetSnapshot() -> void
@@ -488,6 +511,12 @@ Kiln.PetSnapshot.WantsSummoned.init -> void
 Kiln.PetSnapshot.WorldEpoch.get -> ulong
 Kiln.PetSnapshot.WorldEpoch.init -> void
 Kiln.PetStatsChangedEvent
+Kiln.PetSummonIntoOptions
+Kiln.PetSummonIntoOptions.<Clone>$() -> Kiln.PetSummonIntoOptions!
+Kiln.PetSummonIntoOptions.Equals(Kiln.PetSummonIntoOptions? other) -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.get -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.init -> void
+Kiln.PetSummonIntoOptions.PetSummonIntoOptions() -> void
 Kiln.PetSummonedEvent
 Kiln.PetTargetPolicy
 Kiln.PetTargetPolicy.<Clone>$() -> Kiln.PetTargetPolicy!
@@ -529,6 +558,8 @@ Kiln.PetViewEntry.Life.get -> Kiln.PetLife
 Kiln.PetViewEntry.Life.init -> void
 Kiln.PetViewEntry.Maximum.get -> int
 Kiln.PetViewEntry.Maximum.init -> void
+Kiln.PetViewEntry.OrderState.get -> Kiln.PetOrderState
+Kiln.PetViewEntry.OrderState.init -> void
 Kiln.PetViewEntry.PetViewEntry() -> void
 Kiln.PetViewEntry.Presence.get -> Kiln.PetPresence
 Kiln.PetViewEntry.Presence.init -> void
@@ -631,6 +662,9 @@ override Kiln.PetRevivePolicy.ToString() -> string!
 override Kiln.PetSnapshot.Equals(object? obj) -> bool
 override Kiln.PetSnapshot.GetHashCode() -> int
 override Kiln.PetSnapshot.ToString() -> string!
+override Kiln.PetSummonIntoOptions.Equals(object? obj) -> bool
+override Kiln.PetSummonIntoOptions.GetHashCode() -> int
+override Kiln.PetSummonIntoOptions.ToString() -> string!
 override Kiln.PetTargetPolicy.Equals(object? obj) -> bool
 override Kiln.PetTargetPolicy.GetHashCode() -> int
 override Kiln.PetTargetPolicy.ToString() -> string!
@@ -681,6 +715,8 @@ static Kiln.PetRevivePolicy.operator !=(Kiln.PetRevivePolicy? left, Kiln.PetRevi
 static Kiln.PetRevivePolicy.operator ==(Kiln.PetRevivePolicy? left, Kiln.PetRevivePolicy? right) -> bool
 static Kiln.PetSnapshot.operator !=(Kiln.PetSnapshot? left, Kiln.PetSnapshot? right) -> bool
 static Kiln.PetSnapshot.operator ==(Kiln.PetSnapshot? left, Kiln.PetSnapshot? right) -> bool
+static Kiln.PetSummonIntoOptions.operator !=(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.PetSummonIntoOptions.operator ==(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
 static Kiln.PetTargetPolicy.DefaultHostileFactions.get -> System.Collections.Generic.IReadOnlyList<Kiln.Faction>!
 static Kiln.PetTargetPolicy.operator !=(Kiln.PetTargetPolicy? left, Kiln.PetTargetPolicy? right) -> bool
 static Kiln.PetTargetPolicy.operator ==(Kiln.PetTargetPolicy? left, Kiln.PetTargetPolicy? right) -> bool
@@ -702,8 +738,11 @@ static Kiln.Pets.Of(Kiln.CharacterKey owner) -> System.Collections.Generic.IRead
 static Kiln.Pets.Of(Kiln.PlayerRef player) -> System.Collections.Generic.IReadOnlyList<Kiln.PetSnapshot!>!
 static Kiln.Pets.Release(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
 static Kiln.Pets.Revive(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request, Kiln.ItemSelection? selection = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+static Kiln.Pets.SetFree(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
 static Kiln.Pets.SetHostile(Kiln.CharacterKey a, Kiln.CharacterKey b, bool hostile) -> void
+static Kiln.Pets.SetMaxHealth(Kiln.PlayerRef owner, Kiln.PetId pet, int? maximum, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
 static Kiln.Pets.Summon(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+static Kiln.Pets.SummonInto(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetSummonIntoOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
 static Kiln.PetsClient.Configure(Kiln.PetHudOptions! options) -> void
 static Kiln.PetsClient.Options.get -> Kiln.PetHudOptions!
 static Kiln.PetsClient.Send(Kiln.PetCommand! command) -> System.Threading.Tasks.Task<Kiln.PetCommandAnswer!>!

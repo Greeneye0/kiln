@@ -59,6 +59,26 @@ Kiln.ScreenHandle.ScreenHandle() -> void
 Kiln.ScreenHandle.ScreenHandle(uint Value) -> void
 Kiln.ScreenHandle.Value.get -> uint
 Kiln.ScreenHandle.Value.init -> void
+Kiln.ScreenSlot
+Kiln.ScreenSlot.Age.get -> System.TimeSpan
+Kiln.ScreenSlot.Age.init -> void
+Kiln.ScreenSlot.Equals(Kiln.ScreenSlot other) -> bool
+Kiln.ScreenSlot.Forward.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Position.get -> Kiln.WorldPosition
+Kiln.ScreenSlot.Position.init -> void
+Kiln.ScreenSlot.Right.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Rotation.get -> System.Numerics.Quaternion
+Kiln.ScreenSlot.Rotation.init -> void
+Kiln.ScreenSlot.ScreenSlot() -> void
+Kiln.ScreenSlot.Up.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Velocity.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Velocity.init -> void
+Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Drawn = 0 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.NoSuchSlot = 3 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.NotOnScreen = 2 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Unavailable = 4 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Waiting = 1 -> Kiln.ScreenSlotState
 Kiln.ScreenStatus
 Kiln.ScreenStatus.<Clone>$() -> Kiln.ScreenStatus!
 Kiln.ScreenStatus.Available.get -> bool
@@ -282,6 +302,17 @@ Kiln.VfxParams.TryGet(string! name, out bool value) -> bool
 Kiln.VfxParams.TryGet(string! name, out float value) -> bool
 Kiln.VfxParams.TryGet(string! name, out int value) -> bool
 Kiln.VfxParams.VfxParams() -> void
+Kiln.VfxPoolUse
+Kiln.VfxPoolUse.Deconstruct(out int Running, out int Max, out int Peak) -> void
+Kiln.VfxPoolUse.Equals(Kiln.VfxPoolUse other) -> bool
+Kiln.VfxPoolUse.Max.get -> int
+Kiln.VfxPoolUse.Max.init -> void
+Kiln.VfxPoolUse.Peak.get -> int
+Kiln.VfxPoolUse.Peak.init -> void
+Kiln.VfxPoolUse.Running.get -> int
+Kiln.VfxPoolUse.Running.init -> void
+Kiln.VfxPoolUse.VfxPoolUse() -> void
+Kiln.VfxPoolUse.VfxPoolUse(int Running, int Max, int Peak) -> void
 Kiln.VfxState
 Kiln.VfxState.Failed = 4 -> Kiln.VfxState
 Kiln.VfxState.None = 0 -> Kiln.VfxState
@@ -327,6 +358,15 @@ Kiln.VfxStatus.Thread.init -> void
 Kiln.VfxStatus.Updates.get -> ulong
 Kiln.VfxStatus.Updates.init -> void
 Kiln.VfxStatus.VfxStatus(bool Available, bool Native, bool Guard, bool Controller, bool SystemReady, bool Simulated, uint Registered, uint MapCapacity, int Thread, uint Live, ulong Played, ulong Failed, ulong Refused, ulong Updates, bool Relay, long RelaySent, long RelayReceived) -> void
+Kiln.VfxUsage
+Kiln.VfxUsage.Effects.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Effects.init -> void
+Kiln.VfxUsage.Equals(Kiln.VfxUsage other) -> bool
+Kiln.VfxUsage.Instances.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Instances.init -> void
+Kiln.VfxUsage.Simulating.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Simulating.init -> void
+Kiln.VfxUsage.VfxUsage() -> void
 [KILNX001]Kiln.ScreenTestSeams
 [KILNX001]Kiln.VfxTestSeams
 [KILNX001]static Kiln.ScreenTestSeams.Native(Kiln.ScreenEffect! effect) -> float[]!
@@ -349,6 +389,7 @@ override Kiln.ScreenEffect.GetHashCode() -> int
 override Kiln.ScreenEffect.ToString() -> string!
 override Kiln.ScreenHandle.GetHashCode() -> int
 override Kiln.ScreenHandle.ToString() -> string!
+override Kiln.ScreenSlot.GetHashCode() -> int
 override Kiln.ScreenStatus.Equals(object? obj) -> bool
 override Kiln.ScreenStatus.GetHashCode() -> int
 override Kiln.ScreenStatus.ToString() -> string!
@@ -366,9 +407,11 @@ override Kiln.VfxLayout.ToString() -> string!
 override Kiln.VfxParameterInfo.Equals(object? obj) -> bool
 override Kiln.VfxParameterInfo.GetHashCode() -> int
 override Kiln.VfxParameterInfo.ToString() -> string!
+override Kiln.VfxPoolUse.GetHashCode() -> int
 override Kiln.VfxStatus.Equals(object? obj) -> bool
 override Kiln.VfxStatus.GetHashCode() -> int
 override Kiln.VfxStatus.ToString() -> string!
+override Kiln.VfxUsage.GetHashCode() -> int
 static Kiln.Offset.operator !=(Kiln.Offset left, Kiln.Offset right) -> bool
 static Kiln.Offset.operator ==(Kiln.Offset left, Kiln.Offset right) -> bool
 static Kiln.ScreenColor.TryParse(string! text, out (float R, float G, float B) rgb) -> bool
@@ -387,6 +430,8 @@ static Kiln.ScreenEffects.Status() -> Kiln.ScreenStatus!
 static Kiln.ScreenEffects.Stop(Kiln.ScreenHandle h, bool immediate = false) -> void
 static Kiln.ScreenHandle.operator !=(Kiln.ScreenHandle left, Kiln.ScreenHandle right) -> bool
 static Kiln.ScreenHandle.operator ==(Kiln.ScreenHandle left, Kiln.ScreenHandle right) -> bool
+static Kiln.ScreenSlot.operator !=(Kiln.ScreenSlot left, Kiln.ScreenSlot right) -> bool
+static Kiln.ScreenSlot.operator ==(Kiln.ScreenSlot left, Kiln.ScreenSlot right) -> bool
 static Kiln.ScreenStatus.operator !=(Kiln.ScreenStatus? left, Kiln.ScreenStatus? right) -> bool
 static Kiln.ScreenStatus.operator ==(Kiln.ScreenStatus? left, Kiln.ScreenStatus? right) -> bool
 static Kiln.ScreenVignette.implicit operator Kiln.ScreenVignette!(float amount) -> Kiln.ScreenVignette!
@@ -401,11 +446,13 @@ static Kiln.Vfx.IsPlaying(Kiln.VfxHandle h) -> bool
 static Kiln.Vfx.Layout(Kiln.VfxId vfx) -> Kiln.VfxLayout?
 static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult
 static Kiln.Vfx.MoveAvailable.get -> bool
+static Kiln.Vfx.ParametersOf(Kiln.VfxHandle h) -> uint[]?
 static Kiln.Vfx.PlayAt(Kiln.VfxId vfx, Kiln.WorldPosition at, System.Numerics.Quaternion? rotation = null, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.Vfx.PlayFor(Kiln.EntityId player, Kiln.VfxId vfx, Kiln.WorldPosition at, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null) -> Kiln.VfxHandle
 static Kiln.Vfx.PlayOn(Kiln.VfxId vfx, Kiln.EntityId entity, Kiln.Slot slot = Kiln.Slot.Root, Kiln.Offset offset = default(Kiln.Offset), Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.Vfx.Preload(Kiln.VfxId vfx) -> void
 static Kiln.Vfx.ResourceBudget.get -> Kiln.CapacityQueryResult!
+static Kiln.Vfx.ScreenSlotOf(Kiln.EntityId body, Kiln.Slot slot, out Kiln.ScreenSlotState state, System.Numerics.Vector3 offset = default(System.Numerics.Vector3)) -> Kiln.ScreenSlot?
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, Kiln.Color value) -> void
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, System.Numerics.Vector3 value) -> void
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, float value) -> void
@@ -415,6 +462,15 @@ static Kiln.Vfx.Status() -> Kiln.VfxStatus!
 static Kiln.Vfx.StatusJson() -> string!
 static Kiln.Vfx.Stop(Kiln.VfxHandle h, bool immediate = false) -> void
 static Kiln.Vfx.StopAll(bool immediate = false) -> int
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out Kiln.Color value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.Quaternion value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.Vector2 value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.Vector3 value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.Vector4 value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out bool value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out float value) -> bool
+static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out int value) -> bool
+static Kiln.Vfx.Usage.get -> Kiln.VfxUsage?
 static Kiln.VfxCarried.ParametersOf(Kiln.EntityId entity) -> uint[]?
 static Kiln.VfxCarried.SetParameter(Kiln.EntityId entity, string! name, Kiln.Color value) -> System.Threading.Tasks.Task<Kiln.WorldWriteResult!>!
 static Kiln.VfxCarried.SetParameter(Kiln.EntityId entity, string! name, System.Numerics.Vector3 value) -> System.Threading.Tasks.Task<Kiln.WorldWriteResult!>!
@@ -444,8 +500,12 @@ static Kiln.VfxInfo.operator !=(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool
 static Kiln.VfxInfo.operator ==(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool
 static Kiln.VfxParameterInfo.operator !=(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool
 static Kiln.VfxParameterInfo.operator ==(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool
+static Kiln.VfxPoolUse.operator !=(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
+static Kiln.VfxPoolUse.operator ==(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
 static Kiln.VfxStatus.operator !=(Kiln.VfxStatus? left, Kiln.VfxStatus? right) -> bool
 static Kiln.VfxStatus.operator ==(Kiln.VfxStatus? left, Kiln.VfxStatus? right) -> bool
+static Kiln.VfxUsage.operator !=(Kiln.VfxUsage left, Kiln.VfxUsage right) -> bool
+static Kiln.VfxUsage.operator ==(Kiln.VfxUsage left, Kiln.VfxUsage right) -> bool
 static readonly Kiln.ScreenHandle.None -> Kiln.ScreenHandle
 static readonly Kiln.Vfx.UntilStopped -> System.TimeSpan
 static readonly Kiln.VfxHandle.None -> Kiln.VfxHandle
@@ -457,5 +517,11 @@ virtual Kiln.ScreenEffect.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.Offset.Equals(object obj) -> bool
 ~override Kiln.Offset.ToString() -> string
 ~override Kiln.ScreenHandle.Equals(object obj) -> bool
+~override Kiln.ScreenSlot.Equals(object obj) -> bool
+~override Kiln.ScreenSlot.ToString() -> string
 ~override Kiln.VfxHandle.Equals(object obj) -> bool
 ~override Kiln.VfxId.Equals(object obj) -> bool
+~override Kiln.VfxPoolUse.Equals(object obj) -> bool
+~override Kiln.VfxPoolUse.ToString() -> string
+~override Kiln.VfxUsage.Equals(object obj) -> bool
+~override Kiln.VfxUsage.ToString() -> string

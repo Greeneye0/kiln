@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 1 of 5
+# Native ABI rows (mod API 0.2.74): part 1 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -158,7 +158,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attachments.h `KilnAttachmentsApi.watch` @48 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `0.2.58` — Optional tail.
-- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `upcoming` — Optional tail, since 0.2.0-dev.33.28.
+- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `0.2.74` — Optional tail, since 0.2.0-dev.33.28.
 ### KilnAttachmentPointsApi — 16 bytes
 - kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `0.2.58` — Read-only, tick thread.
 
@@ -184,11 +184,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.status_json` @96 — Diagnostics as JSON (status, live handles, the game's SoundStart threads). out_len gets the full length.
 - kiln_audio.h `KilnAudioApi.subscribe_vibration` @104 `0.2.56` — since 0.2.0-dev.32.37 (mod API 0.2.56): the game's vibration sounds (above); check header.size ----...
 - kiln_audio.h `KilnAudioApi.unsubscribe_vibration` @112 `0.2.56`
-- kiln_audio.h `KilnAudioApi.volume` @120 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----...
-- kiln_audio.h `KilnAudioApi.set_pitch` @128 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----...
-- kiln_audio.h `KilnAudioApi.pitch` @136 `upcoming`
-- kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
-- kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `upcoming`
+- kiln_audio.h `KilnAudioApi.volume` @120 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----...
+- kiln_audio.h `KilnAudioApi.set_pitch` @128 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----...
+- kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
+- kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
+- kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes
@@ -268,9 +268,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_camera.h `KilnCameraApi.bind_transport` @64 `0.2.17` — Framework-private: one bridge at a time; the table is copied. unbind after the bridge drained its work.
 - kiln_camera.h `KilnCameraApi.unbind_transport` @72 `0.2.17`
 - kiln_camera.h `KilnCameraApi.transport_ended` @80 `0.2.17` — The client ended a remote lease by itself.
-- kiln_camera.h `KilnCameraApi.lease_info` @88 `upcoming` — The reads of apply, update and end: any owner's lease, any thread.
-- kiln_camera.h `KilnCameraApi.leases_of` @96 `upcoming`
-- kiln_camera.h `KilnCameraApi.kick` @104 `upcoming` — since 0.2.0-dev.33.28 (check header.size >= sizeof(KilnCameraApi)) ---- Pushes the view of a visual lease...
+- kiln_camera.h `KilnCameraApi.lease_info` @88 `0.2.74` — The reads of apply, update and end: any owner's lease, any thread.
+- kiln_camera.h `KilnCameraApi.leases_of` @96 `0.2.74`
+- kiln_camera.h `KilnCameraApi.kick` @104 `0.2.74` — since 0.2.0-dev.33.28 (check header.size >= sizeof(KilnCameraApi)) ---- Pushes the view of a visual lease...
 
 ## services/kiln_caps.h — service `kiln.caps`
 ### KilnCapsApi — 64 bytes

@@ -533,6 +533,7 @@ Kiln.GameDataRegistry.Get(System.Guid guid) -> Kiln.GameDataEntry?
 Kiln.GameDataRegistry.Get(string! key) -> Kiln.GameDataEntry?
 Kiln.GameDataRegistry.Get(uint id) -> Kiln.GameDataEntry?
 Kiln.GameDataRegistry.GetBudget() -> Kiln.CapacityQueryResult!
+Kiln.GameDataRegistry.GetCreatureBudget() -> Kiln.CapacityQueryResult!
 Kiln.GameDataRegistry.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.GameDataEntry!>!
 Kiln.GameDataRegistry.GetRegistration(System.Guid registrationId) -> Kiln.DefinitionRegistrationResult!
 Kiln.GameDataRegistry.IsClone(System.Guid guid) -> bool
@@ -961,6 +962,8 @@ Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.LootItem = 2 -> Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.None = 0 -> Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.PlacingItem = 1 -> Kiln.VoxelMaterialLabelSource
+[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
+[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void
 const Kiln.Content.GameTextsCapability = "content.game_texts" -> string!
 const Kiln.Content.GearCapability = "content.gear" -> string!
 const Kiln.Content.ItemLabelsCapability = "content.item_labels" -> string!

@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 4 of 5
+# Native ABI rows (mod API 0.2.74): part 4 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -56,10 +56,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.overlay_set` @400 `upcoming`
 - kiln_render.h `KilnRenderApi.overlay_clear_owner` @408 `upcoming`
 - kiln_render.h `KilnRenderApi.overlay_status` @416 `upcoming`
-- kiln_render.h `KilnRenderApi.model_colors_set` @424 `upcoming` — colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.model_colors_clear` @432 `upcoming`
-- kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `upcoming`
-- kiln_render.h `KilnRenderApi.model_colors_status` @448 `upcoming`
+- kiln_render.h `KilnRenderApi.model_colors_set` @424 `0.2.74` — colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
+- kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
+- kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
