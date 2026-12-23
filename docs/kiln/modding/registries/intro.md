@@ -29,7 +29,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. The game has one start-up sequence: a mod changes its timing, it cannot add another.
 - Remove: no. The game plays its start-up sequence at every start: it cannot be removed.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
