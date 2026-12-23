@@ -84,16 +84,16 @@ export function focusRest(scope: Element, gone?: string | null): HTMLElement | n
   return pick;
 }
 
-/** Where a control stands for someone outside its scrolling box: one scrolled out of sight is at that box's edge. */
-function atEdge(el: HTMLElement, from: HTMLElement): Box {
+/** A control under the fold of a scrolling box, seen from below that box (a window's last tick box, seen from the
+ *  window's buttons): it stands at the box's lower edge. Anything else stands where it is. */
+function underFold(el: HTMLElement, from: Box): Box {
   const r = el.getBoundingClientRect();
-  let top = r.top;
-  for (let p = el.parentElement; p && !p.contains(from); p = p.parentElement) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
     if (p.scrollHeight <= p.clientHeight || !/auto|scroll/.test(getComputedStyle(p).overflowY)) continue;
     const view = p.getBoundingClientRect();
-    top = Math.max(view.top, Math.min(top, view.bottom - r.height));
+    if (from.top >= view.bottom - 1 && r.bottom > view.bottom) return { left: r.left, right: r.right, top: view.bottom - r.height, bottom: view.bottom };
   }
-  return { left: r.left, right: r.right, top, bottom: top + r.height };
+  return r;
 }
 
 /** Moves focus one step; false when nothing lies that way. */
@@ -102,9 +102,9 @@ export function move(scope: Element, dir: Dir): boolean {
   if (!cur || !scope.contains(cur) || cur === scope || !focusable(cur)) return !!focusFirst(scope);
   const from = cur.getBoundingClientRect();
   const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() }));
-  // nothing that way: then what is scrolled out of sight counts where its box would bring it up (a window's tick box
-  // under the fold is "up" from the window's buttons)
-  const next = nearest(from, items, dir) ?? nearest(from, items.map(({ el }) => ({ el, rect: atEdge(el, cur) })), dir);
+  // nothing above: what is under the fold of a box above comes next
+  const next = nearest(from, items, dir)
+    ?? (dir === "up" ? nearest(from, items.map(({ el }) => ({ el, rect: underFold(el, from) })), dir) : null);
   if (!next) return false;
   byPlayer(() => focusEl(next.el));
   return true;
