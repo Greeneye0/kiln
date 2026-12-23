@@ -3558,12 +3558,19 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                            c.n == failed.n && c.generation == failed.generation);
                 });
                 if (it == chain.end()) continue;
-                const Refusal x{it->mod, it->source, it->stage, it->n, o.field.text() + ": " + o.why + "; this edit was not applied", "",
-                                o.field.registry, o.field.id, o.field.field};
-                res.refused.push_back(x);
-                d.outside.push_back(x);
+                if (!o.why.empty()) {
+                    Refusal x{it->mod, it->source, it->stage, it->n, o.field.text() + ": " + o.why + "; this edit was not applied", "",
+                              o.field.registry, o.field.id, o.field.field};
+                    if (is_raw_field(o.field.field)) {
+                        x.reason = o.why == CLIENT_ONLY_SKIP_REASON ? o.why : raw_refusal(o.field, *it, o.why);
+                        x.field = it->raw, x.raw = true;
+                    }
+                    res.refused.push_back(x);
+                    d.outside.push_back(x);
+                }
                 chain.erase(it);
                 if (!has_registry_row(fo->second)) res.fields.erase(fo);
+                else fo->second.winner = chain.back().who;
                 continue;
             }
             if (o.ok) {

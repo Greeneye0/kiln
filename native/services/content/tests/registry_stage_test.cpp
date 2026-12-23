@@ -1077,6 +1077,30 @@ void raw_paths_at_start(const std::string& dir) {
     check(bad.eff_rc == KILN_OK && json::parse(bad.eff_read).get<uint64_t>() == kinds[2].first,
           "effective read of refused raw path stays at the game value: " + bad.eff_read);
 
+    // a single edit with one valid raw path and one out-of-range raw path: atomic, no half-written entry, one refusal
+    const Start atomic = run("client", {json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                          {"raw", {{"iconDisplaySize", 28}, {"markerId", -1}}}}})},
+                             [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                                 s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                             });
+    check(atomic.markers == game && atomic.report["counts"]["refused"] == 1 &&
+              row_of(atomic.report, "fields", "iconDisplaySize").is_null() && row_of(atomic.report, "fields", "markerId").is_null() &&
+              atomic.eff_rc == KILN_OK && json::parse(atomic.eff_read).get<double>() == 50.0,
+          "multi-path raw edit with one bad path leaves no half-written entry and emits one refusal: size=" +
+              std::to_string(size_of(atomic.markers)) + " refused=" + atomic.report["refused"].dump() +
+              " fields=" + atomic.report["fields"].dump());
+
+    // an earlier valid mod stays intact when a later mod's multi-path raw edit fails on another path
+    const Start keep_earlier = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28)}),
+                                              json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                                {"raw", {{"iconDisplaySize", 99}, {"markerId", -1}}}}})});
+    const json kept_row = row_of(keep_earlier.report, "fields", "iconDisplaySize");
+    check(size_of(keep_earlier.markers) == 28.0f && keep_earlier.report["counts"]["refused"] == 1 &&
+              kept_row.is_object() && kept_row["result"].get<double>() == 28.0 && kept_row.value("winner", "") == "m0" &&
+              row_of(keep_earlier.report, "fields", "markerId").is_null(),
+          "earlier valid raw edit survives when a later multi-path raw edit fails: size=" +
+              std::to_string(size_of(keep_earlier.markers)) + " fields=" + keep_earlier.report["fields"].dump());
+
     // the player's own game's registry: a dedicated server skips the path and says so
     const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});
     const json sk = row_of(away.report, "skipped", "iconDisplaySize");
