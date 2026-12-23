@@ -10,6 +10,12 @@
     { "op": "graph", "name": "lidLeaf", "skeleton": "rig", "furniture": { "kind": "lid", "closed": "shut", "leaf": "L", "lid": { "open": "out", "opened": "away", "close": "in" } } },
     { "op": "graph", "name": "noClose", "skeleton": "rig", "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away" } } },
     { "op": "graph", "name": "both", "skeleton": "rig", "states": { "shut": { "clip": "shut" } },
+      "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "feet", "skeleton": "rig", "feet": { "legs": [ [ "L", "R" ] ] },
+      "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "drop", "skeleton": "rig", "layers": [ { "name": "drop", "clip": "in", "overlay": "0x33b60461" } ],
+      "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "layerStates", "skeleton": "rig", "layers": [ { "name": "drop", "states": { "shut": { "clip": "in" } } } ],
       "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } }
   ]
 }

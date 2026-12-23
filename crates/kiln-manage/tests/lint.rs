@@ -450,6 +450,26 @@ fn player_states_files_are_known() {
     assert!(r.diagnostics.iter().any(|d| d.code == "KL107" && d.pointer.as_deref() == Some("/states/a/speed")), "{}", r.to_text());
 }
 
+/// An animation's "feet" (the game's foot solver, since 0.2.0-dev.33.28) is a word the lint knows, its settings the game's fields.
+#[test]
+fn animation_feet_are_known() {
+    let dir = tmp("feet");
+    let block = |feet: &str| format!(r#"{{"format": 1, "animations": {{"horse-moves": {{"clips": "horse.glb", "idle": "Idle", "feet": {feet}}}}}}}"#);
+    let said = |feet: &str| refuses(&lint_as(&dir, "blocks/horse.json", &block(feet)), &[]);
+    let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"], "strength": "hooves",
+        "settings": {"raycastSettings": {"startOffset": 0.5}, "computeSettings": {"heightDifferenceSettings": {"maxFootHeightDifferenceAllowedStand": 1}}}}"#;
+    assert_eq!(said(good), Vec::<String>::new());
+    for bad in [
+        r#"{"legs": [["thigh", "toe"]], "toes": 4}"#,
+        r#"{"legs": [["thigh"]]}"#,
+        r#"{"off": ["jump"]}"#,
+        r#"{"legs": [["thigh", "toe"]], "settings": {"raycastSettings": {"startOfset": 1}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "settings": {"raycastSettings": {"updateRate": 300}}}"#,
+    ] {
+        assert!(!said(bad).is_empty(), "{bad}");
+    }
+}
+
 /// The player-states reader (tools/animcook/anicook/playerstates.py; native/services/playeranim/states.cpp ports it) refuses
 /// exactly the player-states files kiln lint refuses: the fixture case's, the repository's, and a few made for the dialect.
 #[test]

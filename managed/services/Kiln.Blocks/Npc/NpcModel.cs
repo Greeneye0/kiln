@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Creatures and NPCs as blocks: a body, how it moves, how it sees, what it does. Each part is a block of its own, inline or defined once and named, and
 // the premades (Bodies.Vukah, Animations.Vukah, AIs.Vukah, Behaviours.VukahMelee) are plain instances of them. docs/kiln/modding/npc-blocks.md.
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -188,7 +189,8 @@ public static class Blends
     internal static string Number(double d) => d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(System.Globalization.CultureInfo.InvariantCulture) : d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>An animation played over the states: always, or each time an overlay fires (the engine fires <c>hit</c> on a hit reaction).</summary>
+/// <summary>An animation played over the states: always, each time an overlay fires (the engine fires <c>hit</c> on a hit reaction), or one of its own
+/// per state (<see cref="States"/>).</summary>
 public sealed record LayerBlock
 {
     /// <summary>A name for the layer.</summary>
@@ -212,6 +214,28 @@ public sealed record LayerBlock
     public double? FadeIn { get; init; }
     /// <summary>Seconds it fades out over.</summary>
     public double? FadeOut { get; init; }
+    /// <summary><c>override</c>: it replaces what plays; <c>additive</c>: it adds to it, and needs <see cref="Reference"/>. Without one: additive
+    /// with a reference, else override. Since 0.2.0-dev.33.28.</summary>
+    public string? Mode { get; init; }
+    /// <summary>Plays again from the start when its animation ends. Without one it plays once. With <see cref="States"/> each entry says it
+    /// itself. Since 0.2.0-dev.33.28.</summary>
+    public bool? Loop { get; init; }
+    /// <summary>An animation or blend of its own for states of this animation, in place of <see cref="Clip"/>, <see cref="Blend"/> and
+    /// <see cref="Overlay"/>. A state that is not named shows what plays below the layer. The layer changes over when the body does, over that
+    /// state's <see cref="Kiln.Clip.BlendIn"/> and <see cref="Kiln.Clip.BlendCurve"/>, or the entry's own where it says one. Since 0.2.0-dev.33.28.
+    /// <code>new LayerBlock
+    /// {
+    ///     Name = "tail", Bones = ["tail_1", "tail_2"],
+    ///     States = new Dictionary&lt;AnimState, Clip&gt;
+    ///     {
+    ///         [AnimState.Idle] = new Clip("tail_flick") { Loop = true },
+    ///         ["slam"] = "tail_up",
+    ///     },
+    /// }</code></summary>
+    public IDictionary<AnimState, Clip>? States { get; init; }
+    // "events" of the layer's clip: the cook writes them into the clip, the game has no use for them here (as on a state's clip)
+    [JsonInclude, JsonPropertyName("events")]
+    internal System.Text.Json.JsonElement? Events { get; init; }
 }
 
 // -------------------------------------------------------------------------------------------------- animation -----
@@ -240,6 +264,9 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public RetargetBlock? Retarget { get; init; }
     /// <summary>A game creature whose graph this is (the premades).</summary>
     public string? Template { get; init; }
+    /// <summary>The game's own foot solver under the creature: its feet stand on the ground that is there (since 0.2.0-dev.33.28). The cook reads
+    /// it into the graph, and the creature's template gets the solver's component by itself. Needs clips of your own.</summary>
+    public FeetBlock? Feet { get; init; }
 
     /// <summary>The clip the engine's Idle state plays. Needed on an animation of your own.</summary>
     public Clip? Idle { get; init; }
@@ -293,6 +320,23 @@ public static class Animations
     /// <summary>A villager's graph: the fisher trader's.</summary>
     public static readonly AnimationBlock Villager = Fisher with { Key = "villager" };
     internal static readonly AnimationBlock[] All = [Vukah, Scavenger, Fisher, Villager];
+}
+
+/// <summary>A creature's feet for the game's foot solver (<see cref="AnimationBlock.Feet"/>, since 0.2.0-dev.33.28). Kiln's cook reads it from
+/// <c>blocks/*.json</c>; "Foot solvers" in the animation docs says what each word means and what a rig needs.</summary>
+public sealed record FeetBlock
+{
+    /// <summary>Each leg: its joints from the one the solver starts with down to the foot, <c>["thigh_L", "shin_L", "toe_L"]</c>.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Legs { get; init; } = [];
+    /// <summary>Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: <c>{ "hoof_L": "toe_L" }</c>.</summary>
+    public IReadOnlyDictionary<string, string>? Along { get; init; }
+    /// <summary>States in which the solver rests, such as a jump.</summary>
+    public IReadOnlyList<string>? Off { get; init; }
+    /// <summary>A number of your own that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0, so set it when the
+    /// creature appears. Left out: all of it, always.</summary>
+    public string? Strength { get; init; }
+    /// <summary>The game's <c>FeetIKSettings</c>, field by field; what you leave out is Kiln's for a four-legged creature.</summary>
+    public JsonObject? Settings { get; init; }
 }
 
 // ------------------------------------------------------------------------------------------------------- bodies -----

@@ -33,7 +33,7 @@ LEAF_SLOT = "Chest"  # the slot the solid leaf of the game's single doors hangs 
 # keen::animationgraph::StateId GUIDs: ToggleAnimation and DirectionalInteraction of every storage chest and door of the game name these
 STATES = {"shut": "48775f5b-13ed-442a-9c6e-cec65ae16342", "lid": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
           "front": "bcf39dc8-d81e-450a-a77d-3b626d4106c4", "back": "03deda2f-3d10-4127-96bb-12d438533e4f"}
-NOT_WITH = ("states", "entry", "raw", "flightRoles")
+NOT_WITH = ("states", "entry", "raw", "flightRoles", "feet")
 MOVES_DEG, MOVES_M = 1.0, 0.01  # less than this is a leaf that stands still
 JUMP_DEG, JUMP_M, JUMP_SCALE = 1.0, 0.005, 0.01  # more than this between two clips that follow each other is told
 
@@ -52,6 +52,9 @@ def check(step):
     both = [k for k in NOT_WITH if k in step]
     if both:
         raise bad("", f"makes the states itself: leave out {', '.join(both)}")
+    for ls in step.get("layers") or []:
+        if isinstance(ls, dict) and "states" in ls:
+            raise bad("", f"layer {ls.get('name')!r} has \"states\", and a lid or a door has no states of your own to name: give the layer a clip or a blend")
     if not isinstance(f, dict):
         raise bad("", "expected an object")
     kind = f.get("kind")
@@ -165,8 +168,7 @@ class Compiler(G.Compiler):
                       n.transition(f"close.{w}", opened, close, blend, n.id_equals_any(f"cond.{w}.leaves", STATE_INPUT, others)),
                       n.transition(f"closed.{w}", close, closed, min(blend, t_close), auto=True)]
         top = n.machine("sm", self.name, states, closed, transitions=trans)
-        for ls in self.spec.get("layers") or []:
-            top = self.layer(top, ls)
+        top = self.with_layers(top)
         self.moving_leaves(f, ways)
         self.jumps(f, ways)
         return self.finish(top, "shut", False, slots)

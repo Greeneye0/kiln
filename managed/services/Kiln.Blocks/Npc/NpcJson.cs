@@ -67,6 +67,9 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         public bool? Timed { get; init; }
         public string? Reference { get; init; }
         public IReadOnlyList<string>? Bones { get; init; }
+        // the cook writes them into the clip (tools/animcook/anicook/blocks.py); the game has no use for them here
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public JsonElement? Events { get; init; }
     }
 
     public override Clip? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)

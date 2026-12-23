@@ -1,4 +1,5 @@
-"""The examples of docs/kiln/modding/make-a-creature.md and creature-turns.md cook, with stand-in figures for the reader's files.
+"""The examples of docs/kiln/modding/make-a-creature.md, creature-turns.md and the layer with states of animations.md cook, with
+stand-in figures for the reader's files.
 No game: skeletons, clips and graphs; a model needs the game and is left out (--no-dispatch)."""
 import json
 import re
@@ -19,6 +20,12 @@ DOCS = ROOT / "docs" / "kiln" / "modding"
 
 def examples(page):
     return [json.loads(m) for m in re.findall(r"^```json\n(.*?)^```", (DOCS / page).read_text(encoding="utf-8"), re.M | re.S)]
+
+
+def example(page, heading):
+    """The first ```json block below a heading (other blocks of the page are fragments)."""
+    text = (DOCS / page).read_text(encoding="utf-8").split(f"\n{heading}\n", 1)[1]
+    return json.loads(re.search(r"^```json\n(.*?)^```", text, re.M | re.S).group(1))
 
 
 def names(v, out):
@@ -54,8 +61,18 @@ def glb(path, clips=None):
                      + struct.pack("<II", len(blob), 0x004E4942) + blob)
 
 
+def elk_legs(path, clips=None):
+    """test_feet's four-legged rig under the names the page gives the elk's joints: every joint on the root, the legs' bones along x."""
+    from test_feet import joints, write_rig
+
+    front, hind = ("arm", "forearm", "frontshank", "fronthoof"), ("thigh", "shin", "hindshank", "hindhoof")
+    name = {f"{p}_{k}": f"{bone}_{side}" for p, side, bones in (("fl", "L", front), ("fr", "R", front), ("hl", "L", hind), ("hr", "R", hind))
+            for k, bone in zip("abcd", bones)}
+    write_rig(path, table=[(name.get(n, n), name.get(up, up), t, q) for n, up, t, q in joints()], clips=sorted(clips or ["idle"]))
+
+
 class DocsExamples(unittest.TestCase):
-    def cook(self, blocks, recipe=None):
+    def cook(self, blocks, recipe=None, figure=glb):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, root, True)
         for d in ("assets", "blocks", "models"):
@@ -63,31 +80,56 @@ class DocsExamples(unittest.TestCase):
         (root / "kiln.mod.json").write_text('{ "id": "elk-mod", "version": "1.0.0" }')
         (root / "blocks" / "elk.json").write_text(json.dumps(blocks))
         (root / "assets" / "cook.json").write_text(json.dumps(recipe or {"format": 1, "tool": "animcook", "out": "cooked", "steps": []}))
-        for body in blocks["bodies"].values():
-            glb(root / body["model"])
+        for body in blocks.get("bodies", {}).values():  # one creature a page: Kiln.Blocks wants its body on the animation's skeleton
+            for anim in blocks["animations"].values():
+                self.assertEqual(body.get("skeleton") or Path(body["model"]).stem, anim.get("skeleton") or Path(anim["clips"]).stem)
+        for body in blocks.get("bodies", {}).values():
+            figure(root / body["model"])
         for a in blocks["animations"].values():
             clips = set()
             for field, v in a.items():
                 if field == "states":
                     for state in v.values():
                         names(state, clips)
+                elif field == "layers":
+                    for ly in v:
+                        names({k: ly[k] for k in ("clip", "blend") if k in ly}, clips)
+                        for entry in [ly.get("reference"), *ly.get("states", {}).values()]:
+                            names(entry, clips)
                 elif field != "clips":
                     names(v, clips)
-            glb(root / a["clips"], clips)
+            figure(root / a["clips"], clips)
         r = subprocess.run([sys.executable, str(HERE.parent / "animcook.py"), "--no-game", "recipe", str(root / "assets" / "cook.json"),
                             "--update-manifest", "--no-dispatch"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return root, r.stdout
 
     def test_the_creature_of_make_a_creature_cooks(self):
-        blocks, recipe = examples("make-a-creature.md")
+        blocks, _, recipe = examples("make-a-creature.md")
         root, _ = self.cook(blocks)
         self.assertEqual(sorted(p.name for p in (root / "assets" / "cooked").glob("graph_*.bin")), ["graph_elk-moves.bin"])
 
     def test_its_clips_step_with_footfalls_cooks(self):
-        blocks, recipe = examples("make-a-creature.md")
+        blocks, _, recipe = examples("make-a-creature.md")
         root, said = self.cook(blocks, recipe)
         self.assertTrue((root / "assets" / "cooked" / "clip_elk.walk.events.bin").exists(), said)
+
+    def test_the_elk_with_feet_cooks(self):
+        blocks, feet, _ = examples("make-a-creature.md")
+        blocks["animations"]["elk-moves"].update(feet)
+        root, said = self.cook(blocks, figure=elk_legs)
+        info = json.loads((root / "assets" / "cooked" / "elk-moves.graph.json").read_text())
+        self.assertEqual(info["feet"]["count"], 4, said)
+        hung = json.loads((root / "assets" / "cooked" / "elk.skeleton.json").read_text())
+        at = {j["name"]: j for j in hung["joints"]}
+        self.assertEqual(at["forearm_L"]["parent"], at["arm_L"]["index"], "the cook made the legs")
+
+    def test_the_layer_with_states_of_its_own_cooks(self):
+        blocks = example("animations.md", "#### A layer with states of its own")
+        root, said = self.cook(blocks)
+        side = json.loads((root / "assets" / "cooked" / "drake-moves.graph.json").read_text())
+        self.assertTrue((root / "assets" / "cooked" / "graph_drake-moves.bin").exists(), said)
+        self.assertEqual(len(side["floatInputs"]), 1, "the layer's bank; the states here read no number")
 
     def test_the_creature_that_turns_cooks(self):
         (blocks,) = examples("creature-turns.md")

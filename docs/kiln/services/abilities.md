@@ -1670,8 +1670,10 @@ inside a world program). It is Kiln's own synchronous native, registered by the 
     ranges for all mods together): the ranges its own calls asked for last, then the ranges compiled blocks place at
     (most recent first, the last twelve kept), so a player's first cast of another spell finds its range cast; one view
     ray covers the longest, plus a ground ray for each shorter range the view passes;
-  - the cache casts at most 16 rays a step, out of the step's shared 64; the creatures that stop a view cost no ray (one
-    pass over the world's creatures a step, shared by the players cast in it; [Players.AimPoint](player-state.md#aim-point-since-020-dev3237)).
+  - the cache casts at most 16 rays a step, out of the step's shared 64; the creatures that stop a view cost no ray
+    ([Players.AimPoint](player-state.md#aim-point-since-020-dev3237)). The cache asks the world which creatures there are
+    five times a second and reads where those near a view stand in every step it casts, so a creature that just
+    appeared can take up to 0.2 s to stop a view; one that moved is met where it stands.
 - **The first call.** A call for a range nobody asked for before answers 0 until the next step casts it.
 - **The point is the client's camera** ([Trust](player-state.md#aim-point-since-020-dev3237)): a modified client can aim
   through a wall. A program that must not reach past one checks the way itself; Kiln's block teleports do (`sight`),

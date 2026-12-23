@@ -27,7 +27,7 @@ from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
-from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, furniture as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
+from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, feet as FT, furniture as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -36,7 +36,7 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 STEP_KEYS = {
     "skeleton": {"tool", "op", "comment", "name", "gltf", "skin", "root", "guid", "mode"},
     "clips": {"tool", "op", "comment", "skeleton", "gltf", "clips", "tolerance", "retarget"},  # gltf: needed by clips without "from"
-    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture"},
+    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture", "feet"},
 }
 CLIP_KEYS = {"animation", "loop", "rootMotion", "events", "guid", "mode", "tolerance", "comment"} | CO.KEYS
 HIER = "keen::ModelHierarchyResource"
@@ -44,7 +44,7 @@ JOINT_ANIM = "keen::JointAnimation"
 GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
 ACTOR_SEQUENCE = "keen::actor::ActorSequenceResource"
 USED_TYPES = (HIER, JOINT_ANIM, GRAPH, "keen::RootMotionAnimation", "keen::LveAnimation", "keen::AnimationSequenceContainer", "keen::SequenceResource",
-              "keen::anim_graph::BoneMaskResource")
+              "keen::anim_graph::BoneMaskResource", FT.SETTINGS_TYPE)
 
 
 class RecipeError(Exception):
@@ -183,6 +183,7 @@ class Run:
         self.mod = mod_id(self.doc, self.p)
         self.files, self.entries, self.reports = {}, [], []
         self.skeletons, self.clips, self.inputs = {}, {}, {}
+        self.legs_made, self.feet_settings = set(), {}  # skeletons the cook gave legs; solver name -> its settings
         self.side = {"format": 1, "tool": TOOL, "mod": self.mod, "clips": {}}
         for iid, spec in self.doc.get("inputs", {}).items():
             self.inputs[iid] = spec
@@ -220,11 +221,37 @@ class Run:
         sk = K.from_gltf(doc, skin=st.get("skin"), root=st.get("root"))
         guid = st.get("guid") or G.derive(self.mod, "skeleton", name)
         sk.guid = guid
-        raw = self.encode(HIER, sk.value(guid))
+        hung = self.legs_for(name, sk)
+        raw = self.encode(HIER, sk.value(guid) if hung is None else FT.skeleton_value(sk, hung, guid))
         self.emit(f"{name}.skeleton", HIER, guid, raw, st.get("mode", "new"))
-        self.files[f"{self.out}/{name}.skeleton.json"] = json.dumps(sk.to_json(guid), indent=1).encode() + b"\n"
-        self.skeletons[name] = sk
+        self.files[f"{self.out}/{name}.skeleton.json"] = json.dumps((hung or sk).to_json(guid), indent=1).encode() + b"\n"
+        self.skeletons[name] = sk  # as the model has it: clips, layers and slots say where joints stand in the body
         return {"op": "skeleton", "name": name, "guid": guid, "joints": len(sk), "hierarchyHash": f"0x{sk.hierarchy_hash:016x}", "bytes": len(raw), "ok": True}
+
+    def legs_for(self, name, sk):
+        """The skeleton with legs, when a graph of it has "feet" and its joints don't hang that way yet (feet.py); else None. The skeleton is one
+        for all its graphs, so then every one of them makes the same legs."""
+        graphs = [st for _, st in own_steps(self.doc) if st["op"] == "graph" and st.get("skeleton") == name]
+        hung = first = None
+        for st in graphs:
+            if st.get("feet") is None:
+                continue
+            try:
+                made = FT.legs_of(FT.read(st["feet"]), sk)
+            except FT.FeetError as e:
+                raise RecipeError(f"graph {st['name']}: {e}") from e
+            if made is not None:
+                if hung is not None and (made.parents, made.rest) != (hung.parents, hung.rest):
+                    raise RecipeError(f"graph {st['name']}: its \"feet\" hang skeleton {name!r} otherwise than graph {first}'s: one skeleton has one set of legs")
+                hung, first = made, st["name"]
+        if hung is None:
+            return None
+        for st in graphs:
+            if "raw" in st or st.get("feet") is None or FT.legs_of(FT.read(st["feet"]), sk) is None:
+                raise RecipeError(f"graph {st['name']}: graph {first}'s \"feet\" hang the joints of skeleton {name!r} on each other, so every graph of it "
+                                  "needs the same \"feet\" (\"legs\" and \"along\"; \"off\" may differ)" + (": a raw graph has none" if "raw" in st else ""))
+        self.legs_made.add(name)
+        return hung
 
     def skeleton_ref(self, ref):
         if isinstance(ref, str) and ref.startswith("@"):
@@ -416,6 +443,13 @@ class Run:
         guid = st.get("guid") or G.derive(self.mod, "graph", name)
         if isinstance(guid, str) and guid.startswith("@"):
             guid = self.input_guid(guid, GRAPH)
+        feet = None
+        if st.get("feet") is not None:
+            if "raw" in st:
+                raise RecipeError(f"graph {name}: feet: a raw graph is written node by node, the solver with it")
+            feet = FT.read(st["feet"])
+            if FT.legs_of(feet, sk) is not None and st["skeleton"] not in self.legs_made:
+                raise RecipeError(f"graph {name}: feet: the joints don't hang on each other, and {st['skeleton']!r} is not a skeleton this recipe makes")
         if "raw" in st:
             if st.get("flightRoles") is not None:
                 raise RecipeError(f"graph {name}: flightRoles require declared, cooked states")
@@ -425,7 +459,7 @@ class Run:
         else:
             clips = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
             comp = (F.Compiler(self.mod, name, st, sk, clips, self.__dict__.get("clip_sources", {})) if "furniture" in st
-                    else G.Compiler(self.mod, name, st, sk, clips))
+                    else G.Compiler(self.mod, name, st, sk, clips, feet=feet, make_legs=st["skeleton"] in self.legs_made))
             if st.get("flightRoles") is not None:
                 try:
                     B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")
@@ -447,6 +481,8 @@ class Run:
             self.emit(f"mask_{mname}", "keen::anim_graph::BoneMaskResource", mg, self.encode("keen::anim_graph::BoneMaskResource", mv))
         if "furniture" in st:
             info["furniture"] = self.furniture(comp, st, sk, guid, raw)
+        if feet:
+            self.emit_feet_settings(name, feet, value["feetIKSettingsReference"])
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
         return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings", "poses") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
@@ -459,6 +495,15 @@ class Run:
             if (kind, g) in made:  # a skeleton of the game is served by the game
                 parts.append((role, kind, g, made[kind, g]))
         return F.metadata(comp, sk, parts, F.source_hash(self.mod, st, [s for _, s in own_steps(self.doc)], self.inputs, self.dir))
+
+    def emit_feet_settings(self, graph, feet, guid):
+        """The solver's numbers, once for each solver: graphs of one creature share it."""
+        solver = feet["solver"] or graph
+        if solver not in self.feet_settings:
+            self.feet_settings[solver] = feet["settings"]
+            self.emit(f"feet_{solver}", FT.SETTINGS_TYPE, guid, self.encode(FT.SETTINGS_TYPE, feet["settings"]))
+        elif self.feet_settings[solver] != feet["settings"]:
+            raise RecipeError(f"graph {graph}: feet.settings differ from another graph's of the solver {solver!r}: one solver has one set")
 
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]

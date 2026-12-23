@@ -1,5 +1,5 @@
 {
-  "description": "The furniture form of a graph step: a lid and a door pass; a door without its leaf, a lid with a door's fields, a way without its close and furniture beside states are told.",
+  "description": "The furniture form of a graph step: a lid and a door pass; a door without its leaf, a lid with a door's fields, a way without its close, furniture beside states or feet and a layer with states are told.",
   "diagnostics": [
     {
       "code": "KL104",

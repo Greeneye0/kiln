@@ -297,9 +297,16 @@ class Refused(Base):
         self.refused("door", DOOR, r"back\.close: clip 'pushBack' has root motion", clips=dict(clips, pushBack={"animation": "PushBack", "rootMotion": True}))
 
     def test_one_way_to_say_the_states(self):
-        for key, value in (("states", {"a": {"clip": "shut"}}), ("raw", "graph.json"), ("entry", "shut"), ("flightRoles", {})):
+        for key, value in (("states", {"a": {"clip": "shut"}}), ("raw", "graph.json"), ("entry", "shut"), ("flightRoles", {}),
+                           ("feet", {"legs": [["Root", "Lid"]]})):
             with self.subTest(key):
                 self.refused("chest", LID, f"makes the states itself: leave out {key}", **{key: value})
+
+    def test_a_layer_plays_always_or_with_an_overlay(self):
+        self.refused("chest", LID, "layer 'drop' has \"states\", and a lid or a door has no states of your own",
+                     layers=[{"name": "drop", "states": {"shut": {"clip": "lower"}}}])
+        same = {"name": "drop", "mode": "additive", "reference": "shut", "clip": "lower", "overlay": "0x33b60461"}
+        self.refused("chest", LID, "two layers are named 'drop'", layers=[same, same])
 
 
 class Schema(Base):

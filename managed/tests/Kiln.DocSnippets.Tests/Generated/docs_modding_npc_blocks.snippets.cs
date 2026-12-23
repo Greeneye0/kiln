@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_npc_blocks_5
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 422 "docs/kiln/modding/npc-blocks.md"
+#line 424 "docs/kiln/modding/npc-blocks.md"
 public override void OnLoad()
 {
     // every creature of a block of your own
@@ -18,7 +18,7 @@ public override void OnLoad()
     });
 }
 
-// one creature that is there already; Reset(path) in place of Set gives it its template's number back
+// one creature that is there already; .Reset(path) in place of .Set(path, value) gives it its template's number back
 void WadesDeeper(EntityId creature) => Creatures.Of(creature).Ai.Set("Locomotion.waterConfig.minSwimWaterDepth", 1.6);
 #line default
 #pragma warning restore KILN121

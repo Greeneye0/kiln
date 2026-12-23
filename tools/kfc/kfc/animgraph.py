@@ -151,8 +151,9 @@ class Nodes:
     def nid(self, name):
         return fnv1a32((self.prefix + "." + name).encode())
 
-    def _add(self, kind, name, **fields):
-        i = self.nid(name)
+    def _add(self, kind, name, at=None, **fields):
+        """`at`: an id of the caller's own (a foot solver's, which its creature's component names too); else the name's."""
+        i = self.nid(name) if at is None else at
         if i in self.used:
             raise ValueError(f"node id collision: {name} and {self.used[i]}")
         self.used[i] = name
@@ -201,6 +202,19 @@ class Nodes:
                          interpolationSpeed=float(smoothing), keepInputValueFixed=fixed, circularInputValue=circular,
                          allowDirectBlending=False, directBlendingThreshold=90.0, directBlendingDuration=0.3, loop=loop,
                          animationContentAdditive=False, preventFromRest=False)
+
+    def character_to_local(self, name, input_id):
+        """A pose that says where each joint stands in the body, as joints that hang on each other."""
+        return self._add("CharacterToLocalPose", name, inputPoseCS={"value": input_id})
+
+    def post_input(self, name):
+        """In the tree of postProcessRootNode: the pose the main tree finished."""
+        return self._add("PostProcessInput", name)
+
+    def foot_solver(self, node_id, name, chains, input_id, disable=0):
+        """GenericFeetIKSolver: `chains` are the ids of the graph's ikChains, `disable` a node that says when it rests."""
+        return self._add("GenericFeetIKSolver", name, at=node_id, footIKEntries=[{"footIKChainHash": {"value": c}} for c in chains],
+                         inputPose={"value": input_id}, disableIK={"value": disable})
 
     def empty_additive(self, name):
         return self._add("EmptyAdditivePose", name)

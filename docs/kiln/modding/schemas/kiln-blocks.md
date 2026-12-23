@@ -245,20 +245,30 @@ Type: string or object
 
 ## animLayer
 
-Played over the states: always, or on an overlay.
+Played over the states: always, on an overlay, or one animation of its own per state (states).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blend` | [animBlend](#animblend) |  |  |
 | `bones` | array of string |  |  |
 | `clip` | string |  |  |
+| `events` | array of object |  | Events on the clip's timeline, written into the clip: {"at": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28. |
 | `fadeIn` | number |  |  |
 | `fadeOut` | number |  |  |
+| `loop` | boolean |  | Plays again when its animation ends. Default false: it plays once, so a layer that always plays wants true. Since 0.2.0-dev.33.28. |
+| `mode` | `"override"` \| `"additive"` |  | override replaces what plays, additive adds to it and needs reference. Default: additive with a reference, else override. Since 0.2.0-dev.33.28. |
 | `name` | string |  |  |
 | `overlay` | string |  |  |
 | `reference` | string |  |  |
 | `speed` | number |  |  |
+| `states` | object |  | A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28. |
 | `weight` | number |  |  |
+
+## animLayerState
+
+What a layer plays in one state: a glTF animation's name, or { "clip": name, ... }, or { "blend": ... }.
+
+Type: string or object
 
 ## animatedModel
 
@@ -280,6 +290,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `feet` | [animationFeet](#animationfeet) |  |  |
 | `flightRoles` | object |  | Exact cooked state names for native flight animation roles. |
 | `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
@@ -298,6 +309,18 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
+
+## animationFeet
+
+The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See "Foot solvers" in the animation docs. Since 0.2.0-dev.33.28.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together. min items 1 max items 255 |
+| `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
+| `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
 ## animationGait
 

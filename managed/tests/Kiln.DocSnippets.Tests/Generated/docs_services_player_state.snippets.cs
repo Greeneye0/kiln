@@ -25,7 +25,7 @@ if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions")
 
 namespace DocSnippets.docs_services_player_state_4
 {
-#line 171 "docs/kiln/services/player-state.md"
+#line 173 "docs/kiln/services/player-state.md"
 public sealed class SteepGroundJump : Mod
 {
     private IDisposable? _jump;

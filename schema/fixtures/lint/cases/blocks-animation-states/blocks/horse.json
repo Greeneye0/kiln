@@ -12,7 +12,10 @@
         "leap_air": { "clip": "fall", "loop": true },
         "land": { "clip": "land", "then": "Walk" },
         "typo": { "clip": "fall", "then": "jmup_air" }
-      }
+      },
+      "layers": [
+        { "name": "legs", "states": { "jump": "kick", "walk": { "clip": "legs", "loop": true }, "stun": "limp", "Stagger": "limp", "jmup": "kick" } }
+      ]
     }
   },
   "bodies": {
