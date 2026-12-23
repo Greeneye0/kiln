@@ -132,12 +132,14 @@ the whole.
   offered WELCOME when its WELCOME would have to be shortened, and lets the player in when the client has all of it. A 33.x
   client gets one WELCOME.
 - **Later updates** (a channel opened or closed, the language) go the same way. A new channel is not used before the other
-  side has the message that names it.
+  side has the message that names it. What a client changes while its HELLO is on its way in parts goes in one more HELLO
+  after it, however much changed; a channel a mod opens on its own thread is announced at the client's next step.
 - **While it arrives** the peer stays `Connecting`: the server holds it outside the world where kiln.net can hold a Kiln
-  client, the vanilla clock does not run on it, and `PlayerLoginEvent.HasKiln` is true. The hosting player's own game is
-  never held. A transfer gets `handshakeTimeoutSeconds`, at most 20 s; a join's two ways share it. When it runs out, both
-  sides log one line (`... did not arrive whole in 20 s (7985 of 45012 bytes)`), a joining client takes the server for a
-  vanilla one and the server's vanilla rules apply to it. Offering again does not restart a join's clock.
+  client, the vanilla clock does not run on it, and `PlayerLoginEvent.HasKiln` is true. Only that player waits: the others
+  join as they would without it. The hosting player's own game is never held. A transfer gets `handshakeTimeoutSeconds`, at
+  most 20 s; on the server a join's two ways share it, counted from the first OFFER. When it runs out, both sides log one
+  line (`... its Kiln handshake did not arrive whole in 20 s (7985 of 45012 bytes)`), a joining client takes the server for
+  a vanilla one and the server's vanilla rules apply to it. Offering again does not restart a join's clock.
 - **A Kiln 33.x on the other side** gets what it got from 33.28: the shortened frame, with the warnings for what is left
   out (now said when it is known to be left out).
 
@@ -149,6 +151,7 @@ the whole.
 | Parts per PULL | 8 (64 KB) | inside the game transport's packet pool and ack list |
 | Part size | 900 bytes or more, except the last | a whole is at most about 1,200 parts |
 | New wholes a server starts to take | one a second per peer (a later one waits) | offering again and again makes it do no more |
+| WELCOMEs in parts to a player in the game | one on its way, one a second; the last HELLO's answer waits | each is the server's whole pack, and a HELLO is free |
 | PULL again | after 2 s without a part | a lost part costs two seconds |
 | Sending the same bytes again | at most 5 windows per whole, 2 s apart | a repeated PULL cannot make a sender flood |
 | OFFER again | after 3 s, 3 times in all (a joining client: with its HELLO retries) | an offer lost on the way |
