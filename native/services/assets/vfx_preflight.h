@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // KFC4 metadata only, never resource/content payloads. Layout: tools/kfc/kfc/archive.py.
 #pragma once
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "assets.h"
@@ -66,22 +68,42 @@ inline bool read_vfx_census(const std::filesystem::path& path, VfxKeys* out, std
     return true;
 }
 
-// The caller safely copies the original list first. Preserve all distinct original/other-loader keys;
-// if the final merged list would overflow, publish none of our additions. No store lock/ReadGuard inversion.
-inline bool vfx_merge(const std::vector<Key>& original, const std::vector<Key>& added, uint32_t capacity,
-                      std::vector<Key>* out) {
+// The admission limit of a start: the count limit in the game's code (0: this build does not say). A dedicated server has no
+// VFX system and no such code; it takes what a client's larger table can hold, or it would refuse content its clients have.
+inline uint32_t vfx_start_capacity(bool client, int64_t in_code) {
+    if (in_code > 0 && in_code <= (1 << 20)) return static_cast<uint32_t>(in_code);
+    return client ? 2048 : 4096;
+}
+
+// The caller safely copies the original list first. Preserve all distinct original/other-loader keys. The additions go in
+// by whole groups: one that does not fit the room left is left out and the next one is tried. False if any was.
+// No store lock/ReadGuard inversion.
+inline bool vfx_merge_groups(const std::vector<Key>& original, const std::vector<std::vector<Key>>& groups, uint32_t capacity,
+                             std::vector<Key>* out) {
     VfxKeys seen;
     out->clear();
     for (const Key& k : original)
         if (seen.insert(k).second) out->push_back(k);
-    const size_t originals = out->size();
-    for (const Key& k : added)
-        if (seen.insert(k).second) out->push_back(k);
-    if (out->size() > capacity && out->size() != originals) {
-        out->resize(originals);
-        return false;
+    bool all = true;
+    std::vector<Key> add;
+    for (const std::vector<Key>& group : groups) {
+        add.clear();
+        VfxKeys own;
+        for (const Key& k : group)
+            if (!seen.count(k) && own.insert(k).second) add.push_back(k);
+        if (add.empty()) continue;
+        if (out->size() + add.size() > capacity) {
+            all = false;
+            continue;
+        }
+        seen.insert(add.begin(), add.end());
+        out->insert(out->end(), add.begin(), add.end());
     }
-    return true;
+    return all;
+}
+inline bool vfx_merge(const std::vector<Key>& original, const std::vector<Key>& added, uint32_t capacity,
+                      std::vector<Key>* out) {
+    return vfx_merge_groups(original, {added}, capacity, out);
 }
 
 // Capture identities while the snapshot is guarded; resolve mod provenance only after leaving the reader
@@ -93,5 +115,50 @@ inline void vfx_omitted(const ResView& view, const std::vector<Key>& added, cons
     for (const Key& k : added)
         if (!present.count(k))
             if (const Served* sv = view.key(k); sv && sv->is_new) out->push_back({k, sv->registration});
+}
+
+// The additions by mod: the mods whose boot content is required first, then in the order of their first put (the order of
+// `added`).
+inline std::vector<std::vector<Key>> vfx_by_mod(const ResView& view, const std::vector<Key>& added) {
+    struct Group {
+        std::vector<Key> keys;
+        bool required = false;
+    };
+    std::vector<Group> groups;
+    std::unordered_map<std::string, size_t> at;
+    for (const Key& k : added) {
+        const Served* sv = view.key(k);
+        if (!sv) continue;
+        const VfxMod m = vfx_mod_of(*sv);
+        const auto [g, fresh] = at.try_emplace(m.group, groups.size());
+        if (fresh) groups.push_back({{}, m.required});
+        groups[g->second].keys.push_back(k);
+    }
+    std::stable_partition(groups.begin(), groups.end(), [](const Group& g) { return g.required; });
+    std::vector<std::vector<Key>> out;
+    out.reserve(groups.size());
+    for (Group& g : groups) out.push_back(std::move(g.keys));
+    return out;
+}
+
+// What the table's limit left out of one merged list.
+struct VfxTrim {
+    std::vector<std::vector<ResourceRegistration>> mods;  // per left-out mod
+    uint32_t room = 0, left = 0;
+};
+// The game's list: the originals, then every mod's effects that fit, whole mods only.
+inline void vfx_list(const ResView& view, const std::vector<Key>& original, const std::vector<Key>& added, uint32_t capacity,
+                     std::vector<Key>* out, VfxTrim* trim) {
+    *trim = {};
+    const std::vector<std::vector<Key>> groups = vfx_by_mod(view, added);
+    if (vfx_merge_groups(original, groups, capacity, out)) return;
+    const VfxKeys originals(original.begin(), original.end());
+    trim->room = capacity > originals.size() ? capacity - static_cast<uint32_t>(originals.size()) : 0;
+    trim->left = capacity > out->size() ? capacity - static_cast<uint32_t>(out->size()) : 0;
+    std::vector<ResourceRegistration> omitted;
+    for (const std::vector<Key>& group : groups) {
+        vfx_omitted(view, group, *out, &omitted);
+        if (!omitted.empty()) trim->mods.push_back(omitted);
+    }
 }
 }  // namespace ka

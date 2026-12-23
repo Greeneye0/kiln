@@ -16,8 +16,11 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread -I"$h
 # the limits of a mod's blocks/generated/*.json (generated.h)
 g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "$here/test_generated.cpp" -o "$out/test_generated"
 "$out/test_generated"
-
+bash "$here/run_lookup.sh"
 bash "$here/run_held.sh"
+bash "$here/run_expand.sh"
+# the larger table's test mod (mods/tests/vfx-cap-test), as its generator writes it
+python3 -I -B "$here/test_capacity_fixture.py"
 bash "$here/run_model_particle.sh"
 
 bash "$here/run_data_store.sh"

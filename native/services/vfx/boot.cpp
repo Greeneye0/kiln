@@ -32,12 +32,14 @@
 #include "cook/vfxcook.h"
 #include "core.h"
 #include "data_store_hook.h"
+#include "expand_runtime.h"
 #include "generated.h"
 #include "pending.h"
 #include "texture_pool_hook.h"
 #include "pending_cleanup.h"
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
+#include "lookup.h"
 #include "model_particle.h"
 #include "resource_read.h"
 #include "surface.h"
@@ -350,7 +352,8 @@ void add_limited(const fs::path& mod, bool package, const std::wstring& root, co
 }
 
 // Pending replay uses the cooker's existing final-handle containment/reparse checks, with its own quota.
-void add_pending(const fs::path& root, kvb::ModInput* m, kvx_pending::Budget& budget) {
+// `only`: these files of it (kvx_pending::read).
+void add_pending(const fs::path& root, kvb::ModInput* m, kvx_pending::Budget& budget, const std::vector<std::string>* only = nullptr) {
     const auto reject = [&](const fs::path& path, const std::string& why) {
         static std::mutex mu;
         static std::set<fs::path> warned;
@@ -387,7 +390,7 @@ void add_pending(const fs::path& root, kvb::ModInput* m, kvx_pending::Budget& bu
             *why="file changed, could not be read completely, or exceeds JSON depth 64";return false;
         }
         return true;
-    },reject);
+    },reject,only);
     for(auto& [name,text]:files) m->documents.emplace_back("pending/"+name,std::move(text));
 }
 
@@ -448,7 +451,7 @@ bool read_mod(const std::string& dir, const fs::path& pending_root, kvb::ModInpu
             m->documents.emplace_back("boot/" + b.key, b.document.dump());
         }
     kvx_pending::Budget local;
-    add_pending(pending_root,m,pending_budget ? *pending_budget : local);
+    if (!pending_root.empty()) add_pending(pending_root,m,pending_budget ? *pending_budget : local);
     return !m->documents.empty();
 }
 
@@ -772,7 +775,7 @@ void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string&
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
     const auto* vfx = g_api->service ? static_cast<const KilnAssetsVfxApi*>(
         g_api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)) : nullptr;
-    if (vfx && vfx->header.size < sizeof(KilnAssetsVfxApi)) vfx = nullptr;
+    if (vfx && vfx->header.size < offsetof(KilnAssetsVfxApi, set_room_request)) vfx = nullptr;
     for (const kvb::ServedBlob& b : r.blobs) {
         KilnContentHash h{b.hash.size, b.hash.h0, b.hash.h1, b.hash.h2};
         const KilnResult rc = g_assets->blob_override(g_self, &h, b.data.data(), b.data.size());
@@ -979,6 +982,44 @@ ledger::Id id_of(const kvb::Guid& g) {
     return id;
 }
 
+// ---- room for more (expand_runtime.h) ----
+
+// The effects the mods' documents define, their own files' and the ones stored from code. Counted by id (the block's "was",
+// else its name), as the cook takes them: a block that a mod has in a data file and stored from code is one effect in one place.
+// A block refused later only makes the count a little high.
+uint32_t vfx_blocks(const std::vector<kvb::ModInput>& mods) {
+    uint32_t n = 0;
+    for (const kvb::ModInput& m : mods) {
+        std::set<kvb::Guid> ids;
+        for (const auto& [file, text] : m.documents) {
+            const ojson doc = kvb::parse_relaxed(text);
+            if (!doc.is_object() || !doc.contains("vfx") || !doc["vfx"].is_object()) continue;
+            for (auto it = doc["vfx"].begin(); it != doc["vfx"].end(); ++it) {
+                const ojson& block = it.value();
+                const bool was = block.is_object() && block.contains("was") && block["was"].is_string();
+                ids.insert(kvb::block_id(m.id, "vfx", was ? block["was"].get<std::string>() : it.key()));
+            }
+        }
+        n += static_cast<uint32_t>(ids.size());
+    }
+    return n;
+}
+
+// More effects than the stock table holds: the larger one is written before the cook admits against it, and kiln.assets'
+// budget is asked again. `b`: what the budget said so far. `archive_vfx`: the VFX in the archive the game loads, which another
+// loader may have added to; they take room beside the game's own, which is all the budget counts before the game runs.
+void ask_room(const std::vector<kvb::ModInput>& mods, uint32_t archive_vfx, const KilnAssetsVfxApi* assets, KilnOwner self,
+              ledger::Boot* b) {
+    const uint32_t need = std::max(b->game_vfx, archive_vfx) + b->reserved + vfx_blocks(mods);
+    if (need <= b->admission || !assets || !assets->set_capacity) return;
+    const uint32_t room = expansion::room_for(need);
+    if (room <= b->admission || assets->set_capacity(self, room) != KILN_OK) return;
+    KilnAssetsVfxBudget now{};
+    now.size = sizeof now;
+    if (assets->budget(&now) == KILN_OK && now.capacity == room && now.game <= now.capacity && now.reserved <= now.capacity - now.game)
+        b->admission = now.capacity, b->reserved = now.reserved;
+}
+
 }  // namespace
 
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
@@ -1084,6 +1125,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (!diff.empty()) refuse_required(true, false, "this game build changed what Kiln's particle modules are written for (kiln.log says what)");
         if (!material_diff.empty()) refuse_required(false, true, "this game build changed what Kiln's materials are written for (kiln.log says what)");
         g_game = counts_from_game(&lb.b.game_counted);
+        const uint32_t archive_vfx = g_game.vfx;
         std::string vfx_admission_error;
         // In an ordinary start the assets manifests have been read by now. In a boot generation
         // their collector may register more afterward. The asset store enforces the same limit
@@ -1093,7 +1135,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1));
             KilnAssetsVfxBudget budget{};
             budget.size = sizeof budget;
-            if (!budget_api || budget_api->header.size < sizeof(KilnAssetsVfxApi) || !budget_api->budget ||
+            if (!budget_api || budget_api->header.size < offsetof(KilnAssetsVfxApi, set_room_request) || !budget_api->budget ||
                 budget_api->budget(&budget) != KILN_OK || !budget.capacity ||
                 budget.game > budget.capacity || budget.reserved > budget.capacity - budget.game) {
                 vfx_admission_error = "the shared VFX resource count is unavailable; new VFX cannot be admitted";
@@ -1125,6 +1167,12 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             }
             mods.push_back(std::move(m));
         }
+        expansion::note_game(lb.b.game_vfx);
+        if (diff.empty() && vfx_admission_error.empty() && api->side() == KILN_SIDE_CLIENT && core_game() && !core_game()->is_sim())
+            ask_room(mods, archive_vfx,
+                     static_cast<const KilnAssetsVfxApi*>(api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)),
+                     self, &lb.b);
+        lb.b.growable = expansion::growable();
         kvb::CookOptions opt;
         opt.game = g_game;
         opt.game.vfx += lb.b.reserved;
@@ -1643,14 +1691,33 @@ std::string build_name(const uint8_t guid[16]) {
 }
 
 namespace {
-// The builder on one definition from code (define_json, define_vfx_result): `lookup`: a particle may name a material of the
-// mod's data files or one already kept from code, so those are read for it.
-kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
-    if (lookup) {
-        kvb::ModInput all;
-        const fs::path pending_root = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending";
-        if (read_mod(m.dir, pending_root, &all))
-            for (auto& [file, text] : all.documents) m.lookup_documents.push_back(std::move(text));
+std::mutex g_lookup_mu;
+kvx_lookup::Files g_lookup;  // the materials of the last mod's data files that a definition from code named one of
+
+// The builder on one definition from code (define_json, define_vfx_result): a particle may name a material (`named`) of the mod's
+// data files or one already kept from code, so those are read for it. The data files come first: the cook keeps the first of a name.
+kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
+    if (!named.empty()) {
+        const fs::path d = to_path(m.dir);
+        {
+            std::lock_guard lk(g_lookup_mu);
+            m.lookup_documents = g_lookup.of(m.dir, {d / L"blocks", d / L"blocks" / L"generated"}, [](const std::string& dir) {
+                std::vector<std::string> out;
+                kvb::ModInput all;
+                if (read_mod(dir, fs::path(), &all))
+                    for (const auto& [file, text] : all.documents)
+                        if (std::string materials = kvx_lookup::materials_of(kvb::parse_relaxed(text)); !materials.empty()) out.push_back(std::move(materials));
+                return out;
+            });
+        }
+        std::vector<std::string> files;
+        for (const std::string& name : named)
+            if (auto file = kvx_lookup::pending_file(name)) files.push_back(std::move(*file));
+        kvb::ModInput kept;
+        kept.id = m.id;
+        kvx_pending::Budget budget;
+        add_pending(to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending", &kept, budget, &files);
+        for (auto& [file, text] : kept.documents) m.lookup_documents.push_back(std::move(text));
     }
     kvb::CookOptions opt;
     shader_switches(&opt);
@@ -1746,7 +1813,7 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             if (doc.contains("vfx")) only["vfx"] = doc["vfx"];
             if (doc.contains("materials")) only["materials"] = doc["materials"];
             m.documents.emplace_back("code", only.dump());
-            const kvb::CookResult r = cook_code(m, doc.contains("vfx"));
+            const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
             if (r.materials_reused) KV_D("vfx: %s: %u material(s) as the boot build made them (same definition and files)", m.id.c_str(), r.materials_reused);
             result = kvb::report_json(r);
             if (!r.errors.empty() || !r.refused_mods.empty()) rc = KILN_ERR_INVALID_ARGUMENT;
@@ -1928,7 +1995,7 @@ KilnResult build_define_vfx_result(KilnOwner owner, KilnStr name, KilnStr json, 
             only["vfx"][block_name] = doc["block"];
             m.documents.emplace_back("code", only.dump());
             // the same validation and builder as a blocks file; a block it refuses is a bad argument, as for define_json
-            const kvb::CookResult r = cook_code(m, true);
+            const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
             const auto built = std::find_if(r.blocks.begin(), r.blocks.end(), [&](const kvb::BuiltBlock& b) { return b.name == block_name; });
             if (!r.errors.empty()) bad(r.errors.front());
             else if (!r.refused_mods.empty()) bad(r.refused_mods.front());

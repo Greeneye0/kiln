@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -315,6 +316,164 @@ void use_lines() {
     check(said == 8, "an eighth at a time fills the 8 lines and no more");
 }
 
+// The VFX table Kiln makes for 4,096 (expand_runtime.h): 33.28's store and watch were written for 2,048 places.
+void larger_table() {
+    check(ds::plan(owners(), true).blocks == 0x800 && ds::plan(owners(), true, 2048).blocks == 0x800, "2,048 places: the game's blocks");
+    check(ds::plan(owners(), true, 4096).blocks == 0x1000, "4,096 places: a block for each");
+    check(ds::plan(owners(), false, 4096).blocks == 0x800 && ds::plan(ds::sum({}), true, 4096).blocks == 0x800,
+          "a store that is not grown keeps them");
+    {
+        // 2,485 effects of More Spells' average size: more than one store holds
+        const ds::Plan p = ds::plan(ds::sum(of("Big", 2485 * 1672, 2485)), true, 4096);
+        check(p.need.effects == 2485 && p.size == ds::kMaxSize && ds::hold_limit(p) == 3584 * KiB, "2,485 effects: the store at its cap");
+        same(ds::boot_line(p),
+             "effect data: the game's 512 KiB and 4058 KiB of mods (Big 4058) in a store of 4096 KiB with room for 4096 effects at once. One "
+             "store holds 4096 KiB at most: 474 KiB load when they first play",
+             "what does not stay loaded is said once");
+    }
+    uint64_t pending[4096 / 64] = {};
+    const auto set = [&](uint32_t i, bool on) {
+        pending[i / 64] = on ? pending[i / 64] | uint64_t{1} << (i % 64) : pending[i / 64] & ~(uint64_t{1} << (i % 64));
+    };
+    const ds::Use use = use_of(1024 * KiB, 400 * KiB, 100, 100, 0);
+    const auto nothing = [](uint32_t) { return 0u; };
+    ds::Watch watch;
+    watch.hold(0);
+    set(3000, true);
+    check(!watch.tick(0, use, pending, {3000}, nothing).ready, "a held effect past 2,048 that is pending: not ready");
+    set(3000, false);
+    check(watch.tick(1000, use, pending, {3000}, nothing).ready, "ready once it is not");
+    set(4095, true);
+    watch.tick(2000, use, pending, {3000}, nothing);
+    const auto said = watch.tick(3500, use, pending, {3000}, nothing);
+    check(said.late.size() == 1 && said.late[0].index == 4095, "and a late one there is said");
+}
+
+// ---- what the watch reads ----
+// The game's memory: VFX systems and their sets of pending bits, each a block of its own. A read that leaves its block fails, as one of
+// memory that is not there does (game.cpp seh_read), and is remembered.
+struct Memory {
+    std::map<uintptr_t, std::vector<uint8_t>> blocks;
+    std::vector<uintptr_t> order;  // the addresses read, in order
+    size_t most_pending = 0;       // the most bytes read from a set of pending bits
+    uintptr_t unreadable = 0;
+    bool left = false;
+
+    bool read(uintptr_t a, void* out, size_t n) {
+        order.push_back(a);
+        if (a == unreadable) return false;
+        for (const auto& [from, bytes] : blocks) {
+            if (a < from || a >= from + bytes.size()) continue;
+            if (n > bytes.size() - (a - from)) return left = true, false;
+            if (from >= kSets) most_pending = std::max(most_pending, n);
+            std::memcpy(out, bytes.data() + (a - from), n);
+            return true;
+        }
+        return false;
+    }
+    template <class T>
+    void put(uintptr_t a, T v) {
+        for (auto& [from, bytes] : blocks)
+            if (a >= from && a + sizeof v <= from + bytes.size()) std::memcpy(bytes.data() + (a - from), &v, sizeof v);
+    }
+    static constexpr uintptr_t kSets = 0x700000000;
+};
+constexpr uintptr_t kSystem = 0x600000000, kSet = Memory::kSets;
+// Offsets of client 27410447, by hand: the test must not take them from the code under test.
+constexpr ds::UseLayout kAt{0x1c60, 0x2130, 0x20f8, 0x2100, 0x800};
+
+// A VFX system with its store and a table of `places`, as the game leaves it.
+void make_system(Memory* m, uintptr_t sys, uintptr_t set, uint64_t places) {
+    m->blocks[sys].assign(0x2200, 0);
+    m->blocks[set].assign(places / 8, 0);
+    const uint32_t numbers[] = {1024 * KiB, 0x1000, 600 * KiB, 424 * KiB, 120, 130};
+    for (size_t i = 0; i < std::size(numbers); ++i) m->put(sys + 0x1c68 + 4 * i, numbers[i]);
+    m->put(sys + 0x2130, uint32_t{7});
+    m->put(sys + 0x20f8, uint64_t{set});
+    m->put(sys + 0x2100, places);
+}
+void set_pending(Memory* m, uintptr_t set, uint32_t index) { m->put(set + index / 64 * 8, uint64_t{1} << (index % 64)); }
+bool pending(const ds::Use& use, uint32_t index) { return (use.pending[index / 64] >> (index % 64)) & 1; }
+
+void reading() {
+    const auto read = [](Memory& m, ds::Use* out, uintptr_t sys = kSystem, const ds::UseLayout& at = kAt) {
+        m.order.clear(), m.most_pending = 0, m.left = false;
+        return ds::read_use([&m](uintptr_t a, void* to, size_t n) { return m.read(a, to, n); }, sys, at, out);
+    };
+    {
+        Memory m;
+        make_system(&m, kSystem, kSet, 2048);
+        set_pending(&m, kSet, 2047);
+        ds::Use use;
+        check(read(m, &use) && use.size == 1024 * KiB && use.free == 600 * KiB && use.used == 424 * KiB && use.effects == 120 && use.most == 130 &&
+                  use.idle == 7,
+              "the store's numbers are read from their places");
+        check(pending(use, 2047) && m.most_pending == 256 && !m.left, "the game's table: its 2,048 pending bits and no byte more");
+        // The game writes a new set's pointer first and its count after it: read the other way round, a count is never larger than the set.
+        const auto count = std::find(m.order.begin(), m.order.end(), kSystem + 0x2100), pointer = std::find(m.order.begin(), m.order.end(), kSystem + 0x20f8);
+        check(count != m.order.end() && pointer != m.order.end() && count < pointer, "the count is read before the pointer");
+    }
+    {
+        Memory m;
+        make_system(&m, kSystem, kSet, 4096);
+        set_pending(&m, kSet, 2048), set_pending(&m, kSet, 4095);
+        ds::Use use;
+        check(read(m, &use) && pending(use, 2048) && pending(use, 4095) && !pending(use, 2047) && m.most_pending == 512, "the larger table: all 4,096");
+        m.put(kSystem + 0x2100, uint64_t{0});  // the pointer is there, its count not yet
+        ds::Use early;
+        check(read(m, &early) && !pending(early, 2048) && m.most_pending == 256, "a set that is being made: the game's number of bits");
+        m.put(kSystem + 0x2100, uint64_t{0x123456789});
+        check(read(m, &early) && m.most_pending == 256, "a count that is none: the same");
+        m.put(kSystem + 0x2100, uint64_t{4096});
+        m.unreadable = kSystem + 0x2100;
+        check(read(m, &early) && m.most_pending == 256, "a count that cannot be read: the same");
+        m.unreadable = 0;
+        ds::UseLayout old = kAt;
+        old.pending_count = -1;
+        check(read(m, &early, kSystem, old) && m.most_pending == 256, "a build that does not say where the count is: the same");
+    }
+    {
+        Memory m;  // another loader's table
+        make_system(&m, kSystem, kSet, 8192);
+        set_pending(&m, kSet, 4095), set_pending(&m, kSet, 4096);
+        ds::Use use;
+        check(read(m, &use) && pending(use, 4095) && m.most_pending == 512, "a table of 8,192: as many as the watch covers");
+    }
+    {
+        // the renderer made again: its new system answers, and the old one no more once the game has emptied it
+        Memory m;
+        make_system(&m, kSystem, kSet, 4096), make_system(&m, kSystem + 0x10000, kSet + 0x10000, 4096);
+        set_pending(&m, kSet, 5), set_pending(&m, kSet + 0x10000, 3000);
+        ds::Use use;
+        check(read(m, &use, kSystem + 0x10000) && pending(use, 3000) && !pending(use, 5), "a second system: its own bits");
+        m.put(kSystem + 0x20f8, uint64_t{0}), m.put(kSystem + 0x2100, uint64_t{0});
+        ds::Use was;
+        was.idle = 99;
+        check(!read(m, &was) && was.idle == 99, "a system the game has taken apart: no answer, and nothing is changed");
+        check(std::find(m.order.begin(), m.order.end(), uintptr_t{0}) == m.order.end(), "and its set, which is gone, is not looked for");
+        check(!read(m, &was, 0) && m.order.empty(), "no system at all: nothing is read");
+        check(!read(m, &was, 0x500000000) && was.idle == 99, "a system that is gone: no answer");
+    }
+    {
+        Memory m;
+        make_system(&m, kSystem, kSet, 4096);
+        m.blocks.erase(kSet);
+        ds::Use was;
+        check(!read(m, &was), "pending bits that are gone: no answer");
+        make_system(&m, kSystem, kSet, 4096);
+        for (size_t i = 0; i < 6; ++i) m.put(kSystem + 0x1c68 + 4 * i, uint32_t{0});  // the game makes the store after the table
+        check(!read(m, &was), "a store that is not made yet: no answer");
+        make_system(&m, kSystem, kSet, 4096);
+        m.put(kSystem + 0x1c68, uint32_t{8192 * KiB});
+        check(!read(m, &was), "a size no store has: no answer");
+        m.put(kSystem + 0x1c68, uint32_t{1024 * KiB}), m.put(kSystem + 0x1c68 + 12, uint32_t{1025 * KiB});
+        check(!read(m, &was), "more in use than there is: no answer");
+        m.put(kSystem + 0x1c68 + 12, uint32_t{424 * KiB});
+        m.unreadable = kSystem + 0x2130;
+        check(!read(m, &was), "one number that cannot be read: no answer");
+    }
+}
+
 std::vector<std::string> warnings() {
     const ds::Need two = [] {
         auto v = of("More Spells", 386048);
@@ -362,6 +521,8 @@ int main(int argc, char** argv) {
     ready();
     late();
     use_lines();
+    larger_table();
+    reading();
     doctor(argc > 1 ? argv[1] : "");
     std::printf("data-store-test: %s\n", g_failed ? "FAILED" : "all passed");
     return g_failed ? 1 : 0;
