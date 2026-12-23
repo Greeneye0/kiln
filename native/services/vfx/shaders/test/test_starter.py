@@ -82,6 +82,18 @@ class Interface(unittest.TestCase):
             self.assertLess(len(code), 60_000)
 
 
+class Numbers(unittest.TestCase):
+    def test_no_shipped_module_asks_isnan_or_isinf(self):
+        # A driver's compiler may drop both (OpIsNan 156, OpIsInf 157): the modules test a number by comparison.
+        for path in sorted(BUILD.glob("*.spv")):
+            words = struct.unpack(f"<{path.stat().st_size // 4}I", path.read_bytes())
+            at, asked = 5, 0
+            while at < len(words):
+                asked += words[at] & 0xffff in (156, 157)
+                at += max(words[at] >> 16, 1)
+            self.assertEqual(asked, 0, path.name)
+
+
 class Burst(unittest.TestCase):
     def world(self, **kw):
         e = kw.pop("emitter", emitter_block(duration=0.001, burst=24))

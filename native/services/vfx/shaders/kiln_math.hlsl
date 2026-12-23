@@ -21,7 +21,8 @@ float3 kQuatRotate(float4 q, float3 v)
 }
 float4 kQuatRollZ(float angle) { return float4(0.0f, 0.0f, sin(angle * 0.5f), cos(angle * 0.5f)); }
 
-bool kFinite(float3 v) { return !any(isnan(v)) && !any(isinf(v)); }
+// Neither NaN nor infinite, by comparison like kFinite1 (kiln_vfx.hlsl): the shader compiler may drop isnan/isinf.
+bool kFinite(float3 v) { return all(abs(v) <= 3.4028234e38f); }
 
 // Per-play parameters (KX_*), read from the instance's user block by kiln_vfx.hlsl's kPlay. They are factors on what the block says,
 // all 1 (white) when the block isn't Kiln's.
