@@ -107,7 +107,7 @@ int main(int argc,char** argv) {
  KilnApi api{}; api.size=sizeof api; api.abi_version=KILN_ABI_VERSION; api.service=service; api.register_service=publish; api.feature=feature; api.log=log; api.side=side;
  api.on_world_thread=on_thread; api.subscribe_world=sub_world; api.subscribe_world_tick=sub_tick;
  KilnPluginInfo info{}; CHECK(kiln_plugin_main(&api,service_owner,&info)==KILN_OK); CHECK(pre==nullptr); info.on_ready(nullptr);
- CHECK(camera && camera->header.size==104 && camera->header.version==1);
+ CHECK(camera && camera->header.size==sizeof(KilnCameraApi) && camera->header.version==1);
  CHECK(camera->lease_info && camera->leases_of);  // the lease read of 1.0, appended (version 1)
  CHECK(rows["camera.resource_profile"].state==KILN_CAP_UNAVAILABLE && rows["camera.resource_profile"].reason==KILN_CAP_REASON_RESERVED);
  uint64_t mask=0; CHECK(camera->capabilities(KILN_CAMERA_SERVER_MODE,0,&mask)==KILN_OK);
@@ -120,7 +120,7 @@ int main(int argc,char** argv) {
   KilnCameraRequest q{}; q.size=sizeof q; q.endpoint=KILN_CAMERA_REMOTE_VISUAL; q.player_entity=1; q.parts=KILN_CAMERA_LENS; q.input_policy=KILN_CAMERA_VISUAL_ONLY;
   q.duration_ms=5000; q.lens_source=KILN_CAMERA_LENS_CONSTANT; q.fov_y_degrees=75.0f;
   KilnCameraLease l=0; CHECK(camera->apply(author,&q,&l,done_remote,nullptr)==KILN_ERR_UNAVAILABLE);
-  const KilnCameraTransport t{{sizeof(KilnCameraTransport),1},bridge_submit,bridge_caps,bridge_retire};
+  const KilnCameraTransport t{{sizeof(KilnCameraTransport),1},bridge_submit,bridge_caps,bridge_retire,nullptr};
   CHECK(camera->bind_transport(0,&t)==KILN_ERR_INVALID_ARGUMENT);
   CHECK(camera->bind_transport(900,&t)==KILN_OK);
   CHECK(camera->bind_transport(901,&t)==KILN_ERR_INVALID_ARGUMENT);

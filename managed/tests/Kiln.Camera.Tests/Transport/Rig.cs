@@ -28,6 +28,10 @@ internal sealed class FakeEndpoint : IRemoteCameraEndpoint
     public void Cancel(ulong serial) => Cancelled.Add(serial);
 
     public void Release(ulong lease, byte endReason) => Released.Add((lease, endReason));
+
+    public readonly List<(ulong Lease, WireKick Kick)> Kicks = [];
+
+    public void Kick(ulong lease, in WireKick kick) => Kicks.Add((lease, kick));
 }
 
 internal sealed class Rig
@@ -179,4 +183,21 @@ internal static class Requests
     {
         Collision = CameraWireAbi.CollisionCloser, BallMetres = 0.25f, LeastMetres = 1.75f, CloserInMs = 40, CloserOutMs = 700,
     };
+
+    /// <summary>The same profile, going by its target's movement (since 0.2.0-dev.33.28).</summary>
+    public static CameraWireRequest Motion() => Profile() with
+    {
+        Parts = Profile().Parts | CameraWireAbi.PartMotion, SpeedRows = [new(0, -1, 0), new(20, 0, 0), new(45, 2.5f, 14)], SpeedEaseMs = 650,
+        LeadSeconds = 0.12f, LeadMostMetres = 4, LeadEaseMs = 800,
+    };
+
+    /// <summary>The same profile again, leaning into a turn and trembling when it is fast (since 0.2.0-dev.33.28).</summary>
+    public static CameraWireRequest Tilt() => Motion() with
+    {
+        Parts = Motion().Parts | CameraWireAbi.PartTilt, SpeedRows = [new(0, -1, 0), new(20, 0, 0), new(45, 2.5f, 14, 0.03f)],
+        TiltPerRate = 0.045f, TiltMost = 5, TiltEaseMs = 350, TrembleHz = 9,
+    };
+
+    /// <summary>A wing beat.</summary>
+    public static WireKick Beat => new(0, 0.12f, -0.05f, 80, 220);
 }

@@ -36,6 +36,9 @@ internal interface IRemoteCameraEndpoint
     /// <summary>Ends the remote lease locally at once, with no answer to the server (authority lost, a new binding, the
     /// world or the peer gone, the client's own expiry).</summary>
     void Release(ulong lease, byte endReason);
+
+    /// <summary>One push of the view a remote lease shows; nothing is answered.</summary>
+    void Kick(ulong lease, in WireKick kick);
 }
 
 internal enum ClientBindingState
@@ -113,6 +116,7 @@ internal sealed class ClientBinding
     private ulong _allowedCaps;
     private ulong _highestSerial, _heartbeatSequence, _heartbeatSerial;
     private readonly BindingHistory<ulong> _welcomed = new();
+    private ulong _lastKick;   // the highest push's sequence
     private long _lastAuthority;
     private PendingRemote? _pending;
     private Active? _active;
@@ -181,7 +185,20 @@ internal sealed class ClientBinding
             case CameraMessage.Heartbeat when _state == ClientBindingState.Bound && CameraWire.TryHeartbeat(body, out var hb) && hb.Binding == _binding:
                 OnHeartbeat(hb);
                 break;
+            case CameraMessage.Kick when _state == ClientBindingState.Bound && CameraWire.TryKick(body, out var kick) && kick.Binding == _binding:
+                OnKick(kick);
+                break;
         }
+    }
+
+    // Only for a lease of the same author that this client shows, or is about to show; one that came too late is dropped.
+    private void OnKick(in KickMessage k)
+    {
+        if (k.Sequence <= _lastKick || (_allowedCaps & CameraWireAbi.CapLocalKick) == 0) return;
+        _lastKick = k.Sequence;
+        var shown = _active is { } a && a.Lease == k.Lease && a.Owner == k.OwnerToken;
+        var starts = _pending is { Request.Kind: CameraMessage.Apply } p && p.Request.Lease == k.Lease && p.Request.OwnerToken == k.OwnerToken;
+        if (shown || starts) _o.Endpoint.Kick(k.Lease, k.Kick);
     }
 
     private void OnWelcome(WelcomeMessage w)
@@ -194,7 +211,7 @@ internal sealed class ClientBinding
         _ackOrder.Clear();
         _tombstones.Clear();
         _tombOrder.Clear();
-        _highestSerial = _heartbeatSequence = _heartbeatSerial = 0;
+        _highestSerial = _heartbeatSequence = _heartbeatSerial = _lastKick = 0;
         _binding = new WireBinding(w.Token, w.ServerNonce, w.ServerEpoch, w.ClientNonce, w.ClientEpoch, w.Player, w.Incarnation);
         _maxBody = (int)Math.Min(w.MaxBody, (uint)Math.Min(CameraWireAbi.MaxBody, Math.Max(1, _o.ChannelMaxBody)));
         _maxKeys = Math.Min(CameraWireAbi.MaxKeys, (int)w.MaxKeys);

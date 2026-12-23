@@ -251,7 +251,7 @@ void Frames::capture(const Renderer& r) {
     Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
     const bool valid = read && lens_ok(lens[3], lens[0], lens[1], lens[2]) && scale_ok(pose.scale) && engine_unit(&q);
     const Expected& e = p.expected;
-    float held = 0;
+    Expected drawn;  // what the snapshot says of it, when the frame shows it
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
         bool same = read;
@@ -265,13 +265,13 @@ void Frames::capture(const Renderer& r) {
         o.frame = frame;
         o.matched = same;
         o.pose = valid && same && (e.wrote & kWrotePose);
-        if (o.pose) {  // the pose this frame showed, as the frame holds it
-            for (int i = 0; i < 3; ++i) o.position[i] = pose.position[i];
-            for (int i = 0; i < 4; ++i) o.rotation[i] = pose.rotation[i];
+        if (o.pose) {  // the pose this frame showed, as the frame holds it; where it sways, the still one
+            for (int i = 0; i < 3; ++i) o.position[i] = e.sways ? e.aim_position[i] : pose.position[i];
+            for (int i = 0; i < 4; ++i) o.rotation[i] = e.sways ? e.aim_rotation[i] : pose.rotation[i];
             o.captured_ns = clock_->now_ns();
         }
         push_outcome(o);
-        if (same) held = e.held;
+        if (same) drawn = e;
     }
     if (!read) {
         if (fault) faulted_.store(true, std::memory_order_release);  // and no snapshot of this world any more
@@ -297,7 +297,11 @@ void Frames::capture(const Renderer& r) {
     s.near_plane = lens[1];
     s.far_plane = lens[2];
     s.fov = lens[3];
-    s.held = held;
+    s.held = drawn.held;
+    s.target_speed = drawn.target_speed;
+    s.target_turn = drawn.target_turn;
+    s.tilt = drawn.tilt;
+    std::memcpy(s.kick, drawn.kick, sizeof s.kick);
     // an old frame that was in flight when the world stopped cannot publish as live
     if (epoch_.load(std::memory_order_acquire) != epoch) return;
     store_.publish(s);
@@ -309,6 +313,8 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     // a caller older than a field has no room for it: nothing is written past its size
     const uint32_t size = out->size;
     const bool has_held = size >= offsetof(KilnCameraVisual, held_closer_metres) + sizeof out->held_closer_metres;
+    const bool has_speed = size >= offsetof(KilnCameraVisual, target_speed) + sizeof out->target_speed;
+    const bool has_kick = size >= sizeof *out;  // and the turn and the tilt before it: they came together
     std::memset(out, 0, size < sizeof *out ? size : sizeof *out);
     out->size = size;
     Snapshot s;
@@ -333,6 +339,12 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     out->near_plane = s.near_plane;
     out->far_plane = s.far_plane;
     if (has_held) out->held_closer_metres = s.held;
+    if (has_speed) out->target_speed = s.target_speed;
+    if (has_kick) {
+        out->target_turn_rate = s.target_turn;
+        out->tilt_degrees = s.tilt;
+        std::memcpy(out->kick_metres, s.kick, sizeof out->kick_metres);
+    }
     return 0;
 }
 

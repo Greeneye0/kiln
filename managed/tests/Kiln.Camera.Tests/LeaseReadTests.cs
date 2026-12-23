@@ -150,6 +150,38 @@ public sealed unsafe class LeaseReadTests
     }
 
     [Fact]
+    public void A_camera_that_goes_by_its_targets_movement_reads_back_with_its_numbers()
+    {
+        using var kiln = Started(out var mod, out _);
+        CameraSpeedRow[] rows = [new(4), new(18, 3, 8) { TrembleMetres = 0.02f }];
+        var profile = new CameraProfile(Player, 8, new Vector3(0, 1.8f, 0))
+        {
+            BySpeed = rows, SpeedEase = TimeSpan.FromMilliseconds(450), TrembleHz = 7,
+            Lead = new CameraLead { Seconds = 0.2f, MostMetres = 3, Ease = TimeSpan.FromMilliseconds(500) },
+            Tilt = new CameraTilt { DegreesPerTurnRate = 0.05f, MostDegrees = 6, Ease = TimeSpan.FromMilliseconds(300) },
+        };
+        var asked = new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(4));
+        var set = kiln.As(mod, () => Camera.SetLocal(asked));
+        kiln.Step();
+        Assert.True(set.Result.Ok);
+        var read = Camera.InfoOf(set.Result.Lease)!.Request;
+        Assert.Equal(rows, read.Profile!.BySpeed);
+        Assert.Equal(asked, read with { Profile = read.Profile with { BySpeed = rows } });
+
+        // what does nothing reads as the record's own defaults
+        var still = asked with
+        {
+            Profile = profile with { BySpeed = [new(4), new(18, 3)], TrembleHz = 7, Lead = new CameraLead { MostMetres = 0 }, Tilt = new CameraTilt { MostDegrees = 0 } },
+        };
+        var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, still));
+        kiln.Step();
+        Assert.True(held.Result.Ok);
+        var after = Camera.InfoOf(set.Result.Lease)!.Request.Profile!;
+        Assert.Equal((null, null, 9f), (after.Lead, after.Tilt, after.TrembleHz));
+        Assert.Equal([new(4), new(18, 3)], after.BySpeed!);
+    }
+
+    [Fact]
     public void The_lease_in_force_reads_first_and_a_waiting_candidate_after_it()
     {
         using var kiln = Started(out var mod, out var other);

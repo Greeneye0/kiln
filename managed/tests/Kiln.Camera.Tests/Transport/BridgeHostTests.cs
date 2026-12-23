@@ -80,6 +80,10 @@ internal sealed class FakeLocal : ICameraLocalNative
         Calls.Add(("end", owner, lease, null, key));
         return EndRc ?? Rc;
     }
+
+    public readonly List<(ulong Owner, ulong Lease, WireKick Kick)> Kicks = [];
+
+    public void Kick(ulong owner, ulong lease, in WireKick kick) => Kicks.Add((owner, lease, kick));
 }
 
 public sealed class BridgeHostTests
@@ -233,6 +237,62 @@ public sealed class BridgeHostTests
         Assert.True(_results[2].Ok);
         Assert.Empty(_ended);
         Assert.Equal(0ul, p.Client.ClientBinding!.ActiveLease);
+    }
+
+    // 0.2.0-dev.33.28: Camera.Kick on a server's lease, on a guest's client and on the host's own.
+    [Fact]
+    public void A_push_reaches_the_native_lease_that_shows_the_guests_camera()
+    {
+        var p = NewPair();
+        Assert.Equal(CameraReasons.UnknownLease, p.Server.Kick(11, 7, Requests.Beat));   // no such lease here
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+        Assert.Equal(CameraReasons.None, p.Server.Kick(11, 7, Requests.Beat));
+        p.Pump();
+        var call = Assert.Single(p.ClientLocal.Calls);
+        Assert.Equal((call.Owner, call.Lease, Requests.Beat), Assert.Single(p.ClientLocal.Kicks));   // under the client's own owner and lease
+        Assert.Empty(p.ServerLocal.Kicks);
+        Assert.Equal(CameraReasons.UnknownLease, p.Server.Kick(12, 7, Requests.Beat));   // another mod's
+        p.Pump(3);
+        Assert.Single(p.ClientLocal.Kicks);
+        Assert.Single(_results);
+        Assert.Empty(_ended);
+    }
+
+    [Fact]
+    public void A_push_for_the_hosts_own_player_waits_for_its_client_world_behind_the_request()
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Lens(), _results.Add);
+        Assert.Equal(CameraReasons.None, host.Kick(11, 7, Requests.Beat));
+        Assert.Empty(local.Kicks);   // the client world's step plays it, not the server's
+        host.ServerPump();
+        host.ClientPump();
+        var call = Assert.Single(local.Calls);
+        Assert.Equal((call.Owner, call.Lease, Requests.Beat), Assert.Single(local.Kicks));
+        local.Caps = CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalKick;   // its row is off
+        Assert.Equal(CameraReasons.ClientCapability, host.Kick(11, 7, Requests.Beat));
+        local.Caps = CameraWireAbi.RemoteParts;
+        Answer(host, local);
+        host.ClientPump();
+        host.ServerPump();
+        host.Submit(11, TransportOp.End, 7, 1, 0, null, _results.Add);
+        host.ServerPump();
+        host.ClientPump();
+        Answer(host, local, from: 1);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.Equal(CameraReasons.UnknownLease, host.Kick(11, 7, Requests.Beat));
+        host.ClientPump();
+        Assert.Single(local.Kicks);
+        Assert.Empty(net.Sent);
     }
 
     [Fact]

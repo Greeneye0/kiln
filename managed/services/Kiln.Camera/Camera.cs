@@ -2,6 +2,8 @@
 // Camera: camera overrides as leases (docs/kiln/services/camera.md). Wrapper for kiln.camera: every entry checks its
 // arguments, asks for the rows its parts need, and hands the request to the service; the answer comes back as a task.
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -172,6 +174,66 @@ public static unsafe class Camera
         return Finish(rc, key, pending, api, lease.Endpoint, lease.Player, 0, 0);
     }
 
+    /// <summary>Pushes the view of a visual lease once: a wing beat, a hoof on hard ground, a blow. The push comes on top of what
+    /// the lease shows and is over by itself; the lease, its request and its clock stay as they are, and several pushes add up. An
+    /// <see cref="Update"/> leaves them running, the lease's end takes them along.</summary>
+    /// <remarks>Works for a lease of <see cref="SetLocal"/> and for one of <see cref="Set"/>: that player's own game plays it, from
+    /// the frame it arrives in. It goes out once and nothing answers, so Ok says that it runs or was sent, not that a frame showed
+    /// it. Answered at once, without a task: <see cref="CameraReason.Busy"/>: 16 pushes run on that camera already;
+    /// <see cref="CameraReason.ClientCapability"/>: the player's Kiln is older (<see cref="CameraCapability.LocalKick"/>);
+    /// <see cref="CameraReason.RateLimit"/>: more than 10 a second to that player (16 at once);
+    /// <see cref="CameraReason.UnknownLease"/>: it has ended, or was not applied yet; <see cref="CameraReason.LeaseKind"/>: a mode
+    /// lock has no view of its own. Since 0.2.0-dev.33.28.</remarks>
+    /// <param name="lease">A visual lease of the calling mod.</param>
+    /// <param name="metres">How far, in the camera's own axes: +X, +Y up, +Z forward.</param>
+    /// <param name="rises">How long until it is there, softly at both ends, in whole milliseconds; zero: at once.</param>
+    /// <param name="falls">How long until it is back, softly at both ends, in whole milliseconds; zero: at once. Both together 1 ms
+    /// to 120 s.</param>
+    /// <returns>Whether it runs or was sent. <see cref="CameraResult.Revision"/> is 0 and
+    /// <see cref="CameraResult.CommitScope"/> None: a push is no revision of the lease.</returns>
+    /// <exception cref="ArgumentException">A number is not finite or a time not one the call takes, or <paramref name="lease"/> is none.</exception>
+    /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
+    /// handler, or outside mod code.</exception>
+    /// <exception cref="KilnUnavailableException">For a local lease: <c>camera.local_kick</c> is off.</exception>
+    [Experimental("KILNX038")]
+    [TickThreadOnly, RequiresCapability("camera.service")]
+    public static CameraResult Kick(CameraLease lease, Vector3 metres, TimeSpan rises, TimeSpan falls)
+    {
+        const string api = "Camera.Kick";
+        RequireLease(lease, api);
+        RequireLeaseThread(lease, api);
+        var owner = RequireOwner(api);
+        var kick = CameraRequests.Kick(metres, rises, falls, api);
+        CameraCaps.Require(CameraCaps.Service);
+        if (lease.Endpoint == CameraEndpoint.Local) CameraCaps.Require(CameraCaps.LocalKick);
+        uint reason = 0;
+        switch (CameraNative.T->Kick(owner, lease.Value, &kick, &reason))
+        {
+            case CameraNative.Ok: break;
+            case CameraNative.InvalidArgument: throw new ArgumentException($"{api}: kiln.camera refused the push as malformed");
+            case CameraNative.WrongThread:
+                throw new InvalidOperationException(lease.Endpoint == CameraEndpoint.Local
+                    ? $"{api} must be called on the client world's thread (Client.Tick, Client.Post)"
+                    : $"{api} must be called on the tick thread (use Scheduler.Post)");
+            case CameraNative.Unavailable: throw CameraCaps.OffOneOf(lease.Endpoint == CameraEndpoint.Local ? [CameraCaps.LocalKick] : CameraCaps.RowsOf(lease.Endpoint, 0));
+            case CameraNative.Revoked: throw new InvalidOperationException("the mod is unloading");
+            case var rc: throw new InvalidOperationException($"{api}: kiln.camera failed ({rc})");
+        }
+        var code = (CameraReason)reason;
+        return new CameraResult(code == CameraReason.None, code switch
+        {
+            CameraReason.None => null,
+            CameraReason.Busy => $"{CameraNative.MaxKicks} pushes run on this camera already",
+            CameraReason.UnknownLease => "no such lease now: it has ended or was not applied yet",
+            CameraReason.ForeignOwner => "the lease belongs to another mod",
+            CameraReason.LeaseKind => "a mode lock has no view of its own to push",
+            CameraReason.ClientCapability => "the player's client runs a Kiln without Camera.Kick",
+            CameraReason.RateLimit => "more than 10 pushes a second to this player",
+            CameraReason.PeerUnavailable => "the player is not connected any more",
+            _ => code.ToString(),
+        }, code, lease, 0, CameraCommitScope.None);
+    }
+
     /// <summary>What the camera service can do for <paramref name="endpoint"/>. A bit says the capability exists, not
     /// that a player or a frame is there now. <see cref="CameraEndpoint.Remote"/> with a player: what that player's
     /// client offered.</summary>
@@ -208,7 +270,11 @@ public static unsafe class Camera
         var pose = new CameraPose(new WorldPosition(v.Pose.X, v.Pose.Y, v.Pose.Z), new System.Numerics.Quaternion(v.Pose.Qx, v.Pose.Qy, v.Pose.Qz, v.Pose.Qw));
         var age = TimeSpan.FromTicks(Math.Max(0, (MonotonicNs() - (long)v.CapturedNs) / 100));
         return new CameraVisualResult(true, null, CameraReason.None,
-            new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age) { HeldCloserMetres = v.HeldCloserMetres });
+            new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age)
+            {
+                HeldCloserMetres = v.HeldCloserMetres, TargetSpeed = v.TargetSpeed, TargetTurnRate = v.TargetTurnRate, TiltDegrees = v.TiltDegrees,
+                KickMetres = new Vector3(v.KickX, v.KickY, v.KickZ),
+            });
     }
 
     /// <summary>The lease as kiln.camera holds it now: its state, the request in force and whose it is. Any mod's lease
@@ -306,7 +372,7 @@ public static unsafe class Camera
         ulong* ids = stackalloc ulong[most];
         uint n = 0;
         if (!ModContext.TryReader(api, caller, out var reader)) return [];  // a late call: nothing (logged once)
-        if (t->Leases((uint)endpoint, endpoint == CameraEndpoint.Local ? 0 : player.Value, ids, most, &n) != CameraNative.Ok || n == 0) return [];
+        if (t->LeasesOf((uint)endpoint, endpoint == CameraEndpoint.Local ? 0 : player.Value, ids, most, &n) != CameraNative.Ok || n == 0) return [];
         var owners = new LeaseOwners(reader);
         var list = new List<CameraLeaseInfo>((int)Math.Min(n, most));
         for (var i = 0; i < Math.Min(n, most); i++)
@@ -320,12 +386,12 @@ public static unsafe class Camera
         var t = CameraNative.R;
         if (t == null) return null;
         var info = new CameraNative.LeaseInfo { Size = (uint)sizeof(CameraNative.LeaseInfo) };
-        var rc = t->Info(lease, &info, null, 0);
+        var rc = t->LeaseInfo(lease, &info, null, 0);
         CameraNative.Key[] keys = [];
         if (rc == CameraNative.BufferTooSmall)
         {
             keys = new CameraNative.Key[CameraNative.MaxKeys];
-            fixed (CameraNative.Key* k = keys) rc = t->Info(lease, &info, k, (uint)keys.Length);
+            fixed (CameraNative.Key* k = keys) rc = t->LeaseInfo(lease, &info, k, (uint)keys.Length);
         }
         if (rc != CameraNative.Ok) return null;  // not live (NOT_FOUND), or nothing a read can do anything about
         var request = CameraRequests.ToOverride(info.Request, keys.AsSpan(0, (int)Math.Min(info.Request.KeyCount, (uint)keys.Length)));

@@ -29,7 +29,7 @@
  * table is ever called from the render thread. Strings in a result or change are borrowed for the callback.
  *
  * No game pointer crosses this table. The table grows only at its end; check header.size before a later slot.
- * Since 1.0 (no version bump, the table is 104 bytes): lease_info and leases_of read a live lease back.
+ * Since 1.0 (no version bump): lease_info and leases_of (at 88 and 96) read a live lease back.
  */
 #ifndef KILN_CAMERA_H
 #define KILN_CAMERA_H
@@ -50,7 +50,8 @@ enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN
 /* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
  * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
  * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
- * requiring KILN_CAMERA_CAP_LOCAL_AIM on the player's client). For a pose, APPLIED and UPDATED also require matching
+ * requiring KILN_CAMERA_CAP_LOCAL_AIM on the player's client; without what only sways the picture: a tilt's lean, a
+ * profile's tremble and a kick's push). For a pose, APPLIED and UPDATED also require matching
  * bytes in the local input at that step's InputMessageCopy. A lens alone needs only frame confirmation. Neither
  * confirms transmission, server acceptance, prediction or a hit. */
 enum { KILN_CAMERA_VISUAL_ONLY = 0, KILN_CAMERA_STOCK_MODE = 1, KILN_CAMERA_AIM_TOO = 2 };
@@ -135,10 +136,14 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_RESOURCE_PROFILE  (UINT64_C(1) << 7) /* reserved: never set by v1 */
 #define KILN_CAMERA_CAP_LOCAL_AIM         (UINT64_C(1) << 8) /* AIM_TOO: the shown pose to the input camera (since 1.0) */
 #define KILN_CAMERA_CAP_LOCAL_CLOSER      (UINT64_C(1) << 9) /* COLLISION_CLOSER (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_MOTION      (UINT64_C(1) << 10) /* KilnCameraRequest.motion (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_KICK        (UINT64_C(1) << 11) /* kick() (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_TILT        (UINT64_C(1) << 12) /* KilnCameraRequest.tilt and the rows' tremble (since 0.2.0-dev.33.28) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u
 #define KILN_CAMERA_MAX_PENDING 64u
+#define KILN_CAMERA_MAX_KICKS 16u /* that run at the same time on one player's camera */
 
 /* Position in world metres, rotation as a unit quaternion (x, y, z, w); +Z is forward, +Y up. */
 typedef struct KilnCameraPose {
@@ -181,6 +186,46 @@ typedef struct KilnCameraCloser {
 #define KILN_CAMERA_CLOSER_IN_MS 50u
 #define KILN_CAMERA_CLOSER_OUT_MS 600u
 
+/* PROFILE: what the camera makes of its target's own movement, all of it worked out on the player's client in every frame.
+ * All zero: nothing. The speed is the target's in all three directions, as this client sees it move (metres a second).
+ *   speed_rows: how much distance (metres) and field of view (degrees) is added at a speed; straight lines between the rows,
+ *     the first row's values below it and the last one's above. Speeds rise strictly from 0 or more. The distance never goes
+ *     below 0 and the lens stays inside 1 to 179 degrees. Added degrees need KILN_CAMERA_CAP_LOCAL_FOV.
+ *   speed_rows' tremble_metres: how far the camera trembles at that speed, in its own axes (never further), tremble_hz times a
+ *     second. Needs KILN_CAMERA_CAP_LOCAL_TILT.
+ *   lead: the point the camera turns around moves by the target's velocity times lead_seconds, at most lead_most_metres. The
+ *     direction of the view does not change.
+ * *_ease_ms: after about that long a change has arrived (95 % of it), softly at both ends. Finite numbers; the most, the
+ * tremble and the ease 0 or more. */
+#define KILN_CAMERA_MAX_SPEED_ROWS 16u
+typedef struct KilnCameraSpeedRow {
+    float speed, metres, degrees, tremble_metres;
+} KilnCameraSpeedRow;
+typedef struct KilnCameraMotion {
+    uint32_t speed_row_count, speed_ease_ms; /* 0 to KILN_CAMERA_MAX_SPEED_ROWS rows */
+    float lead_seconds, lead_most_metres;
+    uint32_t lead_ease_ms;
+    float tremble_hz; /* 0 or more */
+    KilnCameraSpeedRow speed_rows[16];
+} KilnCameraMotion;
+
+/* PROFILE: the picture leans into its target's turns: degrees_per_turn_rate degrees for each degree a second its heading
+ * turns (seen from above), at most most_degrees. Only the heading counts, never the target's own lean, roll or loop. Seen from
+ * the side it leans less, from the front the other way round: always to the inside of the turn. The direction of the view does
+ * not change. All zero: nothing. Needs KILN_CAMERA_CAP_LOCAL_TILT. */
+typedef struct KilnCameraTilt {
+    float degrees_per_turn_rate, most_degrees;
+    uint32_t ease_ms, reserved; /* 0 */
+} KilnCameraTilt;
+
+/* kick(): a push that is over by itself, added to the view in the camera's own axes (+X, +Y up, +Z forward): metres after
+ * rise_ms, back at 0 fall_ms later, softly at both ends. */
+typedef struct KilnCameraKick {
+    uint32_t size; /* sizeof(KilnCameraKick) */
+    float metres[3];
+    uint32_t rise_ms, fall_ms; /* together 1 to KILN_CAMERA_MAX_DURATION_MS */
+} KilnCameraKick;
+
 /* Grows at its end only: `size` is what the caller knows, at least KILN_CAMERA_REQUEST_V1_BYTES. */
 #define KILN_CAMERA_REQUEST_V1_BYTES 128u
 typedef struct KilnCameraRequest {
@@ -196,6 +241,8 @@ typedef struct KilnCameraRequest {
     const KilnCameraKey* keys; /* PATH: 1..KILN_CAMERA_MAX_KEYS, copied before the call returns; otherwise NULL, 0 */
     /* ---- since 0.2.0-dev.33.28 (a smaller `size`: the KILN_CAMERA_CLOSER_* numbers) ---- */
     KilnCameraCloser closer; /* PROFILE with COLLISION_CLOSER */
+    KilnCameraMotion motion; /* PROFILE */
+    KilnCameraTilt tilt;     /* PROFILE */
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -222,7 +269,12 @@ typedef struct KilnCameraVisual {
     float fov_y_radians, aspect, near_plane, far_plane;
     /* ---- since 0.2.0-dev.33.28 ---- */
     float held_closer_metres; /* COLLISION_CLOSER: how much nearer than its profile asks rock holds the camera; 0: not held */
-    uint32_t reserved2;       /* 0 */
+    float target_speed;       /* PROFILE: how fast its target flies, as the camera sees it (m/s, all three directions) */
+    float target_turn_rate;   /* PROFILE: how fast its heading turns, as the camera sees it (degrees a second; positive: toward
+                                 its own +X) */
+    float tilt_degrees;       /* how far KilnCameraTilt leans the picture (the same sign) */
+    float kick_metres[3];     /* what kicks add now, in the camera's axes */
+    uint32_t reserved2;
 } KilnCameraVisual;
 
 /* KilnCameraLeaseInfo.state (lease_info, since 1.0) */
@@ -264,6 +316,9 @@ typedef struct KilnCameraTransport {
                                   const KilnCameraRequest* request, KilnCameraDone done, void* user);
     KilnResult(KILN_CALL* caps)(KilnEntity player, uint64_t* mask);
     void(KILN_CALL* retire)(KilnOwner author);
+    /* ---- since 0.2.0-dev.33.28 ---- */
+    /* kick() for a lease this bridge carries: sent and forgotten, no answer follows. *out_reason as kick(). Server tick. */
+    KilnResult(KILN_CALL* kick)(KilnOwner author, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason);
 } KilnCameraTransport;
 
 typedef struct KilnCameraApi {
@@ -317,6 +372,14 @@ typedef struct KilnCameraApi {
      *   REMOTE_VISUAL, out_count NULL, or out NULL with capacity > 0. */
     KilnResult(KILN_CALL* lease_info)(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity);
     KilnResult(KILN_CALL* leases_of)(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count);
+
+    /* ---- since 0.2.0-dev.33.28 (check header.size >= sizeof(KilnCameraApi)) ---- */
+    /* Pushes the view of a visual lease of `owner` once. The lease, its request and its clock stay as they are; kicks add up.
+     * Threads as update. KILN_OK with *out_reason 0: it runs (LOCAL_VISUAL) or was sent (REMOTE_VISUAL: nothing says whether a
+     * frame showed it). KILN_OK with a reason: nothing happens (UNKNOWN_LEASE, FOREIGN_OWNER, LEASE_KIND for a mode lock, BUSY:
+     * KILN_CAMERA_MAX_KICKS run, CLIENT_CAPABILITY: that player's Kiln does not know it, RATE_LIMIT, PEER_UNAVAILABLE).
+     * KILN_ERR_INVALID_ARGUMENT: a number that is not finite or beyond the world, or no time. */
+    KilnResult(KILN_CALL* kick)(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason);
 } KilnCameraApi;
 
 #ifdef __cplusplus

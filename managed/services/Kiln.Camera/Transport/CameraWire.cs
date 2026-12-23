@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Camera's wire (chapter 03 §4.6): the messages 0-8 of channel "kiln.camera" v1 and the canonical request blob.
+// Kiln.Camera's wire (chapter 03 §4.6): the messages 0-9 of channel "kiln.camera" v1 and the canonical request blob.
 // Pure code: no game, no network, no clock. Kiln.Network carries the message id beside the body (NetChannel.SendRaw /
 // OnRaw), so every body here starts with its own fields. Little-endian integers, IEEE 754 little-endian floats, no C
 // padding, no pointers. Every limit is checked before anything is allocated, and every enum against the exact values of
@@ -22,6 +22,7 @@ internal enum CameraMessage : ushort
     Ended = 6,      // client -> server
     Heartbeat = 7,  // server -> client
     Status = 8,     // client -> server
+    Kick = 9,       // server -> client (since 0.2.0-dev.33.28: only to a client that offered CapLocalKick; an older one drops it)
 }
 
 /// <summary>The numbers of kiln_camera.h the wire carries (camera_proposal.h).</summary>
@@ -40,7 +41,13 @@ internal static class CameraWireAbi
 
     // parts (KILN_CAMERA_MODE ... LENS)
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
-    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens;
+    // since 0.2.0-dev.33.28, on the wire only (native has no such part): what a profile makes of its target's movement, last in the blob
+    public const uint PartMotion = 32;
+    public const int MotionBytes = 17, SpeedRowBytes = 12, MaxSpeedRows = 16;   // rows u8, ease u32, lead seconds, most f32, ease u32; speed, metres, degrees f32
+    // the same for how its picture leans and trembles, behind the motion
+    public const uint PartTilt = 64;
+    public const int TiltBytes = 17, TrembleBytes = 4;   // tilt per rate, most f32, ease u32, tremble hz f32, count u8 (0 or the rows'); metres f32
+    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens | PartMotion | PartTilt;
     // input policy, lens source, rotation mode, collision, transition, update timing
     public const byte VisualOnly = 0, StockMode = 1, AimToo = 2;
     public const byte LensNone = 0, LensConstant = 1, LensKeys = 2;
@@ -55,7 +62,10 @@ internal static class CameraWireAbi
     public const ulong CapLocalAim = 1ul << 8;
     // since 0.2.0-dev.33.28: the client's Kiln reads the profile's collision CLOSER (CameraWire.For leaves it out for another)
     public const ulong CapLocalCloser = 1ul << 9;
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim | CapLocalCloser;
+    public const ulong CapLocalMotion = 1ul << 10;   // and PartMotion
+    public const ulong CapLocalKick = 1ul << 11;     // the message Kick
+    public const ulong CapLocalTilt = 1ul << 12;     // and PartTilt
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim | CapLocalCloser | CapLocalMotion | CapLocalKick | CapLocalTilt;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;
@@ -80,6 +90,12 @@ internal static class CameraEndReasons
         CapabilityLost = 7, OwnerRetired = 8, PeerDisconnected = 9, AuthorityTimeout = 10, SafetyRejected = 11,
         TransportTimeout = 12, CancelledBeforeApply = 13;
 }
+
+/// <summary>One of a profile's rows by speed. How far it trembles goes with <see cref="CameraWireAbi.PartTilt"/>.</summary>
+internal readonly record struct WireSpeedRow(float Speed, float Metres, float Degrees, float Tremble = 0);
+
+/// <summary>A push of the view (KilnCameraKick): metres in the camera's axes, then the two times.</summary>
+internal readonly record struct WireKick(float X, float Y, float Z, uint RiseMs, uint FallMs);
 
 /// <summary>One key of a path: at_ms, position (double metres), rotation (x, y, z, w), keyed FOV (0 unless LENS_KEYS).</summary>
 internal readonly record struct WireKey(uint AtMs, double X, double Y, double Z, float Qx, float Qy, float Qz, float Qw, float Fov);
@@ -121,6 +137,17 @@ internal sealed record CameraWireRequest
     public float LeastMetres { get; init; }
     public uint CloserInMs { get; init; }
     public uint CloserOutMs { get; init; }
+    // MOTION: the profile's rows by speed and its lead
+    public WireSpeedRow[] SpeedRows { get; init; } = [];
+    public uint SpeedEaseMs { get; init; }
+    public float LeadSeconds { get; init; }
+    public float LeadMostMetres { get; init; }
+    public uint LeadEaseMs { get; init; }
+    // TILT: how the picture leans, and how often it trembles where a row says so
+    public float TiltPerRate { get; init; }
+    public float TiltMost { get; init; }
+    public uint TiltEaseMs { get; init; }
+    public float TrembleHz { get; init; }
     // LENS (constant)
     public float FovDegrees { get; init; }
     // SHAKE
@@ -133,8 +160,9 @@ internal sealed record CameraWireRequest
 
     public bool Has(uint part) => (Parts & part) != 0;
 
-    /// <summary>Same fields, keys compared by value (the record's default compares the array by reference).</summary>
-    public bool SameAs(CameraWireRequest? o) => o is not null && this with { Keys = [] } == o with { Keys = [] } && Keys.AsSpan().SequenceEqual(o.Keys);
+    /// <summary>Same fields, keys and rows compared by value (the record's default compares the arrays by reference).</summary>
+    public bool SameAs(CameraWireRequest? o) => o is not null && this with { Keys = [], SpeedRows = [] } == o with { Keys = [], SpeedRows = [] }
+        && Keys.AsSpan().SequenceEqual(o.Keys) && SpeedRows.AsSpan().SequenceEqual(o.SpeedRows);
 }
 
 /// <summary>The four ids every binding message carries: token, both worlds' nonces and epochs, the player and its
@@ -161,9 +189,13 @@ internal readonly record struct EndedMessage(WireHeader Header, byte EndReason, 
 
 internal readonly record struct HeartbeatMessage(WireBinding Binding, ulong Sequence, ulong HighestSerial, ulong Lease, ulong Revision);
 
+/// <summary>One push for a lease the client shows. <paramref name="Sequence"/> rises by itself, apart from the requests' serials: a
+/// push is never answered, never sent again, and a body that arrives twice counts once.</summary>
+internal readonly record struct KickMessage(WireBinding Binding, ulong OwnerToken, ulong Lease, ulong Sequence, WireKick Kick);
+
 internal readonly record struct StatusMessage(WireBinding Binding, ulong Sequence, ulong Lease, ulong Revision, uint ElapsedMs, uint RemainingMs);
 
-/// <summary>Encoding and decoding of the nine messages. Decode methods return false for any body that is not exactly a
+/// <summary>Encoding and decoding of the ten messages. Decode methods return false for any body that is not exactly a
 /// valid message (but for the transport's zero padding to 4 bytes, <see cref="EndsAt"/>): too long, truncated, trailing bytes, an unknown enum value, a non-finite float, a part the request does
 /// not announce; a refused body leaves the out value default (null for a mutation), never a partly read message. Nothing
 /// is allocated for a body before its length and counts were checked.</summary>
@@ -192,9 +224,26 @@ internal static class CameraWire
 
     /// <summary>The request as a client that negotiated <paramref name="caps"/> can read it: what an older Kiln would refuse
     /// the whole request for is left out, and the rest works there as before.</summary>
-    public static CameraWireRequest For(CameraWireRequest r, ulong caps) =>
-        r.Collision == CameraWireAbi.CollisionCloser && (caps & CameraWireAbi.CapLocalCloser) == 0
-            ? r with { Collision = CameraWireAbi.CollisionNone, BallMetres = 0, LeastMetres = 0, CloserInMs = 0, CloserOutMs = 0 } : r;
+    public static CameraWireRequest For(CameraWireRequest r, ulong caps)
+    {
+        if (r.Collision == CameraWireAbi.CollisionCloser && (caps & CameraWireAbi.CapLocalCloser) == 0)
+            r = r with { Collision = CameraWireAbi.CollisionNone, BallMetres = 0, LeastMetres = 0, CloserInMs = 0, CloserOutMs = 0 };
+        if (r.Has(CameraWireAbi.PartMotion) && (caps & CameraWireAbi.CapLocalMotion) == 0)
+            r = r with { Parts = r.Parts & ~CameraWireAbi.PartMotion, SpeedRows = [], SpeedEaseMs = 0, LeadSeconds = 0, LeadMostMetres = 0, LeadEaseMs = 0, TrembleHz = 0 };
+        if (r.Has(CameraWireAbi.PartTilt) && ((caps & CameraWireAbi.CapLocalTilt) == 0 || (r.TiltPerRate == 0 && !Trembles(r))))
+            r = r with
+            {
+                Parts = r.Parts & ~CameraWireAbi.PartTilt, SpeedRows = [.. r.SpeedRows.Select(row => row with { Tremble = 0 })],
+                TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0, TrembleHz = 0,
+            };
+        return r;
+    }
+
+    private static bool Trembles(CameraWireRequest r)
+    {
+        foreach (var row in r.SpeedRows) if (row.Tremble != 0) return true;
+        return false;
+    }
 
     /// <summary>The blob's size in bytes, or -1 when its structure cannot be encoded (a key count past 65535).</summary>
     public static int BlobSize(CameraWireRequest r)
@@ -209,6 +258,12 @@ internal static class CameraWire
             if (r.Keys.Length > ushort.MaxValue) return -1;
             n += 2 + (long)r.Keys.Length * CameraWireAbi.KeyBytes;
         }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            if (r.SpeedRows.Length > byte.MaxValue) return -1;
+            n += CameraWireAbi.MotionBytes + (long)r.SpeedRows.Length * CameraWireAbi.SpeedRowBytes;
+        }
+        if (r.Has(CameraWireAbi.PartTilt)) n += CameraWireAbi.TiltBytes + (Trembles(r) ? (long)r.SpeedRows.Length * CameraWireAbi.TrembleBytes : 0);
         return n > int.MaxValue ? -1 : (int)n;
     }
 
@@ -242,6 +297,27 @@ internal static class CameraWire
             if (r.BallMetres < 0f || r.LeastMetres < 0f) return bounds;
             if (!UnitQuaternion(r.RotX, r.RotY, r.RotZ, r.RotW)) return bounds;
         }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            if (!r.Has(CameraWireAbi.PartProfile)) return bad;
+            if (r.SpeedRows.Length > CameraWireAbi.MaxSpeedRows) return bounds;
+            if (!Finite(r.LeadSeconds, r.LeadMostMetres)) return bad;
+            if (r.LeadMostMetres < 0f) return bounds;
+            for (var i = 0; i < r.SpeedRows.Length; i++)
+            {
+                var row = r.SpeedRows[i];
+                if (!Finite(row.Speed, row.Metres, row.Degrees, row.Tremble)) return bad;
+                if (row.Tremble < 0f) return bounds;
+                if (i == 0 ? row.Speed < 0f : row.Speed <= r.SpeedRows[i - 1].Speed) return bounds;
+            }
+        }
+        else if (r.SpeedRows.Length != 0) return bad;
+        if (r.Has(CameraWireAbi.PartTilt))
+        {
+            if (!r.Has(CameraWireAbi.PartProfile) || !Finite(r.TiltPerRate, r.TiltMost, r.TrembleHz)) return bad;
+            if (r.TiltMost < 0f || r.TrembleHz < 0f) return bounds;
+        }
+        else if (Trembles(r)) return bad;
         if (lens && r.LensSource == CameraWireAbi.LensConstant)
         {
             if (!float.IsFinite(r.FovDegrees)) return bad;
@@ -344,6 +420,31 @@ internal static class CameraWire
                 F32(s, ref at, k.Fov);
             }
         }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            U8(s, ref at, (byte)r.SpeedRows.Length);
+            U32(s, ref at, r.SpeedEaseMs);
+            F32(s, ref at, r.LeadSeconds);
+            F32(s, ref at, r.LeadMostMetres);
+            U32(s, ref at, r.LeadEaseMs);
+            foreach (var row in r.SpeedRows)
+            {
+                F32(s, ref at, row.Speed);
+                F32(s, ref at, row.Metres);
+                F32(s, ref at, row.Degrees);
+            }
+        }
+        if (r.Has(CameraWireAbi.PartTilt))
+        {
+            F32(s, ref at, r.TiltPerRate);
+            F32(s, ref at, r.TiltMost);
+            U32(s, ref at, r.TiltEaseMs);
+            F32(s, ref at, r.TrembleHz);
+            var trembles = Trembles(r);
+            U8(s, ref at, trembles ? (byte)r.SpeedRows.Length : (byte)0);
+            if (trembles)
+                foreach (var row in r.SpeedRows) F32(s, ref at, row.Tremble);
+        }
     }
 
     // Reads a blob from s[at..end] (end = the body's end): the structure first, the key count against the bytes left and
@@ -403,6 +504,26 @@ internal static class CameraWire
                 keys[i] = new WireKey(RU32(s, ref at), RF64(s, ref at), RF64(s, ref at), RF64(s, ref at), RF32(s, ref at), RF32(s, ref at),
                     RF32(s, ref at), RF32(s, ref at), RF32(s, ref at));
             r = r with { Keys = keys };
+        }
+        if ((parts & CameraWireAbi.PartMotion) != 0)
+        {
+            if (s.Length - at < CameraWireAbi.MotionBytes) return null;
+            int count = RU8(s, ref at);
+            r = r with { SpeedEaseMs = RU32(s, ref at), LeadSeconds = RF32(s, ref at), LeadMostMetres = RF32(s, ref at), LeadEaseMs = RU32(s, ref at) };
+            if (count > CameraWireAbi.MaxSpeedRows || count * CameraWireAbi.SpeedRowBytes > s.Length - at) return null;
+            var rows = new WireSpeedRow[count];
+            for (var i = 0; i < count; i++) rows[i] = new WireSpeedRow(RF32(s, ref at), RF32(s, ref at), RF32(s, ref at));
+            r = r with { SpeedRows = rows };
+        }
+        if ((parts & CameraWireAbi.PartTilt) != 0)
+        {
+            if (s.Length - at < CameraWireAbi.TiltBytes) return null;
+            r = r with { TiltPerRate = RF32(s, ref at), TiltMost = RF32(s, ref at), TiltEaseMs = RU32(s, ref at), TrembleHz = RF32(s, ref at) };
+            int count = RU8(s, ref at);
+            // none, or one for each row
+            if (count != 0 && (count != r.SpeedRows.Length || count * CameraWireAbi.TrembleBytes > s.Length - at)) return null;
+            for (var i = 0; i < count; i++) r.SpeedRows[i] = r.SpeedRows[i] with { Tremble = RF32(s, ref at) };
+            if (count != 0 && !Trembles(r)) return null;   // written as none
         }
         return Validate(r, maxKeys) == CameraReasons.None ? r : null;
     }
@@ -620,6 +741,39 @@ internal static class CameraWire
         m = hb;
         return true;
     }
+
+    public static byte[] Kick(in KickMessage m)
+    {
+        var b = new byte[CameraWireAbi.BindingBytes + 44];
+        var at = 0;
+        WriteBinding(b, ref at, m.Binding);
+        U64(b, ref at, m.OwnerToken);
+        U64(b, ref at, m.Lease);
+        U64(b, ref at, m.Sequence);
+        F32(b, ref at, m.Kick.X);
+        F32(b, ref at, m.Kick.Y);
+        F32(b, ref at, m.Kick.Z);
+        U32(b, ref at, m.Kick.RiseMs);
+        U32(b, ref at, m.Kick.FallMs);
+        return b;
+    }
+
+    public static bool TryKick(ReadOnlySpan<byte> s, out KickMessage m)
+    {
+        m = default;
+        if (!EndsAt(s, CameraWireAbi.BindingBytes + 44)) return false;
+        var at = 0;
+        var k = new KickMessage(ReadBinding(s, ref at), RU64(s, ref at), RU64(s, ref at), RU64(s, ref at),
+            new WireKick(RF32(s, ref at), RF32(s, ref at), RF32(s, ref at), RU32(s, ref at), RU32(s, ref at)));
+        if (k.OwnerToken == 0 || k.Lease == 0 || k.Sequence == 0 || !Valid(k.Kick)) return false;
+        m = k;
+        return true;
+    }
+
+    /// <summary>Finite, inside the world's bound, 1 ms to 120 s long (native's valid_kick).</summary>
+    public static bool Valid(in WireKick k) =>
+        Finite(k.X, k.Y, k.Z) && Math.Abs(k.X) <= 1_000_000 && Math.Abs(k.Y) <= 1_000_000 && Math.Abs(k.Z) <= 1_000_000 &&
+        (ulong)k.RiseMs + k.FallMs is >= 1 and <= CameraWireAbi.MaxDurationMs;
 
     public static byte[] Status(in StatusMessage m)
     {

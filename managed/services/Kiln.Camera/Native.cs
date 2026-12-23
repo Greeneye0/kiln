@@ -19,7 +19,7 @@ internal static unsafe class CameraNative
     public const uint MayHaveApplied = 1, AlreadyEnded = 2;
     // KilnCameraProfile.collision_policy
     public const uint CollisionNone = 0, CollisionCloser = 1;
-    public const int MaxKeys = 256, MaxDurationMs = 120000;
+    public const int MaxKeys = 256, MaxDurationMs = 120000, MaxSpeedRows = 16, MaxKicks = 16;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Pose
@@ -59,6 +59,43 @@ internal static unsafe class CameraNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct SpeedRow
+    {
+        public float Speed, Metres, Degrees, TrembleMetres;
+    }
+
+    [System.Runtime.CompilerServices.InlineArray(MaxSpeedRows)]
+    public struct SpeedRows
+    {
+        private SpeedRow _first;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Motion
+    {
+        public uint SpeedRowCount, SpeedEaseMs;
+        public float LeadSeconds, LeadMostMetres;
+        public uint LeadEaseMs;
+        public float TrembleHz;
+        public SpeedRows Rows;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Tilt
+    {
+        public float DegreesPerTurnRate, MostDegrees;
+        public uint EaseMs, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KickPush
+    {
+        public uint Size;
+        public float X, Y, Z;
+        public uint RiseMs, FallMs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
         public uint Size, Parts, Endpoint, Player;
@@ -72,6 +109,8 @@ internal static unsafe class CameraNative
         public uint KeyCount;
         public Key* Keys;
         public Closer Closer;
+        public Motion Motion;
+        public Tilt Tilt;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -98,6 +137,10 @@ internal static unsafe class CameraNative
         public Pose Pose;
         public float FovRadians, Aspect, Near, Far;
         public float HeldCloserMetres;
+        public float TargetSpeed;
+        public float TargetTurnRate;
+        public float TiltDegrees;
+        public float KickX, KickY, KickZ;
         public uint Reserved2;
     }
 
@@ -115,13 +158,18 @@ internal static unsafe class CameraNative
         public delegate* unmanaged[Cdecl]<ulong, void*, int> BindTransport;
         public delegate* unmanaged[Cdecl]<ulong, int> UnbindTransport;
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, NativeStr, int> TransportEnded;
+        // since 1.0 (the version stays 1): only when the header covers them (R)
+        public delegate* unmanaged[Cdecl]<ulong, LeaseInfo*, Key*, uint, int> LeaseInfo;
+        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint, uint*, int> LeasesOf;
+        // since 0.2.0-dev.33.28
+        public delegate* unmanaged[Cdecl]<ulong, ulong, KickPush*, uint*, int> Kick;
     }
 
     // KilnCameraLeaseInfo.state and .flags (since 1.0)
     public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
     public const uint LeaseUpdatePending = 1;
 
-    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 200 bytes, the request at 56.</summary>
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 496 bytes, the request at 56.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LeaseInfo
     {
@@ -131,28 +179,20 @@ internal static unsafe class CameraNative
         public Request Request;
     }
 
-    /// <summary>The table with the lease read of 1.0 appended (lease_info at 88, leases_of at 96; 104 bytes). The version
-    /// stays 1: read its slots only when the header covers them (<see cref="R"/>). <see cref="Table"/> stays the 88-byte v1
-    /// prefix, so an older kiln.camera is still read through it.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct ReadTable
-    {
-        public Table V1;
-        public delegate* unmanaged[Cdecl]<ulong, LeaseInfo*, Key*, uint, int> Info;
-        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint, uint*, int> Leases;
-    }
-
-    /// <summary>The service's table when it has the lease read (kiln.camera of 1.0 or later), else null.</summary>
-    public static ReadTable* R
+    /// <summary>The service's table when it has the lease read (kiln.camera of 1.0 or later: the header covers lease_info and
+    /// leases_of), else null.</summary>
+    public static Table* R
     {
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(ReadTable) ? (ReadTable*)t : null;
+            return t != null && t->Header.Size >= LeaseReadEnd ? t : null;
         }
     }
 
-    /// <summary>KilnCameraTransport: the bridge Kiln.Camera binds (CameraBridgeStartup). 32 bytes.</summary>
+    private const uint LeaseReadEnd = 104;
+
+    /// <summary>KilnCameraTransport: the bridge Kiln.Camera binds (CameraBridgeStartup). 40 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Transport
     {
@@ -160,6 +200,7 @@ internal static unsafe class CameraNative
         public delegate* unmanaged[Cdecl]<ulong, uint, ulong, ulong, Request*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, int> Submit;
         public delegate* unmanaged[Cdecl]<uint, ulong*, int> Caps;
         public delegate* unmanaged[Cdecl]<ulong, void> Retire;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, KickPush*, uint*, int> Kick;
     }
 
     public const uint EndpointServerMode = 1, EndpointLocal = 2, EndpointRemote = 3;

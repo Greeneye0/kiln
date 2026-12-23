@@ -71,7 +71,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile), nearer to its pivot",
-          "at": "native/services/camera/render_tx.cpp:611"
+          "at": "native/services/camera/render_tx.cpp:657"
         }
       ],
       "api": [
@@ -80,7 +80,7 @@
       ],
       "evidence": [
         "native/services/camera/voxel_source.cpp:90-118",
-        "native/services/camera/camera.cpp:362"
+        "native/services/camera/camera.cpp:376"
       ],
       "confidence": "checked",
       "note": "COLLISION_CLOSER: the client world's voxels read in the render selection; a request without it works as COLLISION_NONE"
@@ -125,6 +125,61 @@
       ],
       "confidence": "checked",
       "note": "the local camera's field of view written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.local_kick": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_pose"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the position the visual lease writes anyway (camera.local_pose)",
+          "at": "native/services/camera/render_tx.cpp:504"
+        }
+      ],
+      "api": [
+        "Camera.Kick"
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:379"
+      ],
+      "confidence": "checked",
+      "note": "kick(): a push of the view a lease shows, over by itself; it reads nothing of the game"
+    },
+    "camera.local_motion": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_profile"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the follow profile's position (camera.local_profile) and the field of view (camera.local_fov)",
+          "at": "native/services/camera/render_tx.cpp:504"
+        }
+      ],
+      "api": [
+        "Camera.SetLocal",
+        "Camera.Set"
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:377"
+      ],
+      "confidence": "checked",
+      "note": "KilnCameraRequest.motion: worked out from the target places the follow profile samples anyway; no read of its own"
     },
     "camera.local_pose": {
       "kind": "sigdb-feature",
@@ -248,6 +303,34 @@
       ],
       "confidence": "checked",
       "note": "the local camera's shake written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.local_tilt": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_profile"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the follow profile's pose (camera.local_profile)",
+          "at": "native/services/camera/render_tx.cpp:504"
+        }
+      ],
+      "api": [
+        "Camera.SetLocal",
+        "Camera.Set"
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:378"
+      ],
+      "confidence": "checked",
+      "note": "KilnCameraRequest.tilt and the rows' tremble_metres: worked out from the target places and headings the follow profile samples anyway; no read of its own"
     },
     "camera.remote": {
       "kind": "service-row",

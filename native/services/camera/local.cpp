@@ -156,12 +156,12 @@ std::atomic<uint64_t> g_last_step{0};
 bool g_sampling = false;    // GetComponent, kiln.client and RenderTransform's layout are there (a follow profile's target)
 uint64_t g_serving = 0;     // the local bits the hooks and the sampler allow in a healthy world
 
-// Why each client bit is off from the start (index: the bit's position, 1..5, 8 and 9), for its row.
+// Why each client bit is off from the start (index: the bit's position, 1..5 and 8..12), for its row.
 struct Why {
     uint32_t reason = 0;
     std::string text;
 };
-constexpr int kWhys = 10;
+constexpr int kWhys = 13;
 Why g_why[kWhys];
 int bit_index(uint64_t bit) {
     for (int i = 1; i < kWhys; ++i)
@@ -176,10 +176,11 @@ void why_off(uint64_t bits, uint32_t reason, const std::string& text) {
 // LOCAL_AIM writes through the same selection and capture (a pose is carried only once a frame confirmed it) and then
 // kiln.client's input observation (kiln.internal.client.aim).
 constexpr uint64_t kWriteBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER;
+                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
+                                KILN_CAMERA_CAP_LOCAL_TILT;
 // The rows that read a sampled position: only the follow profile (its target), and staying clear of rock with it. A path and a shake read none since the
 // distance bound from the player went (0.2.0-dev.31.25).
-constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER;
+constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
 constexpr uint64_t kClientBits = kWriteBits | KILN_CAMERA_CAP_RENDERED_SNAPSHOT;
 
 // keen::ecs::RenderTransform as kiln.types reflects it: 176 bytes, a 56-byte WorldTransform `transform` at +0 with the
@@ -450,15 +451,16 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     std::string voxels_why;
     VoxelSource* voxels = have_gf ? game_voxels(api, [](uint32_t epoch) { if (g_backend) g_backend->note_closer_fault(epoch); }, &voxels_why) : nullptr;
     g_backend->set_voxels(voxels);
-    if (!profile_row) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_profile is off on this game build");
+    if (!profile_row) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_profile is off on this game build");
+    if (!pose_row) why_off(KILN_CAMERA_CAP_LOCAL_KICK, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_pose is off on this game build");
     if (!voxels) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER, KILN_CAP_REASON_SYMBOL_MISSING, "terrain cannot be read: " + voxels_why);
     g_snapshot = captured && snapshot_row;
     if (g_snapshot) core->set_local_read_caps(KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
     // a write needs both hooks (Applied only after the capture saw it); a follow profile also the sampler (its target)
     if (selection && captured && g_client) {
         if (fov_row) g_serving |= KILN_CAMERA_CAP_LOCAL_FOV;
-        if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE;
-        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
+        if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK;
+        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
         if (shake_row) g_serving |= KILN_CAMERA_CAP_LOCAL_SHAKE;
         if (pose_row && aim_ready) g_serving |= KILN_CAMERA_CAP_LOCAL_AIM;  // the input path itself goes in at the first AimToo
     }

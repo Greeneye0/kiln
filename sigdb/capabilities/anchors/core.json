@@ -563,6 +563,7 @@
     "native/plugins/compat/original_code_service.h:1-12": "// SPDX-License-Identifier",
     "native/services/camera/camera.cpp:381": "const bool observer =",
     "native/services/camera/camera.cpp:389": "const bool observer =",
+    "native/services/camera/camera.cpp:398": "const bool observer =",
     "native/services/items/pide.cpp:66": "constexpr uint32_t kWeaponGemSlot",
     "native/services/items/pide.cpp:66-76": "constexpr uint32_t kWeaponGemSlot",
     "native/services/items/pide.cpp:71": "constexpr uint8_t kWeapons",
