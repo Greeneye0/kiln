@@ -22,6 +22,7 @@ ${CXX:-g++} -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializ
     "$here/../rider_landing.cpp" \
     "$here/../placement_origins.cpp" \
     "$queries/queries.cpp" \
+    "$queries/cells.cpp" \
     "$queries/placement_voxels.cpp" \
     "$core/src/services/gate_core.cpp" \
     "$core/src/services/gate_actions_store.cpp" \
