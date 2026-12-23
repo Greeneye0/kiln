@@ -483,7 +483,10 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             }
             let src = crate::library::path_of(dirs, r)?;
             crate::engine_mods::refuse_symlink_path(&dirs.root, &src.join(name))?;
-            let (payload, changed) = crate::mod_package::place(&src, &rec, &target)?;
+            let (payload, changed) = {
+                let _asked = crate::give_way::ask(&dirs.root);
+                crate::mod_package::place(&src, &rec, &target)?
+            };
             copies.insert(target, EngineCopy { library: r.clone(), payload, files: None });
             save_engine_copies(&server, &copies)?;
             if enabled && changed && live.is_some() && !folder_wins(&server, &r.id) {
@@ -537,19 +540,25 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         }
         let src = crate::library::path_of(dirs, r)?;
         crate::engine_mods::refuse_symlink_path(&dirs.root, &src)?;
-        let output = crate::library::own_output(&src, &rec)?.unwrap_or_default();
-        if !crate::library::matches_import(&src, &rec, &output)? {
-            return Err(Error::new(ErrorCode::HashMismatch, format!("library entry {} {} changed on disk", r.id, r.version)));
-        }
         let staging = crate::library::TempDir::new(&dst_root, "kiln-sync")?;
         let tmp = staging.path().join("new");
-        // a Kiln mod without its cook outputs: the server's are made by a cook on the server (kiln cook --game <server>),
-        // and kiln.assets there loads only what such a cook made (docs/kiln/modding/cooking.md)
-        if r.kind == ModKind::Kiln { crate::library::copy_kiln_mod_tree(&src, &tmp)?; } else { crate::library::copy_mod_tree(&src, &tmp)?; }
-        if !crate::library::matches_import(&tmp, &rec, &output)? {
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(Error::new(ErrorCode::HashMismatch, "library mod changed while copying"));
-        }
+        let output = {
+            // A background cook of this Library entry may move `assets/cooked` aside while running;
+            // hold it off strictly over hashing and copying the Library folder.
+            let _asked = crate::give_way::ask(&dirs.root);
+            let output = crate::library::own_output(&src, &rec)?.unwrap_or_default();
+            if !crate::library::matches_import(&src, &rec, &output)? {
+                return Err(Error::new(ErrorCode::HashMismatch, format!("library entry {} {} changed on disk", r.id, r.version)));
+            }
+            // a Kiln mod without its cook outputs: the server's are made by a cook on the server (kiln cook --game <server>),
+            // and kiln.assets there loads only what such a cook made (docs/kiln/modding/cooking.md)
+            if r.kind == ModKind::Kiln { crate::library::copy_kiln_mod_tree(&src, &tmp)?; } else { crate::library::copy_mod_tree(&src, &tmp)?; }
+            if !crate::library::matches_import(&tmp, &rec, &output)? {
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(Error::new(ErrorCode::HashMismatch, "library mod changed while copying"));
+            }
+            output
+        };
         if r.kind == ModKind::ShroudForge {
             if target.exists() {
                 // settings the old copy cannot show are not thrown away: that copy stays, the others go on

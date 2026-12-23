@@ -92,6 +92,7 @@ impl Offer {
             let env = &source.request.env;
             source.profile.mods.kiln.retain(|m| env.get(&m.id).is_none_or(|e| e.client != Need::Unsupported));
             let mut files = Vec::new();
+            let _asked = crate::give_way::ask(&dirs.root);
             for m in &source.profile.mods.kiln {
                 if !m.enabled || env.get(&m.id).is_some_and(|e| e.client != Need::Required) {
                     return Err(bad(format!("{} must be enabled and required on clients", m.id)));

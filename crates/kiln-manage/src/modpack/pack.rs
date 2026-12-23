@@ -1236,6 +1236,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     };
     let total: usize = ModKind::ALL.iter().map(|k| profile.mods.list(*k).len()).sum::<usize>().max(1);
     let mut done = 0usize;
+    // Ask any background cook off while hashing and packing Library mod folders (dropped once the zip is written).
+    let asked = crate::give_way::ask(&dirs.root);
     for kind in ModKind::ALL {
         for m in profile.mods.list(kind) {
             if progress.canceled() {
@@ -1408,6 +1410,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         inner.flush()?;
         inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
     }
+    drop(asked);
     drop(stage);
     crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(0.96), "checking the pack");
@@ -1437,6 +1440,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
 /// more upload). kdh1 recomputed from the entries is the entry's hash (for a plugin, sha256 of its one file).
 #[cfg(feature = "zip")]
 pub fn mod_archive(dirs: &DataDirs, r: &LibraryRef, out: &Path) -> Result<StoredFile> {
+    let _asked = crate::give_way::ask(&dirs.root);
     let at = crate::library::path_of(dirs, r)?;
     let (files, _) = library_files(dirs, r, &at)?;
     archive_files(&files, &format!("{} {}", r.kind.as_str(), r.id), out)
@@ -1500,6 +1504,7 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<
     }
     let tmp = crate::util::with_suffix(out, ".tmp");
     let written = (|| -> Result<()> {
+        let _asked = crate::give_way::ask(&dirs.root);
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
@@ -1555,6 +1560,7 @@ pub fn lacking(dirs: &DataDirs, ix: &PackIndex) -> Result<Vec<(String, StoredFil
 
 /// [`lacking`] without the mods `skip` names (`client_skips`: what a game client downloads).
 pub fn lacking_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool) -> Result<Vec<(String, StoredFile)>> {
+    let _asked = crate::give_way::ask(&dirs.root);
     let mut out = Vec::new();
     for (id, lr, file) in parts(ix) {
         if ix.mods.iter().any(|m| m.id == id && m.kind == lr.kind && skip(m)) {
@@ -1638,6 +1644,7 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
         .unix_permissions(0o644)
         .system(zip::System::Unix);
     let written = (|| -> Result<()> {
+        let _asked = crate::give_way::ask(&dirs.root);
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
