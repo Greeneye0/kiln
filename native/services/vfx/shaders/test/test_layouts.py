@@ -29,7 +29,7 @@ from spvsim import Sim  # noqa: E402
 DATA_FILE = ROOT / "native/services/vfx/cook/bindings.json"
 DATA = json.loads(DATA_FILE.read_text())
 BUILD = HERE.parent / "build"
-COMMITTED = {n: (BUILD / f"{n}.spv").read_bytes() for n in ("kiln_emitter", "kiln_sprite", "kiln_light", "kiln_decal")}
+COMMITTED = {n: (BUILD / f"{n}.spv").read_bytes() for n in ("kiln_emitter", "kiln_sprite", "kiln_light", "kiln_decal", "kiln_decal_grass")}
 TOOL = os.environ.get("KILN_VFXCOOK")
 
 # The harness's (set, binding) constants by the game's name of the binding: (module attribute, key in a dict attribute or None)
@@ -44,6 +44,8 @@ HARNESS = {
     "g_pointLightSortData": ("LIGHT_SORT", None),
     "g_decalUnsortedList": ("DECALS", None),
     "g_decalSortData": ("DECAL_SORT", None),
+    "g_detailScatterDecalList": ("GRASS", None),
+    "g_detailScatterDecalSortData": ("GRASS_SORT", None),
     "g_emitterStates": ("EMITTERS", None),
     "g_vfxMeshes": ("MESHES", None),
     "g_chunkUpdate": ("CHUNKS", None),
@@ -106,6 +108,10 @@ def burst(mods, transparent_list=3):
     dw = World([Entry(Sim(mods["kiln_decal"]), depth=0, state_size=P["KD_STATE_SIZE"], params=decal_block())], position=(1.0, 2.0, 3.0))
     dw.tick()
     out.append(bytes(dw.buf[harness.DECALS].data[:112]) + bytes(dw.buf[harness.DECAL_SORT].data[:8]))
+    gw = World([Entry(Sim(mods["kiln_decal_grass"]), depth=0, state_size=P["KD_STATE_SIZE"], params=decal_block(flatten=0.5))], position=(1.0, 2.0, 3.0))
+    gw.tick()
+    out.append(bytes(gw.buf[harness.GRASS].data[:112]) + bytes(gw.buf[harness.GRASS_SORT].data[:8]))
+    assert any(out[-1]), "the grass module wrote its record"
     return out
 
 

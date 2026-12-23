@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_inventory_2
     {
         public override void OnLoad()
         {
-#line 94 "docs/kiln/modding/inventory.md"
+#line 100 "docs/kiln/modding/inventory.md"
 // the replacing mod: when a piece of gear arrives, give a levelled copy in its place
 Events.On<ItemsReceivedEvent>(e =>
 {
@@ -41,7 +41,7 @@ namespace DocSnippets.docs_modding_inventory_3
     {
         public async Task Run()
         {
-#line 131 "docs/kiln/modding/inventory.md"
+#line 137 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
 var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
 var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_modding_inventory_4
     {
         public async Task Run()
         {
-#line 166 "docs/kiln/modding/inventory.md"
+#line 172 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
@@ -82,7 +82,7 @@ namespace DocSnippets.docs_modding_inventory_11
 {
     public sealed partial class Snippet : Mod
     {
-#line 491 "docs/kiln/modding/inventory.md"
+#line 497 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread

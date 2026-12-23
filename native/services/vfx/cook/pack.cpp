@@ -57,6 +57,7 @@ struct Shared {
     bool modules = false;
     bool model_module = false;  // kiln_model: served with the first VFX that has a model particle, never for quads alone
     bool decal_module = false;  // kiln_decal: the same, with the first VFX that has a decal
+    bool grass_module = false;  // kiln_decal_grass: the same, with the first decal that flattens grass
 };
 
 void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what) {
@@ -138,13 +139,17 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
     // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
     // layout (opt.modules, cook/bindings.cpp), else the committed ones.
-    // A bad decal module costs the decals alone.
+    // A bad decal module costs the decals alone, a bad grass one only the grass under them.
     std::string skip_decals = opt.skip_decals;
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
+    std::string skip_grass = !opt.skip_grass.empty() || !opt.modules ? opt.skip_grass : opt.modules->grass_off;
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
+        if (m == Module::DecalGrass && !skip_grass.empty()) continue;   // not served, and not moved for this layout
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
         if (!bad.empty() && m == Module::Decal) {
             if (skip_decals.empty()) skip_decals = std::string("starter module ") + info.name + ": " + bad;
+        } else if (!bad.empty() && m == Module::DecalGrass) {
+            skip_grass = std::string("starter module ") + info.name + ": " + bad;
         } else if (!bad.empty()) {
             out.errors.push_back(std::string("starter module ") + info.name + ": " + bad + ": no Kiln VFX this session");
             return out;
@@ -164,6 +169,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     std::vector<SurfaceCase> surface_cases;  // served transparent materials whose hooks passed, linked into one module at the end
     std::vector<size_t> surface_case_of;     // each case's index in out.materials
     std::set<Guid> counted_meshes;
+    bool said_no_grass = false;
 
     size_t nth = 0;
     for (const ModInput& mod : mods) {
@@ -419,7 +425,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::vector<std::string> vfx_names;
         BudgetNeed need;
         std::vector<std::string> used_meshes, used_textures;
-        bool uses_model_module = false, uses_decal_module = false;
+        bool uses_model_module = false, uses_decal_module = false, uses_grass_module = false;
         struct DecalBuilt {
             BuiltDecal built;
             std::vector<MaterialMap> maps;
@@ -501,6 +507,15 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 diag.warnings.push_back(b.def.where + ".decals: ground decals are off this start (" + skip_decals + "): the rest of the effect plays");
                 b.def.decals.clear();
             }
+            // Flattening grass off this start: those decals are built as with flattenGrass 0. Said once.
+            if (!skip_grass.empty())
+                for (DecalDef& d : b.def.decals) {
+                    if (d.flatten_grass <= 0) continue;
+                    d.flatten_grass = 0;
+                    if (!said_no_grass)
+                        out.warnings.push_back("ground decals don't flatten grass this start (" + skip_grass + "): they draw as always");
+                    said_no_grass = true;
+                }
             std::vector<DecalBuilt> decals;
             std::vector<Guid> decal_guids;
             for (size_t i = 0; i < b.def.decals.size() && !bad; ++i) {
@@ -531,7 +546,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     need.streamed_textures.insert(content_hash_text(content_hash(map.chain.data.data(), map.chain.data.size())));
                 built_decals.push_back(std::move(d));
             }
-            uses_decal_module |= !b.def.decals.empty();
+            for (const DecalDef& d : b.def.decals) (d.flatten_grass > 0 ? uses_grass_module : uses_decal_module) = true;
             ++need.vfx;
             for (const ParticleDef& p : b.def.particles) {
                 if (p.is_model()) continue;  // the game's own model: no Kiln mesh
@@ -547,6 +562,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.emitters = v.emitters;
             info.kill_time = v.kill_time;
             info.decals = static_cast<uint32_t>(b.def.decals.size());
+            info.flattens = std::any_of(b.def.decals.begin(), b.def.decals.end(), [](const DecalDef& d) { return d.flatten_grass > 0; });
             info.stop_after = v.stop_after;
             info.length = v.length;
             info.loops = v.loops;
@@ -851,6 +867,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         if (uses_decal_module && !shared.decal_module) {
             shared.decal_module = true;
             const ModuleInfo info = opt.modules ? opt.modules->starter(Module::Decal) : starter_module(Module::Decal);
+            add_blob(out, shared, info.hash, info.data, info.size, info.name);
+        }
+        if (uses_grass_module && !shared.grass_module) {
+            shared.grass_module = true;
+            const ModuleInfo info = opt.modules ? opt.modules->starter(Module::DecalGrass) : starter_module(Module::DecalGrass);
             add_blob(out, shared, info.hash, info.data, info.size, info.name);
         }
         for (DecalBuilt& d : built_decals) {

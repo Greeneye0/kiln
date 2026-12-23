@@ -147,8 +147,9 @@ def _check_kiln(v):
             r = pp["patchPoint"]["resourceDataRange"]
             if not any(s <= r["start"] and r["start"] + r["count"] <= s + c for s, c in ranges):
                 bad.append(f"{arr}[{k}]: {r} is outside every block")
-    # a decal's index goes into the material slot of a decal block (KD_MATERIAL and KD_BLOCK_SIZE in kiln_vfx_params.h), nowhere else
-    slots = {s + 8 for s, c in ranges if c == 80}
+    # a decal's index goes into the material slot of a decal block (KD_MATERIAL, KD_BLOCK_SIZE and KD_GRASS_BLOCK_SIZE in kiln_vfx_params.h),
+    # nowhere else
+    slots = {s + 8 for s, c in ranges if c in (80, 84)}
     for k, pp in enumerate(v["decals"]):
         if pp["patchPoint"]["resourceDataRange"]["start"] not in slots or not uuid.UUID(pp["decal"]).int:
             bad.append(f"decals[{k}]: {pp} is no decal block's material")

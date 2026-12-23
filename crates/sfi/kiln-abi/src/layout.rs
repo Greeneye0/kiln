@@ -3423,7 +3423,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGdEntry, name) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGdEntry, address) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGdEntry, guid) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_gamedata::KilnGamedataApi>() == 168);
+    assert!(core::mem::size_of::<crate::services::kiln_gamedata::KilnGamedataApi>() == 176);
     assert!(core::mem::align_of::<crate::services::kiln_gamedata::KilnGamedataApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, status) == 8);
@@ -3446,6 +3446,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, define_buff_result) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, buff_registration) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, creature_budget) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_gamedata::KilnGamedataApi, waiting) == 168);
     assert!(core::mem::size_of::<crate::services::kiln_gameplay::KilnGameplayItem>() == 8);
     assert!(core::mem::align_of::<crate::services::kiln_gameplay::KilnGameplayItem>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay::KilnGameplayItem, item) == 0);

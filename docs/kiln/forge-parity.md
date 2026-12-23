@@ -126,7 +126,7 @@ one mod per hot function (docs/kiln/hooks.md).
 | Registry/content sync | `ContentSync` (see World data and content) | done (real client) |
 | Sounds (SoundEvent, PlaySoundEvent) | `Kiln.Audio` `Sound`, soundcook | see the rows below |
 | Particles (`level.addParticle`, ParticleEngine) | `Vfx.PlayAt/On/For`, any game VFX by name (`Kiln.Vfx`, relay `kiln:vfx`), a guard against unknown GUIDs | lab; paths and guards ran in a client; what shows: manual test |
-| Particles (ParticleType, ParticleProvider, particle JSON) | `VfxBlock`, `ParticleBlock` (`blocks/*.json` or C#) | client (built; labs, CPU harness and real GPUs; not seen in a game) |
+| Particles (ParticleType, ParticleProvider, particle JSON) | `VfxBlock`, `ParticleBlock` (`blocks/*.json` or C#) | client (built; labs, CPU harness and real GPUs; seen in a game on Windows and Linux, not every kind) |
 | Shader packs, custom render types, core shader overrides | `MaterialBlock` (new surfaces on the game's shaders), `ParticleBlock.Shader` (a mod's own particle hooks in HLSL) | client: materials and particle shaders built, run on real GPUs outside the game, not seen in a game; transparent and opaque surface shaders: researched, planned |
 | Post chains (`PostChain`, `GameRenderer` effects) | `ScreenEffectBlock` (colour grading, tint, vignette, fades, flashes), `ScreenEffects.Play` | client (built; tested headless on real GPUs; not seen in a game) |
 | Render events (`RenderLevelStageEvent`) | `RenderFrameEvent`: drawing on the screen and at world positions with the game's camera | client (built, unit-tested; not run in a client) |

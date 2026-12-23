@@ -25,7 +25,8 @@ internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled
 /// <param name="Alt">A player's record: its slot (-1: not in the inventory then) at every other state the client may bring
 /// back as its character file (the join of that visit and the saves after it). A client brings back the file of the last
 /// save it received, which need not be the last save Kiln read. A state with no witness is one whose list a save could not
-/// read: its slot when the save read the item there, <see cref="InstanceMatcher.NotReadSlot"/> when it did not
+/// read: its slot when the save read the item there and no look-alike, <see cref="InstanceMatcher.NothingLikeItSlot"/> when it read the player's
+/// own inventory whole and nothing like the item was in it, else <see cref="InstanceMatcher.NotReadSlot"/>
 /// (<see cref="InstanceMatcher.LegacyNotReadSlot"/> as a Kiln before 0.2.0-dev.32.18 wrote it).</param>
 /// <param name="Retry">Set aside by Kiln before 0.2.0-dev.32.18 only because a state had not been read
 /// (<see cref="InstanceMatcher.LegacyUnreadReason"/>), which a leave's teardown made at every quit of a hosted world: checked
@@ -646,6 +647,12 @@ internal static class InstanceMatcher
     /// item either (since 0.2.0-dev.32.18).</summary>
     internal const int NotReadSlot = -3;
 
+    /// <summary>A record's slot at a player's state whose save read their own inventory whole, but not their extra storage
+    /// (not restored yet), when neither the item nor a look-alike of it was in that inventory (since 0.2.0-dev.33.29). The
+    /// file of that state holds nothing the item could be mistaken for. An older Kiln takes it for
+    /// <see cref="NotReadSlot"/>.</summary>
+    internal const int NothingLikeItSlot = -4;
+
     /// <summary>The same, as a Kiln before 0.2.0-dev.32.18 wrote it: for every state it did not read, among them the one a
     /// leave's teardown left at every quit of a hosted world (a save after the player entity was gone, which sends
     /// nothing). A record with one gets one check by rule 2 (<see cref="Match"/>).</summary>
@@ -1017,13 +1024,19 @@ internal static class InstanceMatcher
         return possible.Count > 0 ? possible : all;
     }
 
-    /// <summary>Whether any saved state of the holder has two items of the record's kind, or one where the record's own
-    /// item was not there.</summary>
+    /// <summary>How many items of this kind a saved state had beside the record's own item, which stood in
+    /// <paramref name="slot"/> (below 0: not there). The own item may have been of another kind then (its level, perks, gem
+    /// or dye changed after that save); the one look-alike counts all the same.</summary>
+    private static int LookAlikesBeside(int slot, Witness state, StableFingerprint kind) =>
+        state.Entries.Count(e => e.Slot != slot && e.Fields.Stable == kind);
+
+    /// <summary>Whether any saved state of the holder has two items of the record's kind, or one beside the record's own
+    /// item or without it.</summary>
     private static bool LookAlikeSeen(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses)
     {
         var stable = r.Stable;
         return witnesses.Values.Any(w => w.Entries.Count(e => e.Fields.Stable == stable) > 1) ||
-               r.Observations.Any(o => o.Slot < 0 && witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => e.Fields.Stable == stable));
+               r.Observations.Any(o => witnesses.TryGetValue(o.Seen, out var w) && LookAlikesBeside(o.Slot, w, stable) > 0);
     }
 
     /// <summary>Decides every record of one holder. Pure: nothing is read or changed.</summary>
@@ -1058,7 +1071,7 @@ internal static class InstanceMatcher
         // What a record would take, before conflicts are looked at: record -> (item, kind, reason).
         var proposal = new Dictionary<int, (int item, MatchKind kind, string reason)>();
         var untrusted = new List<int>();
-        var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it
+        var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it, or nothing like it was there
         var retry = new List<int>();      // one check by rule 2: set aside before 0.2.0-dev.32.18 for a state not read, or before 0.2.0-dev.33.11 for the 0.5 m static radius
         var legacy = new HashSet<int>();  // of those, the ones saved with such a state and matched for the first time now
 
@@ -1088,7 +1101,8 @@ internal static class InstanceMatcher
             // A state whose list was not read (a save that could not read the inventory) may be the file the client came
             // back with. Where that save read the item in the inventory, the file holds it: if the character came back with
             // it, the item is there, so the one item of its kind is it (rule 2), never "the item in its slot" (rule 1). Where
-            // it did not, a look-alike may stand in its place: not certain.
+            // it read the inventory and nothing like the item was in it, that file has no look-alike either (rule 2 too).
+            // Where it read neither, a look-alike may stand in its place: not certain.
             var unlisted = rec.Observations.Where(o => !witnesses.ContainsKey(o.Seen)).ToList();
             // Before 0.2.0-dev.32.18 a leave's teardown left such a state at every quit of a hosted world (a save after the
             // player entity was gone, which sends nothing), with the item not read in it (LegacyNotReadSlot). A record set
@@ -1106,7 +1120,7 @@ internal static class InstanceMatcher
             }
             if (unlisted.Count > 0)
             {
-                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0) || InvolvesStorage(rec, witnesses, items))
+                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0 && o.Slot != NothingLikeItSlot) || InvolvesStorage(rec, witnesses, items))
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, rec.OnlyTrusted ? UnreadGoneReason : UnreadReason);
                     continue;
@@ -1197,12 +1211,12 @@ internal static class InstanceMatcher
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
                 var possible = PossibleFiles(records[r], witnesses, items, fpAsMade, world, activeStorageGroups).ToList();
                 var doubt = possible
-                    .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
-                    .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
-                if (doubt.Twins > 0)
+                    .Select(o => (o.Slot, Others: LookAlikesBeside(o.Slot, witnesses[o.Seen], fp)))
+                    .FirstOrDefault(o => o.Others > 0);
+                if (doubt.Others > 0)
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, doubt.Slot >= 0
-                        ? $"at a save the holder had {doubt.Twins} items {fp}; now it has one, and which one is gone is not known"
+                        ? $"at a save the holder had {doubt.Others + 1} items that are or became {fp}; now it has one, and which one is gone is not known"
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
                     continue;
                 }
@@ -1221,7 +1235,7 @@ internal static class InstanceMatcher
                     continue;
                 }
                 var cause = unread.Contains(r)
-                    ? "the list of a saved state was not read (the item was read in it), so not by its slot"
+                    ? "the list of a saved state was not read (the item was read in it, or nothing like it was there), so not by its slot"
                     : asMade && fpCrossGroup
                         ? "a look-alike stands in another link, so not by its slot"
                         : "the holder changed";
@@ -1260,12 +1274,12 @@ internal static class InstanceMatcher
                 continue;
             }
             var doubt = records[r].Observations.Where(o => witnesses.ContainsKey(o.Seen))
-                .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
-                .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
-            if (doubt.Twins > 0)
+                .Select(o => (o.Slot, Others: LookAlikesBeside(o.Slot, witnesses[o.Seen], fp)))
+                .FirstOrDefault(o => o.Others > 0);
+            if (doubt.Others > 0)
             {
                 outcome[r] = NotCertain(r, doubt.Slot >= 0
-                    ? $"at a save the holder had {doubt.Twins} items {fp}"
+                    ? $"at a save the holder had {doubt.Others + 1} items that are or became {fp}"
                     : $"at a saved state without this item the holder had a look-alike {fp}");
                 continue;
             }

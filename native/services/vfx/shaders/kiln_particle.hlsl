@@ -140,8 +140,6 @@ float3 kSpawnOffset(uint params, inout uint rng, out float3 outward)
     return o;
 }
 
-// A float that is neither NaN nor infinite. A comparison, not isnan/isinf: a driver's fast-math can't fold it away.
-bool kFinite1(float x) { return abs(x) <= 3.4028234e38f; }
 // What a hook handed back, before Kiln's code uses it: a particle whose clock or place is not finite dies, other fields fall back to
 // harmless values. Kiln's own sprite runs it too (it is a no-op on what Kiln computes).
 void kSanitizeSprite(inout KilnSprite s)

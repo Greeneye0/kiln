@@ -398,7 +398,7 @@ last write before that.
 ## Limits
 - **A managed service's own rows exist only after that service was first used**, usually after the manifests were
   checked. A manifest that requires such a `<service>.<thing>` name is refused as "no capability of this name is
-  registered", with a hint to check `Capabilities.Is` at run time instead. `Capabilities.Why` of such a name says that it may be too early (since 1.0.0). Sigdb features and `kiln.<service>` rows
+  registered", with a hint to check `Capabilities.Is` at run time instead. `Capabilities.Why` of such a name says that it may be too early (since 0.2.0-dev.33.29). Sigdb features and `kiln.<service>` rows
   are not affected.
 - A tick hook that faults at run time: its rows follow within about a second (the writer refreshes them while hooks
   are on). Shown with host stubs, never seen in a running game.

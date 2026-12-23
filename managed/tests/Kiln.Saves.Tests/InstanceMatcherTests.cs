@@ -301,6 +301,21 @@ public sealed class InstanceMatcherTests
         }, world: false)[0].Kind);
     }
 
+    [Fact]
+    public void AStateWithTheItemAsAnotherKindBesideALookAlikeRaisesTheDoubt()
+    {
+        // At save 45 the item was Sword7 in slot 3 and a Sword stood in slot 6; then the look-alike left and the item became a
+        // Sword. Back with the file of save 45, something moved before the match: the one Sword is the look-alike.
+        var states = new Dictionary<uint, Witness> { [45] = Saw(true, (3, Sword7), (6, Sword)), [46] = Saw(true, (3, Sword)) };
+        var rec = new MatchRecord(3, Sword.Stable, 46, Alt: [(45, 3)]);
+        Assert.Equal(MatchKind.SetAside, Run([rec], [I(4, Sword7), I(6, Sword)], states, asMade: false, world: false)[0].Kind);
+        // as made, the inventory shows it is that file, and the item is another kind in it: the value waits
+        Assert.Equal(MatchKind.Parked, Run([rec], [I(3, Sword7), I(6, Sword)], states, world: false)[0].Kind);
+        // without the look-alike there is nothing to doubt
+        states[45] = Saw(true, (3, Sword7));
+        Assert.Equal(MatchKind.AttachMoved, Run([rec], [I(5, Sword)], states, asMade: false, world: false)[0].Kind);
+    }
+
     // ---- a player's state whose list a save could not read ----
 
     [Fact]
@@ -333,6 +348,24 @@ public sealed class InstanceMatcherTests
         // a record of an item gone at the save can only come back to an inventory shown unchanged: never with such a state
         var gone = Run([new MatchRecord(3, Sword.Stable, 46, OnlyTrusted: true, Alt: [(47, 3)])], [I(3, Sword)], states, world: false);
         Assert.Equal(MatchKind.SetAside, gone[0].Kind);
+    }
+
+    [Fact]
+    public void AStateThatReadTheOwnInventoryWithNothingLikeTheItemInItLetsRuleTwoAttach()
+    {
+        // NothingLikeItSlot: save 45 came before the player's extra storage was restored and before they got the item
+        var states = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword)) };
+        var rec = new MatchRecord(3, Sword.Stable, 46, Alt: [(45, InstanceMatcher.NothingLikeItSlot)]);
+        Assert.Equal(MatchKind.AttachExact, Run([rec], [I(3, Sword)], states, world: false)[0].Kind);
+        // back with the file of save 45: the item is not there, its value waits
+        Assert.Equal(MatchKind.Parked, Run([rec], [I(6, Sword7)], states, world: false)[0].Kind);
+        // what the extra storage held at save 45 is not known: never a value on, or past, a look-alike there
+        Assert.Equal(MatchKind.SetAside, Run([rec], [I(1024, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([rec with { Slot = 1024 }], [I(3, Sword)], states, world: false)[0].Kind);
+        // beside a state that read neither, or for an item gone at the save, it changes nothing
+        Assert.Equal(MatchKind.SetAside, Run([rec with { Alt = [(45, InstanceMatcher.NothingLikeItSlot), (47, InstanceMatcher.NotReadSlot)] }],
+            [I(3, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([rec with { OnlyTrusted = true }], [I(3, Sword)], states, world: false)[0].Kind);
     }
 
     [Fact]

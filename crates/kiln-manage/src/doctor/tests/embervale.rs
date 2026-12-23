@@ -322,6 +322,28 @@ fn before_play_it_says_nothing_of_the_toolkit_once_the_time_is_up() {
     assert_eq!(noted(ample()).args["toolkitWriter"], "likely");
 }
 
+/// On a slow disk one start's check has the time to name the toolkit and the next has not. "Play anyway" is remembered per
+/// fingerprint, so both have to have the same one, or the player is asked again about the same files.
+#[test]
+fn play_anyway_stays_answered_when_the_time_is_up_before_the_toolkit_is_named() {
+    use std::time::{Duration, Instant};
+    let fx = changed("embervale-data-played");
+    let plain = fx.finding(MIXED_ID).expect("not Steam's");
+    fx.write("winmm.dll", &toolkit_dll());
+    let noted = |deadline| {
+        let mut f = plain.clone();
+        toolkit::note_game_data(&fx.game, false, &mut f, Some(deadline));
+        f
+    };
+    let (late, named) = (noted(Instant::now()), noted(Instant::now() + Duration::from_secs(60)));
+    assert!(!late.args.contains_key("toolkit") && named.args.contains_key("toolkit"));
+    assert_eq!(quick::fingerprint(&late), quick::fingerprint(&named));
+    // the rest of what it says still counts
+    let mut other = named.clone();
+    other.args.insert("size".into(), "1".into());
+    assert_ne!(quick::fingerprint(&other), quick::fingerprint(&named));
+}
+
 #[test]
 fn the_support_report_names_it_and_what_it_switched_off() {
     let fx = Fx::new("embervale-report", Platform::Windows);

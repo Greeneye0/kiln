@@ -47,7 +47,7 @@ constexpr uint32_t kTypeDecal = 0x519eff77u;    // keen::RenderDecal
 constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest
 // DecalSurfaces: the game's DecalMaterialData.decalLayerMask bits (Terrain 1, Buildings 2, Roofs 4, Props 8, Characters 16,
 // BuildingDecorations 32, ScatterDecorations 64; 128 is VFX models, which no name here has).
-constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
+constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceTerrain = 1, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
 constexpr float kDecalRoughness = 0.7f;     // what the game's lighting takes without a roughness map (metallic: 0)
 constexpr float kDecalMaxSlope = 66.0f;     // normalFade 0.8, the game's own
 constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4
@@ -142,8 +142,9 @@ private:
 // ---- the starter modules: shaders/build/*.spv, embedded as they are ---------------------------------------------------------------
 // Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
 // Decal (since 1.0): a DecalBlock appends one ground decal to the game's decal list (shaders/kiln_decal.hlsl).
-enum class Module { Emitter, Sprite, Light, Model, Decal };
-constexpr int kModuleCount = 5;
+// DecalGrass (since 1.0): the same for a decal with flattenGrass above 0: it also appends to the list the game's grass pass reads.
+enum class Module { Emitter, Sprite, Light, Model, Decal, DecalGrass };
+constexpr int kModuleCount = 6;
 struct ModuleInfo {
     const char* name;
     const uint8_t* data;
@@ -242,9 +243,11 @@ struct ModuleSet {
     std::set<uint32_t> slots;             // every slot's binding in the committed modules
     Bytes code[kModuleCount];             // the starter modules with the moves (empty without moves), by Module
     ContentHash hash[kModuleCount];
-    // The slots only the decal module uses (bindings 35 and 36) are judged alone: non-empty = why this layout can't take them. Decals
+    // The slots only the decal modules use (bindings 35 and 36) are judged alone: non-empty = why this layout can't take them. Decals
     // are then off and every other module is built as always.
     std::string decals_off;
+    // The same for the slots of the grass list alone (bindings 11 and 12, kiln_decal_grass): decals then draw and flatten no grass.
+    std::string grass_off;
     ModuleInfo starter(Module m) const;   // the module to serve: the committed one, or its moved copy
     // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
     bool apply(Bytes* linked, std::string* why) const;
@@ -263,8 +266,10 @@ struct BindingCheck {
     const BindingLayout* layout = nullptr;  // the list's layout, when bindings.json lists its hash
     bool ok = false;                        // the served modules are valid on this list
     std::string why;                        // one line when not ok
-    bool decals_ok = false;                 // the decal module's own slots match too. false while ok: only decals are off
+    bool decals_ok = false;                 // the decal modules' own slots match too. false while ok: only decals are off
     std::string decals_why;                 // one line when the decal slots don't match
+    bool grass_ok = false;                  // and the grass list's. false while decals_ok: only flattening grass is off
+    std::string grass_why;
 };
 BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len);
 BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, const std::map<uint32_t, std::vector<GpcBinding>>& lists);
@@ -351,6 +356,7 @@ struct DecalDef {
     float roughness = kDecalRoughness, metallic = 0;
     float max_slope = kDecalMaxSlope;  // degrees from flat, 5..180
     uint32_t surfaces = kDecalSurfacesDefault;
+    float flatten_grass = 1.0f;   // 0..1: how far scattered grass under the painted part of the image goes down; 0: left alone (the default when surfaces leave out terrain)
 };
 struct VfxDef {
     std::string name;     // the block's name
@@ -465,8 +471,12 @@ bool read_material(const uint8_t* p, size_t n, RenderMaterial* out, std::string*
 // Every value below is what all 52 of the game's own decal records hold (client 27410447 / kfc 1326332).
 constexpr uint32_t kDecalSignature = 0xfd52f8efu;       // typeSignatureHash
 constexpr uint32_t kDecalBlockSize = 40;                // data: texture slots and the feedback slot (0: the loader fills them), mask, scatter
-constexpr uint32_t kDecalAlbedoMap = 0x00, kDecalNormalMap = 0x04, kDecalRoughnessMap = 0x08, kDecalMetallicMap = 0x0c, kDecalFeedback = 0x1c,
-                   kDecalLayerMask = 0x20;             // and scatterScaleFactor at 0x24: 0 on every record without a scatter map
+constexpr uint32_t kDecalAlbedoMap = 0x00, kDecalNormalMap = 0x04, kDecalRoughnessMap = 0x08, kDecalMetallicMap = 0x0c, kDecalScatterMap = 0x18,
+                   kDecalFeedback = 0x1c, kDecalLayerMask = 0x20,
+                   kDecalScatterScale = 0x24;          // scatterScaleFactor: 0 on every record without a scatter map
+// The scatter map (flattenGrass): BC4, each side the image's or this, whichever is smaller, as the game's mostly are. 0 where the image
+// is painted: the game multiplies the grass's size by it at full strength (docs/re/vfx.md 3.9).
+constexpr uint32_t kDecalScatterSide = 64;
 constexpr uint32_t kDecalTextureCategory = 5;           // keen::TextureStreamingCategory::Decal (a u16 and padding)
 constexpr uint32_t kCategoryDecalChain = 2953869646u;   // content.category of every decal texture (its mip tail: kCategoryMipTail)
 // `images` in patch order; their data_offset is the slot each texture's handle goes to.
@@ -521,8 +531,8 @@ struct MaterialDef {
 inline bool is_surface(const MaterialDef& d) { return d.kind == "transparent"; }
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
 bool parse_guid(const std::string& text, Guid* out);
-// The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white fading to nothing at its edge in colour and
-// alpha; 704 of the game's VFX on client 27234833 draw with it): what a sprite with no texture, material, flipbook or shader of its
+// The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white all over, its alpha fading to nothing at
+// its edge; 704 of the game's VFX on client 27234833 draw with it): what a sprite with no texture, material, flipbook or shader of its
 // own draws with, clamped, instead of a hard white square (since 0.2.0-dev.32.37). Every client has it: it is the game's.
 inline constexpr const char* kSoftGlowTexture = "ca679703-db31-473c-bc47-52f188bb8ff9";  // kiln-game-value: kept: a game texture GUID (data, any build that ships it)
 Guid soft_glow_texture();
@@ -735,6 +745,7 @@ struct BuiltBlock {
     Guid guid;
     uint32_t entries = 0, emitters = 0, kill_time = 0;
     uint32_t decals = 0;  // ground decals it draws (0 when they are off)
+    bool flattens = false;  // one of them flattens grass: it draws with kiln_decal_grass
     float stop_after = -1;
     PlayLength length;
     bool loops = false;
@@ -813,6 +824,9 @@ struct CookOptions {
     // Non-empty: why ground decals are off this start (kiln/config/vfx.json "decals": false, the fingerprint's decal layouts, or the
     // decal list's binding slots). Effects are built without their decals; an effect that is only decals is not built.
     std::string skip_decals;
+    // Non-empty: why decals flatten no grass this start: they are built as with flattenGrass 0. The module set's grass_off (and a
+    // grass module that fails its check) does the same.
+    std::string skip_grass;
     // A transparent surface's tag: one the boot build gave the same mod's block of the same definition (a definition from code then reports what is
     // served), else the next from first_surface_tag. Empty: every tag is new. Tags are this start's: a record's tag says which hook draws it.
     std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_surface_tag;

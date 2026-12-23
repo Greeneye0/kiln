@@ -23,6 +23,7 @@ void main() {
     vec2 t = (vec2(id) + 0.5) / vec2(p.size);
     vec2 uv = mix(p.window.xy, p.window.zw, t);
     vec3 c = textureLod(src, uv, 0.0).rgb;
-    c = mix(c, vec3(0.0), isnan(c));  // a NaN texel reads as black
+    // A NaN texel reads as black (a negative one does anyway). By comparison: the shader compiler may drop isnan.
+    c = mix(vec3(0.0), c, greaterThanEqual(c, vec3(0.0)));
     imageStore(dst, ivec2(id), vec4(encode_srgb(c), 1.0));
 }
