@@ -37,7 +37,9 @@
  * Creature room (since 0.2.0-dev.33.28): creature_budget, how much of the world's template table and action sequence map is
  * left and whose it is.
  *
- * Threads: status, configs, definitions, register_section, buff_budget, buff_registration, creature_budget: any thread; everything else
+ * Waiting sections (since 0.2.0-dev.33.29): waiting, status()'s "waiting" list on its own.
+ *
+ * Threads: status, configs, definitions, register_section, buff_budget, buff_registration, creature_budget, waiting: any thread; everything else
  * on the thread of kiln.content's world (KILN_ERR_WRONG_THREAD otherwise). Fail soft: KILN_ERR_UNAVAILABLE when the resources or a section are not
  * available on this build. Docs: docs/kiln/services/gamedata.md; evidence docs/re/gamedata.md.
  */
@@ -169,6 +171,12 @@ typedef struct KilnGamedataApi {
      * apart (the four counts are 0 then: nothing is guessed). A snapshot, taken again when the table's count changes: never a
      * walk of game memory. Any thread. KILN_ERR_INVALID_ARGUMENT: out NULL or too small, or another section. */
     KilnResult(KILN_CALL* creature_budget)(uint32_t section, KilnCapacityInfo* out);
+
+    /* ---- the pack sections that wait: appended since 0.2.0-dev.33.29 (version stays 1). Check header.size ---- */
+    /* status()'s "waiting" alone: the names of the pack sections kept for services that have not registered yet, as a JSON
+     * array ([] when none waits). Cheap enough to ask every second: no walk of the store, nothing else of status() is
+     * built. Any thread. Buffer as status(). */
+    KilnResult(KILN_CALL* waiting)(char* json, size_t cap, size_t* out_len);
 } KilnGamedataApi;
 
 #ifdef __cplusplus

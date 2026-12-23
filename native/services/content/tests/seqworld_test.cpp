@@ -74,7 +74,7 @@ int main() {
     if (!attach_sequence(recovering, 2) || listing(recovering)["state"] != "registered") throw std::runtime_error("recoverable failure did not register");
     if (listing(recovering)["registrations"]["server"]["state"] != "registered") throw std::runtime_error("server outcome lost");
     if (attach_sequence(d, 2) || listing(d)["state"] == "registered") throw std::runtime_error("permanent failure was retried");
-    static_assert(sizeof(KilnGamedataApi) == 168);  // since 0.2.0-dev.29: buff_budget, define_buff_result, buff_registration; .33.28: creature_budget
+    static_assert(sizeof(KilnGamedataApi) == 176);  // since 0.2.0-dev.29: buff_budget, define_buff_result, buff_registration; .33.28: creature_budget; .33.29: waiting
     static_assert(offsetof(KilnGamedataApi, definitions) == 128);
     static_assert(offsetof(KilnGamedataApi, buff_budget) == 136 && offsetof(KilnGamedataApi, buff_registration) == 152);
     static_assert(offsetof(KilnContentApi, game_item_text) == 320);  // v4 through replace_offer_texts
