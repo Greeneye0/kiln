@@ -362,6 +362,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         if physics is not None and physics.cloth else None
     mn, mx = G.bounds([q for lod in lods for p in lod for q in p["positions"]])
     exact_box = {"min": dict(zip("xyz", map(float, mn))), "max": dict(zip("xyz", map(float, mx)))}
+    if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
+        bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
     desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
     data = RM.encode(t, desc)
     stem = stem or name

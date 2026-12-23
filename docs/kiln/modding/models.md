@@ -269,7 +269,7 @@ box the model needs, and the cook stores the larger of the two:
   "bounds": { "min": [-4.0, -0.2, -2.5], "max": [4.0, 4.5, 2.5] } }
 ```
 
-- Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it.
+- Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it. With `attach` the box moves to the joint together with the model.
 - It only grows the box. A `max` below the vertices' own leaves that side as it was.
 - The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
 - `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.

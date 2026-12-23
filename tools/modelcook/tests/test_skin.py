@@ -560,6 +560,28 @@ class RecipeTests(unittest.TestCase):
             with self.assertRaisesRegex(recipe.RecipeError, "bounds", msg=repr(bad)):
                 recipe.load(self.mod(f"bad{i}", [self.SKEL, dict(step, bounds=bad)]))
 
+    def test_bounds_of_an_attached_model_move_with_it_to_the_joint(self):
+        """"attach" moves the vertices to where the joint is; "bounds" is written in the file's axes, about the file's origin, so it
+        moves with them."""
+        from test_worn import write_gltf
+        step = {"op": "model", "gltf": "src/piece.gltf", "skeleton": "figure", "attach": "j2", "material": "@mat", "name": "piece", "stem": "piece"}
+
+        def cooked(name, **more):
+            p = self.mod(name, [self.SKEL, dict(step, **more)])
+            write_gltf(p.parent / "src/piece.gltf", {})
+            r = recipe.run(p, self.kfc, TYPES, update_manifest=True)
+            self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:1500])
+            d = Decoder(TYPES).decode("keen::RenderModel", (p.parent / "cooked/piece.bin").read_bytes())
+            return [d["boundingBox"]["min"][a] for a in "xyz"], [d["boundingBox"]["max"][a] for a in "xyz"]
+
+        lo, hi = cooked("attached")
+        # the quad's file box is x 0..1, y 0..1, z 0 (test_worn.QUAD); the game mirrors x, so this is where the file's origin landed
+        at = (hi[0], lo[1], lo[2])
+        self.assertGreater(math.hypot(*at), 0.1, "the joint is at the origin: the test would not see a box left behind")
+        wide_lo, wide_hi = cooked("attached-wide", bounds={"min": [-3, -2, -1], "max": [2, 4, 1]})
+        for got, want in zip(wide_lo + wide_hi, [at[0] - 2, at[1] - 2, at[2] - 1, at[0] + 3, at[1] + 4, at[2] + 1]):
+            self.assertAlmostEqual(got, want, places=4)
+
     def test_it_does_not_matter_which_tool_runs_first(self):
         """modelcook runs its own steps before the animation steps: the model has to name the skeleton they will write."""
         p = self.mod("b", [self.SKEL, {"op": "model", "gltf": "src/figure.glb", "skeleton": "figure", "material": "@mat", "name": "figure", "stem": "figure"}])
