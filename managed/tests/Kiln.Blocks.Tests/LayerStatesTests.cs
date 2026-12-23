@@ -87,6 +87,20 @@ public sealed class LayerStatesTests : IDisposable
         Assert.Equal("bellow", animation.States["bellow"].Name);
     }
 
+    /// <summary>What blocks.py (WORDS, ALSO_READ) says of words the schema leaves out: this reader takes a premade's "key", and nothing else.</summary>
+    [Theory]
+    [InlineData("key", true)]
+    [InlineData("comment", false)]
+    [InlineData("$schema", false)]
+    [InlineData("$comment", false)]
+    [InlineData("Run", false)]
+    public void A_word_the_schema_does_not_list(string word, bool taken)
+    {
+        string block = $$"""{ "clips": "models/a.glb", "idle": "Idle", "{{word}}": "x" }""";
+        if (taken) Assert.Equal("x", BlockJson.Parse<AnimationBlock>(block).Key);
+        else Assert.Contains(word, Assert.Throws<System.Text.Json.JsonException>(() => BlockJson.Parse<AnimationBlock>(block)).Message);
+    }
+
     [Theory]
     [InlineData("""{ "name": "h", "clip": "a", "states": { "glide": "g" } }""", "not both")]
     [InlineData("""{ "name": "h", "blend": { "input": "t", "clips": { "0": "a", "1": "b" } }, "states": { "glide": "g" } }""", "not both")]

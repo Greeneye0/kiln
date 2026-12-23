@@ -371,6 +371,35 @@ class Blocks(unittest.TestCase):
         for word in ("weigth", "wieght", "layers[0]"):
             self.assertIn(word, text)
 
+    def test_a_server_s_copy_only_warns_by_where_it_lies(self):
+        self.write({"format": 1, "animations": {"a": dict(ANIM, wieght=2)}})
+        env = {k: v for k, v in os.environ.items() if k != "KILN_COOK_REPLACED"}
+        with tempfile.TemporaryDirectory() as game, mock.patch.dict(os.environ, env, clear=True):
+            copy = Path(game) / "kiln" / "mods" / "golem-mod"
+            shutil.copytree(self.mod, copy)
+            with self.assertRaisesRegex(R.RecipeError, "wieght"):
+                R.load(copy / "assets" / "cook.json")  # a folder named kiln, no game beside it
+            (Path(game) / "enshrouded_server.exe").write_bytes(b"")
+            with warnings.catch_warnings(record=True) as said:
+                warnings.simplefilter("always")
+                R.load(copy / "assets" / "cook.json")
+        self.assertIn("wieght", " ".join(str(w.message) for w in said))
+
+    def test_key_is_a_word_the_game_reads(self):
+        """AnimationBlock.Key is a premade's name; the game's reader takes it from a block as well, so the cook does not stop there."""
+        self.write({"format": 1, "animations": {"a": dict(ANIM, key="mine")}})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            R.load(self.mod / "assets" / "cook.json")
+        for word in ("comment", "$schema", "$comment", "Walk"):  # LayerStatesTests.cs: the reader refuses these
+            with self.subTest(word=word), self.assertRaises(R.RecipeError) as e:
+                self.write({"format": 1, "animations": {"a": dict(ANIM, **{word: "x"})}})
+                R.load(self.mod / "assets" / "cook.json")
+            self.assertIn(f'"{word}" is not a word here', str(e.exception))
+        self.write({"format": 1, "animations": {"a": dict(ANIM, walk={"clip": "WalkF", "key": "mine"})}})
+        with self.assertRaisesRegex(R.RecipeError, "walk: \"key\""):
+            R.load(self.mod / "assets" / "cook.json")
+
     def test_the_words_are_the_schema_s(self):
         defs = json.loads((ROOT.parents[1] / "schema" / "kiln-blocks.schema.json").read_text())["$defs"]
 

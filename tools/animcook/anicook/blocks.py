@@ -61,6 +61,8 @@ WORDS = {
     "gait": ("state", "enterAt", "leaveBelow"),
     "flightRoles": ("looks", "grounded", "takeoff", "hover", "forward", "touchdown"),
 }
+# What the game's reader takes beside them, for the premades (AnimationBlock.Key): no error, and not among the words a message lists.
+ALSO_READ = {"animation": ("key",)}
 
 
 class BlocksError(Exception):
@@ -74,7 +76,7 @@ def unknown_words(block):
     def of(v, kind, at):
         if not isinstance(v, dict):
             return {}
-        out.extend((at, k, kind) for k in v if k not in WORDS[kind])
+        out.extend((at, k, kind) for k in v if k not in WORDS[kind] and k not in ALSO_READ.get(kind, ()))
         return v
 
     def entries(v):
