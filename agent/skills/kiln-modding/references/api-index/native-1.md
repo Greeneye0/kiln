@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.74): part 1 of 4
+# Native ABI rows (mod API 0.2.75): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -143,10 +143,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.ref_remove` @288 `0.2.33`
 
 ## services/kiln_assets_vfx.h — service `kiln.assets.vfx`
-### KilnAssetsVfxApi — 32 bytes
+### KilnAssetsVfxApi — 48 bytes
 - kiln_assets_vfx.h `KilnAssetsVfxApi.budget` @8 `0.2.4` — size must be >= sizeof(KilnAssetsVfxBudget).
 - kiln_assets_vfx.h `KilnAssetsVfxApi.set_capacity` @16 `0.2.4` — Records an installed capacity (2048 or 4096), boot only, before resources-ready starts or S exists.
 - kiln_assets_vfx.h `KilnAssetsVfxApi.resource_put` @24 `0.2.4` — Cooker registration: retains mod with the resource under the store lock, for late omission reports.
+- kiln_assets_vfx.h `KilnAssetsVfxApi.set_room_request` @32 `0.2.75` — The two members below are appended: check header.size before calling them. kiln.vfx answers for a larger...
+- kiln_assets_vfx.h `KilnAssetsVfxApi.set_live_capacity` @40 `0.2.75` — What the game's table really holds, read before the game lists its VFX.
 
 ## services/kiln_attachments.h — service `kiln.attachments`, `kiln.attachment_points`
 ### KilnAttachmentsApi — 80 bytes
