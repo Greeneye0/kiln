@@ -464,7 +464,7 @@ class NativeFallbackTests(unittest.TestCase):
                     mock.patch.object(pool, "free_memory", return_value=64 << 30), \
                     mock.patch.object(places, "BusyMeter", return_value=mock.Mock(busy=lambda *a, **kw: busy)), \
                     mock.patch.object(N.subprocess, "Popen", side_effect=fake_popen):
-                ctx_nt = mock.patch.object(N.os, "name", "nt") if fake_nt else contextlib.nullcontext()
+                ctx_nt = mock.patch.object(N, "_IS_WINDOWS", True) if fake_nt else contextlib.nullcontext()
                 ctx_below = mock.patch.object(N.subprocess, "BELOW_NORMAL_PRIORITY_CLASS", BELOW, create=True) if fake_nt else contextlib.nullcontext()
                 with ctx_nt, ctx_below:
                     hold = places.PlayHold(places_dir) if play else contextlib.nullcontext()

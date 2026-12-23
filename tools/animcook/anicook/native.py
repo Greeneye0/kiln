@@ -21,6 +21,7 @@ from .skeleton import SYNTHETIC_ROOT
 
 ENV = "KILN_COOK_CLIPS"
 ENV_LOW = "KILN_COOK_LOW"
+_IS_WINDOWS = os.name == "nt"
 ARG = "--cook-clips"
 REQ_MAGIC = b"KCC1"
 RESP_MAGIC = b"KCR1"
@@ -314,7 +315,7 @@ class Native:
                 t = time.monotonic()
                 self.cond.wait(0.5)
                 waited += min(time.monotonic() - t, 1.0)
-                if os.name == "nt" and not self._play and self.places is not None and self.places.is_play():
+                if _IS_WINDOWS and not self._play and self.places is not None and self.places.is_play():
                     self._play = True
                     places.set_priority(self.proc, True)
                 if n in self.done or waited < STUCK:
@@ -424,7 +425,7 @@ def start(path, doc, sk, rt, jobs, wanted=0, warn=None, folder=None):
             pl.close()
         return None
     kw = {}
-    if os.name == "nt":
+    if _IS_WINDOWS:
         # CREATE_NO_WINDOW | (normal at Play, BELOW_NORMAL in background)
         low = 0 if play else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
         kw["creationflags"] = 0x08000000 | low
