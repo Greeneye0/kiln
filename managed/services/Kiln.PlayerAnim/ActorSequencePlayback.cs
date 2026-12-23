@@ -45,7 +45,7 @@ public static unsafe partial class ActorAnimations
 
     private static Guid SequenceGuid(string mod, string name) => PlayerAnimStates.GuidOf(mod, "actor-animation/" + name);
 
-    private static AnimationRequest Play(ModContext owner, EntityId actor, Guid sequence, int priority, bool resume)
+    private static AnimationRequest Play(ModContext owner, EntityId actor, Guid sequence, int priority, bool resume, PoseInputs? inputs = null)
     {
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
@@ -63,7 +63,7 @@ public static unsafe partial class ActorAnimations
         if (rc != 0) return new(null, RuntimeReason(rc));
         if (frame.Dead != 0) return new(null, "the actor is dead");
         return Add(new Request(owner, target, priority)
-            { Sequence = PlayerAnimStates.IdOf(sequence), Duration = duration, Resume = resume });
+            { Sequence = PlayerAnimStates.IdOf(sequence), Duration = duration, Resume = resume, Inputs = inputs });
     }
 
     private sealed class ActiveSequence(Request request, PlayerAnimNative.Ticket ticket, uint clock,
@@ -75,6 +75,7 @@ public static unsafe partial class ActorAnimations
         public PlayerAnimNative.Ticket PreviousTicket = previousTicket;
         public readonly uint Clock = clock;
         public bool Seen;
+        public bool HasInputs;  // this ticket was given its pose's inputs
     }
 
     private static void SettlePrevious(PlayerAnimNative.Table* table, ActorLayers layers, ref PlayerAnimNative.Target target,

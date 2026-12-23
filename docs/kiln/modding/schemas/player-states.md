@@ -15,12 +15,24 @@ States a mod adds to the player's animation graph, each placed like a state of t
 | `format` | `1` | yes |  |
 | `states` | object | yes | The mod's states by name. A state's GUID is derive(mod, "state", name) (UUIDv5 of "<mod>:state:<name>" in Kiln.Blocks' namespace); a sequence enters it with SetAnimationEvent.animationName = that GUID. |
 
+## blend
+
+Clips mixed by an input. An item may be a blend again, with an input of its own, four deep at most.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `circular` | boolean |  | The input wraps around, as a direction does. Default `false`. |
+| `clips` | object | yes | Input value -> clip (a name of this mod's cook or a GUID), or { "blend": ... }. |
+| `input` | string | yes | moveDirection, hitDirection, leanYaw, leanPitch, lookYaw, lookPitch, targetLookYaw, targetLookPitch, headYaw, headPitch, groundSpeed; any other name is a number of this mod's own. min length 1 max length 64 |
+| `smoothing` | number |  | The engine's smoothing of the input; -1: none. Default `0.2`. min -1 |
+
 ## state
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `blend` | [blend](#blend) |  | Instead of clip, on a pose: clips mixed by a number that the mod sets while the pose runs (PlayerAnimStates.SetPoseInput). Two numbers of the mod's own at most. Since 0.2.0-dev.33.28. |
 | `blendIn` | number |  | Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's. min 0 max 5 |
-| `clip` | string | yes | A clip name of this mod's cook (GUID derive(mod, "clip", name)), or a GUID written out (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx: a clip the game or another mod serves). It has to be served, and made for the player's skeleton. min length 1 |
+| `clip` | string |  | A clip name of this mod's cook (GUID derive(mod, "clip", name)), or a GUID written out (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx: a clip the game or another mod serves). It has to be served, and made for the player's skeleton. min length 1 |
 | `kind` | `"pose"` |  | A looping whole-body pose; like must name a supported state in SM_Main. |
 | `like` | string | yes | The neighbour: a state of the player's graph by its debug name, or Machine/State when several machines have the name. Entered by state id: any state of SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, SM_Jump_Attack_FullBody, SM_Attack_Staff_FullBody, SM_Attack_Wand_FullBody; in SM_Main Block_FullBody, Parry_FullBody, DodgeRoll_FullBody, Dodge_Attack_FullBody, Sneak_Attack_FullBody, Attack_Skill_Kick_FullBody (a sequence enters such a state with SetAnimationEvent). Entered by overlay: a state of SM_Staff_Overlay, SM_Wand_Overlay, SM_Ground_Bow_Overlay, SM_Air_Bow_Overlay, SM_Ranged_Attack_Additive that an overlay of its own enters, not their DoNothing (a sequence enters such a state with SetAnimationOverlayEvent, overlayName = the state's GUID). A block pose of your own is like Block_FullBody. |
 | `loop` | boolean |  | Default: true for kind "pose" (which refuses false), otherwise the clip's own loop flag. |

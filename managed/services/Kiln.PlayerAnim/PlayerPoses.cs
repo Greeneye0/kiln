@@ -1,7 +1,52 @@
 // SPDX-License-Identifier: MIT
+// Whole-body poses of a player from code: declared in OnBoot, requested on the server tick, and the inputs a pose's blend
+// is mixed by (docs/kiln/modding/animations.md, "A player's pose").
+using System.Buffers;
 using System.Text.Json;
 
 namespace Kiln;
+
+/// <summary>A looping whole-body pose of a player, for <see cref="PlayerAnimStates.DefinePlayerPose"/>: one clip, or a blend
+/// of clips by inputs the mod sets while the pose runs. The code form of a <c>"kind": "pose"</c> entry of
+/// <c>assets/player-states.json</c>. Since 0.2.0-dev.33.28.</summary>
+/// <param name="Name">The pose's name, 1 to 64 characters without <c>/</c>, unique among the mod's player states.</param>
+[AnyThread]
+public sealed record PlayerAnimPose(string Name)
+{
+    /// <summary>A clip of this mod's cook by name, or a GUID written out. Leave it out with a <see cref="Blend"/>.</summary>
+    public string? Clip { get; init; }
+
+    /// <summary>The clips it mixes, instead of one <see cref="Clip"/>.</summary>
+    public PlayerAnimBlend? Blend { get; init; }
+
+    /// <summary>Seconds it blends in over, 0 to 5.</summary>
+    public float BlendIn { get; init; } = 0.15f;
+}
+
+/// <summary>Clips mixed by an input: at each value of the input its clip, blended in between, as in a creature's graph. A
+/// value may have a blend of its own instead (<see cref="Nested"/>), so one pose follows two inputs, such as how far a
+/// rider leans to the side and how far ahead. Since 0.2.0-dev.33.28.</summary>
+[AnyThread]
+public sealed record PlayerAnimBlend
+{
+    /// <summary>The input's name: one of this mod's own, set with <see cref="PlayerAnimStates.SetPoseInput"/> (a pose has two
+    /// of them at most), or one the game fills, such as <c>leanYaw</c>, <c>lookPitch</c> or <c>groundSpeed</c>.</summary>
+    public required string Input { get; init; }
+
+    /// <summary>Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.</summary>
+    public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. Four deep at most.</summary>
+    public IDictionary<string, PlayerAnimBlend> Nested { get; init; } = new Dictionary<string, PlayerAnimBlend>();
+
+    /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
+    public bool? Circular { get; init; }
+
+    /// <summary>The engine's smoothing of the input, 0.2 without it. −1: none, for an input that already changes smoothly.
+    /// The other players' screens get a new value with each snapshot of the server's and nothing in between, so without
+    /// smoothing they show small steps.</summary>
+    public double? Smoothing { get; init; }
+}
 
 public static unsafe partial class PlayerAnimStates
 {
@@ -33,12 +78,121 @@ public static unsafe partial class PlayerAnimStates
             rc == 0 ? "staged for this boot's graph merge" : $"the boot authoring phase refused the pose ({rc})");
     }
 
+    /// <summary>Declares a pose of a player in the calling mod's OnBoot, as <see cref="DefinePose"/> does, with everything a
+    /// pose can have: one clip, or clips blended by inputs the mod sets while the pose runs. The mod must be installed on the
+    /// server and on every client, and the clips cooked for the player's skeleton without root motion; the clips of one blend
+    /// should be equally long, since they play at one pace. The answer is <see cref="PlayerAnimStateStatus.Pending"/>, or
+    /// <see cref="PlayerAnimStateStatus.Refused"/> with the reason; <see cref="Find"/> after the boot says whether the pose
+    /// is live. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="boot">What the mod's OnBoot was given.</param>
+    /// <param name="pose">The pose.</param>
+    /// <exception cref="ArgumentNullException">An argument or one of its texts is null.</exception>
+    /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>, or
+    /// <see cref="PlayerAnimPose.BlendIn"/> is outside 0 to 5.</exception>
+    [BootThreadOnly]
+    public static PlayerAnimDefineResult DefinePlayerPose(BootContext boot, PlayerAnimPose pose)
+    {
+        ArgumentNullException.ThrowIfNull(boot);
+        ArgumentNullException.ThrowIfNull(pose);
+        Validate(new PlayerAnimState(pose.Name, pose.Clip is null or "" ? "-" : pose.Clip, PoseLike) { BlendIn = pose.BlendIn });
+        var guid = GuidOf(boot.ModId, pose.Name);
+        PlayerAnimDefineResult Result(PlayerAnimStateStatus status, string reason) => new(boot.ModId, pose.Name, guid, IdOf(guid), status, reason);
+        if (boot != BootFrame.Current || !boot.Open || !boot.BootOn)
+            return Result(PlayerAnimStateStatus.Refused, "declare player poses inside this mod's OnBoot");
+        var table = PlayerAnimNative.Get();
+        if (!PlayerAnimNative.HasRuntime(table) || (pose.Blend is not null && !PlayerAnimNative.HasPoses(table)))
+            return Result(PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable");
+        if (pose.Blend is not null && pose.Clip is not null) return Result(PlayerAnimStateStatus.Refused, "a pose has a clip or a blend, not both");
+        if (pose.Blend is null && string.IsNullOrEmpty(pose.Clip)) return Result(PlayerAnimStateStatus.Refused, "a pose needs a clip or a blend");
+        if (pose.Blend is not null && Twice(pose.Blend) is { } value)
+            return Result(PlayerAnimStateStatus.Refused, $"blend: \"{value}\" has a clip and a blend");
+        var (rc, report) = CallDefine(table, PoseJson(boot.ModId, boot.Generation, pose));
+        if (rc == PlayerAnimNative.Ok) return Result(PlayerAnimStateStatus.Pending, StagedForMerge);
+        var (_, reason) = ReportEntry(report, pose.Name);
+        return Result(PlayerAnimStateStatus.Refused, string.IsNullOrEmpty(reason) ? $"the boot authoring phase refused the pose ({rc})" : reason);
+    }
+
+    private const string PoseLike = "SM_Main/Parry_FullBody";
+
+    private static string? Twice(PlayerAnimBlend blend)
+    {
+        foreach (var (value, inner) in blend.Nested)
+            if (blend.Clips.ContainsKey(value)) return value;
+            else if (Twice(inner) is { } deeper) return deeper;
+        return null;
+    }
+
+    /// <summary>The table's define_json input for a pose: {"mod", "generation", "name", "pose": {...}}, as player-states.json writes it.</summary>
+    internal static byte[] PoseJson(string mod, ulong generation, PlayerAnimPose pose)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteString("mod", mod);
+            w.WriteNumber("generation", generation);
+            w.WriteString("name", pose.Name);
+            w.WriteStartObject("pose");
+            if (pose.Blend is { } blend) Write(w, blend);
+            else w.WriteString("clip", pose.Clip);
+            w.WriteString("like", PoseLike);
+            w.WriteString("kind", "pose");
+            w.WriteNumber("blendIn", pose.BlendIn);
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+        return buffer.WrittenSpan.ToArray();
+
+        static void Write(Utf8JsonWriter w, PlayerAnimBlend blend)
+        {
+            w.WriteStartObject("blend");
+            w.WriteString("input", blend.Input);
+            w.WriteStartObject("clips");
+            foreach (var (value, clip) in blend.Clips) w.WriteString(value, clip);
+            foreach (var (value, inner) in blend.Nested)
+            {
+                w.WriteStartObject(value);
+                Write(w, inner);
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
+            if (blend.Circular is { } circular) w.WriteBoolean("circular", circular);
+            if (blend.Smoothing is { } smoothing) w.WriteNumber("smoothing", smoothing);
+            w.WriteEndObject();
+        }
+    }
+
     /// <summary>Requests a pose from this mod's live player graph. Higher priority wins, with the first request winning
     /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest RequestPose(EntityId player, string name, int priority = 0) =>
         ActorAnimations.RequestPose(player, name, priority);
+
+    /// <summary>Sets an input of a requested pose's blend (<see cref="PlayerAnimBlend.Input"/>), drawn on every client from the
+    /// next server step on. Set it as often as you like, every step too: the pose goes on, nothing starts again. An input
+    /// starts at 0, keeps its value while the pose waits, and is given again when the pose comes back after an action of the
+    /// game's. It ends with the pose. The player it belongs to sees it one trip to the server later, like the pose itself:
+    /// good for what the server decides (a horse that bucks), too late on a distant server for a lean by the player's own
+    /// keys. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="lease">The lease <see cref="RequestPose"/> gave.</param>
+    /// <param name="input">The input's name, as the pose's blend writes it.</param>
+    /// <param name="value">A finite number. Beyond the outermost clips of the blend it stays at those.</param>
+    /// <returns>False when nothing was set: the lease is not the calling mod's pose or is over, <paramref name="value"/> is not
+    /// finite, or a pose's own inputs are off on this build (capability <c>anim.pose_numbers</c> says why; the pose then plays
+    /// with each at 0).</returns>
+    /// <exception cref="ArgumentException">The pose's blend has no input of the mod's own with that name.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static bool SetPoseInput(AnimationLease lease, string input, float value) => ActorAnimations.SetPoseInput(lease, input, value);
+
+    /// <summary>What <see cref="SetPoseInput"/> set last, 0 before that. Null when the lease is not the calling mod's pose or
+    /// is over, or its blend has no such input. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="lease">The lease <see cref="RequestPose"/> gave.</param>
+    /// <param name="input">The input's name.</param>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static float? PoseInputOf(AnimationLease lease, string input) => ActorAnimations.PoseInputOf(lease, input);
 }
 
 public static unsafe partial class ActorAnimations
@@ -52,6 +206,75 @@ public static unsafe partial class ActorAnimations
         if (state is null) return new(null, "the pose is absent from this boot generation");
         if (state.Kind != PlayerAnimStateKind.Pose || state.Status != PlayerAnimStateStatus.Live)
             return new(null, string.IsNullOrEmpty(state.Reason) ? "the state is not a live full-body pose" : state.Reason);
-        return Play(owner, player, PlayerAnimStates.GuidOf(owner.Info.Id, "player-pose/" + name), priority, resume: true);
+        return Play(owner, player, PlayerAnimStates.GuidOf(owner.Info.Id, "player-pose/" + name), priority, resume: true,
+            PoseInputs.Of(owner.Info.Id, name));
+    }
+
+    internal static bool SetPoseInput(AnimationLease lease, string input, float value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(input);
+        if (!TryOwn(lease, out var request) || !float.IsFinite(value)) return false;
+        var at = request.Inputs?.IndexOf(request.Owner, input) ?? -1;
+        if (at < 0) throw new ArgumentException($"this pose's blend has no input \"{input}\" of the mod's own", nameof(input));
+        var inputs = request.Inputs!;
+        if (inputs.Off) return false;
+        if (inputs.Any && inputs.Values[at] == value) return true;
+        inputs.Values[at] = value;
+        inputs.Any = inputs.Changed = true;
+        // Now, for a mod that sets it in its own Pre handler, after this service's step.
+        if (Layers.TryGetValue(request.LayerKey, out var layers) && layers.Sequence?.Request == request) SendPoseInputs(PlayerAnimNative.Get(), layers);
+        return !inputs.Off;
+    }
+
+    internal static float? PoseInputOf(AnimationLease lease, string input)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(input);
+        if (!TryOwn(lease, out var request) || request.Inputs is not { } inputs) return null;
+        var at = inputs.IndexOf(request.Owner, input);
+        return at < 0 ? null : inputs.Values[at];
+    }
+
+    // The inputs of the pose that plays or was just asked for: once for each ticket, then when one changed.
+    private static void SendPoseInputs(PlayerAnimNative.Table* table, ActorLayers layers)
+    {
+        if (layers.Sequence is not { Request.Inputs: { Any: true, Off: false } inputs } active || (active.HasInputs && !inputs.Changed)) return;
+        if (!PlayerAnimNative.HasPoses(table)) return;
+        var numbers = stackalloc PlayerAnimNative.Number[PlayerAnimNative.MaximumPoseNumbers];
+        for (var i = 0; i < inputs.Ids.Length; i++) numbers[i] = new(inputs.Ids[i], inputs.Values[i]);
+        var target = layers.Target;
+        var ticket = active.Ticket;
+        var rc = table->PoseNumbers(&target, &ticket, numbers, (uint)inputs.Ids.Length);
+        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
+            rc = table->PoseNumbers(&target, &ticket, numbers, (uint)inputs.Ids.Length);
+        if (Retry(rc) || rc is StaleTarget or 4) return; // the next step tries again; 4: from inside a world program
+        active.HasInputs = true;
+        inputs.Changed = false;
+        inputs.Off = rc == PlayerAnimNative.Unavailable;
+    }
+
+    private sealed class PoseInputs(uint[] ids)
+    {
+        public readonly uint[] Ids = ids;
+        public readonly float[] Values = new float[ids.Length];
+        public bool Any, Changed, Off;
+
+        public int IndexOf(ModContext owner, string input) =>
+            Array.IndexOf(Ids, PlayerAnimStates.IdOf(PlayerAnimStates.Derive(owner.Info.Id, "input", input)));
+
+        // What the live pose reads; null for a pose of one clip and on an older native side.
+        public static PoseInputs? Of(string mod, string pose)
+        {
+            var table = PlayerAnimNative.Get();
+            if (!PlayerAnimNative.HasPoses(table)) return null;
+            PlayerAnimNative.PoseInfo info = new() { Size = (uint)sizeof(PlayerAnimNative.PoseInfo) };
+            var m = System.Text.Encoding.UTF8.GetBytes(mod);
+            var n = System.Text.Encoding.UTF8.GetBytes(pose);
+            int rc;
+            fixed (byte* pm = m)
+            fixed (byte* pn = n)
+                rc = table->PoseInfo(new NativeStr { Ptr = pm, Len = (nuint)m.Length }, new NativeStr { Ptr = pn, Len = (nuint)n.Length }, &info);
+            if (rc != 0 || info.Count == 0) return null;
+            return new(new ReadOnlySpan<uint>(info.Numbers, (int)Math.Min(info.Count, (uint)PlayerAnimNative.MaximumPoseNumbers - 1)).ToArray());
+        }
     }
 }

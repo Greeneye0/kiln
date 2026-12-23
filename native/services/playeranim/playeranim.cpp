@@ -41,6 +41,7 @@
 #include "../types/scan.h"
 #include "kiln_api.h"
 #include "merge.h"
+#include "numbers.h"
 #include "playback.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_boot.h"
@@ -48,6 +49,7 @@
 #include "services/kiln_playeranim.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_types.h"
+#include "services/kiln_world.h"
 #include "villager.h"
 
 namespace kpa {
@@ -453,6 +455,9 @@ std::string status_text() {
                {"read", g_times.split.read}, {"accept", g_times.split.accept}, {"build", g_times.split.build}, {"validate", g_times.split.validate},
                {"encode", g_times.split.encode}};
     o["changed"] = g_changes;
+    const numbers::Status n = numbers::status();
+    o["poseNumbers"] = {{"state", n.state}, {"numbers", n.numbers}, {"players", n.held}, {"dropped", n.dropped}};
+    if (!n.reason.empty()) o["poseNumbers"]["reason"] = n.reason;
     o["villager"] = villager_status();
     return o.dump(1, ' ', false, ojson::error_handler_t::replace);
 }
@@ -524,6 +529,21 @@ void declare_state_refs() {
 }
 
 // Sets the state from the report, logs one line (and one per refused state), writes the status.
+// The numbers the live poses of the served graph read (numbers.h). Empty when it is the game's own.
+std::vector<uint32_t> g_spare;
+void use_numbers() {
+    numbers::Ids ids;
+    if (g_state.load() == KILN_PA_MERGED) {
+        for (const State& st : g_states)
+            if (st.status && *st.status == "live")
+                for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
+        std::sort(ids.own.begin(), ids.own.end());
+        ids.own.erase(std::unique(ids.own.begin(), ids.own.end()), ids.own.end());
+        ids.spare = g_spare;
+    }
+    numbers::use(std::move(ids));
+}
+
 void publish() {
     const std::string graph = g_report.value("graph", "off");
     if (graph == "merged") g_state.store(KILN_PA_MERGED);
@@ -564,6 +584,7 @@ void publish() {
         PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), unavailable);
     }
     declare_state_refs();
+    use_numbers();
     write_status();
 }
 
@@ -767,6 +788,7 @@ void merge_locked() {
     g_times.split = res.times;
     g_report = std::move(res.report);
     g_states = std::move(res.states);
+    g_spare = std::move(res.spare_floats);
     if (res.graph) {
         const KilnAssetKey k = key_of(player_graph_guid(), fnv1a(kGraphType));
         const KilnResult rc = g_assets->resource_put(g_self, &k, res.graph->data(), res.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
@@ -780,6 +802,7 @@ void actor_resources() {
     std::string why;
     if (!build_types(&why)) return;
     playback::load_layouts(*g_db);
+    numbers::load(*g_db);
     if (g_actor_sequences.empty()) return;
     if (!serve_stop_sequence()) {
         PA_W("playeranim: failed to serve the animation-only stop sequence");
@@ -947,7 +970,14 @@ void look_at_mods() {
     }
     write_status();
 }
-void KILN_CALL on_tick(const KilnTickInfo*, void*) { look_at_mods(); }
+void KILN_CALL on_tick(const KilnTickInfo*, void*) {
+    numbers::server_pre();
+    look_at_mods();
+}
+void KILN_CALL on_client_tick(const KilnTickInfo*, void*) {
+    numbers::client_pre();
+    look_at_mods();
+}
 
 // The server world's ticks, and on a client its own world's (a joined client has no server world).
 void watch_mods() {
@@ -956,7 +986,7 @@ void watch_mods() {
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_self, KILN_TICK_PRE, &on_tick, nullptr, &h) != KILN_OK) PA_W("playeranim: no server tick: mods that go or change are not reported");
     if (g_api->side() == KILN_SIDE_CLIENT && g_api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof(void*) &&
-        g_api->subscribe_world_tick(g_self, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_tick, nullptr, &h) != KILN_OK)
+        g_api->subscribe_world_tick(g_self, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_tick, nullptr, &h) != KILN_OK)
         PA_W("playeranim: no client world tick: mods that go or change are not reported on this client");
 }
 
@@ -1219,28 +1249,31 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             if (it->second.first == generation && it->second.second == definition) return {};
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
         };
-        if (const auto state = doc.find("playerState"); state != doc.end()) {
-            // PlayerAnimStates.Define: the state as player-states.json writes it, checked now by the file's reader.
-            if (state->is_object() && state->contains("kind"))
-                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"kind\" is not a player state's key: a pose is declared with "
-                                                                         "PlayerAnimStates.DefinePose");
-            const ojson file = {{"format", kFormat}, {"states", {{name, *state}}}};
+        // The same, for a definition as player-states.json writes it: checked now by the file's reader.
+        const auto read_once = [&](const ojson& definition, const char* what) -> StageAnswer {
+            const ojson file = {{"format", kFormat}, {"states", {{name, definition}}}};
             ModStates loaded;
             try {
-                loaded = load_bytes(file.dump(-1, ' ', false, ojson::error_handler_t::replace), mod, std::string("both"), std::string("mod"),
-                                    "OnBoot player state");
+                loaded = load_bytes(file.dump(-1, ' ', false, ojson::error_handler_t::replace), mod, std::string("both"), std::string("mod"), what);
             } catch (const DefinitionError& e) {
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, e.what());
             }
             if (loaded.states.size() != 1) return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "not one player state");
             if (const State& st = loaded.states[0]; st.status && *st.status == "refused")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, st.reason ? *st.reason : prefix + "refused by the reader");
-            return staged_once(*state);
+            return staged_once(definition);
+        };
+        if (const auto state = doc.find("playerState"); state != doc.end()) {
+            // PlayerAnimStates.Define
+            if (state->is_object() && state->contains("kind"))
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"kind\" is not a player state's key: a pose is declared with "
+                                                                         "PlayerAnimStates.DefinePose");
+            return read_once(*state, "OnBoot player state");
         }
         if (const auto pose = doc.find("pose"); pose != doc.end()) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
-            return staged_once(*pose);
+            return pose->contains("blend") ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "define_json takes \"playerState\", \"pose\", or \"state\" and \"duration\"");
@@ -1300,6 +1333,23 @@ KilnResult KILN_CALL t_status(char* buf, size_t cap, size_t* out_len) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_pose_info(KilnStr mod, KilnStr name, KilnPaPoseInfo* out) {
+    if (!mod.ptr || !name.ptr || !out || out->size < sizeof(KilnPaPoseInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string_view m(mod.ptr, mod.len), n(name.ptr, name.len);
+    std::lock_guard lock(g_mu);
+    for (const State& st : g_states) {
+        if (st.mod != m || st.name != n) continue;
+        if (!st.pose || !st.status || *st.status != "live") break;
+        KilnPaPoseInfo info{};
+        info.size = out->size;
+        for (const auto& [number, id] : st.numbers())
+            if (info.count < std::size(info.numbers)) info.numbers[info.count++] = id;
+        *out = info;
+        return KILN_OK;
+    }
+    return KILN_ERR_NOT_FOUND;
+}
+
 int32_t KILN_CALL t_villager_state() { return g_vstate.load(); }
 KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
@@ -1333,6 +1383,8 @@ const KilnPlayerAnimApi kTable = {
     &playback::sequence_asset,
     &playback::sequence_frame,
     &playback::sequence_change,
+    &t_pose_info,
+    &numbers::pose_numbers,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.
@@ -1387,6 +1439,7 @@ void KILN_CALL on_ready(void*) {
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, KILN_ASSETS_VERSION));
     g_types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
     playback::bind(g_api, g_self, g_assets, g_types);
+    numbers::bind(g_api, g_self, static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, KILN_WORLD_VERSION)), g_caps);
     if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*) ||
         !g_assets->when_resources_ready || !g_assets->resource_read || !g_assets->resource_put) {
         g_assets = nullptr;

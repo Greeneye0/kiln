@@ -195,3 +195,96 @@ damage or boarding rules.
 Since 0.2.0-dev.33.27 the cancel key does not stop a pose. It shares the right mouse button with aiming, and it used to stop the
 pose without starting the aim. A pose ends for good when the mod releases its lease, or when the player dies or leaves. A player who
 hangs on a wall can't let go with the cancel key while a pose plays, so release the pose when a player climbs.
+
+## A pose that follows numbers
+
+Since 0.2.0-dev.33.28 a pose can mix several clips by numbers that your mod sets while the pose runs: a rider who sways with
+a bucking horse, somebody who leans into a turn. The pose goes on, nothing begins again, and every player sees it. The blend
+is written as in a [creature's graph](../modding/animations.md#graph): an input, and a clip at each of its values. A value can
+have a blend of its own on a second input.
+
+```csharp
+public sealed class Rodeo : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _riders = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var sway = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("sway")
+        {
+            BlendIn = 0.2f,
+            Blend = new PlayerAnimBlend
+            {
+                Input = "side",
+                Clips = { ["-1"] = "lean-left", ["1"] = "lean-right" },
+                Nested =
+                {
+                    ["0"] = new PlayerAnimBlend
+                    {
+                        Input = "ahead",
+                        Clips = { ["-1"] = "lean-back", ["0"] = "sit", ["1"] = "lean-ahead" },
+                    },
+                },
+            },
+        });
+        if (sway.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(sway.Reason);
+    }
+
+    // On the server tick: the horse begins to buck.
+    public void Begin(EntityId rider)
+    {
+        var pose = PlayerAnimStates.RequestPose(rider, "sway", priority: 20);
+        if (pose.Lease is { } lease) _riders[rider] = lease;
+        else Log.Warn($"Pose refused: {pose.Reason}");
+    }
+
+    // On the server tick, every step if you like: side and ahead from -1 to 1.
+    public void Sway(EntityId rider, float side, float ahead)
+    {
+        if (!_riders.TryGetValue(rider, out var pose)) return;
+        PlayerAnimStates.SetPoseInput(pose, "side", side);
+        PlayerAnimStates.SetPoseInput(pose, "ahead", ahead);
+    }
+
+    public void End(EntityId rider)
+    {
+        if (_riders.Remove(rider, out var pose)) ActorAnimations.Release(pose);
+    }
+}
+```
+
+The mod has `"boot": true` in its `kiln.mod.json`. The same blend in `assets/player-states.json`:
+
+```json
+{ "format": 1, "states": {
+  "sway": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "blendIn": 0.2,
+    "blend": { "input": "side", "clips": {
+      "-1": "lean-left",
+      "0": { "blend": { "input": "ahead", "clips": { "-1": "lean-back", "0": "sit", "1": "lean-ahead" } } },
+      "1": "lean-right" } } } } }
+```
+
+- An input is a name of your mod's own, two in one pose at most, or a number the game fills (`leanYaw`, `lookPitch`,
+  `groundSpeed`, ...), which you don't set. `PoseInputOf(lease, input)` reads back what you set.
+- An input starts at 0. Set it right after `RequestPose`, and the pose begins with it. It keeps its value while a hit or an
+  emote interrupts the pose, and ends with the pose.
+- Clips of one blend play at one pace, so make them equally long. Beyond the outermost values the outermost clip stays.
+- `smoothing` (0.2 without it) is the engine's: a jump from -1 to 1 becomes a quick move. `-1` turns it off.
+  `circular` (false without it; a creature's graph has true) is for directions, where -180 is 180.
+
+**Who sees what.** The numbers travel in the game's own data.
+
+| Player | Sees |
+|---|---|
+| Everybody near, with the mod | the pose with its numbers, a new value with each snapshot of the server's |
+| The player in the pose | the same, on their own screen, one trip to the server later |
+| A client whose Kiln could not make room for the numbers (kiln.log there says so) | the pose with its numbers all the same; the game's own log gets a line about animation inputs in each step |
+| A client with other states in the graph, or an older Kiln | nothing: it can't join, as before |
+
+So use it for what the server decides, such as a horse that bucks. It is not for a lean by the player's own keys on a distant
+server: that would follow the keys one round trip late.
+
+`Capabilities.Get("anim.pose_numbers")` says whether this game build takes the numbers. Where it doesn't, the pose plays with
+each at 0, and `SetPoseInput` returns false. The game goes first: a sequence of its own keeps the places it needs, and yours
+come back after it. If another mod's state makes the player's graph read one of the numbers whose places Kiln uses for this
+(`targetLookYaw`, `ledgeHeight`, `hitDirection`), kiln.log says at boot that a pose with two numbers may miss one of them.

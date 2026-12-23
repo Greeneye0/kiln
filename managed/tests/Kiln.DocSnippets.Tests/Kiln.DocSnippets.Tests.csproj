@@ -14,12 +14,15 @@
          every snippet is a mod of its own; KILN150, a window that does not say ClassicLook: the pages teach the game look) -->
     <NoWarn>$(NoWarn);CS1591;CS0168;CS0169;CS0219;CS0162;CS0414;CS0649;CS1998;CS4014;CS8321;KILN110;KILN150;KILNX001;KILNX002;KILNX031;KILNX033;KILNX037;KILNX038</NoWarn>
     <!-- what the Kiln.Sdk passes to the analyzers for a mod: every service these snippets use -->
-    <KilnServicesList>Abilities,Blocks,Build,Chat,Client,Combat,Content,CreatureControl,Creatures,Gameplay,Items,Map,Markers,Network,Pets,Players,Registry,Rules,Saves,Settings,Spawn,Taming,Terrain,Ui,Vfx,Visuals,World</KilnServicesList>
+    <KilnServicesList>Abilities,Blocks,Build,Chat,Client,Combat,Content,CreatureControl,Creatures,Gameplay,Items,Map,Markers,Network,Pets,PlayerAnim,Players,Registry,Rules,Saves,Settings,Spawn,Taming,Terrain,Ui,Vfx,Visuals,World</KilnServicesList>
     <KilnModId>doc-snippets</KilnModId>
+    <!-- a snippet with an OnBoot is of a mod with "boot": true (KILN034), as its page says -->
+    <KilnBoot>true</KilnBoot>
   </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Include="KilnServicesList" />
     <CompilerVisibleProperty Include="KilnModId" />
+    <CompilerVisibleProperty Include="KilnBoot" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Kiln" />
@@ -43,6 +46,7 @@
     <ProjectReference Include="../../services/Kiln.Map/Kiln.Map.csproj" />
     <ProjectReference Include="../../services/Kiln.Markers/Kiln.Markers.csproj" />
     <ProjectReference Include="../../services/Kiln.Pets/Kiln.Pets.csproj" />
+    <ProjectReference Include="../../services/Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" />

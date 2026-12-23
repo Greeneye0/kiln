@@ -93,23 +93,6 @@ const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
     return nullptr;
 }
 
-bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out, const Type* expected = nullptr) {
-    size_t result = 0;
-    for (;;) {
-        const auto dot = path.find('.');
-        const auto* f = field(db, t, path.substr(0, dot));
-        // Each member must fit its immediate container, including a nested playback context.
-        if (!f || !f->t || f->offset > t->size || f->t->size > t->size - f->offset) return false;
-        result += f->offset;
-        t = f->t;
-        if (dot == path.npos) break;
-        path.remove_prefix(dot + 1);
-    }
-    if (!t || t->size != len || (expected && db.resolve(t) != expected)) return false;
-    *out = result;
-    return true;
-}
-
 // Called after offset has bounded both ranges to a reflected component.
 bool separate(size_t a, size_t len_a, size_t b, size_t len_b) {
     return a + len_a <= b || b + len_b <= a;
@@ -254,6 +237,14 @@ bool registered(uint32_t id) {
            (id == stop_id || sequences_bridge->ready(id, live_world));
 }
 }  // namespace
+
+KilnResult still(const KilnPaTarget* target) { return checked(target); }
+
+bool active_sequence(const uint8_t* actor, size_t size, KilnPaSequence* out) {
+    if (!layout.actor_size || size != layout.actor_size || !(load<uint8_t>(actor, layout.playing) & layout.active_mask)) return false;
+    *out = ticket(actor + layout.active);
+    return true;
+}
 
 void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnTypesApi*) {
     api = a;

@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MIT
+// The inputs of a pose's blend: declared (DefinePlayerPose), set (SetPoseInput) and read back (PoseInputOf), over a fake
+// kiln.playeranim table that plays one sequence of one player.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Kiln.TestKit;
+using Xunit;
+using Native = Kiln.PlayerAnimNative;
+
+namespace Kiln.PlayerAnimTests;
+
+public sealed unsafe class PoseInputTests
+{
+    private const string ModId = "sway-mod";
+    private static readonly uint Side = Input(ModId, "side"), Ahead = Input(ModId, "ahead");
+    private static readonly EntityId Rider = new(1);
+
+    private static ulong _session, _layout;
+    private static uint _calls;
+    private static bool _playing;
+    private static Native.Ticket _active, _pending;
+    private static int _numbersRc, _defineRc;
+    private static string _report = "", _json = "";
+    private static readonly List<(Native.Ticket Ticket, (uint, float)[] Numbers)> Sent = [];
+
+    private static void LastIs(float side, float ahead) => Assert.Equal(new[] { (Side, side), (Ahead, ahead) }, Sent[^1].Numbers);
+
+    private static uint Input(string mod, string name) => PlayerAnimStates.IdOf(PlayerAnimStates.Derive(mod, "input", name));
+
+    [Fact]
+    public void The_id_of_an_input_is_the_one_a_creatures_graph_would_have()
+    {
+        // tools/animcook: fnv_guid(derive("sway-mod", "input", "side"))
+        Assert.Equal(PlayerAnimStates.GuidOf(ModId, "side"), PlayerAnimStates.Derive(ModId, "state", "side"));
+        Assert.NotEqual(PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf(ModId, "side")), Side);
+        Assert.NotEqual(Side, Input("other", "side"));
+    }
+
+    [Fact]
+    public void Inputs_come_with_the_first_step_of_the_pose_and_each_change_is_sent_at_once() => Run((kiln, mod) =>
+    {
+        var pose = kiln.As(mod, () =>
+        {
+            var request = PlayerAnimStates.RequestPose(Rider, "sway");
+            Assert.True(request.Ok, request.Reason);
+            Assert.Equal(0f, PlayerAnimStates.PoseInputOf(request.Lease!, "side"));
+            Assert.True(PlayerAnimStates.SetPoseInput(request.Lease!, "side", 0.25f));
+            Assert.True(PlayerAnimStates.SetPoseInput(request.Lease!, "ahead", -0.5f));
+            return request.Lease!;
+        });
+        Assert.Empty(Sent);
+        kiln.Step();
+        Assert.Equal(_active, Assert.Single(Sent).Ticket);
+        LastIs(0.25f, -0.5f);
+        kiln.Step();
+        kiln.Step();
+        Assert.Single(Sent);
+        Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
+
+        kiln.As(mod, () =>
+        {
+            for (var i = 1; i <= 5; i++) Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", i));
+            Assert.Equal(6, Sent.Count);
+            Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", 5));
+            Assert.Equal(6, Sent.Count);
+            Assert.Equal(5f, PlayerAnimStates.PoseInputOf(pose, "side"));
+        });
+        LastIs(5f, -0.5f);
+        Assert.Equal(1u, _calls);
+    });
+
+    [Fact]
+    public void A_pose_that_comes_back_after_an_action_gets_its_inputs_again() => Run((kiln, mod) =>
+    {
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "sway").Lease!);
+        kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose, "side", 0.25f));
+        kiln.Step(2);
+        var first = _active;
+        _active = new(999, 1, 5); // the game plays a hit reaction
+        kiln.Step(2);
+        kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", 0.75f)));
+        Assert.Single(Sent);
+        _playing = false;
+        _active = default;
+        kiln.Step(2);
+        Assert.NotEqual(first, _active);
+        Assert.Equal(2, Sent.Count);
+        Assert.Equal(_active, Sent[1].Ticket);
+        LastIs(0.75f, 0f);
+    });
+
+    [Fact]
+    public void Two_poses_keep_their_own_inputs() => Run((kiln, mod) =>
+    {
+        var (low, high) = kiln.As(mod, () =>
+        {
+            var a = PlayerAnimStates.RequestPose(Rider, "sway").Lease!;
+            PlayerAnimStates.SetPoseInput(a, "side", 1);
+            return (a, PlayerAnimStates.RequestPose(Rider, "sway", 5).Lease!);
+        });
+        kiln.As(mod, () => PlayerAnimStates.SetPoseInput(high, "side", 2));
+        kiln.Step(2);
+        Assert.Single(Sent);
+        LastIs(2f, 0f);
+        kiln.As(mod, () => ActorAnimations.Release(high));
+        kiln.Step(2);
+        LastIs(1f, 0f);
+        Assert.Equal(1f, kiln.As(mod, () => PlayerAnimStates.PoseInputOf(low, "side")));
+        Assert.Null(kiln.As(mod, () => PlayerAnimStates.PoseInputOf(high, "side")));
+    });
+
+    [Fact]
+    public void What_cannot_be_set_says_so() => Run((kiln, mod) =>
+    {
+        var other = kiln.Load<ProbeMod>(new ModManifest("other"));
+        var (pose, still) = kiln.As(mod, () => (PlayerAnimStates.RequestPose(Rider, "sway").Lease!, PlayerAnimStates.RequestPose(Rider, "plain").Lease!));
+        kiln.Step(2);
+        kiln.As(mod, () =>
+        {
+            Assert.Contains("\"sdie\"", Assert.Throws<ArgumentException>(() => PlayerAnimStates.SetPoseInput(pose, "sdie", 1)).Message);
+            Assert.Throws<ArgumentException>(() => PlayerAnimStates.SetPoseInput(still, "side", 1));
+            Assert.Null(PlayerAnimStates.PoseInputOf(pose, "sdie"));
+            Assert.Null(PlayerAnimStates.PoseInputOf(still, "side"));
+            Assert.False(PlayerAnimStates.SetPoseInput(pose, "side", float.NaN));
+        });
+        Assert.False(kiln.As(other, () => PlayerAnimStates.SetPoseInput(pose, "side", 1)));
+        Assert.Null(kiln.As(other, () => PlayerAnimStates.PoseInputOf(pose, "side")));
+        kiln.As(mod, () => ActorAnimations.Release(pose));
+        Assert.False(kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose, "side", 1)));
+        Assert.Empty(Sent);
+    });
+
+    [Fact]
+    public void Without_the_inputs_the_pose_plays_on() => Run((kiln, mod) =>
+    {
+        _numbersRc = 3;
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "sway").Lease!);
+        kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", 1)));
+        kiln.Step(2);
+        Assert.False(kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose, "side", 2)));
+        kiln.Step();
+        Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
+        Assert.Single(Sent);
+    });
+
+    [Theory]
+    [InlineData(101)]
+    [InlineData(103)]
+    [InlineData(4)]
+    public void An_input_that_cannot_be_sent_in_this_step_is_sent_in_the_next(int rc) => Run((kiln, mod) =>
+    {
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "sway").Lease!);
+        kiln.Step(2);
+        _numbersRc = rc;
+        kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", 1)));
+        _numbersRc = 0;
+        Sent.Clear();
+        kiln.Step();
+        Assert.Single(Sent);
+        LastIs(1f, 0f);
+        _layout++; // on a horse: other components, the same player
+        kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "side", 2)));
+        Assert.Equal(2, Sent.Count);
+    });
+
+    [Fact]
+    public void A_native_side_without_the_new_rows_plays_poses_as_before() => Run((kiln, mod) =>
+    {
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "sway"));
+        Assert.True(pose.Ok, pose.Reason);
+        kiln.Step(2);
+        Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Lease!.Status));
+        Assert.Throws<ArgumentException>(() => kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose.Lease!, "side", 1)));
+    }, size: (uint)sizeof(Native.Table) - 2 * (uint)sizeof(nint));
+
+    private static readonly PlayerAnimPose Sway = new("sway")
+    {
+        BlendIn = 0.5f,
+        Blend = new PlayerAnimBlend
+        {
+            Input = "side",
+            Clips = { ["-1"] = "left", ["1"] = "right" },
+            Nested = { ["0"] = new PlayerAnimBlend { Input = "ahead", Clips = { ["-1"] = "back", ["1"] = "front" }, Smoothing = -1, Circular = false } },
+        },
+    };
+
+    [Fact]
+    public void A_blend_is_declared_as_the_file_writes_it() => Run((kiln, mod) =>
+    {
+        var answer = Declare(kiln, mod, Sway);
+        Assert.Equal(PlayerAnimStateStatus.Pending, answer.Status);
+        Assert.Equal((ModId, "sway", PlayerAnimStates.GuidOf(ModId, "sway")), (answer.Mod, answer.Name, answer.Guid));
+        Assert.Equal("{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"sway\",\"pose\":{\"blend\":{\"input\":\"side\",\"clips\":{\"-1\":\"left\",\"1\":\"right\"," +
+            "\"0\":{\"blend\":{\"input\":\"ahead\",\"clips\":{\"-1\":\"back\",\"1\":\"front\"},\"circular\":false,\"smoothing\":-1}}}}," +
+            "\"like\":\"SM_Main/Parry_FullBody\",\"kind\":\"pose\",\"blendIn\":0.5}}", _json);
+        Declare(kiln, mod, new PlayerAnimPose("seat") { Clip = "sit" });
+        Assert.Equal("{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"seat\",\"pose\":{\"clip\":\"sit\",\"like\":\"SM_Main/Parry_FullBody\",\"kind\":\"pose\",\"blendIn\":0.15}}", _json);
+    });
+
+    [Fact]
+    public void A_declaration_that_is_refused_says_why() => Run((kiln, mod) =>
+    {
+        void Refused(PlayerAnimPose pose, string reason)
+        {
+            var answer = Declare(kiln, mod, pose);
+            Assert.Equal((PlayerAnimStateStatus.Refused, reason), (answer.Status, answer.Reason));
+        }
+        Refused(new PlayerAnimPose("sway"), "a pose needs a clip or a blend");
+        Refused(Sway with { Clip = "x" }, "a pose has a clip or a blend, not both");
+        Refused(Sway with { Blend = Sway.Blend! with { Clips = new Dictionary<string, string> { ["0"] = "still" } } }, "blend: \"0\" has a clip and a blend");
+        Assert.Equal("", _json);
+        _defineRc = 1;
+        _report = "{\"states\":{\"sway\":{\"status\":\"refused\",\"reason\":\"sway-mod/sway: blend: a blend mixes two clips or more\"}}}";
+        Refused(Sway with { Blend = new PlayerAnimBlend { Input = "side" } }, "sway-mod/sway: blend: a blend mixes two clips or more");
+        Assert.Equal("declare player poses inside this mod's OnBoot",
+            kiln.As(mod, () => PlayerAnimStates.DefinePlayerPose(Frame(), new PlayerAnimPose("seat") { Clip = "sit" })).Reason);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = 6 }));
+        Assert.Throws<ArgumentException>(() => Declare(kiln, mod, Sway with { Name = "a/b" }));
+    });
+
+    private static BootContext Frame()
+    {
+        var frame = typeof(DefineTests).GetMethod("Frame", BindingFlags.Static | BindingFlags.NonPublic)!;
+        return (BootContext)frame.Invoke(null, [ModId, 7ul, true, true])!;
+    }
+
+    private static PlayerAnimDefineResult Declare(KilnHarness kiln, ModHandle mod, PlayerAnimPose pose) => kiln.As(mod, () =>
+    {
+        var current = typeof(BootContext).Assembly.GetType("Kiln.BootFrame")!.GetField("Current", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var boot = Frame();
+        current.SetValue(null, boot);
+        try { return PlayerAnimStates.DefinePlayerPose(boot, pose); }
+        finally { current.SetValue(null, null); }
+    });
+
+    private static void Run(Action<KilnHarness, ModHandle> body, uint size = 0)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest(ModId));
+        kiln.Boot();
+        var pool = typeof(KilnHarness).GetProperty("TaskPool", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(kiln)!;
+        _session = (ulong)pool.GetType().GetProperty("ServerSession")!.GetValue(pool)!;
+        _layout = 1;
+        _calls = 0;
+        _playing = false;
+        _active = _pending = default;
+        _numbersRc = _defineRc = 0;
+        _report = "{}";
+        _json = "";
+        Sent.Clear();
+        Native.Table table = default;
+        *(uint*)&table = size == 0 ? (uint)sizeof(Native.Table) : size;
+        ((uint*)&table)[1] = Native.Version;
+        *(nint*)&table.ModState = (nint)(delegate* unmanaged[Cdecl]<Str, Str, Native.State*, int>)&ModState;
+        *(nint*)&table.DefineJson = (nint)(delegate* unmanaged[Cdecl]<Str, byte*, nuint, nuint*, int>)&Define;
+        *(nint*)&table.PoseInfo = (nint)(delegate* unmanaged[Cdecl]<Str, Str, Native.PoseInfo*, int>)&PoseInfo;
+        table.Capture = &Capture;
+        table.Locomotion = &Locomotion;
+        table.SequenceAsset = &SequenceAsset;
+        table.SequenceFrame = &SequenceFrame;
+        table.SequenceChange = &SequenceChange;
+        table.PoseNumbers = &PoseNumbers;
+        using var scope = new AnimationTableScope(kiln, (nint)(&table));
+        body(kiln, mod);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Str { public byte* Ptr; public nuint Len; }
+
+    private static bool Same(Native.Target* t) => t->Layout == _layout;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ModState(Str mod, Str name, Native.State* state)
+    {
+        state->Status = (uint)PlayerAnimStateStatus.Live;
+        state->Kind = (uint)PlayerAnimStateKind.Pose;
+        *(Str*)((byte*)state + 32) = mod;
+        *(Str*)((byte*)state + 48) = name;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Define(Str text, byte* output, nuint capacity, nuint* length)
+    {
+        _json = Encoding.UTF8.GetString(text.Ptr, (int)text.Len);
+        var report = Encoding.UTF8.GetBytes(_report);
+        if (length != null) *length = (nuint)report.Length;
+        if (output != null) report.CopyTo(new Span<byte>(output, (int)capacity));
+        return _defineRc;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PoseInfo(Str mod, Str name, Native.PoseInfo* info)
+    {
+        if (info->Size != sizeof(Native.PoseInfo)) return 1;
+        info->Start = info->Count = 0;
+        if (Encoding.UTF8.GetString(name.Ptr, (int)name.Len) != "sway") return 0;
+        info->Count = 2;
+        info->Numbers[0] = Side;
+        info->Numbers[1] = Ahead;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PoseNumbers(Native.Target* target, Native.Ticket* ticket, Native.Number* numbers, uint count)
+    {
+        if (!Same(target)) return 101;
+        if (*ticket != _active && *ticket != _pending) return 105;
+        var values = new (uint, float)[count];
+        for (var i = 0; i < count; i++) values[i] = (numbers[i].Id, numbers[i].Value);
+        Sent.Add((*ticket, values));
+        return _numbersRc;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Capture(uint actor, Native.Target* target)
+    {
+        *target = new(actor, 1, _session, _layout, 1);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove) => 3;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SequenceAsset(byte* guid, uint* duration)
+    {
+        *duration = 3600;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SequenceFrame(Native.Target* target, Native.Frame* frame)
+    {
+        if (!Same(target)) return 101;
+        *frame = new Native.Frame { Active = _active, Pending = _pending, Playing = _playing ? 1u : 0u };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SequenceChange(Native.Target* target, uint asset, Native.Ticket* expected, Native.Ticket* queued)
+    {
+        if (!Same(target)) return 101;
+        if (expected->Id != 0 ? *expected != _active : _playing) return 105;
+        _playing = asset != 0;
+        _active = asset == 0 ? default : new(asset, ++_calls, 100);
+        *queued = _active;
+        return 0;
+    }
+}

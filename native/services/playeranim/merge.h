@@ -6,6 +6,7 @@
 // Fails closed: a merge that cannot be proven gives no graph and every state "refused" with the reason; a wrong
 // definition refuses that state only. No Windows, no game, no Kiln API: tests/ runs it on the host.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -116,7 +117,14 @@ struct MergeResult {
     std::optional<Bytes> graph;     // the merged graph, only when report["graph"] is "merged"
     nlohmann::ordered_json report;  // playergraph's report, field for field
     std::vector<State> states;      // every state with its status and reason, by mod id then name (the report's order)
+    std::vector<uint32_t> spare_floats;  // playergraph.spare_floats of the merged graph; empty unless it is "merged"
 };
+
+// playergraph.SPARE_FLOATS (targetLookYaw, ledgeHeight, hitDirection): numbers the game gives every player's graph although nothing in the
+// graph reads them. numbers.cpp gives their places to a pose's own numbers while a pose with some runs.
+constexpr std::array<uint32_t, 3> kSpareFloats = {0x8A0FF150u, 0x168AF2E0u, 0x232A4502u};
+// Those of them no field of the decoded graph holds: nothing in it reads them.
+std::vector<uint32_t> spare_floats(const Value& graph);
 
 MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts,
                   const MergeHooks* hooks = nullptr);

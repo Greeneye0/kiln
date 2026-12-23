@@ -44,6 +44,54 @@
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
     },
+    "anim.pose_numbers": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "anim.player_states",
+          "systems.wraps",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the numbers of a player's pose among the four requests of the sequence that plays it: a place of its own id, else an empty one; cleared in the step the pose ends",
+          "layouts": [
+            "keen::ecs::Actor.currentServerAction",
+            "keen::ecs::ServerActionSequenceData.animationFloatInputRequests",
+            "keen::ecs::ActionSequenceAnimationFloatInputRequest.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:115-135"
+        },
+        {
+          "what": "the same numbers in the graph's float places, over one no node reads or into an empty one",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:138-157"
+        }
+      ],
+      "api": [
+        "PlayerAnimStates.DefinePlayerPose",
+        "PlayerAnimStates.SetPoseInput",
+        "KilnPlayerAnimApi.pose_numbers"
+      ],
+      "evidence": [
+        "native/services/playeranim/numbers.cpp:167-173",
+        "native/services/playeranim/numbers.cpp:289-307",
+        "docs/re/npc-internals.md:257"
+      ],
+      "confidence": "checked",
+      "note": "stages after actor_animation and around locomotion_animation in the server world, around locomotion_animation in the player's own prediction, each held to the program's contract; an absent program or field makes the row unavailable with its name. Without the prediction's stages the numbers are still right there."
+    },
     "anim.villager_states": {
       "kind": "service-row",
       "sides": [

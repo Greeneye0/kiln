@@ -91,6 +91,32 @@ std::vector<std::string> unknown(const std::vector<std::string>& keys, std::init
     return {out.begin(), out.end()};
 }
 
+// float() of a decimal text no double holds: +-inf on overflow and +-0.0 on underflow. Which one: the decimal exponent of the first
+// significant digit.
+double out_of_range(const std::string& text) {
+    const bool neg = text[0] == '-';
+    const size_t e = text.find_first_of("eE");
+    const std::string mant = text.substr(neg ? 1 : 0, (e == std::string::npos ? text.size() : e) - (neg ? 1 : 0));
+    long long ex = 0;
+    if (e != std::string::npos) {
+        const char* p = text.data() + e + 1;
+        const bool eneg = *p == '-';
+        if (*p == '-' || *p == '+') ++p;
+        for (; p < text.data() + text.size(); ++p) ex = std::min<long long>(ex * 10 + (*p - '0'), 1000000000LL);
+        if (eneg) ex = -ex;
+    }
+    const size_t dot = mant.find('.');
+    const long long int_digits = static_cast<long long>(dot == std::string::npos ? mant.size() : dot);
+    long long lead = 0;
+    for (char ch : mant) {
+        if (ch == '.') continue;
+        if (ch != '0') break;
+        ++lead;
+    }
+    const double d = int_digits - 1 - lead + ex >= 0 ? HUGE_VAL : 0.0;
+    return neg ? -d : d;
+}
+
 }  // namespace
 
 std::string derive(const std::string& mod, const std::string& kind, const std::string& name) {
@@ -115,6 +141,8 @@ uint32_t fnv_guid_text(std::string_view guid) {
 
 std::string clip_guid(const std::string& mod, const std::string& clip) { return guid_form(clip) ? ascii_lower(clip) : derive(mod, "clip", clip); }
 
+uint32_t number_id(const std::string& mod, const std::string& name) { return fnv_guid_text(derive(mod, "input", name)); }
+
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients) {
     if (side && *side == "both" && clients && *clients == "mod") return std::nullopt;
     return "mod " + mod + ": player states have to be on the server and on every player's game: set \"side\": \"both\" and \"clients\": \"mod\" in kiln.mod.json";
@@ -132,6 +160,40 @@ void State::mark_unavailable(const std::string& why) {
     merge_unavailable = true;
 }
 
+std::vector<const Blend*> State::blends() const {
+    std::vector<const Blend*> out;
+    auto add = [&](auto& self, const Blend& b) -> void {
+        out.push_back(&b);
+        for (const Blend::Item& i : b.items)
+            if (i.blend) self(self, *i.blend);
+    };
+    if (blend) add(add, *blend);
+    return out;
+}
+
+std::vector<std::pair<std::string, std::string>> State::clips() const {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (!blend) {
+        if (clip_ref && clip) out.emplace_back(*clip_ref, *clip);
+        return out;
+    }
+    auto add = [&](auto& self, const Blend& b) -> void {
+        for (const Blend::Item& i : b.items) {
+            if (i.blend) self(self, *i.blend);
+            else out.emplace_back(i.ref, i.clip);
+        }
+    };
+    add(add, *blend);
+    return out;
+}
+
+std::vector<std::pair<std::string, uint32_t>> State::numbers() const {
+    std::vector<std::pair<std::string, uint32_t>> out;
+    for (const Blend* b : blends())
+        if (b->own && std::none_of(out.begin(), out.end(), [&](const auto& x) { return x.second == b->number; })) out.emplace_back(b->name, b->number);
+    return out;
+}
+
 nlohmann::ordered_json State::entry() const {
     auto opt = [](const std::optional<std::string>& s) { return s ? nlohmann::ordered_json(*s) : nlohmann::ordered_json(nullptr); };
     nlohmann::ordered_json e;
@@ -144,6 +206,11 @@ nlohmann::ordered_json State::entry() const {
     e["machine"] = opt(machine);
     e["status"] = opt(status);
     e["reason"] = opt(reason);
+    if (const auto own = numbers(); !own.empty()) {
+        nlohmann::ordered_json list = nlohmann::ordered_json::array();
+        for (const auto& [n, number] : own) list.push_back({{"name", n}, {"id", hex8(number)}});
+        e["numbers"] = std::move(list);
+    }
     return e;
 }
 
@@ -284,32 +351,9 @@ private:
         v.t = is_float ? Json::Float : Json::Int;
         double d = 0;
         const auto r = std::from_chars(text.data(), text.data() + text.size(), d);
-        if (r.ec == std::errc::result_out_of_range) {
-            // float() gives +-inf on overflow and +-0.0 on underflow; an int too large for a double raises OverflowError
-            // when converted. Which one: the decimal exponent of the first significant digit.
-            const bool neg = text[0] == '-';
-            const size_t e = text.find_first_of("eE");
-            const std::string mant = text.substr(neg ? 1 : 0, (e == std::string::npos ? text.size() : e) - (neg ? 1 : 0));
-            long long ex = 0;
-            if (e != std::string::npos) {
-                const char* p = text.data() + e + 1;
-                const bool eneg = *p == '-';
-                if (*p == '-' || *p == '+') ++p;
-                for (; p < text.data() + text.size(); ++p) ex = std::min<long long>(ex * 10 + (*p - '0'), 1000000000LL);
-                if (eneg) ex = -ex;
-            }
-            const size_t dot = mant.find('.');
-            const long long int_digits = static_cast<long long>(dot == std::string::npos ? mant.size() : dot);
-            long long lead = 0;
-            for (char ch : mant) {
-                if (ch == '.') continue;
-                if (ch != '0') break;
-                ++lead;
-            }
-            const bool overflow = int_digits - 1 - lead + ex >= 0;
-            d = overflow ? HUGE_VAL : 0.0;
-            if (neg) d = -d;
-            if (!is_float) v.big = overflow;
+        if (r.ec == std::errc::result_out_of_range) {  // an int too large for a double raises OverflowError when converted
+            d = out_of_range(text);
+            if (!is_float) v.big = std::isinf(d);
         }
         v.f = d;
         if (!is_float) v.s = text == "-0" ? "0" : text;
@@ -480,6 +524,124 @@ bool lone_surrogate(std::string_view s) {
     return false;
 }
 
+void unicode_or_throw(const State& st, const char* what, const std::string& text) {
+    if (lone_surrogate(text))
+        throw DefinitionError("mod " + st.mod + ": state " + st.name + ": " + what + " " + py_repr(std::string_view(text)) + " is not Unicode text (a lone surrogate)");
+}
+
+// playerstates.GAME_FLOATS: graphgen.ENGINE_FLOATS in its order, and groundSpeed.
+constexpr std::pair<const char*, uint32_t> kGameFloats[] = {
+    {"moveDirection", 0x28BB2FF6u},
+    {"hitDirection", 0x232A4502u},
+    {"leanYaw", 0x399D81A5u},
+    {"leanPitch", 0xA6A829B0u},
+    {"lookYaw", 0x6728F981u},
+    {"lookPitch", 0x3C857884u},
+    {"targetLookYaw", 0x8A0FF150u},
+    {"targetLookPitch", 0xE8AAD2A8u},
+    {"headYaw", 0x198E319Eu},
+    {"headPitch", 0x85218118u},
+    {"groundSpeed", 0x251EA4F4u},
+};
+
+// playerstates.BLEND_VALUE and game_float: the number a text writes as the game's float32 holds it, or nothing.
+std::optional<double> blend_value(std::string_view text) {
+    const auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    while (!text.empty() && space(text.front())) text.remove_prefix(1);
+    while (!text.empty() && space(text.back())) text.remove_suffix(1);
+    if (!text.empty() && text.front() == '+') {
+        text.remove_prefix(1);
+        if (!text.empty() && text.front() == '-') return std::nullopt;
+    }
+    size_t i = !text.empty() && text.front() == '-' ? 1 : 0;
+    const auto digits = [&] {
+        const size_t from = i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') ++i;
+        return i - from;
+    };
+    const size_t whole = digits();
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        if (!digits() && !whole) return std::nullopt;
+    } else if (!whole) {
+        return std::nullopt;
+    }
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-')) ++i;
+        if (!digits()) return std::nullopt;
+    }
+    if (i != text.size()) return std::nullopt;
+    double d = 0;
+    if (std::from_chars(text.data(), text.data() + text.size(), d).ec == std::errc::result_out_of_range) d = out_of_range(std::string(text));
+    float f = 0;
+    if (!to_f32(d, &f) || !std::isfinite(f)) return std::nullopt;
+    return static_cast<double>(f);
+}
+
+// playerstates._check_blend: the blend, or null and the first thing wrong with it.
+std::shared_ptr<const Blend> check_blend(const State& st, const Json& value, const std::string& at, int depth, std::string* why) {
+    const auto wrong = [&](std::string text) {
+        *why = std::move(text);
+        return nullptr;
+    };
+    if (value.t != Json::Obj) return wrong(at + ": an object with \"input\" and \"clips\"");
+    if (const auto twice = repeated(value.keys); !twice.empty()) return wrong(at + ": key " + join(twice, ", ") + " given twice");
+    if (const auto unk = unknown(value.keys, {"input", "clips", "smoothing", "circular"}); !unk.empty())
+        return wrong(at + ": unknown keys " + join(unk, ", ") + " (known: input, clips, smoothing, circular)");
+    auto out = std::make_shared<Blend>();
+    const Json* input = value.find("input");
+    const size_t len = input && input->t == Json::Str ? code_points(input->s).size() : 0;
+    if (len < 1 || len > kNameMax || input->s.starts_with("0x") || input->s.find(':') != std::string::npos) {
+        std::vector<std::string> names;
+        for (const auto& [name, id] : kGameFloats) names.push_back(name);
+        return wrong(at + ": input: a number of this mod's by name, or one of the game's (" + join(names, ", ") + ")");
+    }
+    out->name = input->s;
+    float smoothing = static_cast<float>(kSmoothing);
+    if (const Json* v = value.find("smoothing"))
+        if (!is_number(*v) || v->big || !to_f32(v->f, &smoothing) || !std::isfinite(smoothing) || v->f < -1)
+            return wrong(at + ": smoothing: -1 (none) or more, and finite at game precision");
+    out->smoothing = static_cast<double>(smoothing);
+    if (const Json* v = value.find("circular")) {
+        if (v->t != Json::True && v->t != Json::False) return wrong(at + ": circular: true or false");
+        out->circular = v->t == Json::True;
+    }
+    const Json* clips = value.find("clips");
+    if (!clips || clips->t != Json::Obj) return wrong(at + ": clips: an object of clips by the number's value");
+    if (clips->items.size() < 2) return wrong(at + ": a blend mixes two clips or more");
+    for (size_t i = 0; i < clips->items.size(); ++i) {
+        const std::string& text = clips->keys[i];
+        const Json& what = clips->items[i];
+        const std::optional<double> v = blend_value(text);
+        if (!v) return wrong(at + ": " + py_repr(std::string_view(text)) + " is not a number the game can hold: the clips of a blend are keyed by the number's value");
+        if (std::any_of(out->items.begin(), out->items.end(), [&](const Blend::Item& x) { return x.value == *v; }))
+            return wrong(at + ": " + py_repr(std::string_view(text)) + ": two clips at one value");
+        const size_t from = text.find_first_not_of(" \t\n\r\f\v"), to = text.find_last_not_of(" \t\n\r\f\v");
+        const std::string here = at + " " + text.substr(from, to - from + 1);
+        Blend::Item item;
+        item.value = *v;
+        if (what.t == Json::Str && !what.s.empty()) {
+            unicode_or_throw(st, "clip", what.s);
+            item.ref = what.s;
+            item.clip = clip_guid(st.mod, what.s);
+        } else if (what.t == Json::Obj && what.keys.size() == 1 && what.keys[0] == "blend") {
+            if (depth >= kBlendDepth) return wrong(here + ": blends go " + std::to_string(kBlendDepth) + " deep at most");
+            item.blend = check_blend(st, what.items[0], here, depth + 1, why);
+            if (!item.blend) return nullptr;
+        } else {
+            return wrong(here + ": a clip's name or GUID, or {\"blend\": ...}");
+        }
+        out->items.push_back(std::move(item));
+    }
+    std::stable_sort(out->items.begin(), out->items.end(), [](const Blend::Item& a, const Blend::Item& b) { return a.value < b.value; });
+    const auto* game = std::find_if(std::begin(kGameFloats), std::end(kGameFloats), [&](const auto& g) { return out->name == g.first; });
+    out->own = game == std::end(kGameFloats);
+    if (out->own) unicode_or_throw(st, "number", out->name);
+    out->number = out->own ? number_id(st.mod, out->name) : game->second;
+    return out;
+}
+
 // Fills `st` from its object; the problems found, in the Python's order.
 std::vector<std::string> check_state(State& st, const Json& value) {
     std::vector<std::string> problems;
@@ -492,15 +654,26 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
-    if (!clip || clip->t != Json::Str || clip->s.empty()) {
+    const Json* blend = value.find("blend");
+    if (blend) {
+        if (clip) problems.push_back("clip or blend, not both");
+        std::string why;
+        st.blend = check_blend(st, *blend, "blend", 1, &why);
+        if (const auto own = st.numbers(); !st.blend) {
+            problems.push_back(why);
+        } else if (own.size() > kPoseNumbers) {
+            std::vector<std::string> names;
+            for (const auto& [name, id] : own) names.push_back(name);
+            problems.push_back("blend: " + std::to_string(own.size()) + " numbers of its own (" + join(names, ", ") + "): a pose has " + std::to_string(kPoseNumbers) + " at most");
+        }
+    } else if (!clip || clip->t != Json::Str || clip->s.empty()) {
         problems.push_back("clip: a clip name of this mod's cook or a GUID");
     } else {
-        if (lone_surrogate(clip->s))
-            throw DefinitionError("mod " + st.mod + ": state " + st.name + ": clip " + py_repr(std::string_view(clip->s)) + " is not Unicode text (a lone surrogate)");
+        unicode_or_throw(st, "clip", clip->s);
         st.clip_ref = clip->s;
         st.clip = clip_guid(st.mod, clip->s);
     }
@@ -540,6 +713,7 @@ std::vector<std::string> check_state(State& st, const Json& value) {
             st.loop = true;
         }
     }
+    if (blend && !st.pose) problems.push_back("blend: only a pose (\"kind\": \"pose\") blends its clips by a number");
     if (const Json* v = value.find("speed")) {
         // _number(v) and v > 0, then 0 < f32(v) < inf; float() of a huge int and a finite value past float32's
         // range raise OverflowError, which refuses it

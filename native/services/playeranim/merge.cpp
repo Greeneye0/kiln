@@ -98,8 +98,8 @@ const char* const kGtFields[] = {"toState", "duration", "rootMotionMode", "event
 const char* const kGtFromLocal[] = {"duration", "rootMotionMode", "eventMode", "blendCurve", "blendProfile"};
 
 // Every field the merge reads or writes, by type, in USES' order.
-const std::vector<std::pair<std::string, std::vector<const char*>>>& uses() {
-    static const std::vector<std::pair<std::string, std::vector<const char*>>> u = {
+const Uses& uses() {
+    static const Uses u = {
         {kGraphType, {"usedInputIds", "nodeDefinitions", "syncNodes", "rootNode", "postProcessRootNode", "bipedFeetIkNodeId", "genericFeetIkNodeId"}},
         {KPA_NODE "ParameterList", {"parameterIds"}},
         {KPA_NODE "SyncNodesItem_Runtime", {"node1", "node2"}},
@@ -126,6 +126,24 @@ const std::vector<std::pair<std::string, std::vector<const char*>>>& uses() {
         {KPA_NODE "SelectPoseByParameterIdNodeDefinition", {"id", "type", "parameterHash", "inputPoses", "values"}},
         {KPA_NODE "IsOverlayActiveNodeDefinition", {"id", "type", "overlay"}},
         {KPA_NODE "IsOverlayActiveListNodeDefinition", {"id", "type", "overlays"}},
+    };
+    return u;
+}
+
+// What rule 13 writes besides, in USES_BLEND's order.
+const Uses& uses_blend() {
+    static const Uses u = {
+        {kGraphType, {"floatParameters"}},
+        {KPA_NODE "BlendSpace_1DNodeDefinition",
+         {"id", "type", "items", "useParameterInputPin", "parameterHash", "parameterPinInputHash", "loopMode", "additiveType", "additiveReferenceAnimation",
+          "additiveReferenceAnimationGenderAlternative", "additiveReferenceAnimationHash", "additiveReferenceAnimationGenderAlternativeHash",
+          "additiveReferenceFrame", "speedController", "interpolationSpeed", "keepInputValueFixed", "circularInputValue", "allowDirectBlending", "loop",
+          "animationContentAdditive"}},
+        {KPA_NODE "BlendSpace_1DItemRuntime",
+         {"mode", "parameterValue", "applySpeedMultiplier", "animationDuration", "animation", "animationGenderAlternative", "animationHash",
+          "animationGenderAlternativeHash", "hasSequences", "inputId"}},
+        {"keen::anim_graph::AnimationSpeedController", {"useInputId", "rawValueController"}},
+        {"keen::anim_graph::AnimationSpeedControllerRawValue", {"speedMultiplier", "exposeAsPin", "inputHash"}},
     };
     return u;
 }
@@ -231,18 +249,23 @@ std::string repr_list(std::vector<std::string> v) {
 }
 // ---- checks ----
 
-void check_uses(const TypeDb& types, const std::string& missing_field) {
-    for (const auto& [tname, fields] : uses()) {
+std::optional<std::string> uses_missing(const TypeDb& types, const Uses& uses, const std::string& missing_field) {
+    for (const auto& [tname, fields] : uses) {
         const Type* t = types.get(tname);
-        if (!t) off("the game's reflection has no " + tname);
+        if (!t) return "the game's reflection has no " + tname;
         std::unordered_set<std::string_view> have;
         for (const Field* f : types.all_fields(t))
             if (f->name != missing_field) have.insert(f->name);
         std::string missing;
         for (const char* f : fields)
             if (!have.count(f)) missing += (missing.empty() ? "" : ", ") + std::string(f);
-        if (!missing.empty()) off("the game's " + tname + " has no field " + missing + " (renamed?): the merge would lose it");
+        if (!missing.empty()) return "the game's " + tname + " has no field " + missing + " (renamed?)";
     }
+    return std::nullopt;
+}
+
+void check_uses(const TypeDb& types, const std::string& missing_field) {
+    if (const auto why = uses_missing(types, uses(), missing_field)) off(*why + (why->ends_with("(renamed?)") ? ": the merge would lose it" : ""));
 }
 
 // The keys of a Python dict for this value (a variant and the raw kinds are dicts there too), or false: not a dict.
@@ -753,20 +776,37 @@ void validate(const TypeDb& types, const Value& pristine, const Value& merged, c
     }
     for (size_t f = 0; f < pristine.names().size(); ++f) {
         const std::string_view name = pristine.names()[f];
-        if (name == "nodeDefinitions" || name == "usedInputIds") continue;
+        if (name == "nodeDefinitions" || name == "usedInputIds" || name == "floatParameters") continue;
         if (!equal(pristine.items[f], merged.at(name))) off("the graph's " + std::string(name) + " changed");
     }
-    const Value &ua = list_of(pristine.at("usedInputIds").at("parameterIds")), &ub = list_of(merged.at("usedInputIds").at("parameterIds"));
-    bool same = ub.items.size() >= ua.items.size();
-    for (size_t k = 0; same && k < ua.items.size(); ++k) same = equal(ub.items[k], ua.items[k]);
-    if (!same) off("usedInputIds lost or reordered entries");
+    for (const char* f : {"usedInputIds", "floatParameters"}) {
+        if (!pristine.get(f)) continue;
+        const Value &ua = list_of(pristine.at(f).at("parameterIds")), &ub = list_of(merged.at(f).at("parameterIds"));
+        bool same = ub.items.size() >= ua.items.size();
+        for (size_t k = 0; same && k < ua.items.size(); ++k) same = equal(ub.items[k], ua.items[k]);
+        if (!same) off(std::string(f) + " lost or reordered entries");
+    }
     for (const Value& w : wrapped) {
         const Value& v = wrapped_value(w);
         const Id nid = id_of(v);
         if (new_ids.count(nid) || touched_machines.count(nid) || touched_lists.count(nid) || touched_selects.count(nid))
             check_shape(types, types.get(wrapped_type(w)), v, type_text(v) + " " + hex8(nid));
     }
-    check_shape(types, types.get(KPA_NODE "ParameterList"), merged.at("usedInputIds"), "usedInputIds");
+    for (const char* f : {"usedInputIds", "floatParameters"})
+        if (const Value* list = merged.get(f)) check_shape(types, types.get(KPA_NODE "ParameterList"), *list, f);
+}
+
+std::vector<uint32_t> spare_floats(const Value& graph) {
+    std::set<uint64_t> found;
+    auto walk = [&](auto& self, const Value& v) -> void {
+        if ((v.k == VK::Int || (v.k == VK::Enum && v.name < 0)) && std::find(kSpareFloats.begin(), kSpareFloats.end(), v.u) != kSpareFloats.end()) found.insert(v.u);
+        for (const Value& x : v.items) self(self, x);
+    };
+    walk(walk, graph);
+    std::vector<uint32_t> out;
+    for (uint32_t x : kSpareFloats)
+        if (!found.count(x)) out.push_back(x);
+    return out;
 }
 
 std::string graph_hash(const Bytes& merged) {
@@ -1032,14 +1072,27 @@ namespace {
 struct Work {
     State st;
     size_t from = 0;  // index of its ModStates
-    ClipFacts facts;
-    std::vector<std::pair<std::string, uint32_t>> rids;  // role -> node id, in roles() order
+    std::map<std::string, ClipFacts> facts;  // of each clip it plays, by GUID
+    std::vector<std::pair<std::string, uint32_t>> rids;  // role -> node id, in the order the nodes are written
     uint32_t rid(std::string_view role) const {
         for (const auto& [r, id] : rids)
             if (r == role) return id;
         throw PyError("KeyError", py_repr(role));
     }
 };
+// playergraph._source_roles: the roles of the nodes a state's clips and blends take; what a node reads comes before it.
+std::vector<std::string> source_roles(const State& st) {
+    if (!st.blend) return {"clip"};
+    std::vector<std::string> out;
+    auto add = [&](auto& self, const Blend& b, const std::string& role) -> void {
+        for (size_t i = 0; i < b.items.size(); ++i)
+            if (b.items[i].blend) self(self, *b.items[i].blend, role + "." + std::to_string(i));
+        out.push_back(role);
+    };
+    add(add, *st.blend, "blend");
+    return out;
+}
+
 bool key_less(const Work* a, const Work* b) { return a->st.mod != b->st.mod ? a->st.mod < b->st.mod : a->st.name < b->st.name; }
 
 struct Item {
@@ -1140,6 +1193,7 @@ public:
             const Value back = dec.decode(gt, merged.data(), merged.size(), 0, kGraphType);
             if (!equal(back, value) || encode(enc, gt, back) != merged) off("the merged graph does not decode to itself");
             lap(&times_.encode);
+            spare_ = spare_floats(value);
             return finish("merged", std::nullopt, raw->size(), std::move(merged));
         } catch (const PyError& e) {
             return finish("off", e.type == "MergeOff" ? e.text : e.type + ": " + e.text, raw->size());
@@ -1193,9 +1247,39 @@ private:
         }
         report_["states"] = std::move(states);
         report_["bytes"] = {{"before", before ? ojson(*before) : ojson(nullptr)}, {"after", merged && out ? ojson(out->size()) : ojson(nullptr)}};
-        if (merged) r.graph = std::move(out);
+        if (merged) r.graph = std::move(out), r.spare_floats = spare_;
         r.report = std::move(report_);
         return r;
+    }
+
+    // playergraph._blend_missing: why no blend can be written into this graph, or nothing.
+    std::optional<std::string> blend_missing(const Graph& g) const {
+        if (const auto why = uses_missing(types_, uses_blend(), hooks_ ? hooks_->missing_field : std::string())) return *why + ": a blend cannot be written";
+        const auto it = g.first.find("BlendSpace_1D");
+        if (it == g.first.end() || list_of(wrapped_value(*it->second).at("items")).items.empty())
+            return "the game's graph has no BlendSpace_1D node with a clip to copy as a blend";
+        return std::nullopt;
+    }
+
+    // playergraph._check_clip: why a clip of the state cannot be played, or nothing; keeps its facts.
+    std::optional<std::string> check_clip(Work& w, const Neighbour& nb, const std::string& ref, const std::string& guid) const {
+        const std::string clip = "clip " + py_repr(std::string_view(ref)) + " (" + guid + ")";
+        const std::optional<ClipFacts> facts = facts_(guid);
+        if (!facts) return clip + " is not served: no " + kJointAnim + " under that GUID in the mods' assets or the game";
+        if (!facts->fps) return clip + " has 0 frames a second";
+        if (w.st.pose && facts->root_motion) return "a player pose cannot have root motion";
+        const std::string own_guid = py_str(nb.clip->at("animation"));
+        const std::optional<ClipFacts> own = facts_(own_guid);
+        if (!own) return "the neighbour's clip " + own_guid + " cannot be read, so the skeleton cannot be checked";
+        if (facts->hierarchy_hash != own->hierarchy_hash || facts->joint_count != own->joint_count) {
+            char b[256];
+            std::snprintf(b, sizeof b, "hierarchyHash 0x%016llx, %llu joints; the player's is 0x%016llx, %llu joints",
+                          static_cast<unsigned long long>(facts->hierarchy_hash), static_cast<unsigned long long>(facts->joint_count),
+                          static_cast<unsigned long long>(own->hierarchy_hash), static_cast<unsigned long long>(own->joint_count));
+            return clip + " is made for another skeleton: " + b;
+        }
+        w.facts[guid] = *facts;
+        return std::nullopt;
     }
 
     // Rules on each state alone, then between states, then per machine (rule 8). -> the machines that take states, in
@@ -1209,7 +1293,7 @@ private:
         std::vector<Item> pending;
         for (Work* w : order) {
             State& st = w->st;
-            if (!st.like || !st.clip || !st.clip_ref) throw PyError("TypeError", "a state with no like or clip was not refused");
+            if (!st.like || (!st.blend && (!st.clip || !st.clip_ref))) throw PyError("TypeError", "a state with no like or clip was not refused");
             std::string why;
             const auto found = resolve_like(g, *st.like, &why);
             if (!found) {
@@ -1247,39 +1331,23 @@ private:
                 st.refuse(std::string("the game's graph has no ") + entry.single + " node to copy as its condition");
                 continue;
             }
-            const std::optional<ClipFacts> facts = facts_(*st.clip);
-            if (!facts) {
-                st.refuse("clip " + py_repr(std::string_view(*st.clip_ref)) + " (" + *st.clip + ") is not served: no " + kJointAnim +
-                          " under that GUID in the mods' assets or the game");
-                continue;
+            std::optional<std::string> wrong = st.blend ? blend_missing(g) : std::nullopt;
+            w->facts.clear();
+            for (const auto& [ref, guid] : st.clips()) {
+                if (wrong) break;
+                wrong = check_clip(*w, *nb, ref, guid);
             }
-            if (!facts->fps) {
-                st.refuse("clip " + py_repr(std::string_view(*st.clip_ref)) + " (" + *st.clip + ") has 0 frames a second");
-                continue;
-            }
-            if (st.pose && facts->root_motion) {
-                st.refuse("a player pose cannot have root motion");
-                continue;
-            }
-            const std::string own_guid = py_str(nb->clip->at("animation"));
-            const std::optional<ClipFacts> own = facts_(own_guid);
-            if (!own) {
-                st.refuse("the neighbour's clip " + own_guid + " cannot be read, so the skeleton cannot be checked");
-                continue;
-            }
-            if (facts->hierarchy_hash != own->hierarchy_hash || facts->joint_count != own->joint_count) {
-                char b[256];
-                std::snprintf(b, sizeof b, "hierarchyHash 0x%016llx, %llu joints; the player's is 0x%016llx, %llu joints",
-                              static_cast<unsigned long long>(facts->hierarchy_hash), static_cast<unsigned long long>(facts->joint_count),
-                              static_cast<unsigned long long>(own->hierarchy_hash), static_cast<unsigned long long>(own->joint_count));
-                st.refuse("clip " + py_repr(std::string_view(*st.clip_ref)) + " (" + *st.clip + ") is made for another skeleton: " + b);
+            if (wrong) {
+                st.refuse(*wrong);
                 continue;
             }
             if (g.compared.count(st.id)) {
                 st.refuse("its state id " + hex8(st.id) + " is an id the game's graph already compares: rename the state");
                 continue;
             }
-            const std::vector<std::string> roles = nb->roles();
+            std::vector<std::string> roles = source_roles(st);
+            const std::vector<std::string> others = nb->roles();  // its first is the clip's
+            roles.insert(roles.end(), others.begin() + 1, others.end());
             std::vector<uint32_t> rids;
             for (const std::string& r : roles) rids.push_back(nid({st.mod, st.name, r}));
             const std::unordered_set<uint32_t> uniq(rids.begin(), rids.end());
@@ -1287,7 +1355,6 @@ private:
                 st.refuse("one of its node ids is taken in the game's graph: rename the state");
                 continue;
             }
-            w->facts = *facts;
             w->rids.clear();
             for (size_t i = 0; i < roles.size(); ++i) w->rids.emplace_back(roles[i], rids[i]);
             pending.push_back({w, nb});
@@ -1398,9 +1465,16 @@ private:
         return out;
     }
 
+    // A clip's length in seconds as the game stores it.
+    static double duration(const ClipFacts& f) {
+        float d = 0;
+        if (!to_f32(static_cast<double>(f.frame_count) / static_cast<double>(f.fps), &d)) throw PyError("OverflowError", "float too large to pack with f format");
+        return static_cast<double>(d);
+    }
+
     Value clip_node(const Work& w, const Neighbour& nb) const {
         const State& st = w.st;
-        const ClipFacts& f = w.facts;
+        const ClipFacts& f = w.facts.at(*st.clip);
         Value c = *nb.clip;
         const uint32_t h = fnv_guid_text(*st.clip);
         Guid probe;
@@ -1408,9 +1482,7 @@ private:
         c.set("id", Value::hk(w.rid("clip")));
         c.set("animation", Value::text(*st.clip));
         c.set("animationHash", Value::hk(h));
-        float d = 0;
-        if (!to_f32(static_cast<double>(f.frame_count) / static_cast<double>(f.fps), &d)) throw PyError("OverflowError", "float too large to pack with f format");
-        c.set("animationDuration", Value::real(static_cast<double>(d)));
+        c.set("animationDuration", Value::real(duration(f)));
         c.set("rootMotionAnimation", Value::text(f.root_motion ? *st.clip : std::string(kZeroGuid)));
         c.set("rootMotionAnimationHash", Value::hk(f.root_motion ? h : 0));
         c.set("hasSequences", Value::boolean(f.sequences));
@@ -1425,12 +1497,74 @@ private:
         return wrap("SampleAnimationClip", std::move(c));
     }
 
+    // playergraph._blend_node: rule 13, one blend.
+    Value blend_node(const Graph& g, const Work& w, const Blend& b, const std::string& role) const {
+        const State& st = w.st;
+        Value c = wrapped_value(*g.first.at("BlendSpace_1D"));
+        const Value item = list_of(c.at("items")).items[0];
+        Value items = Value::list();
+        for (size_t i = 0; i < b.items.size(); ++i) {
+            const Blend::Item& of = b.items[i];
+            const ClipFacts* f = of.blend ? nullptr : &w.facts.at(of.clip);
+            Value x = item;
+            x.set("mode", Value::text(f ? "Regular" : "Advanced"));
+            x.set("parameterValue", Value::real(of.value));
+            x.set("applySpeedMultiplier", Value::boolean(true));
+            x.set("animationDuration", Value::real(f ? duration(*f) : 0.0));
+            x.set("animation", Value::text(f ? of.clip : std::string(kZeroGuid)));
+            x.set("animationHash", Value::hk(f ? fnv_guid_text(of.clip) : 0));
+            x.set("animationGenderAlternative", Value::text(kZeroGuid));
+            x.set("animationGenderAlternativeHash", Value::hk(0));
+            x.set("hasSequences", Value::boolean(f && f->sequences));
+            x.set("inputId", Value::hk(f ? 0 : w.rid(role + "." + std::to_string(i))));
+            items.items.push_back(std::move(x));
+        }
+        c.set("id", Value::hk(w.rid(role)));
+        c.set("items", std::move(items));
+        c.set("useParameterInputPin", Value::boolean(false));
+        c.set("parameterHash", Value::hk(b.number));
+        c.set("parameterPinInputHash", Value::hk(0));
+        c.set("loopMode", Value::text("Auto"));
+        c.set("loop", Value::boolean(*st.loop));
+        c.set("additiveType", Value::text("None"));
+        c.set("additiveReferenceFrame", Value::integer(0));
+        c.set("additiveReferenceAnimation", Value::text(kZeroGuid));
+        c.set("additiveReferenceAnimationHash", Value::hk(0));
+        c.set("additiveReferenceAnimationGenderAlternative", Value::text(kZeroGuid));
+        c.set("additiveReferenceAnimationGenderAlternativeHash", Value::hk(0));
+        Value& speed = c.at("speedController");
+        speed.set("useInputId", Value::boolean(false));
+        Value& raw = speed.at("rawValueController");
+        // the outermost blend carries the state's speed: it plays the ones in it as well
+        raw.set("speedMultiplier", Value::real(st.speed && &b == st.blend.get() ? *st.speed : 1.0));
+        raw.set("exposeAsPin", Value::boolean(false));
+        raw.set("inputHash", Value::hk(0));
+        c.set("interpolationSpeed", Value::real(b.smoothing));
+        c.set("circularInputValue", Value::boolean(b.circular));
+        for (const char* x : {"keepInputValueFixed", "allowDirectBlending", "animationContentAdditive"}) c.set(x, Value::boolean(false));
+        return wrap("BlendSpace_1D", std::move(c));
+    }
+
+    // playergraph._source_nodes: the nodes of rule 1, or of rule 13 for a blend; the id of the one the state plays.
+    Id source_nodes(const Graph& g, const Work& w, const Neighbour& nb, std::vector<Value>* nodes) const {
+        if (!w.st.blend) {
+            nodes->push_back(clip_node(w, nb));
+            return w.rid("clip");
+        }
+        auto add = [&](auto& self, const Blend& b, const std::string& role) -> void {
+            for (size_t i = 0; i < b.items.size(); ++i)
+                if (b.items[i].blend) self(self, *b.items[i].blend, role + "." + std::to_string(i));
+            nodes->push_back(blend_node(g, w, b, role));
+        };
+        add(add, *w.st.blend, "blend");
+        return w.rid("blend");
+    }
+
     // Rules 1 to 5 for one state: its nodes in rule 9's order, its global transition entry, its new transition ids.
     void state_nodes(const Graph& g, const Work& w, const Neighbour& nb, Id parent, bool local, std::vector<Value>* nodes, Value* gt, std::vector<Id>* trans) const {
         const State& st = w.st;
         const Entry& entry = entry_of(nb.kind);
-        nodes->push_back(clip_node(w, nb));
-        Id top = w.rid("clip");
+        Id top = source_nodes(g, w, nb, nodes);
         if (nb.layer) {
             Value lb = *nb.layer;
             lb.set("id", Value::hk(w.rid("layer")));
@@ -1501,6 +1635,10 @@ private:
                 bump(touched_selects, id_of(*sel));
             }
             if (entry.used_ids) used.items.push_back(Value::hk(w.st.id));
+            for (const Blend* b : w.st.blends()) {
+                std::vector<Value>& floats = list_of(g.value->at("floatParameters").at("parameterIds")).items;
+                if (std::none_of(floats.begin(), floats.end(), [&](const Value& x) { return x.id() == b->number; })) floats.push_back(Value::hk(b->number));
+            }
         };
         for (MachinePlan& mp : plan) {  // rule 11: machines in graph order (accept() made them so)
             Value* M = mp.M;
@@ -1625,6 +1763,7 @@ private:
     ojson report_;
     std::vector<std::unique_ptr<Work>> work_;
     std::unordered_map<Id, std::unique_ptr<Neighbour>> neighbours_;
+    std::vector<uint32_t> spare_;
     int encodes_ = 0;
     MergeTimes times_;
     std::chrono::steady_clock::time_point start_, last_;

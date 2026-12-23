@@ -54,8 +54,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # villager merge's lifecycle on the synthetic graphs, and PlayerAnimStates.Define's OnBoot states through the boot merge of the
 # synthetic player graph (gen_cases.py's synth4.bin).
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" -I"$here/../../../core/abi" \
-  "$here/test_service.cpp" "$here/../playback.cpp" "${src[@]:1}" -o "$out/test_service"
+  "$here/test_service.cpp" "$here/../playback.cpp" "$here/../numbers.cpp" "${src[@]:1}" -o "$out/test_service"
 timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json" "$out/cases"
+
+# A pose's own numbers (numbers.cpp) through a copy of the game's animation step.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" -I"$here/platform" \
+  -I"$here/../../../core/abi" "$here/test_numbers.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" -o "$out/test_numbers"
+"$out/test_numbers"
 
 # Corrupt reflected typedef chains fail closed, including through the merge. Never let a regression hang the runner.
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" "$here/test_typedef.cpp" "${src[@]:1}" -o "$out/test_typedef"

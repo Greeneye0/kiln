@@ -27,6 +27,7 @@ GRAPH = PG.GRAPH_TYPE
 SI, FAMILY = A.STATE_INPUT, 0x6287FE46
 HIER, JOINTS = 0x1122334455667788, 102
 ZERO = A.ZERO
+BYTES_OF_33_27 = "52c41e2bacc1f1a0"  # what 0.2.0-dev.33.27's merge gives for the states of the test that reads it
 
 
 def sid(name):
@@ -794,6 +795,94 @@ class Rules(Base):
         self.assertEqual(called, [], "the game's graph is not read when no state is left")
         out, rep = self.merge(mod({"a": {"clip": "x", "like": "Nope"}}))
         self.assertEqual((out, rep["graph"], rep["bytes"]["before"], rep["bytes"]["after"]), (None, "untouched", len(self.raw), None))
+
+
+class BlendedPoses(Base):
+    """Rule 13: a pose of clips mixed by numbers the mod sets."""
+    SWAY = {"kind": "pose", "like": "SM_Main/Parry_FullBody",
+            "blend": {"input": "side", "clips": {"1": "z", "-1": "x", "0": {"blend": {"input": "ahead", "smoothing": 0.05, "clips": {"-1": "slash", "+1.0": "guard"}}}}}}
+
+    def number(self, name, mod_="m"):
+        return A.fnv_guid(G.derive(mod_, "input", name))
+
+    def test_two_numbers_between_four_clips(self):
+        v, rep = self.merged({"sway": self.SWAY})
+        side, ahead = self.number("side"), self.number("ahead")
+        outer, inner = self.node(v, "m", "sway", "blend"), self.node(v, "m", "sway", "blend.1")
+        self.assertEqual([(i["mode"], i["parameterValue"], i["animation"], i["inputId"]["value"]) for i in outer["items"]],
+                         [("Regular", -1.0, mclip("x"), 0), ("Advanced", 0.0, ZERO, inner["id"]["value"]), ("Regular", 1.0, mclip("z"), 0)])
+        self.assertEqual([(i["mode"], i["parameterValue"], i["animation"]) for i in inner["items"]],
+                         [("Regular", -1.0, mclip("slash")), ("Regular", 1.0, mclip("guard"))])
+        self.assertEqual((outer["parameterHash"]["value"], inner["parameterHash"]["value"]), (side, ahead))
+        self.assertEqual((outer["interpolationSpeed"], inner["interpolationSpeed"]), (PS.f32(0.2), PS.f32(0.05)))
+        self.assertEqual([i["animationDuration"] for i in outer["items"]], [PS.f32(47 / 30), 0.0, PS.f32(47 / 30)])
+        self.assertTrue(outer["loop"] and inner["loop"] and not outer["circularInputValue"])
+        self.assertEqual(self.node(v, "m", "sway", "pose")["input"]["value"], outer["id"]["value"])
+        self.assertNotIn(PG.node_id("m", "sway", "clip"), self.by_id(v))
+        before, after = (x["floatParameters"]["parameterIds"] for x in (self.pristine, v))
+        self.assertEqual(after, before + [{"value": side}, {"value": ahead}])
+        st = self.status(rep, "sway")
+        self.assertEqual((st["kind"], st["numbers"]), ("pose", [{"name": "side", "id": f"0x{side:08x}"}, {"name": "ahead", "id": f"0x{ahead:08x}"}]))
+        self.assertEqual(PG.spare_floats(v), list(PG.SPARE_FLOATS))
+
+    def test_one_number_in_two_poses_is_listed_once_and_speed_is_the_outermosts(self):
+        v, rep = self.merged({"a": dict(self.SWAY, speed=1.5), "b": self.SWAY, "plain": {"kind": "pose", "clip": "x", "like": "Parry_FullBody"}})
+        self.assertEqual(len(v["floatParameters"]["parameterIds"]), len(self.pristine["floatParameters"]["parameterIds"]) + 2)
+        speed = [self.node(v, "m", "a", r)["speedController"]["rawValueController"]["speedMultiplier"] for r in ("blend", "blend.1")]
+        self.assertEqual(speed, [1.5, 1.0])
+        self.assertNotIn("numbers", self.status(rep, "plain"))
+
+    def test_a_number_of_the_games_takes_no_place_and_is_no_longer_spare(self):
+        look = dict(self.SWAY, blend={"input": "targetLookYaw", "circular": True, "clips": {"-90": "x", "90": "z"}})
+        v, rep = self.merged({"look": look})
+        node = self.node(v, "m", "look", "blend")
+        self.assertEqual((node["parameterHash"]["value"], node["circularInputValue"]), (G.ENGINE_FLOATS["targetLookYaw"], True))
+        self.assertNotIn("numbers", self.status(rep, "look"))
+        self.assertEqual(PG.spare_floats(v), [x for x in PG.SPARE_FLOATS if x != G.ENGINE_FLOATS["targetLookYaw"]])
+
+    def test_what_is_wrong_with_a_blend_is_said(self):
+        self.facts[mclip("y")] = facts(rm=True)
+        two = {"-1": "x", "1": "z"}
+
+        def b(**kw):
+            return dict(self.SWAY, blend=dict({"input": "side", "clips": two}, **kw))
+        deep = {"input": "side", "clips": two}
+        for _ in range(4):
+            deep = {"input": "side", "clips": {"0": {"blend": deep}, "1": "x"}}
+        three = {"input": "a", "clips": {"0": {"blend": {"input": "b", "clips": {"0": {"blend": {"input": "c", "clips": two}}, "1": "x"}}}, "1": "x"}}
+        bad = {"both": (dict(self.SWAY, clip="x"), "clip or blend, not both"), "text": (dict(self.SWAY, blend="x"), 'blend: an object with "input"'),
+               "key": (b(speed=1), "blend: unknown keys speed"), "no-input": (dict(self.SWAY, blend={"clips": two}), "blend: input: a number of this mod's"),
+               "other-mod": (b(input="other:side"), "blend: input: "), "literal": (b(input="0x12"), "blend: input: "),
+               "smooth": (b(smoothing=-2), "blend: smoothing: -1 (none) or more"), "huge": (b(smoothing=1e300), "blend: smoothing: "),
+               "round": (b(circular=1), "blend: circular: true or false"), "list": (b(clips=["x", "z"]), "blend: clips: an object"),
+               "one": (b(clips={"0": "x"}), "two clips or more"), "word": (b(clips={"left": "x", "1": "z"}), "blend: 'left' is not a number"),
+               "far": (b(clips={"1e60": "x", "1": "z"}), "blend: '1e60' is not a number"), "same": (b(clips={"1": "x", "+1.0": "z"}), "blend: '+1.0': two clips"),
+               "item": (b(clips={"0": 3, "1": "z"}), "blend 0: a clip's name or GUID"), "inner": (b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "blend 0: clips: "),
+               "deep": (dict(self.SWAY, blend=deep), "blends go 4 deep at most"), "three": (dict(self.SWAY, blend=three), "3 numbers of its own (a, b, c)"),
+               "no-pose": ({"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}}, "blend: only a pose"),
+               "gone": (b(clips={"0": "nowhere", "1": "x"}), "clip 'nowhere'"), "moves": (b(clips={"0": "y", "1": "x"}), "cannot have root motion")}
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=self.SWAY))
+        for name, (_, word) in bad.items():
+            with self.subTest(name=name):
+                self.refused(rep, name, word)
+        self.assertEqual(self.status(rep, "ok")["status"], "live")
+
+    def test_a_field_the_game_renamed_refuses_the_blends_only(self):
+        dump = json.loads(json.dumps(TYPES.dump))
+        for t in dump["types"]:
+            if t["name"].endswith("BlendSpace_1DNodeDefinition") or t.get("qualifiedName", "").endswith("BlendSpace_1DNodeDefinition"):
+                for f in t["fields"]:
+                    if f["name"] == "interpolationSpeed":
+                        f["name"] = "smoothing"
+        out, rep = self.merge(mod({"sway": self.SWAY, "ok": {"clip": "x", "like": "Parry_FullBody"}}), types=TypeDb(dump))
+        self.refused(rep, "sway", "has no field interpolationSpeed (renamed?): a blend cannot be written")
+        self.assertEqual((rep["graph"], self.status(rep, "ok")["status"]), ("merged", "live"))
+
+    def test_mods_without_a_blend_get_the_same_bytes_as_0_2_0_dev_33_27(self):
+        out, rep = self.merge(mod({"seat": {"kind": "pose", "clip": "x", "like": "SM_Main/Parry_FullBody", "blendIn": 0.15},
+                                   "slash": {"clip": "slash", "like": self.synth.hammer[0]}, "guard": {"clip": "guard", "like": "Block_FullBody", "loop": True}}),
+                              mod({"cast": {"clip": "x", "like": "Staff_A"}}, "alpha"))
+        self.assertEqual(rep["graphHash"], BYTES_OF_33_27)
 
 
 class NewFields(Base):

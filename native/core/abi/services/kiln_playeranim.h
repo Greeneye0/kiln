@@ -26,7 +26,7 @@
  * Sides: both (a mod's player states need "side": "both" and "clients": "mod" in its kiln.mod.json, or they are
  * refused). Graph queries may run on any thread. Runtime actor operations require the server tick thread outside
  * world programs. Strings stay valid for the life of the process.
- * The graph merge capabilities are anim.player_states and anim.villager_states.
+ * The graph merge capabilities are anim.player_states and anim.villager_states; anim.pose_numbers is a pose's own numbers.
  */
 #ifndef KILN_PLAYERANIM_H
 #define KILN_PLAYERANIM_H
@@ -97,6 +97,20 @@ typedef struct KilnPaFrame {
     KilnPaSequence active, pending;
     uint32_t dead, playing;
 } KilnPaFrame;
+
+/* What a live pose of a mod reads beside its clip (pose_info). */
+#define KILN_PA_POSE_NUMBERS 3 /* the most it reads: two numbers of the mod's own and its start time */
+typedef struct KilnPaPoseInfo {
+    uint32_t size;   /* set by the caller */
+    uint32_t start;  /* the id of the number that says when it started; 0 for a pose on the client's own clock */
+    uint32_t count;  /* the numbers of the mod's own its "blend" reads */
+    uint32_t numbers[KILN_PA_POSE_NUMBERS - 1]; /* FNV-1a-32 of BlockIds.Derive(mod, "input", name)'s bytes */
+} KilnPaPoseInfo;
+
+typedef struct KilnPaNumber {
+    uint32_t id;
+    float value;
+} KilnPaNumber;
 
 typedef struct KilnPlayerAnimApi {
     KilnServiceHeader header; /* { sizeof(KilnPlayerAnimApi), KILN_PLAYERANIM_VERSION } */
@@ -174,6 +188,15 @@ typedef struct KilnPlayerAnimApi {
      * owned pending trigger or stop the owned active sequence. Never overwrite an unrelated pending trigger. */
     KilnResult(KILN_CALL* sequence_change)(const KilnPaTarget* target, uint32_t sequence, const KilnPaSequence* expected,
                                           KilnPaSequence* queued);
+
+    /* ---- a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- */
+    /* Any thread. KILN_ERR_NOT_FOUND: no live pose of the mod with that name. */
+    KilnResult(KILN_CALL* pose_info)(KilnStr mod, KilnStr name, KilnPaPoseInfo* out);
+    /* Server tick outside programs. The numbers a player's pose reads, from the next step on until this pose ends; count 0 lets go of them.
+     * `sequence`: what sequence_change gave for the pose, pending or active (KILN_ECS_ERR_CONFLICT when it is neither).
+     * Every client draws them; the player's own from its prediction. KILN_ERR_UNAVAILABLE: this build has no place for them (capability
+     * anim.pose_numbers says why); the pose then plays with each at 0. */
+    KilnResult(KILN_CALL* pose_numbers)(const KilnPaTarget* target, const KilnPaSequence* sequence, const KilnPaNumber* numbers, uint32_t count);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

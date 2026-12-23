@@ -1,0 +1,56 @@
+// Made by tools/docs-site/snippets.py from docs/kiln/services/playeranim.md: do not edit; edit the page or
+// tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
+#pragma warning disable CS1591
+
+namespace DocSnippets.docs_services_playeranim_5
+{
+#line 207 "docs/kiln/services/playeranim.md"
+public sealed class Rodeo : Mod
+{
+    private readonly Dictionary<EntityId, AnimationLease> _riders = new();
+
+    public override void OnBoot(BootContext boot)
+    {
+        var sway = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("sway")
+        {
+            BlendIn = 0.2f,
+            Blend = new PlayerAnimBlend
+            {
+                Input = "side",
+                Clips = { ["-1"] = "lean-left", ["1"] = "lean-right" },
+                Nested =
+                {
+                    ["0"] = new PlayerAnimBlend
+                    {
+                        Input = "ahead",
+                        Clips = { ["-1"] = "lean-back", ["0"] = "sit", ["1"] = "lean-ahead" },
+                    },
+                },
+            },
+        });
+        if (sway.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(sway.Reason);
+    }
+
+    // On the server tick: the horse begins to buck.
+    public void Begin(EntityId rider)
+    {
+        var pose = PlayerAnimStates.RequestPose(rider, "sway", priority: 20);
+        if (pose.Lease is { } lease) _riders[rider] = lease;
+        else Log.Warn($"Pose refused: {pose.Reason}");
+    }
+
+    // On the server tick, every step if you like: side and ahead from -1 to 1.
+    public void Sway(EntityId rider, float side, float ahead)
+    {
+        if (!_riders.TryGetValue(rider, out var pose)) return;
+        PlayerAnimStates.SetPoseInput(pose, "side", side);
+        PlayerAnimStates.SetPoseInput(pose, "ahead", ahead);
+    }
+
+    public void End(EntityId rider)
+    {
+        if (_riders.Remove(rider, out var pose)) ActorAnimations.Release(pose);
+    }
+}
+#line default
+}

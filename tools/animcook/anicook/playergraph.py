@@ -29,6 +29,9 @@ What the merge does for a new state N whose neighbour (`like`) is L in machine M
 10. node ids: FNV-1a-32 of "kiln.player.<mod>.<state>.<role>", nested machines "kiln.player.nest.<machine>.<group>.<role>".
 11. machines in the order of their nodes in the graph, in a machine the states by mod id, then name, as UTF-8 bytes.
 12. no state accepted: "untouched", no graph.
+13. a pose with a blend: instead of rule 1's clip a BlendSpace_1D by the blend's number, a copy of the graph's first one with every field that
+    says what it mixes and how written; an item is a clip, or ("Advanced") the blend in it, whose node comes before. Roles "blend",
+    then "blend.<item>" for the ones inside. A number the graph does not list yet goes to the end of floatParameters.
 A neighbour has a kind (SUPPORTED): "state" (entered when the state input holds its id) or "overlay" (entered when an overlay is
 active, IsOverlayActive). For an overlay neighbour the conditions of rules 4 to 6 are IsOverlayActive and IsOverlayActiveList on N's id
 (the same FNV-1a of its GUID), rule 7 does not apply, nothing goes into usedInputIds, and rule 8 does not nest: states past the machine's
@@ -158,6 +161,22 @@ USES = {
     NODE + "IsOverlayActiveNodeDefinition": ("id", "type", "overlay"),
     NODE + "IsOverlayActiveListNodeDefinition": ("id", "type", "overlays"),
 }
+# What rule 13 writes besides: a field the game renamed refuses the poses with a blend, and only those.
+USES_BLEND = {
+    GRAPH_TYPE: ("floatParameters",),
+    NODE + "BlendSpace_1DNodeDefinition": ("id", "type", "items", "useParameterInputPin", "parameterHash", "parameterPinInputHash", "loopMode", "additiveType",
+                                           "additiveReferenceAnimation", "additiveReferenceAnimationGenderAlternative", "additiveReferenceAnimationHash",
+                                           "additiveReferenceAnimationGenderAlternativeHash", "additiveReferenceFrame", "speedController",
+                                           "interpolationSpeed", "keepInputValueFixed", "circularInputValue", "allowDirectBlending", "loop",
+                                           "animationContentAdditive"),
+    NODE + "BlendSpace_1DItemRuntime": ("mode", "parameterValue", "applySpeedMultiplier", "animationDuration", "animation", "animationGenderAlternative",
+                                        "animationHash", "animationGenderAlternativeHash", "hasSequences", "inputId"),
+    "keen::anim_graph::AnimationSpeedController": ("useInputId", "rawValueController"),
+    "keen::anim_graph::AnimationSpeedControllerRawValue": ("speedMultiplier", "exposeAsPin", "inputHash"),
+}
+# Numbers the game gives every player's graph although nothing in the graph reads them: their places are where a pose's own numbers go
+# (native/services/playeranim/numbers.cpp). spare_floats() asks the merged graph, so an update or a mod that reads one takes it off.
+SPARE_FLOATS = (0x8A0FF150, 0x168AF2E0, 0x232A4502)  # targetLookYaw, ledgeHeight, hitDirection
 
 
 class MergeOff(Exception):
@@ -484,15 +503,40 @@ def support(state, machine):
 
 # ---- checks ----
 
-def check_uses(types):
-    for tname, fields in USES.items():
+def uses_missing(types, uses):
+    """The first type of `uses` the reflection does not have as written there, in words, or None."""
+    for tname, fields in uses.items():
         t = types.get(tname)
         if t is None:
-            raise MergeOff(f"the game's reflection has no {tname}")
+            return f"the game's reflection has no {tname}"
         have = {f["name"] for f in types.all_fields(t)}
         missing = [f for f in fields if f not in have]
         if missing:
-            raise MergeOff(f"the game's {tname} has no field {', '.join(missing)} (renamed?): the merge would lose it")
+            return f"the game's {tname} has no field {', '.join(missing)} (renamed?)"
+    return None
+
+
+def check_uses(types):
+    why = uses_missing(types, USES)
+    if why:
+        raise MergeOff(why + (": the merge would lose it" if why.endswith("(renamed?)") else ""))
+
+
+def spare_floats(value):
+    """The SPARE_FLOATS no field of the decoded graph `value` holds: nothing in it reads them."""
+    found = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, int) and not isinstance(v, bool) and v in SPARE_FLOATS:
+            found.add(v)
+    walk(value)
+    return [x for x in SPARE_FLOATS if x not in found]
 
 
 def check_shape(types, t, v, where):
@@ -595,17 +639,22 @@ def validate(types, pristine, merged, touched_machines, touched_lists, touched_s
             if vb["globalTransitions"][:n] != va["globalTransitions"][:n] or vb["numGlobalTransitions"] < n:
                 raise MergeOff(f"machine {va['debugName']}: its own global transitions changed")
     for f in pristine:
-        if f in ("nodeDefinitions", "usedInputIds"):
+        if f in ("nodeDefinitions", "usedInputIds", "floatParameters"):
             continue
         if pristine[f] != merged[f]:
             raise MergeOff(f"the graph's {f} changed")
-    ua, ub = pristine["usedInputIds"]["parameterIds"], merged["usedInputIds"]["parameterIds"]
-    if ub[:len(ua)] != ua:
-        raise MergeOff("usedInputIds lost or reordered entries")
+    for f in ("usedInputIds", "floatParameters"):
+        if f not in pristine:
+            continue
+        ua, ub = pristine[f]["parameterIds"], merged[f]["parameterIds"]
+        if ub[:len(ua)] != ua:
+            raise MergeOff(f"{f} lost or reordered entries")
     for n in merged["nodeDefinitions"]:
         if n["value"]["id"]["value"] in new_ids or n["value"]["id"]["value"] in touched_machines | touched_lists | touched_selects:
             check_shape(types, types.get(n["$type"]), n["value"], f"{n['value']['type']} {_h(n['value']['id']['value'])}")
-    check_shape(types, types.get(NODE + "ParameterList"), merged["usedInputIds"], "usedInputIds")
+    for f in ("usedInputIds", "floatParameters"):
+        if f in merged:
+            check_shape(types, types.get(NODE + "ParameterList"), merged[f], f)
 
 
 # ---- the merge ----
@@ -668,7 +717,7 @@ def merge(raw, types, mods, clip_facts):
             raise MergeOff("the game's graph does not encode back to its own bytes with this reflection")
         pristine = dec.decode(GRAPH_TYPE, raw)
         g = Graph(value)
-        accepted = _accept(g, states, clip_facts, report)
+        accepted = _accept(g, types, states, clip_facts, report)
         if not accepted:
             return _finish(report, states, "untouched", raw=raw)
         out = _build(g, types, accepted, report)
@@ -685,7 +734,32 @@ def merge(raw, types, mods, clip_facts):
     return _finish(report, states, "merged", raw=raw, out=merged)
 
 
-def _accept(g, states, clip_facts, report):
+def _source_roles(st):
+    """The roles of the nodes a state's clips and blends take, in the order they are written: what a node reads comes before it."""
+    if st.blend is None:
+        return ["clip"]
+    out = []
+
+    def add(b, role):
+        for i, (_, _, what) in enumerate(b.items):
+            if isinstance(what, PS.Blend):
+                add(what, f"{role}.{i}")
+        out.append(role)
+    add(st.blend, "blend")
+    return out
+
+
+def _blend_missing(g, types):
+    """Why no blend can be written into this graph, or None."""
+    why = uses_missing(types, USES_BLEND)
+    if why:
+        return why + ": a blend cannot be written"
+    if "BlendSpace_1D" not in g.first or not g.first["BlendSpace_1D"]["value"]["items"]:
+        return "the game's graph has no BlendSpace_1D node with a clip to copy as a blend"
+    return None
+
+
+def _accept(g, types, states, clip_facts, report):
     """Rules on each state alone, then between states, then per machine (rule 8). -> {machine id: (machine, [(state, neighbour)],
     nested groups or None)} of what is left."""
     neighbours = {}
@@ -718,33 +792,27 @@ def _accept(g, states, clip_facts, report):
         if ENTRIES[kind].single not in g.first:
             st.refuse(f"the game's graph has no {ENTRIES[kind].single} node to copy as its condition")
             continue
-        facts = clip_facts(st.clip)
-        if facts is None:
-            st.refuse(f"clip {st.clip_ref!r} ({st.clip}) is not served: no {JOINT_ANIM} under that GUID in the mods' assets or the game")
+        why = _blend_missing(g, types) if st.blend is not None else None
+        if why:
+            st.refuse(why)
             continue
-        if not facts.get("fps"):
-            st.refuse(f"clip {st.clip_ref!r} ({st.clip}) has 0 frames a second")
-            continue
-        if st.pose and facts.get("rootMotion"):
-            st.refuse("a player pose cannot have root motion")
-            continue
-        own = clip_facts(nb.clip["animation"])
-        if own is None:
-            st.refuse(f"the neighbour's clip {nb.clip['animation']} cannot be read, so the skeleton cannot be checked")
-            continue
-        if (facts["hierarchyHash"], facts["jointCount"]) != (own["hierarchyHash"], own["jointCount"]):
-            st.refuse(f"clip {st.clip_ref!r} ({st.clip}) is made for another skeleton: hierarchyHash 0x{facts['hierarchyHash']:016x}, "
-                      f"{facts['jointCount']} joints; the player's is 0x{own['hierarchyHash']:016x}, {own['jointCount']} joints")
+        st.facts = {}
+        for ref, guid in st.clips():
+            why = _check_clip(st, nb, ref, guid, clip_facts)
+            if why:
+                break
+        if why:
+            st.refuse(why)
             continue
         if st.id in g.compared:
             st.refuse(f"its state id 0x{st.id:08x} is an id the game's graph already compares: rename the state")
             continue
-        roles = nb.roles()
+        roles = _source_roles(st) + nb.roles()[1:]
         rids = [node_id(st.mod, st.name, r) for r in roles]
         if len(set(rids)) != len(rids) or any(r in g.ids for r in rids):
             st.refuse("one of its node ids is taken in the game's graph: rename the state")
             continue
-        st.facts, st.rids = facts, dict(zip(roles, rids))
+        st.rids = dict(zip(roles, rids))
         pending.append((st, nb))
     # between states (rule 10): two of ours alike refuses all of them
     for what, key in (("state id", lambda st: [st.id]), ("node id", lambda st: list(st.rids.values()))):
@@ -808,10 +876,29 @@ def _accept(g, states, clip_facts, report):
     return out
 
 
+def _check_clip(st, nb, ref, guid, clip_facts):
+    """Why a clip of the state cannot be played, or None; keeps its facts."""
+    facts = clip_facts(guid)
+    if facts is None:
+        return f"clip {ref!r} ({guid}) is not served: no {JOINT_ANIM} under that GUID in the mods' assets or the game"
+    if not facts.get("fps"):
+        return f"clip {ref!r} ({guid}) has 0 frames a second"
+    if st.pose and facts.get("rootMotion"):
+        return "a player pose cannot have root motion"
+    own = clip_facts(nb.clip["animation"])
+    if own is None:
+        return f"the neighbour's clip {nb.clip['animation']} cannot be read, so the skeleton cannot be checked"
+    if (facts["hierarchyHash"], facts["jointCount"]) != (own["hierarchyHash"], own["jointCount"]):
+        return (f"clip {ref!r} ({guid}) is made for another skeleton: hierarchyHash 0x{facts['hierarchyHash']:016x}, "
+                f"{facts['jointCount']} joints; the player's is 0x{own['hierarchyHash']:016x}, {own['jointCount']} joints")
+    st.facts[guid] = facts
+    return None
+
+
 def _clip_node(st, nb):
     w = {"$type": full_type("SampleAnimationClip"), "value": copy.deepcopy(nb.clip)}
     c = w["value"]
-    f = st.facts
+    f = st.facts[st.clip]
     h = fnv_guid(st.clip)
     c["id"] = {"value": st.rids["clip"]}
     c["animation"], c["animationHash"] = st.clip, {"value": h}
@@ -831,6 +918,52 @@ def _clip_node(st, nb):
     return w
 
 
+def _blend_node(g, st, b, role):
+    """Rule 13, one blend: every field that says what is mixed and how is written, the rest is the graph's first BlendSpace_1D's."""
+    w = copy.deepcopy(g.first["BlendSpace_1D"])
+    c = w["value"]
+    item = c["items"][0]
+    items = []
+    for i, (value, _, what) in enumerate(b.items):
+        x = copy.deepcopy(item)
+        clip = None if isinstance(what, PS.Blend) else what
+        f = st.facts[clip] if clip else None
+        x["mode"], x["parameterValue"], x["applySpeedMultiplier"] = "Regular" if clip else "Advanced", value, True
+        x["animationDuration"] = PS.f32(f["frameCount"] / f["fps"]) if clip else 0.0
+        x["animation"], x["animationHash"] = clip or ZERO, {"value": fnv_guid(clip) if clip else 0}
+        x["animationGenderAlternative"], x["animationGenderAlternativeHash"] = ZERO, {"value": 0}
+        x["hasSequences"] = bool(f["sequences"]) if clip else False
+        x["inputId"] = {"value": 0 if clip else st.rids[f"{role}.{i}"]}
+        items.append(x)
+    c["id"], c["items"] = {"value": st.rids[role]}, items
+    c["useParameterInputPin"], c["parameterHash"], c["parameterPinInputHash"] = False, {"value": b.number}, {"value": 0}
+    c["loopMode"], c["loop"], c["additiveType"], c["additiveReferenceFrame"] = "Auto", st.loop, "None", 0
+    for x in ("additiveReferenceAnimation", "additiveReferenceAnimationGenderAlternative"):
+        c[x], c[x + "Hash"] = ZERO, {"value": 0}
+    speed = c["speedController"]
+    speed["useInputId"] = False
+    # the outermost blend carries the state's speed: it plays the ones in it as well
+    speed["rawValueController"].update(speedMultiplier=st.speed if st.speed is not None and b is st.blend else 1.0, exposeAsPin=False, inputHash={"value": 0})
+    c["interpolationSpeed"], c["circularInputValue"] = b.smoothing, b.circular
+    c["keepInputValueFixed"] = c["allowDirectBlending"] = c["animationContentAdditive"] = False
+    return w
+
+
+def _source_nodes(g, st, nb):
+    """The nodes of rule 1, or of rule 13 for a blend. -> (nodes, the id of the one the state plays)."""
+    if st.blend is None:
+        return [_clip_node(st, nb)], st.rids["clip"]
+    nodes = []
+
+    def add(b, role):
+        for i, (_, _, what) in enumerate(b.items):
+            if isinstance(what, PS.Blend):
+                add(what, f"{role}.{i}")
+        nodes.append(_blend_node(g, st, b, role))
+    add(st.blend, "blend")
+    return nodes, st.rids["blend"]
+
+
 def _copy_of(kind, node, **fields):
     """A wrapped copy of a decoded node with the named fields replaced: every other field, including one the game adds later, is kept."""
     v = copy.deepcopy(node)
@@ -841,8 +974,7 @@ def _copy_of(kind, node, **fields):
 def _state_nodes(g, st, nb, parent, local):
     """Rules 1 to 5 for one state. -> (nodes in rule 9's order, its global transition entry, its new transition ids)."""
     entry = ENTRIES[nb.kind]
-    nodes = [_clip_node(st, nb)]
-    top = st.rids["clip"]
+    nodes, top = _source_nodes(g, st, nb)
     if nb.layer is not None:
         lb = copy.deepcopy(nb.layer)
         lb["id"], lb["layer"] = {"value": st.rids["layer"]}, {"value": st.rids["clip"]}
@@ -896,6 +1028,10 @@ def _build(g, types, plan, report):
             touched_selects[sel["id"]["value"]] = touched_selects.get(sel["id"]["value"], 0) + 1
         if entry.used_ids:
             used.append({"value": st.id})
+        for b in st.blend.blends() if st.blend is not None else ():
+            floats = g.value["floatParameters"]["parameterIds"]
+            if not any(x["value"] == b.number for x in floats):
+                floats.append({"value": b.number})
 
     for M in g.machines:  # rule 11: machines in graph order
         mid = M["id"]["value"]

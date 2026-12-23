@@ -339,6 +339,7 @@ and guard are states of its own, with their clips written by a script):
 | the state's name (the key) | 1 to 64 characters, no `/`, upper and lower case differ, unique in the mod |
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
+| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Since 0.2.0-dev.33.28 |
 | `blendIn` | seconds to blend into your state, 0 to 5. Default: the neighbour's |
 | `kind` | Set to `"pose"` for a looping whole-body pose. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true` and refuses `false`. Other states default to the clip's own loop flag. |

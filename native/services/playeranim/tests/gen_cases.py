@@ -130,7 +130,7 @@ def merge_case(out, name, graph_name, raw, mods, facts, types=TYPES, types_name=
     else:
         res, rep = PG.merge(src, types, ms, facts.get)
     case = {"name": name, "graph": out.graph(graph_name, raw), "types": types_name, "mods": mods, "facts": facts_json(facts), "hook": hook, "lazy": lazy,
-            "called": bool(called), "report": rep, "bin": out.file(f"want-{len(out.cases['merge'])}.bin", res) if res is not None else None}
+            "called": bool(called), "report": rep, "spare": PG.spare_floats(decode(res, types)) if res is not None else [], "bin": out.file(f"want-{len(out.cases['merge'])}.bin", res) if res is not None else None}
     out.cases["merge"].append(case)
     return res, rep
 
@@ -380,6 +380,75 @@ def rules(out):
     return s, raw, F
 
 
+SWAY = {"kind": "pose", "like": "SM_Main/Parry_FullBody",
+        "blend": {"input": "side", "clips": {"1": "z", "-1": "x", "0": {"blend": {"input": "ahead", "smoothing": 0.05, "clips": {"-1": "slash", "+1.0": "guard"}}}}}}
+
+
+def blended(out):
+    """Rule 13: poses whose clips are mixed by numbers."""
+    s = TP.Synth()
+    raw = s.raw()
+    F = base_facts(s)
+
+    def m(name, states, facts=None, **kw):
+        return merge_case(out, name, "synth4", raw, [mod_input(states)], facts or F, **kw)
+    m("rule13 two numbers between four clips", {"sway": SWAY})
+    m("rule13 beside plain poses, and two poses of the same numbers", {"a": dict(SWAY, speed=1.5, blendIn=0.05), "b": SWAY, "plain": {"kind": "pose", "clip": "x", "like": "Parry_FullBody"},
+                                                                     "h": {"clip": "x", "like": s.hammer[0]}})
+    m("rule13 a number of the game's", {"look": dict(SWAY, blend={"input": "targetLookYaw", "circular": True, "smoothing": -1, "clips": {"-90": "x", "90": "z"}}),
+                                        "fall": dict(SWAY, blend={"input": "groundSpeed", "clips": {"0": "x", "9": "z"}})})
+    merge_case(out, "rule13 the same number name of two mods", "synth4", raw, [mod_input({"a": SWAY}), mod_input({"a": SWAY}, name="other")], F)
+    three = {"input": "side", "clips": {"0": {"blend": {"input": "side", "clips": {"0": {"blend": {"input": "side", "clips": {"0": "x", "1": "y"}}}, "1": "y"}}},
+                                        "2": {"blend": {"input": "ahead", "clips": {"0": "z", "1": "x"}}}}}
+    m("rule13 three deep", {"deep": dict(SWAY, blend=three)})
+    m("rule13 enough to nest", {f"p{i:02d}": SWAY for i in range(30)})
+    fz = dict(F)
+    fz[TP.mclip("z")] = TP.facts(rm=True, fps=60, frames=61)
+    fz[TP.mclip("slash")] = TP.facts(hier=0xDEAD, joints=60)
+    fz[TP.mclip("guard")] = TP.facts(seq=True, fps=24, frames=100)
+    m("rule13 a clip that cannot be played", {
+        "moves": SWAY, "skeleton": dict(SWAY, blend={"input": "a", "clips": {"0": "x", "1": "slash"}}), "unserved": dict(SWAY, blend={"input": "a", "clips": {"0": "x", "1": "nope"}}),
+        "ok": dict(SWAY, blend={"input": "a", "clips": {"0": "x", "1": "guard"}})}, fz)
+    m("rule13 no BlendSpace_1D to copy", {"sway": SWAY, "ok": {"clip": "x", "like": "Parry_FullBody"}}, hook="drop:BlendSpace_1D")
+    for tname, field in ((PG.NODE + "BlendSpace_1DNodeDefinition", "interpolationSpeed"), (PG.NODE + "BlendSpace_1DItemRuntime", "inputId")):
+        dump = json.loads(json.dumps(TYPES.dump))
+        for f in next(x for x in dump["types"] if x["name"] == tname)["fields"]:
+            if f["name"] == field:
+                f["name"] = field + "Renamed"
+        tdb = TypeDb(dump)
+        merge_case(out, f"rule13 renamed {field}", "synth4", raw, [mod_input({"sway": SWAY, "ok": {"clip": "x", "like": "Parry_FullBody"}})], F, types=tdb,
+                   types_name=out.types(f"renamed-{field}", tdb))
+
+
+def blend_definitions(p):
+    two = {"-1": "x", "1": "z"}
+
+    def b(**kw):
+        return dict(SWAY, blend=dict({"input": "side", "clips": two}, **kw))
+    deep = {"input": "side", "clips": two}
+    for _ in range(4):
+        deep = {"input": "side", "clips": {"0": {"blend": deep}, "1": "x"}}
+    three = {"input": "a", "clips": {"0": {"blend": {"input": "b", "clips": {"0": {"blend": {"input": "c", "clips": two}}, "1": "x"}}}, "1": "x"}}
+    states = {
+        "ok": SWAY, "smooth": b(smoothing=-1, circular=True), "game": b(input="leanYaw"), "guid": b(clips={"0": "6DD6A543-1111-2222-3333-444455556666", "1": "z"}),
+        "both": dict(SWAY, clip="x"), "text": dict(SWAY, blend="x"), "null": dict(SWAY, blend=None), "key": b(speed=1, a=2), "no-input": dict(SWAY, blend={"clips": two}),
+        "number": b(input=3), "empty": b(input=""), "long": b(input="n" * 65), "long-ok": b(input="\u00e9" * 64), "other-mod": b(input="other:side"), "literal": b(input="0x12"),
+        "smooth-low": b(smoothing=-1.5), "smooth-huge": b(smoothing=1e300), "smooth-int": b(smoothing=10 ** 400), "smooth-bool": b(smoothing=True), "smooth-text": b(smoothing="1"),
+        "round": b(circular=1), "list": b(clips=["x", "z"]), "none": b(clips={}), "one": b(clips={"0": "x"}), "same": b(clips={"1": "x", "+1.0": "z"}),
+        "zero": b(clips={"0": "x", "-0": "z"}), "near": b(clips={"0.1": "x", "0.10000000001": "z"}), "item": b(clips={"0": 3, "1": "z"}), "no-clip": b(clips={"0": "", "1": "z"}),
+        "inner": b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "inner-key": b(clips={"0": {"blend": {}, "clip": "x"}, "1": "z"}), "deep": dict(SWAY, blend=deep),
+        "deep-ok": dict(SWAY, blend=deep["clips"]["0"]["blend"]), "three": dict(SWAY, blend=three), "no-pose": {"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}},
+        "all": {"blend": {}, "clip": "", "kind": "x", "loop": 1}}
+    for i, text in enumerate(["", " ", "x", "1 2", "+-1", "--1", "+1", " 1\t", "\u00a01", "\u0661", "1.", ".5", ".", "-.5e1", "1e", "1e+", "1e5", "1E-5", "1e60", "-1e400", "1e-400", "-1e-400",
+                              "3.4028235677973366e38", "3.4028235e38", "0x10", "inf", "nan", "1_0", "00012", "1" * 400, "1,5", "\n-0.25\r\f\v", "1e99999999999999999999", "0e99999999999999999999"]):
+        states[f"value {i}"] = b(clips={text: "x", "7": "z"})
+    p("blends", json.dumps({"format": 1, "states": states}))
+    state = '{"format": 1, "states": {"a": {"kind": "pose", "like": "L", "blend": %s}}}'
+    for i, text in enumerate(['{"input": "a", "input": "b", "clips": {"0": "x", "1": "y"}}', '{"input": "a", "clips": {"0": "x", "0": "y"}}', '{"input": "a\\ud800", "clips": {"0": "x", "1": "y"}}',
+                              '{"input": "a\\ud800", "clips": {"0": "x", "1": 1}}', '{"input": "a", "clips": {"0": "x\\ud800", "1": "y"}}', '{"input": "a", "clips": {"0\\ud800": "x", "1": "y"}}']):
+        p(f"blend text {i}", state % text)
+
+
 def definition_error(error):
     # The native reader follows Python 3.13. Older decoders point past the trailing
     # comma at the closing bracket. Keep comparing the exact message and position.
@@ -413,7 +482,11 @@ def definitions(out):
             else:
                 ms = PS.parse(text, mod, side, clients, source=source)
             case["states"] = [{"name": wtf(s.name), "mod": wtf(s.mod), "guid": s.guid, "id": s.id, "clip_ref": wtf(s.clip_ref), "clip": wtf(s.clip),
-                               "like": wtf(s.like), "blend_in": s.blend_in, "loop": s.loop, "speed": s.speed, "status": s.status, "reason": wtf(s.reason)}
+                               "like": wtf(s.like), "blend_in": s.blend_in, "loop": s.loop, "speed": s.speed, "status": s.status, "reason": wtf(s.reason),
+                               "clips": None if s.blend is None else [[wtf(ref), guid] for ref, guid in s.clips()],
+                               "blends": None if s.blend is None else
+                               [[wtf(b.name), b.number, b.own, b.smoothing, b.circular, [x[0] for x in b.items]] for b in s.blend.blends()],
+                               "numbers": [[wtf(n), number] for n, number in s.numbers()]}
                               for s in ms.states]
         except PS.DefinitionError as e:
             case["error"] = wtf(definition_error(e))
@@ -443,6 +516,7 @@ def definitions(out):
            "like-empty-part": dict(good, like="/Block_FullBody"), "not-an-object": [1], "a/b": good, "n" * 65: good}
     states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False)})
     p("wrong states are refused and named", json.dumps({"format": 1, "states": states}))
+    blend_definitions(p)
     p("a state twice", '{"format": 1, "states": {"a": {"clip": "x", "like": "L"}, "b": {"clip": "x", "like": "L"}, "a": {"clip": "y", "like": "L"}}}')
     p("a key twice in a state", '{"format": 1, "states": {"a": {"clip": "x", "clip": "y", "like": "L"}}}')
     for i, text in enumerate(["{", '{"format": 1, "states": {},}', '// c\n{"format": 1, "states": {}}', '{"format": 1, "states": {"a": {"clip": "x", "like": "L", "speed": NaN}}}',
@@ -520,7 +594,7 @@ def definitions(out):
                 raise PS.DefinitionError('kiln.mod.json: no "id"')
             case["fields"] = {k: (man.get(k) if isinstance(man.get(k), str) else None) for k in ("id", "side", "clients")}
         except PS.DefinitionError as e:
-            case["error"] = str(e)
+            case["error"] = definition_error(e)
         except Exception as e:
             case["crash"] = f"{type(e).__name__}: {e}"
         out.cases["manifest"].append(case)
@@ -793,6 +867,7 @@ def main():
     a = ap.parse_args()
     out = Out(Path(a.out))
     _, raw, facts = rules(out)
+    blended(out)
     definitions(out)
     texts(out)
     graphgen_graphs(out)
