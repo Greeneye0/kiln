@@ -120,6 +120,11 @@ def _in_mod(mod_dir, f):
     return p.is_relative_to(root) and p.is_file()
 
 
+def _missing(where, file):
+    """A file a block names is not in the mod: said by the cook, which otherwise would only cook less."""
+    warnings.warn(f"{where}: {file} is not a file of the mod: nothing of it is cooked", stacklevel=2)
+
+
 def _speed_gaits(bands, states, where):
     def threshold(value):
         # Kiln.Blocks reads both thresholds as doubles, including JSON integers.
@@ -223,7 +228,9 @@ def plan(mod_dir):
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
         wanted_slots = bodyrig.check_points(b, source, where, BlocksError)
         if source is None:
-            continue  # Kiln.Blocks names the missing file
+            if isinstance(model, str):
+                _missing(where, model)
+            continue  # Kiln.Blocks names it at start too
         sk = skeleton_of(where, b["model"], b)
         models.append({"tool": "modelcook", "op": "model", "gltf": b["model"], "skeleton": sk, "name": model_name(b["model"]),
                        "stem": model_name(b["model"]).replace("/", "_"), "materials": "gltf", "mode": "new", "comment": f"{where}"})
@@ -247,6 +254,7 @@ def plan(mod_dir):
                 raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
             continue
         if not _in_mod(mod_dir, b["clips"]):
+            _missing(where, b["clips"])
             continue
         file = b["clips"]
         if b.get("retarget") is not None and b.get("retarget") is not False:
