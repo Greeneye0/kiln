@@ -2645,11 +2645,12 @@
       },
       "writes": [
         {
-          "what": "stacks moved between inventories through the game's QuickStack/MoveAll/SlotTransfer inside a Kiln transaction",
+          "what": "stacks moved between inventories through the game's QuickStack/MoveAll/SlotTransfer inside a Kiln transaction; part of a stack by SlotTransferAmount where the build has it",
           "via": [
             "items/QuickStack",
             "items/MoveAll",
-            "items/SlotTransfer"
+            "items/SlotTransfer",
+            "items/SlotTransferAmount"
           ],
           "at": "native/services/items/items.cpp:2495-2503"
         }

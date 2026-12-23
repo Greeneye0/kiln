@@ -505,6 +505,14 @@
         }
       ]
     },
+    "items/SlotTransferAmount": {
+      "comment": "the slot transfer's custom-amount sibling, what the game's drag with CustomAmount calls (kiln#415): (Result12* out, tx, u64 dst, u64 src, u16 amount) moves min(amount, the destination's room, the source's count) in one take and one put, with one remap pair; Result12.value stays 0, so the caller counts from the inventory. Server 26430253 0x1b4950 (docs/re/items.md section 31)",
+      "find": [
+        {
+          "pattern": "40 53 55 56 57 41 56 48 83 EC 70 49 8B F9 49 8B D8 4C 8B F2 48 8B F1 45 3B C1 75 ??"
+        }
+      ]
+    },
     "items/QuickStack": {
       "comment": "quick stack (shroudlink hook point `quick_stack`, MIT; a player's R key and, once per chest, a Quick Stack Station): (Result12* out, tx, u32 to, u32 from, feedback*). Server 26430253 0x1b3830",
       "find": [
