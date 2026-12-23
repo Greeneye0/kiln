@@ -6,12 +6,18 @@
 // numbers mods show into its animationInputs.floatInputs, so the graph of this screen reads them and nobody else does.
 // The component has ServerAnimationGraphInput's base (BaseAnimationGraphInput): the same places and the same state.
 //
-// Whether the game fills the component anew each step or only on a change is not relied on: the stage keeps what stood
-// in a place before it wrote there, takes a value it did not write for the server's new one, and puts that back when the
-// number is no longer shown.
+// The program runs for everything drawn with a graph, thousands of entities in a base. So only creatures a mod shows a
+// number on or asks about are followed: a slice without one costs a look through its entity ids, and the game's iterator
+// goes no further than the last one in it.
+//
+// As read in client 27410447, the game fills the component anew in every client step before this program
+// (network_to_client_animation_graph_input copies the whole block, client_clear_animation_graph_inputs empties it for what
+// has no network input). Nothing here relies on it: a mark in the first empty place tells whether it did, and if not, the
+// stage first puts back what it wrote over (screen_write). The component is in the program's write list. It is not marked
+// as written: what this screen shows is nobody's news.
 //
 // Threads: the *_api functions run on any thread, the stage on the slice's, the Pre and the world event on the client
-// world's. All that they share is under g_screen_mu.
+// world's. All that they share is under g_screen_mu, which is not held over calls into the game but for the stage's wrap.
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -33,8 +39,12 @@ constexpr char kScreenComponent[] = "ClientAnimationGraphInput";
 constexpr char kScreenType[] = "keen::ecs::ClientAnimationGraphInput";
 // Befores run high priority first: the last one has the say, so a number shown here wins over a mod's own write.
 constexpr int32_t kScreenPriority = INT32_MIN;
-// A creature only read, that the program no longer meets, is forgotten after this many client steps.
+// A creature nobody asks about any more, or (where kiln.world cannot tell whether it is still there) one the program no
+// longer meets, is forgotten after this many client steps.
 constexpr uint64_t kScreenUnmet = 256;
+// What the stage leaves in the value of the first empty place, whose id stays 0: no graph reads it, and it is gone once
+// the game has filled the component anew.
+constexpr uint32_t kScreenMark = 0x4e4c494bu;  // "KILN"
 
 const KilnWorldApi* SW = nullptr;
 
@@ -45,30 +55,36 @@ struct Shown {
 };
 
 // What the stage found in a place before it wrote its own there.
-struct Replaced {
+struct Placed {
     uint32_t input;
     bool was_there;
     uint32_t before;
     uint32_t wrote;
 };
 
+struct Number {
+    uint32_t input;
+    uint32_t bits;
+    bool shown;  // the stage wrote it, for a mod
+};
+
 struct Screen {
-    uint32_t generation = 0;         // kiln.world's, 0 until the client's Pre read it
-    std::vector<Shown> shown;        // in the order each owner began to show: the last wins
-    std::vector<Replaced> replaced;
-    std::vector<std::pair<uint32_t, uint32_t>> numbers;  // {id, value bits} as the stage left them
-    bool met = false;                // the stage has seen its graph
-    bool timed = false;              // `since` is when its state began
+    uint32_t generation = 0;      // kiln.world's, 0 until it could be read
+    std::vector<Shown> shown;     // in the order each owner began to show: the last wins
+    std::vector<Placed> placed;   // what the stage wrote in its last step here, in that order
+    std::vector<Number> numbers;  // the places as the stage left them
+    bool timed = false;           // `since_ns` is when its state began
     uint32_t state = 0, retrigger = 0;
-    uint64_t met_step = 0;
+    uint64_t followed = 0;        // the client step it was first shown or asked about in
+    uint64_t asked = 0;           // the last one it was asked about in, 0: never
+    uint64_t met = 0;             // the last one the program ran it in, 0: never
     int64_t since_ns = 0;
 };
 
 std::mutex g_screen_mu;
 std::unordered_map<KilnEntity, Screen> g_screen;
-bool g_screen_watch = false;     // a mod reads: every creature the program meets is followed
 uint64_t g_screen_step = 1;      // client world steps
-uint64_t g_screen_from = 0;      // the step the stage first followed all of them in this world, 0: not yet
+uint64_t g_screen_from = 0;      // the step the stage first ran in in this world, 0: not yet
 KilnHandle g_screen_wrap = 0;
 int32_t g_screen_list = -1, g_screen_slot = -1;
 bool g_screen_tried = false;
@@ -76,7 +92,8 @@ int64_t g_screen_off_state = -1, g_screen_off_retrigger = -1, g_screen_off_numbe
 uint32_t g_screen_places = 0, g_screen_place_size = 0, g_screen_off_hash = 0, g_screen_off_value = 0;
 uint64_t g_screen_need = 0;      // bytes of the component the stage touches
 const char* g_screen_why = nullptr;  // set: this build or game has no such write, and why (process-lifetime text)
-uint64_t g_screen_misses = 0;    // entities the program ran whose component the stage could not reach
+bool g_screen_missed = false;    // the program ran a followed creature whose component the stage could not reach
+bool g_screen_reached = false;   // it reached one's
 
 int64_t screen_steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -123,6 +140,12 @@ uint32_t hash_at(uint8_t* d, uint32_t i) {
     return h;
 }
 
+uint32_t value_at(const uint8_t* place) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, place + g_screen_off_value, 4);
+    return bits;
+}
+
 // The place that holds `input`, else the first empty one with *empty set, else null. The list ends at the first empty one.
 uint8_t* find_place(uint8_t* d, uint32_t input, bool* empty) {
     *empty = false;
@@ -143,48 +166,55 @@ const Shown* shown_of(const Screen& s, uint32_t input) {
     return nullptr;
 }
 
-void screen_write(Screen& s, uint8_t* d) {
-    // no longer shown: what the server had is back, or the place it did not have is empty again
-    for (size_t i = s.replaced.size(); i-- > 0;) {
-        const Replaced& r = s.replaced[i];
-        if (shown_of(s, r.input)) continue;
+// The game has not filled the component since the stage last wrote there.
+bool still_ours(const Screen& s, uint8_t* d) {
+    if (s.placed.empty()) return false;
+    for (uint32_t i = 0; i < g_screen_places; ++i)
+        if (!hash_at(d, i)) return value_at(place_at(d, i)) == kScreenMark;
+    for (const Placed& p : s.placed) {  // no empty place for the mark
         bool empty = false;
-        uint8_t* place = find_place(d, r.input, &empty);
-        uint32_t cur = 0;
-        if (place && !empty) std::memcpy(&cur, place + g_screen_off_value, 4);
-        if (place && !empty && cur == r.wrote) {
-            const uint32_t index = static_cast<uint32_t>((place - place_at(d, 0)) / g_screen_place_size);
-            if (r.was_there) {
-                std::memcpy(place + g_screen_off_value, &r.before, 4);
-            } else if (index + 1 == g_screen_places || !hash_at(d, index + 1)) {
-                std::memset(place, 0, g_screen_place_size);
-            } else {  // somebody's number follows: an empty place would hide it, and 0 is what no number reads as
-                const uint32_t zero = 0;
-                std::memcpy(place + g_screen_off_value, &zero, 4);
-            }
-        }
-        s.replaced.erase(s.replaced.begin() + static_cast<ptrdiff_t>(i));
+        const uint8_t* place = find_place(d, p.input, &empty);
+        if (!place || value_at(place) != p.wrote) return false;
     }
+    return true;
+}
+
+void put_back(const Screen& s, uint8_t* d) {
+    for (uint32_t i = 0; i < g_screen_places; ++i)
+        if (!hash_at(d, i)) {
+            std::memset(place_at(d, i), 0, g_screen_place_size);
+            break;
+        }
+    for (auto p = s.placed.rbegin(); p != s.placed.rend(); ++p) {
+        bool empty = false;
+        uint8_t* place = find_place(d, p->input, &empty);
+        if (!place || empty || value_at(place) != p->wrote) continue;  // somebody else's by now
+        const uint32_t index = static_cast<uint32_t>((place - place_at(d, 0)) / g_screen_place_size);
+        if (!p->was_there && (index + 1 == g_screen_places || !hash_at(d, index + 1)))
+            std::memset(place, 0, g_screen_place_size);
+        else  // with a number behind it, an empty place would hide that one: 0 is what no number reads as
+            std::memcpy(place + g_screen_off_value, &p->before, 4);
+    }
+}
+
+void screen_write(Screen& s, uint8_t* d) {
+    if (still_ours(s, d)) put_back(s, d);
+    s.placed.clear();
     for (const Shown& show : s.shown) {
         if (shown_of(s, show.input) != &show) continue;
         bool empty = false;
         uint8_t* place = find_place(d, show.input, &empty);
         if (!place) continue;  // every place is taken
-        auto r = std::find_if(s.replaced.begin(), s.replaced.end(), [&](const Replaced& x) { return x.input == show.input; });
-        uint32_t cur = 0;
-        if (!empty) std::memcpy(&cur, place + g_screen_off_value, 4);
-        if (r == s.replaced.end()) {
-            s.replaced.push_back(Replaced{show.input, !empty, cur, show.bits});
-        } else {
-            if (empty || cur != r->wrote) {  // the game filled the component anew
-                r->was_there = !empty;
-                r->before = cur;
-            }
-            r->wrote = show.bits;
-        }
+        s.placed.push_back(Placed{show.input, !empty, empty ? 0 : value_at(place), show.bits});
         if (empty) std::memcpy(place + g_screen_off_hash, &show.input, 4);
         std::memcpy(place + g_screen_off_value, &show.bits, 4);
     }
+    if (s.placed.empty()) return;
+    for (uint32_t i = 0; i < g_screen_places; ++i)
+        if (!hash_at(d, i)) {
+            std::memcpy(place_at(d, i) + g_screen_off_value, &kScreenMark, 4);
+            break;
+        }
 }
 
 void screen_read(Screen& s, uint8_t* d) {
@@ -192,9 +222,8 @@ void screen_read(Screen& s, uint8_t* d) {
     std::memcpy(&state, d + g_screen_off_state, 4);
     std::memcpy(&retrigger, d + g_screen_off_retrigger, 4);
     if (!s.met) {
-        // a creature that comes into view starts its clip now; one that was there when the following began did earlier
-        s.met = true;
-        s.timed = g_screen_from && g_screen_step > g_screen_from + 1;
+        // one that comes into view starts its clip now; one that was there when it was first asked about did earlier
+        s.timed = g_screen_step > std::max(s.followed, g_screen_from) + 1;
         s.since_ns = g_screen_now();
     } else if (state != s.state || retrigger != s.retrigger) {
         s.timed = true;
@@ -202,42 +231,62 @@ void screen_read(Screen& s, uint8_t* d) {
     }
     s.state = state;
     s.retrigger = retrigger;
-    s.met_step = g_screen_step;
+    s.met = g_screen_step;
     s.numbers.clear();
     for (uint32_t i = 0; i < g_screen_places; ++i) {
         const uint32_t h = hash_at(d, i);
         if (!h) break;
-        uint32_t bits = 0;
-        std::memcpy(&bits, place_at(d, i) + g_screen_off_value, 4);
-        s.numbers.emplace_back(h, bits);
+        const bool shown = std::any_of(s.placed.begin(), s.placed.end(), [h](const Placed& p) { return p.input == h; });
+        s.numbers.push_back(Number{h, value_at(place_at(d, i)), shown});
     }
 }
 
+// The followed creatures of one slice, in its order.
+struct Run {
+    KilnGameSlice* slice;
+    int32_t list, slot;
+    std::vector<KilnEntity> followed;
+    size_t next = 0;
+};
+
 uint32_t KILN_CALL screen_each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
-    auto it = g_screen.find(e);
-    if (it == g_screen.end()) {
-        if (!g_screen_watch) return 0;
-        it = g_screen.try_emplace(e).first;
-    }
+    Run& run = *static_cast<Run*>(user);
+    if (e != run.followed[run.next]) return 0;
+    const uint32_t last = ++run.next == run.followed.size();
     uint32_t n = 0;
     uint8_t writable = 0;
-    auto* d = static_cast<uint8_t*>(SW->game_slice_slot(static_cast<KilnGameSlice*>(user), iter, g_screen_list, g_screen_slot, &n, &writable));
+    auto* d = static_cast<uint8_t*>(SW->game_slice_slot(run.slice, iter, run.list, run.slot, &n, &writable));
+    std::lock_guard lock(g_screen_mu);
     if (!d || (n && n < g_screen_need)) {
-        ++g_screen_misses;
-        return 0;
+        g_screen_missed = true;
+        return last;
     }
-    // The program only reads the component: the write is this screen's own, so no mark and no write list is needed.
+    g_screen_reached = true;
+    const auto it = g_screen.find(e);
+    if (it == g_screen.end()) return last;
     screen_write(it->second, d);
     screen_read(it->second, d);
-    return 0;
+    return last;
 }
 
 void KILN_CALL screen_stage(KilnGameSlice* slice, void*) {
-    if (!slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count) return;
-    std::lock_guard lock(g_screen_mu);
-    if (g_screen_off_numbers < 0 || (g_screen.empty() && !g_screen_watch)) return;
-    if (g_screen_watch && !g_screen_from) g_screen_from = g_screen_step;
-    SW->game_slice_iterate(slice, &screen_each, slice);
+    if (!slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count || !slice->entity_ids) return;
+    Run run{slice, -1, -1, {}};
+    {
+        std::lock_guard lock(g_screen_mu);
+        if (g_screen_off_numbers < 0) return;
+        if (!g_screen_from) g_screen_from = g_screen_step;
+        if (g_screen.empty()) return;
+        run.list = g_screen_list;
+        run.slot = g_screen_slot;
+        const auto* id = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+        for (uint32_t i = 0; i < slice->count; ++i, id += slice->entity_stride) {
+            KilnEntity e = 0;
+            std::memcpy(&e, id, sizeof e);
+            if (g_screen.contains(e)) run.followed.push_back(e);
+        }
+    }
+    if (!run.followed.empty()) SW->game_slice_iterate(slice, &screen_each, &run);
 }
 
 bool screen_find_slot(int32_t index) {
@@ -265,11 +314,14 @@ void screen_ask() {
             g_screen_wrap = 0;
             return;
         }
+        info.detail[sizeof info.detail - 1] = 0;
         if (info.state == KILN_WRAP_PENDING || (info.state == KILN_WRAP_ACTIVE && info.disabled == KILN_WRAP_OK)) {
-            if (info.state == KILN_WRAP_ACTIVE && g_screen_misses) g_screen_why = "the client's graph input cannot be reached on this game build";
+            if (info.state == KILN_WRAP_ACTIVE && g_screen_missed && !g_screen_reached) {
+                g_screen_why = "the client's graph input cannot be reached on this game build";
+                KC_W("graph numbers and states of this screen: %s (%s)", g_screen_why, info.detail);
+            }
             return;
         }
-        info.detail[sizeof info.detail - 1] = 0;
         KC_W("graph numbers and states of this screen: kiln.world stopped the stage on %s (%s)", kScreenProgram, info.detail);
         g_screen_why = "the stage on the client's graph program was stopped (kiln.log)";
         return;
@@ -291,28 +343,56 @@ void screen_ask() {
     }
 }
 
+// Whether this screen still has the creature, by kiln.world: KILN_ERR_NOT_FOUND no, KILN_OK with its generation, anything
+// else: it cannot tell. Without g_screen_mu.
+KilnResult screen_open(KilnEntity e, uint32_t* generation) {
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    const KilnResult rc = SW->entity_open(g_owner, 0, KILN_WORLD_CLIENT, 0, e, &ref);
+    *generation = rc == KILN_OK ? ref.generation : 0;
+    return rc;
+}
+
+// Forget it: call with g_screen_mu held, `rc` and `generation` from screen_open.
+bool screen_over(Screen& s, KilnResult rc, uint32_t generation) {
+    if (rc == KILN_OK && generation) {
+        if (!s.generation) s.generation = generation;
+        if (s.generation != generation) return true;  // the id names another creature now
+    } else if (rc == KILN_ERR_NOT_FOUND) {
+        if (!s.shown.empty() || s.met) return true;
+    } else if (g_screen_step > std::max({s.met, s.followed, g_screen_from}) + kScreenUnmet) {
+        return true;
+    }
+    // what a mod no longer shows is out of the component with the next time the program runs it
+    const bool written = !s.placed.empty() && g_screen_step <= s.met + kScreenUnmet;
+    return s.shown.empty() && !written && g_screen_step > s.asked + kScreenUnmet;
+}
+
 void KILN_CALL screen_pre(const KilnTickInfo*, void*) {
-    std::lock_guard lock(g_screen_mu);
-    ++g_screen_step;
-    if (g_screen.empty() && !g_screen_watch) return;
-    screen_ask();
-    for (auto it = g_screen.begin(); it != g_screen.end();) {
-        Screen& s = it->second;
-        bool gone = false;
-        if (!s.shown.empty()) {
-            // what is shown ends with its creature, also when the id names another one now
-            KilnObjectRef ref{};
-            ref.size = sizeof ref;
-            const KilnResult rc = SW->entity_open(g_owner, 0, KILN_WORLD_CLIENT, 0, it->first, &ref);
-            if (rc == KILN_ERR_NOT_FOUND) gone = true;
-            else if (rc == KILN_OK && ref.generation) {
-                if (!s.generation) s.generation = ref.generation;
-                gone = s.generation != ref.generation;
-            }
-        } else if (g_screen_step > std::max(s.met_step, g_screen_from) + kScreenUnmet) {
-            gone = true;  // only read, or no longer shown, and the program has not met it for a long while
+    struct Check {
+        KilnEntity entity;
+        KilnResult rc;
+        uint32_t generation;
+    };
+    std::vector<Check> checks;
+    {
+        std::lock_guard lock(g_screen_mu);
+        ++g_screen_step;
+        if (g_screen.empty()) return;
+        screen_ask();
+        checks.reserve(g_screen.size());
+        for (const auto& [e, s] : g_screen) {
+            // One only read, that the program ran in the last step, is still the same.
+            const bool sure = s.shown.empty() && s.generation && s.met + 1 == g_screen_step;
+            checks.push_back(Check{e, sure ? KILN_OK : KILN_ERR_UNAVAILABLE, sure ? s.generation : 0});
         }
-        it = gone ? g_screen.erase(it) : std::next(it);
+    }
+    for (Check& c : checks)
+        if (c.rc != KILN_OK) c.rc = screen_open(c.entity, &c.generation);
+    std::lock_guard lock(g_screen_mu);
+    for (const Check& c : checks) {
+        const auto it = g_screen.find(c.entity);
+        if (it != g_screen.end() && screen_over(it->second, c.rc, c.generation)) g_screen.erase(it);
     }
 }
 
@@ -362,9 +442,20 @@ KilnResult KILN_CALL graph_input_show_api(KilnOwner owner, KilnEntity e, uint32_
     if (!owner || !e || !input) return no(KILN_ERR_INVALID_ARGUMENT, "owner, creature and number id must not be 0");
     if (!std::isfinite(value)) return no(KILN_ERR_INVALID_ARGUMENT, "the value must be a finite number");
     if (kiln::retire::gone(owner)) return no(KILN_ERR_REVOKED, "the mod has unloaded");
+    bool known = false;
+    {
+        std::lock_guard lock(g_screen_mu);
+        if (const char* why = screen_refusal()) return no(KILN_ERR_UNAVAILABLE, why);
+        const auto it = g_screen.find(e);
+        known = it != g_screen.end() && it->second.generation;
+    }
+    uint32_t generation = 0;
+    if (!known && screen_open(e, &generation) == KILN_ERR_NOT_FOUND) return no(KILN_ERR_NOT_FOUND, "this screen has no such creature");
     std::lock_guard lock(g_screen_mu);
-    if (const char* why = screen_refusal()) return no(KILN_ERR_UNAVAILABLE, why);
+    if (kiln::retire::gone(owner)) return no(KILN_ERR_REVOKED, "the mod has unloaded");
     Screen& s = g_screen[e];
+    if (!s.followed) s.followed = g_screen_step;
+    if (!s.generation) s.generation = generation;
     const uint32_t bits = std::bit_cast<uint32_t>(value);
     for (Shown& x : s.shown)
         if (x.owner == owner && x.input == input) {
@@ -393,22 +484,17 @@ KilnResult KILN_CALL graph_screen_get_api(KilnEntity e, uint32_t input, KilnCrea
     out->reserved = 0;
     std::lock_guard lock(g_screen_mu);
     if (screen_refusal()) return KILN_ERR_UNAVAILABLE;
-    g_screen_watch = true;
-    const auto it = g_screen.find(e);
-    if (it == g_screen.end() || !it->second.met) return KILN_ERR_NOT_FOUND;
-    const Screen& s = it->second;
+    Screen& s = g_screen[e];
+    if (!s.followed) s.followed = g_screen_step;
+    s.asked = g_screen_step;
+    if (!s.met) return KILN_ERR_NOT_FOUND;
     out->state_id = s.state;
     out->seconds = s.timed ? static_cast<float>(static_cast<double>(g_screen_now() - s.since_ns) / 1e9) : -1;
     if (!input) return KILN_OK;
-    if (const Shown* show = shown_of(s, input)) {
-        out->value = std::bit_cast<float>(show->bits);
-        out->source = KILN_SCREEN_NUMBER_SHOWN;
-        return KILN_OK;
-    }
-    for (const auto& [id, bits] : s.numbers)
-        if (id == input) {
-            out->value = std::bit_cast<float>(bits);
-            out->source = KILN_SCREEN_NUMBER_GAME;
+    for (const Number& x : s.numbers)
+        if (x.input == input) {
+            out->value = std::bit_cast<float>(x.bits);
+            out->source = x.shown ? KILN_SCREEN_NUMBER_SHOWN : KILN_SCREEN_NUMBER_GAME;
             break;
         }
     return KILN_OK;

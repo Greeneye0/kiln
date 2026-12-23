@@ -17,7 +17,8 @@ public readonly record struct ActorScreenGraph
 
     /// <summary>Seconds since that state was asked for here, or began again (<see cref="ActorAnimations.Restart"/>): how
     /// far a clip that plays once is in. A repeating clip is at this modulo its length; a blend by a number plays its
-    /// clips at one shared pace of its own. Null when the state began before this screen was watching.</summary>
+    /// clips at one shared pace of its own. Null when the state began before a mod first asked about the creature: ask
+    /// from when you know of it.</summary>
     public double? Seconds { get; init; }
 
     /// <summary>What the graph is given here for the number asked about. Null when nothing gives it (the graph reads 0), or
@@ -42,8 +43,8 @@ public static unsafe partial class ActorAnimations
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     /// <param name="value">A finite number.</param>
-    /// <returns>False when nothing was taken: not a game client, the id 0, a value that is not finite, the mod is
-    /// unloading, or this game build or Kiln has no way to (kiln.log says why).</returns>
+    /// <returns>False when nothing was taken: not a game client, no such creature on this screen, the id 0, a value that is
+    /// not finite, the mod is unloading, or this game build or Kiln has no way to (kiln.log says why).</returns>
     /// <exception cref="InvalidOperationException">Called by code no loaded mod owns.</exception>
     [ClientOnly]
     [AnyThread]
@@ -74,9 +75,9 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long,
-    /// and, for <paramref name="input"/>, the number it is given and whether that is a mod's. The first call makes Kiln
-    /// start watching the creatures on this screen, so it answers null until the next frame has gone by. Since
-    /// 0.2.0-dev.33.28.</summary>
+    /// and, for <paramref name="input"/>, the number it is given and whether that is a mod's, all as of the last frame. The
+    /// first call for a creature makes Kiln watch it, so that one answers null and the next frame's has it. Kiln stops
+    /// watching a creature nobody asked about for 256 frames. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <param name="input">A number's id (<see cref="GraphInputId"/>) to read as well, or 0 for none.</param>
     /// <returns>Null when this screen has not played that creature's graph (yet), or here is no game client.</returns>

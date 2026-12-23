@@ -405,7 +405,7 @@ typedef struct KilnCreatureCalmResult {
 typedef struct KilnCreatureScreenGraph {
     uint32_t size;     /* in: sizeof(KilnCreatureScreenGraph) */
     uint32_t state_id; /* the state the graph is asked for */
-    float seconds;     /* since it was asked for, or began again; below 0: it began before this screen was watching */
+    float seconds;     /* since it was asked for, or began again; below 0: it began before anybody asked about the creature */
     float value;       /* input not 0: what the graph is given for it */
     uint32_t source;   /* KILN_SCREEN_NUMBER_* */
     uint32_t reserved;
@@ -730,13 +730,16 @@ typedef struct KilnCreaturesApi {
      *   the server's value for the same number. One value per owner, creature and number; of two owners the one that began
      *   to show it last wins. It ends with graph_input_hide, with `owner`, with the creature and with the client world.
      *   KILN_OK; KILN_ERR_INVALID_ARGUMENT (owner, entity or input 0, a value that is not finite), KILN_ERR_REVOKED,
-     *   KILN_ERR_UNAVAILABLE (no game client, or this build has no such write; *out_reason says which in words,
+     *   KILN_ERR_NOT_FOUND (this screen has no such creature), KILN_ERR_UNAVAILABLE (no game client, or this build has no such write; *out_reason says which in words,
      *   process-lifetime text).
      * graph_input_hide: ends `owner`'s value of `input` on `entity` (input 0: every number of this owner on it); the
      *   server's value is back with the next step. KILN_ERR_NOT_FOUND: this owner shows nothing there.
      * graph_screen_get: what this screen's graph of `entity` had in its last step: the state it is asked for, for how long,
-     *   and, for `input` not 0, that number. KILN_ERR_NOT_FOUND: no graph seen yet for that creature. The first call starts
-     *   following every creature's graph, so it answers from the next step on. KILN_ERR_UNAVAILABLE as for show. */
+     *   and, for `input` not 0, that number and whose it is, as the stage left it: with no place free a shown number is not
+     *   there. The first call for a creature starts following it (only creatures shown to or asked about cost anything), so
+     *   it answers from the next step on; asked about before it comes into view, its first state is timed too. Not asked
+     *   about for 256 steps, it is no longer followed. KILN_ERR_NOT_FOUND: its graph has not run since it is followed.
+     *   KILN_ERR_UNAVAILABLE as for show. */
     KilnResult(KILN_CALL* graph_input_show)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, KilnStr* out_reason);
     KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
     KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);
