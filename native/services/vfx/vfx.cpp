@@ -12,6 +12,7 @@
 #include <string>
 
 #include "boot.h"
+#include "data_store_hook.h"
 #include "game.h"
 #include "kiln_boot_collector.hpp"
 #include "nlohmann/json.hpp"
@@ -254,11 +255,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (!game) return KILN_ERR_UNAVAILABLE;
         core_set_game(game);
         texpool::start(api, owner);  // the effects' texture pool: changed only when mods bring textures (boot.cpp's set_mods)
+        datastore::start(api, owner);  // the effects' data store: the same, when mods bring effects
         api->subscribe_world(owner, &on_world, nullptr, &h);
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) {
-        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns);
+        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_name);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off

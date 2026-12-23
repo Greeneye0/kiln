@@ -42,6 +42,9 @@ bool build_refuses(const uint8_t guid[16]);
 // stopped. Those keep the rule for any other VFX, so an effect played without a lifetime still ends.
 int64_t build_one_shot_ns(const uint8_t guid[16]);
 
+// What a built VFX is called (<mod>:<block>), for messages. Empty: not a built VFX.
+std::string build_name(const uint8_t guid[16]);
+
 // A definition from code: {"format": 1, "mod": "<id>", "dir": "<mod folder>", "vfx": {...}}, the same blocks as a JSON file. Validates and
 // builds it. A block the game already has unchanged is "registered"; any other is kept for the next start ("pending"), as the game only
 // enumerates VFX once. report: JSON (report_json plus "status" per block). KILN_ERR_INVALID_ARGUMENT: the document or a block is wrong.
