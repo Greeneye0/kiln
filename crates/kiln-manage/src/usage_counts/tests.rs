@@ -2,10 +2,10 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
-const NAMES: &str = include_str!("../../../../launcher/src-tauri/usage/names.json");
-
 fn names() -> Names {
-    Names::parse(NAMES).expect("the shipped names.json")
+    // (read, not embedded: it is an input of the launcher's build, not of this crate's)
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher/src-tauri/usage/names.json");
+    Names::parse(&std::fs::read_to_string(file).unwrap()).expect("the shipped names.json")
 }
 
 struct Game {
@@ -40,15 +40,34 @@ impl Game {
         self.write(&format!("mods/{mod_id}/{file}"), &build_test_assembly(stem, types, members));
     }
 
-    fn summarize_since(&self, from: SystemTime) -> Option<Counts> {
+    fn since(&self, from: SystemTime, wider: bool) -> Option<Counts> {
         let root = self.dir.path().to_path_buf();
         let to_host = move |game: &str| game.strip_prefix("Z:\\").map(|rel| root.join(rel.replace('\\', "/")));
         let fresh = written_between(from, SystemTime::now());
-        summarize(&names(), &Session { game_dir: self.dir.path(), to_host: &to_host, fresh: &fresh })
+        let session = Session { game_dir: self.dir.path(), to_host: &to_host, fresh: &fresh };
+        if wider { summary(&names(), &session, true) } else { summarize(&names(), &session) }
     }
 
-    fn summarize(&self) -> Option<Counts> {
-        self.summarize_since(SystemTime::now() - Duration::from_secs(60))
+    /// Everything this module can tell, as with [`WIDER`] on.
+    fn wider(&self) -> Option<Counts> {
+        self.since(SystemTime::now() - Duration::from_secs(60), true)
+    }
+
+    /// What the launcher gets.
+    fn shipped(&self) -> Option<Counts> {
+        self.since(SystemTime::now() - Duration::from_secs(60), false)
+    }
+
+    /// A `.kiln` package at `rel` holding `files`.
+    #[cfg(feature = "zip")]
+    fn package(&self, rel: &str, files: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        self.write(rel, &zip.finish().unwrap().into_inner());
     }
 }
 
@@ -72,7 +91,7 @@ fn each_name_with_the_number_of_loaded_mods_that_have_it_in_their_code() {
         &[("Kiln.Hooks", "Kiln.GameFunctions/Items"), ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind"), ("Kiln.Sigs", "Kiln.Sigs.Core.GetComponent")],
         &[("Kiln.GameFunctions/Items", "EquipItem", true)],
     );
-    let got = game.summarize().expect("mods were loaded");
+    let got = game.wider().expect("mods were loaded");
     assert_eq!(got.used["events"], counts(&[("Kiln.ImpactStartedEvent", 1), ("Kiln.PlayerJoinedEvent", 3)]), "three or more is 3");
     assert_eq!(got.used["api"], counts(&[("Kiln.Abilities", 1), ("Kiln.Api", 3), ("Kiln.Hooks", 1), ("Kiln.Sigs", 1), ("Kiln.Vfx", 1)]));
     assert_eq!(got.used["gameFunctions"], counts(&[("items.equipItem", 1)]));
@@ -114,7 +133,7 @@ fn registries_a_mod_added_or_changed_something_in_and_native_mods_hooks() {
             {"rva": "0x40", "symbol": "fast/Own", "links": [{"owner": "native:fast"}]},
         ]}),
     );
-    let got = game.summarize().expect("mods were loaded");
+    let got = game.wider().expect("mods were loaded");
     assert_eq!(
         got.used["registries"],
         counts(&[("balance", 1), ("buffs", 2), ("creatureState", 1), ("inventoryState", 1), ("items", 2), ("recipes", 1), ("worldState", 1)])
@@ -142,7 +161,7 @@ fn one_mod_under_the_names_the_report_gives_it_counts_once() {
             ],
         }),
     );
-    let got = game.summarize().expect("a mod was loaded");
+    let got = game.wider().expect("a mod was loaded");
     assert_eq!(got.used["registries"], counts(&[("creatureState", 1), ("items", 1)]));
 }
 
@@ -191,9 +210,10 @@ fn no_word_of_the_players_mods_is_in_the_bytes() {
             {"rva": "0x2", "symbol": "zzsecretmod/zzhook", "gameFunction": "zzsecretmod.zzhook", "links": [{"owner": "emf:zzsecretmod"}]},
         ]}),
     );
-    let counts = game.summarize().expect("a mod was loaded");
-    let bytes = message("1.0.0+beta.2", &counts).unwrap();
-    let text = String::from_utf8(bytes).unwrap();
+    let text = |counts: Option<Counts>| String::from_utf8(message("1.0.0+beta.2", &counts.expect("a mod was loaded")).unwrap()).unwrap();
+    let shipped = text(game.shipped());
+    assert_eq!(shipped, r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"registries":{"items":1}}}"#);
+    let text = text(game.wider());
     for secret in secrets {
         assert!(!text.to_lowercase().contains(&secret.to_lowercase()), "{secret} is in {text}");
     }
@@ -209,15 +229,15 @@ fn no_word_of_the_players_mods_is_in_the_bytes() {
 #[test]
 fn no_mod_loaded_is_no_message() {
     let game = Game::new();
-    assert_eq!(game.summarize(), None, "no state at all");
+    assert_eq!(game.wider(), None, "no state at all");
     game.mods(&[("kiln-admin", "loaded"), ("hello", "loaded"), ("off", "skipped"), ("broke", "failed")]);
     game.dll("kiln-admin", "Kiln.Admin.dll", &[("Kiln.Api", "Kiln.PlayerJoinedEvent")], &[]);
     game.state("registry.json", json!({"fields": [{"registry": "items", "writers": [{"kind": "code", "mod": "kiln"}]}]}));
     game.state("hooks.json", json!({"targets": [{"symbol": "items/AttrFind", "links": [{"owner": "service:items"}, {"owner": "kiln"}]}]}));
-    assert_eq!(game.summarize(), None, "Kiln's own parts only");
+    assert_eq!(game.wider(), None, "Kiln's own parts only");
     // a mod that was loaded and names nothing of Kiln's is still a game with a mod
     game.mods(&[("quiet", "loaded")]);
-    assert_eq!(game.summarize(), Some(Counts::default()));
+    assert_eq!(game.wider(), Some(Counts::default()));
 }
 
 #[test]
@@ -225,8 +245,8 @@ fn state_files_of_an_earlier_game_are_not_read() {
     let game = Game::new();
     game.mods(&[("one", "loaded")]);
     game.dll("one", "Mod.dll", &[("Kiln.Api", "Kiln.PlayerJoinedEvent")], &[]);
-    assert!(game.summarize().is_some());
-    assert_eq!(game.summarize_since(SystemTime::now() + Duration::from_secs(30)), None);
+    assert!(game.wider().is_some());
+    assert_eq!(game.since(SystemTime::now() + Duration::from_secs(30), true), None);
 }
 
 #[test]
@@ -237,7 +257,7 @@ fn broken_and_foreign_dlls_are_passed_over() {
     game.write("mods/one/native.dll", &crate::pe::build_test_dll(&["x"], b""));
     // a copy of a Kiln assembly in the mod's folder refers to Kiln's own parts
     game.dll("one", "Kiln.Vfx.dll", &[("Kiln.Audio", "Kiln.GameSoundEvent")], &[]);
-    assert_eq!(game.summarize(), Some(Counts::default()));
+    assert_eq!(game.wider(), Some(Counts::default()));
 }
 
 /// A build's output folder holds copies of the Kiln assemblies it was built against: the mod's use of them counts.
@@ -250,7 +270,7 @@ fn a_copy_of_kilns_assembly_beside_the_mod_changes_nothing() {
     // and Kiln's assemblies that are no API area (the host, the build's tools): what they refer to is not the mod's
     game.dll("one", "Kiln.Host.dll", &[("Kiln.Api", "Kiln.ModsLoadedEvent"), ("Kiln.Vfx", "Kiln.Vfx")], &[]);
     game.dll("one", "Kiln.Analyzers.dll", &[("Kiln.Api", "Kiln.ServerStartedEvent")], &[]);
-    let got = game.summarize().expect("a mod was loaded");
+    let got = game.wider().expect("a mod was loaded");
     assert_eq!(got.used["api"], counts(&[("Kiln.Api", 1)]));
     assert_eq!(got.used["events"], counts(&[("Kiln.PlayerJoinedEvent", 1)]));
 }
@@ -260,11 +280,163 @@ fn a_message_over_the_limit_is_not_made() {
     let mut counts = Counts::default();
     counts.used.insert("events", (0..3000).map(|i| (format!("Kiln.Name{i:032}Event"), 1)).collect());
     assert_eq!(message("1.0.0", &counts), None);
-    assert!(message("1.0.0", &Counts::default()).is_some_and(|b| b == br#"{"v":1,"kiln":"1.0.0","used":{},"other":{}}"#));
+    assert!(message("1.0.0", &Counts::default()).is_some_and(|b| b == br#"{"v":1,"kiln":"1.0.0","used":{}}"#));
 }
 
 #[test]
 fn an_unknown_names_file_is_refused() {
     assert!(Names::parse(r#"{"v":2,"hooks":[],"gameFunctions":[],"registries":[],"events":[],"api":[]}"#).is_err());
     assert!(Names::parse("{}").is_err());
+}
+
+/// A game with a mod that has something of every kind: hooks, game functions, registries, events, areas, and names of its
+/// own.
+fn a_game_with_everything() -> Game {
+    let game = Game::new();
+    game.mods(&[("one", "loaded")]);
+    game.dll(
+        "one",
+        "Mod.dll",
+        &[
+            ("Kiln.Api", "Kiln.PlayerJoinedEvent"),
+            ("Kiln.Api", "Kiln.OwnEvent"),
+            ("Kiln.Hooks", "Kiln.GameFunctions/Items"),
+            ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind"),
+            ("Kiln.Sigs", "Kiln.Sigs.Items.Own"),
+        ],
+        &[("Kiln.GameFunctions/Items", "EquipItem", true), ("Kiln.GameFunctions/Items", "Own", true)],
+    );
+    let writer = json!({"kind": "code", "mod": "one"});
+    game.state("registry.json", json!({"fields": [{"registry": "items", "writers": [writer]}, {"registry": "one:own", "writers": [writer]}]}));
+    game
+}
+
+/// The list players were told of (Kiln's privacy page, "Which Kiln features are used"): hooks, game functions, registries
+/// and the Kiln version. A longer message needs a longer text first: see [`WIDER`].
+#[test]
+fn the_shipped_message_holds_what_players_were_told_and_nothing_else() {
+    let bytes = message("1.0.0", &a_game_with_everything().shipped().unwrap()).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        r#"{"v":1,"kiln":"1.0.0","used":{"gameFunctions":{"items.equipItem":1},"hooks":{"items/AttrFind":1},"registries":{"items":1}}}"#
+    );
+}
+
+#[test]
+fn the_wider_message_adds_events_areas_and_how_many_other_names() {
+    let bytes = message("1.0.0", &a_game_with_everything().wider().unwrap()).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({"v": 1, "kiln": "1.0.0",
+            "used": {
+                "hooks": {"items/AttrFind": 1}, "gameFunctions": {"items.equipItem": 1}, "registries": {"items": 1},
+                "events": {"Kiln.PlayerJoinedEvent": 1}, "api": {"Kiln.Api": 1, "Kiln.Hooks": 1, "Kiln.Sigs": 1}},
+            "other": {"hooks": 1, "gameFunctions": 1, "registries": 1, "events": 1}})
+    );
+}
+
+/// Names made to look like Kiln's: what leaves is the list's own name, or nothing.
+#[test]
+fn a_name_that_only_looks_like_kilns_never_leaves() {
+    let game = Game::new();
+    game.mods(&[("one", "loaded"), ("Kiln.Zz", "loaded")]);
+    let types: &[(&str, &str)] = &[
+        // Kiln's name plus something, other letters' case, characters no name has
+        ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFindZz"),
+        ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind.Zz"),
+        ("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind\"zz\u{7}\u{202e}"),
+        ("Kiln.Sigs", "Kiln.Sigs.Items/Zz.AttrFind"),
+        ("Kiln.Sigs", "Kiln.Sigs.I_T_E_M_S.attr-find`2"),
+        ("Kiln.Sigs", "Kiln.Sigs.Items.Zz/AttrFind"),
+        ("Kiln.Hooks", "Kiln.GameFunctions/Items"),
+        ("Kiln.Hooks", "Kiln.GameFunctions/Zz"),
+        ("Kiln.Hooks", "Kiln.GameFunctions/Items/Zz"),
+        ("Kiln.HooksZz", "Kiln.GameFunctions/Items"),
+        // assemblies of the mod's own under Kiln's names
+        ("Kiln.Something", "Kiln.Sigs.Items.AttrFind"),
+        ("kiln.sigs", "Kiln.Sigs.Items.AttrFind"),
+    ];
+    let members: &[(&str, &str, bool)] =
+        &[("Kiln.GameFunctions/Items", "EquipItemZz", true), ("Kiln.GameFunctions/Zz", "EquipItem", true), ("Kiln.GameFunctions/Items/Zz", "EquipItem", true)];
+    game.dll("one", "Mod.dll", types, members);
+    game.dll("one", "Kiln.Something.dll", &[], &[]);
+    let who = |who: &str| json!({"kind": "code", "who": who});
+    game.state(
+        "registry.json",
+        json!({
+            "fields": [{"registry": "items ", "writers": [who("one")]}, {"registry": "Items", "writers": [who("one")]}, {"registry": "kiln:zz", "writers": [who("one")]}],
+            "actions": [{"action": "inventoryState.zz", "writers": [{"who": "one", "calls": 1}]}, {"action": "zz.give", "writers": [{"who": "one", "calls": 1}]}],
+            "raw": [{"who": "one", "covered": "worldState[zz].zz"}],
+        }),
+    );
+    game.state(
+        "hooks.json",
+        json!({"targets": [
+            {"symbol": "items/AttrFind#zz", "links": [{"owner": "native:one"}]},
+            {"symbol": "ITEMS/ATTRFIND", "links": [{"owner": "native:one"}]},
+            {"symbol": "zz", "gameFunction": "items.equipItem+zz", "links": [{"owner": "native:one"}]},
+            {"symbol": "zz2", "gameFunction": "items.equipItemZz", "links": [{"owner": "native:one"}]},
+        ]}),
+    );
+    let counts = game.shipped().unwrap();
+    assert_eq!(counts.used["hooks"], counts_of(&["items/AttrFind"]), "the odd spelling of a listed name is the listed name");
+    assert_eq!(counts.used["gameFunctions"], counts_of(&["items.equipItem"]));
+    assert_eq!(counts.used["registries"], counts_of(&["inventoryState", "worldState"]));
+    for counts in [counts, game.wider().unwrap()] {
+        let listed: BTreeSet<String> = names().lists.into_iter().flatten().collect();
+        assert!(counts.used.values().flatten().all(|(name, n)| listed.contains(name) && (1..=3).contains(n)), "{counts:?}");
+        assert!(!String::from_utf8(message("1.0.0", &counts).unwrap()).unwrap().to_lowercase().contains("zz"));
+    }
+}
+
+fn counts_of(names: &[&str]) -> BTreeMap<String, u8> {
+    names.iter().map(|n| (n.to_string(), 1)).collect()
+}
+
+/// Most mods come as one `.kiln` file: mods.json's `folder` is that file.
+#[cfg(feature = "zip")]
+#[test]
+fn the_dlls_in_a_kiln_package_are_read() {
+    let game = Game::new();
+    let place = |id: &str| json!({"id": id, "state": "loaded", "folder": format!("Z:\\mods\\{id}.kiln")});
+    game.state("mods.json", json!({"mods": [place("one"), place("two"), place("broken"), place("gone")]}));
+    let dll = build_test_assembly("Mod", &[("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind")], &[]);
+    let native = crate::pe::build_test_dll(&["x"], b"");
+    game.package("mods/one.kiln", &[("kiln.mod.json", b"{}"), ("Mod.dll", &dll), ("native.dll", &native), ("a.dll", b"MZ"), ("big.png", &[7; 100_000])]);
+    game.package("mods/two.kiln", &[("lib/net/Mod.DLL", &dll), ("a/b/c/d/Deep.dll", &build_test_assembly("Deep", &[("Kiln.Sigs", "Kiln.Sigs.Core.GetComponent")], &[]))]);
+    game.write("mods/broken.kiln", b"PK\x03\x04 not a zip");
+    assert_eq!(game.shipped().unwrap().used["hooks"], counts(&[("items/AttrFind", 2)]));
+}
+
+#[test]
+fn only_a_net_dll_is_read_past_its_headers_and_only_up_to_the_limit() {
+    struct Endless<'a>(&'a [u8], u64);
+    impl Read for Endless<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(out)?;
+            let n = if n == 0 { out.len() } else { n };
+            self.1 += n as u64;
+            Ok(n)
+        }
+    }
+    let native = crate::pe::build_test_dll(&["x"], b"");
+    let mut r = Endless(&native, 0);
+    assert_eq!(managed_dll(&mut r, DLL_MAX), None);
+    assert!(r.1 <= HEAD, "a native DLL was read to {}", r.1);
+    let dll = build_test_assembly("Mod", &[("Kiln.Api", "Kiln.PlayerJoinedEvent")], &[]);
+    let mut r = Endless(&dll, 0);
+    assert_eq!(managed_dll(&mut r, 100_000), None, "larger than it may be");
+    assert!(r.1 <= 100_001 + 65_536, "read to {}", r.1);
+    assert_eq!(managed_dll(&dll[..], dll.len() as u64).as_deref(), Some(&dll[..]));
+    assert_eq!(managed_dll(&dll[..], 0), None, "the session's room is used up");
+}
+
+#[test]
+fn a_summary_that_takes_too_long_is_none() {
+    let game = Game::new();
+    game.mods(&[("one", "loaded")]);
+    game.dll("one", "Mod.dll", &[("Kiln.Sigs", "Kiln.Sigs.Items.AttrFind")], &[]);
+    let place = game.dir.path().join("mods/one");
+    assert!(mod_references(&place, &mut DLL_TOTAL.clone(), Instant::now()).is_none());
+    assert_eq!(mod_references(&place, &mut DLL_TOTAL.clone(), Instant::now() + TIME).unwrap().len(), 1);
 }

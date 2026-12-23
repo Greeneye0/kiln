@@ -328,6 +328,11 @@ impl<'a> Image<'a> {
     }
 }
 
+/// Whether the image that begins with `head` (its headers are enough) says it is a .NET assembly.
+pub(crate) fn has_clr_header(head: &[u8]) -> bool {
+    Image::new(head).is_ok_and(|image| image.dir(14).is_some())
+}
+
 /// The metadata of a .NET assembly (what its CLR header's MetaData field points at, ECMA-335 II.25.3.3), or None for
 /// anything else: a native DLL, a file that is no PE image, a header that does not fit the file.
 pub(crate) fn clr_metadata(b: &[u8]) -> Option<&[u8]> {

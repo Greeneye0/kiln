@@ -1,5 +1,5 @@
 //! What a .NET assembly's metadata says it refers to (ECMA-335 II.22, II.24): assemblies, and the types and fields of
-//! other assemblies. Only those tables are read: no code is loaded or run, and no string literal is looked at.
+//! Kiln's assemblies ([`KEPT`]). Only those tables are read: no code is loaded or run, and no string literal is looked at.
 //!
 //! A DLL is untrusted input: every count and offset is checked against the file, the rows kept are bounded, and a file
 //! that does not hold together gives nothing.
@@ -10,7 +10,12 @@ const MAX_MEMBER_REFS: u32 = 262_144;
 const MAX_ASSEMBLY_REFS: u32 = 4_096;
 /// A name longer than this is left out.
 const MAX_NAME: usize = 512;
-const MAX_NESTING: usize = 16;
+/// A type nested deeper is left out (Kiln's go one deep).
+const MAX_NESTING: usize = 4;
+/// All the names kept of one file; a file with more is taken for broken.
+const MAX_TEXT: usize = 1 << 20;
+/// Only the types and fields of assemblies whose name starts so are kept.
+const KEPT: &str = "Kiln.";
 
 const TYPE_REF: usize = 0x01;
 const MEMBER_REF: usize = 0x0A;
@@ -22,9 +27,9 @@ pub(crate) struct References {
     /// This assembly's own name (empty for a module without one).
     pub name: String,
     pub assemblies: Vec<String>,
-    /// Types of other assemblies.
+    /// Types of [`KEPT`] assemblies.
     pub types: Vec<TypeRef>,
-    /// Fields of other assemblies' types that are read or written: (index into `types`, name).
+    /// Fields of those types that are read or written: (index into `types`, name).
     pub fields: Vec<(usize, String)>,
 }
 
@@ -250,10 +255,15 @@ pub(crate) fn references(dll: &[u8]) -> Option<References> {
     }
     let assembly_refs: Vec<&str> = (1..=t.rows[ASSEMBLY_REF]).map(|r| t.string(ASSEMBLY_REF, r, 6).unwrap_or_default()).collect();
     out.assemblies = assembly_refs.iter().filter(|n| !n.is_empty()).map(|n| n.to_string()).collect();
+    let mut text: usize = out.assemblies.iter().map(String::len).sum();
     // row of TypeRef -> index in out.types
     let mut kept = vec![None; t.rows[TYPE_REF] as usize + 1];
     for row in 1..=t.rows[TYPE_REF] {
         if let Some(ty) = type_ref(&t, &assembly_refs, row) {
+            text += ty.assembly.len() + ty.namespace.len() + ty.names.iter().map(String::len).sum::<usize>();
+            if text > MAX_TEXT {
+                return None;
+            }
             kept[row as usize] = Some(out.types.len());
             out.types.push(ty);
         }
@@ -265,24 +275,28 @@ pub(crate) fn references(dll: &[u8]) -> Option<References> {
         if t.get(MEMBER_REF, row, 2).and_then(|at| is_field_signature(blob, at)) == Some(true)
             && let Some(name) = t.string(MEMBER_REF, row, 1)
         {
+            text += name.len();
+            if text > MAX_TEXT {
+                return None;
+            }
             out.fields.push((ty, name.to_string()));
         }
     }
     Some(out)
 }
 
-/// TypeRef `row` with the assembly it comes from, through its outer types. None for a type of this assembly or of
-/// another module, and for a chain that does not end.
+/// TypeRef `row` with the assembly it comes from, through its outer types. None for a type of this assembly, of another
+/// module or of an assembly that is not [`KEPT`], and for a chain that does not end.
 fn type_ref(t: &Tables, assemblies: &[&str], row: u32) -> Option<TypeRef> {
     let mut names = Vec::new();
     let mut at = row;
     for _ in 0..MAX_NESTING {
-        names.push(t.string(TYPE_REF, at, 1)?.to_string());
+        names.push(t.string(TYPE_REF, at, 1)?);
         match t.coded(TYPE_REF, at, 0)? {
             // an AssemblyRef
             (2, assembly) => {
-                let assembly = assemblies.get((assembly as usize).checked_sub(1)?)?.to_string();
-                names.reverse();
+                let assembly = assemblies.get((assembly as usize).checked_sub(1)?).filter(|a| a.starts_with(KEPT))?.to_string();
+                let names = names.iter().rev().map(|n: &&str| n.to_string()).collect();
                 return Some(TypeRef { assembly, namespace: t.string(TYPE_REF, at, 2)?.to_string(), names });
             }
             // nested in another TypeRef
@@ -456,6 +470,23 @@ mod tests {
         ]);
         // the method is no field
         assert_eq!(r.fields, [(2, "AttrFind".to_string())]);
+    }
+
+    #[test]
+    fn only_kilns_types_are_kept_and_names_beyond_the_bound_give_nothing() {
+        let r = references(&build_test_assembly("M", &[("System.Runtime", "System.Object"), ("Kiln.Api", "Kiln.A/B")], &[("System.Object", "f", true)])).unwrap();
+        assert_eq!(r.types.iter().map(|t| t.names.join("/")).collect::<Vec<_>>(), ["A", "A/B"]);
+        assert_eq!(r.fields, []);
+        assert_eq!(r.assemblies, ["System.Runtime", "Kiln.Api"]);
+        // one long name in many rows: small in the file, large when each row keeps its own copy
+        let long = format!("Kiln.{}", "n".repeat(MAX_NAME - 1));
+        let members = vec![(long.as_str(), "f", true); 40];
+        assert!(references(&build_test_assembly("M", &[("Kiln.Api", &long)], &members)).is_some());
+        let fields = vec![(long.as_str(), &long[5..], true); 40];
+        assert!(references(&build_test_assembly("M", &[("Kiln.Api", &long)], &fields)).is_some());
+        let inner: Vec<String> = (0..2100).map(|i| format!("{long}/{i}")).collect();
+        let types: Vec<(&str, &str)> = inner.iter().map(|t| ("Kiln.Api", t.as_str())).collect();
+        assert_eq!(references(&build_test_assembly("M", &types, &[])), None);
     }
 
     #[test]
