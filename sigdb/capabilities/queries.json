@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:707-733",
+        "native/services/queries/queries.cpp:709-735",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -207,9 +207,9 @@
         "Queries.EntitiesInBox"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:57",
-        "native/services/queries/queries.cpp:332-356",
-        "native/services/queries/queries.cpp:685-688"
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:64",
+        "native/services/queries/queries.cpp:333-357",
+        "native/services/queries/queries.cpp:686-689"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -338,7 +338,7 @@
         "Queries.CanReach"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:57",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:64",
         "managed/services/Kiln.Queries/Paths.cs:62-73",
         "native/services/queries/path.cpp:60-63"
       ],
@@ -358,7 +358,7 @@
         ],
         "literals": [
           "native/services/queries/ray.h:13 kRayMinLengthBits 0x1e3ce508 (compared with the sigdb constant and the game's bytes)",
-          "native/services/queries/queries.cpp:250 VoxelRay options {realm,0,1,1}",
+          "native/services/queries/queries.cpp:251 VoxelRay options {realm,0,1,1}",
           "native/services/queries/ray.h:65 hit record flags at +0x12/+0x13/+0x14",
           "native/services/queries/ray.h:70 hit material +0x0c, voxel +0x10",
           "native/services/queries/ray.h:14 kHitBytes 32"
@@ -369,10 +369,10 @@
       ],
       "evidence": [
         "native/services/queries/queries.cpp:115-134",
-        "native/services/queries/queries.cpp:250-255",
+        "native/services/queries/queries.cpp:251-256",
         "native/services/queries/ray.h:13-14",
         "native/services/queries/ray.h:64-75",
-        "native/services/queries/queries.cpp:254"
+        "native/services/queries/queries.cpp:255"
       ],
       "confidence": "checked",
       "note": "Calls the game's VoxelRay, which reads the voxel grid and fills Kiln's own 32-byte hit buffer; the grid box is read through the captured grid constants. The hit record offsets and the options bytes are compiled in."
@@ -772,7 +772,7 @@
         "sigdb/symbols/server.d/placement-colliders.json:82-96",
         "native/services/queries/placement_colliders.cpp:35-55",
         "native/services/queries/placement_colliders.cpp:78-97",
-        "native/services/queries/queries.cpp:545-553"
+        "native/services/queries/queries.cpp:546-554"
       ],
       "confidence": "checked",
       "note": "The hosted or dedicated server world reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
@@ -812,8 +812,8 @@
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",
-        "native/services/queries/queries.cpp:545-553",
-        "native/services/queries/queries.cpp:574"
+        "native/services/queries/queries.cpp:546-554",
+        "native/services/queries/queries.cpp:575"
       ],
       "confidence": "checked",
       "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
@@ -837,10 +837,10 @@
         "Queries.RevalidateBodyPlacement"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:395-412",
-        "native/services/queries/queries.cpp:430",
-        "native/services/queries/queries.cpp:514",
-        "native/services/queries/queries.cpp:641-654",
+        "native/services/queries/queries.cpp:396-413",
+        "native/services/queries/queries.cpp:431",
+        "native/services/queries/queries.cpp:515",
+        "native/services/queries/queries.cpp:642-655",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",

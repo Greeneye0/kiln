@@ -406,7 +406,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:655",
+        "sigdb/symbols/server.d/world.json:663",
         "native/services/world/writes.cpp:587-592",
         "native/services/world/writes.cpp:472-484",
         "native/services/world/writes.cpp:885"
@@ -572,10 +572,10 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:623",
-        "native/services/world/world.cpp:123",
-        "native/services/world/world.cpp:187",
-        "native/services/queries/queries.cpp:342"
+        "sigdb/symbols/server.d/world.json:631",
+        "native/services/world/world.cpp:125",
+        "native/services/world/world.cpp:189",
+        "native/services/queries/queries.cpp:343"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."
@@ -693,7 +693,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:578",
+        "sigdb/symbols/server.d/world.json:586",
         "native/services/world/world.cpp:85",
         "native/services/world/programs.cpp:1027-1038"
       ],
@@ -792,8 +792,8 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:184",
-        "native/services/world/world.cpp:137-144",
+        "native/services/world/world.cpp:186",
+        "native/services/world/world.cpp:139-146",
         "native/services/world/programs.cpp:899-988",
         "native/services/world/programs.cpp:1071",
         "native/services/world/world_internal.h:46-63"
@@ -887,7 +887,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1456",
-        "native/services/world/world.cpp:115-120",
+        "native/services/world/world.cpp:117-122",
         "native/services/world/programs.cpp:1451-1487",
         "native/services/world/programs.cpp:1456"
       ],
@@ -1030,7 +1030,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1514-1523",
-        "native/services/world/world.cpp:117",
+        "native/services/world/world.cpp:119",
         "native/services/world/writes.cpp:107-121"
       ],
       "confidence": "checked",
@@ -1230,7 +1230,7 @@
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:95-155",
         "native/services/world/programs.cpp:1545-1549",
-        "native/services/world/world.cpp:89-93"
+        "native/services/world/world.cpp:91-95"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
@@ -1887,8 +1887,8 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:443",
         "native/services/world/rider_rock_check.cpp:21-26",
-        "native/services/world/rider_recovery.h:159-163",
-        "docs/re/rider-recovery.md:289"
+        "native/services/world/rider_recovery.h:154-158",
+        "docs/re/rider-recovery.md:281"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."

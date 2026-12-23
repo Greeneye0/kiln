@@ -17,11 +17,11 @@
       "writes": [
         {
           "what": "see camera.local_*",
-          "at": "managed/services/Kiln.Camera/Camera.cs:105"
+          "at": "managed/services/Kiln.Camera/Camera.cs:107"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:105",
+        "managed/services/Kiln.Camera/Camera.cs:107",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:15"
       ],
       "confidence": "guess",
@@ -41,11 +41,11 @@
         ]
       },
       "evidence": [
-        "native/services/camera/camera.cpp:370",
-        "native/services/camera/local.cpp:411-423",
-        "native/services/camera/local.cpp:456",
-        "native/services/camera/render_tx.cpp:367-377",
-        "native/services/camera/render_tx.cpp:379-428"
+        "native/services/camera/camera.cpp:379",
+        "native/services/camera/local.cpp:427-439",
+        "native/services/camera/local.cpp:479",
+        "native/services/camera/render_tx.cpp:406-416",
+        "native/services/camera/render_tx.cpp:418-467"
       ],
       "confidence": "guess",
       "note": "AimToo: the pose a confirmed client frame showed (camera.local_pose's selection and capture) goes to kiln.internal.client.aim, whose write is the input camera's; class 4 for that write, no write of its own. guess: no game client has shown Player.Aim follow it"
@@ -71,7 +71,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile), nearer to its pivot",
-          "at": "native/services/camera/render_tx.cpp:661"
+          "at": "native/services/camera/render_tx.cpp:822"
         }
       ],
       "api": [
@@ -80,7 +80,7 @@
       ],
       "evidence": [
         "native/services/camera/voxel_source.cpp:90-118",
-        "native/services/camera/camera.cpp:376"
+        "native/services/camera/camera.cpp:380"
       ],
       "confidence": "checked",
       "note": "COLLISION_CLOSER: the client world's voxels read in the render selection; a request without it works as COLLISION_NONE"
@@ -101,12 +101,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:444"
+          "at": "native/services/camera/local.cpp:460"
         }
       ],
       "writes": [
@@ -116,12 +116,12 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:408-446",
-        "native/services/camera/camera.cpp:364-369"
+        "native/services/camera/local.cpp:424-462",
+        "native/services/camera/camera.cpp:373-378"
       ],
       "confidence": "checked",
       "note": "the local camera's field of view written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
@@ -141,14 +141,14 @@
       "writes": [
         {
           "what": "nothing of its own: the position the visual lease writes anyway (camera.local_pose)",
-          "at": "native/services/camera/render_tx.cpp:508"
+          "at": "native/services/camera/render_tx.cpp:660"
         }
       ],
       "api": [
         "Camera.Kick"
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:379"
+        "native/services/camera/camera.cpp:383"
       ],
       "confidence": "checked",
       "note": "kick(): a push of the view a lease shows, over by itself; it reads nothing of the game"
@@ -168,7 +168,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile) and the field of view (camera.local_fov)",
-          "at": "native/services/camera/render_tx.cpp:508"
+          "at": "native/services/camera/render_tx.cpp:660"
         }
       ],
       "api": [
@@ -176,7 +176,7 @@
         "Camera.Set"
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:377"
+        "native/services/camera/camera.cpp:390"
       ],
       "confidence": "checked",
       "note": "KilnCameraRequest.motion: worked out from the target places the follow profile samples anyway; no read of its own"
@@ -197,12 +197,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:444"
+          "at": "native/services/camera/local.cpp:460"
         }
       ],
       "writes": [
@@ -212,12 +212,12 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:408-446",
-        "native/services/camera/camera.cpp:364-369"
+        "native/services/camera/local.cpp:424-462",
+        "native/services/camera/camera.cpp:373-378"
       ],
       "confidence": "checked",
       "note": "the local camera's position and rotation written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
@@ -238,12 +238,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:444"
+          "at": "native/services/camera/local.cpp:460"
         }
       ],
       "writes": [
@@ -253,12 +253,12 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:408-446",
-        "native/services/camera/camera.cpp:364-369"
+        "native/services/camera/local.cpp:424-462",
+        "native/services/camera/camera.cpp:373-378"
       ],
       "confidence": "checked",
       "note": "the local camera's profile (distance, offsets) written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
@@ -279,12 +279,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:444"
+          "at": "native/services/camera/local.cpp:460"
         }
       ],
       "writes": [
@@ -294,12 +294,12 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:441"
+          "at": "native/services/camera/local.cpp:457"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:408-446",
-        "native/services/camera/camera.cpp:364-369"
+        "native/services/camera/local.cpp:424-462",
+        "native/services/camera/camera.cpp:373-378"
       ],
       "confidence": "checked",
       "note": "the local camera's shake written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
@@ -319,7 +319,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's pose (camera.local_profile)",
-          "at": "native/services/camera/render_tx.cpp:508"
+          "at": "native/services/camera/render_tx.cpp:660"
         }
       ],
       "api": [
@@ -327,7 +327,7 @@
         "Camera.Set"
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:378"
+        "native/services/camera/camera.cpp:382"
       ],
       "confidence": "checked",
       "note": "KilnCameraRequest.tilt and the rows' tremble_metres: worked out from the target places and headings the follow profile samples anyway; no read of its own"
@@ -347,11 +347,11 @@
       "writes": [
         {
           "what": "remote camera requests applied on the owner's client",
-          "at": "native/services/camera/camera.cpp:371-372"
+          "at": "native/services/camera/camera.cpp:384-385"
         }
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:371-372"
+        "native/services/camera/camera.cpp:384-385"
       ],
       "confidence": "guess",
       "note": "a client's camera driven from the server through Kiln's bridge (channel)"
@@ -372,11 +372,11 @@
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:444"
+          "at": "native/services/camera/local.cpp:460"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:408-446"
+        "native/services/camera/local.cpp:424-462"
       ],
       "confidence": "checked",
       "note": "the camera as it was drawn, captured at VisualFrameReady (a read of the frame)"
@@ -391,11 +391,11 @@
       "writes": [
         {
           "what": "a resource camera profile applied",
-          "at": "native/services/camera/camera.cpp:377"
+          "at": "native/services/camera/camera.cpp:390"
         }
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:377"
+        "native/services/camera/camera.cpp:390"
       ],
       "confidence": "guess",
       "note": "camera profiles from the game's resources applied; not walked"
@@ -418,11 +418,11 @@
           "layouts": [
             "keen::ecs::NetworkCameraControl@size"
           ],
-          "at": "managed/services/Kiln.Camera/Camera.cs:83"
+          "at": "managed/services/Kiln.Camera/Camera.cs:85"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:83",
+        "managed/services/Kiln.Camera/Camera.cs:85",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:13"
       ],
       "confidence": "guess",
@@ -446,11 +446,11 @@
           "layouts": [
             "keen::ecs::NetworkCameraControl@size"
           ],
-          "at": "native/services/camera/camera.cpp:353-359"
+          "at": "native/services/camera/camera.cpp:362-368"
         }
       ],
       "evidence": [
-        "native/services/camera/camera.cpp:353-365"
+        "native/services/camera/camera.cpp:362-374"
       ],
       "confidence": "guess",
       "note": "a player's camera mode set from the server through kiln.world's write of NetworkCameraControl"
@@ -468,7 +468,7 @@
         ]
       },
       "evidence": [
-        "native/services/camera/camera.cpp:342"
+        "native/services/camera/camera.cpp:351"
       ],
       "confidence": "checked",
       "note": "kiln.camera's table is up (always available)"
@@ -492,12 +492,12 @@
           "layouts": [
             "keen::ecs::NetworkCameraControl@size"
           ],
-          "at": "native/services/camera/camera.cpp:353-359"
+          "at": "native/services/camera/camera.cpp:362-368"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_camera.h:41",
-        "native/services/camera/camera.cpp:104"
+        "native/services/camera/camera.cpp:107"
       ],
       "confidence": "guess",
       "note": "local camera writes and the server's camera mode (see the rows)"

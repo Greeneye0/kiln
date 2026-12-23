@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:916"
+          "at": "native/services/vfx/boot.cpp:921"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:916",
-        "native/services/vfx/boot.cpp:1854"
+        "native/services/vfx/boot.cpp:921",
+        "native/services/vfx/boot.cpp:1861"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -61,7 +61,7 @@
       "api": [],
       "evidence": [
         "native/services/vfx/kiln_vfx_surface_internal.h:27",
-        "native/services/vfx/vfx.cpp:272",
+        "native/services/vfx/vfx.cpp:276",
         "native/services/vfx/surface.cpp:128"
       ],
       "confidence": "checked",
@@ -128,9 +128,9 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:915",
-        "native/services/vfx/boot.cpp:1853",
-        "native/services/vfx/game.cpp:510-512"
+        "native/services/vfx/boot.cpp:920",
+        "native/services/vfx/boot.cpp:1860",
+        "native/services/vfx/game.cpp:545-547"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -155,7 +155,7 @@
         },
         {
           "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
-          "at": "native/services/vfx/cook/build.cpp:497"
+          "at": "native/services/vfx/cook/build.cpp:508"
         }
       ],
       "api": [
@@ -165,7 +165,7 @@
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:514",
-        "native/services/vfx/boot.cpp:886",
+        "native/services/vfx/boot.cpp:891",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
       "confidence": "guess",
@@ -264,7 +264,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:484-493"
+          "at": "native/services/vfx/cook/build.cpp:495-504"
         }
       ],
       "api": [
@@ -313,10 +313,10 @@
         "Vfx.MoveAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:262",
-        "native/services/vfx/game.cpp:551-554",
-        "native/services/vfx/core.cpp:469-475",
-        "native/services/vfx/core.cpp:941-961"
+        "sigdb/symbols/client.d/vfx.json:304",
+        "native/services/vfx/game.cpp:586-589",
+        "native/services/vfx/core.cpp:493-499",
+        "native/services/vfx/core.cpp:986-1006"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -394,7 +394,7 @@
       "writes": [
         {
           "what": "the game's Grid fragment shader (GridRfx_Transparent_GpuCulling2_Instanced, matched by its interface and shape, never by name or hash) handed to the driver with Kiln's surface module grafted in: every game instruction kept, the colour's uses take OpSelect(hit, hook colour, the game's colour), so any record that is not one of the start's hooked materials draws exactly as before",
-          "at": "native/services/vfx/cook/spvlink.cpp:2676"
+          "at": "native/services/vfx/cook/spvlink.cpp:2737"
         },
         {
           "what": "kiln.ui's vkCreateShaderModule/vkCreateGraphicsPipelines layer: the grafted module, with the game's own module again on a driver refusal and the 4-layer safety (structural match, refusal record surface-patch.off, crash marker surface-patch.trying, kiln.json ui.surfacePatch / KILN_SURFACE_PATCH)",
@@ -408,7 +408,7 @@
       "evidence": [
         "native/services/vfx/surface.cpp:29",
         "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1322",
+        "native/services/vfx/boot.cpp:1327",
         "native/services/vfx/surface.cpp:241",
         "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",
@@ -468,7 +468,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1016"
+        "docs/re/vfx.md:1039"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     }
