@@ -2,16 +2,21 @@
 //! installed, not when the game starts. One worker thread for each game, woken by [`cook_ahead`]: by the watcher when
 //! the game's profile, its Kiln or its exe changed, when the game ended and at the launcher's start, and by the window
 //! coming to the front. It shows a task (kind `cook_ahead`) only while it has something to cook; the task's stage is
-//! `<game>/<mod>`, its result `{gameId, mods, joined}`.
+//! `<game>/<mod>` (`<game>/` while it waits for somebody else), its result `{gameId, mods, joined}`.
+//!
+//! No endless work: whoever interrupts it again and again is met with longer and longer waits ([`asked_wait`]), and a
+//! round whose cook was done but could not be recorded (a full disk, a folder that cannot be written) is not repeated
+//! at every wake ([`failed_rest`]). Play cooks in both cases, as always.
 
 use super::app::{Sink, TaskProgress, close_task, open_task, to_value};
 use kiln_manage::cook::ModCook;
-use kiln_manage::cook_ahead::{Ahead, Stop, TASK_KIND};
+use kiln_manage::cook_ahead::{Ahead, Round, Stop, TASK_KIND};
 use kiln_manage::cooktools::Locate;
 use kiln_manage::game::{GameInstall, GameKind};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,14 +27,25 @@ use std::time::{Duration, Instant};
 /// Wakes that follow each other are answered by one round (an add writes several files).
 const GATHER: Duration = Duration::from_secs(2);
 const GATHER_MAX: Duration = Duration::from_secs(10);
-/// Somebody else needed the game, a mod's folder or the data folder.
+/// Somebody else needed the game, a mod's folder or the data folder: looked at again this soon, [`ASKED_QUICK`] times
+/// in a row, then after twice as long each time ([`asked_wait`]).
 const AGAIN_ASKED: Duration = Duration::from_secs(2);
+const ASKED_QUICK: u32 = 5;
+const ASKED_MAX: Duration = Duration::from_secs(300);
+/// A cook that ran and then ended in an error is not tried again for this long, whatever wakes the worker, and twice as
+/// long each time it happens again ([`failed_rest`]).
+const FAILED_REST: Duration = Duration::from_secs(1800);
+const FAILED_REST_MAX: Duration = Duration::from_secs(8 * 3600);
 /// The game was just started through Kiln (kiln_manage::cook::AFTER_START).
 const AGAIN_STARTING: Duration = Duration::from_secs(30);
-/// The game runs. Its end wakes the worker; this is for an end the watcher missed.
+/// The game runs, or Steam changes its files. The end of either wakes the worker; this is for an end the watcher missed.
 const AGAIN_RUNNING: Duration = Duration::from_secs(120);
 /// How often the window coming to the front may wake: mods copied in from outside and game updates have no other sign.
 const FOCUS_EVERY: Duration = Duration::from_secs(180);
+/// How often a cook that runs looks whether Steam began to change the game's files.
+const STEAM_EVERY: Duration = Duration::from_secs(2);
+/// How soon a Cancel of a task that only waits is seen.
+const CANCEL_EVERY: Duration = Duration::from_millis(500);
 /// What the launcher's end waits for a running tool to be stopped and its mod put back.
 const LEAVE_WAIT: Duration = Duration::from_secs(3);
 
@@ -66,7 +82,7 @@ fn with_worker<T>(game_id: &str, f: impl FnOnce(&Worker) -> T) -> T {
     f(workers.entry(game_id.to_string()).or_insert_with(|| {
         let (wake, woken) = channel();
         let ahead = Arc::new(Ahead::default());
-        let state = Game { id: game_id.to_string(), ahead: ahead.clone(), open: None };
+        let state = Game::new(game_id, ahead.clone());
         // a failed spawn leaves a closed channel: no background cook, Play cooks as always
         let _ = std::thread::Builder::new().name("kiln-cook-ahead".into()).spawn(move || state.work(woken));
         Worker { ahead, wake }
@@ -84,14 +100,34 @@ pub fn wake_all(sink: &Sink) {
 
 /// The window came to the front: at most every few minutes, off the window's thread.
 pub fn focused(sink: Sink) {
-    {
-        let mut last = FOCUSED.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_some_and(|t| t.elapsed() < FOCUS_EVERY) {
-            return;
-        }
-        *last = Some(Instant::now());
+    if focus_due(&mut FOCUSED.lock().unwrap_or_else(|e| e.into_inner()), Instant::now()) {
+        // a thread that cannot be made wakes nobody: Play cooks as always
+        let _ = std::thread::Builder::new().name("kiln-cook-wake".into()).spawn(move || wake_all(&sink));
     }
-    std::thread::spawn(move || wake_all(&sink));
+}
+
+/// Whether the window coming to the front at `now` wakes the background cooks (`last`: the time it last did).
+fn focus_due(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|t| now.saturating_duration_since(t) < FOCUS_EVERY) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+/// `first`, twice as long each further time, at most `max`.
+fn doubled(first: Duration, times: u32, max: Duration) -> Duration {
+    first.saturating_mul(1 << times.min(16)).min(max)
+}
+
+/// How long until the next look after the `n`th round in a row (from 1) that gave way without a mod done.
+fn asked_wait(n: u32) -> Duration {
+    doubled(AGAIN_ASKED, n.saturating_sub(ASKED_QUICK), ASKED_MAX)
+}
+
+/// How long no round runs after the `n`th cook in a row (from 1) that ended in an error.
+fn failed_rest(n: u32) -> Duration {
+    doubled(FAILED_REST, n.saturating_sub(1), FAILED_REST_MAX)
 }
 
 /// A game ended: what another game's running had left waiting (a shared mod folder) is looked at again.
@@ -120,6 +156,26 @@ pub fn shutdown() {
     }
 }
 
+/// [`shutdown`] for an end without the exit event: the AppImage's restart (exec: crate::render) and the update's Windows
+/// installer, which ends this process and replaces the Python a tool may be running on (crate::selfupdate::restart).
+/// Dropped when the launcher stayed after all: cooks may run again.
+#[must_use]
+#[cfg_attr(not(any(target_os = "linux", feature = "self-update")), allow(dead_code))]
+pub(crate) fn leaving() -> Leaving {
+    shutdown();
+    Leaving(())
+}
+
+/// [`leaving`]'s guard.
+pub(crate) struct Leaving(#[allow(dead_code)] ());
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        CLOSING.store(false, Ordering::SeqCst);
+        forget_all(); // what was stopped is due again
+    }
+}
+
 /// The task of the round under way, kept while it waits for somebody else.
 struct Open {
     task: TaskProgress,
@@ -132,16 +188,30 @@ struct Game {
     id: String,
     ahead: Arc<Ahead>,
     open: Option<Open>,
+    /// Rounds in a row that gave way with no mod done ([`asked_wait`]). A wake starts them over.
+    asked: u32,
+    /// Cooks in a row that ended in an error, and until when no round runs for it ([`failed_rest`]).
+    failed: u32,
+    rest: Option<Instant>,
+    /// The last look for the cook tools' Python found none.
+    no_tools: bool,
 }
 
 impl Game {
+    fn new(id: &str, ahead: Arc<Ahead>) -> Game {
+        Game { id: id.to_string(), ahead, open: None, asked: 0, failed: 0, rest: None, no_tools: false }
+    }
+
     fn work(mut self, woken: Receiver<Sink>) {
         // the sink to report to, and how long until the next round without a wake
         let mut again: Option<(Sink, Duration)> = None;
         loop {
             let mut sink = match again.take() {
-                Some((sink, wait)) => match woken.recv_timeout(wait) {
-                    Ok(s) => s,
+                Some((sink, wait)) => match self.wait(&woken, wait) {
+                    Ok(s) => {
+                        self.asked = 0;
+                        s
+                    }
                     Err(RecvTimeoutError::Timeout) => sink,
                     Err(RecvTimeoutError::Disconnected) => return,
                 },
@@ -157,13 +227,36 @@ impl Game {
                     Err(_) => break,
                 }
             }
-            again = self.round(&sink).map(|wait| (sink, wait));
+            // a panic (a bug) ends the round, not the worker: a task left open would say "running" for ever
+            let wait = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.round(&sink))).unwrap_or_else(|_| {
+                self.fail(Error::new(ErrorCode::Internal, "the background cook panicked (a bug; see launcher.log)"));
+                None
+            });
+            again = wait.map(|wait| (sink, wait));
         }
+    }
+
+    /// The next wake, waited for at most `wait` (Timeout: the next round's time came). A Cancel of the task that waits
+    /// ends the wait: the round then closes it.
+    fn wait(&self, woken: &Receiver<Sink>, wait: Duration) -> Result<Sink, RecvTimeoutError> {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let out = woken.recv_timeout(if self.open.is_some() { left.min(CANCEL_EVERY) } else { left });
+            if !matches!(out, Err(RecvTimeoutError::Timeout)) || left <= CANCEL_EVERY || self.canceled() {
+                return out;
+            }
+        }
+    }
+
+    /// The open task's Cancel was pressed.
+    fn canceled(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.cancel.load(Ordering::Relaxed))
     }
 
     /// One round (kiln_manage::cook_ahead::Ahead::pass). -> how long until the next one without a wake.
     fn round(&mut self, sink: &Sink) -> Option<Duration> {
-        if CLOSING.load(Ordering::SeqCst) {
+        if CLOSING.load(Ordering::SeqCst) || self.rest.is_some_and(|until| Instant::now() < until) {
             return None;
         }
         // a move of the data folder waits for this round to end; it asks the cook off first (commands/data_folder.rs)
@@ -175,7 +268,25 @@ impl Game {
             self.close(Ok(()));
             return None;
         };
-        let locate = Locate::from_process(None, Some(dirs.root.join("cooktools")), PYTHON.get().cloned().flatten());
+        // Steam changes the game's files: nothing is made from half an update, and Steam finds no file of the game open
+        if crate::watch::steam_updating(&install) {
+            self.pause("Paused while Steam updates the game");
+            return Some(AGAIN_RUNNING);
+        }
+        let (steam, looked) = (Cell::new(false), Cell::new(Instant::now()));
+        let steam_came = || {
+            if !steam.get() && looked.get().elapsed() >= STEAM_EVERY {
+                looked.set(Instant::now());
+                steam.set(crate::watch::steam_updating(&install));
+            }
+            steam.get()
+        };
+        let locate = Locate::from_process(checkout(), Some(dirs.root.join("cooktools")), PYTHON.get().cloned().flatten());
+        // the player was told to install Python: no file of the game changes with that, so it is asked for here
+        if self.no_tools && kiln_manage::cooktools::locate(&locate).is_ok() {
+            self.no_tools = false;
+            self.ahead.forget();
+        }
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
         let (open, game) = (&mut self.open, &self.id);
@@ -195,22 +306,42 @@ impl Game {
                 Some(l) => format!("{}: {l}", job.name),
             };
             o.task.report(Some(done as f32 / n.max(1) as f32), &said);
-        }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed));
+        }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
+        if round.stop == Stop::Canceled && steam.get() {
+            // not the player's Cancel: what is due stays due
+            self.ahead.forget();
+        }
+        self.after(sink, round, steam.get())
+    }
 
+    /// What a round's end means for its task and for the next round. `steam`: Steam began to change the game's files.
+    fn after(&mut self, sink: &Sink, round: Round, steam: bool) -> Option<Duration> {
+        if !round.run.mods.is_empty() {
+            self.asked = 0;
+        }
         if let Some(o) = self.open.as_mut() {
             o.cooked.extend(round.run.mods.iter().cloned());
             o.joined |= round.joined;
         }
         match round.stop {
             Stop::Done => {
+                self.failed = 0;
                 self.close(Ok(()));
+                None
+            }
+            // Play cooks (no round runs meanwhile), and the player wants this task gone
+            Stop::Asked if self.canceled() => {
+                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
                 None
             }
             Stop::Asked => {
                 if let Some(o) = self.open.as_mut() {
+                    // no mod is being cooked now: its row says so
+                    o.task.stage(&format!("{}/", self.id));
                     o.task.report(None, "Waiting for the launcher's other work");
                 }
-                Some(AGAIN_ASKED)
+                self.asked += 1;
+                Some(asked_wait(self.asked))
             }
             Stop::Running => {
                 self.pause("Paused while the game runs");
@@ -220,11 +351,16 @@ impl Game {
                 self.pause("Paused while the game starts");
                 Some(AGAIN_STARTING)
             }
+            Stop::Canceled if steam => {
+                self.pause("Paused while Steam updates the game");
+                Some(AGAIN_RUNNING)
+            }
             Stop::Canceled => {
                 self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
                 None
             }
             Stop::NoTools(why) => {
+                self.no_tools = true;
                 if !SAID_NO_TOOLS.swap(true, Ordering::SeqCst)
                     && let Some(mut task) = open_task(sink, TASK_KIND, "Cook mods in the background")
                 {
@@ -235,11 +371,21 @@ impl Game {
                 None
             }
             Stop::Failed(e) => {
-                super::app::launcher_log("cook", &format!("the background cook of {}: {}", install.path.display(), e.message));
-                self.close(Err(e));
+                self.fail(e);
                 None
             }
         }
+    }
+
+    /// A round that ended in an error. Where a tool had run already (a task is open), the next wake would cook the same
+    /// mod again, to the same end: no round for a while ([`failed_rest`]). Play cooks all the same.
+    fn fail(&mut self, e: Error) {
+        super::app::launcher_log("cook", &format!("the background cook of {}: {}", self.id, e.message));
+        if self.open.is_some() {
+            self.failed += 1;
+            self.rest = Some(Instant::now() + failed_rest(self.failed));
+        }
+        self.close(Err(e));
     }
 
     fn pause(&mut self, why: &str) {
@@ -279,6 +425,14 @@ struct Said<'a> {
     /// Play waited for this cook: Play says what failed.
     joined: bool,
 }
+
+/// A Kiln checkout to take the cook tools from: only the tests have one (stand-in tools).
+#[cfg(not(test))]
+fn checkout() -> Option<PathBuf> {
+    None
+}
+#[cfg(test)]
+use tests::checkout;
 
 /// The data folder and the game as it is now (a game update changes its build), None when the game is gone or is a
 /// dedicated server.
@@ -353,5 +507,448 @@ mod tests {
         cook_ahead(&sink, &install.id);
         std::thread::sleep(GATHER * 3);
         assert_eq!(tasks.lock().unwrap().len(), heard_before, "{:?}", tasks.lock().unwrap());
+    }
+
+    // ---- with stand-in cook tools (a made-up checkout), which wait while a test holds them
+
+    static TOOLS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+    pub(super) fn checkout() -> Option<PathBuf> {
+        TOOLS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The stand-in's modelcook: a line in `ctl/runs`, half a cooked file, a wait while `ctl/<mod>.hold` is there, then
+    /// the cooked file.
+    const STAND_IN: &str = r#"import hashlib, json, os, pathlib, sys, time
+args = sys.argv[1:]
+if '--check' in args:
+    sys.exit(1)
+recipe = pathlib.Path(args[args.index('recipe') + 1])
+mod = recipe.parent.parent
+game = pathlib.Path(args[args.index('--game') + 1])
+ctl = pathlib.Path(__file__).parents[3] / 'ctl'
+with open(ctl / 'runs', 'a') as f:
+    f.write(mod.name + '\n')
+out = mod / 'assets' / 'cooked'
+out.mkdir(parents=True, exist_ok=True)
+(out / 'horse.blob').write_bytes(b'half')
+until = time.time() + 60
+while (ctl / (mod.name + '.hold')).exists() and time.time() < until:
+    time.sleep(0.05)
+(out / 'horse.blob').write_bytes(b'cooked')
+if os.environ.get('KILN_COOK_RECEIPT') == '1':
+    receipts = game / 'kiln' / 'state' / 'cook-receipts'
+    receipts.mkdir(parents=True, exist_ok=True)
+    (receipts / (mod.name + '.json')).write_text(json.dumps({'format': 1, 'tool': 'modelcook', 'mod': str(mod),
+        'recipe': 'assets/cook.json', 'files': {'cooked/horse.blob': hashlib.sha256(b'cooked').hexdigest()}}))
+print('ok: 1 file(s)')
+"#;
+
+    fn put(path: PathBuf, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// A game of its own with the stand-in tools; its Steam library says the game is whole (`steam`).
+    struct World {
+        root: kiln_manage::library::TempDir,
+        dirs: DataDirs,
+        game: GameInstall,
+        tasks: Arc<Mutex<Vec<Task>>>,
+        sink: Sink,
+        _serial: crate::folder::TestGuard,
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            *TOOLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            CLOSING.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Collects the tasks it is told of.
+    fn listener() -> (Sink, Arc<Mutex<Vec<Task>>>) {
+        let tasks: Arc<Mutex<Vec<Task>>> = Default::default();
+        let heard = tasks.clone();
+        let sink = Sink::Fn(Arc::new(move |event: &str, value: serde_json::Value| {
+            if event == crate::events::TASK {
+                heard.lock().unwrap().push(serde_json::from_value(value).unwrap());
+            }
+        }));
+        (sink, tasks)
+    }
+
+    fn eventually(what: &str, mut is: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(40);
+        while !is() {
+            assert!(Instant::now() < until, "not within 40 seconds: {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// None where the stand-in cannot run (no python3 the cook tools accept): the test then says so and ends.
+    fn world(name: &str, mods: &[&str]) -> Option<World> {
+        let serial = crate::folder::test_serial();
+        let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cook-world").unwrap();
+        let repo = root.path().join("repo");
+        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+        put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
+        for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py", "tools/kfc/kfc/__init__.py"] {
+            put(repo.join(script), "");
+        }
+        put(repo.join("tools/kfc/kfc/archive.py"), "def zstd_backend():\n    return 'stdlib'\n");
+        std::fs::create_dir_all(root.path().join("ctl")).unwrap();
+        if let Err(e) = kiln_manage::cooktools::locate(&Locate::from_process(Some(repo.clone()), None, None)) {
+            eprintln!("skipped: no Python for the cook tools here: {}", e.message);
+            return None;
+        }
+        *TOOLS.lock().unwrap() = Some(repo);
+        let library = root.path().join("steam");
+        let game = GameInstall { id: format!("cook-{name}"), kind: GameKind::Client, path: library.join("steamapps/common/Enshrouded"),
+            exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID, library: Some(library), platform: Platform::Proton,
+            prefix: None, build_id: Some("100".into()), exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+        let dirs = crate::state::dirs().unwrap();
+        let (sink, tasks) = listener();
+        let w = World { root, dirs, game, tasks, sink, _serial: serial };
+        w.steam(4);
+        w.profile(mods);
+        kiln_manage::game::write_record(&w.dirs, &w.game, None).unwrap();
+        Some(w)
+    }
+
+    impl World {
+        /// What Steam says it does with the game (its manifest's StateFlags: 4 whole, 1026 updating).
+        fn steam(&self, flags: u32) {
+            put(self.game.library.as_ref().unwrap().join(format!("steamapps/appmanifest_{}.acf", self.game.app_id)), &format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\"{}\"\n\t\"name\"\t\"Enshrouded\"\n\t\"installdir\"\t\"Enshrouded\"\n\t\"StateFlags\"\t\"{flags}\"\n\t\"buildid\"\t\"100\"\n}}\n",
+                self.game.app_id));
+        }
+
+        fn folder(&self, id: &str) -> PathBuf {
+            self.game.path.join("kiln/profiles/p/kiln").join(id)
+        }
+
+        /// The game's profile names these mods; a new one has what an earlier cook made of it (`old`).
+        fn profile(&self, ids: &[&str]) {
+            for id in ids {
+                let f = self.folder(id);
+                if !f.exists() {
+                    put(f.join("kiln.mod.json"), &format!(r#"{{"id":"{id}","name":"{id} name","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}}"#));
+                    put(f.join("assets/cook.json"), r#"{"format":1,"tool":"modelcook","out":"cooked","steps":[]}"#);
+                    put(f.join("assets/cooked/horse.blob"), "old");
+                }
+            }
+            let mods: Vec<serde_json::Value> = ids.iter()
+                .map(|id| serde_json::json!({ "id": id, "path": format!("profiles/p/kiln/{id}"), "enabled": true })).collect();
+            put(self.game.path.join("kiln/profile.json"),
+                &serde_json::json!({ "format": 1, "id": "p", "generation": ids.len(), "mods": { "kiln": mods } }).to_string());
+        }
+
+        fn hold(&self, id: &str) {
+            put(self.root.path().join(format!("ctl/{id}.hold")), "");
+        }
+
+        fn release(&self, id: &str) {
+            std::fs::remove_file(self.root.path().join(format!("ctl/{id}.hold"))).unwrap();
+        }
+
+        /// The tool's runs so far, by mod.
+        fn runs(&self) -> Vec<String> {
+            std::fs::read_to_string(self.root.path().join("ctl/runs")).unwrap_or_default().lines().map(str::to_string).collect()
+        }
+
+        fn blob(&self, id: &str) -> String {
+            std::fs::read_to_string(self.folder(id).join("assets/cooked/horse.blob")).unwrap_or_default()
+        }
+
+        fn wake(&self) {
+            cook_ahead(&self.sink, &self.game.id);
+        }
+
+        /// A wake, then until the tool has written half of `id`'s cooked file.
+        fn wake_and_cook(&self, id: &str) {
+            self.wake();
+            eventually("the cook runs", || self.blob(id) == "half");
+        }
+
+        /// The newest word on the task that was opened last.
+        fn task(&self) -> Option<Task> {
+            self.tasks.lock().unwrap().last().cloned()
+        }
+
+        fn ended(&self, state: TaskState) -> Task {
+            eventually("the task ended", || self.task().is_some_and(|t| t.state != TaskState::Running));
+            let t = self.task().unwrap();
+            assert_eq!(t.state, state, "{t:?}");
+            t
+        }
+
+        /// How many tasks there were.
+        fn opened(&self) -> usize {
+            self.tasks.lock().unwrap().iter().map(|t| t.id.clone()).collect::<std::collections::HashSet<_>>().len()
+        }
+    }
+
+    #[test]
+    fn cancel_stops_the_cook_and_the_same_wakes_do_not_start_it_again() {
+        let Some(w) = world("cancel", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        tauri::async_runtime::block_on(crate::commands::app::task_cancel(w.task().unwrap().id)).unwrap();
+        w.ended(TaskState::Canceled);
+        assert_eq!(w.blob("horse"), "old", "the mod keeps the files it had");
+        for _ in 0..3 {
+            w.wake(); // the window comes to the front, the watcher looks: nothing changed
+            std::thread::sleep(GATHER + Duration::from_millis(800));
+        }
+        assert_eq!((w.runs().len(), w.opened()), (1, 1));
+        // a change makes it due again
+        w.release("horse");
+        w.profile(&["horse", "cow"]);
+        w.wake();
+        eventually("both are cooked", || w.blob("horse") == "cooked" && w.blob("cow") == "cooked");
+    }
+
+    #[test]
+    fn an_add_does_not_wait_for_the_cook_and_the_cook_goes_on_after_it_in_the_same_task() {
+        let Some(w) = world("asked", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        assert_eq!(w.task().unwrap().stage.as_deref(), Some("cook-asked/horse"));
+        let asked = Instant::now();
+        let adding = kiln_manage::quick::hold(&w.dirs).unwrap(); // what an add, a save and a switch hold
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        assert_eq!(w.blob("horse"), "old");
+        // it says that it waits, and names no mod: no row shows "Cooking" meanwhile
+        eventually("the task waits", || w.task().is_some_and(|t| t.stage.as_deref() == Some("cook-asked/")
+            && t.message.as_deref() == Some("Waiting for the launcher's other work") && t.state == TaskState::Running));
+        w.release("horse");
+        drop(adding);
+        let t = w.ended(TaskState::Done);
+        assert_eq!((w.blob("horse").as_str(), w.runs().len(), w.opened()), ("cooked", 2, 1));
+        assert_eq!(t.result.unwrap()["mods"][0]["ok"], true);
+    }
+
+    /// The notice says what to install; nothing of the game changes when the player does.
+    #[test]
+    fn a_python_installed_later_is_found_by_the_next_wake() {
+        let Some(w) = world("python", &["horse"]) else { return };
+        let zstd = |says: &str| put(w.root.path().join("repo/tools/kfc/kfc/archive.py"), &format!("def zstd_backend():\n    return {says}\n"));
+        zstd("None");
+        SAID_NO_TOOLS.store(false, Ordering::SeqCst);
+        w.wake();
+        let said = w.ended(TaskState::Done);
+        assert!(said.result.unwrap().to_string().contains("zstd"));
+        w.wake(); // still none: not said again
+        std::thread::sleep(GATHER * 3);
+        assert_eq!((w.runs().len(), w.opened()), (0, 1));
+        zstd("'stdlib'");
+        w.wake();
+        eventually("the mod is cooked", || w.blob("horse") == "cooked");
+    }
+
+    /// Also when it waits for long already: Cancel is seen at once, not at the next look.
+    #[test]
+    fn a_task_that_waits_can_be_canceled() {
+        let Some(w) = world("wait", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        let adding = kiln_manage::quick::hold(&w.dirs).unwrap();
+        // six looks in a row (2 seconds and the gathering each), then the pauses grow
+        std::thread::sleep((AGAIN_ASKED + GATHER) * 6);
+        let t = w.task().unwrap();
+        assert_eq!(t.state, TaskState::Running);
+        let asked = Instant::now();
+        tauri::async_runtime::block_on(crate::commands::app::task_cancel(t.id)).unwrap();
+        w.ended(TaskState::Canceled);
+        assert!(asked.elapsed() < GATHER + Duration::from_secs(2), "{:?}", asked.elapsed());
+        drop(adding);
+        std::thread::sleep(GATHER + Duration::from_secs(2));
+        assert_eq!((w.runs().len(), w.blob("horse").as_str()), (1, "old"));
+    }
+
+    #[test]
+    fn play_joins_the_cook_and_none_starts_while_play_cooks() {
+        let Some(w) = world("join", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        let ahead = ahead_of(&w.game.id);
+        let mut heard = Vec::new();
+        let joined = std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(400));
+                w.release("horse");
+            });
+            ahead.join(&mut |_, _, job, _| heard.push(job.id.clone()), &|| false)
+        });
+        assert!(heard.contains(&"horse".to_string()), "Play shows the cook it waits for");
+        assert_eq!(joined.cooked.iter().map(|(m, _)| (m.id.as_str(), m.ok)).collect::<Vec<_>>(), [("horse", true)]);
+        assert_eq!(w.ended(TaskState::Done).result.unwrap()["joined"], true, "Play says what failed, not the background");
+        // a mod added while Play is at it waits for Play
+        w.profile(&["horse", "cow"]);
+        w.wake();
+        std::thread::sleep(GATHER + AGAIN_ASKED + Duration::from_secs(1));
+        assert_eq!(w.runs(), ["horse"]);
+        drop(joined);
+        eventually("the other mod is cooked", || w.blob("cow") == "cooked");
+        assert_eq!(w.runs(), ["horse", "cow"], "nothing twice");
+    }
+
+    #[test]
+    fn the_launchers_end_stops_the_tool_and_puts_the_mod_back_at_once() {
+        let Some(w) = world("end", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        let end = Instant::now();
+        shutdown();
+        assert!(end.elapsed() < LEAVE_WAIT, "{:?}", end.elapsed());
+        assert_eq!(w.blob("horse"), "old");
+        w.release("horse");
+        w.wake();
+        std::thread::sleep(GATHER + Duration::from_secs(1));
+        assert_eq!((w.blob("horse").as_str(), w.runs().len()), ("old", 1), "the tool is gone, and nothing starts after");
+    }
+
+    /// The AppImage's restart and the Windows installer end the launcher without its exit event.
+    #[test]
+    fn a_restart_stops_the_tool_first_and_one_that_did_not_happen_lets_the_cook_go_on() {
+        let Some(w) = world("restart", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        let leaving = leaving();
+        assert_eq!(w.blob("horse"), "old");
+        w.release("horse");
+        w.wake();
+        std::thread::sleep(GATHER + Duration::from_secs(1));
+        assert_eq!(w.runs().len(), 1);
+        drop(leaving);
+        w.wake();
+        eventually("cooked after all", || w.blob("horse") == "cooked");
+    }
+
+    #[test]
+    fn nothing_is_cooked_while_steam_updates_the_game() {
+        let Some(w) = world("steam", &["horse"]) else { return };
+        w.steam(1026);
+        w.wake();
+        std::thread::sleep(GATHER + Duration::from_secs(1));
+        assert_eq!((w.runs().len(), w.opened()), (0, 0));
+        // Steam begins while a mod is cooked: the tool lets go of the game's files, the mod is cooked after the update
+        w.steam(4);
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        w.steam(1026);
+        let t = w.ended(TaskState::Done);
+        assert_eq!((t.message.as_deref(), w.blob("horse").as_str()), (Some("Paused while Steam updates the game"), "old"));
+        w.steam(4);
+        w.release("horse");
+        w.wake();
+        eventually("cooked after the update", || w.blob("horse") == "cooked");
+    }
+
+    #[test]
+    fn a_panic_ends_the_task_and_not_the_worker() {
+        let Some(w) = world("panic", &["horse"]) else { return };
+        let (heard, tasks) = listener();
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let sink = Sink::Fn(Arc::new(move |event: &str, value: serde_json::Value| {
+            heard.emit(event, value);
+            if n.fetch_add(1, Ordering::SeqCst) == 1 {
+                panic!("a test's panic in the middle of a round");
+            }
+        }));
+        cook_ahead(&sink, &w.game.id);
+        eventually("the task ended", || tasks.lock().unwrap().last().is_some_and(|t| t.state == TaskState::Failed));
+        assert!(with_worker(&w.game.id, |k| k.wake.send(w.sink.clone())).is_ok(), "the worker lives");
+        assert!(!ahead_of(&w.game.id).running());
+    }
+
+    // ---- the worker's decisions, without a cook
+
+    fn round(stop: Stop, cooked: usize) -> Round {
+        let m = ModCook { id: "horse".into(), name: "Horse".into(), reason: kiln_manage::cook::CookReason::NotCooked, ok: true, error: None };
+        Round { run: kiln_manage::cook::CookRun { mods: vec![m; cooked], activation: None }, stop, joined: false }
+    }
+
+    fn with_open_task(sink: &Sink) -> Game {
+        let mut g = Game::new("cook-decide", Arc::default());
+        let task = open_task(sink, TASK_KIND, "Cook mods in the background").unwrap();
+        g.open = Some(Open { cancel: task.cancel_flag(), task, cooked: Vec::new(), joined: false });
+        g
+    }
+
+    /// Somebody who comes back again and again (a program that writes the profile, an update that takes long) does not
+    /// make the worker start a cook every two seconds for ever.
+    #[test]
+    fn a_cook_that_is_interrupted_again_and_again_is_started_less_and_less() {
+        let _serial = crate::folder::test_serial();
+        let (sink, _) = listener();
+        let mut g = Game::new("cook-decide", Arc::default());
+        let (mut spent, mut rounds) = (Duration::ZERO, 0);
+        while spent < Duration::from_secs(3600) {
+            spent += g.after(&sink, round(Stop::Asked, 0), false).unwrap();
+            rounds += 1;
+        }
+        assert!((12..=25).contains(&rounds), "{rounds} rounds in an hour");
+        // a mod that was done starts it over: an add in between costs two seconds, as ever
+        assert_eq!(g.after(&sink, round(Stop::Asked, 1), false), Some(AGAIN_ASKED));
+    }
+
+    /// A cook that ran and could not be recorded (a full disk, a folder that cannot be written) would run again at every
+    /// wake, minutes of work each time.
+    #[test]
+    fn a_cook_that_ended_in_an_error_rests_and_an_error_before_any_cook_does_not() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let disk_full = || round(Stop::Failed(Error::new(ErrorCode::Io, "No space left on device")), 0);
+        let mut g = Game::new("cook-decide", Arc::default());
+        assert_eq!((g.after(&sink, disk_full(), false), g.rest), (None, None));
+        let mut g = with_open_task(&sink);
+        assert_eq!(g.after(&sink, disk_full(), false), None);
+        assert_eq!(tasks.lock().unwrap().last().unwrap().state, TaskState::Failed);
+        let rest = g.rest.unwrap().saturating_duration_since(Instant::now());
+        assert!(rest > FAILED_REST - Duration::from_secs(60), "{rest:?}");
+        assert_eq!(g.round(&sink), None, "a wake meanwhile does nothing");
+        assert_eq!((failed_rest(1), failed_rest(2), failed_rest(99)), (FAILED_REST, FAILED_REST * 2, FAILED_REST_MAX));
+    }
+
+    #[test]
+    fn a_pause_closes_the_task_and_comes_back_and_a_cancel_does_not() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let last = || tasks.lock().unwrap().last().map(|t| (t.state, t.message.clone().unwrap_or_default())).unwrap();
+        let end = |stop, steam| with_open_task(&sink).after(&sink, round(stop, 0), steam);
+        assert_eq!(end(Stop::Running, false), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game runs".into()));
+        assert_eq!(end(Stop::Starting, false), Some(AGAIN_STARTING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game starts".into()));
+        assert_eq!(end(Stop::Canceled, true), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while Steam updates the game".into()));
+        assert_eq!(end(Stop::Canceled, false), None);
+        assert_eq!(last().0, TaskState::Canceled);
+        assert_eq!(end(Stop::Done, false), None);
+        assert_eq!(last().0, TaskState::Done);
+    }
+
+    #[test]
+    fn the_window_coming_to_the_front_wakes_at_most_every_three_minutes() {
+        let start = Instant::now();
+        let mut last = None;
+        // somebody who switches windows every five seconds for an hour
+        let wakes = (0..720).filter(|i| focus_due(&mut last, start + Duration::from_secs(5 * i))).count();
+        assert_eq!(wakes, 20);
+    }
+
+    /// The data folder is held for a move: the background says nothing (each line of a tool would be a failed task).
+    #[test]
+    fn a_held_data_folder_opens_no_task_and_says_nothing() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let folder = crate::folder::current();
+        folder.set_hold(crate::folder::Hold::Moving);
+        let opened = open_task(&sink, TASK_KIND, "Cook mods in the background").is_some();
+        folder.set_hold(crate::folder::Hold::Free);
+        assert!(!opened);
+        assert!(tasks.lock().unwrap().is_empty());
     }
 }

@@ -419,7 +419,13 @@ pub fn spawn_task_to(
 ) -> super::TaskId {
     let mut p = match new_task(sink, kind, title) {
         Ok(p) => p,
-        Err(id) => return id,
+        // the data folder is held: announced as failed, with its id
+        Err((task, cancel)) => {
+            let id = task.id.clone();
+            TASKS.lock().unwrap().insert(id.clone(), Entry { task: task.clone(), cancel });
+            emit(sink, &task);
+            return id;
+        }
     };
     let id = p.task.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -437,8 +443,8 @@ pub fn spawn_task_to(
 }
 
 /// A new task, announced, for whoever runs its work: [`spawn_task_to`], and the background cook, which drives its own
-/// ([`open_task`]). Err: the data folder is held, the task is announced as failed, with its id.
-fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, super::TaskId> {
+/// ([`open_task`]). Err: the data folder is held; the failed task, which nobody was told of yet.
+fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Task, Arc<AtomicBool>)> {
     let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let id = format!("{kind}-{n}-{:x}", kiln_manage::util::now_unix());
     let cancel = Arc::new(AtomicBool::new(false));
@@ -463,10 +469,7 @@ fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, supe
             && let Some(e) = crate::folder::current().held_error()
         {
             let t = Task { state: TaskState::Failed, finished: Some(kiln_manage::util::now_rfc3339()), message: Some(e.message.clone()), error: Some(e), ..task };
-            map.insert(id.clone(), Entry { task: t.clone(), cancel });
-            drop(map);
-            emit(sink, &t);
-            return Err(id);
+            return Err((t, cancel));
         }
         map.insert(id.clone(), Entry { task: task.clone(), cancel: cancel.clone() });
     }
@@ -505,7 +508,7 @@ fn end_task(p: TaskProgress, out: Result<serde_json::Value, Error>) {
     emit(&sink, &t);
 }
 
-/// A task its caller drives on its own thread: None while the data folder is held. `progress.cancel_flag()` turns true
+/// A task its caller drives on its own thread: None, and nothing said, while the data folder is held. `progress.cancel_flag()` turns true
 /// after `task_cancel`; [`close_task`] ends it.
 pub(crate) fn open_task(sink: &Sink, kind: &str, title: &str) -> Option<TaskProgress> {
     new_task(sink, kind, title.to_string()).ok()

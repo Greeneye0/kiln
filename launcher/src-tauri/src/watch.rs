@@ -32,12 +32,35 @@ struct Seen {
     receipt: Option<SystemTime>,
 }
 
+impl Seen {
+    fn of(g: &kiln_manage::game::GameInstall, pid: Option<u32>) -> Seen {
+        Seen {
+            pid,
+            boot: mtime(&g.path.join(gp::BOOT_JSON)),
+            mods: mtime(&g.path.join(gp::MODS_JSON)),
+            native: mtime(&g.path.join(gp::NATIVE_JSON)),
+            progress: mtime(&g.path.join(kiln_manage::start_progress::PROGRESS_JSON)),
+            exe: mtime(&g.path.join(&g.exe)),
+            profile: mtime(&g.path.join(gp::PROFILE)),
+            receipt: mtime(&g.path.join(gp::RECEIPT)),
+        }
+    }
+}
+
+/// Whether what the watcher sees now wakes the game's background cook (commands::cook_ahead): the first look (the
+/// launcher's start, or a game new to it), and a change of the game's profile file or of Kiln's install record. What the
+/// cook itself writes (cooked files, receipts, its record) and what the running game writes is none of it: a cook never
+/// wakes itself. The end of a game and a settled game update wake it where the loop sees them.
+fn wakes_cook(before: Option<&Seen>, now: &Seen) -> bool {
+    before.is_none_or(|b| b.profile != now.profile || b.receipt != now.receipt)
+}
+
 /// (review, 0.2.0-dev.32.9) How long the game's exe stays as it is before its build is looked at: a Steam update or a
 /// copy writes it for a while, and a half-written exe is no build (its hash would be an "unverified version").
 const EXE_SETTLE: Duration = Duration::from_secs(10);
 
 /// Steam changes the game's files now (an update, a verify: its app manifest's StateFlags).
-fn steam_updating(g: &kiln_manage::game::GameInstall) -> bool {
+pub(crate) fn steam_updating(g: &kiln_manage::game::GameInstall) -> bool {
     g.library.as_deref().and_then(|l| kiln_manage::steam::app_manifest(l, g.app_id).ok().flatten()).is_some_and(|m| m.updating)
 }
 
@@ -300,16 +323,7 @@ pub fn start(app: AppHandle) {
                     games_at = Instant::now();
                 }
                 for g in &games {
-                    let now = Seen {
-                        pid: game_pid(g, seen.get(&g.id).and_then(|s| s.pid)),
-                        boot: mtime(&g.path.join(gp::BOOT_JSON)),
-                        mods: mtime(&g.path.join(gp::MODS_JSON)),
-                        native: mtime(&g.path.join(gp::NATIVE_JSON)),
-                        progress: mtime(&g.path.join(kiln_manage::start_progress::PROGRESS_JSON)),
-                        exe: mtime(&g.path.join(&g.exe)),
-                        profile: mtime(&g.path.join(gp::PROFILE)),
-                        receipt: mtime(&g.path.join(gp::RECEIPT)),
-                    };
+                    let now = Seen::of(g, game_pid(g, seen.get(&g.id).and_then(|s| s.pid)));
                     crate::commands::launch::observe_stop(g, now.pid);
                     // Rich Presence follows the game from here (its own thread does the rest: never in this loop)
                     crate::community::presence::seen(&g.id, now.pid, now.boot);
@@ -319,13 +333,11 @@ pub fn start(app: AppHandle) {
                     // a start this launcher tracks keeps to its deadlines whatever a window does
                     crate::commands::launch::prune(&g.id, now.pid.is_some());
                     let cook = |g: &str| crate::commands::cook_ahead::cook_ahead(&crate::commands::app::Sink::from(&app), g);
-                    let Some(before) = seen.insert(g.id.clone(), now.clone()) else {
-                        cook(&g.id); // the launcher's start, or a game new to it
-                        continue;
-                    };
-                    if before.profile != now.profile || before.receipt != now.receipt {
+                    let before = seen.insert(g.id.clone(), now.clone());
+                    if wakes_cook(before.as_ref(), &now) {
                         cook(&g.id);
                     }
+                    let Some(before) = before else { continue };
                     // the exe changed: its build is looked at once it has settled and Steam is done (a verify that
                     // rewrites the same exe gives the same hash: the same build, nothing new to say)
                     if before.exe != now.exe && now.exe.is_some() {
@@ -393,6 +405,39 @@ pub fn start(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The background cook is woken by a profile or a Kiln that was written, whoever did it, and never by what it writes
+    /// itself or by the running game: else it would run for ever.
+    #[test]
+    fn a_cook_never_wakes_itself() {
+        use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
+        let tmp = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "watch-cook").unwrap();
+        let g = GameInstall { id: "watch-cook".into(), kind: GameKind::Client, path: tmp.path().to_path_buf(), exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None,
+            steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+        let put = |rel: &str, n: u64| {
+            let p = g.path.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"{}").unwrap();
+            // a time of its own for each write, whatever the file system's clock resolves
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(n)).unwrap();
+        };
+        put(gp::PROFILE, 1);
+        put(gp::RECEIPT, 1);
+        let start = Seen::of(&g, None);
+        assert!(wakes_cook(None, &start), "the launcher's start");
+        assert!(!wakes_cook(Some(&start), &Seen::of(&g, None)));
+        for (n, rel) in ["kiln/state/cooked.json", "kiln/state/cook-receipts/horse.json", "kiln/state/cook.lock", "kiln/profiles/p/kiln/horse/assets/cooked/horse.blob",
+            gp::BOOT_JSON, gp::MODS_JSON, gp::NATIVE_JSON, kiln_manage::start_progress::PROGRESS_JSON].iter().enumerate() {
+            put(rel, 100 + n as u64);
+            assert!(!wakes_cook(Some(&start), &Seen::of(&g, Some(7))), "{rel}");
+        }
+        put(gp::PROFILE, 2);
+        let added = Seen::of(&g, None);
+        assert!(wakes_cook(Some(&start), &added), "a mod was added");
+        put(gp::RECEIPT, 2);
+        assert!(wakes_cook(Some(&added), &Seen::of(&g, None)), "Kiln was installed or updated");
+    }
 
     /// A real placed SET copy whose code the player changed. Reconciliation reports it without rewriting profile.json.
     #[cfg(unix)]

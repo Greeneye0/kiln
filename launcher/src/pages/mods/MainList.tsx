@@ -1067,10 +1067,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
     // a mod's cook, and its companion's: under way in the background, or failed
     const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
-    const cookingTask = cookingAhead && cookIds.includes(cookingAhead.id) ? cookingAhead.task : null;
-    const notCooked = cookingTask ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
+    const cookingNow = !!cookingAhead && cookIds.includes(cookingAhead);
+    const notCooked = cookingNow ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
     const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
-      || cookingTask || notCooked);
+      || cookingNow || notCooked);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
       : (r.lib?.versions.length ?? 0) > 1
@@ -1159,7 +1159,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
               {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
-              {cookingTask && <CookingTrack task={cookingTask} label={t("mods.list.cooking")} />}
+              {cookingNow && <CookingTrack gameId={game.id} label={t("mods.list.cooking")} />}
               {notCooked && <span className="k-tone-warn" data-testid="mod-not-cooked" title={notCooked.last?.error ?? undefined}>{t("mods.list.notCooked")}</span>}
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
