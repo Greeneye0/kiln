@@ -59,6 +59,17 @@ struct GfHost {
         return KILN_OK;
     }
 
+    // Mid-function taps count apart: tap_installs, and tap_fail refuses them.
+    std::atomic<int> tap_installs{0};
+    std::atomic<bool> tap_fail{false};
+    static KilnResult install_tap_cb(void* ctx, uint32_t, uint32_t, uintptr_t target, bool, KilnMidFn, void*, KilnHandle* out) {
+        auto* self = static_cast<GfHost*>(ctx);
+        if (self->tap_fail.load() || !target) return KILN_ERR_UNAVAILABLE;
+        self->tap_installs.fetch_add(1);
+        if (out) *out = self->next_hook.fetch_add(1, std::memory_order_relaxed);
+        return KILN_OK;
+    }
+
     static KilnResult KILN_CALL wrap_subscribe(KilnOwner owner, const KilnGameFuncSubDesc* sub, KilnGameFuncFn fn,
                                                void* user, KilnHandle* out) {
         const KilnResult rc = s_active->core->table()->subscribe(owner, sub, fn, user, out);
@@ -78,6 +89,7 @@ struct GfHost {
         env.resolve_symbol = &resolve_cb;
         env.feature_on = &feature_cb;
         env.install_entry_hook = &install_entry_cb;
+        env.install_tap_hook = &install_tap_cb;
         env.ctx = this;
         core = std::make_unique<kiln::gate::GameFunctionsCore>(env);
         s_active = this;

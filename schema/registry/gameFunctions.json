@@ -25178,6 +25178,59 @@
           "notes": "In locomotion_falling_force_field, after its lookup of one creature near a player who counts as falling: null is its own way for a creature that is gone. Kiln answers null when this player sits on that creature."
         }
       ]
+    },
+    {
+      "id": "npcai.sightRange",
+      "displayName": "Npcai: Sight Range",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "npcai/SightRange",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "npcai.sight",
+      "doc": "Scope anchor for the mid-function tap in the enemies' gather by sight (native/services/npcai/npcai.cpp): how far a foe sees one candidate.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "seenFrom",
+          "symbol": "npcai/SightRange",
+          "mode": "modify",
+          "checked": false,
+          "capability": "npcai.sight",
+          "reads": [
+            {
+              "name": "seen",
+              "reg": "rbx",
+              "type": "u32"
+            },
+            {
+              "name": "alarmed",
+              "reg": "r12b",
+              "type": "u8"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "notes": "Once for each foe and each candidate near it, before the test of distance and angle: distance is how many metres away this foe sees this candidate, with all of the game's own factors in it. Kiln multiplies it by what mods set for the candidate, only while alarmed is 0. The ProgramContext is at [rbp + npcai/sight.context]."
+        }
+      ]
     }
   ]
 }
