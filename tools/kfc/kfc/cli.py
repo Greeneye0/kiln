@@ -25,6 +25,9 @@
                                        and defaults, for Kiln.Vfx's Data/game-vfx-params.tsv
     buff-names [-o FILE] [--build N]   the game's buff names in English (kfc/buffnames.py), for Kiln.Api's
                                        Data/game-buff-names.tsv: BuffId.DisplayName on a dedicated server
+    hit-materials [-o FILE] [--build N]   the game's hit materials with a word, a name and whether they are armour
+                                       (kfc/hitmaterials.py), for Kiln.Combat's Data/hit-materials.tsv: run it again
+                                       for a new game build (HitMaterial has no word for a number that is not in it)
     character-looks [-o FILE] [--build N]   the creator's presets, colours, voices and styles in its order
                                        (kfc/characterlooks.py), for Kiln.Visuals' Data/character-looks.tsv
     character-parts [-o FILE] [--build N]   the game's humanoid body part items (VC_Body_*, not Dummy) per slot
