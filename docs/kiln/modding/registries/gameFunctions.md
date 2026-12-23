@@ -6,11 +6,11 @@ This page lists the built-in game functions a mod may call or hook, and the poin
 
 From mod API 0.2.64, both C# views and the native registry also list [community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. Look them up by provider and member ID, such as `orchard:api.harvest`. Use the provider's typed contract with `Context.Libraries` to call or hook the function. Compatible [numeric hooks](../../services/hooks.md#share-a-hook-with-another-mod) share the same subscription order and override winner. The table below covers built-in entries.
 
-- Version: 0.1.47, stable
+- Version: 0.1.48, stable
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (319 functions). Internal-tier functions are Kiln's own and are not listed.
+- Listed: the service and advanced tiers (320 functions). Internal-tier functions are Kiln's own and are not listed.
 
 How to read it: **Stages** are the ways a mod may use a function (call it; observe, before, after, cancel or override its entry). **Thread** is the game thread it runs on. **Arguments** give each argument's zero-based position, the accessor that reads it from a hooked call (`ArgInt`, `ArgF32`, `ArgF64`) and its kind. A tap's **write_mask** is the set it may change, as `GameFunctionTapInfo.WriteMask` reports it; 0 means observe only.
 
@@ -61,6 +61,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | - |
 | `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | - |
@@ -812,6 +813,17 @@ Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a tra
 - Tier: service; capability: `items.move`
 - Stages: call
 - Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `mode`: s32 (ArgInt)
+- Returns: pointer
+
+### `items.slotTransferAmount`
+
+Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.
+
+- Stable id: `0x003602a1`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `items.move`
+- Stages: call
+- Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `amount`: u16 (ArgInt)
 - Returns: pointer
 
 ### `items.quickStack`

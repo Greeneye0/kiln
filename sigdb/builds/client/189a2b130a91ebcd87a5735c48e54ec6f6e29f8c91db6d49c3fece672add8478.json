@@ -89,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 2561,
+    "symbols": 2562,
     "constants": 2814,
     "features": 554
   },
@@ -1171,6 +1171,7 @@
     "items/SelectEquipment": "0x418190",
     "items/SetString": "0xe8fa80",
     "items/SlotTransfer": "0x419df0",
+    "items/SlotTransferAmount": "0x41a1f0",
     "items/SortLinksResize": "0x4070a0",
     "items/SortPut": "0x403ca1",
     "items/SortStacksResize": "0x4077e0",
@@ -8268,6 +8269,7 @@
         "items/SelectEquipment": "static",
         "items/SetString": "static",
         "items/SlotTransfer": "static",
+        "items/SlotTransferAmount": "static",
         "items/SortLinksResize": "static",
         "items/SortPut": "static",
         "items/SortStacksResize": "static",
