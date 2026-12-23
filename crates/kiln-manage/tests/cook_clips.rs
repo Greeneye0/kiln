@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: MIT
+//! Byte-for-byte comparison between `kiln_manage::cookclips` and the real Python clip cooker
+//! (`tools/animcook/anicook/{clips,retarget,gltfdoc}.py` + `tools/kfc/kfc/anim.py`) on fixed clips,
+//! retargeted clips, random clips across multiple segments, and clean fallback for unsupported cases.
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use kiln_manage::cookclips::{RESP_MAGIC, STATUS_FALLBACK, STATUS_OK, run_request};
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn find_python() -> Option<(PathBuf, (u32, u32))> {
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if let Some(p) = std::env::var_os("KILN_PYTHON").filter(|v| !v.is_empty()) {
+        cands.push(PathBuf::from(p));
+    }
+    let names: &[&str] = if cfg!(windows) { &["python3.exe", "python.exe"] } else { &["python3", "python"] };
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for n in names {
+                let p = dir.join(n);
+                if p.is_file() && !cands.contains(&p) {
+                    cands.push(p);
+                }
+            }
+        }
+    }
+    for p in cands {
+        let out = Command::new(&p)
+            .args(["-I", "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            continue;
+        }
+        let s = String::from_utf8_lossy(&out.stdout);
+        let mut it = s.split_whitespace();
+        let (Some(maj), Some(min)) = (it.next().and_then(|x| x.parse().ok()), it.next().and_then(|x| x.parse().ok())) else {
+            continue;
+        };
+        if (maj, min) >= (3, 10) {
+            return Some((p, (maj, min)));
+        }
+    }
+    None
+}
+
+#[derive(Debug, PartialEq)]
+struct ParsedOut {
+    raw: Vec<u8>,
+    frames: u32,
+    duration: f64,
+    is_loop: bool,
+    segments: u32,
+    keys: u32,
+    err_rot_deg: f64,
+    err_pos: f64,
+    err_scale: f64,
+    warnings: Vec<String>,
+}
+
+fn parse_response(bytes: &[u8], expected_jobs: usize) -> Vec<Option<ParsedOut>> {
+    assert!(bytes.len() >= 4 && &bytes[0..4] == RESP_MAGIC, "bad response magic");
+    let mut o = 4usize;
+    let u8_at = |o: &mut usize| -> u8 {
+        let v = bytes[*o];
+        *o += 1;
+        v
+    };
+    let u32_at = |o: &mut usize| -> u32 {
+        let v = u32::from_le_bytes(bytes[*o..*o + 4].try_into().unwrap());
+        *o += 4;
+        v
+    };
+    let f64_at = |o: &mut usize| -> f64 {
+        let v = f64::from_le_bytes(bytes[*o..*o + 8].try_into().unwrap());
+        *o += 8;
+        v
+    };
+    let mut out = Vec::with_capacity(expected_jobs);
+    for _ in 0..expected_jobs {
+        let status = u8_at(&mut o);
+        if status == STATUS_FALLBACK {
+            out.push(None);
+            continue;
+        }
+        assert_eq!(status, STATUS_OK);
+        let raw_len = u32_at(&mut o) as usize;
+        let raw = bytes[o..o + raw_len].to_vec();
+        o += raw_len;
+        let frames = u32_at(&mut o);
+        let duration = f64_at(&mut o);
+        let is_loop = u8_at(&mut o) != 0;
+        let segments = u32_at(&mut o);
+        let keys = u32_at(&mut o);
+        let err_rot_deg = f64_at(&mut o);
+        let err_pos = f64_at(&mut o);
+        let err_scale = f64_at(&mut o);
+        let wn = u32_at(&mut o) as usize;
+        let mut warnings = Vec::with_capacity(wn);
+        for _ in 0..wn {
+            let len = u32_at(&mut o) as usize;
+            warnings.push(String::from_utf8(bytes[o..o + len].to_vec()).unwrap());
+            o += len;
+        }
+        out.push(Some(ParsedOut { raw, frames, duration, is_loop, segments, keys, err_rot_deg, err_pos, err_scale, warnings }));
+    }
+    assert_eq!(o, bytes.len(), "trailing bytes in response");
+    out
+}
+
+/// Python fixture generator: creates fixed, random, retargeted, and unsupported glTF/GLB files,
+/// packs `KCC1` requests, and cooks the same clips with Python's `anicook.clips.make_clip` as reference.
+const PY_GEN: &str = r#"
+import json, math, os, random, struct, sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+out_dir = Path(sys.argv[2])
+sys.path[:0] = [
+    str(repo / "tools/animcook"),
+    str(repo / "tools/animcook/samples"),
+    str(repo / "tools/kfc"),
+    str(repo / "tools/modelcook"),
+]
+import make_golem
+from anicook import clips as C, retarget as RT, skeleton as K
+from anicook.gltfdoc import Doc, qnorm
+
+def pack_str(s):
+    b = s.encode("utf-8")
+    return struct.pack("<I", len(b)) + b
+
+def pack_trs(trs):
+    t, q, s = trs
+    return struct.pack("<10d", float(t[0]), float(t[1]), float(t[2]),
+                       float(q[0]), float(q[1]), float(q[2]), float(q[3]),
+                       float(s[0]), float(s[1]), float(s[2]))
+
+def pack_skel(sk):
+    parts = [struct.pack("<I", len(sk))]
+    parts.append(struct.pack(f"<{len(sk)}H", *sk.parents))
+    for r in sk.rest:
+        parts.append(pack_trs(r))
+    return b"".join(parts)
+
+def build_req(glb_path, doc, sk, rt, jobs, threads=4):
+    src = rt.src if rt else sk
+    node_of = []
+    for j, name in enumerate(src.names):
+        node = doc.by_name.get(name)
+        if node is None and src.source == "game":
+            node = next((i for i in range(len(doc.nodes)) if doc.extras_joint(i) == j), None)
+        node_of.append(node)
+    above = [
+        None if n is None or not (src.parents[j] == 0xFFFF or node_of[src.parents[j]] is None)
+        else doc.world_of_parent(n)
+        for j, n in enumerate(node_of)
+    ]
+    hh = getattr(sk, "game_hash", None) or sk.hierarchy_hash
+    buf = [b"KCC1", struct.pack("<I", threads), pack_str(str(glb_path)), struct.pack("<Q", hh), pack_skel(src)]
+    buf.append(struct.pack(f"<{len(node_of)}i", *(-1 if n is None else n for n in node_of)))
+    for n in node_of:
+        buf.append(pack_trs(doc.rest(n) if n is not None else ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0))))
+    for ab in above:
+        if ab is None:
+            buf.append(b"\x00")
+        else:
+            buf.append(b"\x01" + pack_trs(ab))
+    if rt is not None:
+        buf.append(b"\x01")
+        buf.append(pack_skel(sk))
+        buf.append(struct.pack(f"<{len(sk)}i", *(rt.pairs.get(j, -1) for j in range(len(sk)))))
+        buf.append(bytes(1 if j in rt.translate else 0 for j in range(len(sk))))
+        buf.append(struct.pack("<d", float(rt.scale)))
+        for r in rt.ref:
+            buf.append(pack_trs(r))
+        for r in rt.dst_rest:
+            buf.append(pack_trs(r))
+    else:
+        buf.append(b"\x00")
+    buf.append(struct.pack("<I", len(jobs)))
+    for anim_name, loop, tol, supported in jobs:
+        flags = (1 if loop else 0) | (2 if supported else 0)
+        buf.append(pack_str(anim_name))
+        buf.append(struct.pack("<B3d", flags, float(tol.get("rotation", 0.0005)), float(tol.get("position", 0.0002)), float(tol.get("scale", 0.0005))))
+    return b"".join(buf)
+
+def write_glb(path, doc, blob):
+    js = json.dumps(doc).encode("utf-8")
+    js += b" " * (-len(js) % 4)
+    blob = bytes(blob) + b"\0" * (-len(blob) % 4)
+    total = 12 + 8 + len(js) + 8 + len(blob)
+    raw = struct.pack("<III", 0x46546C67, 2, total) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(blob), 0x004E4942) + blob
+    Path(path).write_bytes(raw)
+
+def write_case(case_name, glb_path, doc, sk, rt, jobs, threads=4):
+    req = build_req(glb_path, doc, sk, rt, jobs, threads=threads)
+    (out_dir / f"{case_name}.req").write_bytes(req)
+    expected = []
+    for i, (anim_name, loop, tol, supported) in enumerate(jobs):
+        if not supported:
+            expected.append({"expect": "fallback"})
+            continue
+        try:
+            raw, info, _, _ = C.make_clip(doc, anim_name, sk, rt, loop=loop, tolerance=tol, root_motion=None)
+        except Exception:
+            expected.append({"expect": "fallback"})
+            continue
+        raw_file = f"{case_name}.{i}.bin"
+        (out_dir / raw_file).write_bytes(raw)
+        expected.append({"expect": "ok", "raw": raw_file, "info": info})
+    (out_dir / f"{case_name}.json").write_text(json.dumps(expected))
+
+# 1. Fixed clips from make_golem (including loop seam warning on Step, custom tolerance, CUBICSPLINE/STEP, and rootMotion)
+golem_glb = out_dir / "golem.glb"
+make_golem.write(golem_glb)
+gdoc = Doc(golem_glb)
+gsk = K.from_gltf(gdoc)
+fixed_jobs = [
+    ("Idle", True, {}, True),
+    ("WalkF", True, {}, True),
+    ("WalkB", False, {}, True),
+    ("WalkL", True, {"rotation": 0.002, "position": 0.001, "scale": 0.002}, True),
+    ("WalkR", False, {"rotation": 0.0001}, True),
+    ("Run", False, {}, True),
+    ("Flinch", False, {}, True),
+    ("Step", True, {}, True),   # LINEAR + looping with 2m displacement -> triggers seam warning
+    ("WalkF", True, {}, False), # rootMotion marked unsupported -> must return fallback
+]
+write_case("fixed", golem_glb, gdoc, gsk, None, fixed_jobs, threads=4)
+
+# 2. Fixed retargeted clips (with non-trivial scale and moved armature node)
+doc_moved, blob_moved = make_golem.build()
+doc_moved["nodes"][1]["translation"] = [0.25, -0.5, 0.75]
+doc_moved["nodes"][1]["rotation"] = [0.0, math.sin(0.2), 0.0, math.cos(0.2)]
+doc_moved["nodes"][1]["scale"] = [1.1, 1.1, 1.1]
+moved_glb = out_dir / "golem_moved.glb"
+write_glb(moved_glb, doc_moved, blob_moved)
+mdoc = Doc(moved_glb)
+msk = K.from_gltf(mdoc)
+rt_plan = RT.Plan(msk, gsk, {"scale": 1.35})
+write_case("retarget", moved_glb, mdoc, gsk, rt_plan, [
+    ("Idle", True, {}, True),
+    ("WalkF", False, {}, True),
+    ("Step", False, {"rotation": 0.001}, True),
+], threads=4)
+
+# 3. Random clips (20 clips: short, multi-segment >63 and >126 frames, hemisphere flips, translation/rotation/scale, i16 normalized rotation, unnamed)
+rng = random.Random(20261223)
+rdoc, rblob_bytes = make_golem.build()
+rblob = bytearray(rblob_bytes)
+r_anims = []
+r_jobs = []
+joint_nodes = [i for i, n in enumerate(rdoc["nodes"]) if n.get("name") in gsk.index]
+
+def add_acc(data, comp_type, acc_type, count, normalized=False):
+    while len(rblob) % 4:
+        rblob.append(0)
+    off = len(rblob)
+    rblob.extend(data)
+    bv = len(rdoc["bufferViews"])
+    rdoc["bufferViews"].append({"buffer": 0, "byteOffset": off, "byteLength": len(data)})
+    acc = {"bufferView": bv, "componentType": comp_type, "count": count, "type": acc_type}
+    if normalized:
+        acc["normalized"] = True
+    idx = len(rdoc["accessors"])
+    rdoc["accessors"].append(acc)
+    return idx
+
+for ci in range(20):
+    dur = rng.choice([0.02, 0.25, 0.9, 1.1, 2.35, 3.1])  # spans 1 frame, 1 seg, 2 segs, 3+ segs
+    t_start = rng.choice([0.0, 0.15])
+    nk = rng.randint(2, 18)
+    ts = sorted([t_start] + [t_start + dur * rng.random() for _ in range(nk - 2)] + [t_start + dur])
+    t_acc = add_acc(struct.pack(f"<{nk}f", *ts), 5126, "SCALAR", nk)
+    samplers, channels = [], []
+    picked = rng.sample(joint_nodes, rng.randint(1, min(5, len(joint_nodes))))
+    for node in picked:
+        # rotation (sometimes normalized i16, sometimes f32, with hemisphere sign flips)
+        qs = []
+        sign = 1.0
+        for k in range(nk):
+            q = qnorm((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))
+            if rng.random() < 0.4:
+                sign = -sign
+            qs.append(tuple(sign * x for x in q))
+        if ci % 4 == 0:
+            qdata = b"".join(struct.pack("<4h", *(max(-32767, min(32767, round(x * 32767))) for x in q)) for q in qs)
+            q_acc = add_acc(qdata, 5122, "VEC4", nk, normalized=True)
+        else:
+            qdata = b"".join(struct.pack("<4f", *q) for q in qs)
+            q_acc = add_acc(qdata, 5126, "VEC4", nk)
+        samplers.append({"input": t_acc, "output": q_acc, "interpolation": "LINEAR"})
+        channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "rotation"}})
+        if rng.random() < 0.7:
+            ps = [(rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5)) for _ in range(nk)]
+            p_acc = add_acc(b"".join(struct.pack("<3f", *p) for p in ps), 5126, "VEC3", nk)
+            samplers.append({"input": t_acc, "output": p_acc, "interpolation": "LINEAR"})
+            channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "translation"}})
+        if rng.random() < 0.5:
+            ss = [(rng.uniform(0.5, 1.8), rng.uniform(0.5, 1.8), rng.uniform(0.5, 1.8)) for _ in range(nk)]
+            s_acc = add_acc(b"".join(struct.pack("<3f", *s) for s in ss), 5126, "VEC3", nk)
+            samplers.append({"input": t_acc, "output": s_acc, "interpolation": "LINEAR"})
+            channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "scale"}})
+    anim_entry = {"samplers": samplers, "channels": channels}
+    if ci == 0:
+        # unnamed animation -> "animation0"
+        anim_name = "animation0"
+    else:
+        anim_name = f"rand_{ci}"
+        anim_entry["name"] = anim_name
+    r_anims.append(anim_entry)
+    tol = {"rotation": rng.choice([0.0005, 0.002]), "position": rng.choice([0.0002, 0.001]), "scale": 0.0005}
+    r_jobs.append((anim_name, rng.choice([False, True]), tol, True))
+
+rdoc["animations"] = r_anims
+rdoc["buffers"][0]["byteLength"] = len(rblob)
+rand_glb = out_dir / "random.glb"
+write_glb(rand_glb, rdoc, rblob)
+rand_doc = Doc(rand_glb)
+rand_sk = K.from_gltf(rand_doc)
+write_case("random", rand_glb, rand_doc, rand_sk, None, r_jobs, threads=4)
+
+# 4. Unsupported cases that MUST return STATUS_FALLBACK cleanly:
+# CUBICSPLINE, STEP, sparse accessor, unknown animation, non-joint animated node, and non-GLB (.gltf)
+udoc, ublob_bytes = make_golem.build()
+ublob = bytearray(ublob_bytes)
+
+def u_acc(data, comp_type, acc_type, count, sparse=None):
+    while len(ublob) % 4:
+        ublob.append(0)
+    off = len(ublob)
+    ublob.extend(data)
+    bv = len(udoc["bufferViews"])
+    udoc["bufferViews"].append({"buffer": 0, "byteOffset": off, "byteLength": len(data)})
+    acc = {"bufferView": bv, "componentType": comp_type, "count": count, "type": acc_type}
+    if sparse:
+        acc["sparse"] = sparse
+    idx = len(udoc["accessors"])
+    udoc["accessors"].append(acc)
+    return idx
+
+t2 = u_acc(struct.pack("<2f", 0.0, 0.5), 5126, "SCALAR", 2)
+# CUBICSPLINE (3 values per key)
+v_cubic = u_acc(struct.pack("<18f", *([0.0] * 18)), 5126, "VEC3", 6)
+# STEP
+v_step = u_acc(struct.pack("<6f", 0.0, 0.0, 0.0, 0.1, 0.2, 0.3), 5126, "VEC3", 2)
+# Sparse
+sp_idx_bv = len(udoc["bufferViews"])
+ublob.extend(struct.pack("<H", 0) + b"\0\0")
+udoc["bufferViews"].append({"buffer": 0, "byteOffset": len(ublob) - 4, "byteLength": 2})
+sp_val_bv = len(udoc["bufferViews"])
+ublob.extend(struct.pack("<3f", 0.1, 0.2, 0.3))
+udoc["bufferViews"].append({"buffer": 0, "byteOffset": len(ublob) - 12, "byteLength": 12})
+v_sparse = u_acc(struct.pack("<6f", *([0.0] * 6)), 5126, "VEC3", 2, sparse={
+    "count": 1,
+    "indices": {"bufferView": sp_idx_bv, "componentType": 5123},
+    "values": {"bufferView": sp_val_bv},
+})
+# Extra non-joint node
+extra_node = len(udoc["nodes"])
+udoc["nodes"].append({"name": "not_a_joint"})
+target_joint = joint_nodes[0]
+
+udoc["animations"] = [
+    {"name": "cubic", "samplers": [{"input": t2, "output": v_cubic, "interpolation": "CUBICSPLINE"}],
+     "channels": [{"sampler": 0, "target": {"node": target_joint, "path": "translation"}}]},
+    {"name": "step", "samplers": [{"input": t2, "output": v_step, "interpolation": "STEP"}],
+     "channels": [{"sampler": 0, "target": {"node": target_joint, "path": "translation"}}]},
+    {"name": "sparse", "samplers": [{"input": t2, "output": v_sparse, "interpolation": "LINEAR"}],
+     "channels": [{"sampler": 0, "target": {"node": target_joint, "path": "translation"}}]},
+    {"name": "bad_node", "samplers": [{"input": t2, "output": v_step, "interpolation": "LINEAR"}],
+     "channels": [{"sampler": 0, "target": {"node": extra_node, "path": "translation"}}]},
+    {"name": "good_linear", "samplers": [{"input": t2, "output": v_step, "interpolation": "LINEAR"}],
+     "channels": [{"sampler": 0, "target": {"node": target_joint, "path": "translation"}}]},
+]
+udoc["buffers"][0]["byteLength"] = len(ublob)
+unsup_glb = out_dir / "unsupported.glb"
+write_glb(unsup_glb, udoc, ublob)
+udoc_loaded = Doc(unsup_glb)
+usk = K.from_gltf(udoc_loaded)
+# Pack request directly (we know which must fallback and which one succeeds)
+unsup_req = build_req(unsup_glb, udoc_loaded, usk, None, [
+    ("cubic", False, {}, True),
+    ("step", False, {}, True),
+    ("sparse", False, {}, True),
+    ("bad_node", False, {}, True),
+    ("missing_anim", False, {}, True),
+    ("good_linear", False, {}, False), # supported=False (rootMotion)
+    ("good_linear", False, {}, True),  # supported=True -> must succeed alongside the fallbacks!
+], threads=2)
+(out_dir / "unsupported.req").write_bytes(unsup_req)
+raw_good, info_good, _, _ = C.make_clip(udoc_loaded, "good_linear", usk, None, loop=False, tolerance={}, root_motion=None)
+(out_dir / "unsupported.good.bin").write_bytes(raw_good)
+(out_dir / "unsupported.good.json").write_text(json.dumps(info_good))
+
+# Non-GLB (.gltf) must return all fallbacks cleanly
+gltf_path = out_dir / "golem.gltf"
+make_golem.write(gltf_path, as_gltf=True)
+gltf_doc = Doc(gltf_path)
+gltf_sk = K.from_gltf(gltf_doc)
+gltf_req = build_req(gltf_path, gltf_doc, gltf_sk, None, [("Idle", True, {}, True)], threads=2)
+(out_dir / "gltf_fallback.req").write_bytes(gltf_req)
+"#;
+
+fn run_case(dir: &Path, name: &str, py_ver: (u32, u32)) {
+    let req = std::fs::read(dir.join(format!("{name}.req"))).unwrap();
+    let expected: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(dir.join(format!("{name}.json"))).unwrap()).unwrap();
+
+    // Run with request's threads (4) and also with threads=1: both must be byte-identical.
+    let mut out_multi = Vec::new();
+    run_request(Cursor::new(&req), &mut out_multi).unwrap();
+
+    let mut req1 = req.clone();
+    req1[4..8].copy_from_slice(&1u32.to_le_bytes());
+    let mut out_single = Vec::new();
+    run_request(Cursor::new(&req1), &mut out_single).unwrap();
+    assert_eq!(out_multi, out_single, "{name}: multi-threaded output must match single-threaded byte-for-byte");
+
+    let got = parse_response(&out_multi, expected.len());
+    // libm vs host libm on 3.12+ differs at most a few ULPs in report acos errors; on 3.10/3.11 plain sum() adds up to ~1e-8.
+    let err_tol = if py_ver >= (3, 12) { 1e-12 } else { 1e-7 };
+
+    for (i, (g, exp)) in got.iter().zip(expected.iter()).enumerate() {
+        let mode = exp["expect"].as_str().unwrap();
+        if mode == "fallback" {
+            assert!(g.is_none(), "{name}[{i}]: expected fallback");
+            continue;
+        }
+        let g = g.as_ref().unwrap_or_else(|| panic!("{name}[{i}]: expected ok, got fallback"));
+        let py_raw = std::fs::read(dir.join(exp["raw"].as_str().unwrap())).unwrap();
+        assert_eq!(g.raw, py_raw, "{name}[{i}]: compiled clip bytes differ from Python");
+        let info = &exp["info"];
+        assert_eq!(g.frames as u64, info["frames"].as_u64().unwrap(), "{name}[{i}] frames");
+        assert_eq!(g.duration.to_bits(), info["duration"].as_f64().unwrap().to_bits(), "{name}[{i}] duration");
+        assert_eq!(g.is_loop, info["loop"].as_bool().unwrap(), "{name}[{i}] loop");
+        assert_eq!(g.raw.len() as u64, info["bytes"].as_u64().unwrap(), "{name}[{i}] bytes");
+        assert_eq!(g.segments as u64, info["segments"].as_u64().unwrap(), "{name}[{i}] segments");
+        assert_eq!(g.keys as u64, info["keys"].as_u64().unwrap(), "{name}[{i}] keys");
+        let py_warns: Vec<String> = info["warnings"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        assert_eq!(g.warnings, py_warns, "{name}[{i}] warnings");
+        let e = &info["errors"];
+        assert!((g.err_rot_deg - e["rotationDeg"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] rotationDeg");
+        assert!((g.err_pos - e["position"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] position");
+        assert!((g.err_scale - e["scale"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] scale");
+    }
+}
+
+#[test]
+fn compiled_clips_match_python_byte_for_byte_and_refuse_unsupported() {
+    let Some((py, py_ver)) = find_python() else {
+        eprintln!("cook_clips: skipped (no Python >= 3.10 on PATH or KILN_PYTHON)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("kiln-cook-clips-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let status = Command::new(&py)
+        .args(["-I", "-c", PY_GEN])
+        .arg(repo_root())
+        .arg(&dir)
+        .output()
+        .expect("run python fixture generator");
+    assert!(
+        status.status.success(),
+        "python fixture generator failed:\n{}\n{}",
+        String::from_utf8_lossy(&status.stdout),
+        String::from_utf8_lossy(&status.stderr)
+    );
+
+    run_case(&dir, "fixed", py_ver);
+    run_case(&dir, "retarget", py_ver);
+    run_case(&dir, "random", py_ver);
+
+    // Unsupported clips return STATUS_FALLBACK while a supported clip in the same step still succeeds byte-identical.
+    let unsup_req = std::fs::read(dir.join("unsupported.req")).unwrap();
+    let mut unsup_out = Vec::new();
+    run_request(Cursor::new(&unsup_req), &mut unsup_out).unwrap();
+    let unsup_parsed = parse_response(&unsup_out, 7);
+    for i in 0..6 {
+        assert!(unsup_parsed[i].is_none(), "unsupported[{i}] must return STATUS_FALLBACK");
+    }
+    let good = unsup_parsed[6].as_ref().expect("supported clip beside fallbacks must succeed");
+    let py_good = std::fs::read(dir.join("unsupported.good.bin")).unwrap();
+    assert_eq!(good.raw, py_good, "supported clip beside fallbacks must match Python byte-for-byte");
+
+    // Non-GLB (.gltf) returns STATUS_FALLBACK cleanly.
+    let gltf_req = std::fs::read(dir.join("gltf_fallback.req")).unwrap();
+    let mut gltf_out = Vec::new();
+    run_request(Cursor::new(&gltf_req), &mut gltf_out).unwrap();
+    let gltf_parsed = parse_response(&gltf_out, 1);
+    assert!(gltf_parsed[0].is_none(), ".gltf file must return STATUS_FALLBACK");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
