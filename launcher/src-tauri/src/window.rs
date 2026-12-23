@@ -636,6 +636,7 @@ fn apply_sample_with_startup(
 struct Tracker {
     enabled: bool,
     deck_fullscreen: bool,
+    bounds: WindowBounds,
     current: WindowState,
     persisted: Option<WindowState>,
     dirty: bool,
@@ -656,6 +657,7 @@ static TRACKER: LazyLock<TrackerHandle> = LazyLock::new(|| TrackerHandle {
     state: Mutex::new(Tracker {
         enabled: false,
         deck_fullscreen: false,
+        bounds: WindowBounds::default(),
         current: WindowState::default(),
         persisted: None,
         dirty: false,
@@ -836,6 +838,7 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
         // do not arm a debounce timer or sample intermediate state before show()/maximize() settle.
         t.enabled = false;
         t.deck_fullscreen = false;
+        t.bounds = bounds;
         t.current = plan.initial_state;
         t.persisted = match outcome {
             LoadOutcome::Valid(s) => Some(s),
@@ -1134,6 +1137,12 @@ fn worker_loop<R: tauri::Runtime>(app: tauri::AppHandle<R>, gen_id: u64) {
     }
 }
 
+fn min_size_for_scale_change(bounds: WindowBounds, monitor: MonitorWorkArea, new_scale: f64) -> (u32, u32) {
+    let updated = MonitorWorkArea { scale_factor: new_scale, ..monitor };
+    let (_, _, mw, mh) = clamp_to_bounds(bounds.default_width, bounds.default_height, bounds, Some(updated));
+    (mw, mh)
+}
+
 pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
     if window.label() != "main" {
         return;
@@ -1142,6 +1151,18 @@ pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &tau
         tauri::WindowEvent::Resized(_)
         | tauri::WindowEvent::Moved(_)
         | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+            if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+                let (deck_fullscreen, bounds) = {
+                    let t = TRACKER.state.lock().unwrap_or_else(|e| e.into_inner());
+                    (t.deck_fullscreen, t.bounds)
+                };
+                if !deck_fullscreen
+                    && let Ok(Some(m)) = window.current_monitor()
+                {
+                    let (mw, mh) = min_size_for_scale_change(bounds, monitor_work_area_of(&m), *scale_factor);
+                    let _ = window.set_min_size(Some(tauri::LogicalSize::new(f64::from(mw), f64::from(mh))));
+                }
+            }
             if matches!(event, tauri::WindowEvent::Moved(_)) && is_wayland_window(window) {
                 return;
             }
@@ -2280,5 +2301,15 @@ mod tests {
             startup_position_for_platform(3024, 100, Some(2.0), false),
             tauri::Position::Physical(tauri::PhysicalPosition::new(3024, 100))
         );
+    }
+
+    #[test]
+    fn scale_change_reclamps_min_size_for_high_dpi_monitor() {
+        let b = WindowBounds::default();
+        let fhd = mon(0, 0, 1920, 1040, 1.0);
+        // Moving to or switching to 200% scaling on 1080p lowers logical min_size below 1024x640 so the window fits.
+        assert_eq!(min_size_for_scale_change(b, fhd, 2.0), (960, 520));
+        // Back to 100% restores the normal desktop floor.
+        assert_eq!(min_size_for_scale_change(b, fhd, 1.0), (DEFAULT_MIN_WIDTH, DEFAULT_MIN_HEIGHT));
     }
 }

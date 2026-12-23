@@ -658,6 +658,33 @@
     padding: 16px 18px 20px;
   }
 }
+@media (max-width: 1023px), (max-height: 639px) {
+  :root[data-look="new"] .k-head {
+    height: var(--k-nl-head-h);
+    padding: 0 12px;
+    gap: 8px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  :root[data-look="new"] .k-nav {
+    height: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  :root[data-look="new"] .k-navb {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  :root[data-look="new"] .k-sheet {
+    left: 0;
+    right: 0;
+    top: calc(var(--k-nl-head-h) + var(--k-notice-h, 0px));
+  }
+  :root[data-look="new"] .k-sheet-in {
+    padding: 10px 12px 14px;
+  }
+}
 
 /* ========================================================================
    DIRECTION 6 DESKTOP PLAY WORKSPACE (Two-Column Hearth Dusk)
@@ -1331,6 +1358,13 @@
   .k-d6-dot { margin-inline: 6px; }
   .k-d6-play { height: 48px; }
   .k-d6-banners { gap: 6px; }
+}
+@media (max-width: 1023px), (max-height: 639px) {
+  .k-d6-shell { padding: 10px 12px 12px; gap: 8px; }
+  .k-d6-grid { min-height: 0; gap: 12px; }
+}
+@media (max-width: 860px) {
+  .k-d6-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ========================================================================
@@ -2130,6 +2164,11 @@
   padding-bottom: 12px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--k-line);
+}
+:root[data-look="new"] .k-card-head:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
 }
 :root[data-look="new"] .k-card-title {
   font: 560 19px/1.2 var(--k-font-display);
