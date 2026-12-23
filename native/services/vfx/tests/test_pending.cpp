@@ -28,7 +28,7 @@ static_assert(kFiles>=2485+693,"every VFX and material client 27410447 has room 
 static unsigned checks=0,failures=0;
 static void check(bool ok,const char* why){++checks;if(!ok){++failures;std::printf("FAIL %s\n",why);}}
 static void put(const fs::path& p,size_t n=2){fs::create_directories(p.parent_path());std::ofstream(p)<<std::string(n,' ');}
-static auto load(const fs::path& root,const fs::path& folder,Budget& b,std::vector<std::string>& logs){
+static auto load(const fs::path& root,const fs::path& folder,Budget& b,std::vector<std::string>& logs,[[maybe_unused]] const std::vector<std::string>* only=nullptr){
 #ifdef PENDING_BASELINE
     return baseline(folder);
 #else
@@ -37,7 +37,7 @@ static auto load(const fs::path& root,const fs::path& folder,Budget& b,std::vect
         struct stat st{};bool ok=fstat(fd,&st)==0&&S_ISREG(st.st_mode)&&st.st_size>=0&&uint64_t(st.st_size)<=max;
         if(ok){out->resize(st.st_size);auto n=::read(fd,out->data(),out->size());char extra;ok=n==st.st_size&&::read(fd,&extra,1)==0;}
         close(fd);if(!ok)*why="not regular, too large, or changed during reading";return ok;
-    },[&](const fs::path& p,const std::string& why){logs.push_back(p.filename().string()+": "+why);});
+    },[&](const fs::path& p,const std::string& why){logs.push_back(p.filename().string()+": "+why);},only);
 #endif
 }
 int main(int argc,char** argv){
@@ -62,6 +62,14 @@ int main(int argc,char** argv){
     Budget skipped; skipped.skipped.push_back("one"); logs.clear();
     auto ignored=load(base,base/"one",skipped,logs); auto active=load(base,base/"two",skipped,logs);
     check(ignored.empty()&&active.size()==half&&skipped.files==half,"policy-skipped mods do not consume the replay allowance of active mods");
+    // a definition from code looks up the materials it names: those files alone, whatever else the folder holds
+    const std::vector<std::string> named{"7.json","none.json"},link{"linked.json"},wide{"too-large.json"};
+    Budget some;logs.clear();auto picked=load(base,base/"count",some,logs,&named);
+    check(picked.size()==1&&picked[0].first=="7.json"&&picked[0].second=="  "&&some.files==1&&some.entries==0&&logs.empty(),"only the named files are looked at");
+    Budget guarded;logs.clear();
+    check(load(base,base/"links",guarded,logs,&link).empty()&&logs.size()==1,"a named file that is a link is refused");
+    logs.clear();check(load(base,base/"large",guarded,logs,&wide).empty()&&logs.size()==1,"a named file over the size bound is refused");
+    logs.clear();check(load(base,base/"linked-folder",guarded,logs,&wide).empty()&&!logs.empty(),"named files of a linked folder are refused");
 #endif
 #ifndef PENDING_BASELINE
     auto discard = [&](const fs::path& p,std::string_view bytes) {

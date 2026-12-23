@@ -135,9 +135,9 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:1664-1683",
+        "native/services/assets/store.cpp:1663-1682",
         "native/services/assets/store.cpp:815-832",
-        "native/services/assets/assets.cpp:1400-1427",
+        "native/services/assets/assets.cpp:1401-1428",
         "native/services/assets/hooks.cpp:486-570"
       ],
       "confidence": "checked",
@@ -323,7 +323,7 @@
           "literals": [
             "native/services/assets/image.cpp:22-41 pixel-format dispatch values (unchanged; separate literal batch)"
           ],
-          "at": "native/services/assets/assets.cpp:98-165",
+          "at": "native/services/assets/assets.cpp:99-166",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -350,7 +350,7 @@
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70",
         "managed/services/Kiln.Assets/Assets.cs:494-499",
-        "native/services/assets/assets.cpp:98-165"
+        "native/services/assets/assets.cpp:99-166"
       ],
       "confidence": "checked",
       "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
@@ -383,7 +383,7 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:1840-1893",
+          "at": "native/services/assets/store.cpp:1839-1892",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -411,7 +411,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:1416-1433",
         "native/services/assets/hooks.cpp:938-973",
-        "native/services/assets/store.cpp:1840-1865"
+        "native/services/assets/store.cpp:1839-1864"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -445,7 +445,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1633-1681"
+        "native/services/assets/assets.cpp:1634-1682"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -474,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:107 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:1478-1482"
+          "at": "native/services/assets/store.cpp:1477-1481"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1197-1199",
-        "native/services/assets/store.cpp:1478-1482",
+        "native/services/assets/assets.cpp:1198-1200",
+        "native/services/assets/store.cpp:1477-1481",
         "native/services/assets/hooks.cpp:190-206"
       ],
       "confidence": "checked",

@@ -276,14 +276,14 @@ void provenance_final() {
     for (const auto& [k, unused] : g_game) originals_present &= present.count(k) != 0;
     check(keys.size() == 1579 && originals_present && !present.count(vk(10000)) && !present.count(vk(10001)) && !present.count(vk(10002)),
           "overflow leaves every original and foreign key, with no Kiln-only additions");
-    check(kiln::boot::g_faults.size() == 2 && fault("cooker.required", vk(10000), "exceeds capacity") &&
-              fault("raw.required", vk(10001), "exceeds capacity"),
+    check(kiln::boot::g_faults.size() == 2 && fault("cooker.required", vk(10000), "effect table has room for 0") &&
+              fault("raw.required", vk(10001), "effect table has room for 0"),
           "final hook omission reports named cooker and required raw sources only for absent keys");
     check(logged(0, "assets: cooker.required: 1 effect(s) not loaded", "and 0 are left") &&
               logged(0, "assets: raw.required: 1 effect(s) not loaded", "The rest of the mod works.") &&
               logged(0, "assets: owner 202: 1 effect(s) not loaded", "table has room for 0"),
           "each left-out mod, or unknown owner, is named in one line");
-    check(!logged(0, "resource " + key_str(vk(10000)), "exceeds capacity"), "a full table writes no line per effect");
+    check(!logged(0, "resource " + key_str(vk(10000)), "refused"), "a full table writes no line per effect");
     hook_list(); hook_list(); listed();
     check(kiln::boot::g_faults.size() == 2, "repeat hooks and public list share per-registration omission deduplication");
 }
@@ -392,6 +392,13 @@ void listed_stock() {
     check(keys.size() == 2175 && listed_of(keys, 30000, 300) == 300 && listed().size() == 2175 && kiln::boot::g_faults.empty(),
           "the next list holds every mod");
 }
+// A dedicated server has no effect table: it takes what its clients can have.
+void server() {
+    check(vfx_start_capacity(true, 0) == 2048 && vfx_start_capacity(true, 2048) == 2048 && vfx_start_capacity(true, 4096) == 4096,
+          "a client: the number in the game's code, else the stock one");
+    check(vfx_start_capacity(false, 0) == 4096, "a server: the larger table's");
+    check(mod_effects("mod.a", 20000, 2522) == 2521 && budget().capacity == 4096, "2521 effects are admitted beside the game's 1575");
+}
 void live_full() {
     check(op_vfx_set_live_capacity(0, 4096) == KILN_ERR_INVALID_ARGUMENT && op_vfx_set_live_capacity(100, 0) == KILN_ERR_INVALID_ARGUMENT &&
               op_vfx_set_live_capacity(100, 4097) == KILN_ERR_INVALID_ARGUMENT,
@@ -419,10 +426,10 @@ void trim() {
     check(lines("assets: mod.b: 200 effect(s) not loaded: the game's effect table has room for 473 and 23 are left. The rest of the mod works.") == 1 &&
               lines("not loaded") == 1 && !lines("refused"),
           "one line for the left-out mod, none per effect");
-    check(kiln::boot::g_faults.size() == 200 && fault("mod.b", vk(30000), "exceeds capacity"),
-          "only the left-out mod's effects are reported to kiln.boot");
+    check(kiln::boot::g_faults.size() == 1 && fault("mod.b", vk(30000), "200 effect(s) not loaded"),
+          "only the left-out mod is reported to kiln.boot, once: the core writes a line per report");
     hook_list(); listed();
-    check(lines("not loaded") == 1 && kiln::boot::g_faults.size() == 200, "and only once");
+    check(lines("not loaded") == 1 && kiln::boot::g_faults.size() == 1, "and only once");
 }
 struct Room {
     uint32_t answer = 4096;
@@ -563,7 +570,7 @@ int main(int argc, char** argv) {
 #ifndef KILN_ASSETS_VFX_BASELINE
     if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
-                                          mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 :
+                                          mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : mode == "server" ? vfx_start_capacity(false, 0) :
                                           mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode == "held" ||
                                                   mode.rfind("room", 0) == 0 ? 2048 : 1576);
 #endif
@@ -585,6 +592,7 @@ int main(int argc, char** argv) {
     else if (mode == "provenance-retry") provenance_retry();
     else if (mode == "listed-stock") listed_stock();
     else if (mode == "live-full") live_full();
+    else if (mode == "server") server();
     else if (mode == "trim") trim();
     else if (mode == "room") room(4096);
     else if (mode == "room-stock") room(2048);

@@ -43,7 +43,7 @@ uint32_t g_off_reason = 0;
 uint32_t g_live = 0, g_game = 0;  // the last live reading and the game's own VFX; 0: not known
 kiln::MidHook2 g_hook;
 std::atomic<bool> g_resources{false};  // the game's resources are starting: from then on nothing is written or undone
-std::atomic<bool> g_read{false};       // this renderer's table was read
+std::atomic<uintptr_t> g_read{0};      // the VFX system at state 0 whose table was read
 std::atomic<const KilnHooksApi*> g_hooks{nullptr};
 std::atomic<uintptr_t> g_state_offset{0};
 
@@ -119,6 +119,7 @@ void read_live(uintptr_t sys) {
         s = g_start;
         HookCode code(s);
         limit = live_limit(read_table(code, sys, g_fields));
+        if (limit > kStockResources) limit = std::max(kStockResources, std::min(limit, code_records(code)));
         // For tests: a smaller table than the game has, never a larger one.
         if (const char* env = std::getenv("KILN_VFX_TEST_LIVE_LIMIT"))
             if (const unsigned long n = std::strtoul(env, nullptr, 10); n && n < limit) limit = static_cast<uint32_t>(n);
@@ -137,19 +138,23 @@ void read_live(uintptr_t sys) {
 }
 
 // The entry of VfxInitResources, which the game calls every frame with the VFX system in rcx: state 0 is a system whose
-// table is built and still empty. Every other state returns at once.
+// table is built and still empty. Every other state returns at once. A state that cannot be read counts as 0: the reading
+// then answers the stock number, and what does not fit it is left out with a line instead of in silence.
 void on_init(KilnRegisters& r) {
     g_resources.store(true, std::memory_order_relaxed);
     const KilnHooksApi* hooks = g_hooks.load(std::memory_order_acquire);
     const uintptr_t offset = g_state_offset.load(std::memory_order_relaxed);
+    const uintptr_t sys = r.rcx;
+    if (!hooks || !offset || !sys) return;
     uint8_t state = 0;
-    if (!hooks || !offset || !r.rcx || hooks->read(r.rcx + offset, &state, sizeof state) != KILN_OK) return;
-    if (state != 0) {
-        g_read.store(false, std::memory_order_relaxed);
+    if (hooks->read(sys + offset, &state, sizeof state) != KILN_OK) state = 0;
+    if (state != 0) {  // this system is past its listing: a later one at the same address is read again
+        uintptr_t was = sys;
+        if (g_read.load(std::memory_order_relaxed) == sys) g_read.compare_exchange_strong(was, 0);
         return;
     }
-    if (g_read.exchange(true)) return;
-    read_live(r.rcx);
+    if (g_read.exchange(sys) == sys) return;
+    read_live(sys);
 }
 
 void KILN_CALL on_resources(void*) { g_resources.store(true); }
@@ -261,7 +266,7 @@ void reset_for_test() {
     g_off_reason = g_live = g_game = 0;
     g_hook = {};
     g_resources = false;
-    g_read = false;
+    g_read = 0;
     g_hooks = nullptr;
     g_state_offset = 0;
 }

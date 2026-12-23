@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:911"
+          "at": "native/services/vfx/boot.cpp:913"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:911",
-        "native/services/vfx/boot.cpp:1781"
+        "native/services/vfx/boot.cpp:913",
+        "native/services/vfx/boot.cpp:1805"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -106,8 +106,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1780",
+        "native/services/vfx/boot.cpp:912",
+        "native/services/vfx/boot.cpp:1804",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -130,7 +130,7 @@
         {
           "symbol": "caps/VfxInitResources",
           "mode": "observe",
-          "at": "native/services/vfx/expand_runtime.cpp:189"
+          "at": "native/services/vfx/expand_runtime.cpp:194"
         }
       ],
       "writes": [
@@ -156,7 +156,7 @@
       ],
       "evidence": [
         "native/services/vfx/expand_runtime.cpp:80-90",
-        "native/services/vfx/expand_runtime.cpp:213-241"
+        "native/services/vfx/expand_runtime.cpp:218-246"
       ],
       "confidence": "guess",
       "note": "static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"

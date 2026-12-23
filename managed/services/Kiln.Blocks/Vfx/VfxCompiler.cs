@@ -133,8 +133,7 @@ internal static partial class Compiler
     {
         if (_answer is { } answer) return BuildWithAnswer(ctx, low, name, blockJson, guid, answer);
         var mod = ctx.Mod;
-        var status = VfxNative.BuildStatusJson();
-        if (status == null)
+        if (StartRefusals(mod) is not { } refused)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
             var count = Blocks.AllMods.Sum(m => m.Handles.Values.Count(h => h is BlockHandle<VfxBlock> && h.Name != name));
@@ -142,7 +141,7 @@ internal static partial class Compiler
                 throw new BlockError(ctx.Block, null, $"over the game's limit: it has room for {VfxRoom} new VFX across all mods, and {count} are defined already. A client refuses a whole mod that does not fit");
             return VfxBlockStatus.NotHere;
         }
-        foreach (var refused in VfxRefusals(status, mod.Id)) throw new BlockError(ctx.Block, null, refused);
+        if (refused.Count > 0) throw new BlockError(ctx.Block, null, refused[0]);
 
         var document = $"{{\"format\":1,\"mod\":{JsonSerializer.Serialize(mod.Id)},\"dir\":{JsonSerializer.Serialize(BlocksBridge.ModDirectory(mod.Id))},\"vfx\":{{{JsonSerializer.Serialize(name)}:{blockJson}}}}}";
         var report = VfxNative.DefineJson(document, mod.Owner) ?? "";
@@ -155,9 +154,7 @@ internal static partial class Compiler
         if (result == VfxBlockStatus.Pending)
             low.AfterCommit(() =>
             {
-                // a block the mod's baked file has: every start builds the baked one, so the author needs a rebuild, not a restart
-                var (text, toast) = VfxNative.PendingNote("vfx", name, mod.Id,
-                    VfxNative.BakedNames(BlocksBridge.ModDirectory(mod.Id), mod.Id).Contains($"vfx/{name}"));
+                var (text, toast) = VfxNative.PendingNote("vfx", name, mod.Id, IsBaked(mod, $"vfx/{name}"));
                 lock (mod.Warnings)
                     if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);
                 mod.ReportDirty = true;
@@ -167,13 +164,23 @@ internal static partial class Compiler
         return result;
     }
 
-    /// <summary>What the start's build refused of a mod, which reads the same to an author whichever block they look at: over a limit, or a manifest that does not fit.</summary>
-    internal static IEnumerable<string> VfxRefusals(string statusJson, string mod)
+    /// <summary>What the start's build refused of a mod, which reads the same to an author whichever block they look at: over a limit, or a manifest that does not fit.
+    /// Null: there is no builder on this side. The build is over before mods load, so the first block of a load asks for all of its mod.</summary>
+    private static IReadOnlyList<string>? StartRefusals(ModBlocks mod)
     {
-        if (JsonNode.Parse(statusJson)?["refusedMods"] is not JsonArray refused) yield break;
-        foreach (var x in refused)
-            if (x?.GetValue<string>() is { } text && text.StartsWith(mod + ":", StringComparison.Ordinal)) yield return text;
+        if (mod.VfxRefused is { } known) return known;
+        if (VfxNative.BuildStatusJson() is not { } text) return null;
+        var status = JsonNode.Parse(text);
+        var refused = new List<string>();
+        foreach (var x in status?["refusedMods"] as JsonArray ?? [])
+            if (x?.GetValue<string>() is { } why && why.StartsWith(mod.Id + ":", StringComparison.Ordinal)) refused.Add(why);
+        if (status?["fingerprint"] != null) mod.VfxRefused = refused;  // the report of a build (set_status in boot.cpp), not an empty one
+        return refused;
     }
+
+    // Whether the mod's baked file has a block ("vfx/<name>", "materials/<name>"): every start builds the baked one, so its author needs a rebuild, not a restart.
+    private static bool IsBaked(ModBlocks mod, string block) =>
+        (mod.VfxBaked ??= VfxNative.BakedNames(BlocksBridge.ModDirectory(mod.Id), mod.Id)).Contains(block);
 
     /// <summary>The builder's report on one block (docs/kiln/services/vfx-cook.md): its status, or what is wrong by field.</summary>
     internal static (VfxBlockStatus Status, (string? Field, string Text)? Problem, List<string> Warnings) ReadVfxReport(string report, string name, Guid guid)

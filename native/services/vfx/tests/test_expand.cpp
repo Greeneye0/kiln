@@ -328,6 +328,20 @@ void test_read_table() {
     check(live_limit(read_table(s, 0, fields)) == 2048, "no system");
 }
 
+// What the system does not keep: the records allocated and the records initialised, from the constructor's code.
+void test_code_records() {
+    Fake f;
+    check(code_records(f) == 2048, "the stock code makes 2,048 records");
+    Handles handles{};
+    check(apply(f, false, handles).status == Status::installed && code_records(f) == 4096, "Kiln's makes 4,096");
+    f.poke(kOperands[2], 0x800);
+    check(code_records(f) == 2048, "a loop that fills 2,048 of them");
+    f.poke(kOperands[2], 0x1000), f.poke(kOperands[0], 0x60000);
+    check(code_records(f) == 2048, "memory for 2,048 of them");
+    f.symbols.erase("caps/VfxTableAllocationSite");
+    check(code_records(f) == 0, "a site that does not resolve");
+}
+
 }  // namespace
 
 int main() {
@@ -337,6 +351,7 @@ int main() {
     test_write_and_undo_fail();
     test_live_limit();
     test_read_table();
+    test_code_records();
     std::printf("vfx expansion: %d passed, %d failed\n", passes, failures);
     return failures != 0;
 }

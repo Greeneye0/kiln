@@ -427,6 +427,33 @@ static void test_larger_table(const fs::path& base) {
     check(g.readiness == KILN_CAPACITY_VALID && g.capacity == 2048 && g.kiln_used == 437 && g.reserved == 0 && available(g) == 0,
           "what the game holds is what is counted: 0 left");
 
+    // the map's limit says 4,096 and the rest of the table 2,048: what kiln.assets lists up to is what a mod reads
+    fresh_root(base);
+    ledger::Boot h = boot_of("big", 100, 4096, 1611);
+    h.growable = 4096;
+    ledger::boot(h);
+    ledger::set_table(2048);
+    ledger::set_growable(0);
+    ledger::observe(seen_of(h, 4096));
+    const auto s = budget();
+    check(s.readiness == KILN_CAPACITY_VALID && s.capacity == 2048 && !(s.flags & KILN_CAPACITY_EXPANDED) && available(s) == 337,
+          "a table that failed its check: Capacity is what fits it, Expanded false (" + std::to_string(s.capacity) + ")");
+    size_t taken = 0;
+    for (uint32_t i = 0; i < 340; ++i)
+        taken += define(request("big", "m" + std::to_string(i), 20000 + i, i, KILN_DEFINE_ALLOW_NEXT_START)).r.disposition ==
+                 KILN_DEFINITION_ACCEPTED_NEXT_START;
+    check(taken == 337 && available(budget()) == 0, "and no more than that is accepted (" + std::to_string(taken) + ")");
+
+    // another loader's table of 8,192: mods get up to 4,096 of it, and one it filled past that reads 0 left, not null
+    fresh_root(base);
+    ledger::Boot o = boot_of("fxmod", 0, 2048, 1611);
+    ledger::boot(o);
+    ledger::set_table(4096);
+    ledger::observe(seen_of(o, 8192));
+    check(budget().capacity == 4096 && (budget().flags & KILN_CAPACITY_EXPANDED) && available(budget()) == 2485, "another loader's table of 8,192");
+    ledger::observe(seen_of(o, 8192, 3000));
+    check(budget().readiness == KILN_CAPACITY_VALID && available(budget()) == 0, "which it filled past 4,096 itself: 0 left");
+
     // before the first reading, define counts kiln.assets' own keys as fits_now does
     fresh_root(base);
     ledger::Boot r = boot_of("fxmod", 0, 1575 + 5 + 1);

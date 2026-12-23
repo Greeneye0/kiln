@@ -33,6 +33,7 @@
 #include "services/kiln_worldtables.h"
 #include "texture_rgba.h"
 #include "texture_layout.h"
+#include "vfx_preflight.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -1656,9 +1657,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!game_dir.empty() && (fs::exists(original, ec) || ec)) archive = original;
     int64_t capacity = 0;
     constexpr char cap_name[] = "caps/vfx.map_limit_request";
-    if (api->constant(KilnStr{cap_name, sizeof cap_name - 1}, &capacity) != KILN_OK || capacity <= 0 || capacity > (1 << 20))
-        capacity = 2048;
-    vfx_preflight_start(archive.wstring(), static_cast<uint32_t>(capacity));
+    if (api->constant(KilnStr{cap_name, sizeof cap_name - 1}, &capacity) != KILN_OK) capacity = 0;
+    vfx_preflight_start(archive.wstring(), vfx_start_capacity(g_client, capacity));
     if (!bi.hooks_enabled) {
         LOGI("assets: hooks disabled (safe idle); service unavailable");
         // still publish the table so managed code sees "unavailable" cleanly via each op's checks

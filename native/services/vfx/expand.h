@@ -43,6 +43,7 @@ inline constexpr std::array<Site, kSiteCount> kSites{{
     {"record capacity", "caps/VfxTableAllocationSite", 0x2d, "caps/vfx.table_capacity", kStockResources, kExpandedResources},
     {"map request", "caps/VfxMapReserveSite", 0x13, "caps/vfx.map_limit_request", kStockResources, kExpandedResources},
 }};
+inline constexpr size_t kRecordBytesSite = 0, kInitLoopSite = 2;
 using Handles = std::array<KilnHandle, kSiteCount>;
 
 // What the writer and the reader need of the game. Every member answers false for "did not happen".
@@ -94,6 +95,9 @@ Table read_table(Code& code, uintptr_t sys, const Fields& fields);
 // What the game may be given: the smallest of count limit, record capacity, pending bits and map slots less one, at most
 // kExpandedResources. kStockResources when a pointer is null, the table and its alias differ, or a field reads as nothing.
 uint32_t live_limit(const Table& table);
+// The records the constructor's code allocates and initialises, whichever are fewer. The system keeps neither number, so a
+// table larger than the stock one is checked against its code too. 0: a site does not resolve or cannot be read.
+uint32_t code_records(Code& code);
 
 }  // namespace expansion
 }  // namespace kvx

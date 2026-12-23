@@ -68,6 +68,13 @@ inline bool read_vfx_census(const std::filesystem::path& path, VfxKeys* out, std
     return true;
 }
 
+// The admission limit of a start: the count limit in the game's code (0: this build does not say). A dedicated server has no
+// VFX system and no such code; it takes what a client's larger table can hold, or it would refuse content its clients have.
+inline uint32_t vfx_start_capacity(bool client, int64_t in_code) {
+    if (in_code > 0 && in_code <= (1 << 20)) return static_cast<uint32_t>(in_code);
+    return client ? 2048 : 4096;
+}
+
 // The caller safely copies the original list first. Preserve all distinct original/other-loader keys. The additions go in
 // by whole groups: one that does not fit the room left is left out and the next one is tried. False if any was.
 // No store lock/ReadGuard inversion.

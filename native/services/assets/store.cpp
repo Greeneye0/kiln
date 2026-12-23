@@ -957,10 +957,8 @@ void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, cons
 }
 
 void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods, uint32_t room, uint32_t left) {
-    std::vector<ResourceOmission> reports;
     struct Line {
-        KilnOwner owner;
-        std::string mod;
+        ResourceOmission first;  // stands for the mod: one line here and one fault to kiln.boot, not one per effect
         size_t effects;
     };
     std::vector<Line> lines;
@@ -968,26 +966,27 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
         StoreLock lock;
         drain_retired_locked();
         for (const std::vector<ResourceRegistration>& regs : mods) {
-            const size_t before = reports.size();
-            queue_current_locked(regs, "actual merged VFX enumeration exceeds capacity", &reports);
-            if (reports.size() == before) continue;  // said already, or gone since
-            for (size_t i = before; i < reports.size(); ++i) reports[i].quiet = true;
-            lines.push_back({reports[before].owner, reports[before].mod, regs.size()});
+            std::vector<ResourceOmission> reports;
+            queue_current_locked(regs, "the game's effect table is full", &reports);
+            if (reports.empty()) continue;  // said already, or gone since
+            reports.front().quiet = true;
+            lines.push_back({std::move(reports.front()), regs.size()});
         }
     }
-    for (const Line& l : lines) {
-        std::string who = l.mod, label;
+    for (Line& l : lines) {
+        std::string who = l.first.mod, label;
         if (who.empty()) {
             Served sv;
-            sv.owner = l.owner;
+            sv.owner = l.first.owner;
             who = vfx_mod_of(sv).mod;
         }
-        if (who.empty()) who = owner_mod(l.owner, &label);
-        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(l.owner));
-        LOGW("assets: %s: %zu effect(s) not loaded: the game's effect table has room for %u and %u are left. The rest of the mod works.",
-             who.c_str(), l.effects, room, left);
+        if (who.empty()) who = owner_mod(l.first.owner, &label);
+        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(l.first.owner));
+        l.first.why = std::to_string(l.effects) + " effect(s) not loaded: the game's effect table has room for " + std::to_string(room) +
+                      " and " + std::to_string(left) + " are left";
+        LOGW("assets: %s: %s. The rest of the mod works.", who.c_str(), l.first.why.c_str());
+        report_resource_omission(l.first);
     }
-    publish_omissions(reports);
 }
 
 void vfx_required_mods(std::set<std::string> mods) {

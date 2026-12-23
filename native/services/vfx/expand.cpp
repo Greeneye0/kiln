@@ -118,4 +118,12 @@ uint32_t live_limit(const Table& t) {
     return static_cast<uint32_t>(std::min<uint64_t>(smallest, kExpandedResources));
 }
 
+uint32_t code_records(Code& code) {
+    std::array<uintptr_t, kSiteCount> at{};
+    uint32_t bytes = 0, loop = 0;
+    if (resolve(code, at) || !code.read(at[kRecordBytesSite], &bytes, sizeof bytes) || !code.read(at[kInitLoopSite], &loop, sizeof loop))
+        return 0;
+    return std::min(bytes / kRecordBytes, loop);
+}
+
 }  // namespace kvx::expansion

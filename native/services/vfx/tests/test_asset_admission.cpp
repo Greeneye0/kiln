@@ -51,14 +51,14 @@ std::vector<kvb::ModInput> mods_with(uint32_t blocks) {
     m.documents.emplace_back("blocks/other.json", "[]");
     return {m};
 }
-bool ask_case(uint32_t blocks, int asked, uint32_t admission) {
+bool ask_case(uint32_t blocks, int asked, uint32_t admission, uint32_t archive = 1611) {
     KilnAssetsVfxApi api{};
     api.budget = &fake_budget, api.set_capacity = &fake_set;
     expansion::g_asked = g_set = 0;
     g_capacity = 2048;
     ledger::Boot b;
     b.admission = 2048, b.game_vfx = 1611;
-    ask_room(mods_with(blocks), &api, 1, &b);
+    ask_room(mods_with(blocks), archive, &api, 1, &b);
     if (expansion::g_asked == asked && g_set == asked && b.admission == admission) return true;
     std::fprintf(stderr, "FAIL: %u blocks: asked %d time(s), admission %u\n", blocks, expansion::g_asked, b.admission);
     return false;
@@ -68,13 +68,16 @@ bool ask_case(uint32_t blocks, int asked, uint32_t admission) {
 int main() {
     if (!ask_case(437, 0, 2048) || !ask_case(438, 1, 4096)) return 1;
     if (kvx::expansion::g_need != 2049) return std::fprintf(stderr, "FAIL: need %u\n", kvx::expansion::g_need), 1;
+    // another loader added 40 effects to the archive: they need room too; an archive that says less changes nothing
+    if (!ask_case(397, 0, 2048, 1651) || !ask_case(398, 1, 4096, 1651) || kvx::expansion::g_need != 2049 || !ask_case(437, 0, 2048, 0))
+        return std::fprintf(stderr, "FAIL: another loader's effects are not counted\n"), 1;
     kvx::expansion::g_answer = 2048;  // no larger table here: the cook admits against the stock one
     ledger::Boot off;
     off.admission = 2048, off.game_vfx = 1611;
     KilnAssetsVfxApi api{};
     api.budget = &fake_budget, api.set_capacity = &fake_set;
     g_set = 0, g_capacity = 2048;
-    ask_room(mods_with(438), &api, 1, &off);
+    ask_room(mods_with(438), 1611, &api, 1, &off);
     if (g_set || off.admission != 2048) return std::fprintf(stderr, "FAIL: a stock answer changed the admission\n"), 1;
     std::puts("PASS VFX room: 437 blocks ask for none, 438 ask once, a stock answer changes nothing");
 

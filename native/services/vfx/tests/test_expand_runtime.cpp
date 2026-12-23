@@ -39,9 +39,11 @@ constexpr uintptr_t kImage = 0x140000000, kSys = 0x600000000, kFrom = kImage + 0
 constexpr uintptr_t kMapSite = kImage + 0x19b873, kTableSite = kImage + 0x19b8ac, kPendingSite = kImage + 0x19b9f2;
 constexpr uintptr_t kInit = kImage + 0x1b0ed0;
 constexpr int64_t kState = 0x1b00;  // where this test's VFX system keeps its initialisation state
+constexpr size_t kSysBytes = 0x2200;
+constexpr uintptr_t kSecond = kSys + kSysBytes;  // another renderer's VFX system
 
 struct World {
-    std::vector<uint8_t> code = std::vector<uint8_t>(0x300, 0xcc), sys = std::vector<uint8_t>(0x2200, 0);
+    std::vector<uint8_t> code = std::vector<uint8_t>(0x300, 0xcc), sys = std::vector<uint8_t>(2 * kSysBytes, 0);
     std::map<std::string, uintptr_t> symbols{{"caps/VfxMapReserveSite", kMapSite},
                                              {"caps/VfxTableAllocationSite", kTableSite},
                                              {"caps/VfxPendingResizeSite", kPendingSite},
@@ -60,6 +62,7 @@ struct World {
     bool internal_hooks = true, assets_vfx = true, resources_started = false, hook_refused = false, held = false, guard = true;
     KilnMidFn mid = nullptr;
     void* mid_user = nullptr;
+    bool state_unreadable = false;
     uintptr_t mid_target = 0;
     uint32_t (*room)(void*, uint32_t) = nullptr;
     void* room_user = nullptr;
@@ -95,6 +98,7 @@ struct World {
 std::string s_of(KilnStr s) { return std::string(s.ptr, s.len); }
 
 KilnResult read_mem(uintptr_t a, void* out, size_t n) {
+    if (w.state_unreadable && a == kSys + kState) return KILN_ERR_NOT_FOUND;
     const uint8_t* p = w.at(a, n);
     if (!p) return KILN_ERR_NOT_FOUND;
     std::memcpy(out, p, n);
@@ -227,21 +231,24 @@ void start(bool enabled = true) {
 }
 
 // What the game's VFX system holds, as the constructor leaves it for a table of n.
-void table(uint32_t n) {
-    const auto field = [](size_t offset, uint64_t v, size_t size) { std::memcpy(w.sys.data() + offset, &v, size); };
+void table(uint32_t n, uintptr_t sys = kSys) {
+    const auto field = [sys](size_t offset, uint64_t v, size_t size) { std::memcpy(w.sys.data() + (sys - kSys) + offset, &v, size); };
     field(0x1c28, n, 4), field(0x1c40, n, 8), field(0x2100, n, 8), field(0x1be8, 2 * n, 8);
     field(0x1c38, 0xabc000, 8), field(0x2118, 0xabc000, 8);
 }
 
+// One of the five values as the constructor's code has it now.
+void code_value(uintptr_t at, uint32_t v) { std::memcpy(w.at(at, sizeof v), &v, sizeof v); }
+
 // One call of VfxInitResources with the system in state `state`.
-void frame(uint8_t state) {
+void frame(uint8_t state, uintptr_t sys = kSys) {
     if (!w.mid) {
         check(false, "no read is installed");
         return;
     }
-    w.sys[kState] = state;
+    w.sys[(sys - kSys) + kState] = state;
     KilnRegisters r{};
-    r.rcx = kSys;
+    r.rcx = sys;
     w.mid(&r, w.mid_user);
 }
 
@@ -316,6 +323,56 @@ void test_live_check_fails() {
               has(w.text, "holds 2048, the next start can hold 2048"),
           "the row says so: " + w.text);
     check(logged("the larger effect table is off") && logged("room for 437 mod effects"), "and so does the log");
+}
+
+// A second renderer is read on its own, also while the first is still waiting for its lists.
+void test_two_renderers() {
+    fresh();
+    start();
+    ex::room_for(2500);
+    table(4096), table(2048, kSecond);
+    frame(0);
+    frame(0, kSecond);
+    check(w.live == std::vector<uint32_t>{4096, 2048}, "the second renderer's own table is what its list is cut to");
+    frame(0, kSecond);
+    check(w.live.size() == 2, "each once");
+    frame(2);  // the first is ready; the second still waits
+    frame(0, kSecond);
+    check(w.live.size() == 2, "another renderer past its listing changes nothing");
+}
+
+// The state byte cannot be read: the table is still answered for, so what is left out has its line.
+void test_state_unreadable() {
+    fresh();
+    start();
+    table(2048);
+    w.state_unreadable = true;
+    frame(0);
+    frame(0);
+    check(w.live == std::vector<uint32_t>{2048} && w.read.size() == 1, "read once, as a system that has not listed yet");
+}
+
+// Another module changed the constructor's code after Kiln, or before it: no more is listed than the records it makes, although
+// the system says 4,096 everywhere.
+void test_code_changed() {
+    for (const uintptr_t at : {kTableSite + 0x22, kTableSite + 0x01}) {
+        fresh();
+        start();
+        check(ex::room_for(2500) == kExpandedResources, "written");
+        code_value(at, at == kTableSite + 0x22 ? 0x800 : 0x60000);
+        table(4096);
+        frame(0);
+        check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, true}} && ex::growable() == 0,
+              "a value put back after Kiln: the table counts as the stock one, and as a failed check");
+    }
+    fresh();  // another loader's own table of 4,096, there before Kiln
+    for (const uintptr_t at : {kPendingSite + 0x0a, kTableSite + 0x22, kTableSite + 0x2d, kMapSite + 0x13}) code_value(at, 0x1000);
+    code_value(kTableSite + 0x01, 0xc0000);
+    start();
+    check(ex::room_for(2500) == kStockResources && w.patches() == 0, "a table another loader made is not written over");
+    table(4096);
+    frame(0);
+    check(w.live == std::vector<uint32_t>{4096} && w.read == std::vector<std::pair<uint32_t, bool>>{{4096, false}}, "and is used as it is");
 }
 
 void test_env_lowers_only() {
@@ -441,6 +498,9 @@ int main() {
     test_no_internal_hooks();
     test_not_needed();
     test_live_check_fails();
+    test_two_renderers();
+    test_state_unreadable();
+    test_code_changed();
     test_env_lowers_only();
     test_late();
     test_off();

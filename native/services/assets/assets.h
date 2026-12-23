@@ -654,8 +654,8 @@ struct VfxMod {
     bool required = false;
 };
 VfxMod vfx_mod_of(const Served& sv);
-// Mods left out of the game's list because the table is full, each as the registrations not listed: one line per mod and
-// each registration's activation fault. `room`: the slots mods have; `left`: those still free.
+// Mods left out of the game's list because the table is full, each as the registrations not listed: one line and one
+// activation fault per mod. `room`: the slots mods have; `left`: those still free.
 void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods, uint32_t room, uint32_t left);
 
 std::string api_path(int kind);
