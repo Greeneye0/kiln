@@ -51,6 +51,26 @@ creature room: almost full: 126 action sequences left of the 1,926 the game leav
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
 what each mod uses, up to 12 by name; so does the refusal of a definition that comes after the world's first count.
 
+**Action sequences grow** (since 0.2.0-dev.33.29, not tried in a running game yet). The game makes each world's action
+sequence map for its own sequences with half of it free (2,170 on Patch #2: 8,192 slots, 1,926 for mods). When mods need
+more, Kiln grows it the way it grows the perk list ([perk room](#perk-and-buff-clones)): at its step of that world it has
+the game build a map at least twice as big with the game's own memory, copies every entry, checks that the game finds
+each one and swaps it in; the old arrays are freed a step later by the game's own destroy. Mods that fit get the game's
+own map, unchanged. A sequence defined at another moment (a mod's `OnLoad`, the content sync) is `waiting` and registers
+at the world's next step; player animations too. `kiln.log`: "the server world's action sequence list grew from 8192 to
+16384 slots: room for 8192 action sequences, 4096 now (2170 of the game's own) …".
+
+Where the map grows, sequences never run out: the line reads "…; mods use 2,400 action sequences (…); Kiln makes the list
+bigger when they need more", there is no warning for them, and the budget's capacity is what the map can grow to
+(8,388,608), with `Expanded` once it has grown. **Where it does not** (a game build whose map Kiln has not verified,
+`{"expandedRoom": false}` in `kiln/config/content.json`, or a map something else has rewritten) the game's room stays:
+the line and the warning above count it, a sequence past it is refused with the reason, and the capability row
+`gamedata.sequence_room` says why. **Joining:** a player whose Kiln cannot grow the map (an older Kiln, a game build
+Kiln has not verified, the switch off) and meets more sequences than the game's room does not get all of them: their
+`kiln.log` names each one that did not fit, and where the server adds buffs the join is refused with that reason. A
+joining player's weapon moves that only the server has, arriving while the list still has to grow, can stay the base
+weapon's until the server sends its content again.
+
 **Every mod's share**: `/kiln.templates` in the chat (admins).
 
 **For mods**: `Content.Templates.GetCreatureBudget()` and `Content.Sequences.GetCreatureBudget()` give a
