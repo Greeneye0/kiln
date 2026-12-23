@@ -795,7 +795,9 @@ copies files: it never links or runs an engine's code.
   `verified-only` follows consent for the unverified session. `never` disables native mods (state `policy`).
 - Enabled precedence: a profile entry with `enabled: false` wins, then `<configDir>/native.json`
   `mods.<id>.enabled`, then native.json `enabled`.
-- `<configDir>/native.json` = `{"format": 1, "mods": {"<id>": {"enabled": false}}}`, written by the launcher.
+- `<configDir>/native.json` = `{"format": 1, "mods": {"<id>": {"enabled": false}}}`, written by the launcher. An activation
+  leaves the file alone when the profile lists no native mod; else it adds the profile's switches and keeps every other
+  entry with a true or false `enabled` (comments go).
 - Results: `state/native.json` (5.9).
 
 ### 5.5 Config schema snapshots `<configDir>/.schema/<file>.json`
@@ -1304,8 +1306,10 @@ Deactivate: move `profile.json` to `kiln/backups/profile-<ts>.json`, clear `[pro
    flow (`modpack_inspect`/`modpack_install` with `{path}`). A modpack folder is skipped ("drop its zip").
 4. `library::import` the rest; every entry imported or already there is added to the profile, enabled: new, or
    replacing another version of the same id, or switching a disabled entry on (`changes`, with what each replaced).
-5. "My mods": `profile::create`, `dropins` every kind (what the legacy layout loaded still loads), activated
-   (activation flow). A failed activation removes it.
+5. "My mods": `profile::create`, `dropins` every kind (what the legacy layout loaded still loads), a copy of
+   `<game>/kiln/config` as its `config/` (the settings the game read without a profile; the originals stay; a link's
+   target is copied, a link to nothing or back up its own path is left out), activated (activation flow). A failed copy
+   or activation removes it. No other new profile takes `kiln/config` along.
 6. Save the profile; each entry that replaced another version of the same mod keeps that version for a roll back (dev.29,
    `kiln_manage::kept`: with a copy of the settings its game-folder copies hold now, before the placement below carries
    them over; `keepVersions` in `settings.json`; not when the Library's disk would then have less free than

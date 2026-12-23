@@ -415,34 +415,68 @@ fn active_here(dirs: &DataDirs, install: &GameInstall) -> Result<std::result::Re
     }
 }
 
+/// What `path` leads to, links followed, as the game opens it. None: nothing is there (a link to nothing, a link to
+/// itself), so the game reads nothing there either.
+fn behind(path: &Path) -> Result<Option<std::fs::Metadata>> {
+    #[cfg(unix)]
+    const LINK_LOOP: i32 = libc::ELOOP;
+    #[cfg(windows)]
+    const LINK_LOOP: i32 = windows_sys::Win32::Foundation::ERROR_CANT_RESOLVE_FILENAME as i32;
+    match std::fs::metadata(path) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+            || e.raw_os_error() == Some(LINK_LOOP) => Ok(None),
+        Err(e) => Err(crate::util::io_at(path, "reading")(e)),
+    }
+}
+
+/// Copies a settings folder with what its links (symlinks, junctions) lead to: the copy holds plain files and folders
+/// only. (`util::copy_tree` refuses links; here that would keep a player whose settings work out of the launcher.)
+/// `way`: the real paths of the folders being copied and of the copy itself. One of them met again is a loop and is
+/// left out. So is what is neither a file nor a folder (a pipe): opening it could wait forever.
+fn copy_settings(from: &Path, to: &Path, way: &mut Vec<PathBuf>) -> Result<()> {
+    let real = crate::data_folder::canonical(from);
+    if way.contains(&real) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to).map_err(crate::util::io_at(to, "creating"))?;
+    way.push(real);
+    for e in std::fs::read_dir(from).map_err(crate::util::io_at(from, "reading"))? {
+        let e = e.map_err(crate::util::io_at(from, "reading"))?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        match behind(&src)? {
+            Some(m) if m.is_dir() => copy_settings(&src, &dst, way)?,
+            Some(m) if m.is_file() => {
+                std::fs::copy(&src, &dst).map_err(crate::util::io_at(&src, "copying"))?;
+            }
+            _ => {}
+        }
+    }
+    way.pop();
+    Ok(())
+}
+
 /// Copies the game's `kiln/config` (key bindings, HUD layout, the mods' settings, which native mods are off) into
 /// `to`, the empty config folder of a new "My mods". A game without a profile reads `kiln/config`, a profile its own
-/// folder only: without this the player finds everything at its default. The originals stay. A link in it is refused
-/// (`util::copy_tree`), and so is the profile: its settings would be missing there.
+/// folder only: without this the player finds everything at its default. The originals stay.
 fn take_settings_along(install: &GameInstall, to: &Path) -> Result<()> {
     let from = install.path.join(crate::paths::game::CONFIG);
     let copy = || -> Result<()> {
-        match std::fs::metadata(&from) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(crate::util::io_at(&from, "reading")(e)),
+        if !behind(&from)?.is_some_and(|m| m.is_dir()) {
+            return Ok(());
         }
-        let copied = crate::util::copy_tree(&from, to);
+        let copied = copy_settings(&from, to, &mut vec![crate::data_folder::canonical(to)]);
         // a copy keeps a read-only mark: the settings must stay savable, and a half-made profile removable
         let writable = crate::util::make_tree_writable(to);
         copied?;
         writable?;
         crate::durable::flush_contents(to)
     };
-    copy().map_err(|e| {
-        let what = if e.code == ErrorCode::Refused { " Put the file or folder itself in the link's place." } else { "" };
-        Error {
-            message: format!("Kiln could not copy your settings from {} into the new profile \"{DEFAULT_PROFILE}\", so it \
-                was not made and the game still reads them where they are. {}.{what}", from.display(),
-                e.message.trim_end_matches('.')),
-            ..e
-        }
+    copy().map_err(|e| Error {
+        message: format!("Kiln could not copy your settings into a new profile ({}). Nothing changed: the game still uses \
+            your settings. Check that this file or folder opens and that the disk is not full, then start the launcher \
+            again.", e.message.trim_end_matches('.')),
+        ..e
     })
 }
 
@@ -452,7 +486,17 @@ fn take_settings_along(install: &GameInstall, to: &Path) -> Result<()> {
 fn create_default(dirs: &DataDirs, install: &GameInstall) -> Result<Target> {
     let made = profile::create(dirs, DEFAULT_PROFILE, None)?;
     let id = made.id.clone();
-    let undo = |e: Error| cleanup_created(dirs, install, &id, e);
+    // copy path mode puts a second copy into the game: with the profile gone, a later "My mods" would take it for newer
+    // settings. One that was there before is not ours to remove.
+    let in_game = install.path.join(crate::paths::game::COPY_PROFILES).join(&id);
+    let ours = std::fs::symlink_metadata(&in_game).is_err();
+    let undo = |e: Error| {
+        let e = cleanup_created(dirs, install, &id, e);
+        if ours && !dirs.profile(&id).exists() {
+            let _ = std::fs::remove_dir_all(&in_game);
+        }
+        e
+    };
     let mut p = made;
     // what loaded before (the legacy layout loads every drop-in folder) keeps loading
     p.dropins = ModKind::ALL.into_iter().filter(|k| *k != ModKind::Xhl).collect();

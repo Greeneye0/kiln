@@ -392,13 +392,16 @@ fn my_mods_takes_the_settings_the_game_read_without_a_profile() {
 }
 
 /// A drop makes "My mods" the same way. A native mod dropped with it has its switch written into `native.json`; the one
-/// the player turned off stays off.
+/// the player turned off stays off, whatever else kiln-core passes over in the file (a name that is no mod id, a switch
+/// that is not true or false, another format).
 #[test]
 fn a_first_drop_keeps_the_settings_and_the_native_mod_that_is_off() {
     let t = tmp("settings-drop");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0);
     let config = players_settings(&g);
+    put(&config, "native.json", br#"{ "format": "1", "mods": { "flight": { "enabled": false }, // no flying here
+        "Fly Mode": { "enabled": false }, "lamp": false, "glider": { "enabled": "no" } } }"#);
     let before = files(&config);
     let native = t.0.join("src/speed");
     put(&native, "native.json", br#"{ "format": 1, "id": "speed", "version": "1.0.0", "dlls": ["speed.dll"] }"#);
@@ -433,27 +436,107 @@ fn a_profile_that_exists_takes_no_settings() {
     assert_eq!(profile::list(&dirs).unwrap().len(), 1);
 }
 
-/// Settings that cannot be copied (a link out of the folder is not followed): no profile, the game keeps reading
-/// `kiln/config`, and the next start tries again.
+/// Links in `kiln/config`: the profile gets what the game reads through them, as plain files. A link to nothing is left
+/// out, and a link back up (to the settings, or to the folder the copy goes into) ends there.
 #[cfg(unix)]
 #[test]
-fn settings_that_cannot_be_copied_leave_no_profile() {
+fn linked_settings_come_along_as_plain_files() {
+    use std::os::unix::fs::symlink;
     let t = tmp("settings-link");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0);
     let config = players_settings(&g);
-    put(&t.0, "elsewhere/shared.json", b"{}");
-    std::os::unix::fs::symlink(t.0.join("elsewhere"), config.join("shared")).unwrap();
+    let mut want = files(&config);
+    let elsewhere = t.0.join("elsewhere");
+    put(&elsewhere, "hud.json", b"{ \"scale\": 2 }");
+    put(&elsewhere, "shared/deep/more.json", b"{}");
+    put(&dirs.root, "settings.json", b"{}");
+    symlink(elsewhere.join("hud.json"), config.join("hud.json")).unwrap();
+    symlink("../../../elsewhere/shared", config.join("shared")).unwrap();
+    // the same folder twice is no loop
+    symlink(elsewhere.join("shared"), config.join("emf/again")).unwrap();
+    symlink(t.0.join("gone"), config.join("gone.json")).unwrap();
+    symlink("itself.json", config.join("itself.json")).unwrap();
+    symlink(&config, elsewhere.join("shared/back")).unwrap();
+    symlink(&dirs.root, config.join("everything")).unwrap();
+    let pipe = std::process::Command::new("mkfifo").arg(config.join("pipe")).status().unwrap();
+    assert!(pipe.success());
+
+    assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap().created);
+    let kept = dirs.profile("my-mods").join("config");
+    let mut got = files(&kept);
+    let everything: Vec<String> = got.keys().filter(|k| k.starts_with("everything/")).cloned().collect();
+    assert!(everything.contains(&"everything/settings.json".to_string()), "{everything:?}");
+    assert!(!everything.iter().any(|k| k.contains("my-mods/config/")), "{everything:?}");
+    got.retain(|k, _| !k.starts_with("everything/"));
+    want.insert("hud.json".into(), b"{ \"scale\": 2 }".to_vec());
+    want.insert("shared/deep/more.json".into(), b"{}".to_vec());
+    want.insert("emf/again/deep/more.json".into(), b"{}".to_vec());
+    assert_eq!(got, want);
+    let mut pending = vec![kept.clone()];
+    while let Some(p) = pending.pop() {
+        let m = std::fs::symlink_metadata(&p).unwrap();
+        assert!(!m.file_type().is_symlink(), "{}", p.display());
+        if m.is_dir() { pending.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path())); }
+    }
+    // a change in the profile stays there, and the player's links are as they were
+    std::fs::write(kept.join("hud.json"), b"{}").unwrap();
+    assert_eq!(std::fs::read(elsewhere.join("hud.json")).unwrap(), b"{ \"scale\": 2 }");
+    assert_eq!(std::fs::read_link(config.join("shared")).unwrap(), Path::new("../../../elsewhere/shared"));
+}
+
+/// Settings that cannot be copied: no profile, the game keeps reading `kiln/config`, and the next start tries again.
+#[cfg(target_os = "linux")]
+#[test]
+fn settings_that_cannot_be_copied_leave_no_profile() {
+    let t = tmp("settings-unreadable");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    // a file whose read fails for root too (nothing is mapped at address 0)
+    std::os::unix::fs::symlink("/proc/self/mem", config.join("broken.json")).unwrap();
 
     let e = quick::ensure_default_with(&dirs, &g, false).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.message.starts_with("Kiln could not copy your settings from ") && e.message.contains("shared")
+    assert!(e.message.starts_with("Kiln could not copy your settings into a new profile (copying ") && e.message.contains("broken.json")
         && !e.message.contains("rollback failed"), "{}", e.message);
     assert!(profile::list(&dirs).unwrap().is_empty());
     assert!(!dirs.profile("my-mods").exists());
     assert!(!g.path.join("kiln/profile.json").exists());
 
-    std::fs::remove_file(config.join("shared")).unwrap();
+    std::fs::remove_file(config.join("broken.json")).unwrap();
+    assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap().created);
+    assert_eq!(files(&dirs.profile("my-mods").join("config")), files(&config));
+}
+
+/// An activation that fails after the copy takes every copy with it (read-only and linked files too) and nothing else,
+/// so the next try starts from what the player has then.
+#[cfg(unix)]
+#[test]
+fn a_failed_activation_removes_the_copied_settings_only() {
+    let t = tmp("settings-undo");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    put(&t.0, "elsewhere/shared.json", b"{}");
+    std::os::unix::fs::symlink(t.0.join("elsewhere"), config.join("shared")).unwrap();
+    let mut perms = std::fs::metadata(config.join("night-owl.json")).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(config.join("night-owl.json"), perms).unwrap();
+    let before = files(&config);
+    // refused after the settings are in the profile and in the game's copy of it
+    let stage = g.path.join("kiln/profile.json.tmp");
+    std::fs::create_dir_all(&stage).unwrap();
+
+    let e = quick::ensure_default_with(&dirs, &g, false).unwrap_err();
+    assert!(e.message.contains("staging path") && !e.message.contains("rollback failed"), "{}", e.message);
+    assert!(!dirs.profile("my-mods").exists());
+    assert!(!g.path.join("kiln/profiles/my-mods").exists());
+    assert_eq!(files(&config), before);
+    assert!(t.0.join("elsewhere/shared.json").is_file());
+
+    // the player removed a mod's settings meanwhile: they do not come back
+    std::fs::remove_dir(&stage).unwrap();
+    std::fs::remove_file(config.join("emf/beast.ini")).unwrap();
     assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap().created);
     assert_eq!(files(&dirs.profile("my-mods").join("config")), files(&config));
 }
