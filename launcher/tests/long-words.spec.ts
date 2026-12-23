@@ -1,5 +1,6 @@
 // Languages with longer words than English, in the smallest window (1024 x 640): a page's name stays whole beside its
-// buttons, the server list's buttons stay in their own column, and a dialog's buttons stay inside the dialog.
+// buttons, the server list's names are whole and its buttons stay in their own column, a dialog's buttons stay inside the
+// dialog, and the editor's level box keeps its label inside and room for a number.
 //   KILN_DEV_PORT=1521 bun x playwright test tests/long-words.spec.ts
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -44,6 +45,26 @@ for (const look of ["new", "classic"]) for (const lang of LANGS) {
     }));
     expect(over).toHaveLength(3);
     for (const px of over) expect(px).toBeLessThanOrEqual(0);
+    const names = await page.locator(".k-srow-actions").evaluateAll((all) => all.map((a) => {
+      const name = a.closest("[role=row]")!.querySelector(".k-name-id > :first-child")!;
+      return [name.textContent, name.scrollWidth - name.clientWidth];
+    }));
+    expect(names).toEqual([["Ember Isles", 0], ["Hollow Lab", 0], ["Frostwood", 0]]);
+  });
+
+  test(`${look} look, ${lang}: the editor's level box holds its label and a number`, async ({ page }) => {
+    await open(page, lang, `/?look=${look}#/editor`);
+    await page.getByRole("tab").nth(3).click();
+    const box = page.locator(".ke-know-level");
+    await expect(box).toBeVisible({ timeout: 15_000 });
+    const room = await box.evaluate((b) => {
+      const label = b.querySelector(".k-label")!, input = b.querySelector("input")!.getBoundingClientRect(), all = b.getBoundingClientRect();
+      return { over: label.scrollWidth - label.clientWidth, gap: input.left - label.getBoundingClientRect().right, input: input.width, inside: input.right <= all.right };
+    });
+    expect(room.over).toBeLessThanOrEqual(0);
+    expect(room.gap).toBeGreaterThanOrEqual(0);
+    expect(room.input).toBeGreaterThanOrEqual(59);
+    expect(room.inside).toBe(true);
   });
 
   test(`${look} look, ${lang}: a server's Mods page keeps its name whole`, async ({ page }) => {

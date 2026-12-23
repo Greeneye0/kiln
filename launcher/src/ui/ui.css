@@ -339,6 +339,7 @@
 /* a name with its id beside it, on one line */
 .k-name-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .k-name-id > :first-child { font-size: 18.5px; font-weight: 500; color: var(--k-text-0); flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.k-name-id > :only-child { max-width: 100%; }
 .k-name-id > .k-mono { font-size: 14px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* plain one-line rows (lists that are not tables) */

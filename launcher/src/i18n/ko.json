@@ -9483,7 +9483,7 @@
     "knowledge": {
       "noBlock": "이 세이브에는 지식 블록이 없습니다.",
       "search": "이름이나 id로 검색",
-      "above": "레벨 이상",
+      "above": "레벨 초과",
       "allLevels": "전체",
       "show": "표시",
       "filter": {

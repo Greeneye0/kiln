@@ -9483,7 +9483,7 @@
     "knowledge": {
       "noBlock": "このセーブデータには知識のブロックがありません。",
       "search": "名前または id で検索",
-      "above": "レベル以上",
+      "above": "このレベルより上",
       "allLevels": "すべて",
       "show": "表示",
       "filter": {

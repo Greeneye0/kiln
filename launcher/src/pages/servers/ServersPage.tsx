@@ -203,10 +203,10 @@ export default function ServersPage() {
     }
   };
   const names = Object.fromEntries(list.map((s) => [s.id, s.name]));
-  // a window under its default width: where a server runs is on its page, and the Kiln column keeps a version's room
+  // a window under its default width: where a server runs and its id are on its page, so its name, its state and its version have room
   const cols: Column<ServerRow>[] = [
-    { key: "name", header: t("servers.list.server"), width: narrow ? "minmax(150px, 1.35fr)" : "minmax(160px, 1.35fr)", sort: (a, b) => a.srv.name.localeCompare(b.srv.name), render: (r) => <NameId name={r.srv.name} id={r.srv.id} /> },
-    { key: "state", header: t("servers.list.state"), width: "minmax(180px, 1.15fr)", render: (r) => <StateCell row={r} now={now} since={stoppedSince(entries, r.srv.id)} /> },
+    { key: "name", header: t("servers.list.server"), width: narrow ? "minmax(130px, 1.35fr)" : "minmax(160px, 1.35fr)", sort: (a, b) => a.srv.name.localeCompare(b.srv.name), render: (r) => <NameId name={r.srv.name} id={narrow ? undefined : r.srv.id} /> },
+    { key: "state", header: t("servers.list.state"), width: narrow ? "minmax(204px, 1.15fr)" : "minmax(180px, 1.15fr)", render: (r) => <StateCell row={r} now={now} since={stoppedSince(entries, r.srv.id)} /> },
     { key: "players", header: t("servers.list.online"), width: "64px", align: "right", render: (r) => <OnlineCell row={r} /> },
     { key: "health", header: t("servers.list.health"), width: "120px", render: (r) => <HealthCell row={r} /> },
     { key: "kiln", header: t("servers.list.kiln"), width: "minmax(0, 182px)", render: (r) => <KilnCell row={r} tight={narrow} /> },
