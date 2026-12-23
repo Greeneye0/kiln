@@ -344,7 +344,8 @@ class HungAlready(Base):
 
 class WithALayerOfStates(Base):
     """A layer with states of its own over leg joints, in a graph with the solver: the layer is mixed in first, then the legs are made, then solved."""
-    LAYER = {"name": "lame", "mode": "override", "bones": LEGS[0], "states": {"Walk": {"clip": "horse.idle"}, "jump": {"clip": "horse.jump.once"}}}
+    LAYER = {"name": "lame", "mode": "override", "bones": LEGS[0], 
+             "states": {"Walk": {"clip": "horse.idle"}, "jump": {"clip": "horse.jump.once"}, "jump_air": {"clip": "horse.jump.once"}}}
 
     def order(self, value, nodes):
         """The kinds from the graph's root down to its first layer, and from the solver's root down to its input."""
@@ -379,13 +380,13 @@ class WithALayerOfStates(Base):
 
     def test_its_poses_are_counted(self):
         layered, _ = self.cook(graph_step(None, layers=[self.LAYER]))
-        for feet, more in ((FEET, 0), (dict(FEET, strength="hooves"), 0)):
+        for feet, most in ((FEET, 3), (dict(FEET, strength="hooves"), 4)):
             out, _ = self.cook(graph_step(feet, layers=[self.LAYER]))
             value, _ = self.graph(out)
             side = json.loads((out / "horse-moves.graph.json").read_text())
             self.assertEqual(side["poses"]["most"], PS.most(value))
-            # the solver works on the finished pose, when the layers' are off the stack: it adds to the most only in a graph with less in it
-            self.assertEqual(PS.most(value), PS.most(self.graph(layered)[0]) + more)
+            # the solver works on the finished pose, when the layer's are off the stack: the larger of the two counts, not both together
+            self.assertEqual((PS.most(self.graph(layered)[0]), PS.most(value)), (3, most))
 
 
 class Refusals(Base):
