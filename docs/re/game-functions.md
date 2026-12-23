@@ -675,6 +675,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.riderContact` | World: Rider Contact | both | jobWorker | internal | taps only | `world.rider_mount_ids` | `world/RiderContactId` | secondEntity, sweepHits, pushLookup |
 | `world.insideVoxelCollision` | World: Inside Voxel Collision | both | jobWorker | internal | observe, before, after, cancel | `world.rider_rock_check` | `world/InsideVoxelCollision` | - |
 | `creatureFlight.bodySweep` | Creature Flight: Body Sweep | both | jobWorker | internal | taps only | `creature_flight.body_sweep` | `creature-flight/BodySweep` | shape |
+| `npcai.sightRange` | Npcai: Sight Range | both | jobWorker | internal | taps only | `npcai.sight` | `npcai/SightRange` | seenFrom |
 
 ## Signatures and taps
 
@@ -7960,4 +7961,18 @@ Scope anchor for the mid-function tap that gives a creature on a flight its own 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `shape` | `creature-flight/BodySweep` | modify (mutates memory) | no | `creature_flight.body_sweep` | frameBase:opaquePtr (rbp), shape:opaquePtr (r15) | shape:opaquePtr (r15) |
+
+### `npcai.sightRange`
+
+Scope anchor for the mid-function tap in the enemies' gather by sight (native/services/npcai/npcai.cpp): how far a foe sees one candidate.
+
+- Stable id: `0x003602a0`
+- Symbol: `npcai/SightRange` (both, jobWorker, win64)
+- Stability: internal; capability: `npcai.sight`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `seenFrom` | `npcai/SightRange` | modify | no | `npcai.sight` | seen:u32 (rbx), alarmed:u8 (r12b), frameBase:opaquePtr (rbp), distance:f32 (xmm2) | distance:f32 (xmm2) |
 

@@ -3967,6 +3967,10 @@ inline constexpr TapDesc kTaps_CreatureFlight_BodySweep[] = {
     {"shape", "creature-flight/BodySweep", "creature_flight.body_sweep", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBP | KILN_GF_REG_R15, KILN_GF_REG_R15},
 };
 
+inline constexpr TapDesc kTaps_Npcai_SightRange[] = {
+    {"seenFrom", "npcai/SightRange", "npcai.sight", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBX | KILN_GF_REG_R12 | KILN_GF_REG_RBP | KILN_GF_REG_XMM2, KILN_GF_REG_XMM2},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4629,6 +4633,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.riderContact", "World: Rider Contact", "world/RiderContactId", "world.rider_mount_ids", 0x00360291u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_RiderContact, 3u},
     {"world.insideVoxelCollision", "World: Inside Voxel Collision", "world/InsideVoxelCollision", "world.rider_rock_check", 0x00360292u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"creatureFlight.bodySweep", "Creature Flight: Body Sweep", "creature-flight/BodySweep", "creature_flight.body_sweep", 0x00360293u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_BodySweep, 1u},
+    {"npcai.sightRange", "Npcai: Sight Range", "npcai/SightRange", "npcai.sight", 0x003602a0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Npcai_SightRange, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5294,6 +5299,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Build_WaterMaintenance, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_World_InsideVoxelCollision, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 

@@ -8756,10 +8756,24 @@
             "query_factions": 72,
             "relation_get": 32,
             "relation_set": 24,
+            "sight_get": 112,
+            "sight_set": 104,
             "status": 80,
             "tick_step": 96
           },
-          "size": 104
+          "size": 120
+        },
+        "KilnNpcAiSight": {
+          "align": 4,
+          "fields": {
+            "available": 4,
+            "factor": 8,
+            "own_factor": 16,
+            "own_seconds": 20,
+            "seconds": 12,
+            "size": 0
+          },
+          "size": 24
         },
         "KilnNpcAiStatus": {
           "align": 8,
@@ -8781,7 +8795,7 @@
           "size": 72
         }
       },
-      "sha256": "01f0be1033aab372218b7867f525906d0dd494c079bea39ca6799c2ca5464c33"
+      "sha256": "92afe71a682f11e2a55032baf43e3d0ff6958530247d5b35f3143ff618890727"
     },
     "native/core/abi/services/kiln_npcspeech.h": {
       "function_macros": [],
@@ -17093,7 +17107,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "3c71a8b8ccbe815d605bb1aaf18668c1b1089b2327d70ece1ded158dfcb2e215",
+    "src/layout.rs": "a87c02e3f3368939eee61c728631a8f384e50b7948a3b3c4e50b3d98cc463a54",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17168,7 +17182,7 @@
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
-    "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
+    "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "d83830cfcd2c90f03e29afd4e7ab06f06764e9d0e97fcf821213151cc2416d7b",
