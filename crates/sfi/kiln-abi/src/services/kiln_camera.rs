@@ -8,6 +8,7 @@ pub type KilnCameraChanged = Option<unsafe extern "C" fn(*const KilnCameraChange
 pub const KILN_CAMERA_AIM_TOO: i32 = 2;
 pub const KILN_CAMERA_ALREADY_ENDED: i32 = 2;
 pub const KILN_CAMERA_APPLIED: i32 = 1;
+pub const KILN_CAMERA_CAP_LOCAL_CLOSER: u64 = 512;
 pub const KILN_CAMERA_CAP_LOCAL_FOV: u64 = 4;
 pub const KILN_CAMERA_CAP_LOCAL_POSE: u64 = 2;
 pub const KILN_CAMERA_CAP_LOCAL_PROFILE: u64 = 8;
@@ -16,6 +17,11 @@ pub const KILN_CAMERA_CAP_REMOTE: u64 = 64;
 pub const KILN_CAMERA_CAP_RENDERED_SNAPSHOT: u64 = 32;
 pub const KILN_CAMERA_CAP_RESOURCE_PROFILE: u64 = 128;
 pub const KILN_CAMERA_CAP_SERVER_MODE: u64 = 1;
+pub const KILN_CAMERA_CLOSER_BALL_METRES: f32 = 0.3;
+pub const KILN_CAMERA_CLOSER_IN_MS: u32 = 50;
+pub const KILN_CAMERA_CLOSER_LEAST_METRES: f32 = 1.5;
+pub const KILN_CAMERA_CLOSER_OUT_MS: u32 = 600;
+pub const KILN_CAMERA_COLLISION_CLOSER: i32 = 1;
 pub const KILN_CAMERA_COLLISION_NONE: i32 = 0;
 pub const KILN_CAMERA_COMMIT_CLIENT_FRAME: i32 = 2;
 pub const KILN_CAMERA_COMMIT_NONE: i32 = 0;
@@ -80,6 +86,7 @@ pub const KILN_CAMERA_REASON_TRANSPORT_TIMEOUT: i32 = 15;
 pub const KILN_CAMERA_REASON_UNKNOWN_LEASE: i32 = 3;
 pub const KILN_CAMERA_REASON_WRONG_ENDPOINT: i32 = 5;
 pub const KILN_CAMERA_REMOTE_VISUAL: i32 = 3;
+pub const KILN_CAMERA_REQUEST_V1_BYTES: u32 = 128;
 pub const KILN_CAMERA_RESTART_TIMELINE: i32 = 1;
 pub const KILN_CAMERA_SERVER_MODE: i32 = 1;
 pub const KILN_CAMERA_SERVICE: &[u8] = b"kiln.camera\0";
@@ -91,6 +98,7 @@ pub const KILN_CAMERA_TRANSITION_NONE: i32 = 0;
 pub const KILN_CAMERA_UPDATED: i32 = 2;
 pub const KILN_CAMERA_VERSION: u32 = 1;
 pub const KILN_CAMERA_VISUAL_ONLY: i32 = 0;
+pub const KILN_CAMERA_VISUAL_V1_BYTES: u32 = 96;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -133,6 +141,15 @@ pub struct KilnCameraShake {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCameraCloser {
+    pub ball_metres: f32,
+    pub least_metres: f32,
+    pub in_ms: u32,
+    pub out_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCameraRequest {
     pub size: u32,
     pub parts: u32,
@@ -152,6 +169,7 @@ pub struct KilnCameraRequest {
     pub shake: KilnCameraShake,
     pub key_count: u32,
     pub keys: *const KilnCameraKey,
+    pub closer: KilnCameraCloser,
 }
 
 #[repr(C)]
@@ -203,6 +221,8 @@ pub struct KilnCameraVisual {
     pub aspect: f32,
     pub near_plane: f32,
     pub far_plane: f32,
+    pub held_closer_metres: f32,
+    pub reserved2: u32,
 }
 
 #[repr(C)]
