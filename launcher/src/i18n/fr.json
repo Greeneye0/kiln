@@ -4615,6 +4615,15 @@
       "nexusOut": "Nexus : non connecté",
       "advanced": "Affichage, bac à sable, kiln.json"
     },
+    "usage": {
+      "send": "Envoyer quelles fonctions de Kiln sont dans le code de mes mods",
+      "sendHint": "Après une partie, frostdev.io reçoit les noms des fonctions propres à Kiln trouvées dans le code de vos mods, et votre version de Kiln.",
+      "sendMore": "Le launcher crée le résumé sur ce PC, une fois le jeu fermé, à partir des fichiers d'état de Kiln et des fichiers de vos mods. Il dit quels hooks, fonctions du jeu et registres propres à Kiln sont dans le code de vos mods, combien de vos mods ont chacun d'eux (3 veut dire trois ou plus), et votre version de Kiln. Il ne dit pas ce qui a tourné dans le jeu. Il ne nomme pas vos mods et laisse de côté tout nom inventé par un mod. Il ne contient aucun compte, aucun identifiant de vous ou de votre PC, et aucun nom de partie, de serveur, de monde ou de personnage. frostdev.io ajoute les nombres à des totaux quotidiens et ne garde ni le résumé ni votre adresse réseau. Rien n'est envoyé pour un serveur dédié, ni quand vous lancez le jeu sans le launcher. Désactivé : rien n'est créé ni envoyé, et le dernier résumé gardé sur ce PC est supprimé.",
+      "last": "Ce qui a été envoyé en dernier",
+      "lastHint": "Le texte du dernier résumé, gardé sur ce PC. Désactiver l'envoi le supprime.",
+      "lastNone": "Rien n'a encore été envoyé.",
+      "lastFailed": "Impossible de le lire."
+    },
     "rows": {
       "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
@@ -6910,7 +6919,7 @@
     },
     "privacy": {
       "title": "Ce qui est envoyé et gardé",
-      "never": "Rien n'est envoyé tant que vous n'appuyez pas sur un bouton dans un écran qui montre ce qui part.",
+      "never": "La page Communauté n'envoie rien tant que vous n'appuyez pas sur un bouton dans un écran qui montre ce qui part.",
       "signInTitle": "Quand vous vous connectez",
       "signIn": "Kiln reçoit votre ID d'utilisateur Discord, votre nom et votre image de profil. frostdev.io les garde tant que vous êtes connecté. Il ne reçoit jamais votre e-mail, votre mot de passe, vos messages, vos amis ni vos serveurs.",
       "join": "Si vous cochez « Rejoindre aussi », frostdev.io vous ajoute au Discord de Kiln une seule fois, sur le moment.",

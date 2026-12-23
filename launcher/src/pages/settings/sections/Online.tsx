@@ -1,5 +1,5 @@
 // Settings > Updates & online: launcher updates and the channel (or, in the Nexus build, where new versions are), the
-// Nexus Mods account, the Community page (Discord), and what Kiln sends (which Kiln features the mods are built on,
+// Nexus Mods account, the Community page (Discord), and what Kiln sends (which Kiln features are in the mods' code,
 // Crucible's install counts).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -134,13 +134,15 @@ function LastSent() {
   const t = useT();
   const v = useSettingsView();
   const [open, setOpen] = useState(false);
-  const last = useQuery({ queryKey: ["usageLast"], queryFn: api.appUsageLast, enabled: open, gcTime: 0, retry: false });
+  // turning the switch off deletes the text: not asked for, and not shown from memory
+  const on = useSettings().data?.usageCounts !== false;
+  const last = useQuery({ queryKey: ["usageLast", on], queryFn: api.appUsageLast, enabled: open && on, gcTime: 0, retry: false });
   if (v.hits && !v.hits.has("usageLast")) return null;
   return (
     <>
       <SettingRow id="usageLast"
         control={<Button size="s" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "settings.hide" : "settings.show")}</Button>} />
-      {open && !last.isPending && (last.data
+      {open && (!on || !last.isPending) && (last.data
         ? <pre className="k-mono" data-testid="usage-last" tabIndex={0} aria-label={t("settings.usage.last")}
             style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{last.data}</pre>
         : <span className="k-hint k-st-note" data-testid="usage-last">{t(last.isError ? "settings.usage.lastFailed" : "settings.usage.lastNone")}</span>)}

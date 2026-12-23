@@ -4594,6 +4594,15 @@
       "nexusOut": "Nexus: não conectado",
       "advanced": "Renderização, sandbox, kiln.json"
     },
+    "usage": {
+      "send": "Enviar quais recursos do Kiln estão no código dos meus mods",
+      "sendHint": "Depois de um jogo, o frostdev.io recebe os nomes dos recursos do próprio Kiln encontrados no código dos seus mods, e sua versão do Kiln.",
+      "sendMore": "O launcher cria o resumo neste PC, depois que o jogo fecha, a partir dos arquivos de estado do Kiln e dos arquivos dos seus mods. Ele diz quais hooks, funções do jogo e registros do próprio Kiln estão no código dos seus mods, quantos dos seus mods têm cada um (3 quer dizer três ou mais) e sua versão do Kiln. Não diz o que rodou no jogo. Não nomeia seus mods e deixa de fora qualquer nome inventado por um mod. Não leva conta, nenhum ID seu ou do seu PC, nem nome de jogo, servidor, mundo ou personagem. O frostdev.io soma os números a totais diários e não guarda nem o resumo nem seu endereço de rede. Nada é enviado para um servidor dedicado, ou quando você inicia o jogo sem o launcher. Desativado: nada é criado nem enviado, e o último resumo guardado neste PC é excluído.",
+      "last": "O que foi enviado por último",
+      "lastHint": "O texto do último resumo, guardado neste PC. Desativar o envio exclui esse texto.",
+      "lastNone": "Nada foi enviado ainda.",
+      "lastFailed": "Não foi possível ler."
+    },
     "rows": {
       "backUpSaves": "Desativado: Jogar não copia seus saves.",
       "backUpSavesMore": "O Kiln copia seus saves ao Jogar quando os mods mudaram ou quando o jogo começa sem os mods dele. Com isso desativado, faça seu próprio backup. Os backups que você faz na página Saves e a restauração deles funcionam como antes. Um mundo salvo sem os mods pode perder o que eles adicionaram.",
@@ -6877,7 +6886,7 @@
     },
     "privacy": {
       "title": "O que é enviado e guardado",
-      "never": "Nada é enviado até você apertar um botão numa tela que mostra o que vai.",
+      "never": "A página Comunidade não envia nada até você apertar um botão numa tela que mostra o que vai.",
       "signInTitle": "Quando você entra",
       "signIn": "O Kiln recebe seu ID de usuário, nome e foto do Discord. O frostdev.io os guarda enquanto você estiver conectado. Ele nunca recebe seu e-mail, sua senha, suas mensagens, seus amigos ou seus servidores.",
       "join": "Se você marcar Entrar também, o frostdev.io adiciona você ao Discord do Kiln uma vez, naquele momento.",

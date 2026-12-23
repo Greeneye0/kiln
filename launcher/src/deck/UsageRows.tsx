@@ -15,7 +15,7 @@ export function DeckUsageRows() {
   const settings = useSettings();
   const [open, setOpen] = useState(false);
   const on = settings.data?.usageCounts !== false;
-  const last = useQuery({ queryKey: ["usageLast"], queryFn: api.appUsageLast, enabled: open, gcTime: 0, retry: false });
+  const last = useQuery({ queryKey: ["usageLast", on], queryFn: api.appUsageLast, enabled: open && on, gcTime: 0, retry: false });
   const close = () => setOpen(false);
   return (
     <>
@@ -29,7 +29,7 @@ export function DeckUsageRows() {
           buttons={<DeckButton primary onClick={close}>{t("common.ok")}</DeckButton>}>
           <div className="deck-scroll" tabIndex={0} data-deck-a="-" data-deck-id="usage-last-text" style={{ overflowWrap: "anywhere" }}>
             <p className="deck-note">{t("settings.usage.sendMore")}</p>
-            {!last.isPending && (last.data
+            {(!on || !last.isPending) && (last.data
               ? <pre className="deck-mono" data-testid="deck-usage-last" style={{ whiteSpace: "pre-wrap" }}>{last.data}</pre>
               : <p className="deck-note" data-testid="deck-usage-last">{t(last.isError ? "settings.usage.lastFailed" : "settings.usage.lastNone")}</p>)}
           </div>
