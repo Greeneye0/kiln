@@ -336,6 +336,24 @@ public sealed class InstanceMatcherTests
     }
 
     [Fact]
+    public void AStateThatReadTheOwnInventoryWithNothingLikeTheItemInItLetsRuleTwoAttach()
+    {
+        // NothingLikeItSlot: save 45 came before the player's extra storage was restored and before they got the item
+        var states = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword)) };
+        var rec = new MatchRecord(3, Sword.Stable, 46, Alt: [(45, InstanceMatcher.NothingLikeItSlot)]);
+        Assert.Equal(MatchKind.AttachExact, Run([rec], [I(3, Sword)], states, world: false)[0].Kind);
+        // back with the file of save 45: the item is not there, its value waits
+        Assert.Equal(MatchKind.Parked, Run([rec], [I(6, Sword7)], states, world: false)[0].Kind);
+        // what the extra storage held at save 45 is not known: never a value on, or past, a look-alike there
+        Assert.Equal(MatchKind.SetAside, Run([rec], [I(1024, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([rec with { Slot = 1024 }], [I(3, Sword)], states, world: false)[0].Kind);
+        // beside a state that read neither, or for an item gone at the save, it changes nothing
+        Assert.Equal(MatchKind.SetAside, Run([rec with { Alt = [(45, InstanceMatcher.NothingLikeItSlot), (47, InstanceMatcher.NotReadSlot)] }],
+            [I(3, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([rec with { OnlyTrusted = true }], [I(3, Sword)], states, world: false)[0].Kind);
+    }
+
+    [Fact]
     public void ARecordSavedBefore3218WithAStateNotReadGetsTheOneCheckAtItsFirstMatch()
     {
         // The last session before the update: 0.2.0-dev.32.17's shutdown save after a hosted quit wrote every record of the

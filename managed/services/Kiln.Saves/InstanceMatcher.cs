@@ -25,7 +25,8 @@ internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled
 /// <param name="Alt">A player's record: its slot (-1: not in the inventory then) at every other state the client may bring
 /// back as its character file (the join of that visit and the saves after it). A client brings back the file of the last
 /// save it received, which need not be the last save Kiln read. A state with no witness is one whose list a save could not
-/// read: its slot when the save read the item there, <see cref="InstanceMatcher.NotReadSlot"/> when it did not
+/// read: its slot when the save read the item there, <see cref="InstanceMatcher.NothingLikeItSlot"/> when it read the player's
+/// own inventory whole and nothing like the item was in it, else <see cref="InstanceMatcher.NotReadSlot"/>
 /// (<see cref="InstanceMatcher.LegacyNotReadSlot"/> as a Kiln before 0.2.0-dev.32.18 wrote it).</param>
 /// <param name="Retry">Set aside by Kiln before 0.2.0-dev.32.18 only because a state had not been read
 /// (<see cref="InstanceMatcher.LegacyUnreadReason"/>), which a leave's teardown made at every quit of a hosted world: checked
@@ -646,6 +647,12 @@ internal static class InstanceMatcher
     /// item either (since 0.2.0-dev.32.18).</summary>
     internal const int NotReadSlot = -3;
 
+    /// <summary>A record's slot at a player's state whose save read their own inventory whole, but not their extra storage
+    /// (not restored yet), when neither the item nor a look-alike of it was in that inventory (since 0.2.0-dev.33.29). The
+    /// file of that state holds nothing the item could be mistaken for. An older Kiln takes it for
+    /// <see cref="NotReadSlot"/>.</summary>
+    internal const int NothingLikeItSlot = -4;
+
     /// <summary>The same, as a Kiln before 0.2.0-dev.32.18 wrote it: for every state it did not read, among them the one a
     /// leave's teardown left at every quit of a hosted world (a save after the player entity was gone, which sends
     /// nothing). A record with one gets one check by rule 2 (<see cref="Match"/>).</summary>
@@ -1058,7 +1065,7 @@ internal static class InstanceMatcher
         // What a record would take, before conflicts are looked at: record -> (item, kind, reason).
         var proposal = new Dictionary<int, (int item, MatchKind kind, string reason)>();
         var untrusted = new List<int>();
-        var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it
+        var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it, or nothing like it was there
         var retry = new List<int>();      // one check by rule 2: set aside before 0.2.0-dev.32.18 for a state not read, or before 0.2.0-dev.33.11 for the 0.5 m static radius
         var legacy = new HashSet<int>();  // of those, the ones saved with such a state and matched for the first time now
 
@@ -1088,7 +1095,8 @@ internal static class InstanceMatcher
             // A state whose list was not read (a save that could not read the inventory) may be the file the client came
             // back with. Where that save read the item in the inventory, the file holds it: if the character came back with
             // it, the item is there, so the one item of its kind is it (rule 2), never "the item in its slot" (rule 1). Where
-            // it did not, a look-alike may stand in its place: not certain.
+            // it read the inventory and nothing like the item was in it, that file has no look-alike either (rule 2 too).
+            // Where it read neither, a look-alike may stand in its place: not certain.
             var unlisted = rec.Observations.Where(o => !witnesses.ContainsKey(o.Seen)).ToList();
             // Before 0.2.0-dev.32.18 a leave's teardown left such a state at every quit of a hosted world (a save after the
             // player entity was gone, which sends nothing), with the item not read in it (LegacyNotReadSlot). A record set
@@ -1106,7 +1114,7 @@ internal static class InstanceMatcher
             }
             if (unlisted.Count > 0)
             {
-                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0) || InvolvesStorage(rec, witnesses, items))
+                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0 && o.Slot != NothingLikeItSlot) || InvolvesStorage(rec, witnesses, items))
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, rec.OnlyTrusted ? UnreadGoneReason : UnreadReason);
                     continue;
@@ -1221,7 +1229,7 @@ internal static class InstanceMatcher
                     continue;
                 }
                 var cause = unread.Contains(r)
-                    ? "the list of a saved state was not read (the item was read in it), so not by its slot"
+                    ? "the list of a saved state was not read (the item was read in it, or nothing like it was there), so not by its slot"
                     : asMade && fpCrossGroup
                         ? "a look-alike stands in another link, so not by its slot"
                         : "the holder changed";
