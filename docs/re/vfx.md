@@ -590,8 +590,9 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
 - **Record** the same `ForwardDecalData`, binding 12 of set 1, with `{u32 key, u32 index}` on binding 11. The game's modules key it on the distance to the
   camera (float bits); order does not matter, the factors multiply.
 - **Who appends [spv] [data].** The game's decal modules of 55,668 and 223,076 B, 1,612 of its 1,778 decal entries, the four boss zone decals among them,
-  on the same conditions as the first list, with a counter and capacity of its own. The sphere's radius grows by
-  `VfxUpdateBuffer.detailScatteringSizeOffset` (+0x28c). The module does not look at the scatter map.
+  on the same conditions as the first list, with a counter and capacity of its own. The sphere's radius is twice the box's half diagonal plus
+  `VfxUpdateBuffer.detailScatteringSizeOffset` (+0x28c); grass planted outside the view looks up the nearest cell at the view's edge, so the sphere has to
+  reach further than the box. The module does not look at the scatter map.
 - **Capacity [dis]** 4,096 (+0x26c, counter +0x270); past it the append is taken back. `ClusterCullingCullDetailScatterDecals` culls them into clusters.
 - **Effect [spv].** Read by `ScatterObjectVoxelWorld_X/Y/Z` and `ScatterObjectVoxelBuilding_PX..NZ` only. For each grass instance, where it is planted and
   inside the box: `scale *= mix(1, texel * scatterScaleFactor, colour.a * (1-|z|^8))`. `scale` multiplies the instance's size; 0 removes it, a value between
@@ -602,9 +603,9 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
 - **Which grass [data] [spv]** all of the two `DetailScatterResource`s (world 1,387 models, building 319), the 1.3 to 1.4 m grassland high grass and the
   wetland grass up to 2.4 m included. `BrickCulling_LateDetailScattering` and `BrickDetailScatterCullVoxels` read no decals. **[hyp]** plants and bushes
   that are placed objects are not reached.
-- **Kiln** writes it for a decal with `flattenGrass` above 0 (`kiln_decal_grass.spv`). `test_decal.py` runs that module on the CPU; its test of the game's
-  scatter decal culling over Kiln's records needs `KILN_GAME` and has not been run. The shrinking itself is read from the SPIR-V: no running client has
-  shown it.
+- **Kiln** writes it for a decal with `flattenGrass` above 0 (`kiln_decal_grass.spv`). `test_decal.py` runs that module on the CPU, and
+  with `KILN_GAME` the game's own `ClusterCullingCullDetailScatterDecals` over its records: it marks the right cells. The shrinking itself is read from
+  the SPIR-V: no running client has shown it.
 
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**

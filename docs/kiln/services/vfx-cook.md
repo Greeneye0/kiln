@@ -89,7 +89,7 @@ default 1). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` whe
 - **The images** are cooked as a material's maps are (mips, BC, the cache, streamed). Albedo: BC7 sRGB with rgb multiplied by alpha in linear light before the mips. Normal: BC5; without one, a flat
   16x16 (the game's shader reads a missing normal map as a tilted normal). Roughness and metallic: a constant 16x16 BC4, only when not 0.7 and 0. The tint stays out of the texture.
 - **Grass** (`flattenGrass` above 0). The game shrinks its scattered grass, the tall grass of a meadow included, by a second decal list (set 1, bindings 12 and 11) that its boss decals are on too
-  ([re/vfx.md](../../re/vfx.md) 3.9). `kiln_decal_grass.spv` is `kiln_decal.hlsl` built with `KILN_DECAL_GRASS`: it appends the record to that list as well, with `flattenGrass` × the fade × the play's
+  ([re/vfx.md](../../re/vfx.md) 3.9). `kiln_decal_grass.spv` is `kiln_decal.hlsl` built with `KILN_DECAL_GRASS`: it appends the record to that list as well, with the wider sphere the game's modules give it and `flattenGrass` × the fade × the play's
   alpha as the colour's alpha, under the list's own capacity, and its block is 84 B (`KD_FLATTEN`). The decal's material gets a scatter map (`scatterScaleMap`, factor 1): BC4, the image's side or 64 px
   if that is smaller, `255 × (1 − min(1, 2 × mean alpha))`, counted as a streamed texture. A decal with `flattenGrass` 0 is written as it was before the field: `kiln_decal`, no map.
 - **`keen::RenderDecal`** (one per decal of a block, GUID from `<mod>:decal:<name>:<index>`) is a render data block with its textures, patch points and feedbacks. The effect names it through a
