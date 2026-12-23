@@ -367,8 +367,8 @@ enum Source {
 struct Unpacked {
     save: Option<PathBuf>,
     data: Option<PathBuf>,
-    /// Kiln's world records, `worlds` in `data`.
-    worlds: Option<PathBuf>,
+    /// The folders of Kiln's records of the world ([`world_records`]), each with the backup's when it holds that one.
+    records: Vec<(PathBuf, Option<PathBuf>)>,
 }
 
 /// The name of the staging folders in the server folder, a UUID after it.
@@ -391,8 +391,9 @@ enum Did {
 
 /// Restores `source` over the stopped server. The whole backup is unpacked into a staging folder in the server folder
 /// first; a failure up to there changes nothing. Then what the backup brings is swapped in ([`swap_in`]): the save
-/// folder as a whole (a linked one stays a link, its contents are exchanged), `kiln/data/worlds` as a whole with it
-/// (also when the backup holds none), of the rest of `kiln/data` what the backup has (the server's other files stay).
+/// folder as a whole (a linked one stays a link, its contents are exchanged), Kiln's records of the world as a whole with
+/// it ([`world_records`], also those the backup lacks), of the rest of `kiln/data` what the backup has (the server's
+/// other files stay).
 /// All of it, or everything is put back. Returns what to say after "restored <name>".
 fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &Source, stopped: &dyn Fn() -> Result<()>,
                 progress: &mut dyn Progress) -> Result<String> {
@@ -422,15 +423,18 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
             unchanged(e)
         })?;
         progress.report(Some(0.7), &format!("moving what the backup replaces to {}", aside.display()));
-        let unrecorded = parts.save.is_some() && parts.worlds.is_none() && server.join("kiln/data/worlds").symlink_metadata().is_ok();
+        let data = server.join("kiln/data");
+        let unrecorded = parts.save.is_some() && parts.records.iter().any(|(rel, staged)| {
+            staged.is_none() && data.join(rel).read_dir().is_ok_and(|mut r| r.next().is_some())
+        });
         swap_all(&swaps, &aside)?;
         let mut said = String::new();
         if parts.save.is_none() {
             said.push_str(" (the backup holds no save: the world is as it was)");
         }
         if unrecorded {
-            said.push_str(" (the backup holds no world records: today's were put aside)");
-        } else if parts.data.is_none() && server.join("kiln/data").is_dir() {
+            said.push_str(" (Kiln's records of the world that the backup lacks were put aside)");
+        } else if parts.data.is_none() && data.is_dir() {
             said.push_str(" (the backup holds no kiln/data: that is as it was)");
         }
         // empty when there was nothing to replace
@@ -492,8 +496,6 @@ fn unpack(source: &Source, staging: &Path, save: &Path) -> Result<Unpacked> {
     }
     let data = kiln.join("data");
     let data = (real_dir(&kiln) && real_dir(&data)).then_some(data);
-    // a link in its place holds no records
-    let worlds = data.as_ref().map(|d| d.join("worlds")).filter(|w| real_dir(w));
     let save = match source {
         Source::Tarball(_) => staged_save(staging, save)?,
         Source::KilnSaves(_) => Some(staging.join("savegame")),
@@ -501,7 +503,27 @@ fn unpack(source: &Source, staging: &Path, save: &Path) -> Result<Unpacked> {
     if save.is_none() && data.is_none() {
         return Err(Error::new(ErrorCode::Schema, "the backup holds neither a save nor kiln/data"));
     }
-    Ok(Unpacked { save, data, worlds })
+    let records = world_records(source, save.is_some()).into_iter().map(|rel| {
+        // a link in its place holds no records
+        let staged = data.as_ref().map(|d| d.join(&rel)).filter(|p| real_dir(p));
+        (rel, staged)
+    }).collect();
+    Ok(Unpacked { save, data, records })
+}
+
+/// The folders in `kiln/data` that hold Kiln's records of the world, named by its id and nothing else in them: they are
+/// exchanged with the save. A tarball holds all of `kiln/data`, so what it lacks was not there when it was made, and
+/// today's would speak of a newer world. A Kiln.Saves backup only ever holds `worlds`; what else it lacks says nothing.
+fn world_records(source: &Source, with_save: bool) -> Vec<PathBuf> {
+    if !with_save || matches!(source, Source::KilnSaves(_)) {
+        return vec!["worlds".into()];
+    }
+    let none = Path::new("");
+    let mut out: Vec<PathBuf> = crate::saves::server_backup_dirs(none, none).into_iter().filter(|d| d.label != "savegame")
+        .filter_map(|d| d.path.strip_prefix(crate::paths::game::DATA).ok().map(Path::to_path_buf)).collect();
+    // the journal of temporary blocks and the list of what Kiln.Spawn made
+    out.extend([Path::new("kiln.build").join("transient"), "spawn".into()]);
+    out
 }
 
 fn unpack_tarball(file: &Path, into: &Path) -> Result<()> {
@@ -620,11 +642,12 @@ fn new_aside(backups: &Path) -> Result<PathBuf> {
 fn plan(server: &Path, save: &Path, parts: &Unpacked, aside: &Path) -> Result<Vec<Swap>> {
     let mut swaps = Vec::new();
     let (live, kept) = (server.join("kiln").join("data"), aside.join("kiln-data"));
-    let records = |staged| Swap { staged, live: live.join("worlds"), aside: kept.join("worlds") };
-    // Kiln's world records go with the save, as a whole: today's leave before the save is exchanged, also when the
-    // backup holds none, and the backup's come after it. Stopped in between, no save is beside another's records.
-    if parts.save.is_some() || parts.worlds.is_some() {
-        swaps.push(records(None));
+    // Kiln's records of the world go with the save, as a whole: today's leave before the save is exchanged, also those
+    // the backup lacks, and the backup's come after it. Stopped in between, no save is beside another's records.
+    for (rel, staged) in &parts.records {
+        if parts.save.is_some() || staged.is_some() {
+            swaps.push(Swap { staged: None, live: live.join(rel), aside: kept.join(rel) });
+        }
     }
     if let Some(staged) = &parts.save {
         let old_save = aside.join("savegame");
@@ -641,23 +664,25 @@ fn plan(server: &Path, save: &Path, parts: &Unpacked, aside: &Path) -> Result<Ve
             swaps.push(Swap { staged: Some(staged.clone()), live: save.to_path_buf(), aside: old_save });
         }
     }
-    if parts.worlds.is_some() {
-        swaps.push(records(parts.worlds.clone()));
+    for (rel, staged) in parts.records.iter().filter(|(_, staged)| staged.is_some()) {
+        swaps.push(Swap { staged: staged.clone(), live: live.join(rel), aside: kept.join(rel) });
     }
     if let Some(data) = &parts.data {
-        for e in entries(data)?.into_iter().filter(|e| e.file_name().to_str() != Some("worlds")) {
-            merge(&e.path(), &live.join(e.file_name()), &kept.join(e.file_name()), &mut swaps)?;
-        }
+        let records: Vec<PathBuf> = parts.records.iter().map(|(rel, _)| data.join(rel)).collect();
+        merge(data, &live, &kept, &records, &mut swaps)?;
     }
     Ok(swaps)
 }
 
 /// The rest of kiln/data: a folder the server has too is entered, everything else the backup brings replaces what is
-/// there.
-fn merge(staged: &Path, live: &Path, aside: &Path, swaps: &mut Vec<Swap>) -> Result<()> {
-    if real_dir(staged) && live.is_dir() {
+/// there. `records` have their own swaps: left out, and a folder that holds one is entered, never moved whole.
+fn merge(staged: &Path, live: &Path, aside: &Path, records: &[PathBuf], swaps: &mut Vec<Swap>) -> Result<()> {
+    if records.iter().any(|r| r == staged) {
+        return Ok(());
+    }
+    if real_dir(staged) && (live.is_dir() || records.iter().any(|r| r.starts_with(staged))) {
         for e in entries(staged)? {
-            merge(&e.path(), &live.join(e.file_name()), &aside.join(e.file_name()), swaps)?;
+            merge(&e.path(), &live.join(e.file_name()), &aside.join(e.file_name()), records, swaps)?;
         }
     } else {
         swaps.push(Swap { staged: Some(staged.to_path_buf()), live: live.to_path_buf(), aside: aside.to_path_buf() });
@@ -724,7 +749,7 @@ fn make_parents(path: &Path, did: &mut Vec<Did>) -> Result<()> {
 /// Undoes `did`, newest first. Returns what could not be put back, as sentences.
 fn put_back(swaps: &[Swap], did: &[Did]) -> Vec<String> {
     let mut stuck = Vec::new();
-    // by path: Kiln's world records leave and arrive in two swaps
+    // by path: Kiln's records of the world leave and arrive in two swaps
     let mut in_the_way: Vec<&Path> = Vec::new();
     for d in did.iter().rev() {
         match d {
