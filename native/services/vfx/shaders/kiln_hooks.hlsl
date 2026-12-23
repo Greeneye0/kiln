@@ -48,13 +48,16 @@ struct KilnContext
     float4 user0;      // the block's "shader".constants[0..3]
     float4 user1;      // [4..7]
     uint   params;     // the parameter block's byte offset: only Kiln's own code can read it (a hook module has no buffers)
-    // Since 0.2.0-dev.33.28 (hook ABI 2). Members are only ever added here, at the end.
+    // Since 0.2.0-dev.33.28 (hook ABI 2). Members are only ever added here, at the end. A hook that reads none of them is built as before,
+    // without them (KILN_CONTEXT_ABI1, which kiln-vfxcook shader build tries first): a module of ABI 1 that older Kilns link too.
+#ifndef KILN_CONTEXT_ABI1
     uint   index;          // this particle's place among its block's: 0 to maxCount - 1, its own while it lives, used again after. Not birth order
     float3 cameraPosition; // the camera of this frame, world
     float3 cameraForward;  // where it looks, unit length
     float3 cameraUp;       // its up, unit length. To the right of it: cross(cameraUp, cameraForward)
     float4 numbers0;       // the running effect's number0..number3 (Vfx.Set, "parameters"); 0 when never set
     float4 numbers1;       // number4..number7
+#endif
 };
 // How it is drawn this frame. Kiln has filled it from the block's curves; change what you like.
 struct KilnLook

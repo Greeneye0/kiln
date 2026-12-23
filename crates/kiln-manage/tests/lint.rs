@@ -303,6 +303,31 @@ fn a_vfx_blocks_numbers_are_parameters() {
     assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
 }
 
+/// KL326: a hook module of ABI 2 (its hook reads what 0.2.0-dev.33.28 added) while the manifest lets an older Kiln load the mod.
+#[test]
+fn a_newer_hook_module_wants_a_newer_kiln() {
+    let dir = tmp("vfx-hook-kiln");
+    std::fs::create_dir_all(dir.join("shaders/build")).unwrap();
+    let lint = |kiln: &str, stamp: &str| {
+        let manifest = format!(r#"{{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT"{kiln} }}"#);
+        std::fs::write(dir.join("kiln.mod.json"), manifest).unwrap();
+        let mut module = vec![0u8; 24];
+        module.extend_from_slice(stamp.as_bytes());
+        module.push(0);
+        std::fs::write(dir.join("shaders/build/swirl.spv"), module).unwrap();
+        run(&[dir.clone()], &opts())
+    };
+    assert_eq!(codes_of(&lint("", "kiln-vfx-hooks-2"), "KL326").len(), 1);
+    let r = lint(r#", "dependencies": { "kiln": ">=0.2.0-dev.33.20" }"#, "kiln-vfx-hooks-2");
+    let found = codes_of(&r, "KL326");
+    assert_eq!(found.len(), 1, "{}", r.to_text());
+    assert!(found[0].2.starts_with("shaders/build/swirl.spv ") && found[0].2.contains(">=0.2.0-dev.33.28"), "{}", found[0].2);
+    let r = lint(r#", "dependencies": { "kiln": ">=0.2.0-dev.33.28" }"#, "kiln-vfx-hooks-2");
+    assert!(codes_of(&r, "KL326").is_empty(), "{}", r.to_text());
+    let r = lint("", "kiln-vfx-hooks-1");
+    assert!(codes_of(&r, "KL326").is_empty(), "{}", r.to_text());
+}
+
 fn tmp(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint").join(name);
     let _ = std::fs::remove_dir_all(&d);

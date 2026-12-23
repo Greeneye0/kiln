@@ -231,6 +231,10 @@ class ModModule(Base):
                                                    '[[vk::binding(42, 1)]] RWByteAddressBuffer g_state;\n'
                                                    'void up(inout KilnSprite s, KilnContext c) { g_state.Store(0, 1u); }\n'
                                                    '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
+        # a hook that reads what 33.28 added is a module of hook ABI 2; the others stay ABI 1, which older Kilns link
+        (mod / "shaders" / "eye.hlsl").write_text('#include "kiln_hooks.hlsl"\n'
+                                                 'void up(inout KilnSprite s, KilnContext c) { s.velocity += c.cameraForward * c.dt; }\n'
+                                                 '#define KILN_UPDATE up\n#include "kiln_hooks_main.hlsl"\n')
         p = run("shader", "build", "--mod", mod, "--linked", ok=(1,))
         r = {Path(x["source"]).name: x for x in json.loads(p.stdout)}
         self.assertTrue(r["good.hlsl"]["ok"], r)
@@ -238,7 +242,15 @@ class ModModule(Base):
         self.assertIn(r["good.hlsl"]["validated"], ("spirv-val passed", "spirv-val not installed"))
         self.assertFalse(r["reach.hlsl"]["ok"])
         self.assertRegex(r["reach.hlsl"]["problem"], "storage class|outside what a hook module may use")
-        self.assertIn(b"kiln-vfx-hooks-", (mod / "shaders/build/good.spv").read_bytes())
+        good = (mod / "shaders/build/good.spv").read_bytes()
+        self.assertIn(b"kiln-vfx-hooks-1", good)
+        self.assertNotIn(b"cameraForward", good)   # KilnContext as 33.27 had it
+        self.assertNotIn("note", r["good.hlsl"])
+        self.assertTrue(r["eye.hlsl"]["ok"], r)
+        self.assertIn(b"kiln-vfx-hooks-2", (mod / "shaders/build/eye.spv").read_bytes())
+        self.assertIn("reads cameraForward,", r["eye.hlsl"]["note"])
+        self.assertIn(">=0.2.0-dev.33.28", r["eye.hlsl"]["note"])
+        self.assertEqual(list((mod / "shaders/build").glob("*.tmp")), [])
         self.assertTrue((mod / "shaders/build/good.linked.spv").exists())
 
     def test_sample_cooks(self):

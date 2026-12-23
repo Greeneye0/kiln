@@ -156,8 +156,9 @@ bool read_mod_module(const std::string& path, Bytes* out, std::string* why);
 std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, HookLinkInfo* info);
 // The same, for the cook and kiln-vfxcook shader check.
 std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* info, Bytes* linked = nullptr);
-// Writes this hook ABI's stamp into a hook module (replacing an older one).
-bool stamp_module(Bytes* spv, std::string* why);
+// Writes this hook ABI's stamp into a hook module (replacing an older one). abi1: the stamp of hook ABI 1, for a module compiled
+// against the KilnContext of 33.27 (KILN_CONTEXT_ABI1).
+bool stamp_module(Bytes* spv, std::string* why, bool abi1 = false);
 
 // ---- the modules' descriptor bindings per game build (cook/bindings.cpp, cook/bindings.json; vfx-cook.md "Binding layouts") ------------
 // The particle modules bind descriptor sets of VfxUpdatePipelineLayout, whose lists vfx/vfx.gpc holds. bindings.json records every used

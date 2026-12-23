@@ -125,7 +125,7 @@ class OlderModules(unittest.TestCase):
     @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
     def test_the_same_source_built_today_draws_the_same(self):
         code, report = hooks.build_and_link((ABI1 / "probe.hlsl").read_text())
-        self.assertEqual(report["abi"], str(P["KILN_HOOKS_ABI"]))
+        self.assertEqual(report["abi"], "1")   # it reads nothing new, so it is built in the form older Kilns link too
         self.assertEqual(probed(Sim(code)), probed(Sim((ABI1 / "probe.linked-33.27.spv").read_bytes())))
 
 

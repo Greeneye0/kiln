@@ -708,6 +708,15 @@ blocks/fx.json:11:30: warning KL325: an additive particle with no texture draws 
 ```
 Fix: nothing, when a soft glow is what you want; else give it a `texture`.
 
+### KL326 vfx-hook-kiln
+Warning. A compiled hook module under `shaders/` is of hook ABI 2 (its hook reads the particle's index, the camera or the effect's numbers,
+[new in 0.2.0-dev.33.28](shaders.md#hook-abi)) and the manifest still lets an older Kiln load the mod. There the module does not link, and
+those particles draw as Kiln's own sprite, without the hook.
+```text
+kiln.mod.json:6:29: warning KL326: shaders/build/swirl.spv has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: ...
+```
+Fix: `"dependencies": { "kiln": ">=0.2.0-dev.33.28" }`, or take the new values out of the hook and build the module again.
+
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.

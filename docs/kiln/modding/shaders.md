@@ -169,8 +169,19 @@ sprite, 33 KB, takes 0.08 s on an RTX 3080 Ti).
 
 ## Hook ABI
 The number in a module's stamp. It is **2** since 0.2.0-dev.33.28, when `KilnContext` grew at its end. A module built for 1 still links and draws
-as it did: there is nothing to rebuild. The other way round doesn't work: a module built with 33.28's tool doesn't link on 0.2.0-dev.33.27 or
-older, and players there see Kiln's own sprite instead. So rebuild your modules only in a mod version that requires 0.2.0-dev.33.28.
+as it did: there is nothing to rebuild.
+
+`shader build` writes each module in the oldest form that holds it. A hook that reads none of `index`, `cameraPosition`, `cameraForward`,
+`cameraUp`, `numbers0` and `numbers1` is built as before, a module of ABI 1 that 0.2.0-dev.33.27 and older link too: rebuilding an old effect
+with a newer SDK takes nothing from your players. A hook that reads one of them is a module of ABI 2. An older Kiln can't link it and draws
+Kiln's own sprite instead, so require the Kiln that can, in your manifest:
+
+```jsonc
+"dependencies": { "kiln": ">=0.2.0-dev.33.28" }
+```
+
+The tool says so beside the module (`"note"`, naming what the hook reads), and `kiln lint` warns while the manifest allows an older Kiln
+([KL326](lint.md#kl326-vfx-hook-kiln)).
 
 ## Per-play parameters
 Every Kiln VFX, with or without hooks, takes these parameters by name: `color` (a tint; its alpha multiplies alpha), `size`, `speed`,
