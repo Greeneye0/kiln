@@ -49,13 +49,13 @@ The fields are in [npc-blocks.md](npc-blocks.md); a creature that leans into its
 
 Sounds are blocks too ([sounds.md](sounds.md#sound-blocks)): name your audio files in a `sounds` section and `kiln cook`
 writes their steps. A clip event plays one by its GUID, `{ "at": 0.4, "sound": "<guid>" }`; `cooked/audio.json` lists
-every GUID by name after a cook, and a GUID never changes.
+every GUID by name after a cook. A sound keeps its GUID as long as the mod's id and the sound's name stay the same.
 
 Events in the blocks go on a clip that one state plays, as `bellow` above. Footfalls belong to the clips of a gait, which
 a blend names, and are written as a `clips` step of `assets/cook.json` ([animations.md](animations.md#clips)). Such a step
 replaces the blocks' own clips step for that file and runs before the blocks' steps, so it needs the skeleton's step
-ahead of it and lists every clip the graph plays, by the names the cook gives
-them (`<skeleton>.<animation>`, with `.once` behind a clip that does not loop):
+ahead of it and lists every clip the graph plays, by the names the cook gives them (`<skeleton>.<animation>`, with
+`.once` behind a clip that does not loop):
 
 ```json
 {
@@ -83,8 +83,9 @@ kiln cook
 ```
 
 It does, in this order: the steps of your sound blocks; every recipe (skeleton, clips with their events, graphs, models,
-sounds); then the looks the blocks name. A mod with a body or an animation in its blocks and no recipe gets
-`assets/cook.json` written for it: keep that file with the mod. `kiln cook --check` says what is out of date and writes
+sounds); then the looks the blocks name. If your blocks have a body or an animation and no recipe cooks it, the cook
+writes `assets/cook.json` for you. Keep that file and ship it with the mod: a player's cook does not write one. Work in a
+project folder of your own, not in the game's `kiln/mods`, where the cook leaves a mod's own files as they are. `kiln cook --check` says what is out of date and writes
 nothing. Shaders you wrote are built with the mod, not here ([shaders.md](shaders.md)).
 
 The cook reads your installed game. Several looks of one mesh (a model step for each, with other materials) are stored

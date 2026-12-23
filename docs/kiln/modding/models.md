@@ -174,9 +174,13 @@ files, and outside one folder nothing differs.
   `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials, so the cook writes it once and each
   model's entry in `assets.json` names that one file. Twenty coats or armour mixes of a creature add one small `.bin`
   each. There is nothing to write in the recipe. Where a package leaves the cooked files out, `kiln pack` gives each
-  model its own file name again, so that every player's cook agrees with the manifest. A manifest that already names a
-  copy per model is left as it is: to have it written the shared way, take the models' entries out of `assets.json` and
-  cook once; the cook deletes the copies nothing names any more.
+  model its own file name again, so that every player's cook agrees with the manifest. So give players what `kiln pack`
+  makes, not a copy of your project or build folder: a Kiln before 0.2.0-dev.33.28 that cooks such a copy rewrites its
+  `assets.json`, and that player then has another mod than the server.
+  A manifest that already names a copy per model is left as it is: to have it written the shared way, take the models'
+  entries out of `assets.json` and cook once; the cook deletes the copies it made that nothing names any more. If you
+  ship the cooked files, also empty your build's output folder once, or the old copies in it are packed.
+  A cook on a player's PC or a server never changes a mod to share its meshes.
 
 What happens after a game update: the cooked bytes change (cook again), `assets/assets.json` does not, unless the update
 changes which files a step makes. That is the one case a cook adds entries on a player's machine: a clip taken from one of
