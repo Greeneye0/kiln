@@ -36,7 +36,7 @@ skeletons. A step of this recipe is read directly from its glTF, so it makes no 
 says what to draw with; without `guid` such a model's GUID follows from <mod>:model:<name>, as the animation tools' ids do.
 
 `"skeleton": "@player"` is the player's skeleton, with no input to declare. A model on it is worn: cook/worn.py has the "worn" step, and the steps a mod's blocks/*.json ask for by themselves.
-A mod with no assets/cook.json of modelcook's still has those: looks_recipe() is the recipe they make on their own (`modelcook.py looks MODDIR`, which `kiln cook` runs), with its report in
+A mod whose assets/cook.json runs no modelcook (cooks_models()), or that has none, still has those: looks_recipe() is the recipe they make on their own (`modelcook.py looks MODDIR`, which `kiln cook` runs), with its report in
 cook-report.looks.json.
 
 Cloth and bone chains (cook/physics.py, docs/kiln/modding/models.md#physics): the mod's assets/physics.json names them per model file (and a
@@ -174,7 +174,10 @@ def _check_bounds(i, b):
 def load(path, given=None):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
-    doc = json.loads(json.dumps(given)) if given is not None else json.loads(p.read_text())
+    try:
+        doc = json.loads(json.dumps(given)) if given is not None else json.loads(p.read_text())
+    except (OSError, ValueError) as e:  # not there, a comment, a byte order mark: said as soundcook and animcook say it
+        raise RecipeError(f"{p}: {e}") from e
     if doc.get("format") != 1:
         raise RecipeError(f"{p}: format {doc.get('format')!r}, expected 1")
     if doc.get("tool", TOOL) not in KNOWN_TOOLS:
@@ -205,7 +208,8 @@ def load(path, given=None):
                 _check_bounds(i, st["bounds"])
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     named = {st.get("model") for st in doc.get("steps", []) if st.get("op") == "worn"}
-    doc["steps"] = doc.get("steps", []) + [st for st in W.steps_from_blocks(_mod_dir(p)) if st["model"] not in named]
+    # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
+    doc["steps"] = doc.get("steps", []) + [dict(st, tool=TOOL) for st in W.steps_from_blocks(_mod_dir(p)) if st["model"] not in named]
     # the models of placed things the blocks show; a model step of the recipe for the same file says more, and wins
     from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
@@ -251,6 +255,23 @@ def _refs(v, out):
     return out
 
 
+def cooks_models(path):
+    """Whether the cook of the recipe at `path` runs modelcook, which then makes every model the mod's blocks name beside the recipe's own steps (load):
+    a recipe of modelcook's, or one whose own tool hands steps over. animcook sees the bodies of the blocks (its load), soundcook the file's steps only."""
+    p = Path(path)
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as e:
+        raise RecipeError(f"{p}: {e}") from e
+    if doc.get("tool", TOOL) == TOOL:
+        return True
+    if doc["tool"] == "animcook":
+        doc = _creature_blocks(doc, p)
+    return bool(own_steps(doc))
+
+
 def _foreign_inputs(doc):
     """Inputs named ("@id" or "base") only by other tools' steps."""
     mine, theirs = set(), set()
@@ -290,6 +311,9 @@ def needs_cook(path, given=None):
         said = {s.get("step"): s for s in r.get("steps", [])}
         if any(_may_be_a_body(st) and "sidecar" not in said.get(i, {}) for i, st in own_steps(doc)):
             return True
+    # a step that report knows nothing of: a worn look of the blocks in a recipe of another tool's, which its cook left to the looks run before
+    if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", [])}:
+        return True
     for src, h in r.get("sources", {}).items():
         f = p.parent / src
         if not f.exists() or S.sha256(f.read_bytes()) != h:

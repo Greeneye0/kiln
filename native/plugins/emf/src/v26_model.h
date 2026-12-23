@@ -371,6 +371,9 @@ private:
 constexpr uint32_t kOfferDefaultSequence = EMF_SEQUENCE_TOUCH;
 constexpr uint32_t kOfferDefaultVerb = EMF_VERB_USE;
 constexpr uint8_t kOfferDefaultRange = 32;
+// The game counts a player as near at 2 m less than CheckPlayerInRange says, measured between whole metres (up to 1.73 m
+// too far): 4 m on top, and everybody within the range counts (docs/re/gameplay.md, "Who sets PlayerInRange").
+constexpr int kOfferRangeMargin = 4;
 constexpr int kOfferUpkeepSteps = 30;  // how often offers are checked for a gone entity
 
 struct OfferSpec {
@@ -386,7 +389,8 @@ uint32_t custom_verb_id(std::string_view text);  // FNV-1a-32 of "emf.verb:" + t
 uint32_t offer_verb(const OfferSpec& s);
 std::vector<uint8_t> offer_runtime_bytes(const OfferSpec& s);  // InteractionOfferRuntime, 56
 std::vector<uint8_t> offer_client_bytes();                     // ClientInteractionOffer, 12 zeros
-std::vector<uint8_t> offer_range_bytes(const OfferSpec& s);    // CheckPlayerInRange, 1
+int offer_range(const OfferSpec& s);                           // the mod's range in metres; two specs are the same offer by this
+std::vector<uint8_t> offer_range_bytes(const OfferSpec& s);    // CheckPlayerInRange, 1: the range and the margin, at most 255
 
 using OfferCallback = std::function<void(EmfWorld* world, uint32_t player, uint32_t entity)>;
 
