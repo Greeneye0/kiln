@@ -271,6 +271,37 @@ int main() {
     click();
     CHECK(g_results == std::vector<int>{1});
 
+    // ... the key's down reaches the wheel just after it opened (the opener knew of the key first): hold mode all the
+    // same, so the release over an entry picks
+    g_results.clear();
+    kui::g_held[0x10] = false;
+    CHECK(kui::wheel_open(7, &held, on_result, nullptr, &h) == KILN_OK);
+    kui::g_now += 20;
+    CHECK(!kui::wheel_on_key(key(0x10, true)));  // the game gets the key too
+    at(200, 220);
+    frame();
+    kui::g_now += 500;
+    kui::wheel_on_key(key(0x10, false));
+    frame();
+    CHECK(g_results == std::vector<int>{2});
+
+    // ... a press of that key long after the opening is not: the wheel stays open for a click
+    g_results.clear();
+    CHECK(kui::wheel_open(7, &held, on_result, nullptr, &h) == KILN_OK);
+    at(0, 10);
+    frame();
+    kui::g_now += 600;
+    kui::wheel_on_key(key(0x10, true));
+    frame();
+    kui::g_now += 600;
+    kui::wheel_on_key(key(0x10, false));
+    frame();
+    CHECK(g_results.empty() && kui::wheel_active());
+    at(90, 220);
+    frame();
+    click();
+    CHECK(g_results == std::vector<int>{1});
+
     // ... a key that is not held as the wheel opens is no hold key: its release means nothing, a click picks
     g_results.clear();
     kui::g_held[0x10] = false;

@@ -140,6 +140,8 @@ KilnResult KILN_CALL u_wheel_open(KilnOwner owner, const KilnUiWheel* w, KilnUiW
     *out = 1;
     return KILN_OK;
 }
+bool g_rings_shown = true;  // the player's switch
+bool KILN_CALL u_wheel_rings_shown() { return g_rings_shown; }
 KilnResult KILN_CALL u_wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* w, KilnUiWheelFn fn, void* user, KilnHandle* out) {
     // as kiln.ui: how large an entry is, and the flags no version knows yet
     g_wheel.item_size = w->item_size;
@@ -251,6 +253,7 @@ struct Fixture {
         g_kui.wheel_close = &u_wheel_close;
         g_kui.wheel_active = &u_wheel_active;
         g_kui.wheel_open_tree = &u_wheel_open_tree;
+        g_kui.wheel_rings_shown = &u_wheel_rings_shown;
         g_kui.subscribe_frame = &u_subscribe_frame;
         g_kui.set_demand = &u_set_demand;
         g_kui.draw_text = &u_draw_text;
@@ -469,6 +472,15 @@ TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi)
         const auto* t = static_cast<const emf::lua::WheelTreeApi*>(wheel_tree_api());
         CK(t && t->size == sizeof *t && t->version == 1);
         CK(t->rings() == 3);
+        // the player's switch (the second result of emf.wheel_rings()): kiln.ui's wheel_rings_shown as it is now; a
+        // kiln.ui whose table ends before it draws the rings always
+        CK(t->shown());
+        g_rings_shown = false;
+        CK(!t->shown() && t->rings() == 3);
+        g_kui.header.size = offsetof(KilnUiApi, wheel_rings_shown);
+        CK(t->shown());
+        g_kui.header.size = sizeof(KilnUiApi);
+        g_rings_shown = true;
         const char* items[] = {"Pets", "Wolf", "Call", "Tame"};
         const int32_t parents[] = {-1, 0, 1, -1};
         int user = 0;
@@ -526,6 +538,7 @@ TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi)
         // a kiln.ui whose table ends before wheel_open_tree: one ring, and sub-entries are refused
         g_kui.header.size = offsetof(KilnUiApi, wheel_open_tree);
         CK(t->rings() == 1);
+        CK(!t->shown());  // one ring: no outer rings to show
         CK(!t->open(&w, parents));
         CK(logged("this kiln.ui has no wheel with sub-entries"));
         CK(t->open(&w, flat));
@@ -535,6 +548,7 @@ TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi)
         g_kui.header.size = sizeof(KilnUiApi);
         S.ui = nullptr;
         CK(t->rings() == 3);
+        CK(t->shown());  // no kiln.ui, no switch: the entries' shape
         CK(!t->open(&w, parents));
         S.ui = &g_kui;
         g_side = KILN_SIDE_SERVER;

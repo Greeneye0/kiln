@@ -146,7 +146,13 @@ bool tree_open(const EmfWheel* def, const int32_t* parents) {
     if (std::all_of(r.parents.begin(), r.parents.end(), [](int32_t p) { return p < 0; })) r.parents.clear();  // one ring: EMF's wheel
     return open_wheel(m, std::move(r));
 }
-const emf::lua::WheelTreeApi g_tree_api{sizeof(emf::lua::WheelTreeApi), 1, &tree_rings, &tree_open};
+// The player's switch (kiln.ui's wheel_rings_shown, read as it is now). Without a kiln.ui (a dedicated server) the
+// answer is the entries' shape, as tree_rings is.
+bool tree_shown() {
+    if (tree_rings() < 2) return false;
+    return ui_has_wheel_rings_shown() ? S.ui->wheel_rings_shown() : true;
+}
+const emf::lua::WheelTreeApi g_tree_api{sizeof(emf::lua::WheelTreeApi), 1, &tree_rings, &tree_open, &tree_shown};
 
 }  // namespace
 
