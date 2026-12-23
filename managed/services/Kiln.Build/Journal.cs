@@ -1064,8 +1064,8 @@ public static partial class Build
     // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks;
     // since 1.0 the entry's own job pace, or the call's: EditPace) and one at a time, in call order, across every owner. A
     // reversal that has used its cells for this tick waits on Kiln's own job pump (HistoryWait), not a mod's scheduler,
-    // which drops queued continuations when its mod unloads. Water steps keep their own pace (WaterStepsPerTick) and their
-    // wait (Water.World.NextTick), as before.
+    // which drops queued continuations when its mod unloads. Water steps keep their own pace (WaterStepsPerTick) and, until the
+    // run has waited on the pump once (OnPump), their wait (Water.World.NextTick), as before.
     internal const int WaterStepsPerTick = 128;
     private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout,
         ModContext? caller, HistoryGate? gate)
@@ -1172,7 +1172,7 @@ public static partial class Build
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         waterSteps = 0;
-                        if (run.Cleanup) await new HistoryWait(run); else await WaterTick(run);
+                        if (OnPump(run)) await new HistoryWait(run); else await WaterTick(run);
                         if (run.Gone) return null;  // the next run goes on with it
                         started = pace?.Start() ?? 0;
                         continue;
@@ -1201,7 +1201,7 @@ public static partial class Build
                 else if (++waterSteps >= WaterStepsPerTick && !reversal.Done)
                 {
                     waterSteps = 0;
-                    if (run.Cleanup) await new HistoryWait(run); else await WaterTick(run);
+                    if (OnPump(run)) await new HistoryWait(run); else await WaterTick(run);
                     if (run.Gone) return null;
                     started = pace?.Start() ?? 0;
                 }
@@ -1225,6 +1225,11 @@ public static partial class Build
 
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
+
+    // Whether the run's next water wait is on Kiln's pump too (HistoryWait). A run the pump has resumed once (its turn, a
+    // slice of blocks, the ticks after a cut) goes on outside its mod's SynchronizationContext, and the mod's scheduler
+    // completes its tasks inside it: .NET would then go on in the thread pool, where the game's water can't be read.
+    private static bool OnPump(HistoryRun run) => run.Cleanup || run.Mod is not null && SynchronizationContext.Current is null;
 
     // A water step's wait, as before 0.2.0-dev.32.18: the starting mod's scheduler, else Kiln's service tick. A mod's
     // scheduler drops the continuation when the mod unloads; the run then gives up its turn (HistoryRun.Retired), so if it
