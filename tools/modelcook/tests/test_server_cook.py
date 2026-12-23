@@ -190,6 +190,102 @@ class ServerCook(unittest.TestCase):
             self.assertEqual({f: (mod / f).stat().st_mtime_ns for f in shipped}, stamps, name)
             self.assertEqual(dirhash.mod_identity(mod), identity, name)
 
+    def _creature(self, name):
+        """A mod with a model on its own skeleton in two looks: what a creature's body has."""
+        look = {"op": "model", "gltf": "src/golem.glb", "skeleton": "golem", "base": "model", "mode": "new"}
+        mod = self.root / name
+        r = F.write_mod(mod, dict(self.recipe, steps=[self.recipe["steps"][3], dict(look, name="models/golem", stem="models_golem"), dict(look, name="grey"),
+                                                      {"op": "model", "gltf": "src/sword.gltf", "base": "model", "mode": "new", "name": "sword"}]))
+        return r
+
+    def test_a_server_describes_the_model_of_a_creature_as_a_client_does(self):
+        """Kiln.Blocks defines a creature on both sides: from the model's id, skeleton and exact box, which the server has no model to read from."""
+        sides = {}
+        for side, game in (("client", self.client), ("server", self.server)):
+            r = self._creature(f"mod-creature-{side}")
+            rep = R.run(r, game, self.t, update_manifest=True)
+            self.assertTrue(rep["ok"], json.dumps(rep["steps"], indent=1)[:2000])
+            cooked = r.parent / "cooked"
+            sides[side] = {f.name: json.loads(f.read_text()) for f in cooked.glob("*.model.json")}
+            if side == "server":
+                self.assertEqual(sorted(o["file"] for o in rep["outputs"]), ["cooked/grey.model.json", "cooked/models_golem.model.json"])
+                self.assertEqual([s.get("sidecar") for s in rep["steps"]], ["cooked/models_golem.model.json", "cooked/grey.model.json", None])
+                self.assertEqual({s["skipped"] for s in rep["steps"]}, {R.SKIPPED})
+                self.assertEqual(sorted(f.suffix for f in cooked.glob("*.b*")), [])  # still no model
+        self.assertEqual(sorted(sides["server"]), sorted(sides["client"]))
+        for name, client in sides["client"].items():
+            server = sides["server"][name]
+            self.assertEqual(server.pop("skipped"), "server")
+            self.assertEqual(server, {k: client[k] for k in server}, name)
+            self.assertEqual(set(server), {"format", "tool", "guid", "name", "skeleton", "boundingBox"})
+        for name in ("mod-creature-client", "mod-creature-server"):
+            self.assertFalse(R.needs_cook(self.root / name / "assets/cook.json"), name)
+        self.assertEqual(outside_cooked(self.root / "mod-creature-server"), outside_cooked(self.root / "mod-creature-client"))
+
+    def test_a_server_describes_a_model_on_a_skeleton_of_the_game(self):
+        """A step of the recipe may put a body on a game skeleton ("@input"); the player's is for worn looks, and those are not described."""
+        from cook import steps
+        golem = self._creature("mod-game-skeleton-source")
+        target = R._target(json.loads(golem.read_text()), {"skeleton": "golem"}, {}, None, self.t, golem.parent, golem)
+        look = {"op": "model", "gltf": "src/golem.glb", "base": "model", "mode": "new"}
+        inputs = dict(self.recipe["inputs"], bones={"guid": F.BASE_VISUAL, "type": "keen::ecs::TemplateResource"})
+        steps_ = [dict(look, name="there", skeleton="@bones"), dict(look, name="worn", skeleton="@player"), dict(look, gltf="src/sword.gltf", name="piece", skeleton="@bones", attach="j1")]
+        sides = {}
+        for side, game in (("client", self.client), ("server", self.server)):
+            r = F.write_mod(self.root / f"mod-game-skeleton-{side}", dict(self.recipe, inputs=inputs, steps=steps_))
+            # the made-up games have no skeleton: the input is another resource they do have, read as one
+            with mock.patch.object(R, "HIERARCHY", "keen::ecs::TemplateResource"), mock.patch.object(steps, "game_target", lambda k, t, g: target), \
+                    mock.patch.object(steps, "global_scale_of", lambda k, t, g: 1.0):
+                self.assertTrue(R.run(r, game, self.t, update_manifest=True)["ok"], side)
+            sides[side] = {f.name: json.loads(f.read_text()) for f in (r.parent / "cooked").glob("*.model.json")}
+            self.assertFalse(R.needs_cook(r), side)
+        self.assertEqual(sorted(sides["client"]), ["piece.model.json", "there.model.json", "worn.model.json"])
+        self.assertEqual(list(sides["server"]), ["there.model.json"])
+        there = sides["server"]["there.model.json"]
+        self.assertEqual(there.pop("skipped"), "server")
+        self.assertEqual(there, {k: sides["client"]["there.model.json"][k] for k in there})
+
+    def test_the_files_a_server_reads_for_the_description_are_its_sources(self):
+        """The .bin beside a body's glTF has its vertices: another one is another box, on a server as on a client."""
+        listed = {}
+        for side, game in (("client", self.client), ("server", self.server)):
+            r = self._creature(f"mod-creature-bin-{side}")
+            src = r.parent / "src"
+            glb = (src / "golem.glb").read_bytes()
+            n = int.from_bytes(glb[12:16], "little")
+            doc = json.loads(glb[20:20 + n])
+            doc["buffers"][0]["uri"] = "golem_mesh.bin"
+            (src / "golem_mesh.bin").write_bytes(glb[28 + n:])
+            (src / "golem_mesh.gltf").write_text(json.dumps(doc))
+            recipe = json.loads(r.read_text())
+            for st in recipe["steps"]:
+                if st.get("skeleton") == "golem":
+                    st["gltf"] = "src/golem_mesh.gltf"
+            r.write_text(json.dumps(recipe))
+            self.assertTrue(R.run(r, game, self.t, update_manifest=True)["ok"], side)
+            listed[side] = json.loads((r.parent / "cooked/cook-report.json").read_text())["sources"]
+            self.assertFalse(R.needs_cook(r), side)
+            (src / "golem_mesh.bin").write_bytes(glb[28 + n:] + bytes(4))
+            self.assertTrue(R.needs_cook(r), side)
+        self.assertIn("src/golem_mesh.bin", listed["server"])
+        self.assertEqual(listed["server"], listed["client"])
+
+    def test_a_servers_cook_without_the_description_is_done_again(self):
+        """One by an older Kiln: its report is fresh in all else, and no creature of the mod could be defined there."""
+        r = self._creature("mod-creature-old")
+        R.run(r, self.server, self.t, update_manifest=True)
+        report = r.parent / "cooked/cook-report.json"
+        rep = json.loads(report.read_text())
+        for s in rep["steps"]:
+            s.pop("sidecar", None)
+        for o in rep["outputs"]:
+            (r.parent / o["file"]).unlink()
+        rep["outputs"] = []
+        report.write_text(json.dumps(rep, indent=2) + "\n")
+        self.assertTrue(R.needs_cook(r))
+        self.assertTrue(R.run(r, self.server, self.t, update_manifest=True)["ok"])
+        self.assertFalse(R.needs_cook(r))
+
     def test_a_hand_written_manifest_is_left_as_it_is(self):
         """assets.json in the author's own formatting and order, complete: a cook has nothing to add and does not write the file again."""
         man = json.loads((self.mod_client / "assets" / "assets.json").read_text())
