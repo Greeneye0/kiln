@@ -5,6 +5,8 @@
   "anchors": {
     "native/core/abi/services/kiln_npcai.h:1-10": "/* SPDX-License-Identifier",
     "native/services/npcai/npcai.cpp:354-367": "const char* const kNames",
+    "native/services/npcai/npcai.cpp:365": "if (gf::npcai::factionHostile::",
+    "native/services/npcai/npcai.cpp:367": "if (gf::npcai::factionFriend::",
     "native/services/npcai/npcai.cpp:455": "void on_sight(SightTap",
     "native/services/npcai/npcai.cpp:461": "if (g_sight_gate.owns",
     "native/services/npcai/npcai.cpp:478": "g_sight_sub = SightTap",
