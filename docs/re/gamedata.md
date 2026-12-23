@@ -132,8 +132,13 @@ templates.
   the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it zeroes three words, above it frees
   through `alloc`, which is 0. So Kiln (`gamedata_template_room.{h,cpp}`) writes `data`, the map's limit and then
   `cap` before a world's first template, only when the table is as the game made it, and puts `cap`, `count` and
-  `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs; no network code was
-  found that reads the number. Not tried in a running game yet.
+  `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs (the number is looked up as
+  the save's own GUID table is written, server 27410843 0x65f910), and a replication message carries the template's GUID
+  (0x601be7: an unknown one is logged and skipped). The name table at `storage+0x745868` is made for 13,000 as well, but
+  with room for 16,384 and an allocator: it grows. The game destroys the storage in two places, a world's end (server
+  0x641ae0, client 0x9a8ce0) and the end of the object that holds it (server 0x5ed536, client 0x954c46), both through
+  `DestroyTemplateStorage`. Its loop does not look at what `RegisterTemplateInfo` returns, so leaving a template out with
+  0 is safe. Not tried in a running game yet.
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
   `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`

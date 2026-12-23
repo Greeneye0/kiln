@@ -1616,8 +1616,8 @@
       "evidence": [
         "native/services/content/gamedata_template_room.h:98-138",
         "native/services/content/gamedata_template_room.h:163-176",
-        "native/services/content/gamedata_template_room.cpp:141",
-        "native/services/content/gamedata_template_room.cpp:212"
+        "native/services/content/gamedata_template_room.cpp:146",
+        "native/services/content/gamedata_template_room.cpp:238"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) on a build whose table layout sigdb did not verify, (service-missing) without the span arena's hooks, (policy) with expandedRoom false; the game's limit of 13,000 then stays, and a template past it is left out instead of crashing the game"

@@ -15,6 +15,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gamedata.h"
@@ -30,6 +31,7 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 constexpr char kRow[] = "gamedata.template_room";
+constexpr char kRowText[] = "a world gets a template table of 16384 places when mods need more than the game's holds";
 constexpr char kFeature[] = "gamedata.template_table_layout";
 constexpr char kTemplateType[] = "keen::ecs::TemplateResource";
 
@@ -40,13 +42,15 @@ struct State {
     uint32_t off_reason = KILN_CAP_REASON_NONE;
 
     std::mutex mu;  // what is below
-    std::string refused;  // why a world was refused the larger table although nothing was wrong at the start
+    std::map<uintptr_t, std::string> refused;  // storage -> why that world did not get the larger table although nothing was off
+    bool row_faulted = false;                  // the capability row says so
     uint64_t game = 0;     // the game's own templates, as the last count found them (0: not counted)
     uint64_t others = 0;   // new templates served by somebody else than a definition
     uint64_t need_mods = 0;  // the most mod templates this process was asked for
     uint64_t written = UINT64_MAX;
     std::set<uintptr_t> told_full;
     std::map<std::string, uint64_t> held;  // mod -> clones not served, since the last line
+    std::string held_why;                  // what the last refusal of a full table added
 };
 State& state() {
     static auto* s = new State;  // the hooks outlive static destruction
@@ -91,7 +95,6 @@ std::string record_path() {
     return dir.empty() ? std::string() : dir + "\\content\\template-room.json";
 }
 
-// What the last start's mods needed holds only while the same mods are installed.
 std::string mods_fingerprint() {
     std::vector<std::string> names;
     for (const fs::path& dir : mod_folder_list())
@@ -102,24 +105,25 @@ std::string mods_fingerprint() {
     return std::to_string(fnv1a(all));
 }
 
-uint64_t remembered_need() {
+// Missing or damaged: no record.
+Kept read_kept() {
     const std::string path = record_path();
     std::string text;
-    if (path.empty() || !read_text_file(path, &text)) return 0;
+    if (path.empty() || !read_text_file(path, &text)) return {};
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object() || !j.contains("mods") || !j["mods"].is_string() || !j.contains("templates") || !j["templates"].is_number_unsigned())
-        return 0;
-    return j["mods"].get<std::string>() == mods_fingerprint() ? std::min<uint64_t>(j["templates"].get<uint64_t>(), kPlaces) : 0;
+        return {};
+    return {j["mods"].get<std::string>(), std::min<uint64_t>(j["templates"].get<uint64_t>(), kPlaces)};
 }
 
-// Kept only for a start that needs the larger table, or to correct an earlier record: a start whose mods fit writes nothing.
+// See keep() in the header: a start whose mods fit makes no record, and one that changes nothing writes nothing.
 void keep_need(uint64_t mods, uint64_t game, uint64_t places) {
     const std::string path = record_path();
     if (path.empty()) return;
+    Kept kept = read_kept();
+    if (!keep(&kept, mods_fingerprint(), mods, game && places > game ? places - game : 0)) return;
+    const std::string text = json{{"format", 1}, {"mods", kept.mods}, {"templates", kept.templates}}.dump() + "\n";
     std::error_code ec;
-    const uint64_t room = game && places > game ? places - game : 0;
-    if (!(room && mods + kSpare > room) && !fs::exists(utf8(path), ec)) return;
-    const std::string text = json{{"format", 1}, {"mods", mods_fingerprint()}, {"templates", mods}}.dump() + "\n";
     fs::create_directories(utf8(path).parent_path(), ec);
     const fs::path tmp = utf8(path + ".tmp");
     {
@@ -137,7 +141,8 @@ struct Need {
 };
 
 // The game's own templates, and those kiln.assets serves beside them: what the game's loop registers into every world. Then
-// the definitions Kiln will still add (no resource yet). A mod that defines later is known from the last start's record.
+// the definitions Kiln will still add (no resource yet). A mod that defines later is known from the last start's record,
+// also when a mod was added, removed or renamed since: the others still need their places, and keep_need() corrects it.
 Need count_need() {
     Need out;
     const KilnAssetsApi* A = assets_api();
@@ -158,7 +163,7 @@ Need count_need() {
     const size_t defs = clones_template_defs(&built);
     out.game = listed - added;
     out.mods = added + (defs - built);
-    const uint64_t last = remembered_need();
+    const uint64_t last = read_kept().templates;
     if (last > out.mods) out.mods = last, out.from_last_start = true;
     out.templates = out.game + out.mods;
     {
@@ -187,9 +192,23 @@ std::string left_of_table(uint64_t game, uint64_t places) {
 void decide(uintptr_t storage) {
     State& s = state();
     const Need need = count_need();
-    if (!need.templates) return;  // not counted: the game's table, and a full one is still caught before the game reads address 0
+    if (!need.templates) {  // the game's table then; a full one is still caught before the game reads address 0
+        std::lock_guard lock(s.mu);
+        s.refused[storage] = "the templates could not be counted";
+        return;
+    }
     const Outcome o = s.manager->first_template(storage, need.templates, s.off);
     const uint64_t own = static_cast<uint64_t>(s.layout.inline_cap);
+    const bool fault = o.decision == Decision::Refused && s.off.empty();
+    bool works_again = false;  // the row told of a world that is gone
+    {
+        std::lock_guard lock(s.mu);
+        if (fault) s.refused[storage] = o.why, s.row_faulted = true;
+        else s.refused.erase(storage);
+        if (o.decision == Decision::Larger && s.refused.empty()) works_again = std::exchange(s.row_faulted, false);
+    }
+    if (fault) report(KILN_CAP_REASON_FAULTED, o.why);
+    if (works_again) report(KILN_CAP_REASON_NONE, kRowText);
     if (o.decision == Decision::Larger) {
         LOGI("gamedata: the world's template table holds %llu (%llu without Kiln): %llu the game's, %llu for mods (mods need %llu%s)",
              static_cast<unsigned long long>(kPlaces), static_cast<unsigned long long>(own),
@@ -199,14 +218,21 @@ void decide(uintptr_t storage) {
         LOGW("gamedata: the larger template table is off: %s; mods need %llu places for templates, the game's table holds %llu (%s)",
              o.why.c_str(), static_cast<unsigned long long>(need.mods), static_cast<unsigned long long>(own),
              left_of_table(need.game, own).c_str());
-        if (s.off.empty()) {
-            {
-                std::lock_guard lock(s.mu);
-                s.refused = o.why;
-            }
-            report(KILN_CAP_REASON_FAULTED, o.why);
-        }
     }
+}
+
+// What the refusal of a full table adds: why it is not the larger one, and what to do where that helps.
+std::string full_reason(uintptr_t storage) {
+    State& s = state();
+    std::string why = s.off;
+    if (why.empty()) {
+        std::lock_guard lock(s.mu);
+        if (const auto it = s.refused.find(storage); it != s.refused.end()) why = it->second;
+    }
+    if (!why.empty()) return "; the larger table is off: " + why;
+    if (s.manager && !s.manager->larger(storage))
+        return "; this world was made before Kiln knew of every mod template: load it again (a server: start it again) for the larger table";
+    return {};
 }
 
 bool on_before_register(uintptr_t holder, uintptr_t guid_ptr) {
@@ -218,7 +244,12 @@ bool on_before_register(uintptr_t holder, uintptr_t guid_ptr) {
     if (!rdv(holder, storage) || !storage) return false;
     const uintptr_t table = storage + static_cast<uintptr_t>(s.layout.tmpl_array);
     if (!rdv(table + static_cast<uintptr_t>(s.layout.count), count)) return false;
-    if (count == 0) decide(storage);  // once per world, before its first template
+    if (count == 0) {  // once per world, before its first template
+        try {
+            decide(storage);
+        } catch (...) {  // no memory for the count: the game's table, and both hooks stay in
+        }
+    }
     if (!rdv(table + static_cast<uintptr_t>(s.layout.cap), cap) || !cap || count < cap) return false;
     Guid guid;
     if (!guid_ptr || !rd(guid_ptr, guid.data(), guid.size()) || !m->full_for(storage, guid)) return false;
@@ -228,8 +259,10 @@ bool on_before_register(uintptr_t holder, uintptr_t guid_ptr) {
         tell = s.told_full.insert(storage).second;
     }
     if (tell)
-        LOGW("gamedata: the world's template table is full (%llu of %llu): the game's templates past it are left out, the first %s",
-             static_cast<unsigned long long>(count), static_cast<unsigned long long>(cap), guid_text(guid.data()).c_str());
+        // the game's own come first in the list its loop walks (kiln.assets appends): what is past the table is mods'
+        LOGW("gamedata: the world's template table is full (%llu of %llu): the mod templates past it are left out, the first %s%s",
+             static_cast<unsigned long long>(count), static_cast<unsigned long long>(cap), guid_text(guid.data()).c_str(),
+             full_reason(storage).c_str());
     return true;
 }
 
@@ -238,8 +271,10 @@ bool on_before_destroy(uintptr_t table) {
     Manager* m = s.manager;
     if (!m) return true;
     if (table >= static_cast<uintptr_t>(s.layout.tmpl_array)) {
+        const uintptr_t storage = table - static_cast<uintptr_t>(s.layout.tmpl_array);
         std::lock_guard lock(s.mu);
-        s.told_full.erase(table - static_cast<uintptr_t>(s.layout.tmpl_array));
+        s.told_full.erase(storage);
+        s.refused.erase(storage);
     }
     if (m->before_destroy(table)) return true;
     LOGE("gamedata: the game's own template table could not be put back: the world's template storage is not destroyed "
@@ -257,16 +292,11 @@ bool on_holds(uintptr_t storage, const uint8_t* guid) {
 }
 
 std::string on_full_reason(uintptr_t storage) {
+    std::string why = full_reason(storage);
     State& s = state();
-    std::string why = s.off;
-    if (why.empty()) {
-        std::lock_guard lock(s.mu);
-        why = s.refused;
-    }
-    if (!why.empty()) return "; the larger table is off: " + why;
-    if (s.manager && !s.manager->larger(storage))
-        return "; the world was made before this was known, the next one gets the larger table";
-    return {};
+    std::lock_guard lock(s.mu);
+    s.held_why = why;
+    return why;
 }
 
 void on_held_back(const std::string& mod) {
@@ -279,22 +309,23 @@ void on_world_registered() {
     State& s = state();
     size_t built = 0;
     const size_t defs = clones_template_defs(&built);
-    std::string who;
-    uint64_t n = 0, keep = 0, game = 0;
+    std::string who, why;
+    uint64_t n = 0, most = 0, game = 0;
     bool write = false;
     {
         std::lock_guard lock(s.mu);
         for (const auto& [mod, count] : s.held) who += (who.empty() ? "" : ", ") + mod + " " + std::to_string(count), n += count;
         s.held.clear();
+        why = s.held_why;
         if (s.game) {
             s.need_mods = std::max<uint64_t>(s.need_mods, defs + s.others);
-            if (s.need_mods != s.written) s.written = keep = s.need_mods, game = s.game, write = true;
+            if (s.need_mods != s.written) s.written = most = s.need_mods, game = s.game, write = true;
         }
     }
     if (n)
-        LOGW("gamedata: %llu mod templates are held back, the world's template table is full: %s",
-             static_cast<unsigned long long>(n), who.c_str());
-    if (write && s.manager) keep_need(keep, game, static_cast<uint64_t>(s.layout.inline_cap));
+        LOGW("gamedata: %llu mod templates are held back, the world's template table is full: %s%s",
+             static_cast<unsigned long long>(n), who.c_str(), why.c_str());
+    if (write && s.manager) keep_need(most, game, static_cast<uint64_t>(s.layout.inline_cap));
 }
 
 bool on_larger(uintptr_t storage) {
@@ -357,10 +388,8 @@ void arm(const KilnApi* api, KilnOwner owner) {
         b.before_register.store(&on_before_register, std::memory_order_release);
     }
 
-    report(s.off_reason, s.off.empty() ? "a world gets a template table of 16384 places when mods need more than the game's holds"
-                                       : s.off);
-    if (!s.off.empty() && s.off_reason != KILN_CAP_REASON_POLICY)
-        LOGW("gamedata: the larger template table is off: %s; the game's own limit stays", s.off.c_str());
+    // The row says why it is off. kiln.log says it only when mods have more templates than fit (decide, full_reason).
+    report(s.off_reason, s.off.empty() ? std::string(kRowText) : s.off);
 }
 
 }  // namespace kc::gd::template_room

@@ -304,6 +304,25 @@ class Manager {
     std::map<uintptr_t, Seen> seen_;
 };
 
+// ---- the need kept for the next start (kiln/data/content/template-room.json) ------------------------------------------------
+// The most templates mods asked for, and which mods those were (a fingerprint of their folders; empty: no record).
+struct Kept {
+    std::string mods;
+    uint64_t templates = 0;
+};
+// After a start with the mods `now` that asked for `need`: whether the record changes, and to what. `room`: the places the
+// game's own table leaves mods (0: not known). No record is made while the mods fit. With the same mods the number only
+// rises: a session that needed less (a world of one's own after a big server) does not make the next one short, and a table
+// too large costs memory where one too small costs creatures. With other mods this start's own number replaces it.
+inline bool keep(Kept* kept, const std::string& now, uint64_t need, uint64_t room) {
+    const bool first = kept->mods.empty(), same = !first && kept->mods == now;
+    if (first && (!room || need + kSpare <= room)) return false;
+    const uint64_t n = std::min(same ? std::max(kept->templates, need) : need, kPlaces);
+    if (same && n == kept->templates) return false;
+    *kept = {now, n};
+    return true;
+}
+
 // ---- what the rest of kiln.content asks (null-safe: host tests that compile one file link nothing of this) -----------------
 struct Bridge {
     // gamedata_span_arena.cpp's hooks. before_register: true = the game's function must not run (the table is full).

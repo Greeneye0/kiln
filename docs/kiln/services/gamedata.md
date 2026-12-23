@@ -94,20 +94,25 @@ tried in a running game yet.**
   is written and no line is logged.
 - **Counted before the first template.** The table can only be swapped while it is empty. Kiln counts the templates
   `kiln.assets` serves (the game's and mods') and the definitions it has not built yet. A definition that arrives later
-  (from code while a world runs, or a server's on a joining client) is not in that count. Kiln keeps the number it reached
-  in `kiln/data/content/template-room.json` and uses it at the next world while the same mods are installed. Where the
-  count was short, that world keeps the game's table, the templates past it are refused, and the next world gets the
-  larger one.
+  (from code while a world runs, or a server's on a joining client) is not in that count. When mods need more than the
+  game's table holds, Kiln keeps the number in `kiln/data/content/template-room.json` for the next start. With the same
+  mods it only rises; after a mod was added or removed it counts once more and is then replaced by what that start
+  needed. A missing or damaged file is no number. Where the count was short, that world keeps the game's table, the
+  templates past it are refused, and the next world gets the larger one: load it again, or start the server again.
 - **In `kiln.log`:**
   `gamedata: the world's template table holds 16384 (13000 without Kiln): 12454 the game's, 3930 for mods (mods need 612)`,
   with ", as at the last start" when the number comes from that record.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's table (a client and a server each
   have their own file). The templates that do not fit are then left out and counted by mod
-  (`gamedata: 66 mod templates are held back, ...`); the game's own loop never gets more than the table holds.
+  (`gamedata: 66 mod templates are held back, ...`, with the reason); the game's own loop never gets more than the table
+  holds.
 - **When Kiln does not trust what it finds** (a game build whose table it has not verified, or a table something else has
-  changed), the game's table stays, one line says why, and the capability row `gamedata.template_room` says so.
+  changed), the game's table stays and the capability row `gamedata.template_room` says why. `kiln.log` says it only when
+  mods have more templates than fit.
 - **Saves** name a template by its GUID, never by its place in this table, so a world saved with the larger table loads
-  without Kiln; what has a template that is gone is left out, as with any removed mod.
+  without Kiln; what has a template that is gone is left out, as with any removed mod. The same goes for a template that no
+  longer fits: turn the switch off, or go back to an older Kiln, with more templates than the game's table holds, and the
+  creatures and props of those past it are not in the world. Make a copy of the save first.
 - **Joining.** The network carries GUIDs, not places. A player whose own table is too small (an older Kiln, or the switch
   off) does not get the templates that do not fit.
 
