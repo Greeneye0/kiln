@@ -3182,7 +3182,7 @@ mod vfx_limits {
     pub const GAME_MESH_BYTES: u64 = 17_789_548;
     pub const VFX: u64 = 2048; // the table the game makes
     pub const VFX_LARGER: u64 = 4096; // the one Kiln can make it make (native/services/vfx/expand.h)
-    pub const VFX_LARGER_SINCE: &str = "0.2.0-dev.33.28";
+    pub const VFX_LARGER_SINCE: &str = "0.2.0-dev.33.29";
     pub const MESHES: u64 = 1024;
     pub const SOUNDS: u64 = 16;
     pub const MESH_BYTES: u64 = 0x110_0000;
@@ -4442,7 +4442,7 @@ mod tests {
         assert!(vfx_over_budget(&need(2485, 369, room, 10), GAME_VFX).is_empty(), "exactly full fits");
         assert!(vfx_over_budget(&need(2486, 0, 0, 0), GAME_VFX)[0].contains("2486 new VFX"));
         assert!(vfx_needs_larger_table(437, GAME_VFX).is_none(), "the game's own table holds them");
-        assert!(vfx_needs_larger_table(438, GAME_VFX).unwrap().contains("needs Kiln 0.2.0-dev.33.28 or newer"));
+        assert!(vfx_needs_larger_table(438, GAME_VFX).unwrap().contains("needs Kiln 0.2.0-dev.33.29 or newer"));
         assert!(vfx_needs_larger_table(2485, GAME_VFX).is_some());
         assert!(vfx_needs_larger_table(2486, GAME_VFX).is_none(), "past every table it is the error that speaks");
         assert!(vfx_over_budget(&need(0, 370, 0, 0), GAME_VFX)[0].contains("370 new meshes"));

@@ -629,7 +629,7 @@ blocks/spells.json:7:36: error KL315: block "ember": its recipe.needs names the 
 
 ### KL320 vfx-budget
 Error: more than the game's VFX system can hold, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
-Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.28 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).
+Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.29 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).
 Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, nor is what other mods define unless they are checked too.
 
 | What | Limit | The game uses | Left for all mods |
@@ -641,7 +641,7 @@ Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, 
 
 The game's numbers are client 27410447's; `lint` doesn't read your game's mesh memory. A block can only name the built-in `quad` and `quad-xz` meshes today, 140 B each and shared by all mods, so the mesh limits don't come into play yet.
 ```text
-blocks/many.json:4:5: info KL320: This mod asks for 438 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.28 or newer, which makes the table for 4096 ("kiln": ">=0.2.0-dev.33.28" in "dependencies")
+blocks/many.json:4:5: info KL320: This mod asks for 438 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.29 or newer, which makes the table for 4096 ("kiln": ">=0.2.0-dev.33.29" in "dependencies")
 blocks/many.json:4:5: error KL320: This mod asks for 2486 new VFX, and the game has room for 2485 (4096 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load
 ```
 Fix: share effects between blocks, or split the mod so that a player chooses.

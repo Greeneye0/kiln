@@ -15,7 +15,7 @@ export const VFX_LIMITS = {
 };
 
 /** The Kiln that makes the game's table larger. */
-export const VFX_LARGER_SINCE = "0.2.0-dev.33.28";
+export const VFX_LARGER_SINCE = "0.2.0-dev.33.29";
 
 export type VfxPlace =
   | { kind: "reference"; holder: (string | number)[] }

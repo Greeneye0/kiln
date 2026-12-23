@@ -714,7 +714,7 @@ indices 2,048 and 4,095, a second world, teardown with 4,096 records): guided ch
 The order of writing keeps every partly written state safe: the record memory is never smaller than the loop that fills it or the
 capacity that empties it, and the map's limit is raised last. Kiln writes before the game's entry point (the image has no
 `.bind` section and is not protected there) and reads the table at `VfxInitResources`, state 0
-(`native/services/vfx/expand{,_runtime}.cpp`, [services/vfx.md](../kiln/services/vfx.md#the-larger-table-since-020-dev3328)).
+(`native/services/vfx/expand{,_runtime}.cpp`, [services/vfx.md](../kiln/services/vfx.md#the-larger-table-since-020-dev3329)).
 **Not established:** any effect at index 2,048 or above in a running game (activation, a second world, teardown).
 
 ### 4.4 Activation **[dis]**

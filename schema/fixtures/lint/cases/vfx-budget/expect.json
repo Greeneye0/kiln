@@ -14,7 +14,7 @@
       "col": 5,
       "file": "blocks/many.json",
       "line": 4,
-      "message": "This mod asks for 474 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.28 or newer, which makes the table for 4096 (\"kiln\": \">=0.2.0-dev.33.28\" in \"dependencies\")",
+      "message": "This mod asks for 474 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.29 or newer, which makes the table for 4096 (\"kiln\": \">=0.2.0-dev.33.29\" in \"dependencies\")",
       "severity": "info"
     }
   ]

@@ -1,6 +1,6 @@
 # The numbered effects test (larger VFX table)
 
-A test mod for Kiln's table of 4,096 VFX resources ([services/vfx.md](../../../docs/kiln/services/vfx.md#the-larger-table-since-020-dev3328)).
+A test mod for Kiln's table of 4,096 VFX resources ([services/vfx.md](../../../docs/kiln/services/vfx.md#the-larger-table-since-020-dev3329)).
 It has as many effects as you ask for, and nothing plays by itself. **No effect at index 2,048 or above has been seen in a
 game until someone has done the steps below.**
 
@@ -48,7 +48,8 @@ line to kiln.log.
    green and blue.
 4. **Second world in the same session.** Back to the menu, load another world, play the same three.
 5. **Leave the game** from the menu with the full table. It closes without a crash report.
-6. **One too many** (case 2486). The mod is refused with one line; other mods' effects and Shift+F11 play.
+6. **One too many** (case 2486). One `vfx:` line refuses the whole mod, and each of its effects then repeats it with a
+   `blocks:` line of its own. Other mods' effects and Shift+F11 play.
 7. **The check fails on purpose.** Start case 2485 with the environment variable `KILN_VFX_TEST_LIVE_LIMIT=2048` (under
    Steam's launch options on Linux: `KILN_VFX_TEST_LIVE_LIMIT=2048 %command%`). The game starts, with one log line for each
    mod left out. Press Shift+F10 and wait for `… refused by the guard`. Then Shift+F11 and a sound of the game still work.

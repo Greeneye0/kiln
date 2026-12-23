@@ -79,7 +79,7 @@ suite("vfx", () => {
   test("over the budget, at each limit", () => {
     const blocks = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {} }`).join(", ")} } }`;
     assert.doesNotMatch(budgetLines(readVfxNeed([blocks(437)])).join("\n"), /needs Kiln/);
-    assert.match(budgetLines(readVfxNeed([blocks(438)])).join("\n"), /More than 437 VFX needs Kiln 0\.2\.0-dev\.33\.28 or newer/);
+    assert.match(budgetLines(readVfxNeed([blocks(438)])).join("\n"), /More than 437 VFX needs Kiln 0\.2\.0-dev\.33\.29 or newer/);
     assert.equal(overBudget(readVfxNeed([blocks(2485)])), false);
     assert.equal(overBudget(readVfxNeed([blocks(2486)])), true);
     const sounds = (n: number) => `{ "vfx": { ${Array.from({ length: n }, (_, i) => `"b${i}": { "light": {}, "sound": "s${i}" }`).join(", ")} } }`;
