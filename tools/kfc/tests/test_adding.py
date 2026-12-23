@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parent))
 from kfc import adding  # noqa: E402
 
 COOK_TOOLS = ("kfc", "modelcook", "animcook", "soundcook", "impact", "bootsnap", "vfxcook")
-SKIP_DIRS = {"tests", "samples", "lab", "blender", "__pycache__"}
+SKIP_DIRS = {"tests", "samples", "lab", "native", "__pycache__", "node_modules"}
 
 
 class SubFloat(float):
@@ -208,22 +208,35 @@ EXPECTED_314 = (
 )
 
 
-def unimported_sum_lines(source, filename="<string>"):
-    """Line numbers where `source` calls bare sum(...) without importing sum from kfc.adding / .adding."""
+def unimported_sum_lines(source, filename="<string>", *, allow_relative=True):
+    """Line numbers where `source` uses builtin sum without importing it from kfc.adding (or .adding in tools/kfc/kfc)."""
     tree = ast.parse(source, filename=filename)
     imported = False
+    builtin_names = {"builtins", "__builtins__"}
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module in ("kfc.adding", "adding"):
-            if node.module == "kfc.adding" or node.level >= 1:
+            if node.module == "kfc.adding" or (allow_relative and node.level >= 1):
                 if any(a.name == "sum" and (a.asname is None or a.asname == "sum") for a in node.names):
                     imported = True
-                    break
-    if imported:
-        return []
-    lines = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sum":
-            lines.append(node.lineno)
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "builtins":
+                    builtin_names.add(a.asname or a.name)
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "builtins":
+            if any(a.name == "sum" for a in node.names):
+                lines.add(node.lineno)
+        elif (isinstance(node, ast.Attribute) and node.attr == "sum"
+              and isinstance(node.value, ast.Name) and node.value.id in builtin_names):
+            lines.add(node.lineno)
+        elif (isinstance(node, ast.Subscript)
+              and isinstance(node.value, ast.Name) and node.value.id == "__builtins__"
+              and isinstance(node.slice, ast.Constant) and node.slice.value == "sum"):
+            lines.add(node.lineno)
+        elif not imported and isinstance(node, ast.Name) and node.id == "sum" and isinstance(node.ctx, ast.Load):
+            lines.add(node.lineno)
     return sorted(lines)
 
 
@@ -403,16 +416,24 @@ class CookModulesImportSum(unittest.TestCase):
                 if rel.as_posix() == "tools/kfc/kfc/adding.py":
                     continue
                 checked += 1
-                lines = unimported_sum_lines(path.read_text(encoding="utf-8"), str(rel))
+                allow_relative = rel.parts[:3] == ("tools", "kfc", "kfc")
+                lines = unimported_sum_lines(path.read_text(encoding="utf-8"), str(rel), allow_relative=allow_relative)
                 if lines:
                     missing.append(f"{rel.as_posix()}:{','.join(map(str, lines))}")
         self.assertGreater(checked, 40, "expected to scan cook tool modules")
-        self.assertEqual(missing, [], "cook modules calling sum() without `from kfc.adding import sum`: " + ", ".join(missing))
+        self.assertEqual(missing, [], "cook modules using builtin sum without `from kfc.adding import sum`: " + ", ".join(missing))
 
     def test_guard_catches_unimported_sum(self):
         self.assertEqual(unimported_sum_lines("x = sum([0.1, 0.2])\n"), [1])
+        self.assertEqual(unimported_sum_lines("xs = list(map(sum, [[0.1, 0.2]]))\n"), [1])
+        self.assertEqual(unimported_sum_lines("fn = sum\n"), [1])
         self.assertEqual(unimported_sum_lines("from kfc.adding import sum\nx = sum([0.1, 0.2])\n"), [])
-        self.assertEqual(unimported_sum_lines("from .adding import sum\nx = sum([0.1, 0.2])\n"), [])
+        self.assertEqual(unimported_sum_lines("from kfc.adding import sum\nimport builtins\nx = builtins.sum([0.1, 0.2])\n"), [3])
+        self.assertEqual(unimported_sum_lines("import builtins as b\nx = b.sum([0.1, 0.2])\n"), [2])
+        self.assertEqual(unimported_sum_lines("from builtins import sum as raw_sum\nx = raw_sum([0.1, 0.2])\n"), [1])
+        self.assertEqual(unimported_sum_lines("x = __builtins__['sum']([0.1, 0.2])\n"), [1])
+        self.assertEqual(unimported_sum_lines("from .adding import sum\nx = sum([0.1, 0.2])\n", allow_relative=True), [])
+        self.assertEqual(unimported_sum_lines("from .adding import sum\nx = sum([0.1, 0.2])\n", allow_relative=False), [2])
         self.assertEqual(unimported_sum_lines("x = obj.sum([0.1, 0.2])\n"), [])
 
 
