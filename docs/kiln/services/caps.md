@@ -1120,6 +1120,15 @@ release unless the row says so.
 |---|---|---|---|---|
 | `attachments.player` | session row | `kiln.world` | tested with bots on a dedicated server, real clients unverified | [Player carry](ride-seats.md#who-may-ride) defaults to on. Pending without a running server world or while its teleport guard starts. Unavailable when disabled (`policy`), when a recovery or fall service is missing (`service-missing`), when fall protection is unqualified (`symbol-missing`) or while a recovery fault holds new rides (`faulted`). The hold clears when the last rider gets off. Check `attachments.root` and, for point seats, `attachments.slot` separately. |
 
+## Rows added in 0.2.0-dev.33.29
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `gamedata.sequence_map_layout` | sigdb feature (`server.d/gamedata.json`, `client.d/gamedata.json`) | core on both client and server | static on all 13 recorded builds | The ActionSequenceRegistry's id map is made and destroyed by the same code as the perk registry's, and where the registry keeps it: what Kiln needs to grow a world's list of action sequences. |
+| `gamedata.sequence_room` | service row, static | kiln.gamedata at its start (kiln-content.dll), both sides | host tests only, not run in a game | available: the game's list of action sequences (room for about 1,926 from mods on Patch #2) grows when mods need more, at Kiln's Pre of that world. Unavailable `policy` with `"expandedRoom": false` in `kiln/config/content.json`, `symbol-missing` where the layout above or `gamedata.perk_map_layout` did not verify: the game's own room stays, and a sequence past it is refused with the reason ([gamedata.md](gamedata.md#room-for-creatures)). |
+| `gamedata.template_table_layout` | sigdb feature (`server.d/gamedata.json`, `client.d/gamedata.json`) | core on both client and server | static analysis only | Where a world keeps its template table and the GUID map beside it, their capacity and count, and the game's own size: what Kiln needs to give a world a larger table. |
+| `gamedata.template_room` | service row, static | kiln.gamedata at its start (kiln-content.dll), both sides | host tests only, not run in a game | available: a world gets a template table of 16,384 places before its first template when mods need more than the game's 13,000. Unavailable `policy` (`"expandedRoom": false`, or the client gate), `symbol-missing` or `faulted` (the layout above did not verify or is not as expected), `service-missing` (the hooks of `gamedata.template_span_overflow` are not in): the game's own table stays ([gamedata.md](gamedata.md#template-room)). |
+
 ## Existing rows documented in 0.2.0-dev.33.22
 
 | Row | Kind | Reported by | Unconfirmed | What it says |

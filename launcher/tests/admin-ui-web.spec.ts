@@ -105,7 +105,7 @@ test("the live world settings follow the game's own range the server reports", a
   await expect(slider).toHaveAttribute("max", "2.5");
   await expect(page.getByRole("slider", { name: "Boss health" })).toHaveAttribute("min", "0.2");  // the game's float32 0.2000000030
   await expect(page.getByRole("slider", { name: "Boss health" })).toHaveAttribute("max", "4");
-  await expect(page.getByRole("slider", { name: "Day length" })).toHaveAttribute("max", "60");
+  await expect(page.getByRole("slider", { name: "Day duration" })).toHaveAttribute("max", "60");
   const box = page.getByRole("textbox", { name: "Enemy damage" });
   await box.fill("4");
   await box.press("Enter");

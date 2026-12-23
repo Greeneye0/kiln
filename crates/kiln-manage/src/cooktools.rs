@@ -249,7 +249,7 @@ fn probe_within(program: &Path, root: &Path, limit: std::time::Duration) -> Opti
     let mut cmd = crate::hostenv::command(program);
     // -I: the current folder is not on the module path (a mod's folder is where `kiln cook` is usually run)
     cmd.arg("-I").arg("-c").arg(PROBE).arg(root.join("tools/kfc"));
-    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), &|| false).ok()?;
+    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), false, &|| false).ok()?;
     if !end.succeeded() {
         return None;
     }
@@ -419,7 +419,9 @@ impl CookTools {
     // shipped copy names its helper, or none, and never builds one: a player's machine compiles nothing.
     fn run(&self, script: &Path) -> Command {
         let mut cmd = crate::hostenv::command(&self.python.program);
-        cmd.arg("-I").arg(script);
+        // utf8: Windows' Python writes in the PC's old code page, and a tool that names a folder with a letter outside
+        // it (the game's, a mod's) would fail at that line
+        cmd.args(["-I", "-X", "utf8"]).arg(script);
         if self.source == Source::Shipped {
             cmd.env("KILN_SOUNDCOOK_NO_BUILD", "1");
             match &self.sound_helper {
@@ -536,7 +538,7 @@ mod tests {
         // modelcook too: its recipe may hold sound steps, which it hands to soundcook
         for cmd in [shipped.command("modelcook").unwrap(), shipped.command("soundcook").unwrap(), shipped.script_command("tools/modelcook/modelcook.py")] {
             let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-            assert_eq!(args[0], "-I", "{args:?}");
+            assert_eq!(args[..3], ["-I", "-X", "utf8"], "{args:?}");
             assert!(!args.iter().any(|a| a == "--native" || a == "--no-native"));
             let env: std::collections::HashMap<_, _> = cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
             assert_eq!(env.get("KILN_SOUNDCOOK"), Some(&Some(root.join("bin/kiln-soundcook").into_os_string())));
@@ -602,17 +604,25 @@ mod tests {
         assert_eq!(unusable(p, (3, 14), &Some("stdlib".into())), None);
     }
 
+    /// Writes a script that can be started at once. Another program writes it: with the file open for writing in this
+    /// process, a test starting a program at that moment would pass the open file on, and the script would be "busy"
+    /// (ETXTBSY) for as long as that program needs to start.
+    #[cfg(unix)]
+    fn script(p: &Path, text: &str) {
+        let mut sh = Command::new("sh").arg("-c").arg("cat > \"$0\" && chmod 755 \"$0\"").arg(p).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut sh.stdin.take().unwrap(), text.as_bytes()).unwrap();
+        assert!(sh.wait().unwrap().success());
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_first_python_that_is_good_enough_is_taken_and_the_error_says_why_none_was() {
-        use std::os::unix::fs::PermissionsExt;
         let cache = tmp("python");
         let root = unpack(&cache).unwrap();
         let bin = tmp("python-bin");
         let fake = |name: &str, answer: &str| {
             let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            script(&p, &format!("#!/bin/sh\necho '{answer}'\n"));
             p
         };
         // too old on the path: the error names it and the version that is needed
@@ -644,18 +654,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_python_that_hangs_is_stopped_at_the_probes_limit() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = tmp("python-hang");
         let p = bin.join("python3");
-        std::fs::write(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n");
         let t = std::time::Instant::now();
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
         // one that answers as a Python does and then never ends is none either
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n");
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n");
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(30)), Some(((3, 14), Some("stdlib".into()))));
         let _ = std::fs::remove_dir_all(&bin);
     }

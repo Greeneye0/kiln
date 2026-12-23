@@ -9,12 +9,15 @@
 //!   `kiln/data/worlds/...`, `kiln/data/worldtables/worlds/...`, `kiln/data/kiln.build/regions/...`,
 //!   `kiln/data/kiln.terrain/...`), and (in `Full` scope only) validated Enshrouded save files (`saves/<dir>/<file>`).
 //! - Rejects any executable, script, DLL, or unexpected path anywhere in the archive.
+//! - The item values that travel with a character (`kiln/data/characters/items/<character>.json`, since 1.0.0) are in the
+//!   archive as `kiln/data/characters/items-<character>.json`: a Kiln before 1.0.0 refuses a whole archive for a folder it
+//!   doesn't know there, and takes this file, which nothing of it reads.
 //! - Refuses export and import while Enshrouded is running and holds the launcher/core save locks.
 //! - Creates an automatic safety backup via `saves::backup_into` (`BackupReason::Restore`) before overwriting any file,
 //!   stages extraction privately, verifies SHA-256 + byte lengths, and commits atomically via `saves::restore_files`.
 
 use super::archive::{classify_save_file, is_kiln_dir_label};
-use super::{SaveDir, active_profile, restore_path, save_dirs_in};
+use super::{CHARACTER_ITEMS, SaveDir, active_profile, restore_path, save_dirs_in};
 #[cfg(feature = "zip")]
 use super::{
     BackupReason, backup_into, backup_lock, client_store, kiln_restore_folder, local_settings_dirs,
@@ -53,6 +56,34 @@ const KILN_DATA_ROOTS: [(&str, &str, bool); 5] = [
     ("kiln-build-regions", "kiln/data/kiln.build/regions", false),
     ("kiln-terrain", "kiln/data/kiln.terrain", true),
 ];
+
+/// How a file of `kiln/data/characters/items/` is named in an archive, beside the character's own record.
+const ARCHIVED_ITEMS: &str = "items-";
+
+/// A file name Kiln.Saves gives a character's item values: `<32 hex digits>.json` and its `.prev`.
+fn is_character_items(name: &str) -> bool {
+    name.strip_suffix(".prev")
+        .unwrap_or(name)
+        .strip_suffix(".json")
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The name in an archive of a file below `kiln/data/characters`; none: a file in a folder there that Kiln didn't write.
+fn archived_character_rel(rel: &str) -> Option<String> {
+    match rel.strip_prefix(CHARACTER_ITEMS) {
+        Some(name) => is_character_items(name).then(|| format!("{ARCHIVED_ITEMS}{name}")),
+        None => (!rel.contains('/')).then(|| rel.to_string()),
+    }
+}
+
+/// Where a file of an archive goes below its folder in the game (the way back of [`archived_character_rel`]).
+#[cfg(feature = "zip")]
+fn installed_rel(category: &str, rel: &str) -> String {
+    match rel.strip_prefix(ARCHIVED_ITEMS) {
+        Some(name) if category == "kiln-characters" && is_character_items(name) => format!("{CHARACTER_ITEMS}{name}"),
+        _ => rel.to_string(),
+    }
+}
 
 const BLOCKED_EXTENSIONS: &[&str] = &[
     "exe", "dll", "so", "dylib", "asi", "pdb", "sys", "drv", "ocx", "scr", "com", "bat", "cmd", "ps1", "psm1",
@@ -639,6 +670,22 @@ fn walk_export_dir(
     Ok(())
 }
 
+/// The files of `kiln/data/characters` under their names in an archive. `items-<character>.json` can also be there itself:
+/// a Kiln before 1.0.0 put it there from a transfer. It goes along, unless the character has its values in `items/`.
+fn archived_characters(files: Vec<(String, PathBuf, u64)>) -> Vec<(String, PathBuf, u64)> {
+    let placed: BTreeSet<String> = files
+        .iter()
+        .filter(|(rel, ..)| rel.contains('/'))
+        .filter_map(|(rel, ..)| archived_character_rel(rel))
+        .map(|name| fold_name(&name))
+        .collect();
+    files
+        .into_iter()
+        .filter(|(rel, ..)| rel.contains('/') || !placed.contains(&fold_name(rel)))
+        .filter_map(|(rel, path, size)| Some((archived_character_rel(&rel)?, path, size)))
+        .collect()
+}
+
 fn collect_export_candidates(
     install: &GameInstall,
     saves: &[SaveDir],
@@ -697,7 +744,11 @@ fn collect_export_candidates(
             }
             Ok(md) if md.is_dir() => {
                 let mut files = Vec::new();
-                walk_export_dir(&root, "", recursive, &mut files)?;
+                let characters = category == "kiln-characters";
+                walk_export_dir(&root, "", recursive || characters, &mut files)?;
+                if characters {
+                    files = archived_characters(files);
+                }
                 for (rel, abs_path, size) in files {
                     let archive_path = format!("{rel_root}/{rel}");
                     push_candidate(ExportCandidate {
@@ -1637,7 +1688,8 @@ fn build_import_plan(
 
     for (entry, _idx, staged) in verified.files {
         let target = if let Some(kiln_rel) = kiln_restore_folder(&entry.category) {
-            let target = restore_path(&install.path, &format!("{kiln_rel}/{}", entry.rel))?;
+            let rel = installed_rel(&entry.category, &entry.rel);
+            let target = restore_path(&install.path, &format!("{kiln_rel}/{rel}"))?;
             crate::engine_mods::refuse_symlink_path(&install.path, &target)?;
             target
         } else if entry.category == "save" {

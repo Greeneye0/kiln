@@ -3,7 +3,7 @@
 // it out). Fields sit in wells; the rim catches flame on focus.
 import { X } from "lucide-react";
 import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { useT, type TFunction } from "../i18n";
+import { formatLocale, useT, type TFunction } from "../i18n";
 
 export interface FieldProps {
   label?: ReactNode;
@@ -73,18 +73,27 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
   invalid?: boolean;
 }
 
+const decimalComma = () => (1.5).toLocaleString(formatLocale()).includes(",");
+
+/** A number as its box shows it: with a decimal comma in the languages that write one. */
+export const numberBoxText = (value: number | null | undefined) => (decimalComma() ? String(value ?? "").replace(".", ",") : String(value ?? ""));
+
+/** The number typed into a box (NaN: none), its decimals after a period or, in those languages, a comma. */
+export const typedNumber = (text: string) => (text.trim() === "" ? NaN : Number(decimalComma() ? text.replace(",", ".") : text));
+
 /** A number box that commits on blur or Enter; keeps the text while typing. */
 export function NumberInput({ value, onCommit, integer, min, max, above, step, invalid, className, ...rest }: NumberInputProps) {
-  const [text, setText] = useState(value === null || value === undefined ? "" : String(value));
+  const shown = numberBoxText(value);
+  const [text, setText] = useState(shown);
   const sent = useRef(value);
-  useEffect(() => { setText(value === null || value === undefined ? "" : String(value)); sent.current = value; }, [value]);
-  const parsed = text.trim() === "" ? NaN : Number(text);
+  useEffect(() => { setText(shown); sent.current = value; }, [value, shown]);
+  const parsed = typedNumber(text);
   const bad = Number.isNaN(parsed) || (integer && !Number.isInteger(parsed)) || (min !== undefined && parsed < min) || (max !== undefined && parsed > max) || (above !== undefined && parsed <= above);
   // Enter then blur must not send the same value twice
   const commit = () => { if (!bad && parsed !== value && parsed !== sent.current) { sent.current = parsed; onCommit(parsed); } };
   return (
     <input className={["k-input k-num", (invalid || (bad && text !== "")) && "invalid", className].filter(Boolean).join(" ")} inputMode={integer ? "numeric" : "decimal"}
-      value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") setText(String(value ?? "")); }}
+      value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") setText(shown); }}
       step={step} min={min} max={max} aria-invalid={invalid || (bad && text !== "") || undefined} {...rest} />
   );
 }

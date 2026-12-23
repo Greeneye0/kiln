@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { ago } from "../src/community/state";
+import { crashLine } from "../src/community/crash";
+import { ago, clockTime, eventTime } from "../src/community/state";
 import { setLanguage, setUserLocales } from "../src/i18n";
 
 const now = Date.parse("2026-11-18T12:00:00Z");
@@ -69,4 +70,17 @@ test.each(["en", "de", "ja"])("keeps the invalid-ISO fallback in %s rather than 
   setLanguage(locale);
   expect(ago("not an ISO date", now)).toBe("NaN days ago");
   expect(ago("", now)).toBe("NaN days ago");
+});
+
+test.each([
+  ["de", /^Samstag, 21\. November, \d{1,2}:\d{2}$/],
+  ["ja", /^11月21日土曜日, \d{1,2}:\d{2}$/],
+] as const)("an event's day and the clock times are in the shown language (%s), not the system's", (locale, event) => {
+  setUserLocales([{ tag: locale, file: {} }]);
+  setLanguage(locale);
+  // 12:30 UTC: the same day in nearly every time zone
+  const iso = "2026-11-21T12:30:00Z", at = Date.parse(iso);
+  expect(eventTime(iso)).toMatch(event);
+  expect(clockTime(iso)).toMatch(/^\d{2}:\d{2}$/);
+  expect(crashLine({ gameId: "g", startedAt: at - 60_000, closedAt: at, report: "x" })).toStartWith(`It closed at ${clockTime(iso)},`);
 });
