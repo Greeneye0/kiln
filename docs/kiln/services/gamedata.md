@@ -88,8 +88,8 @@ only the action sequence map cannot be read, the line is about templates alone.
 
 Since 0.2.0-dev.33.29. A world's template table has 13,000 places and the game uses 12,454 of them on Patch #2, which
 left 546 for every mod together. When mods need more, `kiln.content` gives the world a table with **16,384** places
-before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Not
-tried in a running game yet.**
+before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Tried
+on a dedicated server over five starts, not in a running game yet.**
 
 - **Only when needed.** A start whose templates fit in the game's table with 32 places to spare keeps that table: nothing
   is written and no line is logged.
