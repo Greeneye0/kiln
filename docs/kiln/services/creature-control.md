@@ -176,8 +176,11 @@ The game turns every body about its feet, the point `CurrentTransform` names. `P
 them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
 
 ```csharp
+using System.Numerics;
+
 static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
 {
+    if (!Capabilities.Is("creature_control.ground")) return GroundDriveResult.Unavailable;
     var turn = new GroundDriveCommand(Vector2.Zero, facing, GroundGait.Walk) { Pivot = -0.8f };
     var answer = CreatureControl.DriveGround(authority, turn);
     return answer == GroundDriveResult.PivotUnavailable
