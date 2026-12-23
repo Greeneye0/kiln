@@ -6,11 +6,21 @@
 // A game fault (reading address 0, freeing through the null allocator) throws here. Covers: the threshold, the switch and
 // 16,384 templates, a full table with and without the guard, a re-registration into a full table, every write of the switch
 // failing, tables and maps that are not as the game made them, the setting off, no memory, teardown with and without the
-// put-back, a put-back that cannot be written, two worlds at once, a reused block, and two threads building worlds.
+// put-back, a put-back that cannot be written, two worlds at once, a reused block, and two threads building worlds. Then the
+// real gamedata_template_room.cpp over that world, a folder on disk and a made-up kiln.assets: mods that fit (no file, no line,
+// no write), the need kept for the next start with the same, other and fewer mods and with a damaged file, a refusal that ends
+// with its world, and what kiln.log and the capability row say.
+#include <windows.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include "../gamedata.h"
 #define __except(x) catch (...)
-#include "../gamedata_template_room.h"
+#include "../gamedata_template_room.cpp"
 
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -509,7 +519,324 @@ void two_threads() {
     for (void* p : made.second) std::free(p);
 }
 
+// ---- gamedata_template_room.cpp over the made-up world -----------------------------------------------------------------------
+constexpr size_t kGame = 12454;  // the game's own templates
+
+struct Kiln {
+    std::filesystem::path root;
+    std::vector<std::filesystem::path> mods;
+    size_t served = 0;            // new templates kiln.assets serves
+    size_t defs = 0, built = 0;   // Kiln's definitions, and how many of them are among those
+    bool verified = true, listable = true;
+    std::vector<std::string> log;
+    uint32_t row_state = 0, row_reason = 0;
+    std::string row_text;
+    KilnAssetsApi assets{};
+    KilnCapsApi caps{};
+    KilnApi api{};
+    std::vector<tr::Manager*> old;  // of the starts before: their blocks live as long as a process
+} * g_kiln = nullptr;
+
+bool logged(const char* part) {
+    for (const std::string& line : g_kiln->log)
+        if (line.find(part) != std::string::npos) return true;
+    return false;
+}
+
+KilnResult KILN_CALL fake_list(uint32_t, KilnAssetKey* out, size_t capacity, size_t* n) {
+    *n = 0;
+    if (!g_kiln->listable) return KILN_ERR_UNAVAILABLE;
+    *n = kGame + g_kiln->served;
+    if (capacity < *n) return KILN_ERR_BUFFER_TOO_SMALL;
+    for (size_t i = 0; i < *n; ++i) {
+        out[i] = {};
+        std::memcpy(out[i].guid, guid(static_cast<uint32_t>(i + 1)).data(), 16);
+    }
+    return KILN_OK;
+}
+int32_t KILN_CALL fake_is_new(const KilnAssetKey* key) {
+    uint32_t n = 0;
+    std::memcpy(&n, key->guid + 4, 4);
+    return n > kGame;
+}
+KilnResult KILN_CALL fake_find(KilnStr, KilnCapRow*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL fake_report(KilnOwner, KilnStr, uint32_t state, uint32_t reason, KilnStr text) {
+    g_kiln->row_state = state, g_kiln->row_reason = reason, g_kiln->row_text.assign(text.ptr, text.len);
+    return KILN_OK;
+}
+bool KILN_CALL fake_feature(KilnStr) { return g_kiln->verified; }
+KilnResult KILN_CALL fake_constant(KilnStr name, int64_t* out) {
+    const tr::Layout l = layout();
+    const std::pair<const char*, int64_t> all[] = {
+        {"gamedata/tmpl.array", l.tmpl_array}, {"gamedata/tmap.map", l.map}, {"gamedata/tarr.count", l.count}, {"gamedata/tarr.cap", l.cap},
+        {"gamedata/tarr.grow", l.grow}, {"gamedata/tarr.alloc", l.alloc}, {"gamedata/tarr.inline_buf", l.inline_buf},
+        {"gamedata/tmap.slots", l.slots}, {"gamedata/tmap.limit", l.limit}, {"gamedata/tmap.count", l.map_count},
+        {"gamedata/tmap.slots_abs", l.slots_abs}, {"gamedata/tmap.count_abs", l.count_abs}, {"gamedata/tmpl.inline_cap", l.inline_cap},
+        {"gamedata/tinfo.size", l.record}};
+    for (const auto& [n, v] : all)
+        if (std::string(name.ptr, name.len) == n) return *out = v, KILN_OK;
+    return KILN_ERR_NOT_FOUND;
+}
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    return std::string(name.ptr, name.len) == KILN_CAPS_SERVICE ? &g_kiln->caps : nullptr;
+}
+KilnResult KILN_CALL fake_path(int32_t, char* out, size_t capacity, size_t* n) {
+    const std::string dir = (g_kiln->root / "config").string();
+    if (dir.size() >= capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(out, dir.data(), dir.size());
+    *n = dir.size();
+    return KILN_OK;
+}
+
+// The record as Kiln names it (one file name with backslashes on this host).
+std::filesystem::path record_file() { return (g_kiln->root / "data").string() + "\\content\\template-room.json"; }
+uint64_t recorded() {
+    std::ifstream f(record_file());
+    const auto j = nlohmann::json::parse(f, nullptr, false);
+    return j.is_object() ? j.value("templates", uint64_t{0}) : 0;
+}
+
+// The game starts again: what a process keeps is gone, the folder stays.
+void new_start(size_t defs) {
+    tr::State& s = tr::state();
+    if (s.manager) g_kiln->old.push_back(s.manager);
+    s.~State();
+    new (&s) tr::State;
+    tr::Bridge& b = tr::bridge();
+    b.before_register = nullptr, b.before_destroy = nullptr, b.holds = nullptr, b.full_reason = nullptr;
+    b.held_back = nullptr, b.world_registered = nullptr, b.larger = nullptr;
+    g_kiln->log.clear();
+    g_kiln->served = g_kiln->built = 0, g_kiln->defs = defs;
+    g_kiln->row_state = 99, g_kiln->row_text.clear();
+    tr::arm(&g_kiln->api, 1);
+}
+
+// The game's loop over kiln.assets' list; returns how many the hook left out.
+size_t load(World& w) {
+    uintptr_t storage = w.storage();
+    size_t left = 0;
+    for (size_t i = 1; i <= kGame + g_kiln->served; ++i) {
+        const tr::Guid g = guid(static_cast<uint32_t>(i));
+        const auto before = tr::bridge().before_register.load();
+        if (before && before(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(g.data()))) ++left;
+        else w.register_template(g);
+    }
+    return left;
+}
+// The definitions as gamedata_clones.cpp registers them after that loop; returns how many were held back.
+size_t define(World& w) {
+    size_t held = 0;
+    for (; g_kiln->built < g_kiln->defs; ++g_kiln->built, ++g_kiln->served) {
+        if (w.table()->count >= w.table()->cap) {
+            tr::bridge().full_reason.load()(w.storage());
+            held = g_kiln->defs - g_kiln->built;
+            for (size_t i = 0; i < held; ++i) tr::bridge().held_back.load()("a creature mod");
+            break;
+        }
+        w.register_template(guid(static_cast<uint32_t>(kGame + g_kiln->served + 1)));
+    }
+    tr::bridge().world_registered.load()();
+    return held;
+}
+void end(World& w) {
+    const auto before = tr::bridge().before_destroy.load();
+    if (!before || before(w.table_at())) w.destroy();
+}
+
+struct Use {
+    Kiln k;
+    Use() {
+        g_kiln = &k;
+        std::string dir = (std::filesystem::temp_directory_path() / "template-room-XXXXXX").string();
+        if (!mkdtemp(dir.data())) throw std::runtime_error("no temporary folder");
+        k.root = dir;
+        k.mods = {"mods/creatures", "mods/spells"};
+        k.assets.header = {sizeof(KilnAssetsApi), 1};
+        k.assets.resource_list = &fake_list, k.assets.resource_is_new = &fake_is_new;
+        k.caps.header = {sizeof(KilnCapsApi), KILN_CAPS_VERSION};
+        k.caps.find = &fake_find, k.caps.report = &fake_report;
+        k.api.size = sizeof(KilnApi);
+        k.api.feature = &fake_feature, k.api.constant = &fake_constant, k.api.service = &fake_service, k.api.path = &fake_path;
+        kc::g_api = &k.api;
+        kc::gd::span_arena::runtime_bridge().active = true;
+    }
+    ~Use() {
+        new_start(0);
+        for (tr::Manager* m : k.old) kept_managers().push_back(m);
+        std::error_code ec;
+        std::filesystem::remove_all(k.root, ec);
+    }
+    static std::vector<tr::Manager*>& kept_managers() {
+        static auto* all = new std::vector<tr::Manager*>;  // reachable to the end: a process never frees its blocks
+        return *all;
+    }
+};
+
+void kept_number() {
+    tr::Kept k;
+    check(!tr::keep(&k, "a", 500, 546) && k.mods.empty(), "mods that fit leave no record");
+    check(!tr::keep(&k, "a", 600, 0) && k.mods.empty(), "nor does a start that does not know the game's room");
+    check(tr::keep(&k, "a", 515, 546) && k.mods == "a" && k.templates == 515, "fewer than 32 places spare: kept");
+    check(tr::keep(&k, "a", 900, 546) && k.templates == 900, "more with the same mods: raised");
+    check(!tr::keep(&k, "a", 900, 546) && !tr::keep(&k, "a", 100, 546) && k.templates == 900, "less with the same mods: as it was");
+    check(tr::keep(&k, "b", 100, 546) && k.mods == "b" && k.templates == 100, "other mods: this start's own number");
+    check(tr::keep(&k, "b", 99999, 546) && k.templates == tr::kPlaces, "never more than a table holds");
+}
+
+void mods_that_fit() {
+    Use u;
+    new_start(514);  // exactly 32 places spare
+    World w;
+    const auto before = snapshot(w);
+    uintptr_t storage = w.storage();
+    const tr::Guid first = guid(1);
+    check(!tr::bridge().before_register.load()(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data())), "registered");
+    check(snapshot(w) == before, "mods that fit: the game's table is not written");
+    check(load(w) == 0 && define(w) == 0 && w.table()->count == kGame + 514, "every template is in");
+    end(w);
+    check(u.k.log.empty(), "mods that fit: no line");
+    check(!std::filesystem::exists(record_file()), "mods that fit: no file");
+    check(tr::state().manager->blocks() == 0, "mods that fit: no block");
+    check(u.k.row_state == KILN_CAP_AVAILABLE, "the row says it works");
+    // a game build Kiln has not verified: no line either as long as the mods fit
+    u.k.verified = false;
+    new_start(514);
+    World v;
+    check(load(v) == 0 && define(v) == 0, "the game's own way");
+    end(v);
+    check(u.k.log.empty(), "an unverified build and mods that fit: no line");
+    check(u.k.row_state == KILN_CAP_UNAVAILABLE && u.k.row_reason == KILN_CAP_REASON_SYMBOL_MISSING, "the row says why it is off");
+    new_start(600);
+    World x;
+    check(load(x) == 0 && define(x) == 54, "more than fits is held back");
+    check(logged("54 mod templates are held back") && logged("a creature mod 54") && logged("not found on this game build"),
+          "and the line says how many, whose and why");
+    x.destroy();
+}
+
+void next_start() {
+    Use u;
+    // mods that define late: the first world is made before Kiln knows
+    new_start(100);
+    {
+        World w;
+        load(w);
+        u.k.defs = 700;
+        check(define(w) == 154, "the first world is short");
+        check(logged("154 mod templates are held back") && logged("load it again"), "and says what helps");
+        end(w);
+    }
+    check(recorded() == 700, "the need is kept");
+    const auto start = [&](size_t early, size_t late, size_t held, bool larger, const char* what) {
+        new_start(early);
+        World w;
+        load(w);
+        check(tr::bridge().larger.load()(w.storage()) == larger, what);
+        u.k.defs = late;
+        check(define(w) == held, what);
+        end(w);
+    };
+    start(100, 700, 0, true, "the next start has room for all");
+    check(logged("as at the last start"), "from the record");
+    start(100, 100, 0, true, "a session that needed less still gets the larger table");
+    check(recorded() == 700, "and does not lower the number");
+    start(100, 700, 0, true, "so the one after it is not short");
+    u.k.mods.push_back("mods/hats");
+    start(100, 700, 0, true, "one more mod installed: the others still have their places");
+    check(recorded() == 700, "kept for the new set");
+    u.k.mods = {"mods/hats"};
+    start(20, 20, 0, true, "the creature mod is gone: once more the larger table");
+    check(recorded() == 20, "and the number is this start's own");
+    start(20, 20, 0, false, "then the game's own");
+    check(u.k.log.empty(), "without a line");
+    for (const char* text : {"", "{\"format\":1,\"mods\":", "[]", "{\"mods\":3,\"templates\":700}", "{\"mods\":\"1\",\"templates\":-5}"}) {
+        std::ofstream(record_file(), std::ios::trunc) << text;
+        start(20, 20, 0, false, "a damaged record counts for nothing");
+    }
+    std::ofstream(record_file(), std::ios::trunc) << "{\"mods\":\"1\",\"templates\":18446744073709551615}";
+    start(20, 700, 0, true, "a number no table holds");
+    check(recorded() == 700, "a damaged record is written anew");
+}
+
+void refusal_ends_with_its_world() {
+    Use u;
+    new_start(700);
+    const auto reason = [](World& w) { return tr::bridge().full_reason.load()(w.storage()); };
+    World odd;
+    odd.map()->limit = 12999;  // another loader wrote it
+    uintptr_t storage = odd.storage();
+    const tr::Guid first = guid(1);
+    tr::bridge().before_register.load()(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data()));
+    check(reason(odd).find("another loader?") != std::string::npos, "a refused world says why");
+    check(u.k.row_state == KILN_CAP_UNAVAILABLE && u.k.row_reason == KILN_CAP_REASON_FAULTED, "so does the row");
+    end(odd);
+    World good;
+    check(load(good) == 0 && tr::bridge().larger.load()(good.storage()), "the next world gets the larger table");
+    check(reason(good).empty(), "nothing is left of the refusal");
+    check(u.k.row_state == KILN_CAP_AVAILABLE, "the row neither");
+    end(good);
+    u.k.listable = false;
+    World blind;
+    load(blind);
+    check(reason(blind).find("could not be counted") != std::string::npos, "templates that cannot be counted are the reason");
+    end(blind);
+}
+
+void full_line() {
+    Use u;
+    std::ofstream((u.k.root / "config").string() + "\\content.json") << "{\"expandedRoom\": false}";
+    new_start(0);
+    check(u.k.log.empty(), "the switch off: no line at the start");
+    u.k.served = 600;  // resource files of a mod
+    World w;
+    check(load(w) == 54 && w.table()->count == kInlineCap, "the game's table holds what it holds");
+    check(logged("the mod templates past it are left out") && logged("\"expandedRoom\" is false in kiln/config/content.json"),
+          "whose they are and what to change");
+    end(w);
+}
+
 }  // namespace
+
+namespace kc {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 1;
+void logf(int, const char* fmt, ...) {
+    char b[2048];
+    va_list a;
+    va_start(a, fmt);
+    std::vsnprintf(b, sizeof b, fmt, a);
+    va_end(a);
+    g_kiln->log.push_back(b);
+}
+uint32_t fnv1a(const void* p, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+    return h;
+}
+std::string guid_text(const uint8_t g[16]) {
+    char b[40];
+    std::snprintf(b, sizeof b, "%02x%02x%02x%02x-...", g[3], g[2], g[1], g[0]);
+    return b;
+}
+std::string lower(std::string s) {
+    for (char& c : s) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+    return s;
+}
+bool rd(uintptr_t at, void* out, size_t n) {
+    if (!at) return false;
+    std::memcpy(out, reinterpret_cast<const void*>(at), n);
+    return true;
+}
+std::string data_dir() { return (g_kiln->root / "data").string(); }
+std::vector<std::filesystem::path> mod_folder_list() { return g_kiln->mods; }
+const KilnAssetsApi* assets_api() { return &g_kiln->assets; }
+namespace gd {
+size_t clones_template_defs(size_t* built) {
+    if (built) *built = g_kiln->built;
+    return g_kiln->defs;
+}
+}  // namespace gd
+}  // namespace kc
 
 int main() {
     layouts();
@@ -521,6 +848,11 @@ int main() {
     put_back_fails();
     two_worlds_and_reuse();
     two_threads();
+    kept_number();
+    mods_that_fit();
+    next_start();
+    refusal_ends_with_its_world();
+    full_line();
     if (g_failed) {
         std::printf("gamedata-template-room-test: %d FAILED\n", g_failed);
         return 1;
