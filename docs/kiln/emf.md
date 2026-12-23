@@ -21,6 +21,18 @@ From 0.2.0-dev.32.38, `window_update` keeps the event destination chosen by `win
 opened on the client still receives clicks and close events when the player visits someone else's world.
 A selected button uses its normal width, so the next button on the same line stays clickable.
 
+A Lua mod's window can ask for the game's look (`look = "game"`, Lua 1.45, [emf-lua-api.md](emf-lua-api.md) "Windows
+in the game's look"). `EmfApi`, `EmfWindowDef` and `EmfUiWidget` are as in EMF: what the look adds (a second pane, a
+row's subtitle, trailing text and badge, a text box, a counter, pinned actions) goes from the Lua host to kiln-emf through a private
+table, as the wheel's rings do. kiln-emf still owns the window: one at a time, its events on its world's thread, its
+lines in `kiln.log`. It offers such a window to Kiln.Ui through its private service `kiln.emf.window` (a table of
+`generation`, `snapshot`, `claim`, `event` and `image`, only Kiln.Ui uses it, outside `EmfApi`). Kiln.Ui holds the
+claim while it can draw, renews it every second, draws the window as a game screen and sends the player's clicks,
+a text box's confirmed text and the close back; the mod's callback gets them as it gets a plain window's. When the
+claim runs out (five seconds; Kiln.Ui stopped, or its drawing is off) kiln-emf draws the same window itself the plain
+way, the rows, the detail rows and then the actions, without the text box. A window that did not ask for the look is never
+Kiln.Ui's.
+
 Kiln automatically pauses EMF shortcuts that use a direct `GetAsyncKeyState` import while Kiln's menu has
 the keyboard. You can type in the search box or edit a text setting in either the in-game overlay or Kiln's
 page on the main menu. The whole menu is covered, even between fields. No setting or mod update is needed.
@@ -55,8 +67,8 @@ imports already redirected by another adapter and other input APIs fall outside 
    `game/emf/mods/<id>/`. Add the zip, or its unpacked folder, and Kiln makes one entry of the two: the DLL's folder
    with that `mod.json` (the DLL folder's own `mod.json` wins when it has one), without the sources. `mods/<id>/` on its
    own has no DLL: the import says that the DLL is usually in EMF's `game\emf\mods\<id>\` folder in the same download.
-   Kiln bundles EMF's Lua host from EMF 0.6.23 (1.43.0; 1.44.0 since Kiln 1.0, which adds wheel entries with
-   sub-entries), built for the game's 2026-12-02 update (EMF
+   Kiln bundles EMF's Lua host from EMF 0.6.23 (1.43.0; 1.45.0 since Kiln 1.0, which adds wheel entries with
+   sub-entries and windows in the game's look), built for the game's 2026-12-02 update (EMF
    0.6.22's host refuses `world:get`/`world:template` there: "has N bytes in the game"). `kiln-emf` uses it when an
    enabled Lua script needs a host and no `lua` mod was selected by the profile or allowed drop-ins.
    An explicit Lua install or disable wins, and `Play without mods` does not run the host. Kiln hosts the mods

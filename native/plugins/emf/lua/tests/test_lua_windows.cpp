@@ -245,3 +245,188 @@ TEST_CASE("lua 1.15: rows with image, icon, fps and height become the v26 widget
     REQUIRE(old.fake.replies.size() == 1);
     CHECK(old.fake.replies[0] == "0");
 }
+
+// ---- lua 1.45: the game look (kiln.emf.window, kiln#417) ----
+namespace {
+const char* kCard =
+    "emf.command('go', '', function(w)\n"
+    "  emf.reply(tostring(emf.window('stable', {title = 'Beasts', look = 'game', counter = 'Active 1/2', world = 'client',\n"
+    "    rows = {\n"
+    "      {row = 'beast.Fang', text = 'Fang', subtitle = 'wolf, loyalty 3', trailing = 'at home', badge = 'Active', selected = true},\n"
+    "      {text = 'Locked slot', subtitle = 'Opens at level 20', disabled = true},\n"
+    "    },\n"
+    "    detail = {\n"
+    "      {heading = 'Fang', subtitle = 'Wolf, level 10', icon = 7, fps = 8},\n"
+    "      {separator = true, text = 'Talents', trailing = '2 points'},\n"
+    "      {input = 'name', text = 'Fang', hint = 'New name', max = 20},\n"
+    "      {button = 'rename', text = 'Rename', same_line = true},\n"
+    "    },\n"
+    "    actions = {{button = 'call', text = 'Call'}, {button = 'release', text = 'Release', same_line = true, disabled = true}}},\n"
+    "    function(w2, ev)\n"
+    "      emf.log('ev ' .. ev.kind .. ' ' .. tostring(ev.key) .. ' ' .. tostring(ev.text) .. ' ' .. tostring(ev.reason))\n"
+    "    end)))\n"
+    "end)\n"
+    "emf.command('up', '', function(w)\n"
+    "  emf.reply(tostring(emf.window_update('stable', {title = 'Beasts', look = 'game', rows = {{row = 'a', text = 'A'}},\n"
+    "    detail = {{input = 'name', text = 'Rex'}}})))\n"
+    "end)\n"
+    "emf.command('looks', '', function(w) local l, shown = emf.window_looks() emf.reply(tostring(l.game) .. ' ' .. tostring(shown)) end)\n";
+}  // namespace
+
+TEST_CASE("lua 1.45: a window in the game look goes through kiln-emf's private table with its detail pane, row texts and text box") {
+    Rig r(L"luawinlook");
+    with_windows(r.api);
+    WindowLooks looks;
+    add_script(r.dir, "wn", kCard);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wn.looks");
+    CHECK(r.fake.replies.back() == "true true");
+    g_fake_window_looks = emf::lua::kWindowLooksGame;  // Kiln's game UI is not drawing (or a dedicated server)
+    r.run_command("wn.looks");
+    CHECK(r.fake.replies.back() == "true false");
+    r.run_command("wn.go");
+    CHECK(r.fake.replies.back() == "true");
+    REQUIRE(r.fake.windows.size() == 1u);
+    REQUIRE(g_fake_looks.size() == 1u);
+    const Fake::Win& w = r.fake.windows[0];
+    const FakeLook& f = g_fake_looks[0];
+    CHECK(f.id == "wn.stable");
+    CHECK(f.look == emf::lua::kWindowLookGame);
+    CHECK(f.counter == "Active 1/2");
+    REQUIRE(w.widgets.size() == 2u);  // the plain definition holds the left pane alone
+    REQUIRE(f.rows.size() == 2u);
+    CHECK(w.widgets[0].type == EMF_UI_ROW);
+    CHECK(w.texts[0] == "Fang");
+    CHECK(f.rows[0].subtitle == "wolf, loyalty 3");
+    CHECK(f.rows[0].trailing == "at home");
+    CHECK(f.rows[0].badge == "Active");
+    CHECK(w.widgets[1].type == EMF_UI_TEXT);
+    CHECK(f.rows[1].subtitle == "Opens at level 20");
+    REQUIRE(f.detail.size() == 4u);
+    REQUIRE(f.detail_rows.size() == 4u);
+    CHECK(f.detail[0].type == EMF_UI_HEADING);
+    CHECK(f.detail_texts[0] == "Fang");
+    CHECK(f.detail_rows[0].subtitle == "Wolf, level 10");
+    CHECK(f.detail[0].icon == 7u);
+    CHECK(f.detail[0].fps == 8u);
+    CHECK(f.detail[1].type == EMF_UI_SEPARATOR);
+    CHECK(f.detail_texts[1] == "Talents");
+    CHECK(f.detail_rows[1].trailing == "2 points");
+    CHECK(f.detail[2].type == EMF_UI_TEXT);  // the text box
+    CHECK(f.detail_keys[2] == "name");
+    CHECK(f.detail_texts[2] == "Fang");
+    CHECK(f.detail_rows[2].input == 1u);
+    CHECK(f.detail_rows[2].hint == "New name");
+    CHECK(f.detail_rows[2].max == 20u);
+    CHECK(f.detail[3].type == EMF_UI_BUTTON);
+    CHECK(f.detail[3].flags == EMF_UI_SAME_LINE);
+    REQUIRE(f.actions.size() == 2u);
+    CHECK(f.action_keys[0] == "call");
+    CHECK(f.action_texts[1] == "Release");
+    CHECK(f.actions[1].flags == (EMF_UI_SAME_LINE | EMF_UI_DISABLED));
+    REQUIRE(f.input != nullptr);
+
+    f.input(kClient, "wn.stable", "name", "Fenrir", f.user);  // the player confirmed the box
+    CHECK(logged("ev input name Fenrir nil"));
+    const EmfUiEvent click = ui_event(EMF_UI_CLICK, "wn.stable", "rename");
+    w.cb(kClient, &click, w.user);
+    CHECK(logged("ev click rename nil nil"));
+
+    r.run_command("wn.up");
+    CHECK(r.fake.replies.back() == "true");
+    REQUIRE(g_fake_looks.size() == 2u);
+    CHECK(g_fake_looks[1].update);
+    CHECK(g_fake_looks[1].detail_texts[0] == "Rex");
+    CHECK(g_fake_looks[1].detail_rows[0].max == 0u);  // kiln-emf's default
+
+    const EmfUiEvent closed = ui_event(EMF_UI_CLOSED, "wn.stable", "", EMF_UI_BY_PLAYER);
+    w.cb(kClient, &closed, w.user);
+    CHECK(logged("ev closed  nil player"));
+}
+
+TEST_CASE("lua 1.45: a window without the new fields goes to window_open as before, also where the private table is") {
+    Rig r(L"luawinold");
+    with_windows(r.api);
+    WindowLooks looks;
+    add_script(r.dir, "wn", kStable);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wn.go");
+    CHECK(r.fake.replies.back() == "true");
+    REQUIRE(r.fake.windows.size() == 1u);
+    CHECK(g_fake_looks.empty());
+    CHECK(r.fake.windows[0].widgets.size() == 9u);
+    CHECK(r.fake.windows[0].texts[4] == "Boar (out)");
+}
+
+TEST_CASE("lua 1.45: without kiln-emf's table the same window is one plain window: the rows, then the detail, no text box") {
+    Rig r(L"luawinflat");
+    with_windows(r.api);
+    add_script(r.dir, "wn", kCard);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wn.looks");
+    CHECK(r.fake.replies.back() == "nil false");
+    r.run_command("wn.go");
+    CHECK(r.fake.replies.back() == "true");
+    REQUIRE(r.fake.windows.size() == 1u);
+    const Fake::Win& w = r.fake.windows[0];
+    // row, text | separator | heading, its caption, captioned divider (a heading), button | separator | two actions;
+    // the text box is left out
+    REQUIRE(w.widgets.size() == 10u);
+    CHECK(w.widgets[7].type == EMF_UI_SEPARATOR);
+    CHECK(w.keys[8] == "call");
+    CHECK(w.widgets[8].flags == 0u);
+    CHECK(w.keys[9] == "release");
+    CHECK(w.widgets[9].flags == (EMF_UI_SAME_LINE | EMF_UI_DISABLED));
+    CHECK(w.texts[0] == "Fang (wolf, loyalty 3), at home [Active]");
+    CHECK(w.keys[0] == "beast.Fang");
+    CHECK(w.texts[1] == "Locked slot (Opens at level 20)");
+    CHECK(w.widgets[2].type == EMF_UI_SEPARATOR);
+    CHECK(w.widgets[3].type == EMF_UI_HEADING);
+    CHECK(w.texts[3] == "Fang");
+    CHECK(w.widgets[3].icon == 7u);
+    CHECK(w.widgets[4].type == EMF_UI_TEXT);
+    CHECK(w.texts[4] == "Wolf, level 10");
+    CHECK(w.widgets[5].type == EMF_UI_HEADING);
+    CHECK(w.texts[5] == "Talents, 2 points");
+    CHECK(w.widgets[6].type == EMF_UI_BUTTON);
+    CHECK(w.keys[6] == "rename");
+    CHECK(logged("its text box is not shown"));
+    r.run_command("wn.up");
+    REQUIRE(r.fake.window_updates.size() == 1u);
+    CHECK(r.fake.window_updates[0].widgets.size() == 1u);  // the row; the detail is a text box alone
+}
+
+TEST_CASE("lua 1.45: bad new row fields are errors that name the row") {
+    Rig r(L"luawinbad");
+    with_windows(r.api);
+    WindowLooks looks;
+    add_script(r.dir, "wn",
+               "local function try(def) local ok, e = pcall(emf.window, 'x', def, function() end) emf.reply(tostring(e)) end\n"
+               "emf.command('a', '', function() try({rows = {{text = 'x', max = 5}}}) end)\n"
+               "emf.command('b', '', function() try({rows = {}, detail = {{input = 'n', max = 300}}}) end)\n"
+               "emf.command('c', '', function() try({rows = {}, detail = {{text = 'x', hint = 'h'}}}) end)\n"
+               "emf.command('d', '', function() try({rows = {}, detail = {{text = 'x', nope = 1}}}) end)\n"
+               "emf.command('e', '', function() try({rows = {}, detail = {{input = ''}}}) end)\n"
+               "emf.command('f', '', function() try({rows = {}, actions = {{text = 'x'}}}) end)\n"
+               "emf.command('g', '', function() try({rows = {}, actions = {{button = 'b', text = 'B', badge = 'x'}}}) end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wn.a");
+    CHECK(r.fake.replies.back().find("row 1: max is a text box's") != std::string::npos);
+    r.run_command("wn.b");
+    CHECK(r.fake.replies.back().find("detail row 1: max must be 1 to 256 characters") != std::string::npos);
+    r.run_command("wn.c");
+    CHECK(r.fake.replies.back().find("detail row 1: hint is a text box's") != std::string::npos);
+    r.run_command("wn.d");
+    CHECK(r.fake.replies.back().find("detail row 1: unknown field nope") != std::string::npos);
+    r.run_command("wn.e");
+    CHECK(r.fake.replies.back().find("detail row 1: input is the text box's key") != std::string::npos);
+    r.run_command("wn.f");
+    CHECK(r.fake.replies.back().find("action 1: an action is a button") != std::string::npos);
+    r.run_command("wn.g");
+    CHECK(r.fake.replies.back().find("action 1: an action is a button") != std::string::npos);
+    CHECK(r.fake.windows.empty());
+}

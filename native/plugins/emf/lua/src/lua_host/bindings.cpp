@@ -12,6 +12,7 @@
 #include "emf/keys.hpp"
 #include "fields.h"
 #include "wheel_api.h"
+#include "window_api.h"
 
 namespace emf::lua {
 
@@ -2216,12 +2217,42 @@ void window_cb(EmfWorld* w, const EmfUiEvent* e, void* user) {
     }
 }
 
+// A text box's confirmed text (kiln.emf.window): fn(world, {kind = "input", key, text}).
+void window_input_cb(EmfWorld* w, const char* window, const char* key, const char* text, void* user) {
+    (void)window;
+    try {
+        auto* slot = static_cast<WindowSlot*>(user);
+        Script* s = slot->host->find(slot->id);
+        if (!s) return;
+        std::lock_guard<std::recursive_mutex> l(s->m);
+        if (!s->L || slot->load != s->loads || s->paused || !w) return;
+        lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
+        push_world(s->L, *s, w);
+        lua_createtable(s->L, 0, 3);
+        lua_pushstring(s->L, "input");
+        lua_setfield(s->L, -2, "kind");
+        lua_pushstring(s->L, key ? key : "");
+        lua_setfield(s->L, -2, "key");
+        lua_pushstring(s->L, text ? text : "");
+        lua_setfield(s->L, -2, "text");
+        call_lua(*s, 2);
+        ++s->generation;
+    } catch (...) {
+    }
+}
+
 // A window description built from a Lua table; the strings live as long as it does.
 struct LuaWindow {
-    std::string id, title;
+    std::string id, title, counter;
     std::deque<std::string> strings;
     std::vector<EmfUiWidget> widgets;
     EmfWindowDef def{};
+    // lua 1.45 (kiln.emf.window): the game look, the detail pane and what its rows say beyond an EmfUiWidget
+    std::vector<EmfUiWidget> detail, actions;
+    std::vector<emf::lua::WindowLookRow> looks, detail_looks, action_looks;
+    emf::lua::WindowLookDef more{};
+    bool extra = false;  // it uses any of them: it goes through the private table, or is flattened (plain_window)
+    std::vector<EmfUiWidget> flat;
     const char* keep(const std::string& s) {
         strings.push_back(s);
         return strings.back().c_str();
@@ -2244,12 +2275,141 @@ uint32_t parse_colour(lua_State* L, const char* text) {
     return n == 7 ? static_cast<uint32_t>((v << 8) | 0xFFu) : static_cast<uint32_t>(v);
 }
 
-// The window `id` from the table at `t` (title, width, place, close_key, world, rows). A bad row is an error.
-void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) {
+// The rows of the table on top of the stack into `widgets` and `looks` (`what`: "row", or "detail row" for the right
+// pane's). A bad row is an error.
+void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, std::vector<EmfUiWidget>* widgets,
+                     std::vector<emf::lua::WindowLookRow>* looks) {
     static const char* const kRowFields[] = {"heading", "text",  "button",  "row",      "slot",  "bar",
                                              "separator", "value", "count", "tooltip",  "color", "same_line",
                                              "selected", "disabled", "dim", "empty", "locked",
-                                             "image", "icon", "fps", "height", "key"};  // lua 1.15 pictures
+                                             "image", "icon", "fps", "height", "key",  // lua 1.15 pictures
+                                             "subtitle", "trailing", "badge", "input", "hint", "max"};  // lua 1.45
+    luaL_checktype(L, -1, LUA_TTABLE);
+    const int rows = lua_gettop(L);
+    const lua_Integer n = luaL_len(L, rows);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, rows, i);
+        if (!lua_istable(L, -1)) luaL_error(L, "%s %d is not a table", what, static_cast<int>(i));
+        const int row = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, row)) {  // every field is one EMF knows
+            const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+            bool known = false;
+            for (const char* f : kRowFields) known |= k && std::strcmp(k, f) == 0;
+            if (!known) luaL_error(L, "%s %d: unknown field %s", what, static_cast<int>(i), k ? k : "(not a name)");
+            lua_pop(L, 1);
+        }
+        EmfUiWidget w{};
+        emf::lua::WindowLookRow more{};
+        const auto field = [&](const char* name) {
+            lua_getfield(L, row, name);
+            return !lua_isnil(L, -1);
+        };
+        const auto flag = [&](const char* name, uint32_t bit) {
+            lua_getfield(L, row, name);
+            if (lua_toboolean(L, -1)) w.flags |= bit;
+            lua_pop(L, 1);
+        };
+        const auto text = [&](const char* name, const char** to) {
+            lua_getfield(L, row, name);
+            if (!lua_isnil(L, -1)) {
+                *to = out->keep(luaL_checkstring(L, -1));
+                out->extra = true;
+            }
+            lua_pop(L, 1);
+        };
+        const char* text_field = "text";
+        if (field("heading")) {
+            w.type = EMF_UI_HEADING;
+            text_field = "heading";
+        } else if (lua_pop(L, 1), field("button")) {
+            w.type = EMF_UI_BUTTON;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("row")) {
+            w.type = EMF_UI_ROW;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("slot")) {
+            w.type = EMF_UI_SLOT;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("input")) {  // lua 1.45: {input = key, text, hint, max}, a text box
+            w.type = EMF_UI_TEXT;
+            w.key = out->keep(luaL_checkstring(L, -1));
+            if (!*w.key) luaL_error(L, "%s %d: input is the text box's key, not an empty text", what, static_cast<int>(i));
+            more.input = 1;
+            out->extra = true;
+        } else if (lua_pop(L, 1), field("bar")) {
+            w.type = EMF_UI_BAR;
+            text_field = "bar";
+        } else if (lua_pop(L, 1), field("separator")) {
+            w.type = EMF_UI_SEPARATOR;
+        } else if (lua_pop(L, 1), field("image")) {  // lua 1.15: {image = emf.image(...), height, fps, key}
+            w.type = EMF_UI_IMAGE;
+            w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+            lua_getfield(L, row, "key");  // a picture's key is its own field (image holds the picture)
+            if (!lua_isnil(L, -1)) w.key = out->keep(luaL_checkstring(L, -1));
+            lua_pop(L, 1);
+        } else if (lua_pop(L, 1), field("text")) {
+            w.type = EMF_UI_TEXT;
+        } else {
+            luaL_error(L, "%s %d has no kind (text, heading, button, row, slot, bar, separator, image or input)", what,
+                       static_cast<int>(i));
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, row, "icon");  // a slot's or a row's picture (lua 1.15)
+        if (!lua_isnil(L, -1)) w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "fps");
+        if (!lua_isnil(L, -1)) w.fps = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "height");
+        if (!lua_isnil(L, -1)) w.height = static_cast<float>(luaL_checknumber(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, text_field);
+        if (!lua_isnil(L, -1)) w.text = out->keep(luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "tooltip");
+        if (!lua_isnil(L, -1)) w.tooltip = out->keep(luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "count");
+        if (!lua_isnil(L, -1)) w.count = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "value");  // a bar's fill, 0..1
+        if (!lua_isnil(L, -1)) {
+            const double v = luaL_checknumber(L, -1);
+            w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, row, "color");
+        if (!lua_isnil(L, -1)) w.rgba = parse_colour(L, luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        flag("same_line", EMF_UI_SAME_LINE);
+        flag("selected", EMF_UI_SELECTED);
+        flag("disabled", EMF_UI_DISABLED);
+        flag("dim", EMF_UI_DIM);
+        flag("empty", EMF_UI_EMPTY);
+        flag("locked", EMF_UI_LOCKED);
+        text("subtitle", &more.subtitle);
+        text("trailing", &more.trailing);
+        text("badge", &more.badge);
+        text("hint", &more.hint);
+        lua_getfield(L, row, "max");
+        if (!lua_isnil(L, -1)) {
+            const lua_Integer m = luaL_checkinteger(L, -1);
+            if (!more.input) luaL_error(L, "%s %d: max is a text box's (input)", what, static_cast<int>(i));
+            if (m < 1 || m > 256) luaL_error(L, "%s %d: max must be 1 to 256 characters", what, static_cast<int>(i));
+            more.max = static_cast<uint32_t>(m);
+        }
+        lua_pop(L, 1);
+        if (more.hint && !more.input) luaL_error(L, "%s %d: hint is a text box's (input)", what, static_cast<int>(i));
+        widgets->push_back(w);
+        looks->push_back(more);
+        lua_pop(L, 1);
+    }
+}
+
+// The window `id` from the table at `t` (title, width, place, close_key, world, rows; lua 1.45: look,
+// counter, detail). A bad row is an error.
+void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) {
     out->id = window_full_id(s, id);
     lua_getfield(L, t, "title");
     if (!lua_isnil(L, -1)) out->title = luaL_checkstring(L, -1);
@@ -2286,99 +2446,36 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     }
     lua_pop(L, 1);
     lua_getfield(L, t, "rows");
+    if (!lua_isnil(L, -1)) lua_window_rows(L, out, "row", &out->widgets, &out->looks);
+    lua_pop(L, 1);
+    lua_getfield(L, t, "look");  // lua 1.45; a host before it ignores the field, so an unknown look is the plain one too
     if (!lua_isnil(L, -1)) {
-        luaL_checktype(L, -1, LUA_TTABLE);
-        const int rows = lua_gettop(L);
-        const lua_Integer n = luaL_len(L, rows);
-        for (lua_Integer i = 1; i <= n; ++i) {
-            lua_rawgeti(L, rows, i);
-            if (!lua_istable(L, -1)) luaL_error(L, "row %d is not a table", static_cast<int>(i));
-            const int row = lua_gettop(L);
-            lua_pushnil(L);
-            while (lua_next(L, row)) {  // every field is one EMF knows
-                const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
-                bool known = false;
-                for (const char* f : kRowFields) known |= k && std::strcmp(k, f) == 0;
-                if (!known) luaL_error(L, "row %d: unknown field %s", static_cast<int>(i), k ? k : "(not a name)");
-                lua_pop(L, 1);
-            }
-            EmfUiWidget w{};
-            const auto field = [&](const char* name) {
-                lua_getfield(L, row, name);
-                return !lua_isnil(L, -1);
-            };
-            const auto flag = [&](const char* name, uint32_t bit) {
-                lua_getfield(L, row, name);
-                if (lua_toboolean(L, -1)) w.flags |= bit;
-                lua_pop(L, 1);
-            };
-            const char* text_field = "text";
-            if (field("heading")) {
-                w.type = EMF_UI_HEADING;
-                text_field = "heading";
-            } else if (lua_pop(L, 1), field("button")) {
-                w.type = EMF_UI_BUTTON;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("row")) {
-                w.type = EMF_UI_ROW;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("slot")) {
-                w.type = EMF_UI_SLOT;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("bar")) {
-                w.type = EMF_UI_BAR;
-                text_field = "bar";
-            } else if (lua_pop(L, 1), field("separator")) {
-                w.type = EMF_UI_SEPARATOR;
-            } else if (lua_pop(L, 1), field("image")) {  // lua 1.15: {image = emf.image(...), height, fps, key}
-                w.type = EMF_UI_IMAGE;
-                w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-                lua_getfield(L, row, "key");  // a picture's key is its own field (image holds the picture)
-                if (!lua_isnil(L, -1)) w.key = out->keep(luaL_checkstring(L, -1));
-                lua_pop(L, 1);
-            } else if (lua_pop(L, 1), field("text")) {
-                w.type = EMF_UI_TEXT;
-            } else {
-                luaL_error(L, "row %d has no kind (text, heading, button, row, slot, bar, separator or image)",
-                           static_cast<int>(i));
-            }
-            lua_pop(L, 1);
-            lua_getfield(L, row, "icon");  // a slot's or a row's picture (lua 1.15)
-            if (!lua_isnil(L, -1)) w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "fps");
-            if (!lua_isnil(L, -1)) w.fps = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "height");
-            if (!lua_isnil(L, -1)) w.height = static_cast<float>(luaL_checknumber(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, text_field);
-            if (!lua_isnil(L, -1)) w.text = out->keep(luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "tooltip");
-            if (!lua_isnil(L, -1)) w.tooltip = out->keep(luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "count");
-            if (!lua_isnil(L, -1)) w.count = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "value");  // a bar's fill, 0..1
-            if (!lua_isnil(L, -1)) {
-                const double v = luaL_checknumber(L, -1);
-                w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
-            }
-            lua_pop(L, 1);
-            lua_getfield(L, row, "color");
-            if (!lua_isnil(L, -1)) w.rgba = parse_colour(L, luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            flag("same_line", EMF_UI_SAME_LINE);
-            flag("selected", EMF_UI_SELECTED);
-            flag("disabled", EMF_UI_DISABLED);
-            flag("dim", EMF_UI_DIM);
-            flag("empty", EMF_UI_EMPTY);
-            flag("locked", EMF_UI_LOCKED);
-            out->widgets.push_back(w);
-            lua_pop(L, 1);
+        if (std::string(luaL_checkstring(L, -1)) == "game") out->more.look = emf::lua::kWindowLookGame;
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "counter");
+    if (!lua_isnil(L, -1)) {
+        out->counter = luaL_checkstring(L, -1);
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "detail");
+    if (!lua_isnil(L, -1)) {
+        lua_window_rows(L, out, "detail row", &out->detail, &out->detail_looks);
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "actions");
+    if (!lua_isnil(L, -1)) {
+        lua_window_rows(L, out, "action", &out->actions, &out->action_looks);
+        if (out->actions.size() > 16) luaL_error(L, "at most 16 actions");
+        for (size_t i = 0; i < out->actions.size(); ++i) {
+            const emf::lua::WindowLookRow& m = out->action_looks[i];
+            if (out->actions[i].type != EMF_UI_BUTTON || m.subtitle || m.trailing || m.badge)
+                luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i + 1));
         }
+        out->extra = true;
     }
     lua_pop(L, 1);
     d.id = out->id.c_str();
@@ -2386,6 +2483,82 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     d.widgets = out->widgets.data();
     d.count = static_cast<uint32_t>(out->widgets.size());
     d.widget_size = sizeof(EmfUiWidget);
+    emf::lua::WindowLookDef& m = out->more;
+    m.size = sizeof m;
+    m.counter = out->counter.empty() ? nullptr : out->counter.c_str();
+    m.rows = out->looks.empty() ? nullptr : out->looks.data();
+    m.detail = out->detail.empty() ? nullptr : out->detail.data();
+    m.detail_rows = out->detail_looks.empty() ? nullptr : out->detail_looks.data();
+    m.detail_count = static_cast<uint32_t>(out->detail.size());
+    m.actions = out->actions.empty() ? nullptr : out->actions.data();
+    m.actions_count = static_cast<uint32_t>(out->actions.size());
+    m.input = window_input_cb;
+}
+
+// The same window for a core that has only window_open (EMF's own, a Kiln before kiln.emf.window): the rows, then the
+// detail rows and then the actions, each under a separator; a row's subtitle, trailing text and badge after its text. A text box is left out:
+// *boxes counts them (the caller says so in the log).
+void plain_window(LuaWindow* w, int* boxes) {
+    w->flat.clear();
+    for (int pane = 0; pane < 3; ++pane) {
+        const auto& from = pane == 2 ? w->actions : pane ? w->detail : w->widgets;
+        const auto& looks = pane == 2 ? w->action_looks : pane ? w->detail_looks : w->looks;
+        bool divided = !pane;  // the separator between the panes comes with the detail's first row that is shown
+        bool first = true;  // of its line: nothing to stand beside (the pane's first row, the row after a left-out box)
+        for (size_t i = 0; i < from.size(); ++i) {
+            EmfUiWidget x = from[i];
+            const emf::lua::WindowLookRow& m = looks[i];
+            if (m.input) {
+                ++*boxes;
+                first = !(x.flags & EMF_UI_SAME_LINE) || first;
+                continue;
+            }
+            if (!divided) {
+                divided = true;
+                EmfUiWidget sep{};
+                sep.type = EMF_UI_SEPARATOR;
+                w->flat.push_back(sep);
+            }
+            if (first) x.flags &= ~uint32_t{EMF_UI_SAME_LINE};
+            first = false;
+            std::string text = x.text ? x.text : "";
+            if (m.subtitle && x.type != EMF_UI_HEADING) text += text.empty() ? std::string(m.subtitle) : " (" + std::string(m.subtitle) + ")";
+            if (m.trailing) text += (text.empty() ? "" : ", ") + std::string(m.trailing);
+            if (m.badge) text += (text.empty() ? "[" : " [") + std::string(m.badge) + "]";
+            if (x.type == EMF_UI_SEPARATOR && !text.empty()) x.type = EMF_UI_HEADING;  // a captioned divider
+            if (text.size() > 256) {  // EMF's limit for a widget's text
+                size_t n = 253;
+                while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
+                text = text.substr(0, n) + "...";
+            }
+            if (!text.empty()) x.text = w->keep(text);
+            w->flat.push_back(x);
+            if (x.type == EMF_UI_HEADING && m.subtitle) {
+                EmfUiWidget sub{};
+                sub.type = EMF_UI_TEXT;
+                sub.flags = EMF_UI_DIM;
+                sub.text = m.subtitle;
+                w->flat.push_back(sub);
+            }
+        }
+    }
+    w->def.widgets = w->flat.data();
+    w->def.count = static_cast<uint32_t>(w->flat.size());
+}
+
+// emf.window_looks() (lua 1.45), as emf.wheel_rings(): the looks this core knows besides the plain one, {game = true}
+// on Kiln (also on a dedicated server, where no window opens) and {} elsewhere (EMF's own core); then whether a
+// window opened now is drawn in the game look (false with Kiln's drawing off: it is the plain window then).
+int l_window_looks(lua_State* L) {
+    lua_createtable(L, 0, 1);
+    const emf::lua::WindowLookApi* t = emf::lua::window_look();
+    const uint32_t looks = t ? t->looks() : 0u;
+    if (looks & emf::lua::kWindowLooksGame) {
+        lua_pushboolean(L, true);
+        lua_setfield(L, -2, "game");
+    }
+    lua_pushboolean(L, (looks & emf::lua::kWindowLooksGameShown) != 0);
+    return 2;
 }
 
 bool has_v26(const EmfApi* a) {
@@ -2443,7 +2616,11 @@ int l_window(lua_State* L) {
     auto* slot = new WindowSlot{s->host, s->id, w.id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads};
     w.def.cb = window_cb;
     w.def.user = slot;
-    const bool ok = a->window_open(&w.def);
+    const emf::lua::WindowLookApi* look = w.extra ? emf::lua::window_look() : nullptr;
+    int boxes = 0;
+    if (w.extra && !look) plain_window(&w, &boxes);
+    const bool ok = look ? look->open(&w.def, &w.more) : a->window_open(&w.def);
+    if (ok && boxes && a->log) a->log(s->id.c_str(), "window %s: its text box is not shown (this core's windows have none)", w.id.c_str());
     if (ok) {
         s->windows.insert(w.id);
     } else {  // refused at once: no event comes
@@ -2462,7 +2639,10 @@ int l_window_update(lua_State* L) {
     LuaWindow w;
     lua_window(L, *s, id, 2, &w);
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v24(a) && a->window_update && a->window_update(&w.def));
+    const emf::lua::WindowLookApi* look = w.extra ? emf::lua::window_look() : nullptr;
+    int boxes = 0;
+    if (w.extra && !look) plain_window(&w, &boxes);
+    lua_pushboolean(L, has_v24(a) && a->window_update && (look ? look->update(&w.def, &w.more) : a->window_update(&w.def)));
     return 1;
 }
 
@@ -3328,7 +3508,7 @@ void open_bindings(lua_State* L, Script&) {
                                    {"damage", l_damage},
                                    {"xp_required", l_xp_required}, {"level_cap", l_level_cap}, {"set_level", l_set_level},
                                    {"add_component", l_add_component}, {"remove_component", l_remove_component},
-                                   {"window", l_window}, {"window_update", l_window_update}, {"window_close", l_window_close},
+                                   {"window", l_window}, {"window_update", l_window_update}, {"window_close", l_window_close}, {"window_looks", l_window_looks},
                                    {"image", l_image}, {"offered", l_offered},
                                    {"offer", l_offer}, {"spawn_offer", l_spawn_offer}, {"offer_remove", l_offer_remove},
                                    {"tell", l_tell},       {"broadcast", l_broadcast}, {"on_chat", l_on_chat},

@@ -481,7 +481,7 @@ No #142 path/orders hooks are activated by this compatibility change.
 EMF's `lua` mod is an EMF DLL mod built on the public C API only, so every Lua function works on Kiln exactly as far
 as the C function under it does. Its source is in Kiln since kiln#142 (`native/plugins/emf/lua`, with EMF's history;
 [emf-lua.md](emf-lua.md)) and builds `bin/emf-lua/lua.dll`, which `tools/package/stage.sh` and `tools/deploy-server.sh`
-stage into `kiln/plugins/emf-lua/`; the rows below match EMF 0.6.23's Lua 1.43.0 host (Kiln 1.0's is 1.44.0, with wheel entries with sub-entries). Lua mods need EMF's `lua` mod in `emf/mods/lua/`. Unmodified Lua 1.19 (EMF 0.6.0,
+stage into `kiln/plugins/emf-lua/`; the rows below match EMF 0.6.23's Lua 1.43.0 host (Kiln 1.0's is 1.45.0, with wheel entries with sub-entries and windows in the game's look). Lua mods need EMF's `lua` mod in `emf/mods/lua/`. Unmodified Lua 1.19 (EMF 0.6.0,
 EMF's own DLL, dev.20) and Lua 1.33 (EMF 0.6.8, built from EMF's unchanged source for a lab) load on the v40 table and
 run EMF's Lua mods; their actual player-facing features still need the client checklist. Lua 1.39 (EMF 0.6.14) is
 built against the v46 header and needs at least a 1144-byte table; it has not been run on Kiln yet.
@@ -515,7 +515,8 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.world_settings.get/set/reset/list`, `emf.on_world_setting_changed` | v21 | full |
 | `emf.wheel`, `emf.wheel_section`, `emf.wheel_group` | `wheel_open` | full; client input/drawing pending. Lua 1.44's sub-entries are Kiln's own (not in EMF): they go through a private table to kiln.ui's `wheel_open_tree`, not through `EmfApi` |
 | `emf.wheel_rings` (1.44) | none | Kiln's own: 3, or 1 with a kiln.ui that has no `wheel_open_tree`; the second result is kiln.ui's `wheel_rings_shown` (the player's switch) |
-| `emf.window`, `emf.window_update`, `emf.window_close`, `emf.image` | v24, v26 | partial (as C) |
+| `emf.window`, `emf.window_update`, `emf.window_close`, `emf.image` | v24, v26 | partial (as C). Lua 1.45's `look = "game"`, `counter`, `detail`, `actions`, `subtitle`, `trailing`, `badge` and the text box are Kiln's own (not in EMF): they go through a private table to kiln-emf, which hands the window to Kiln.Ui (`kiln.emf.window`) or draws it the plain way itself, not through `EmfApi` |
+| `emf.window_looks` (1.45) | none | Kiln's own: `{game = true}` with kiln-emf's private table (also on a dedicated server); the second result is true while Kiln.Ui holds kiln-emf's window claim on a client |
 | `emf.offer`, `emf.spawn_offer`, `emf.offer_remove`, `emf.offered` | v25, `offer_active` | full / partial / full / full |
 | `emf.net.channel(name, def)`, `.send(name, data)`, `.send_to(world, player, name, data)`, `.send_all(world, name, data)`, `.peer(world, player, name)` | v27 `net_channel`, `net_to_server`, `net_to_player`, `net_to_players`, `net_peer` | full implementation; host interop and server probe; joined-client checks pending |
 | `world:is_server`, `:is_client`, `:tick`, `:entities`, `:position`, `:get`, `:template`, `:name`, `:account` | worlds, components, `player_name` | full |

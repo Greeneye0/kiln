@@ -207,6 +207,127 @@ bool copy_window_def(const EmfWindowDef* def, bool for_update, WindowRequest* ou
     return true;
 }
 
+namespace {
+bool copy_look_row(const WindowLookRowIn* rows, uint32_t i, const std::string& at, WindowWidget* c, std::string* why) {
+    if (!rows) return true;
+    const WindowLookRowIn& r = rows[i];
+    const auto refuse = [&](const char* reason) {
+        if (why) *why = at + reason;
+        return false;
+    };
+    if (!copy_text(r.subtitle, kMaxWidgetTextLen, &c->subtitle)) return refuse("subtitle is longer than 256 bytes");
+    if (!copy_text(r.trailing, kMaxWidgetTextLen, &c->trailing)) return refuse("trailing is longer than 256 bytes");
+    if (!copy_text(r.badge, kMaxWidgetBadgeLen, &c->badge)) return refuse("badge is longer than 48 bytes");
+    if (!copy_text(r.hint, kMaxWidgetHintLen, &c->hint)) return refuse("hint is longer than 64 bytes");
+    if (r.input > 1) return refuse("input must be 0 or 1");
+    if (r.input) {
+        if (c->type != EMF_UI_TEXT || c->key.empty()) return refuse("a text box is a text widget with a key");
+        if (r.max > kMaxInputChars) return refuse("max must be 0 (the default) to 256 characters");
+        c->input = true;
+        c->max = r.max ? r.max : kDefaultInputChars;
+    } else if (r.max) {
+        return refuse("max is a text box's");
+    } else if (!c->hint.empty()) {
+        return refuse("hint is a text box's");
+    }
+    return true;
+}
+}  // namespace
+
+bool copy_window_look(const WindowLookIn* more, uint32_t count, bool for_update, WindowRequest* io, std::string* why) {
+    const auto refuse = [why](const std::string& reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    if (!more || more->size < sizeof(WindowLookIn)) return refuse("no look definition, or its size field is too small");
+    if (more->look > 1) return refuse("unknown look " + std::to_string(more->look));
+    if (more->actions_count > kMaxWindowActions) return refuse("at most 16 actions");
+    if (more->actions_count && !more->actions) return refuse("actions is NULL with a count");
+    if (more->detail_count > kMaxWindowWidgets) return refuse("at most 256 detail widgets");
+    if (more->detail_count && !more->detail) return refuse("detail is NULL with a count");
+    if (count != io->widgets.size()) return refuse("the look definition is of another window definition");
+    WindowRequest r = *io;
+    r.look = more->look;
+    if (!copy_text(more->counter, kMaxWindowCounterLen, &r.counter)) return refuse("counter is longer than 64 bytes");
+    bool input = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!copy_look_row(more->rows, i, "widget " + std::to_string(i) + ": ", &r.widgets[i], why)) return false;
+        input |= r.widgets[i].input;
+    }
+    if (more->detail_count) {
+        // the same reading and the same refusals as the left pane's widgets
+        EmfWindowDef d{};
+        d.size = sizeof d;
+        d.id = io->id.c_str();
+        d.widgets = more->detail;
+        d.count = more->detail_count;
+        d.widget_size = sizeof(EmfUiWidget);
+        d.world_kind = io->world_kind;
+        WindowRequest pane;
+        std::string inner;
+        if (!copy_window_def(&d, true, &pane, &inner)) return refuse("detail " + inner);
+        r.detail = std::move(pane.widgets);
+        for (uint32_t i = 0; i < more->detail_count; ++i) {
+            if (!copy_look_row(more->detail_rows, i, "detail widget " + std::to_string(i) + ": ", &r.detail[i], why)) return false;
+            input |= r.detail[i].input;
+        }
+    }
+    if (more->actions_count) {
+        EmfWindowDef d{};
+        d.size = sizeof d;
+        d.id = io->id.c_str();
+        d.widgets = more->actions;
+        d.count = more->actions_count;
+        d.widget_size = sizeof(EmfUiWidget);
+        d.world_kind = io->world_kind;
+        WindowRequest pane;
+        std::string inner;
+        if (!copy_window_def(&d, true, &pane, &inner)) return refuse("actions " + inner);
+        for (size_t i = 0; i < pane.widgets.size(); ++i)
+            if (pane.widgets[i].type != EMF_UI_BUTTON || pane.widgets[i].key.empty())
+                return refuse("action " + std::to_string(i) + ": an action is a button with a key");
+        r.actions = std::move(pane.widgets);
+    }
+    if (!for_update) {
+        if (input && !more->input) return refuse("a text box without an input callback");
+        r.input_cb = more->input;
+    }
+    *io = std::move(r);
+    return true;
+}
+
+const WindowWidget* window_event_widget(const WindowRequest& w, std::string_view key, bool input) {
+    if (key.empty()) return nullptr;
+    for (const auto* pane : {&w.widgets, &w.detail, &w.actions})
+        for (const WindowWidget& x : *pane) {
+            if (x.key != key || (x.flags & EMF_UI_DISABLED)) continue;
+            if (input ? x.input : (!x.input && widget_takes_clicks(x.type))) return &x;
+        }
+    return nullptr;
+}
+
+std::string input_text(std::string_view text, uint32_t max) {
+    std::string out;
+    uint32_t chars = 0;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+        bool whole = n != 0 && i + n <= text.size();
+        for (size_t k = 1; whole && k < n; ++k) whole = (static_cast<unsigned char>(text[i + k]) & 0xC0) == 0x80;
+        if (!whole) {  // not UTF-8: dropped
+            ++i;
+            continue;
+        }
+        if (c >= 0x20 && c != 0x7F) {
+            if (chars == max) break;
+            out.append(text.substr(i, n));
+            ++chars;
+        }
+        i += n;
+    }
+    return out;
+}
+
 bool widget_takes_clicks(uint32_t type) {
     return type == EMF_UI_BUTTON || type == EMF_UI_ROW || type == EMF_UI_SLOT || type == EMF_UI_IMAGE;
 }
@@ -245,9 +366,19 @@ std::string log_text(std::string_view s, size_t max) {
 std::string window_log_summary(const WindowRequest& w) {
     std::string clickable, texts;
     size_t n_click = 0, n_text = 0;
-    for (const WindowWidget& x : w.widgets) {
+    std::vector<const WindowWidget*> all;
+    all.reserve(w.widgets.size() + w.detail.size() + w.actions.size());
+    for (const WindowWidget& x : w.widgets) all.push_back(&x);
+    for (const WindowWidget& x : w.detail) all.push_back(&x);
+    for (const WindowWidget& x : w.actions) all.push_back(&x);
+    for (const WindowWidget* px : all) {
+        const WindowWidget& x = *px;
         const std::string t = log_text(x.text, kLogTextLen);
-        if (widget_takes_clicks(x.type) && !x.key.empty()) {
+        if (x.input) {
+            if (n_click++ >= kLogClickables) continue;
+            if (!clickable.empty()) clickable += ", ";
+            clickable += log_text(x.key, kMaxWidgetKeyLen) + " (text box)";
+        } else if (widget_takes_clicks(x.type) && !x.key.empty()) {
             if (n_click++ >= kLogClickables) continue;
             if (!clickable.empty()) clickable += ", ";
             clickable += log_text(x.key, kMaxWidgetKeyLen);
@@ -264,7 +395,9 @@ std::string window_log_summary(const WindowRequest& w) {
     if (n_click > kLogClickables) clickable += ", +" + std::to_string(n_click - kLogClickables) + " more";
     if (n_text > kLogTexts) texts += ", +" + std::to_string(n_text - kLogTexts) + " more";
     std::string s = "\"" + log_text(w.title, kMaxWindowTitleLen) + "\", " + std::to_string(w.widgets.size()) +
-                    " widgets, events on the " + (w.world_kind == EMF_WORLD_CLIENT ? "client" : "server") +
+                    " widgets" + (w.detail.empty() ? "" : " and " + std::to_string(w.detail.size()) + " in the detail pane") +
+                    (w.actions.empty() ? "" : " and " + std::to_string(w.actions.size()) + " actions") +
+                    (w.look == 1 ? ", the game look" : "") + ", events on the " + (w.world_kind == EMF_WORLD_CLIENT ? "client" : "server") +
                     " world; clickable: " + (clickable.empty() ? "none" : clickable);
     if (!texts.empty()) s += "; text: " + texts;
     if (s.size() > kLogLineLen) s = log_text(s, kLogLineLen - 3);

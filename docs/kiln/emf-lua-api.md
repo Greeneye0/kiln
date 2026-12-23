@@ -112,6 +112,7 @@ version the additions need (empty: the v20 the `lua` mod needs is enough). Range
 | 1.42 | `emf.offer`'s `sequence = "chest"` (the game's storage screen of the entity's own inventory) | v48 |
 | 1.43 | `emf.path_find`'s `state = "guard"` (plan as an enemy walks in the game's Guard state); `emf.enemy_move`'s `clear = true` (arrived only with no wall between) | v49 |
 | 1.44 | wheel entries with sub-entries, shown as outer rings (`emf.wheel`, `emf.wheel_section`, `emf.wheel_group`), `emf.wheel_rings`, a `path` argument for the wheel functions' callbacks | Kiln 1.0 (not in EMF) |
+| 1.45 | windows in the game's look: `look = "game"`, `counter`, a `detail` pane and `actions` for `emf.window`, `subtitle`, `trailing` and `badge` on rows, a text box (`input`, with the `"input"` event), `emf.window_looks` | Kiln 1.0 (not in EMF) |
 
 ## What happens when a script fails
 
@@ -227,12 +228,81 @@ right away.
 | `emf.offered(world, id)` | (1.15) true while your script's offer on `id` is in EMF's hands (not removed, not dropped by EMF); after a drop, `emf.offer` again takes it back |
 | `emf.image(path)` | (1.15) a picture for windows: a .png or a folder of .png frames inside your mod's folder (`"pics/wolf.png"`, `"pics/wolf_turn"`), or `"portrait:<key>"` (EMF's portrait cache); the handle for a row's `image` or `icon`, or 0 (refused: logged; a core before v26), which a row takes as no picture and keeps its place. A path that leaves your mod's folder is an error. reference.md "v26" |
 | `emf.window(id, def, fn)` | (1.13) opens a window EMF's overlay draws (one at a time; it takes the mouse and keyboard; Esc, its `close_key` or its X close it); true when it opened. `id` gets your mod's id in front (`"stable"` is `"beastmaster.stable"`). `def`: `title`, `width` (in text heights, about 28 by default), `place` (`"centre"`, `"left"`, `"right"`), `close_key` (a key name, for example `emf.setting("stable_key")`), `world` (`"server"` when you host, else `"client"`: where `fn` runs), `rows` = a list, top to bottom, each one of `{text = ...}`, `{heading = ...}`, `{button = key, text = ...}`, `{row = key, text = "Name (detail)"}`, `{slot = key, text = ..., count = n}`, `{bar = text, value = 0..1}`, `{separator = true}`, `{image = emf.image(...), height = 6, fps = 12, key = ...}` (1.15), with `icon = emf.image(...)` and `fps` on slots and rows (1.15), and any of `same_line`, `selected`, `disabled`, `dim`, `empty`, `locked` (true), `tooltip` and `color` (`"#rrggbb"`). `fn(world, ev)`: `ev.kind` is `"click"`, `"right_click"` or, last, `"closed"` (with `ev.reason` `"player"`, `"mod"` or `"core"`); `ev.key` is the clicked row's key. A reload closes the script's window. An unknown row kind or field is an error. false (logged) while another window or a wheel is open, with no world of its kind, without the overlay (a dedicated server). `close_key = ""` (a key setting left unset) is no close key |
-| `emf.window_update(id, def)` | (1.13) new contents for your open window (`fn` stays); false when it is not open (the player closed it): it never reopens one |
+| `emf.window_update(id, def)` | (1.13) new contents for your open window (`fn` stays); false when it is not open (the player closed it): it never reopens one. (1.45) A text box the player is typing in keeps their text |
+| `emf.window_looks()` | (1.45) the looks this host knows besides the plain one, as a table: `{game = true}` on Kiln 1.0 (also on a dedicated server, where no window opens), `{}` on a core without them. A second result says whether a window opened now is drawn in the game's look: false on a dedicated server and with Kiln's drawing off. See "Windows in the game's look" |
 | `emf.window_close(id)` | (1.13) closes your window (`fn` gets `"closed"`, reason `"mod"`); false when it is not open |
 | `emf.offer(world, id [, opts] [, fn])` | (1.14) the game's own "E <verb>" prompt on entity `id` of the server world you host; `fn(world, player, entity)` runs when any player presses E there. `opts`: `verb` (`"Use"` (default), `"Open"`, `"Talk"`, `"Read"`, `"Sit"`, `"Sleep"`, `"Pet"`, `"Touch"`, `"Activate"`, `"Press"`, `"Enter"`, `"Inspect"`, `"Take"`, `"Collect"`, `"Rest"`, `"Release"` or a loca id), `text` (your own words, shown once a content mod adds them with `add_prompt_words`, content.md; else "E" with no word), `sequence` (`"touch"`, `"button"`, or (1.42) `"chest"`: E opens the game's storage screen of the entity's own inventory, which needs an InventorySetup, as a chest's), `range`, `low_priority`, `build_mode`. false for a player or an entity with the game's or another mod's offer. Offer again after a load; a reload takes the script's offers off. Host only (reference.md "v25") |
 | `emf.spawn_offer(world, guid, x, y, z [, opts] [, fn])` | (1.14) spawns a template with an offer on it (`emf.offer`'s options); the entity id, or nil. The prop may stay in the save without its offer: after a load offer it again, don't spawn another |
 | `emf.offer_remove(world, id)` | (1.14) takes your script's offer off the entity; false when it has none of yours |
 | `emf.emits(names [, kind])` / `emf.emit(kind, name, fields)` | send engine events (see below) |
+
+### Windows in the game's look
+
+Since Lua 1.45, on Kiln 1.0 or newer. A window can ask to be drawn as one of the game's own screens: its rows as a
+list on the left, a second list of rows, `detail`, as a card on the right, and `actions`, the buttons under the card.
+
+```lua
+local function show(world)
+    return {
+        title = "Beasts", look = "game", counter = "Active 1/2", world = "client",
+        rows = {
+            { row = "beast.fang", text = "Fang", subtitle = "Wolf, level 10", trailing = "at home", badge = "Active",
+              icon = emf.image("portrait:wolf"), selected = true },
+            { text = "Locked slot", subtitle = "Opens at level 20", disabled = true },
+            { button = "pack", text = "Pack beast" },
+        },
+        detail = {
+            { heading = "Fang", subtitle = "Wolf, level 10", icon = emf.image("portrait:wolf") },
+            { bar = "Loyalty", value = 0.6 },
+            { separator = true, text = "Talents", trailing = "2 points" },
+            { text = "Thick hide", trailing = "2 / 3" },
+            { input = "name", text = "Fang", hint = "New name", max = 20 },
+            { button = "rename", text = "Rename", same_line = true },
+        },
+        actions = {
+            { button = "call", text = "Call" },
+            { button = "release", text = "Release" },
+        },
+    }
+end
+
+emf.window("stable", show(world), function(world, ev)
+    if ev.kind == "input" and ev.key == "name" then rename(ev.text) end
+    if ev.kind == "click" and ev.key == "beast.fang" then select("fang") end
+    if ev.kind ~= "closed" then emf.window_update("stable", show(world)) end
+end)
+```
+
+- `look = "game"` asks for the game's look; without it (or with any other value, `"plain"` say) the window is the
+  plain one, as before. `emf.window_looks().game` says whether this host knows the look (ask once, when the script
+  loads; the function is nil on a host before 1.45). Its second result, `local looks, shown = emf.window_looks()`,
+  says whether a window opened now is drawn in it. Where it is not (Kiln's drawing off), the same call still opens a
+  window: the plain one, with the rows, then the detail rows, then the actions, and a row's extra texts after its
+  text ("Fang (Wolf, level 10), at home [Active]"). So a script needs no second definition.
+- New on a row: `subtitle` (a second line), `trailing` (a text at the row's right end) and `badge` (a small label).
+  `text` stays the row's title. On a `heading`, `subtitle` is the caption and `icon` the picture; on a
+  `separator`, `text` is its caption and `trailing` a text at its right end.
+- `counter` is a short text beside the window's title ("Active 1/2").
+- `detail` takes the same row kinds as `rows`, and the text box: `{input = key, text = ..., hint = ..., max = n}`.
+  `text` is what it holds when the window opens, `hint` shows while it is empty, `max` is its length in characters
+  (64 when left out, at most 256). When the player confirms it (Enter), `fn` gets
+  `ev.kind = "input"`, `ev.key` and `ev.text`. An `emf.window_update` does not replace what the player is typing; the
+  box takes a new `text` when the player is not in it. A text box needs the game's look: in the plain window it is
+  left out (said once in `kiln.log`), so keep a second way to the same action, or test the second result of
+  `emf.window_looks()`. The event's `text` is one line, without control characters, at most `max` characters; an
+  empty text is sent too. While the player types, the window's `close_key` does not close it.
+- `actions` is a list of buttons (`{button = key, text = ...}`, with `disabled`, `selected` and `tooltip`, at most
+  16) pinned to the bottom of the card, the first of them as the main action. Everything in `detail` stays where
+  the script put it. Without `detail` the actions stand under the list. A button in `rows` stands under the list
+  too: a button has no place between list rows.
+- A heading as the first detail row is the card's top, with its picture.
+- An event carries the key, not the pane: the keys of `rows`, `detail` and `actions` are one list, and a key used
+  twice names the first widget that takes the event, in that order.
+- `selected = true` marks a row; a click only sends the event, and the script sends the new rows with
+  `emf.window_update`. The list keeps its scroll position and the controller's place by the rows' keys.
+- An unknown field is an error that names the row (`detail row 3: unknown field ...`). `"lua": ">=1.45"` in
+  `depends` asks for a host that has these fields: an older host does not read `look`, `counter` and `detail` (the
+  detail rows are then missing) and refuses the new row fields as unknown.
 
 ### Wheel entries with sub-entries
 

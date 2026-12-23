@@ -878,6 +878,7 @@ void load_mods(const EmfApi* table) {
         if (m == bundled) {  // before its scripts run: they ask at load whether wheels have sub-entries (lua_host/wheel_api.h)
             using Set = void (*)(const void*);
             if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_wheel_v1"))) set(wheel_tree_api());
+        if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_window_v1"))) set(window_look_api());
         }
         if (g_side == KILN_SIDE_CLIENT) bind_mod_keys(m);
         LoadCall call{fn, table, false};
