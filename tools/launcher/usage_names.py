@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""names.json: Kiln's own hook, game function, registry, event and API area names, the only names the launcher's usage
-counts ever send (launcher/src-tauri/usage/names.json; docs/kiln/launcher/app.md, "What the launcher sends").
+"""names.json: Kiln's own names, the only ones the launcher's usage counts ever send (launcher/src-tauri/usage/names.json;
+docs/kiln/launcher/app.md, "What the launcher sends": hooks, game functions and registries; the events and API areas are
+listed for the wider message, which is off: WIDER in crates/kiln-manage/src/usage_counts/mod.rs).
 
   python3 -I tools/launcher/usage_names.py [--tree DIR] [--out FILE]   write it
   python3 -I tools/launcher/usage_names.py --check                     exit 1 when the committed file is stale
