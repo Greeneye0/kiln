@@ -46,6 +46,41 @@ public sealed class FurnitureFieldsTests : IDisposable
         Assert.Equal(forge, Guid(Lower(new StationBlock { Name = "Forge", Was = "forge" }, "cold_forge", mod)));
     }
 
+    /// <summary>One component the running game lacks and the whole clone is refused: the block's item exists, what it places does not.</summary>
+    [Fact]
+    public void A_block_with_a_lock_adds_only_components_the_game_still_has()
+    {
+        var removed = RemovedComponents();
+        Assert.Contains("ClientInteractionLock", removed);
+        foreach (var requires in new RequiresBlock[] { new() { Item = "Material_T1_Twigs", Count = 2, Uses = true }, new() { Time = DayPart.Night } })
+        {
+            var on = new InteractBlock { Requires = requires };
+            foreach (var j in new[] { Lower(new DoorBlock { Name = "Door", OnInteract = on }), Lower(new ContainerBlock { Name = "Box", Slots = 24, OnInteract = on }) })
+            {
+                var added = Names(Template(j)["addComponents"]);
+                Assert.Contains("InteractionLock", added);
+                Assert.Empty(added.Intersect(removed));
+            }
+        }
+    }
+
+    // the components the game took out, by every known server build that says so (sigdb/typealias)
+    private static HashSet<string> RemovedComponents()
+    {
+        var removed = new HashSet<string>(StringComparer.Ordinal);
+        void Read(JsonNode? n)
+        {
+            if (n is not JsonObject o) return;
+            foreach (var (key, value) in o)
+            {
+                if (key.StartsWith("keen::ecs::", StringComparison.Ordinal) && value is JsonObject type && type["refused"] is JsonValue) removed.Add(key["keen::ecs::".Length..]);
+                Read(value);
+            }
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(BlockRangeTests.Repo(), "sigdb", "typealias", "server"), "*.json")) Read(JsonNode.Parse(File.ReadAllText(file)));
+        return removed;
+    }
+
     [Fact]
     public void The_line_about_blocks_that_are_gone_says_what_does_not_stay()
     {
