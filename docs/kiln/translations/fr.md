@@ -45,7 +45,7 @@ The main terms:
 | loader | chargeur |
 | engine (mod engine) | moteur |
 | engine plugin | plugin de moteur |
-| stepped aside | s'est effacé (au profit de...) |
+| stepped aside | s'est effacé au profit de...; with no one named: « en retrait » (alone, « effacé » reads as erased) |
 | self-hosted | autonome |
 | report / support report | rapport / rapport d'assistance |
 | modpack | pack de mods |
@@ -79,7 +79,8 @@ The main terms:
 | drop-in folders | dossiers à déposer |
 | guided checks | vérifications guidées |
 | creative mode | mode créatif |
-| talent tree / skill tree | arbre de compétences |
+| skill tree (the game's own) | arbre de compétences |
+| talents, talent tree (added by mods, in Kiln's screen) | talents, arbre de talents |
 | gem / Gem Forge | pierre précieuse / Forge de pierres précieuses |
 | Item details | Détails de l'objet |
 | the Flame / Flame Altar | la Flamme / Autel de la Flamme |
@@ -128,6 +129,11 @@ The main terms:
 | skipped / Skip (a guided check) | ignoré / Ignorer (never "passé", which reads as "passed") |
 | Needs restart (chip) | À relancer |
 | the Gate | le Gate |
+| search box / key hint « Search » | Rechercher / Chercher |
+| Snap (aligning while arranging) | accrochage (the game's word) |
+| Server windows (the servers' own) | fenêtres de serveur |
+| Runs on (a mod's side) | Fonctionne sur |
+| Mining damage (Kiln's creative power) | Dégâts de minage (the world setting keeps the game's name) |
 
 ## Please check
 - "Runtime" kept as an English word (page name and concept). Alternatives: "Moteur Kiln", "Composants". "Hook" kept too.
