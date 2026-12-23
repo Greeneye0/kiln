@@ -435,4 +435,137 @@ public sealed partial class WaterTests
         kiln.Run(() => tx.Commit());
         Assert.Single(Build.History($"player:{actor.Value}"));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_asynchronous_tick_source_still_resumes_on_the_tick_thread(bool withMod)
+    {
+        using var kiln = Cutting(out var f);
+        ModHandle? mod = withMod ? kiln.Load<TerrainFixture>(new ModManifest("water-async-tick")) : null;
+        if (mod is not null) kiln.Step(2);
+        var offTick = 0;
+        f.CheckWith = (_, _) => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); return ""; };
+        f.WaterWriting = () => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); };
+        f.NextTickWith = () =>
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Build.NextServiceTick().GetAwaiter().UnsafeOnCompleted(() => tcs.TrySetResult());
+            return tcs.Task;
+        };
+        using var sub = kiln.Run(() => Events.On<BuildEditEvent>(_ => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); }));
+        Cut(kiln, Pit with { SizeX = 1, SizeZ = 1 });
+        var task = mod is not null
+            ? kiln.As(mod, () => Water.Fill(Pit with { SizeX = 1, SizeZ = 1 }))
+            : StartFill(kiln, Pit with { SizeX = 1, SizeZ = 1 });
+        kiln.StepUntil(() => task.IsCompleted, 300, TimeSpan.FromMilliseconds(2));
+        var r = task.Result;
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(1, r.CellsAdded);
+        Assert.Equal(0, Volatile.Read(ref offTick));
+    }
+
+    [Fact]
+    public void An_asynchronous_tick_completing_during_mod_unload_never_resumes_off_the_tick_thread()
+    {
+        using var kiln = Cutting(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-async-unload"));
+        kiln.Step(2);
+        var offTick = 0;
+        using var sub = kiln.Run(() => Events.On<BuildEditEvent>(_ => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); }));
+        var due = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.WaitTask = due.Task;
+        // runs before Water.Run's own UnloadStarting delegate: mod.Unloading is already true while the water wait is still armed
+        mod.Context.UnloadStarting += () =>
+        {
+            var fired = new ManualResetEventSlim();
+            Task.Run(() => { due.TrySetResult(); Thread.Sleep(25); fired.Set(); });
+            fired.Wait(TimeSpan.FromSeconds(2));
+            return null;
+        };
+        Cut(kiln, Pit with { SizeX = 1, SizeZ = 1 });
+        var task = kiln.As(mod, () => Water.Fill(Pit with { SizeX = 1, SizeZ = 1 }));
+        Assert.False(task.IsCompleted);
+        kiln.Unload(mod, checkCollected: false);
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason);
+        Assert.Equal(0, Volatile.Read(ref offTick));
+    }
+
+    [Fact]
+    public void A_fill_from_a_mods_task_resumes_in_the_tasks_tick_context()
+    {
+        using var kiln = Cutting(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-cut-task"));
+        kiln.Step(2);
+        var one = Pit with { SizeX = 1, SizeZ = 1 };
+        var two = Pit with { X = Pit.X + 1, SizeX = 1, SizeZ = 1 };
+        Cut(kiln, one);
+        var real = new BuildWaterWorld();
+        f.CheckWith = real.Check;
+        FakeBuildTable.WaterBases = [new(new(777), Middle(Pit.Min), new(4, 4, 4), false)];
+        SynchronizationContext? startSync = null, checkSync = null, afterSync = null, afterCaFalseSync = null;
+        bool checkTick = false, afterTick = false, afterCaFalseTick = false;
+        WaterResult? first = null, second = null;
+        var task = kiln.As(mod, () => mod.Context.Tasks.Run("fill", async ctx =>
+        {
+            await ctx.ToTick();
+            startSync = SynchronizationContext.Current;
+            var opts = new WaterOptions
+            {
+                Flags = BuildFlags.InBases,
+                BasePermission = _ =>
+                {
+                    checkTick = Game.IsTickThread;
+                    checkSync = SynchronizationContext.Current;
+                    return true;
+                },
+            };
+            first = await Water.Fill(one, opts);
+            afterTick = Game.IsTickThread;
+            afterSync = SynchronizationContext.Current;
+            Build.Write(two, Cells(two, Voxel.Air), new() { Flags = BuildFlags.InBases });
+            second = await Water.Fill(two, opts).ConfigureAwait(false);
+            afterCaFalseTick = Game.IsTickThread;
+            afterCaFalseSync = SynchronizationContext.Current;
+        }));
+        kiln.Tasks.Settle();
+        Assert.Equal(KilnTaskState.Completed, task.State);
+        Assert.NotNull(startSync);
+        Assert.NotSame(mod.Context.Scheduler.SynchronizationContext, startSync);
+        Assert.True(first!.Ok, first.Reason); Assert.Equal(1, first.CellsAdded);
+        Assert.True(second!.Ok, second.Reason); Assert.Equal(1, second.CellsAdded);
+        Assert.True(checkTick); Assert.Same(startSync, checkSync);
+        Assert.True(afterTick); Assert.Same(startSync, afterSync);
+        Assert.True(afterCaFalseTick); Assert.Same(startSync, afterCaFalseSync);
+    }
+
+    [Fact]
+    public void A_long_fill_does_not_grow_an_unload_wait_list()
+    {
+        using var kiln = Cutting(out _);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-long-fill"));
+        kiln.Step(2);
+        var wide = new CellBox(64, FakeBuildTable.GroundY, 64, 150, 1, 1);
+        var task = kiln.As(mod, () => Water.Fill(wide, new() { ColumnsPerStep = 1, Journal = false }));
+        kiln.Step(100);
+        Assert.False(task.IsCompleted);
+        var retained = 0;
+        var field = typeof(ModContext).GetField("UnloadStarting", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var del = (Delegate)field.GetValue(mod.Context)!;
+        var contField = typeof(Task).GetField("m_continuationObject", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        foreach (var d in del.GetInvocationList())
+        {
+            if (d.Target is null) continue;
+            foreach (var fInfo in d.Target.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
+            {
+                if (fInfo.GetValue(d.Target) is TaskCompletionSource tcs && contField.GetValue(tcs.Task) is System.Collections.ICollection c)
+                    retained = Math.Max(retained, c.Count);
+            }
+        }
+        Assert.True(retained < 10, $"error unload wake retained {retained} continuations across 100 waits");
+        kiln.Unload(mod, checkCollected: false);
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason);
+    }
 }

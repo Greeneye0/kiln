@@ -40,6 +40,7 @@ public sealed partial class WaterTests
         internal readonly List<double> Radii = new();
         internal Action? Waiting;
         internal Task? WaitTask;
+        internal Func<Task>? NextTickWith;
         internal Func<CellBox, string?>? SampleRefusal;
         internal Func<CellBox, WaterOptions, string>? CheckWith;
         internal readonly List<(double X, double Z)> Clears = new();
@@ -54,7 +55,7 @@ public sealed partial class WaterTests
                 .Select(i => Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))).ToArray(), "");
         public string Check(CellBox box, WaterOptions options) => CheckWith?.Invoke(box, options) ?? DenyBox?.Invoke(box) ?? Denial;
         public void Keep(CellBox box) { Keeps++; }
-        public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? (Ticking ? Build.NextServiceTick() : Task.CompletedTask); }
+        public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return NextTickWith?.Invoke() ?? WaitTask ?? (Ticking ? Build.NextServiceTick() : Task.CompletedTask); }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
         {
             Calls.Add("water add"); Radii.Add(radius); AddedAt.Add(FakeBuildTable.Now());

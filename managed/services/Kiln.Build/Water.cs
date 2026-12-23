@@ -200,11 +200,12 @@ public static partial class Water
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Water, o.BuildOptions) : null;
         using var pending = o.Transaction?.HoldWater(total <= o.ColumnsPerStep);
         var mod = ModContext.CurrentMod;
-        var unloadWake = mod is not null ? new TaskCompletionSource() : null;
+        var sync = SynchronizationContext.Current ?? mod?.Scheduler.SynchronizationContext;
+        TickWait? currentWait = null;
         var active = true;
         Func<string?> unloading = () =>
         {
-            if (mod is { Unloading: true }) unloadWake?.TrySetResult();
+            if (mod is { Unloading: true }) Volatile.Read(ref currentWait)?.OnUnload();
             return active ? "a water edit is finishing its current slice" : null;
         };
         int processed = 0, slice = 0;
@@ -220,21 +221,30 @@ public static partial class Water
         long id = 0;
         if (mod is not null) mod.UnloadStarting += unloading;
 
-        // Awaits the next tick in the mod's context, and also wakes straight on BeginUnload so an unloading mod whose
-        // scheduler is paused never deadlocks waiting for this edit's unload blocker. Every internal await below uses
-        // ConfigureAwait(false) so the unload wake finishes synchronously on the tick thread instead of posting back
-        // to the paused mod scheduler.
+        // Awaits the next tick on the tick thread in the caller's context (mod scheduler, Kiln task tick context, or
+        // service tick), and wakes straight on BeginUnload so an unloading mod whose scheduler is paused never
+        // deadlocks. Every internal await uses ConfigureAwait(false) so the wake runs synchronously on the tick thread
+        // without posting to a paused scheduler; completed waits are dropped at once (no growing list on a long fill).
         async Task NextTick()
         {
+            if (SessionEnded(generation, mod)) return;
             var tick = World.NextTick();
-            if (unloadWake is null || tick.IsCompleted) { await tick; return; }
-            var w = new TickWait(mod!, mod!.Scheduler.SynchronizationContext);
-            _ = tick.ContinueWith(static (_, s) => ((TickWait)s!).OnTick(), w,
-                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            _ = unloadWake.Task.ContinueWith(static (_, s) => ((TickWait)s!).OnUnload(), w,
-                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            if (tick.IsCompleted && Game.IsTickThread) { await tick.ConfigureAwait(false); return; }
+            var w = new TickWait(mod, sync, generation, tick);
+            Volatile.Write(ref currentWait, w);
+            if (mod is { Unloading: true }) w.OnUnload();
+            else
+            {
+                var awaiter = tick.GetAwaiter();
+                if (awaiter.IsCompleted) w.OnTick();
+                else awaiter.UnsafeOnCompleted(w.OnTick);
+            }
             try { await w.Done.Task.ConfigureAwait(false); }
-            finally { w.Clear(); }
+            finally
+            {
+                Interlocked.CompareExchange(ref currentWait, null, w);
+                w.Clear();
+            }
         }
 
         bool Young(CellBox reach, out ulong ready) => (ready = RecentCuts.ReadyAt(reach)) > Math.Max(waited, ServiceTick.Step);
@@ -247,7 +257,7 @@ public static partial class Water
             while (Young(reach, out var ready))
             {
                 // the ticks to let pass; a newer cut made among them is waited out in its turn
-                for (var ticks = ready - ServiceTick.Step; ticks > 0; ticks--)
+                for (var ticks = ready - ServiceTick.Step; ticks > 0 && ServiceTick.Step < ready; ticks--)
                 {
                     if (DateTime.UtcNow - start >= o.LoadTimeout) { why = StillCut; return false; }
                     using (pending?.CutWait()) await NextTick().ConfigureAwait(false);
@@ -421,7 +431,11 @@ public static partial class Water
                                     observed += Credit(patch, mode == Mode.Pour, ref remaining);
                                 }
                             }
-                            else why = after.Reason;
+                            else
+                            {
+                                why = after.Reason;
+                                if (SessionEnded(generation, mod)) break;
+                            }
                         }
                         if (entry is not null) entry.WaterUnknownUnits -= observed;
                         if (result.Status != WaterStatus.Ok) why = result.Refusal.Length > 0 ? result.Refusal : Reason(result.Status);
@@ -481,20 +495,51 @@ public static partial class Water
     {
         if ((o.Flags & (BuildFlags.Transient | BuildFlags.GameSave)) == 0) World.Keep(box);
     }
-    private sealed class TickWait(ModContext mod, SynchronizationContext? sync)
+    private sealed class TickWait(ModContext? mod, SynchronizationContext? sync, long generation, Task tick)
     {
+        private static readonly SendOrPostCallback Posted = static state => ((TickWait)state!).OnPosted();
         private ModContext? _mod = mod;
         private SynchronizationContext? _sync = sync;
+        private Task? _tick = tick;
+        private int _resumed;
         public readonly TaskCompletionSource Done = new();
+
+        private void Finish(Task? tick)
+        {
+            if (Interlocked.Exchange(ref _resumed, 1) != 0) return;
+            if (tick is { IsFaulted: true }) Done.TrySetException(tick.Exception!.InnerExceptions);
+            else if (tick is { IsCanceled: true }) Done.TrySetCanceled();
+            else Done.TrySetResult();
+        }
+
+        private void OnTickThread(Task? tick)
+        {
+            if (Game.IsTickThread) { Finish(tick); return; }
+            Build.NextServiceTick().GetAwaiter().UnsafeOnCompleted(() => Finish(tick));
+        }
+
+        private void OnPosted()
+        {
+            if (Volatile.Read(ref _resumed) != 0) return;
+            OnTickThread(_tick);
+        }
+
         public void OnTick()
         {
-            var m = _mod; var s = _sync;
-            if (m is null) return;
-            if (m.Unloading || s is null || ReferenceEquals(SynchronizationContext.Current, s)) Done.TrySetResult();
-            else s.Post(static d => ((TaskCompletionSource)d!).TrySetResult(), Done);
+            if (Volatile.Read(ref _resumed) != 0) return;
+            var m = _mod; var s = _sync; var t = _tick;
+            if (s is null || SessionEnded(generation, m)) { OnTickThread(t); return; }
+            if (Game.IsTickThread && ReferenceEquals(SynchronizationContext.Current, s)) { Finish(t); return; }
+            s.Post(Posted, this);
         }
-        public void OnUnload() => Done.TrySetResult();
-        public void Clear() { _mod = null; _sync = null; }
+
+        public void OnUnload()
+        {
+            if (Volatile.Read(ref _resumed) != 0) return;
+            OnTickThread(null);
+        }
+
+        public void Clear() { _mod = null; _sync = null; _tick = null; }
     }
     private static async Task<(ushort[]? Units, string Reason)> Sample(CellBox box, TimeSpan timeout, long generation,
         ModContext? mod, BuildTransaction.WaterLease? pending, Func<Task> nextTick)
