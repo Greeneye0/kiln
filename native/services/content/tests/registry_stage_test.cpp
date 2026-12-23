@@ -1175,18 +1175,45 @@ void failed_typed_restart_in_deferred_base(const std::string& dir) {
     const FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
     runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
     check(live.partial_base && bool(live.prepare), "data-only start defers the full base");
-    stage::LiveData full;
+    stage::LiveData full, full2;
     std::string why;
     check(live.prepare(&full, &why), "deferred full base prepares: " + why);
+    check(live.prepare(&full2, &why), "deferred full base prepares a second time: " + why);
     std::string errs;
-    if (full.result.fields.count(cap)) errs += "failed levelCap came back in deferred full base; ";
-    if (!full.result.fields.count(sp) || !(full.result.fields.at(sp).result == Value::integer(7)))
-        errs += "succeeded skillPointsPerLevel did not keep 7 in deferred full base; ";
+    for (const auto* prepared : {&full, &full2}) {
+        if (prepared->result.fields.count(cap)) errs += "failed levelCap came back in deferred full base; ";
+        if (!prepared->result.fields.count(sp) || !(prepared->result.fields.at(sp).result == Value::integer(7)))
+            errs += "succeeded skillPointsPerLevel did not keep 7 in deferred full base; ";
+    }
     std::string got_cap, got_sp;
     if (runner.read(2, "balance", "game:balance", "levelCap", &got_cap) != KILN_OK || got_cap != "50")
         errs += "read(levelCap)=" + got_cap + " (want 50); ";
     if (runner.read(2, "balance", "game:balance", "skillPointsPerLevel", &got_sp) != KILN_OK || got_sp != "7")
         errs += "read(skillPointsPerLevel)=" + got_sp + " (want 7); ";
+    // Full-live start (not data-only): handoff carries the same failed/adjusted outcomes without deferred prepare.
+    {
+        Files full_files;
+        full_files.data["ids-server-" + kExe + ".json"] = "{}";
+        auto fe = env_of(&view, &full_files, dir, nullptr);
+        fe.prepare_live = true;
+        fe.data = [](const Schema& schema) {
+            return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+                {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+                {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+        };
+        fe.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+        stage::Runner full_runner(std::move(fe));
+        stage::LiveHandoff full_live;
+        full_runner.set_live([&full_live](const stage::LiveHandoff& h) { full_live = h; });
+        full_runner.set_order(R"([{"mod":"m","version":"1","registry":true}])");
+        const auto fboot = full_runner.run({});
+        if (fboot.empty()) errs += "full-live start did not plan typed balance edits; ";
+        full_runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+        if (full_live.partial_base || bool(full_live.prepare)) errs += "full-live start unexpectedly deferred base; ";
+        if (full_live.result.fields.count(cap)) errs += "full-live handoff revived failed levelCap; ";
+        if (!full_live.result.fields.count(sp) || !(full_live.result.fields.at(sp).result == Value::integer(7)))
+            errs += "full-live handoff lost adjusted skillPointsPerLevel=7; ";
+    }
     check(errs.empty(), errs);
 }
 

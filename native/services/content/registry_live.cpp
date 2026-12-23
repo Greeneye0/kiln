@@ -120,6 +120,7 @@ struct LiveState {
     std::map<std::string, uint64_t> hashes;  // rel -> section hash, last application
     std::map<std::string, std::pair<std::string, std::string>> section_of;  // rel -> (mod, source), last application
     bool applied = false;                     // a first application happened since the install
+    bool recomposed = false;                  // a pack reload has recomposed g.in->mods since install
     std::unordered_map<std::string, std::string> kiln_of;  // "<registry>|<32-bit id>" -> Kiln id (from nums)
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
@@ -5834,6 +5835,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
+    g.recomposed = true;
     ++g.epoch;
     g.stage_result = std::make_shared<const registry::Result>(next);
     g.in->result = std::move(next);
@@ -5856,10 +5858,7 @@ void index_base() {
 }
 // Under store_mutex: install a prepared copied base.
 void install_live_base(registry::stage::LiveData&& data) {
-    // A deferred full base composes the original inputs again, before the boot writer's decisions.
-    g.in->result = std::move(data.result);
-    for (const auto& [ref, fo] : g.in->boot_fields) g.in->result.fields[ref] = fo;
-    snapshot_stage();
+    const bool keep_rebuilt = g.recomposed || !g.entry_failures.empty() || !g.removal_failures.empty();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
     g.in->partial_base = false;  // the whole base now
@@ -5872,9 +5871,26 @@ void install_live_base(registry::stage::LiveData&& data) {
         if (it->batches.empty() && !it->code && it->refused.empty()) it = g.in->mods.erase(it);
         else ++it;
     }
+    if (!keep_rebuilt) {
+        // A deferred full base composes the original inputs again, before the boot writer's decisions.
+        g.in->result = std::move(data.result);
+        for (const auto& [ref, fo] : g.in->boot_fields) g.in->result.fields[ref] = fo;
+        snapshot_stage();
+    }
     // G6: the older front-ends' definitions, now that the whole base is here; live changes compose over the result with them
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt && g.in->adopt(g.in.get())) snapshot_stage();
+    const bool adopted = g.in->adopt && g.in->adopt(g.in.get());
+    if (!g.entry_failures.empty() || !g.removal_failures.empty() || (g.recomposed && !adopted)) {
+        // Recompose the current reloaded or failure-pruned inputs over the full base instead of overwriting them with
+        // start's data.result; keeps g.in->pre_refused, boot_fields, and live changes intact.
+        rebuild_entry_stage();
+        compose_changes();
+    } else if (adopted) {
+        snapshot_stage();
+        if (!g.changes.empty()) compose_changes();
+    } else if (!g.changes.empty()) {
+        compose_changes();
+    }
     index_base();
     ++g.epoch, ++g.bind_epoch;
 }
@@ -6027,6 +6043,7 @@ void registry_live_install(RegistryLive in) {
     index_base();
     g.hashes.clear();
     g.applied = false;
+    g.recomposed = false;
     old_reported = std::move(g.reported);
     old_pending = std::move(g.pending);
     g.have_report = false;

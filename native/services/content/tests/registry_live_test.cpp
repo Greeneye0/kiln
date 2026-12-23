@@ -1632,61 +1632,86 @@ void raw_restart_on_reload() {
 }
 
 // A failed typed restart write (and a boot-adjusted succeeded one) must not come back when
-// rebuild_entry_stage or install_live_base (deferred full base) recomposes the start's inputs.
+// rebuild_entry_stage or install_live_base (deferred full base) recomposes the start's inputs,
+// and installing the deferred full base after a pack reload must keep the reloaded edits (including
+// a live field that went back to the game's value) and restart refusals instead of reviving start's.
 void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
     world();
     const std::string pack = R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 50},
         {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
         {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 4}]}})";
     g_files = {{"m/content/a.json", pack}};
     const auto only_m = files_of({{"m", "m/content/a.json"}});
     g_stage_extra = [](RegistryLive& in) {
         in.base.registries["balance"].front().fields["skillPointsPerLevel"] = registry::Value::integer(2);
-        in.decoded.insert({"balance.levelCap", "balance.skillPointsPerLevel"});
+        in.decoded.insert({"items.maxStack", "balance.levelCap", "balance.skillPointsPerLevel"});
+        in.partial_base = true;
     };
     stage(only_m);
     const registry::FieldRef cap{"balance", "game:balance", "levelCap"};
     const registry::FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    const registry::FieldRef stack{"items", "game:material_t1_wood_logs", "maxStack"};
+    std::vector<registry::ModInput> start_mods;
     RegistryLive in;
     {
         std::lock_guard lock(store_mutex());
         in = *g.in;
+        start_mods = in.mods;
         in.result.fields.erase(cap);
         in.boot_fields.erase(cap);
         in.result.fields[sp].result = registry::Value::integer(7);
         in.boot_fields[sp] = in.result.fields[sp];
     }
     registry_live_install(std::move(in));
-    auto read_field = [](const char* field) {
+    registry_live_world_begin();
+    apply_registry_files(only_m);
+    auto read_field = [](const char* reg, const char* id, const char* field) {
         std::string out;
-        const KilnResult rc = registry_live_read("balance", "game:balance", field, &out);
+        const KilnResult rc = registry_live_read(reg, id, field, &out);
         return rc == KILN_OK ? out : std::string("rc=") + std::to_string(rc);
     };
-    check(read_field("levelCap") == "25" && read_field("skillPointsPerLevel") == "7",
-          "initial handoff: failed levelCap reads base 25, written skillPointsPerLevel reads 7 (got " +
-              read_field("levelCap") + ", " + read_field("skillPointsPerLevel") + ")");
+    check(read_field("balance", "game:balance", "levelCap") == "25" &&
+              read_field("balance", "game:balance", "skillPointsPerLevel") == "7" && at<uint32_t>(WOOD_AT) == 50,
+          "initial handoff: failed levelCap reads base 25, written skillPointsPerLevel reads 7, maxStack is 50 (got " +
+              read_field("balance", "game:balance", "levelCap") + ", " +
+              read_field("balance", "game:balance", "skillPointsPerLevel") + ", " + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
+    // Reload on the partial base: drop maxStack (reverts to game's 10) and raise skillPointsPerLevel (RestartRequired).
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 9}]}})";
+    apply_registry_files(only_m);
+    check(at<uint32_t>(WOOD_AT) == 10 && restart_row("m", "skillPointsPerLevel") != nullptr,
+          "after reload: removed maxStack reverted to 10 and changed skillPointsPerLevel queued RestartRequired");
     std::string errs;
-    {
-        std::lock_guard lock(store_mutex());
-        g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
-        rebuild_entry_stage();
-        compose_changes();
-        report(false);
-    }
-    {
+    // Call rebuild_entry_stage twice in a row.
+    for (int pass = 0; pass < 2; ++pass) {
+        {
+            std::lock_guard lock(store_mutex());
+            g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
+            rebuild_entry_stage();
+            compose_changes();
+            report(false);
+        }
         const auto r = registry_live_result();
-        if (!r) errs += "rebuild_entry_stage missing report; ";
-        else if (r->fields.count(cap)) errs += "rebuild_entry_stage revived failed levelCap; ";
-        else if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
-            errs += "rebuild_entry_stage lost written skillPointsPerLevel; ";
-        const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
-        if (c != "25" || s != "7") errs += "rebuild_entry_stage reads=(" + c + "," + s + ") want (25,7); ";
+        if (!r) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " missing report; ";
+        else {
+            if (r->fields.count(cap)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived removed maxStack; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "rebuild_entry_stage pass " + std::to_string(pass) + " lost written skillPointsPerLevel; ";
+        }
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "rebuild_entry_stage pass " + std::to_string(pass) + " reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
     }
+    // Now install the deferred full base whose data.result was composed from start_mods (before the reload).
     {
         registry::stage::LiveData data;
         data.base = g.in->base;
         data.decoded = g.in->decoded;
-        data.result = registry::compose(*g.in->schema, data.base, {}, g.in->mods);
+        data.result = registry::compose(*g.in->schema, data.base, {}, start_mods);
         std::lock_guard lock(store_mutex());
         install_live_base(std::move(data));
         report(false);
@@ -1694,11 +1719,18 @@ void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
     {
         const auto r = registry_live_result();
         if (!r) errs += "install_live_base missing report; ";
-        else if (r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
-        else if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
-            errs += "install_live_base lost written skillPointsPerLevel; ";
-        const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
-        if (c != "25" || s != "7") errs += "install_live_base reads=(" + c + "," + s + ") want (25,7); ";
+        else {
+            if (r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "install_live_base revived removed maxStack from start inputs; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "install_live_base lost written skillPointsPerLevel; ";
+        }
+        if (!restart_row("m", "skillPointsPerLevel")) errs += "install_live_base dropped reload RestartRequired refusal; ";
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "install_live_base reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
     }
     check(errs.empty(), errs);
 }
