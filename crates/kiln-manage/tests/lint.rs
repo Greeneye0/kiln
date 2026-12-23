@@ -322,6 +322,10 @@ fn a_newer_hook_module_wants_a_newer_kiln() {
     let found = codes_of(&r, "KL326");
     assert_eq!(found.len(), 1, "{}", r.to_text());
     assert!(found[0].2.starts_with("shaders/build/swirl.spv ") && found[0].2.contains(">=0.2.0-dev.33.28"), "{}", found[0].2);
+    let fixes = |r: &LintReport| r.diagnostics.iter().find(|d| d.code == "KL326").map(|d| d.fixes.len());
+    assert_eq!(fixes(&r), Some(1));
+    // the fix writes the whole range, so it is not offered where that would drop an upper bound
+    assert_eq!(fixes(&lint(r#", "dependencies": { "kiln": ">=0.2.0-dev.33.20 <0.3.0" }"#, "kiln-vfx-hooks-2")), Some(0));
     let r = lint(r#", "dependencies": { "kiln": ">=0.2.0-dev.33.28" }"#, "kiln-vfx-hooks-2");
     assert!(codes_of(&r, "KL326").is_empty(), "{}", r.to_text());
     let r = lint("", "kiln-vfx-hooks-1");

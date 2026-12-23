@@ -3555,7 +3555,8 @@ fn hook_modules(out: &mut Out, m: &LMod) {
     let mut d = Diagnostic::new(&mf.display, codes::VFX_HOOK_KILN, span, &format!(
         "{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook. Write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\""
     ));
-    if let Some(n) = stated.filter(|n| n.as_str().is_some()) {
+    // a range of several parts (an upper bound) is the author's to rewrite: the fix would drop the rest of it
+    if let Some(n) = stated.filter(|n| n.as_str().is_some_and(|r| !r.trim().contains(|c: char| c.is_whitespace() || "<|,".contains(c)))) {
         d = d.with_fix(Fix::new("Require Kiln 0.2.0-dev.33.28", vec![TextEdit::new(&mf.display, n.span, "\">=0.2.0-dev.33.28\"")]));
     }
     out.push(d);
@@ -3618,7 +3619,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
             if let Some(p) = u.parameters.filter(|_| u.fixed_route.is_none()) {
                 if !u.is_game() {
-                    // a VFX block (a mod's own) takes Kiln's five play settings
+                    // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
                             out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..5].join(", "))).severity(Severity::Error));
