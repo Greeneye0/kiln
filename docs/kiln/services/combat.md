@@ -326,7 +326,7 @@ All are posted on the tick thread in **Pre** (before the sim step) and only buil
 
 | Event | Forge | When | Writable / cancel |
 |---|---|---|---|
-| `EntityHurtEvent` | LivingAttackEvent + LivingHurtEvent + LivingDamageEvent | before a damage hit applies. Game hits: the Pre after the engine produced them (they are held one step); `Combat.Damage/Kill`: inside the call | `Amount` (>= 0), `Cancel()` = the hit never happens. `Lethal` = the original amount would kill |
+| `EntityHurtEvent` | LivingAttackEvent + LivingHurtEvent + LivingDamageEvent | before a damage hit applies. Game hits: the Pre after the engine produced them (they are held one step); `Combat.Damage/Kill`: inside the call | `Amount` (>= 0), `TargetMaterial`/`SourceMaterial` ([below](#what-was-hit-armour-flesh-leather-since-020-dev3328)), `Cancel()` = the hit never happens. `Lethal` = the original amount would kill |
 | `EntityHealEvent` | LivingHealEvent | before a heal applies; `Cause`: `Hit` (healing hits, held one step), `Regeneration` (the game's health_recharge, held one step), `Attribute` (changeAttributeValue: potions/food/skills adding Health directly; reported the Pre after it applied), `Kiln` (inside `Combat.Heal`) | `Amount`, `Cancel()` (Attribute: Kiln takes the heal back / corrects it, never below 1 for a living entity); `HealthAfter`, `EffectiveAmount`, `Overheal` update dynamically |
 | `EntityKnockbackEvent` | LivingKnockBackEvent | a held hit with a push-back or hit reaction is about to apply (after its `EntityHurtEvent`; none when that was canceled), and inside `Combat.Damage` for Kiln hits with `PushBack`/`Reaction` | `Strength` (0..255), `Direction`, `Reaction`; `Cancel()` = no push-back, no stagger (the damage still applies) |
 | `EntityFallEvent` | LivingFallEvent | fall damage is about to apply (the game's fall_damage_infliction; held one step) | `Damage` (0 cancels), `Cancel()` = no damage, no hard-landing stagger; `Distance`, `DamageFraction`, `Lethal`. God-mode entities arrive canceled |
@@ -343,7 +343,8 @@ Fields of the hit events (`PendingHitEvent`): `Target` (the creature, not its we
 `Attacker` or resolved summon owner via internal hook; `EntityId.None` otherwise), `Flags` (`HitFlags`: Blocked, Crit,
 Weakspot, Backstab, KillingBlow, Healing, ...), `DamageTypes`, `Reaction`, `Origin`, `IsPlayer`, `ImpactId`,
 `ProgramId` (hit program hash when `kiln.combat.damage` is active; 0 for Kiln true damage or when unavailable),
-`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory` and (since 0.2.0-dev.32.37) `Attacks`.
+`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory`, (since 0.2.0-dev.32.37) `Attacks` and (since
+0.2.0-dev.33.28) `TargetMaterial` and `SourceMaterial`.
 
 **Attack kinds (since 0.2.0-dev.32.37).** `Attacks` is the hit's `AttackCategory` byte typed as the `[Flags]` enum
 `AttackCategories`: the game's AttackCategoryMask, a bit per kind (`Melee` 1, `Ranged` 2, `Magic` 4, `Tool` 8, `Other`
@@ -388,6 +389,45 @@ engine's post-armour proportions to actual health lost `Amount`, including overk
 `HitFlags.Healing` is set; `DamageAmounts.Unattributed` and `ProgramId == 0` for `Combat.Damage` true damage or when
 `kiln.combat.damage` is unavailable). Subscribing only to `EntityDamagedEvent` still captures `ProgramId` and
 `DamageByType` without enabling Kiln's 1-step hit hold.
+
+### What was hit: armour, flesh, leather (since 0.2.0-dev.33.28)
+
+The game picks a hit's sound and sparks by two materials: what hit and what was hit. A blade on plate rings and throws
+sparks, on flesh it does not. Both are on the hit events:
+
+| Member | What it is | On |
+|---|---|---|
+| `TargetMaterial` | what was hit. A player: the chest armour they are **seen** in (a vanity piece over real armour counts), the game's leather with none. A creature: its kind's. A blocked hit: the shield's or weapon's | `EntityHurtEvent` and `EntityHealEvent` (writable), `EntityDamagedEvent` |
+| `SourceMaterial` | what hit: the weapon's, projectile's or attack's | the same |
+
+`HitMaterial` is the game's number with its `Word` ("armor_plate", "armor_flesh", "player_armor_chainmail"), a
+`DisplayName` ("Plate armour", "Flesh", "Chain mail") and `IsArmour`: plate, chain mail and the armoured foggers (leather
+is not: a player wearing nothing on the chest is leather too). The property is null when the hit's record names none, or
+on a game build where Kiln does not find the fields. A number Kiln has no word for reads with `Word` "" and `IsArmour`
+null. `HitMaterial.All` lists them, `HitMaterial.Of("armor_leather")` and `TryFind` look one up, and `PlateArmour`,
+`ChainMail`, `Leather` and `Flesh` are ready made.
+
+```csharp
+[Subscribe]
+private void OnHurt(EntityHurtEvent e)
+{
+    if (e.TargetMaterial is { IsArmour: true } armour) Log.Info($"clang: {armour.DisplayName}");
+    if (!barded.Contains(e.Target)) return;
+    e.TargetMaterial = HitMaterial.PlateArmour;   // the sound and sparks every player gets
+    e.Amount = e.Amount * 3 / 4;                  // what the armour does to the number is the mod's own
+}
+```
+
+- Writing changes only what is played: never the damage, the resistances or the hit's kinds. Kiln puts it into the hit
+  before it applies, so every player's game plays it, one without your mod too. Writing null takes that side's material
+  out of the hit.
+- A `Combat.Damage` or `Combat.Kill` hit has neither, and writes on it do nothing. The game's hits and
+  `Combat.DamageOfKind` carry them.
+- It is the game's own data, which names do not always follow: `Enemy_Vukah_Melee_Elite_Armored` is
+  "armor_vukah_shaman", not plate, and "armor_ancient" (the constructs) rings like plate under a blunt weapon or an arrow
+  while `IsArmour` is false.
+- Not yet seen in a real client: that a written material changes what is heard. The server writes it into the hit every
+  client receives, and the client picks sound and sparks by those two numbers (read from the game's code).
 
 ### Healing received (since 0.2.0-dev.32.37)
 
