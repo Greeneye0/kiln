@@ -9086,7 +9086,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, change_counter) == 52);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, step) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, detail) == 64);
-    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 120);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 152);
     assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, get) == 8);
@@ -9103,6 +9103,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, set_time_of_day_by) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, set_time_scale_by) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, client_get) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, time_scale_holder) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, time_scale_held_by) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, release_time_scales) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_holder) == 144);
     assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsStatus>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_tools::KilnToolsStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsStatus, size) == 0);

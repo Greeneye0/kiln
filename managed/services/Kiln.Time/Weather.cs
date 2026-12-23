@@ -49,17 +49,26 @@ public sealed record WeatherPhenomenon(int Index, string Name, Guid Guid, int La
 /// <param name="Guid">Its GUID in the game's data.</param>
 /// <param name="Current">What runs now (a layer's "nothing" when nothing does); null right after a reset, until the game
 /// rolls.</param>
-/// <param name="Held">Kiln holds a choice here (<see cref="Time.SetWeather(string, TimeSpan?, int?)"/> without a duration).</param>
+/// <param name="Held">Kiln holds a choice here (<see cref="Time.SetWeather(string, TimeSpan?, int?)"/> without a duration, or
+/// a <c>Gate</c> hold).</param>
 /// <param name="HeldPhenomenon">The held choice.</param>
 /// <param name="Remaining">Game time until the layer's next roll.</param>
 /// <param name="Choices">What the layer's roll can pick: its phenomena and its "nothing".</param>
 public sealed record WeatherLayer(int Index, Guid Guid, WeatherPhenomenon? Current, bool Held, WeatherPhenomenon? HeldPhenomenon,
     TimeSpan Remaining, IReadOnlyList<WeatherPhenomenon> Choices)
 {
+    /// <summary>Whose hold <see cref="HeldPhenomenon"/> is: the id of the mod ("kiln" when no C# mod is behind it), or
+    /// null when the layer is not held. Since 1.0.</summary>
+    public string? HeldBy { get; init; }
+
+    /// <summary>What the calling mod holds on this layer itself, or null when it holds nothing here; another mod's newer
+    /// hold may be the one the layer follows (<see cref="HeldPhenomenon"/>, <see cref="HeldBy"/>). Since 1.0.</summary>
+    public WeatherPhenomenon? OwnHold { get; init; }
+
     /// <summary>The layer and what runs there, for a log.</summary>
     public override string ToString() =>
         $"layer {Index}: {(Current is null ? "none yet" : Current.IsNothing ? "nothing" : Current.Name)}, next roll in {Remaining.TotalSeconds:0} s" +
-        (Held ? $", held {HeldPhenomenon}" : "");
+        (Held ? $", held {HeldPhenomenon}{(HeldBy is null ? "" : $" by {HeldBy}")}" : "");
 }
 
 /// <summary>What <see cref="Time.SetWeather(string, TimeSpan?, int?)"/> or <see cref="Time.ReleaseWeather"/> did:
@@ -119,7 +128,7 @@ public sealed class WeatherChangedEvent : KilnEvent
 public static unsafe partial class Time
 {
     internal const string WeatherCapability = "time.weather_choose";
-    private const uint WeatherHold = 0x01, WeatherRelease = 0x02, WeatherNow = 0x04;
+    private const uint WeatherHold = 0x01, WeatherRelease = 0x02, WeatherNow = 0x04, WeatherEveryone = 0x08;
     private const int BufferTooSmall = 5;
 
     /// <summary>The longest duration <see cref="SetWeather(string, TimeSpan?, int?)"/> takes (game time).</summary>
@@ -232,7 +241,7 @@ public static unsafe partial class Time
         {
             Services.RequireTickThread("Time.Weather");
             RequireWeather();
-            return BuildLayers(ReadTable(), ReadLayers());
+            return WithHolds(BuildLayers(ReadTable(), ReadLayers()), Services.CallerOwner);
         }
     }
 
@@ -244,7 +253,11 @@ public static unsafe partial class Time
     /// </summary>
     /// <param name="phenomenon">A name of <see cref="WeatherPhenomena"/> (case does not matter), or <c>"none"</c>.</param>
     /// <param name="duration">How long it runs before the game rolls the layer again (game time: the day/night clock); its
-    /// fade-out follows while the next one fades in. Then the game's own weather goes on. Null holds it: every time the game rolls the layer again, Kiln starts it again, until <see cref="ReleaseWeather"/>.</param>
+    /// fade-out follows while the next one fades in. Then the game's own weather goes on. Null holds it: every time the game
+    /// rolls the layer again, Kiln starts it again, until <see cref="ReleaseWeather"/>. Each mod has one hold per layer (since
+    /// 1.0): the newest wins, and when it ends (released, or the mod unloads) the one beneath comes back. A choice with a
+    /// duration ends the calling mod's own hold there and runs its time; another mod's hold takes the layer again
+    /// afterwards.</param>
     /// <param name="layer">One layer only; null = every layer that has it.</param>
     /// <returns>Completes on the tick thread in the step after the server's next weather update (the same frame as the next
     /// sim step).</returns>
@@ -296,9 +309,11 @@ public static unsafe partial class Time
     }
 
     /// <summary>
-    /// Hands the weather back to the game: Kiln's holds end on <paramref name="layer"/> (null: every layer). With
-    /// <paramref name="now"/> the layer's phenomenon ends and the game rolls a new one in the same update; without it the
-    /// running one finishes its own time first and then the game rolls as usual.
+    /// Ends the calling mod's own holds on <paramref name="layer"/> (null: every layer). Where no one else holds the layer
+    /// the weather is the game's again: with <paramref name="now"/> the phenomenon ends and the game rolls a new one in the
+    /// same update; without it the running one finishes its own time first and then the game rolls as usual. Where another
+    /// mod holds the layer too, the newest hold that is left starts, or stays, and <paramref name="now"/> ends nothing. Since
+    /// 1.0 a release ends no other mod's hold (<see cref="ReleaseAllWeather"/> does).
     /// </summary>
     /// <exception cref="ArgumentException">A layer that is not there.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -307,15 +322,60 @@ public static unsafe partial class Time
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(WeatherCapability)]
-    public static Task<WeatherResult> ReleaseWeather(int? layer = null, bool now = false)
+    public static Task<WeatherResult> ReleaseWeather(int? layer = null, bool now = false) =>
+        Release(layer, WeatherRelease | (now ? WeatherNow : 0), "Time.ReleaseWeather");
+
+    /// <summary>Ends every mod's holds on <paramref name="layer"/> (null: every layer), and Kiln's, and hands the weather
+    /// back to the game, for admin tools and the like; <paramref name="now"/> as in <see cref="ReleaseWeather"/>. A
+    /// <c>Gate</c> hold stays. A mod that only wants its own holds back calls <see cref="ReleaseWeather"/>. Since
+    /// 1.0.</summary>
+    /// <exception cref="ArgumentException">A layer that is not there.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException">The capability <c>time.weather_choose</c> is off, this kiln.time has no
+    /// holds with an owner, or the server's weather has not run yet in this world.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(WeatherCapability)]
+    public static Task<WeatherResult> ReleaseAllWeather(int? layer = null, bool now = false)
     {
-        Services.RequireTickThread("Time.ReleaseWeather");
+        if (T != null && T5 == null) throw new KilnUnavailableException(WeatherCapability, "kiln.time has no holds with an owner (an older Kiln)");
+        return Release(layer, WeatherRelease | WeatherEveryone | (now ? WeatherNow : 0), "Time.ReleaseAllWeather");
+    }
+
+    private static Task<WeatherResult> Release(int? layer, uint flags, string api)
+    {
+        Services.RequireTickThread(api);
         RequireWeather();
         var layers = ReadLayers();
         if (layers.Length == 0) throw new KilnUnavailableException(WeatherCapability, "the server's weather has not run yet in this world");
         if (layer is { } l && (l < 0 || l >= layers.Length)) throw new ArgumentOutOfRangeException(nameof(layer), $"0..{layers.Length - 1}");
         var which = layer is { } one ? [one] : Enumerable.Range(0, layers.Length).ToArray();
-        return Submit(which.Select(i => (i, -1, (TimeSpan?)null)).ToArray(), WeatherRelease | (now ? WeatherNow : 0), "Time.ReleaseWeather");
+        return Submit(which.Select(i => (i, -1, (TimeSpan?)null)).ToArray(), flags, api);
+    }
+
+    // Who holds each layer and what the mod of `owner` holds there itself (kiln.time v5; nothing to add without it).
+    internal static IReadOnlyList<WeatherLayer> WithHolds(IReadOnlyList<WeatherLayer> layers, ulong owner)
+    {
+        var t = T5;
+        if (t == null) return layers;
+        var list = new List<WeatherLayer>(layers.Count);
+        foreach (var l in layers)
+        {
+            ulong holder = 0;
+            var mine = -2;
+            if (t->WeatherHolder((uint)l.Index, owner, &holder, &mine) != Ok)
+            {
+                list.Add(l);
+                continue;
+            }
+            var own = mine;  // a local whose address is not taken: the lambda may capture it
+            list.Add(l with
+            {
+                HeldBy = l.Held ? HolderName(holder) : null,
+                OwnHold = own == -2 ? null : l.Choices.FirstOrDefault(p => own == -1 ? p.IsNothing : p.Index == own),
+            });
+        }
+        return list;
     }
 
     // ---- the pure parts (unit-tested) ----
@@ -528,11 +588,11 @@ public static unsafe partial class Time
             WeatherInFlight.Remove(key);
         }
         if (p.Retired) return;
-        var mine = layersNow().Where(l => p.Layers.Contains(l.Index)).ToList();
+        var mine = WithHolds(layersNow().Where(l => p.Layers.Contains(l.Index)).ToList(), p.Mod?.Owner ?? 0);
         p.Tcs.TrySetResult(new WeatherResult(p.Reason == null, p.Reason, mine));
     }
 
-    private static IReadOnlyList<WeatherLayer> LayersNow() => BuildLayers(ReadTable(), ReadLayers());
+    private static IReadOnlyList<WeatherLayer> LayersNow() => WithHolds(BuildLayers(ReadTable(), ReadLayers()), Services.CallerOwner);
 
     private static Task<WeatherResult> Submit((int Layer, int Index, TimeSpan? Duration)[] picks, uint flags, string api)
     {

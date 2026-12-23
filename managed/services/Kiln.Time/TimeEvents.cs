@@ -36,7 +36,8 @@ public sealed class TimeSetEvent : KilnEvent
 /// Posted on the tick thread right after the change took, and only when the held speed changed; a change made while this
 /// event is being dispatched (a handler that sets it again) is posted at the start of the next step instead, once per mod
 /// (the newest wins), so such a handler cannot loop. Observe only. Built only while someone subscribes. The game's own
-/// speed-up while players sleep does not raise it. Since 0.2.0-dev.27.
+/// speed-up while players sleep does not raise it, nor does a hold that ends because its mod unloads (read
+/// <see cref="Time.HeldSpeed"/> and <see cref="Time.SpeedHolder"/> for what holds now). Since 0.2.0-dev.27.
 /// </summary>
 [ServerOnly]
 public sealed class TimeSpeedChangedEvent : KilnEvent

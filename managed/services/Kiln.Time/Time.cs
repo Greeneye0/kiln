@@ -74,10 +74,15 @@ public readonly record struct DayTimeState(
 /// own sync and are saved with the world. Reads work from any thread; changes must be made on the tick thread
 /// (mod code normally runs there).
 /// </summary>
+/// <remarks>Holds have an owner (since 1.0): the clock's speed (<see cref="SetSpeed"/>) and each weather layer
+/// (<see cref="SetWeather(string, TimeSpan?, int?)"/> without a duration) keep one hold per mod. The newest wins; when it
+/// ends, the one beneath comes back. A release, and a mod's unload (or reload), end only that mod's own holds. Admin tools
+/// end everyone's with <see cref="ReleaseAllSpeed"/> and <see cref="ReleaseAllWeather"/>. A hold of the same field by the
+/// Gate (<c>Gate.Hold</c> on <c>worldState</c>) lies above all of these.</remarks>
 [ServerOnly]
 public static unsafe partial class Time
 {
-    private const int Ok = 0, InvalidArgument = 1, Unavailable = 3, WrongThread = 4;
+    private const int Ok = 0, InvalidArgument = 1, Unavailable = 3, WrongThread = 4, Revoked = 6;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeState
@@ -120,8 +125,21 @@ public static unsafe partial class Time
         public delegate* unmanaged[Cdecl]<ulong, float, int> SetTimeScaleBy;
     }
 
+    // v5 (1.0): a hold for each owner. client_get between is the client clock's (ClientTime.cs).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableV5
+    {
+        public TableV4 V4;
+        public nint ClientGet;
+        public delegate* unmanaged[Cdecl]<ulong*, int> TimeScaleHolder;
+        public delegate* unmanaged[Cdecl]<ulong, float> TimeScaleHeldBy;
+        public delegate* unmanaged[Cdecl]<ulong, int> ReleaseTimeScales;
+        public delegate* unmanaged[Cdecl]<uint, ulong, ulong*, int*, int> WeatherHolder;
+    }
+
     private static TableV2* T2 => T != null && T->Header.Size >= (uint)sizeof(TableV2) ? (TableV2*)T : null;
     private static TableV4* T4 => T != null && T->Header.Size >= (uint)sizeof(TableV4) ? (TableV4*)T : null;
+    private static TableV5* T5 => T != null && T->Header.Size >= (uint)sizeof(TableV5) ? (TableV5*)T : null;
     private static bool HasScale => T2 != null && T2->SetTimeScale != null && T2->TimeScaleHold != null;
 
     private static Table* _table;
@@ -271,7 +289,7 @@ public static unsafe partial class Time
     }
 
     /// <summary>The clock speed Kiln holds (0 = stopped, 1 = the game's normal speed), or null when the game decides
-    /// (1, faster while players sleep).</summary>
+    /// (1, faster while players sleep). The newest mod's hold, or the Gate's over it (<see cref="SpeedHolder"/>).</summary>
     [AnyThread]
     public static double? HeldSpeed
     {
@@ -283,10 +301,53 @@ public static unsafe partial class Time
         }
     }
 
+    /// <summary>Whose hold <see cref="HeldSpeed"/> is: the id of the mod ("kiln" when no C# mod is behind it: Kiln's own
+    /// code, a native plugin), or null when the game decides. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static string? SpeedHolder
+    {
+        get
+        {
+            var t = T5;
+            ulong owner = 0;
+            if (t == null || HeldSpeed is null || t->TimeScaleHolder(&owner) != Ok) return null;
+            return HolderName(owner);
+        }
+    }
+
+    /// <summary>The speed the calling mod holds itself (what its <see cref="SetSpeed"/> asked), or null when it holds
+    /// none. Another mod's newer hold may be the one the clock runs at (<see cref="HeldSpeed"/>,
+    /// <see cref="SpeedHolder"/>). Tick thread. Since 1.0.</summary>
+    [TickThreadOnly]
+    public static double? OwnSpeed
+    {
+        get
+        {
+            Services.RequireTickThread("Time.OwnSpeed");
+            var t = T5;
+            if (t == null) return null;
+            var v = t->TimeScaleHeldBy(Services.CallerOwner);
+            return v >= 0 ? v : null;
+        }
+    }
+
+    internal static string HolderName(ulong owner) => ModContext.ModOfOwner(owner)?.Id ?? "kiln";
+
     /// <summary>Holds the day/night clock at a speed: 0 stops it (sleeping doesn't move it either), 1 is the game's
-    /// normal speed, more runs it faster (at most 1000). Null gives the speed back to the game. Clients follow through
-    /// the game's own daytime sync. Session state: it ends when the world closes or the server restarts. A change posts
-    /// <see cref="TimeSpeedChangedEvent"/>. Tick thread.</summary>
+    /// normal speed, more runs it faster (at most 1000). Null ends the calling mod's own hold.</summary>
+    /// <remarks>
+    /// <para>Each mod has one hold (since 1.0). The newest wins; when it ends (null here, or the mod unloads or reloads) the
+    /// one beneath comes back, and with none left the game decides again. Null ends no other mod's hold; an admin tool uses
+    /// <see cref="ReleaseAllSpeed"/> for that. A <c>Gate</c> hold of <c>worldState.timeScale</c> lies above them.</para>
+    /// <para>Clients follow through the game's own daytime sync. Session state: it ends when the world closes or the server
+    /// restarts. A change of <see cref="HeldSpeed"/> made by a call posts <see cref="TimeSpeedChangedEvent"/>.</para>
+    /// </remarks>
+    /// <example><code>
+    /// Time.SetSpeed(0);                    // this mod stops the clock
+    /// var mine = Time.OwnSpeed;            // 0, also while another mod's newer hold runs it faster
+    /// var who = Time.SpeedHolder;          // whose hold the clock runs at
+    /// Time.SetSpeed(null);                 // this mod's hold ends; another mod's comes back
+    /// </code></example>
     [TickThreadOnly]
     [RequiresCapability(TimeCaps.Speed)]
     public static void SetSpeed(double? speed)
@@ -298,8 +359,31 @@ public static unsafe partial class Time
         var before = watched ? HeldSpeed : null;
         var scale = speed is { } x ? (float)x : -1f;
         var owner = Services.CallerOwner;
-        Check(T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeScaleBy(owner, scale) : T2->SetTimeScale(scale), "Time.SetSpeed");
-        if (!watched) return;
+        var rc = T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeScaleBy(owner, scale) : T2->SetTimeScale(scale);
+        if (rc == Revoked) return;  // a mod that is gone takes no new hold: nothing would end it
+        Check(rc, "Time.SetSpeed");
+        if (watched) PostSpeedChange(before);
+    }
+
+    /// <summary>Ends every mod's speed hold, and Kiln's: the game decides the clock's speed again. For admin tools and the
+    /// like; a mod that only wants its own hold back calls <see cref="SetSpeed"/> with null. The mods are not told; they read
+    /// <see cref="OwnSpeed"/> or take <see cref="TimeSpeedChangedEvent"/>. A <c>Gate</c> hold stays. Tick thread. Since
+    /// 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(TimeCaps.Speed)]
+    public static void ReleaseAllSpeed()
+    {
+        var t = T5;
+        if (t == null) throw TimeCaps.Off(TimeCaps.Speed, "kiln.time has no holds with an owner (an older Kiln)");
+        Services.RequireTickThread("Time.ReleaseAllSpeed");
+        var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
+        var before = watched ? HeldSpeed : null;
+        Check(t->ReleaseTimeScales(Services.CallerOwner), "Time.ReleaseAllSpeed");
+        if (watched) PostSpeedChange(before);
+    }
+
+    private static void PostSpeedChange(double? before)
+    {
         var after = HeldSpeed;
         if (after == before) return;
         var by = ModContext.CurrentMod?.Info.Id ?? "kiln";
@@ -330,8 +414,9 @@ public static unsafe partial class Time
         return Math.Clamp(double.IsFinite(cycle) && cycle > 0 ? cycle / FastCycle.TotalSeconds : 28, 2, 1000);
     }
 
-    /// <summary>Normal (the game's), Stopped (the sun stands still) or Fast (a whole day and night in about 90 s).
-    /// Tick thread.</summary>
+    /// <summary>Normal (the game's), Stopped (the sun stands still) or Fast (a whole day and night in about 90 s). The same
+    /// hold as <see cref="SetSpeed"/>: Stopped and Fast take the calling mod's, Normal ends it (since 1.0 no other mod's: an
+    /// older hold beneath comes back). Tick thread.</summary>
     [TickThreadOnly]
     [RequiresCapability(TimeCaps.Speed)]
     public static void SetCycle(TimeCycle cycle)

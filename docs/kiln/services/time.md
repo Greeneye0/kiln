@@ -5,7 +5,7 @@ saved with the world (it survives a restart). Evidence and offsets: [docs/re/tim
 
 | Layer | File |
 |---|---|
-| C table | `native/core/abi/services/kiln_time.h` (`kiln.time` v4: v1 + the clock's speed + choosing the weather (v2) + the owner setters (v3) + the game client's own clock (v4, `client_get`)) |
+| C table | `native/core/abi/services/kiln_time.h` (`kiln.time` v5: v1 + the clock's speed + choosing the weather (v2) + the owner setters (v3) + the game client's own clock (v4, `client_get`) + holds with an owner (v5)) |
 | Native | `native/services/time/time.cpp` -> `kiln/services/kiln-time.dll` |
 | Symbols | `sigdb/symbols/server.d/time.json` (features `time.read`, `time.set`, `time.weather`, `time.weather_choose`, `time.scale`, `time.sync_probe`) |
 | Managed | `managed/services/Kiln.Time` -> `kiln/host/Kiln.Time.dll` (static classes `Kiln.Time`, the server's clock, and `Kiln.ClientTime`, a game client's own clock) |
@@ -45,10 +45,16 @@ if (Time.CanSetSpeed)                     // feature time.scale on this build
     Time.SetCycle(TimeCycle.Stopped);     // the sun stands still (speed 0); sleeping doesn't move it
     Time.SetCycle(TimeCycle.Fast);        // a whole day and night in Time.FastCycle (90 s)
     Time.SetSpeed(4);                     // any speed 0..1000 (1 = the game's normal speed)
-    Time.SetSpeed(null);                  // = SetCycle(TimeCycle.Normal): the game decides again
+    Time.SetSpeed(null);                  // = SetCycle(TimeCycle.Normal): this mod's own hold ends
     double? held = Time.HeldSpeed;        // null while the game decides; Time.Cycle reads it as a TimeCycle
+    double? mine = Time.OwnSpeed;         // what this mod holds itself (tick thread; since 1.0)
+    string? who = Time.SpeedHolder;       // the mod whose hold the clock runs at ("kiln": no C# mod; since 1.0)
 }
 ```
+- **A hold has an owner (since 1.0).** One hold per mod; the newest wins, and when it ends (released, or the mod unloads or
+  reloads) the one beneath comes back. With none left the game decides again. `SetSpeed(null)` and `SetCycle(Normal)` end the
+  calling mod's hold and nobody else's. `Time.ReleaseAllSpeed()` ends every mod's, for admin tools (`/creative cycle
+  normal` and Kiln Admin use it). A reload is an unload: take the hold again in `OnLoad` or once the world runs.
 - While Kiln holds a speed, the game's own speed change (its sleep system asks for a faster clock while players sleep,
   and for 1 again after) is refused, and a world that loads or re-anchors gets the held speed back at the next step.
 - The speed travels in the daytime anchor the server already syncs, so every client (vanilla too) follows; it is
@@ -77,10 +83,11 @@ Events.On<WeatherChangedEvent>(e => Log.Info(e.ToString()));      // the game's 
 | Member | Side, thread | What |
 |---|---|---|
 | `Time.WeatherPhenomena` | `[ServerOnly][TickThreadOnly]` | the game's table: `Index`, `Name` (the game's debug name), `Guid`, `Layer` (-1: in no layer's roll, the game's debug entries), `Effect`, `Probability`, `MinDuration`, `MaxDuration`; empty until the weather ran once |
-| `Time.Weather` | `[ServerOnly][TickThreadOnly]` | every layer: `Current` (a layer's "nothing" when nothing runs, null right after a reset), `Remaining` (game time to its next roll), `Held`, `HeldPhenomenon`, `Choices` |
+| `Time.Weather` | `[ServerOnly][TickThreadOnly]` | every layer: `Current` (a layer's "nothing" when nothing runs, null right after a reset), `Remaining` (game time to its next roll), `Held`, `HeldPhenomenon`, `HeldBy` (the mod, since 1.0), `OwnHold` (what the calling mod holds there itself, since 1.0), `Choices` |
 | `Time.SetWeather(name, duration = null, layer = null)` | `[ServerOnly][TickThreadOnly]` | starts the phenomenon of that name on every layer that has one (or on `layer`); `"none"` is the layer's nothing. `duration`: that long (game time) until the game rolls the layer again, then the game's weather; null: held until released |
 | `Time.SetWeather(WeatherPhenomenon, duration = null)` | same | one phenomenon on its own layer |
-| `Time.ReleaseWeather(layer = null, now = false)` | same | Kiln's holds end; with `now` the layer's phenomenon ends and the game rolls at once, without it the running one finishes its time first |
+| `Time.ReleaseWeather(layer = null, now = false)` | same | the calling mod's holds end; where no one else holds the layer, with `now` the phenomenon ends and the game rolls at once, without it the running one finishes its time first; another mod's hold stays or comes back |
+| `Time.ReleaseAllWeather(layer = null, now = false)` | same | since 1.0, for admin tools: every mod's holds end |
 | `WeatherResult` (`IKilnResult`) | value | `Ok`, `Reason`, `Layers` (as they are when it completes) |
 | `WeatherChangedEvent` | `[ServerOnly]`, tick thread | `Layer`, `Before`, `After`, `ByKiln` (Kiln's choice, a held roll, or the game's roll a release with `now` or a reset asked for), `Held`; one event per change, in order (kiln.time records each where it happens: A then B then A in one update is two events; a restart of the running phenomenon, a new instance, is one with `Before` equal to `After`); read once a step from the first subscription on; kiln.time keeps the newest 512 changes, so after more than 512 between two steps the oldest are not reported (kiln.log says so, once) |
 | `Time.WeatherChoiceAvailable`, `Time.MaxWeatherDuration` (30 days) | any | readiness is kiln.time's own flag, not a read of the layers |
@@ -92,6 +99,15 @@ Events.On<WeatherChangedEvent>(e => Log.Info(e.ToString()));      // the game's 
   unknown name, a phenomenon in no layer's roll, a layer that is not there, a duration not between 1 s and 30 days); a
   capability that is off throws `KilnUnavailableException("time.weather_choose")` (an older Kiln, a game build whose
   weather table is not known, or the weather has not run yet in this world).
+- **A held layer has one hold per mod (since 1.0).** The newest wins; when it ends (released, or the mod unloads or
+  reloads) the one beneath starts again. A choice with a duration ends the calling mod's own hold on the layer and runs its
+  time; another mod's hold takes the layer again at the next roll.
+
+```csharp
+await Time.SetWeather("rain", layer: 2);                  // this mod holds layer 2
+var l = Time.Weather[2];                                  // l.HeldBy, l.HeldPhenomenon; l.OwnHold is this mod's
+await Time.ReleaseWeather(2);                             // this mod's hold alone ends
+```
 - It runs in the server's next weather update (the same frame as the next sim step, after it); the task completes in
   the step after. A mod that unloads meanwhile: the request still runs (kiln.time holds it under Kiln's own owner), the
   events report it, and only the mod's task is never completed.
@@ -134,6 +150,11 @@ first (only the tick thread adds, so the room it saw is still there). `weather_c
 `weather_changes(after_seq, ...)` give each change of a layer in order (`KilnTimeWeatherChange`: before and after, the
 instances, `by_kiln`, `held`; the newest 512 are kept). `KilnTimeState.weather_choice_ready` says, on any thread, whether
 `weather_set` takes a request now.
+v5 (since 1.0; check `header.size >= offsetof(KilnTimeApi, weather_holder) + sizeof(void*)`): every hold has an owner
+(`set_time_scale_by`, `weather_set`; the v1 members are owner 0). The newest wins and the one beneath comes back when it
+ends; a release ends the caller's own; an owner revoked (a mod unloading) loses its holds. `time_scale_holder`,
+`time_scale_held_by(owner)` and `weather_holder(layer, owner, ...)` read them; `release_time_scales` and
+`KILN_TIME_WEATHER_EVERYONE` (with `RELEASE`) end everyone's.
 Errors: `KILN_ERR_UNAVAILABLE` (no world yet / build lacks it), `KILN_ERR_WRONG_THREAD`, `KILN_ERR_INVALID_ARGUMENT`
 (non-finite scale, scale above 1000, NaN time, unknown mode).
 
@@ -141,11 +162,12 @@ Errors: `KILN_ERR_UNAVAILABLE` (no world yet / build lacks it), `KILN_ERR_WRONG_
 
 The clock and the weather are `worldState[world].timeOfDay`, `timeScale` and `weather.layer<N>` of the Gate
 (docs/kiln/services/worldstate.md): `Gate.Write(WorldState.TimeOfDay, GateKey.World, seconds)`, a pin of
-`WorldState.TimeScale` (it lies above `Time.SetSpeed`'s hold; when it goes the older hold comes back) or of a weather layer.
+`WorldState.TimeScale` (it lies above `Time.SetSpeed`'s holds; when it goes the newest of them comes back) or of a weather layer.
 The functions above keep their write at once for every mod and name their caller in the Gate's journal: kiln.time v3
 `set_time_of_day_by(owner, hours, mode)` and `set_time_scale_by(owner, scale)` (Kiln.Time uses them; the v1 members are
 journaled under kiln.time itself), `weather_set` with its owner. When a mod is removed, its time of day stays (the clock
-moved on: drifted) and its speed comes back off while the clock still runs at it.
+moved on: drifted), its `Time.SetSpeed` hold ends (kiln.time gives it back; the Gate lists the call as an action) and its
+weather holds end; what another mod holds beneath comes back.
 
 ## For Kiln.Admin
 `Time.State` gives `{hours, clock, isDay, dayLength, nightLength}`; a set request maps to `Time.Set(hours)` (or
@@ -226,8 +248,8 @@ else Log.Info($"no client clock: {ClientTime.WhyNot()}");   // main menu, loadin
   name `time.speed` (both `NotSupportedException`s, as before). **Not changed:** the native "unavailable" (no server
   world yet) keeps its `InvalidOperationException`.
 - **Threads.** Reads are `[AnyThread]` (`State`, `TryGetState`, `Ready`, `IsDay`, `DayLength`, `NightLength`,
-  `CanSetSpeed`, `HeldSpeed`, `Cycle`, the `OfDay` getter); changes are `[TickThreadOnly]` (`Set`, `ResetWeather`,
-  `SetSpeed`, `SetCycle`, the `OfDay` setter). The weather calls carry their own attributes (dev.27's weather choice).
+  `CanSetSpeed`, `HeldSpeed`, `SpeedHolder`, `Cycle`, the `OfDay` getter); changes are `[TickThreadOnly]` (`Set`,
+  `ResetWeather`, `SetSpeed`, `SetCycle`, `ReleaseAllSpeed`, the `OfDay` setter; `OwnSpeed` reads the calling mod's own). The weather calls carry their own attributes (dev.27's weather choice).
 - **Events.** `TimeSetEvent` for `Set`, `WeatherChangedEvent` for every weather change, `TimeSpeedChangedEvent` (new)
   for `SetSpeed` and `SetCycle` when the held speed changed (`Before`, `After`: null = the game decides; `By`), through
   the contract's change notices ([contract](../modding/contract.md#3-change-events)).

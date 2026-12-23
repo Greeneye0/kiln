@@ -57,7 +57,8 @@ per (action, mod) in Conflicts and never reverted (lane G10's rule). Only `Kiln.
 
 **Two stacks:** a Gate pin (a mod built for the Gate) sits above the old service holds of older mods: `Time.SetSpeed`'s
 hold and `Time.SetWeather`'s held layers lie beneath a pin of `timeScale` or `weather.layer<N>`; when the pin goes, the old
-hold comes back. A write under a hold answers CLAMPED with the holder named.
+hold comes back (the newest one, where several mods hold: [time.md](time.md)). A write under a hold answers CLAMPED with the
+holder named.
 
 **Multiplayer:** worldState is server-owned. The game sends the clock, the weather and the settings to every player
 itself; a joined client's write is refused `gate:server_owned` unless a server mod accepts the request (lane G1b's

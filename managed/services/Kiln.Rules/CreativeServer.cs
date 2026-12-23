@@ -192,7 +192,9 @@ public static class CreativeTools
         Game.AssertTickThread();
         if (!Enum.IsDefined(cycle)) return new(false, false, "unknown cycle");
         if (!CycleReady()) return new(false, false, "This build cannot hold the clock's speed (kiln.time, feature time.scale).");
-        Time.SetCycle(cycle);
+        // "normal" is the admin's "give the clock back": every mod's hold ends, as before 1.0 (a mod's own release ends its own)
+        if (cycle == TimeCycle.Normal) Time.ReleaseAllSpeed();
+        else Time.SetCycle(cycle);
         _cycleSpeed = Time.HeldSpeed;
         RulesRuntime.Log(LogLevel.Info, $"creative: {who} set the day and night cycle to {cycle}" +
                                         (Time.HeldSpeed is { } s ? $" (clock speed {s:0.##})" : ""));

@@ -4,11 +4,11 @@
 //   /sky rain 10m         every region's rain for ten minutes of game time, then the game's weather again
 //   /sky clear            nothing on every layer, held until released
 //   /sky <name>           that phenomenon on every layer that has it, held until released
-//   /sky release          the weather is the game's again
+//   /sky release          this mod's holds end; where no other mod holds a layer the weather is the game's again
 // What to take from it: the weather is a few layers that each roll for themselves, and a name can be on several; a
-// choice with a duration ends by itself, one without is held until it is released (a hold is the server's, not the
-// mod's: it stays when this mod is unloaded, and it is gone after a server restart); the game runs the change and tells
-// every player's game, so there is nothing to send.
+// choice with a duration ends by itself, one without is held until it is released. A hold is the mod's: each mod has one
+// per layer, the newest wins and the one beneath comes back when it ends, and it ends when the mod is unloaded (and after
+// a server restart). The game runs the change and tells every player's game, so there is nothing to send.
 using Kiln;
 
 namespace SkyControl;

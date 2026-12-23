@@ -1,1 +1,9 @@
 #nullable enable
+Kiln.WeatherLayer.HeldBy.get -> string?
+Kiln.WeatherLayer.HeldBy.init -> void
+Kiln.WeatherLayer.OwnHold.get -> Kiln.WeatherPhenomenon?
+Kiln.WeatherLayer.OwnHold.init -> void
+static Kiln.Time.OwnSpeed.get -> double?
+static Kiln.Time.ReleaseAllSpeed() -> void
+static Kiln.Time.ReleaseAllWeather(int? layer = null, bool now = false) -> System.Threading.Tasks.Task<Kiln.WeatherResult!>!
+static Kiln.Time.SpeedHolder.get -> string?

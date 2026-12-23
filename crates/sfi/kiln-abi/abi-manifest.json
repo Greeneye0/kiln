@@ -12769,20 +12769,24 @@
             "client_get": 112,
             "get": 8,
             "header": 0,
+            "release_time_scales": 136,
             "reset_weather": 24,
             "set_time_of_day": 16,
             "set_time_of_day_by": 96,
             "set_time_scale": 32,
             "set_time_scale_by": 104,
+            "time_scale_held_by": 128,
             "time_scale_hold": 40,
+            "time_scale_holder": 120,
             "weather_change_seq": 80,
             "weather_changes": 88,
+            "weather_holder": 144,
             "weather_layers": 56,
             "weather_room": 72,
             "weather_set": 64,
             "weather_table": 48
           },
-          "size": 120
+          "size": 152
         },
         "KilnTimeClientState": {
           "align": 8,
@@ -12912,7 +12916,7 @@
           "size": 176
         }
       },
-      "sha256": "d59ebd710248d7e085193fd13ba45e7a4e2718b2c60d9f9bd09e7a7a81a0787e"
+      "sha256": "b8f056c1abc5278aab99a4e31ae11e4a397c3940de5bfe6de7205816c7f5c204"
     },
     "native/core/abi/services/kiln_tools.h": {
       "function_macros": [],
@@ -17417,7 +17421,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "71c681df23a40bc720fb59de24d1010e3e96c13740aaaeef1574df69d16a4d8a",
+    "src/layout.rs": "e7d59dcea29235beea9d945fcaaf24fe1205ff94844add8b5d15dcb5eecda479",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17527,7 +17531,7 @@
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
     "src/services/kiln_survivors.rs": "e5983b5613fffc247942d8734be58019a7c97c0c66f64d32d756a257de2b7b1c",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
-    "src/services/kiln_time.rs": "4945417f889d684d38eb475f769edd14bfe335bb620e7b4b0aecb1471ea70082",
+    "src/services/kiln_time.rs": "6a9803c58a19fdf8afd90cbb70d39887acaed482325350ec3b2292d34e4cf721",
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
