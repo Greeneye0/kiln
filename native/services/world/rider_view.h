@@ -101,8 +101,10 @@ public:
     // At the end the rider is held there until the server's own offset has come, but no longer than this. Then they are taken
     // to where the server has them: a move the server gave up must not leave anybody drawn beside the saddle.
     static constexpr double kHolds = 0.5, kFade = 0.07;
-    // Not drawn for this long: forgotten.
+    // Neither told nor drawn for this long: forgotten, however long the way still was.
     static constexpr double kForgets = 1.0;
+    // Client steps without a frame of a rider who was drawn before: they are off that mount. Back on it they start anew.
+    static constexpr uint32_t kGoneSteps = 10;
 
     // How many riders are on their way. 0: nothing to do for this frame.
     uint32_t count() const { return count_.load(std::memory_order_acquire); }
@@ -110,7 +112,7 @@ public:
     bool glide(uint32_t rider, uint32_t body, const Pose& to, double seconds, double now) {
         if (!rider || !body || !sound(to) || !std::isfinite(seconds) || seconds < 0) return false;
         const std::lock_guard lock(mutex_);
-        prune_locked(now);
+        prune_locked(now);  // so a row found here is a live one
         Row* row = find(rider);
         if (row && row->body != body) {
             drop(*row, false);
@@ -133,6 +135,7 @@ public:
             }
         }
         row->to = to;
+        row->told = now;
         row->ends = now + seconds;
         return true;
     }
@@ -142,7 +145,7 @@ public:
         const std::lock_guard lock(mutex_);
         Row* row = find(rider);
         if (!row || row->body != parent) return false;
-        if (row->frames && now - row->seen > kForgets) {
+        if (stale(*row, now)) {
             drop(*row, false);
             return false;
         }
@@ -183,19 +186,23 @@ public:
         count_.store(0, std::memory_order_release);
     }
 
-    // Forgets who isn't drawn any more. Hands out what was drawn since the last call.
+    // Once each client step: forgets who isn't drawn any more. Hands out what was drawn since the last call.
     std::vector<Drawn> take(double now) {
         const std::lock_guard lock(mutex_);
         prune_locked(now);
+        for (Row& row : rows_)
+            if (row.rider && row.frames && ++row.missed > kGoneSteps) drop(row, false);
         return std::exchange(done_, {});
     }
 
 private:
     struct Row {
         uint32_t rider = 0, body = 0, frames = 0;
+        uint32_t missed = 0;              // client steps since the last frame drawn
         bool begun = false;               // `from` and `began` are set: the way has been drawn
         Pose from{}, to{}, drawn{}, sent{};
         double began = 0, ends = 0;       // of the newest way
+        double told = 0;                  // when the newest way came
         double first = 0, seen = 0;       // the first and the last frame drawn
         double step = 0, sent_step = 0;
     };
@@ -216,7 +223,10 @@ private:
         row.drawn = drawn;
         row.sent = sent;
         row.seen = now;
+        row.missed = 0;
     }
+
+    static bool stale(const Row& row, double now) { return now - std::max(row.told, row.seen) > kForgets; }
 
     void drop(Row& row, bool arrived) {
         if (row.frames && done_.size() < 16)
@@ -227,7 +237,7 @@ private:
 
     void prune_locked(double now) {
         for (Row& row : rows_)
-            if (row.rider && now - std::max(row.ends, row.seen) > kForgets) drop(row, false);
+            if (row.rider && stale(row, now)) drop(row, false);
     }
 
     mutable std::mutex mutex_;

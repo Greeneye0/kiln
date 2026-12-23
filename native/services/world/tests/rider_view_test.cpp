@@ -178,6 +178,36 @@ void who_is_gone_is_forgotten() {
     check(!s.book.draw(kRider, kHorse, at(0), s.now, &out) && s.book.count() == 0, "too late to draw");
 }
 
+void off_and_on_again_starts_anew() {
+    // Let go in the middle of a long way and back on the same mount half a second later: the old way is over.
+    Screen s;
+    s.frame(at(0));
+    s.book.glide(kRider, kHorse, at(1), 5, s.now);
+    for (int i = 0; i < 60; ++i) {
+        s.frame(at(0));
+        (void)s.book.take(s.now);
+    }
+    check(s.book.count() == 1, "steps with a frame each don't end a way");
+    for (int i = 0; i < 60; ++i) (void)s.book.take(s.now += kFrame);  // off the mount: the program doesn't see them
+    check(s.book.count() == 0 && apart(s.frame(at(0)), at(0)) == 0, "back in the saddle, drawn in the saddle");
+
+    // One long frame, and a new way right after it.
+    s.book.glide(kRider, kHorse, at(1), 5, s.now);
+    s.frame(at(0));
+    s.now += 1.5;
+    check(s.book.glide(kRider, kHorse, at(2), 1, s.now), "a new way after a long frame");
+    s.frame(at(0));
+    for (int i = 0; i < 60; ++i) s.frame(at(0));
+    check(std::abs(s.shown.at[0] - 1) < 0.05, "is drawn");
+
+    // Told, never drawn here, and the ride is long over.
+    s.book.glide(kRider + 1, kHorse, at(1), 1e9, s.now);
+    s.now += 1.2;
+    (void)s.book.take(s.now);
+    Pose out{};
+    check(!s.book.draw(kRider + 1, kHorse, at(0), s.now, &out), "a way nobody saw begin doesn't wait for ever");
+}
+
 void nonsense_is_refused() {
     Book book;
     Pose bad = at(0);
@@ -230,6 +260,7 @@ int main() {
     a_jump_is_a_way_without_time();
     a_move_the_server_gave_up_ends_at_the_server();
     who_is_gone_is_forgotten();
+    off_and_on_again_starts_anew();
     nonsense_is_refused();
     threads();
     std::printf("rider_view_test: %d checks, %d failures\n", checks, failures);
