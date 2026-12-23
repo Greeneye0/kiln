@@ -188,6 +188,32 @@ def legs_of(feet, sk):
     return hung
 
 
+def left_behind(feet, sk):
+    """{joint: the leg's joint next to it} of the joints that stand on a leg and stay on the root, in a rig whose legs the cook makes: when the solver
+    moves the leg they stay where the clip has them, and the mesh stretches. `sk`: the skeleton as the model has it, places in the body."""
+    want, tops, out = wanted(feet, sk), {sk.index[leg[0]] for leg in feet["legs"]}, {}
+    for i, name in enumerate(sk.names):
+        if i == 0 or i in want or i in tops:
+            continue
+        for leg in feet["legs"]:
+            at = [sk.rest[sk.index[j]][0] for j in leg]
+            long = sum(math.dist(a, b) for a, b in zip(at, at[1:]))
+            near, down = [], 0.0  # each bone's: how far off it the joint is, how far down the leg, at which joint
+            for k, (a, b) in enumerate(zip(at, at[1:])):
+                bone = math.dist(a, b)
+                part = sum((m - n) * (o - n) for m, n, o in zip(sk.rest[i][0], a, b)) / (bone * bone) if bone else 0.0
+                part = min(1.0, max(0.0, part))
+                spot = [n + (o - n) * part for n, o in zip(a, b)]
+                near.append((math.dist(sk.rest[i][0], spot), down + bone * part, k + (part == 1.0)))
+                down += bone
+            off, down, k = min(near)
+            # beside the top of a leg there is the body too; near the foot there is only what belongs to it
+            if down > long / 10 and off < long / (4 if k == len(leg) - 1 else 10):
+                out[name] = leg[k]
+                break
+    return out
+
+
 def check_bones(feet, sk):
     """The solver turns a leg's joints by building them anew, x axis along the bone, as far from each other as they are. A scale it does not know."""
     from .skeleton import ROOT_PARENT
@@ -247,6 +273,18 @@ def add(comp, value, feet, strength):
     """The solver behind the finished graph. `value`: the graph without it; `strength`: the id of the number that sets it, or None.
     -> the sidecar's {solver, count}."""
     n, skeleton = comp.n, comp.skeleton
+    for i, leg in enumerate(feet["legs"]):
+        if len(leg) == 2:
+            comp.warnings.append(f"graph {comp.name}: feet.legs[{i}]: a leg of two joints has no knee to bend: the solver leaves {leg[1]!r} where the clip "
+                                 "has it")
+    if feet["settings"]["computeSettings"]["blendPlaneVelocity"] >= 2:
+        comp.warnings.append(f"graph {comp.name}: feet.settings.computeSettings.blendPlaneVelocity: a share of the way in each frame, 1 is all of it: "
+                             "from 2 on a foot goes farther past its place each time, and the legs fly apart")
+    stay = left_behind(feet, skeleton) if comp.make_legs else {}
+    if stay:
+        comp.warnings.append(f"graph {comp.name}: feet: on a leg, but in neither \"legs\" nor \"along\": "
+                             + ", ".join(f"{j!r} (at {of!r})" for j, of in stay.items()) + ". Such a joint stays where the clip has it when the solver "
+                             "moves the leg, and the mesh stretches. Name it in \"along\" with the leg's joint it goes with")
     base = f"{comp.mod}.{feet['solver'] or comp.name}.feet"
     solver = fnv1a32(base.encode())  # one name in every graph of the creature, its component names it too
     off = off_values(feet, comp.spec["states"], comp.state_ids, lambda m: comp.warnings.append(f"graph {comp.name}: {m}"))

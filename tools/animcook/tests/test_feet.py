@@ -277,6 +277,47 @@ class Legs(Base):
         self.assertFalse(PS.new_shapes(main | {"genericFeetIkNodeId": {"value": 0}}))
 
 
+class LeftBehind(Base):
+    def said(self, feet, **kw):
+        _, report = self.cook(graph_step(feet), **kw)
+        return [w for w in next(s for s in report["steps"] if s["op"] == "graph")["warnings"] if "along" in w]
+
+    def test_a_joint_that_stands_on_a_leg_and_is_not_named_is_said(self):
+        said = self.said({"legs": LEGS, "along": {j: of for j, of in ALONG.items() if j not in ("fl_hoof", "hr_a_001")}})
+        self.assertEqual(len(said), 1, said)
+        for part in ("'fl_hoof'", "'fl_d'", "'hr_a_001'", "'hr_a'"):
+            self.assertIn(part, said[0])
+        self.assertNotIn("'fr_hoof'", said[0])
+
+    def test_a_word_that_names_them_all_says_nothing_and_neither_does_a_rig_that_hangs(self):
+        self.assertEqual(self.said(FEET), [])
+        self.assertEqual(self.said({"legs": LEGS}, hung=True), [], "there the hoof hangs on the foot in the model")
+
+    def test_a_joint_at_the_hip_or_away_from_the_legs_is_not_taken_for_one(self):
+        table = joints() + [("hip_l", "root", (0.2, 1.22, -0.45), FLAT), ("tail", "root", (0.0, 0.9, -0.9), FLAT), ("belly", "root", (0.0, 0.8, 0.0), FLAT)]
+        self.assertEqual(self.said(FEET, table=table), [])
+
+
+class SaidOnly(Base):
+    """What cooks and will not do what it looks like: a warning, not an error."""
+
+    def said(self, feet):
+        _, report = self.cook(graph_step(feet))
+        return [w for w in next(s for s in report["steps"] if s["op"] == "graph")["warnings"] if "feet" in w]
+
+    def test_a_leg_without_a_knee(self):
+        said = self.said(dict(FEET, legs=[LEGS[0], LEGS[1], LEGS[2], ["hr_a", "hr_b"]], along={**ALONG, "hr_c": "hr_b", "hr_d": "hr_c"}))
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("feet.legs[3]", said[0])
+        self.assertIn("'hr_b'", said[0])
+
+    def test_a_share_of_the_way_that_throws_the_legs_about(self):
+        for value, count in ((0.4, 0), (1.5, 0), (2, 1), (10.0, 1)):
+            said = self.said(dict(FEET, settings={"computeSettings": {"blendPlaneVelocity": value}}))
+            self.assertEqual(len(said), count, (value, said))
+            self.assertTrue(all("blendPlaneVelocity" in w for w in said))
+
+
 class HungAlready(Base):
     def test_a_rig_whose_legs_hang_on_each_other_keeps_its_skeleton_and_clips(self):
         plain, _ = self.cook(graph_step(None), hung=True)
