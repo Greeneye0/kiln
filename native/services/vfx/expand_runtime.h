@@ -29,6 +29,8 @@ bool register_room_request();
 uint32_t room_for(uint32_t need);
 // 4,096 while the larger table is possible on this game and Kiln (what a next start can hold), else 0.
 uint32_t growable();
+// What the table holds in this start as far as Kiln has written it: 4,096 once it is made larger, else 2,048.
+uint32_t places();
 // The game's own VFX, for the log line about the table.
 void note_game(uint32_t game_vfx);
 

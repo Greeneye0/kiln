@@ -292,6 +292,10 @@ Since 0.2.0-dev.33.28 Kiln makes the store bigger by what the mods' effects brin
 effect data: the game's 512 KiB and 414 KiB of mods (My Mod 414) in a store of 1024 KiB
 ```
 
+The game's store also has room for only 2,048 effects at once. Where Kiln made the VFX table the larger one ([more than 437
+VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
+4 MiB stay: of a few thousand effects not all stay loaded, the rest load when they first play, and the line says how much that is.
+
 You don't have to do anything. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures.
 
 ### Lights and fog

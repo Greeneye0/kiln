@@ -21,7 +21,7 @@ namespace kvx::datastore {
 
 constexpr uint32_t kKiB = 1024;
 constexpr uint32_t kGameSize = 512 * kKiB;        // 0x80000, what the game asks for
-constexpr uint32_t kGameBlocks = 0x800;           // kiln-game-value: kept: the game's own call passes it on six builds (@vfx/CreateSystem.data_store); compared only
+constexpr uint32_t kGameBlocks = 0x800;           // kiln-game-value: kept: the game's own call passes it on six builds (@vfx/CreateSystem.data_store); compared, and the least passed
 constexpr uint32_t kReserve = 64 * kKiB;          // effects Kiln does not count (registered by a mod itself), split-up free room
 constexpr uint32_t kStep = 64 * kKiB;
 constexpr uint32_t kMaxSize = 4096 * kKiB;
@@ -29,7 +29,9 @@ constexpr uint32_t kHoldInGameSize = 128 * kKiB;  // held at most when the store
 constexpr uint32_t kUnknownBytes = 4 * kKiB;      // an effect whose size is not known
 constexpr size_t kRecordBlock = 0x58;             // kiln-game-value: kept: the block an effect has in the store, u32 in its record of the VFX table, 0: none (@vfx/Activate.data_block compares it on six builds)
 constexpr size_t kResourceHead = 0x34;            // kiln-game-value: kept: the size is VfxResource's u32 at 0x30 on six builds (@vfx/Activate.data_block reads it)
-constexpr uint32_t kIndices = 2048;               // the VFX table's places, one pending bit each
+// The most places the VFX table can have (expand.h kExpandedResources), one pending bit each: the watch covers them all, and as
+// many effects can wait to be held at once.
+constexpr uint32_t kIndices = 4096;
 
 struct Effect {
     std::string mod, id;  // what the player knows the mod as; the GUID's text: one GUID counts once
@@ -55,8 +57,11 @@ struct Plan {
     Need need;
     State state = State::none;
     uint32_t size = kGameSize, refused = 0;  // what the store is made with; the size the device could not make
+    uint32_t blocks = kGameBlocks;           // how many effects the store's allocator can have loaded at once
 };
-Plan plan(Need need, bool textures_fit);
+// `places`: what the VFX table holds in this start. A store that is made larger has a block for each of them: its allocator
+// gives every loaded effect one, and 2,048 would be fewer than the mods' effects and the game's own together.
+Plan plan(Need need, bool textures_fit, uint32_t places = kGameBlocks);
 // The bytes Kiln may hold for the session.
 uint32_t hold_limit(const Plan& p);
 

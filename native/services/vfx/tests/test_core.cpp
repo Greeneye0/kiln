@@ -706,11 +706,14 @@ static void test_data_store(const uint8_t known2[16]) {
     check(sim_preloads() == before + 311 && logged("effect data: 312 effects stay loaded for the session (1215 KiB), 11 load when they first play") == 1,
           "data store: a game effect that is held counts too");
 
-    // the queue: as many as the VFX table has places, and one warning
-    for (uint32_t i = 0; i < 2100; ++i) core_preload(nth_guid(0xd0, i).data());
-    check(logged("vfx: preload: 2048 VFX are waiting already") == 1, "data store: a full queue is said once");
+    // the queue: as many as the larger VFX table has places (Kiln.Blocks preloads every registered effect in one update, up to 2,485 of
+    // them), and one warning
+    for (uint32_t i = 0; i < 2485; ++i) core_preload(nth_guid(0xd0, i).data());
+    check(logged("VFX are waiting already") == 0, "data store: 2,485 preloads fit the queue");
+    for (uint32_t i = 0; i < 1700; ++i) core_preload(nth_guid(0xd1, i).data());
+    check(logged("vfx: preload: 4096 VFX are waiting already") == 1, "data store: a full queue is said once");
     ticks(1);
-    check(logged("vfx: preload: unknown VFX") >= 2048, "data store: 2,048 were queued");
+    check(logged("vfx: preload: unknown VFX") >= 4096, "data store: 4,096 were queued");
 
     // the watch: ready once nothing held is pending, then what is pending too long, by name
     datastore::Use use;

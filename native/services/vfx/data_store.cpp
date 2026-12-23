@@ -47,7 +47,7 @@ Need sum(const std::vector<Effect>& effects) {
     return need;
 }
 
-Plan plan(Need need, bool textures_fit) {
+Plan plan(Need need, bool textures_fit, uint32_t places) {
     Plan p;
     p.need = std::move(need);
     if (!p.need.effects) return p;
@@ -58,6 +58,7 @@ Plan plan(Need need, bool textures_fit) {
     p.state = State::grown;
     const uint64_t want = (kGameSize + p.need.bytes + kReserve + kStep - 1) / kStep * kStep;
     p.size = static_cast<uint32_t>(std::min<uint64_t>(want, kMaxSize));
+    p.blocks = std::max(places, kGameBlocks);
     return p;
 }
 
@@ -84,6 +85,7 @@ std::string boot_line(const Plan& p) {
     }
     std::string out = "effect data: the game's " + game + " KiB and " + kib(p.need.bytes) + " KiB of mods (" + mod_list(p.need.mods, "") +
                       ") in a store of " + kib(p.size) + " KiB";
+    if (p.blocks > kGameBlocks) out += " with room for " + std::to_string(p.blocks) + " effects at once";
     if (const uint32_t room = hold_limit(p); p.size >= kMaxSize && p.need.bytes > room)
         out += ". One store holds " + kib(kMaxSize) + " KiB at most: " + kib(p.need.bytes - room) + " KiB load when they first play";
     return out;

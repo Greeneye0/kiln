@@ -268,10 +268,12 @@ void test_ready_and_written() {
               has(w.text, "this start's effect table holds 2048, the next start can hold 4096"),
           "the row names this start's 2048 and the next start's 4096: " + w.text);
     check(ex::room_for(2048) == kStockResources && w.patches() == 0, "what the game's table holds needs no write");
+    check(ex::places() == kStockResources, "the table of this start: 2,048");
     ex::note_game(1611);
     check(w.room(w.room_user, 2049) == kExpandedResources && w.code_patches == 5 && w.raw_patches == 0,
           "one more writes the five values, through kiln.internal.hooks");
     check(has(w.text, "holds 4096, the next start can hold 4096") && w.state == KILN_CAP_AVAILABLE, "the row then says 4096: " + w.text);
+    check(ex::places() == kExpandedResources, "and 4,096 once it is written: what the effect data store gives blocks for");
     check(ex::room_for(3000) == kExpandedResources && ex::room_for(5) == kExpandedResources && w.patches() == 5,
           "once written it stays, and is not written again");
 

@@ -268,6 +268,10 @@ holds.
 - **A joined client whose table is the smaller one** refuses the mods that don't fit. Their effects don't show there, whoever
   plays them (the guard drops an unknown one); nothing else changes.
 
+With the larger table, what counts loaded effects by table index or by number follows it: a store for effect data that Kiln
+makes bigger gets room for 4,096 effects at once (the game's is 2,048; [docs/re/vfx.md](../../re/vfx.md) 11), as many effects can
+wait to be held, and the lines about the store (ready, late, no room) cover every index.
+
 `KILN_VFX_TEST_LIVE_LIMIT=<n>` lowers the number read, never raises it: for tests of the trimmed list. Not established: an effect
 at index 2,048 or above has not been played in a running game ([docs/re/vfx.md](../../re/vfx.md) 4.3.3).
 

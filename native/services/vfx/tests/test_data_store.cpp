@@ -315,6 +315,39 @@ void use_lines() {
     check(said == 8, "an eighth at a time fills the 8 lines and no more");
 }
 
+// The VFX table Kiln makes for 4,096 (expand_runtime.h): 33.28's store and watch were written for 2,048 places.
+void larger_table() {
+    check(ds::plan(owners(), true).blocks == 0x800 && ds::plan(owners(), true, 2048).blocks == 0x800, "2,048 places: the game's blocks");
+    check(ds::plan(owners(), true, 4096).blocks == 0x1000, "4,096 places: a block for each");
+    check(ds::plan(owners(), false, 4096).blocks == 0x800 && ds::plan(ds::sum({}), true, 4096).blocks == 0x800,
+          "a store that is not grown keeps them");
+    {
+        // 2,485 effects of More Spells' average size: more than one store holds
+        const ds::Plan p = ds::plan(ds::sum(of("Big", 2485 * 1672, 2485)), true, 4096);
+        check(p.need.effects == 2485 && p.size == ds::kMaxSize && ds::hold_limit(p) == 3584 * KiB, "2,485 effects: the store at its cap");
+        same(ds::boot_line(p),
+             "effect data: the game's 512 KiB and 4058 KiB of mods (Big 4058) in a store of 4096 KiB with room for 4096 effects at once. One "
+             "store holds 4096 KiB at most: 474 KiB load when they first play",
+             "what does not stay loaded is said once");
+    }
+    uint64_t pending[4096 / 64] = {};
+    const auto set = [&](uint32_t i, bool on) {
+        pending[i / 64] = on ? pending[i / 64] | uint64_t{1} << (i % 64) : pending[i / 64] & ~(uint64_t{1} << (i % 64));
+    };
+    const ds::Use use = use_of(1024 * KiB, 400 * KiB, 100, 100, 0);
+    const auto nothing = [](uint32_t) { return 0u; };
+    ds::Watch watch;
+    watch.hold(0);
+    set(3000, true);
+    check(!watch.tick(0, use, pending, {3000}, nothing).ready, "a held effect past 2,048 that is pending: not ready");
+    set(3000, false);
+    check(watch.tick(1000, use, pending, {3000}, nothing).ready, "ready once it is not");
+    set(4095, true);
+    watch.tick(2000, use, pending, {3000}, nothing);
+    const auto said = watch.tick(3500, use, pending, {3000}, nothing);
+    check(said.late.size() == 1 && said.late[0].index == 4095, "and a late one there is said");
+}
+
 std::vector<std::string> warnings() {
     const ds::Need two = [] {
         auto v = of("More Spells", 386048);
@@ -362,6 +395,7 @@ int main(int argc, char** argv) {
     ready();
     late();
     use_lines();
+    larger_table();
     doctor(argc > 1 ? argv[1] : "");
     std::printf("data-store-test: %s\n", g_failed ? "FAILED" : "all passed");
     return g_failed ? 1 : 0;

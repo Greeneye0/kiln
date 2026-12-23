@@ -250,6 +250,11 @@ uint32_t growable() {
     return g_started && g_off.empty() ? kExpandedResources : 0;
 }
 
+uint32_t places() {
+    std::lock_guard lock(g_mu);
+    return g_written ? kExpandedResources : kStockResources;
+}
+
 void note_game(uint32_t game_vfx) {
     std::lock_guard lock(g_mu);
     g_game = game_vfx;

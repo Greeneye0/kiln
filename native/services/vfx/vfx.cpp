@@ -268,7 +268,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (!game) return KILN_ERR_UNAVAILABLE;
         core_set_game(game);
         texpool::start(api, owner);  // the effects' texture pool: changed only when mods bring textures (boot.cpp's set_mods)
-        datastore::start(api, owner);  // the effects' data store: the same, when mods bring effects
+        datastore::start(api, owner, &expansion::places);  // the effects' data store: the same, when mods bring effects
         api->subscribe_world(owner, &on_world, nullptr, &h);
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
