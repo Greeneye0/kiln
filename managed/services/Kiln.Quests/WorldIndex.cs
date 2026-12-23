@@ -4,7 +4,8 @@
 //   1. places: the knowledge query db and the world scene's global chunk -> spires, shrines, roots, obelisks (well under a second);
 //   2. bosses: every template and every chunk of the world scene -> bosses and root positions (a few seconds); the templates are
 //      read in batches first (IWorldData.Templates; fix-views-perf).
-// Chests are looked up on demand, one chunk at a time. Nothing is written to disk.
+// Chests are read a chunk at a time, as they are asked for and ahead of the players (WorldIndexChests.cs). Nothing is written
+// to disk.
 // Where the data comes from (dev.32 round 3 G3b, WorldViews.cs): the registry views (the Gate's one reader) wherever they are
 // open: on a server always (it waits for them while the registry stage runs, never reads the bytes); on a game client where
 // no registry stage ran (the main menu, a joined game) the byte reader over kiln.assets, labelled raw and best-effort, named
@@ -29,7 +30,7 @@ internal sealed class AssetResources : IGameResources
     public byte[]? Read(AssetKey key) => Assets.ReadResource(key);
 }
 
-internal static class WorldIndex
+internal static partial class WorldIndex
 {
     /// <summary>The source of the game's data (tests set a folder of dumps before the first use).</summary>
     internal static IGameResources Source { get; set; } = new AssetResources();
@@ -43,7 +44,7 @@ internal static class WorldIndex
     private static double _placesSeconds, _bossesSeconds;
     private static readonly List<string> ProblemList = new();
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
-    private static SceneInfo? _scene;
+    private static volatile SceneInfo? _scene;
     private static volatile IWorldData? _data;
     private static volatile IReadOnlyList<QueryRecord>? _queries;
 
@@ -342,55 +343,5 @@ internal static class WorldIndex
         {
             return 0;
         }
-    }
-
-    // ---- chests (on demand) ----
-
-    private static readonly Dictionary<int, List<(ScenePlacement P, TemplateData T)>> ChestChunks = new();
-    private static readonly Queue<int> ChestOrder = new();
-
-    /// <summary>Chest placements within <paramref name="radius"/> metres (horizontally) of a point, nearest first. Reads the
-    /// chunks the circle touches (kept for the last 32 chunks). Any thread; waits for the places index.</summary>
-    public static List<(ScenePlacement P, TemplateData T)> ChestsNear(WorldPosition at, double radius)
-    {
-        EnsureStarted();
-        if (!Wait(false, TimeSpan.FromSeconds(30)) || _scene is not { Width: > 0 } scene) return [];
-        var found = new List<(ScenePlacement, TemplateData)>();
-        var x0 = (int)Math.Floor((at.X - radius) / ChunkSize);
-        var x1 = (int)Math.Floor((at.X + radius) / ChunkSize);
-        var z0 = (int)Math.Floor((at.Z - radius) / ChunkSize);
-        var z1 = (int)Math.Floor((at.Z + radius) / ChunkSize);
-        for (var cz = Math.Max(0, z0); cz <= Math.Min(scene.Width - 1, z1); cz++)
-            for (var cx = Math.Max(0, x0); cx <= Math.Min(scene.Width - 1, x1); cx++)
-                foreach (var c in ChestsOf(cz * scene.Width + cx))
-                    if (WorldCatalogBuilder.Horizontal(c.P.Position, at) <= radius)
-                        found.Add(c);
-        found.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.Item1.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.Item1.Position, at)));
-        return found;
-    }
-
-    private static List<(ScenePlacement P, TemplateData T)> ChestsOf(int part)
-    {
-        lock (ChestChunks)
-            if (ChestChunks.TryGetValue(part, out var hit))
-                return hit;
-        var list = new List<(ScenePlacement, TemplateData)>();
-        foreach (var p in Chunk(part, all: false, want: null, withLoot: true).Placements)
-            if (p.LootId != 0 && TemplateOf(p.Template) is { IsChest: true } t)
-                list.Add((p, t));
-        lock (ChestChunks)
-        {
-            if (ChestChunks.TryAdd(part, list)) ChestOrder.Enqueue(part);
-            while (ChestOrder.Count > 32) ChestChunks.Remove(ChestOrder.Dequeue());
-        }
-        return list;
-    }
-
-    /// <summary>The chest placement of a loot container id near a point (the chunk of the point and its neighbours).</summary>
-    public static (ScenePlacement P, TemplateData T)? ChestById(uint lootId, WorldPosition near)
-    {
-        foreach (var c in ChestsNear(near, ChunkSize))
-            if (c.P.LootId == lootId) return c;
-        return null;
     }
 }

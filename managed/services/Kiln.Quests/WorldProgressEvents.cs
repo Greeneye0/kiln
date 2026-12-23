@@ -221,6 +221,7 @@ internal static class WorldProgressPump
         var chest = Events.HasSubscribers<ChestLootedEvent>();
         var quest = Events.HasSubscribers<QuestStatusChangedEvent>();
         if (spire || shrine || root || boss || chest) WorldIndex.EnsureStarted();
+        if (chest) WorldIndex.AskForChests();  // the chests around the players are read ahead
 
         Toggle(ref _knowledge, (spire || shrine || root || boss || quest) && Knowledge.Available, () => Events.On<KnowledgeChangedEvent>(OnKnowledge, EventPriority.Monitor));
         Toggle(ref _death, boss, () => Events.On<EntityDeathEvent>(OnDeath, EventPriority.Monitor));
@@ -331,9 +332,14 @@ internal static class WorldProgressPump
             alive.Add(e);
             if (!WorldProgress.ReadChest(e, out _, out var looted) || looted is null) continue;
             var was = ChestSeen.TryGetValue(e, out var w) ? w : (bool?)null;
-            ChestSeen[e] = looted.Value;
-            if (was == false && looted == true && WorldProgress.ChestOf(e) is { } c)
-                Events.Post(new ChestLootedEvent(c, NearestPlayer(c.Position)));
+            if (was == false && looted == true)
+            {
+                // its placement not in memory yet: read in the background, and the event goes out at a later sample
+                if (World.Position(e) is { } at && WorldIndex.ChestsPending(at, 2)) continue;
+                ChestSeen[e] = true;
+                if (WorldProgress.ChestOf(e) is { } c) Events.Post(new ChestLootedEvent(c, NearestPlayer(c.Position)));
+            }
+            else ChestSeen[e] = looted.Value;
         }
         foreach (var gone in ChestSeen.Keys.Where(k => !alive.Contains(k)).ToArray()) ChestSeen.Remove(gone);
     }

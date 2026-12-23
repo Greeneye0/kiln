@@ -261,9 +261,33 @@ public static unsafe class WorldProgress
         public byte ToggleVfx, IsEmpty;
     }
 
+    /// <summary>True when <see cref="Chests"/> and <see cref="Chest(WorldPosition, double)"/> answer for this circle from
+    /// memory, with nothing read on the calling thread (for <see cref="Chest(uint, WorldPosition)"/> ask with its point and a
+    /// radius of 256). False while the places are not listed (<see cref="PlacesReady"/>), while a part of the area was not
+    /// read yet (asking queues it for the background, so ask again a moment later), and when chests cannot be listed there
+    /// (see <see cref="Status"/>'s problems). Any thread; never waits. For code that asks again and again, such as a sample
+    /// around each player once a second.</summary>
+    public static bool ChestsReady(WorldPosition at, double radius) => WorldIndex.ChestsReady(at, radius);
+
+    /// <summary>For code that asks once: waits off the tick thread until the places are listed, then reads the chests within
+    /// <paramref name="radius"/> metres of a point. True once the chest lookups of that circle answer from memory; false on
+    /// a timeout (default 2 minutes; the wait for the places, as <see cref="WhenReady"/>'s) and when the chests cannot be
+    /// listed there. Awaited in a mod's handler, the code after it runs on the tick thread, where the lookups are.</summary>
+    public static Task<bool> WhenChestsReady(WorldPosition at, double radius, TimeSpan? timeout = null)
+    {
+        WorldIndex.AskForChests();
+        return Task.Run(() => WorldIndex.LoadChests(at, radius, timeout ?? TimeSpan.FromMinutes(2)));
+    }
+
     /// <summary>The loot chest placed nearest to <paramref name="at"/> within <paramref name="radius"/> metres
-    /// (horizontally), with its state when its entity is loaded. Null when there is none. Tick thread (the first lookup in
-    /// an area reads that part of the game's data: a few milliseconds).</summary>
+    /// (horizontally), with its state when its entity is loaded. Null when there is none. Tick thread.
+    /// <para>Never waits for the game's data: null until <see cref="PlacesReady"/>, as the other lists are empty until then
+    /// (<see cref="WhenChestsReady"/> waits off the tick thread). The data is read by areas of 256 m: once a mod asked for
+    /// chests, the areas around every player are read in the background, so a lookup within 256 m of a player answers from
+    /// memory. An area that was not read yet (far from every player, or the first moment after a teleport) is read now, on
+    /// the tick thread (5 to 115 ms measured on a busy server); <see cref="ChestsReady"/> and <see cref="WhenChestsReady"/>
+    /// avoid that.</para></summary>
+    /// <exception cref="InvalidDataException">A part of the game's data for this area cannot be read.</exception>
     [TickThreadOnly]
     public static ChestStatus? Chest(WorldPosition at, double radius = 3)
     {
@@ -272,7 +296,9 @@ public static unsafe class WorldProgress
         return near.Count == 0 ? null : StateOf(near[0].P, near[0].T);
     }
 
-    /// <summary>Every loot chest placed within <paramref name="radius"/> metres of a point, nearest first. Tick thread.</summary>
+    /// <summary>Every loot chest placed within <paramref name="radius"/> metres of a point, nearest first. Tick thread.
+    /// Empty until <see cref="PlacesReady"/>; reads and reading ahead as <see cref="Chest(WorldPosition, double)"/>.</summary>
+    /// <exception cref="InvalidDataException">A part of the game's data for this area cannot be read.</exception>
     [TickThreadOnly]
     public static IReadOnlyList<ChestStatus> Chests(WorldPosition at, double radius)
     {
@@ -280,7 +306,9 @@ public static unsafe class WorldProgress
         return [.. WorldIndex.ChestsNear(at, radius).Select(c => StateOf(c.P, c.T))];
     }
 
-    /// <summary>A chest by its loot container id, searched around <paramref name="near"/> (its chunk and the ones next to it).</summary>
+    /// <summary>A chest by its loot container id, searched around <paramref name="near"/> (its chunk and the ones next to it).
+    /// Null until <see cref="PlacesReady"/>; reads and reading ahead as <see cref="Chest(WorldPosition, double)"/>.</summary>
+    /// <exception cref="InvalidDataException">A part of the game's data for this area cannot be read.</exception>
     [TickThreadOnly]
     public static ChestStatus? Chest(uint lootId, WorldPosition near)
     {
@@ -289,7 +317,8 @@ public static unsafe class WorldProgress
     }
 
     /// <summary>The chest state of a loaded entity (a chest's live entity, e.g. from <see cref="World.Find"/>); null when
-    /// it is not a chest. Tick thread.</summary>
+    /// it is not a chest. Tick thread. A chest that is not a placed one has <see cref="ChestStatus.LootId"/> 0; so has
+    /// every chest asked for before <see cref="PlacesReady"/>, when no placement is known yet (nothing waits for it).</summary>
     [TickThreadOnly]
     public static ChestStatus? ChestOf(EntityId entity)
     {

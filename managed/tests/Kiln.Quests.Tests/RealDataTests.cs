@@ -32,6 +32,7 @@ internal sealed class FolderResources(string root) : IGameResources
     }
 }
 
+[Collection("Flame service")]   // WorldIndex is static (WorldChestsTests)
 public sealed class RealDataTests(ITestOutputHelper output)
 {
     [Fact]
