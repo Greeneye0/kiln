@@ -4,7 +4,7 @@ Generated from schema/registry/itemState.json by tools/registrygen/registrygen.p
 
 One item entity's live values (a piece of gear, a tool, a water container): its durability, level, rarity and enhancements, Kiln's power and armour scales, and its fuel. Keyed by the item entity and its kiln.items stamp (ie:<entity>.<stamp>), so a key never names a newer item that took the id. Server world: what the game replicates (durability, level, rarity) reaches joined clients and their tooltips.
 
-- Key: `item` (one value per item); side: server; version 0.1.0, experimental (KILNX032)
+- Key: `item` (one value per item); side: server; version 1.0.0
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `ItemState.<Field>`; refs: `itemState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

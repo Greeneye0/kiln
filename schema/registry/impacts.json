@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "impacts",
   "typeName": "Impact",
-  "version": "0.1.1",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Every effect an ability or a creature spawns that hits or acts by itself: projectiles (a spell's bolt, an arrow, a thrown bomb, an enemy's shot) and areas (an explosion, a zone, a slam's hit volume). How long one lasts, and how hard it pushes what it hits. An edit is global: every impact of the entry that spawns after it.",
   "ids": {
     "game": "game:<the impact's stable name>",

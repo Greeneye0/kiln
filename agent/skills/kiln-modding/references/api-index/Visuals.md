@@ -59,10 +59,10 @@ enum: Own, Loading, Chosen, Refused
 - `Low { get; init; } -> float` — The share of the glow at the bottom, 0 to 1.
 - `Seconds { get; init; } -> float` — One beat, 0.1 to 60.
 
-## OverlayGrowth `upcoming` — How an overlay's image comes in as its strength rises.
+## OverlayGrowth `1.0.0` — How an overlay's image comes in as its strength rises.
 enum: Spread, Fade
 
-## OverlayLayer `upcoming` — One layer of a whole-character overlay (`Visuals.SetOverlay`): a mod's image over everything a character wears and holds, such as blood, mud, ash or snow.
+## OverlayLayer `1.0.0` — One layer of a whole-character overlay (`Visuals.SetOverlay`): a mod's image over everything a character wears and holds, such as blood, mud, ash or snow.
 - `Color { get; init; } -> Color` — A tint over the image.
 - `Cover { get; init; } -> float` — 0 stains what is under it, 1 paints over it.
 - `FadeTime { get; init; } -> float` — Seconds to get to `OverlayLayer.Strength` from the strength shown now (from 0 for a new layer).
@@ -76,7 +76,7 @@ enum: Spread, Fade
 - `Texture { get; init; } -> string?` — A PNG in the mod's folder (`overlays/blood.png`), up to 4096 x 4096; 512 or 1024, tileable, is plenty.
 - `TileSize { get; init; } -> float` — How many metres of the character one image covers.
 
-## OverlayState `upcoming` — One overlay layer a character has now (`Visuals.OverlayOf`, `Visuals.OverlaysOf`).
+## OverlayState `1.0.0` — One overlay layer a character has now (`Visuals.OverlayOf`, `Visuals.OverlaysOf`).
 - `CurrentStrength { get; init; } -> float` — The strength shown now, 0 to 1.
 - `DisplayName { get; } -> string` — Whose and which, for a player or an admin: "\<mod's name>: \<key>" ("Blood and Mud: blood"), the mod's id when this...
 - `FadeRemaining { get; init; } -> float` — Seconds until the strength stops changing; 0 when it has.
@@ -127,11 +127,11 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ClearHeldGlow(EntityId entity) -> void` `0.2.65` — Clears the calling mod's server-authoritative held-weapon glow on `entity`, falling back to any lower-priority mod...
 - `static ClearItemColors(ItemInstanceRef item) -> bool` `0.2.54` — Removes the tint colours `Visuals.SetItemColors` kept on `item`; its wearer goes back to the item's dye within a...
 - `static ClearLocalHeldGlowPreview() -> void` `0.2.65` — Clears the calling mod's client-only local held-weapon glow preview on the local player, revealing any underlying...
-- `static ClearLocalOverlayPreview(string key = "") -> void` `upcoming` — Takes this mod's preview with `key` off the local player.
+- `static ClearLocalOverlayPreview(string key = "") -> void` `1.0.0` — Takes this mod's preview with `key` off the local player.
 - `static ClearLocalPreview(VisualSlot slot) -> void` — Clears the calling mod's client-only local preview override for `slot` on the local player, revealing any underlying...
 - `static ClearModelColors(EntityId entity, float fadeSeconds = 0) -> void` `0.2.74` — Ends the calling mod's colours on `entity`.
-- `static ClearOverlay(EntityId entity, string key = "", float fadeTime = 0) -> bool` `upcoming` — Takes this mod's layer with `key` off `entity`, at once or fading to nothing over `fadeTime` seconds.
-- `static ClearOverlays(EntityId entity, float fadeTime = 0) -> bool` `upcoming` — Takes every layer this mod put on `entity` off, as `Visuals.ClearOverlay` does one.
+- `static ClearOverlay(EntityId entity, string key = "", float fadeTime = 0) -> bool` `1.0.0` — Takes this mod's layer with `key` off `entity`, at once or fading to nothing over `fadeTime` seconds.
+- `static ClearOverlays(EntityId entity, float fadeTime = 0) -> bool` `1.0.0` — Takes every layer this mod put on `entity` off, as `Visuals.ClearOverlay` does one.
 - `static ColorsAvailable { get; } -> bool` `0.2.54` — True when tint colours (`Visuals.ColorsCapability`) are available in this process.
 - `const ColorsCapability = "visuals.colors" -> string` `0.2.54` — Capability row for tint colours (`VisualOverride.Colors`, `Visuals.SetItemColors`): kiln.visuals v2 with its...
 - `static Effective(EntityId entity, VisualSlot slot) -> VisualOverride?` — Returns the current effective winning visual override for `slot` on `entity` across all active layers (including...
@@ -144,25 +144,25 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `const HeldGlowCapability = "visuals.held_glow" -> string` `0.2.65` — Capability row for held-weapon mesh glows (`Visuals.SetHeldGlow`, `Visuals.SetLocalHeldGlowPreview`): active on...
 - `static HeldGlowChanged -> Action<EntityId, WeaponGlow?>?` `0.2.65` — Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity changes (from...
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
-- `static LocalOverlayPreview(string key = "") -> OverlayLayer?` `upcoming` — This mod's preview with `key` on the local player, or null.
+- `static LocalOverlayPreview(string key = "") -> OverlayLayer?` `1.0.0` — This mod's preview with `key` on the local player, or null.
 - `static ModelColorsAvailable { get; } -> bool` `0.2.74` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
 - `const ModelColorsCapability = "visuals.model_colors" -> string` `0.2.74` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
 - `static ModelColorsOf(EntityId entity) -> ShownModelColors?` `0.2.74` — The colours that show on `entity` now, and whether they are the calling mod's; null when it is drawn as the game...
-- `static OverlayAvailable { get; } -> bool` `upcoming` — True when whole-character overlays (`Visuals.OverlayCapability`) are available in this process.
-- `const OverlayCapability = "visuals.overlay" -> string` `upcoming` — Capability row for whole-character overlays (`Visuals.SetOverlay`): on a server (a dedicated server too) they are...
-- `static OverlayOf(EntityId entity, string key = "") -> OverlayState?` `upcoming` — This mod's layer with `key` on `entity`, or null.
-- `static OverlaysChanged -> Action<EntityId>?` `upcoming` — Raised when the layers on an entity change: set, cleared, or gone with the entity or a mod.
-- `static OverlaysOf(EntityId entity) -> IReadOnlyList<OverlayState>` `upcoming` — Every mod's layers on `entity`, the bottom one first; empty when it has none.
+- `static OverlayAvailable { get; } -> bool` `1.0.0` — True when whole-character overlays (`Visuals.OverlayCapability`) are available in this process.
+- `const OverlayCapability = "visuals.overlay" -> string` `1.0.0` — Capability row for whole-character overlays (`Visuals.SetOverlay`): on a server (a dedicated server too) they are...
+- `static OverlayOf(EntityId entity, string key = "") -> OverlayState?` `1.0.0` — This mod's layer with `key` on `entity`, or null.
+- `static OverlaysChanged -> Action<EntityId>?` `1.0.0` — Raised when the layers on an entity change: set, cleared, or gone with the entity or a mod.
+- `static OverlaysOf(EntityId entity) -> IReadOnlyList<OverlayState>` `1.0.0` — Every mod's layers on `entity`, the bottom one first; empty when it has none.
 - `static Set(EntityId entity, VisualOverride entry) -> void` — Sets or clears the calling mod's server-authoritative visual override for one slot on `entity` and syncs any change...
 - `static Set(EntityId entity, ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of the calling mod's server-authoritative visual overrides on `entity` and syncs...
 - `static SetHeldGlow(EntityId entity, WeaponGlow glow) -> void` `0.2.65` — Sets or updates the calling mod's server-authoritative emissive glow on `entity`'s held weapon mesh(es) and...
 - `static SetItemColors(ItemInstanceRef item, VisualColors colors) -> void` `0.2.54` — Keeps tint colours on one item: whoever wears or holds it (in its armour, vanity, shield or hand slot) is drawn with...
 - `static SetLocalHeldGlowPreview(WeaponGlow glow) -> void` `0.2.65` — Sets a client-only local preview glow on the local player's held weapon.
-- `static SetLocalOverlayPreview(OverlayLayer layer) -> void` `upcoming` — Shows a layer on the local player on this client only (a try-on): it takes the place of this mod's layer with the...
+- `static SetLocalOverlayPreview(OverlayLayer layer) -> void` `1.0.0` — Shows a layer on the local player on this client only (a try-on): it takes the place of this mod's layer with the...
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.
 - `static SetLocalPreview(ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of client-only local preview overrides on the local player.
 - `static SetModelColors(EntityId entity, ModelColors colors) -> void` `0.2.74` — Gives one creature's own model a colour and glow of its own, for every player with this Kiln; a game without Kiln...
-- `static SetOverlay(EntityId entity, OverlayLayer layer) -> void` `upcoming` — Draws a mod's own image (or a colour) over everything one character wears and holds: blood, mud, ash, snow.
+- `static SetOverlay(EntityId entity, OverlayLayer layer) -> void` `1.0.0` — Draws a mod's own image (or a colour) over everything one character wears and holds: blood, mud, ash, snow.
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
 - `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 

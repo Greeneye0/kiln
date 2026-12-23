@@ -11,7 +11,7 @@
 
 namespace kiln::gate::schema {
 
-// creatureState 0.1.1: key entity, side server
+// creatureState 1.0.0: key entity, side server
 inline constexpr const char kCreatureStateRegistry[] = "creatureState";
 inline constexpr uint32_t kCreatureStateKey = KILN_GATE_KEY_ENTITY;
 inline constexpr uint32_t kCreatureStateSide = KILN_SIDE_SERVER;
@@ -261,7 +261,7 @@ inline constexpr KilnGateActionDesc kCreatureStateActions[] = {
 };
 inline constexpr uint32_t kCreatureStateActionCount = sizeof(kCreatureStateActions) / sizeof(kCreatureStateActions[0]);
 
-// petState 0.2.0: key pet, side server
+// petState 1.0.0: key pet, side server
 inline constexpr const char kPetStateRegistry[] = "petState";
 inline constexpr uint32_t kPetStateKey = KILN_GATE_KEY_PET;
 inline constexpr uint32_t kPetStateSide = KILN_SIDE_SERVER;
@@ -350,7 +350,7 @@ inline constexpr KilnGateActionDesc kPetStateActions[] = {
 };
 inline constexpr uint32_t kPetStateActionCount = sizeof(kPetStateActions) / sizeof(kPetStateActions[0]);
 
-// inventoryState 0.1.0: key holder, side server
+// inventoryState 1.0.0: key holder, side server
 inline constexpr const char kInventoryStateRegistry[] = "inventoryState";
 inline constexpr uint32_t kInventoryStateKey = KILN_GATE_KEY_HOLDER;
 inline constexpr uint32_t kInventoryStateSide = KILN_SIDE_SERVER;
@@ -440,7 +440,7 @@ inline constexpr KilnGateActionDesc kInventoryStateActions[] = {
 };
 inline constexpr uint32_t kInventoryStateActionCount = sizeof(kInventoryStateActions) / sizeof(kInventoryStateActions[0]);
 
-// itemState 0.1.0: key item, side server
+// itemState 1.0.0: key item, side server
 inline constexpr const char kItemStateRegistry[] = "itemState";
 inline constexpr uint32_t kItemStateKey = KILN_GATE_KEY_ITEM;
 inline constexpr uint32_t kItemStateSide = KILN_SIDE_SERVER;
@@ -487,7 +487,7 @@ inline constexpr KilnGateFieldDesc kItemStateFields[] = {
 };
 inline constexpr uint32_t kItemStateFieldCount = sizeof(kItemStateFields) / sizeof(kItemStateFields[0]);
 
-// playerState 0.2.0: key character, side server
+// playerState 1.0.0: key character, side server
 inline constexpr const char kCharacterStateRegistry[] = "playerState";
 inline constexpr uint32_t kCharacterStateKey = KILN_GATE_KEY_CHARACTER;
 inline constexpr uint32_t kCharacterStateSide = KILN_SIDE_SERVER;
@@ -675,7 +675,7 @@ inline constexpr KilnGateActionDesc kCharacterStateActions[] = {
 };
 inline constexpr uint32_t kCharacterStateActionCount = sizeof(kCharacterStateActions) / sizeof(kCharacterStateActions[0]);
 
-// worldState 0.1.0: key world, side server
+// worldState 1.0.0: key world, side server
 inline constexpr const char kWorldStateRegistry[] = "worldState";
 inline constexpr uint32_t kWorldStateKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kWorldStateSide = KILN_SIDE_SERVER;
@@ -1001,7 +1001,7 @@ inline constexpr KilnGateActionDesc kWorldStateActions[] = {
 };
 inline constexpr uint32_t kWorldStateActionCount = sizeof(kWorldStateActions) / sizeof(kWorldStateActions[0]);
 
-// clientSkills 0.1.0: key world, side client
+// clientSkills 1.0.0: key world, side client
 inline constexpr const char kClientSkillCacheRegistry[] = "clientSkills";
 inline constexpr uint32_t kClientSkillCacheKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kClientSkillCacheSide = KILN_SIDE_CLIENT;
@@ -1015,7 +1015,7 @@ inline constexpr KilnGateFieldDesc kClientSkillCacheFields[] = {
 };
 inline constexpr uint32_t kClientSkillCacheFieldCount = sizeof(kClientSkillCacheFields) / sizeof(kClientSkillCacheFields[0]);
 
-// clientStations 0.1.0: key world, side client
+// clientStations 1.0.0: key world, side client
 inline constexpr const char kClientStationCacheRegistry[] = "clientStations";
 inline constexpr uint32_t kClientStationCacheKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kClientStationCacheSide = KILN_SIDE_CLIENT;
@@ -1029,7 +1029,7 @@ inline constexpr KilnGateFieldDesc kClientStationCacheFields[] = {
 };
 inline constexpr uint32_t kClientStationCacheFieldCount = sizeof(kClientStationCacheFields) / sizeof(kClientStationCacheFields[0]);
 
-// localAudio 0.1.0: key world, side client
+// localAudio 1.0.0: key world, side client
 inline constexpr const char kLocalAudioRegistry[] = "localAudio";
 inline constexpr uint32_t kLocalAudioKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalAudioSide = KILN_SIDE_CLIENT;
@@ -1097,7 +1097,7 @@ inline constexpr KilnGateActionDesc kLocalAudioActions[] = {
 };
 inline constexpr uint32_t kLocalAudioActionCount = sizeof(kLocalAudioActions) / sizeof(kLocalAudioActions[0]);
 
-// localCamera 0.1.0: key world, side client
+// localCamera 1.0.0: key world, side client
 inline constexpr const char kLocalCameraRegistry[] = "localCamera";
 inline constexpr uint32_t kLocalCameraKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalCameraSide = KILN_SIDE_CLIENT;
@@ -1151,7 +1151,7 @@ inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);
 
-// localMarkers 0.1.0: key world, side client
+// localMarkers 1.0.0: key world, side client
 inline constexpr const char kLocalMarkersRegistry[] = "localMarkers";
 inline constexpr uint32_t kLocalMarkersKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalMarkersSide = KILN_SIDE_CLIENT;
@@ -1207,7 +1207,7 @@ inline constexpr KilnGateActionDesc kLocalMarkersActions[] = {
 };
 inline constexpr uint32_t kLocalMarkersActionCount = sizeof(kLocalMarkersActions) / sizeof(kLocalMarkersActions[0]);
 
-// localPlayer 0.2.0: key world, side client
+// localPlayer 1.0.0: key world, side client
 inline constexpr const char kLocalPlayerRegistry[] = "localPlayer";
 inline constexpr uint32_t kLocalPlayerKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalPlayerSide = KILN_SIDE_CLIENT;
@@ -1277,7 +1277,7 @@ inline constexpr KilnGateActionDesc kLocalPlayerActions[] = {
 };
 inline constexpr uint32_t kLocalPlayerActionCount = sizeof(kLocalPlayerActions) / sizeof(kLocalPlayerActions[0]);
 
-// localRender 0.1.0: key world, side client
+// localRender 1.0.0: key world, side client
 inline constexpr const char kLocalRenderRegistry[] = "localRender";
 inline constexpr uint32_t kLocalRenderKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalRenderSide = KILN_SIDE_CLIENT;
@@ -1322,7 +1322,7 @@ inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
 };
 inline constexpr uint32_t kLocalRenderActionCount = sizeof(kLocalRenderActions) / sizeof(kLocalRenderActions[0]);
 
-// localScreen 0.1.0: key world, side client
+// localScreen 1.0.0: key world, side client
 inline constexpr const char kLocalScreenRegistry[] = "localScreen";
 inline constexpr uint32_t kLocalScreenKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalScreenSide = KILN_SIDE_CLIENT;
@@ -1375,7 +1375,7 @@ inline constexpr KilnGateActionDesc kLocalScreenActions[] = {
 };
 inline constexpr uint32_t kLocalScreenActionCount = sizeof(kLocalScreenActions) / sizeof(kLocalScreenActions[0]);
 
-// localSurfaces 0.1.0: key world, side client
+// localSurfaces 1.0.0: key world, side client
 inline constexpr const char kLocalSurfacesRegistry[] = "localSurfaces";
 inline constexpr uint32_t kLocalSurfacesKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalSurfacesSide = KILN_SIDE_CLIENT;
@@ -1386,7 +1386,7 @@ inline constexpr KilnGateFieldDesc kLocalSurfacesFields[] = {
 };
 inline constexpr uint32_t kLocalSurfacesFieldCount = sizeof(kLocalSurfacesFields) / sizeof(kLocalSurfacesFields[0]);
 
-// localUi 0.1.0: key world, side client
+// localUi 1.0.0: key world, side client
 inline constexpr const char kLocalUiRegistry[] = "localUi";
 inline constexpr uint32_t kLocalUiKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalUiSide = KILN_SIDE_CLIENT;
@@ -1431,7 +1431,7 @@ inline constexpr KilnGateActionDesc kLocalUiActions[] = {
 };
 inline constexpr uint32_t kLocalUiActionCount = sizeof(kLocalUiActions) / sizeof(kLocalUiActions[0]);
 
-// playerAnimation 0.1.0: key world, side client
+// playerAnimation 1.0.0: key world, side client
 inline constexpr const char kPlayerAnimationRegistry[] = "playerAnimation";
 inline constexpr uint32_t kPlayerAnimationKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kPlayerAnimationSide = KILN_SIDE_CLIENT;
@@ -1445,7 +1445,7 @@ inline constexpr KilnGateFieldDesc kPlayerAnimationFields[] = {
 };
 inline constexpr uint32_t kPlayerAnimationFieldCount = sizeof(kPlayerAnimationFields) / sizeof(kPlayerAnimationFields[0]);
 
-// playerCamera 0.1.0: key entity, side server
+// playerCamera 1.0.0: key entity, side server
 inline constexpr const char kPlayerCameraRegistry[] = "playerCamera";
 inline constexpr uint32_t kPlayerCameraKey = KILN_GATE_KEY_ENTITY;
 inline constexpr uint32_t kPlayerCameraSide = KILN_SIDE_SERVER;
@@ -1500,7 +1500,7 @@ inline constexpr KilnGateActionDesc kPlayerCameraActions[] = {
 };
 inline constexpr uint32_t kPlayerCameraActionCount = sizeof(kPlayerCameraActions) / sizeof(kPlayerCameraActions[0]);
 
-// playerMarkers 0.1.0: key entity, side server
+// playerMarkers 1.0.0: key entity, side server
 inline constexpr const char kPlayerMarkersRegistry[] = "playerMarkers";
 inline constexpr uint32_t kPlayerMarkersKey = KILN_GATE_KEY_ENTITY;
 inline constexpr uint32_t kPlayerMarkersSide = KILN_SIDE_SERVER;
@@ -1566,7 +1566,7 @@ inline constexpr KilnGateActionDesc kPlayerMarkersActions[] = {
 };
 inline constexpr uint32_t kPlayerMarkersActionCount = sizeof(kPlayerMarkersActions) / sizeof(kPlayerMarkersActions[0]);
 
-// localMap 0.1.0: key world, side client
+// localMap 1.0.0: key world, side client
 inline constexpr const char kLocalMapRegistry[] = "localMap";
 inline constexpr uint32_t kLocalMapKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalMapSide = KILN_SIDE_CLIENT;
@@ -1589,7 +1589,7 @@ inline constexpr KilnGateFieldDesc kLocalMapFields[] = {
 };
 inline constexpr uint32_t kLocalMapFieldCount = sizeof(kLocalMapFields) / sizeof(kLocalMapFields[0]);
 
-// localTexts 0.1.0: key language, side client
+// localTexts 1.0.0: key language, side client
 inline constexpr const char kLocalTextsRegistry[] = "localTexts";
 inline constexpr uint32_t kLocalTextsKey = KILN_GATE_KEY_ID;
 inline constexpr uint32_t kLocalTextsSide = KILN_SIDE_CLIENT;
@@ -1612,7 +1612,7 @@ inline constexpr KilnGateFieldDesc kLocalTextsFields[] = {
 };
 inline constexpr uint32_t kLocalTextsFieldCount = sizeof(kLocalTextsFields) / sizeof(kLocalTextsFields[0]);
 
-// personalPins 0.1.0: key world, side client
+// personalPins 1.0.0: key world, side client
 inline constexpr const char kPersonalPinsRegistry[] = "personalPins";
 inline constexpr uint32_t kPersonalPinsKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kPersonalPinsSide = KILN_SIDE_CLIENT;

@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "fog",
   "typeName": "Fog",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "side": "client",
   "doc": "Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. GameStart edits take effect after a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
   "ids": {

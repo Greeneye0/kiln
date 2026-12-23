@@ -298,7 +298,7 @@ Inside a `.kiln`, the icon has the same package-relative name. A mod reading the
 `icon` is never a reason to refuse a mod: a value Kiln can't read is ignored with a warning
 (`"icon" is not read, so Kiln shows the default emblem for this mod (the mod loads): ...`) and `kiln lint` reports it as
 KL103; the file itself is [KL501](lint.md#kl501-file-missing), [KL503](lint.md#kl503-not-png) and
-[KL506](lint.md#kl506-mod-icon). A mod's code reads it as `ModInfo.Icon` (the full path; experimental, KILNX033), and
+[KL506](lint.md#kl506-mod-icon). A mod's code reads it as `ModInfo.Icon` (the full path), and
 Kiln.Ui's `ModIcons` gives the picture any mod shows, the default emblem included. A Kiln.Sdk project writes it with
 `KilnIcon`; a `mod-icon.png` beside the project file is copied into the mod without it.
 

@@ -15,7 +15,6 @@ namespace Kiln.Registry;
 
 /// <summary>A list field of plain values (perks, ...). Reading gives the list as the stage sees it; Clear and Replace are
 /// absolute list edits, Append and Remove relative ones (they stack with other mods' edits).</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public sealed class RegistryValueList<T> : IReadOnlyList<T>
 {
     private readonly IRegistryCells _cells;
@@ -95,7 +94,6 @@ public sealed class RegistryValueList<T> : IReadOnlyList<T>
 /// <summary>A list field whose elements have fields of their own (a recipe's inputs, a drop table's entries). AppendNew adds
 /// an element whose fields you then set; RemoveWhere removes the elements a condition picks, by their values; Clear empties
 /// the list.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public sealed class RegistryEntryList<T> : IReadOnlyList<T>
 {
     private readonly IRegistryCells _cells;
@@ -157,7 +155,6 @@ public sealed class RegistryEntryList<T> : IReadOnlyList<T>
 
 /// <summary>A list field of fixed length (xpPerLevel: exactly 5; a value per flame level): read and set one element at a
 /// time; it never grows or shrinks.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public sealed class RegistryFixedList<T> : IReadOnlyList<T>
 {
     private readonly IRegistryCells _cells;

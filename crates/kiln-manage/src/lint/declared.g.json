@@ -54,7 +54,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:gemSockets": {
    "backend": "kiln",
@@ -124,7 +124,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:itemCosts": {
    "backend": "binder",
@@ -145,7 +145,7 @@
      "type": "ref"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:lootTables": {
    "backend": "binder",
@@ -222,7 +222,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:modValues": {
    "backend": "binder",
@@ -297,7 +297,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:movementProfiles": {
    "backend": "kiln",
@@ -330,7 +330,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:playerRules": {
    "backend": "binder",
@@ -715,7 +715,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.6"
+   "version": "1.0.0"
   },
   "kiln:rarityRolls": {
    "backend": "binder",
@@ -786,7 +786,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:stationMenus": {
    "backend": "binder",
@@ -867,7 +867,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:toolFamilies": {
    "backend": "binder",
@@ -919,7 +919,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   }
  }
 }

@@ -13,7 +13,7 @@ You can discover community functions alongside Kiln's built-in entries on mod AP
 The editable registries on this page hold **data only**. Services and events (Kiln.Content, Kiln.Items, Kiln.World, ...) stay as they are: a
 registry replaces raw data paths, not services.
 
-**Status: experimental (`KILNX031`), schema version 0.1.x.** The schemas, the generated C# types (`Kiln.Registry`), the field
+**Status: stable, schema version 1.0.0, frozen with mod API 1.0.0.** The schemas, the generated C# types (`Kiln.Registry`), the field
 catalog (`Kiln.Registry.RegistrySchema`) and these pages ship. The registry stage reads a data pack's `registry` section at start
 (fields that apply now or at world load also follow a pack's hot reload). Since mod API **0.2.17**, C# mods author through
 `Mod.OnRegistry(RegistryContext)` and make explicit owner-scoped live changes through `Kiln.Registry.Registries.Change`. The
@@ -22,10 +22,10 @@ against them: it is `[Obsolete]`, so such a mod builds with a warning that names
 no earlier than 1.0. The context types (`RegistryContext`, `RegistryEntryPoint`, `RegistryPhase`) are in namespace `Kiln` with
 `Mod.OnRegistry`, so every mod names them without the registry service; the typed data (`RegistryId`, the entries, the stage) is
 `Kiln.Registry`'s. GameStart entry operations add items and recipes through Kiln's content definitions and hide items, recipes and
-loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Until a registry is
-marked stable its shape may change in any release; from API 1.0.0 the stable registries' contract is frozen (additive only).
+loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Every
+registry's contract is frozen since mod API 1.0.0 (additive only).
 
-**Versions.** Experimental schemas are 0.x; a schema reaches 1.0.0 when it is frozen with API 1.0.0. Within one breaking
+**Versions.** The schemas of 0.2.0-dev releases were 0.x; all reached 1.0.0 with mod API 1.0.0. Within one breaking
 line (0.<minor> while experimental, <major> from 1.0.0) a field may only be added, widen its range, get new enum values
 at the end, or apply earlier; anything else (a narrower range, other values, another type, a later applies, a removed
 field) needs the next breaking version (0.2.0 after 0.1.x; 2.0.0 after 1.x) and ships an id migration
@@ -101,7 +101,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
-| `assets` | the Gate's asset registry (KILNX032, round 3): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
+| `assets` | the Gate's asset registry: references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (rarity rolls, loot tables, station menus, player rules, mod values) | as its declaration says | [declared.md](declared.md) |
 
 **The asset registry on a joined client** (`assets`, a Gate kind of kiln.assets, not the stage's): its fields are
@@ -120,7 +120,7 @@ if all events of that moment are claimed, the timing edit is refused. Other leaf
 maps remain unmapped, and the game drops a fifth impulse started while four run. See [abilities](abilities.md#later-events-and-what-each-does)
 for fields, typed C# and data-pack examples.
 
-### Client-owned kinds of the Gate (since 0.2.0-dev.32, experimental KILNX032)
+### Client-owned kinds of the Gate (since 0.2.0-dev.32)
 
 Instance registries of the Gate (`Kiln.Gate`, not the registry stage) for what only a game client has: one value per
 `world` key (`local` names it too), views to read and actions to ask through `Gate.Read` / `Gate.Act`. They live only in
@@ -340,7 +340,7 @@ path `impactValues.0x<id>` as this key.
 
 ## C# authoring (API 0.2.17)
 
-Reference `Registry` in `KilnServices` and opt into experimental diagnostic `KILNX031`. Published entry types remain in
+Reference `Registry` in `KilnServices`. Published entry types remain in
 `Kiln.Registry`; the context and `Mod.OnRegistry` live in `Kiln.Api`. See the complete
 [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
 
@@ -778,10 +778,10 @@ the capability name when querying `Capabilities`.
 | `registry.world.playableAreas.min.x` (`.y`, `.z`) | `world.playableAreas[].min.x` (`.y`, `.z`) |
 | `registry.world.playableAreas.max.x` (`.y`, `.z`) | `world.playableAreas[].max.x` (`.y`, `.z`) |
 
-## Creatures, arsenals and perks (since 0.2.0-dev.32, experimental)
+## Creatures, arsenals and perks (since 0.2.0-dev.32)
 
 Three registries over the game's creature and perk data ([creatures](creatures.md), [arsenals](arsenals.md), [perks](perks.md);
-`KILNX031`, schema 0.1.x). What they share:
+schema 1.0.0). What they share:
 
 - A **creature** is one entry per template: enemies, wild animals, farm animals and villagers (705 on the current build, 689 before Patch #2), with the
   template's id (`game:enemy_vukah_melee`), the id pets, taming and spawning name it by. An edit is global to the creature's

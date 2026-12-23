@@ -4,7 +4,7 @@ Generated from schema/registry/petState.json by tools/registrygen/registrygen.py
 
 One pet's live state (Kiln.Pets' roster record) and one tame attempt's (Kiln.Taming), on the server: what Kiln.Pets and Kiln.Taming publish, read through the Gate, and the held taming refunds, saved with the world. Kiln.Pets' and Kiln.Taming's own APIs keep their signatures; their requests are counted per mod.
 
-- Key: `pet` (one value per pet); side: server; version 0.2.0, experimental (KILNX032)
+- Key: `pet` (one value per pet); side: server; version 1.0.0
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `PetState.<Field>`; refs: `petState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

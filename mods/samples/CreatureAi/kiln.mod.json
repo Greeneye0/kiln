@@ -2,7 +2,7 @@
   "id": "creature-ai",
   "name": "Creature AI",
   "version": "0.1.0",
-  "apiVersion": "0.1",
+  "apiVersion": "1.0",
   "entryAssembly": "CreatureAi.dll",
   "side": "server",
   "clients": "none",

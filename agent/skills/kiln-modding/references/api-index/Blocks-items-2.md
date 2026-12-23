@@ -1,5 +1,12 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
+## LootEntry — One stack a `LootTableBlock` can give.
+- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
+- `CountMax { get; init; } -> int?` — How many, at most.
+- `CountMin { get; init; } -> int` — How many, at least.
+- `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
+- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.
+
 ## LootPick — What one roll of a `LootTableBlock` does.
 enum: Each, One
 

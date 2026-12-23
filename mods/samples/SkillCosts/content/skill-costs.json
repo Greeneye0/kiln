@@ -1,5 +1,5 @@
 {
-  // The skills and stations registries (Kiln 0.2.0-dev.32, experimental KILNX031). Kiln ids only: a skill node is
+  // The skills and stations registries (Kiln 0.2.0-dev.32). Kiln ids only: a skill node is
   // game:skill_<its node id>, a station has the id of the item that builds it. docs/kiln/modding/registries/skills.md,
   // stations.md.
   "format": 1,

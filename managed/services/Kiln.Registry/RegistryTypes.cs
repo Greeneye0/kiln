@@ -8,7 +8,6 @@ namespace Kiln.Registry;
 
 /// <summary>A registry entry's Kiln id: <c>game:&lt;stable name&gt;</c> for the game's entries, <c>&lt;mod id&gt;:&lt;name&gt;</c> for a
 /// mod's. Lower case; a game entry keeps its id across game updates (Kiln's alias table follows renames).</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public readonly record struct RegistryId
 {
     /// <summary>The id as text (<c>game:material_t1_wood_logs</c>).</summary>
@@ -56,7 +55,6 @@ public readonly record struct RegistryId
 }
 
 /// <summary>An entry of a registry (ItemEntry, RecipeEntry, ...).</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public interface IRegistryEntry
 {
     /// <summary>The entry's Kiln id.</summary>
@@ -95,7 +93,6 @@ internal static class RegistryDisplayNames
 }
 
 /// <summary>Marks a generated property with its qualified Kiln field and when an edit of it takes effect.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 [AttributeUsage(AttributeTargets.Property, Inherited = false)]
 public sealed class RegistryFieldAttribute : Attribute
 {
@@ -121,7 +118,6 @@ public sealed class RegistryFieldAttribute : Attribute
 }
 
 /// <summary>The type of a registry field.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public enum RegistryFieldType
 {
     /// <summary>A whole number.</summary>
@@ -149,7 +145,6 @@ public enum RegistryFieldType
 }
 
 /// <summary>What edits a field takes.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public enum RegistryOps
 {
     /// <summary>None: read-only.</summary>
@@ -165,7 +160,6 @@ public enum RegistryOps
 }
 
 /// <summary>One field of a registry schema (Kiln names only): what <see cref="RegistrySchema"/> lists.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public sealed class RegistryFieldSpec
 {
     internal RegistryFieldSpec(int id, string field, RegistryFieldType type, RegistryFieldType? element, RegistryApplies applies,
@@ -253,7 +247,6 @@ public sealed class RegistryFieldSpec
 }
 
 /// <summary>Every registry field Kiln publishes, from schema/registry/*.json.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public static partial class RegistrySchema
 {
     /// <summary>Every field, registry by registry.</summary>

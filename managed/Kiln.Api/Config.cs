@@ -113,7 +113,6 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// <summary>The unit of an "int" or "float" entry (<see cref="RangeAttribute.Unit"/>: "m", "%"), trimmed; null when it
     /// has none or it was not valid. Kiln's settings form writes it after the entry's numbers. Display only. Since
     /// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Unit { get; init; }
 
     // The option tags below are Kiln's own (its settings form, Kiln.Ui), not public API: three parallel lists are not the
@@ -132,7 +131,6 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 
     /// <summary>The setting's optional local PNG or sprite-sheet preview (<see cref="PreviewImageAttribute"/>); null when
     /// none is declared or the attribute is invalid. Display only; never written to the config file or schema snapshot.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public ConfigPreview? Preview { get; init; }
 
     /// <summary>The <see cref="PreviewImageAttribute"/> metadata of the enum's options in <see cref="Options"/>' order:
@@ -143,7 +141,6 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 
     /// <summary>The preview declared on enum <paramref name="option"/> (matched by option name, case-insensitive), or
     /// <see cref="Preview"/> when the option has none; null when neither declares a valid preview.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public ConfigPreview? PreviewFor(string option)
     {
         if (!string.IsNullOrEmpty(option) && OptionPreviews.Count == Options.Count)

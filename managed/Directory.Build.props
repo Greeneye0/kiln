@@ -43,27 +43,19 @@
                    (Kiln.World's WorldConcurrent and its types, and Kiln.TestKit's BusyReads and BusyWrites) are normal API
          KILNX028  groundwork of 0.2.0-dev.28 whose package was not whole yet (17b's capacity contract); in use by nothing since
                    0.2.0-dev.29, where 17b shipped whole and its types became normal API
-         KILNX031  Kiln's registries (Kiln.Registry: the generated entry types and the field catalog) until the registry
-                   stage is wired and each registry is marked stable (docs/kiln/modding/registries/README.md)
-         KILNX032  the Gate (Kiln.Gate: Gate, GateField and the generated instance-registry fields, GateRaw) for its first release
-                   (0.2.0-dev.32 round 3, docs/kiln/services/gate.md)
-         KILNX033  the in-game UI rebuild of 0.2.0-dev.32.2 (docs/kiln/ui.md) for its first release: mod icons (Kiln.ModInfo.Icon,
-                   Kiln.Ui's ModIcons and ModIcon) and the rebuild's other new UI API
-         KILNX034  the spell combat preview's numbers past the damage config (kiln#166, 0.2.0-dev.32.25): Kiln.Abilities'
-                   SpellCombatPreview.Hit, HitMax, CritDamageMax, HitsPerCast, ChargeTime, FireTime, DamagePerSecond and
-                   Applied, SpellAppliedEffect, SpellAppliedEffectKind, CombatPreview.PreviewSpellInstance,
-                   SpellPreviewStatus.StaleSpell, and PreviewValue.Min/Max/HasBounds (docs/kiln/services/abilities.md)
+         KILNX031, KILNX032, KILNX033, KILNX034  retired in 1.0.0 (mod API 1.0.0): the registries, the Gate, the game-look UI and
+                   the spell preview's numbers are normal API (docs/kiln/modding/analyzers.md)
+         KILNX037  character looks (Kiln.Visuals: Appearance, CharacterLook, CharacterCatalog, the character blocks;
+                   docs/kiln/services/appearance.md) while the editor's later phases can still change them
          KILNX038  flying on a creature with a player (0.2.0-dev.33.28): the new flight members of Kiln.CreatureControl and
                    Kiln.Gameplay's RideSeats, a flying body's data in Kiln.Blocks and Kiln.Content, and Kiln.Camera's
                    follow camera that stays out of rock (docs/kiln/modding/analyzers.md, docs/kiln/services/ride-seats.md,
                    docs/kiln/services/camera.md)
        In use today: KILNX001 on lab and test members in Kiln.Creatures, Kiln.Items, Kiln.Players, Kiln.Quests,
        Kiln.Rules, Kiln.Saves, Kiln.Skills and Kiln.Vfx; KILNX002 on Kiln.Client's SteamGuard, Kiln.Network's
-       SteamGuardRelay, Kiln.Taming's NativeTaming.PlaceBait and NativeTaming.PetStep, Kiln.Quests' LocalJournal and its
-       types, Kiln.Map's round canvas (MapCanvasShape, MapCanvasView.Shape, MapCanvas.RoundPieces) and MapTerrain
-       (0.2.0-dev.33.17); KILNX031 on Kiln.Registry's data APIs and Kiln.RegistryApplies; KILNX032 on Kiln.Gate's types; KILNX033 on Kiln.ModInfo.Icon and
-       Kiln.Ui's ModIcons and ModIcon; KILNX034 on Kiln.Abilities' new SpellCombatPreview members, SpellAppliedEffect,
-       SpellAppliedEffectKind, CombatPreview.PreviewSpellInstance, SpellPreviewStatus.StaleSpell and PreviewValue bounds.
+       SteamGuardRelay and Kiln.Taming's NativeTaming.PlaceBait; KILNX031 and KILNX032 on two groups of Kiln.TestKit's members;
+       KILNX037 on Kiln.Visuals' character looks;
+       KILNX038 on the flight members of Kiln.CreatureControl, Kiln.Gameplay, Kiln.Blocks, Kiln.Content and Kiln.Camera.
        A mod that calls such API has to opt in
        with NoWarn for the id. -->
   <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/PublicAPI.Shipped.txt')">

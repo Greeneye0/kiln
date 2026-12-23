@@ -13,7 +13,6 @@ namespace Kiln.Registry;
 /// language; the game's language picks its own key, then its primary language (<c>"pt"</c>), then <c>"en"</c>, then <c>"*"</c>;
 /// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text. Since
 /// 0.2.0-dev.32.37.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 {
     /// <summary>The longest text, in UTF-8 bytes (kiln.content's longest name).</summary>
@@ -89,7 +88,6 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 /// <remarks>Declare stock edits in a GameStart Alter or Final pass. Each client needs the corresponding
 /// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Stock
 /// items, perks and buffs support per-entry text edits. Clients without Kiln see the original stock text.</remarks>
-[Experimental("KILNX031")]
 public sealed record RegistryTexts
 {
     /// <summary>The name players see.</summary>

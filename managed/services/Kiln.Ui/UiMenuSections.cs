@@ -23,7 +23,6 @@ namespace Kiln;
 /// <see cref="Title"/> under the rail's "Mods" caption, and your page in the work area when it is chosen. Every member is read
 /// once, when the section is added: add it again to change it. Callbacks run on the render thread as your mod's code (an
 /// <c>await</c> continues on your mod's scheduler); keep them cheap and do world changes on the tick thread.
-/// Experimental (KILNX033).
 /// </summary>
 /// <example><code>
 /// Ui.AddMenuSection("lantern-keeper", new UiMenuSection
@@ -32,7 +31,6 @@ namespace Kiln;
 ///     Draw = (ui, page) => ui.Text($"{Lit} lanterns lit"),
 /// });
 /// </code></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSection
 {
     /// <summary>Tells your sections apart (<see cref="Ui.OpenMenuSection"/>); never shown to the player. Null or blank:
@@ -87,9 +85,8 @@ public sealed class UiMenuSection
 /// What your page knows about the Kiln menu and tells it, this frame (<see cref="UiMenuSection.Draw"/>,
 /// <see cref="UiMenuSection.Back"/>). One instance per section, valid inside its callbacks; its requests act only on the
 /// render thread, while the section is the one shown and has not been removed (one from an <c>await</c>'s continuation on
-/// your mod's scheduler, or from a section you disposed, does nothing). Experimental (KILNX033).
+/// your mod's scheduler, or from a section you disposed, does nothing).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuPageContext
 {
     private readonly MenuSections.Entry? _entry;
@@ -194,9 +191,8 @@ public sealed class UiMenuPageContext
 /// <summary>
 /// The answer of <see cref="Ui.AddMenuSection"/>: Dispose removes the section. A section the Kiln menu refused (a mod's third
 /// section, one Id twice, a full rail) is not shown: <see cref="Added"/> is false and <see cref="RefusedReason"/> says why
-/// (kiln.log has the same line). Experimental (KILNX033).
+/// (kiln.log has the same line).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSectionHandle : IDisposable
 {
     private readonly Action? _dispose;
@@ -232,7 +228,7 @@ public static unsafe partial class Ui
     /// the mod whose code the callbacks are): Dispose removes the section, and so does the mod unloading. Any thread. Shown in
     /// the Kiln menu of kiln.ui with the redesign's layout (0.2.0-dev.32.2 and later); an older menu has no rail. A late call
     /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) is refused:
-    /// <see cref="UiMenuSectionHandle.RefusedReason"/> says the mod has unloaded (since 1.0). Experimental (KILNX033).
+    /// <see cref="UiMenuSectionHandle.RefusedReason"/> says the mod has unloaded (since 1.0).
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="modId"/> or <see cref="UiMenuSection.Title"/> is blank, or
     /// <see cref="UiMenuSection.Draw"/> is null.</exception>
@@ -250,7 +246,6 @@ public static unsafe partial class Ui
     /// if (!lanterns.Added) Log.Warn(lanterns.RefusedReason!);
     /// </code></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static UiMenuSectionHandle AddMenuSection(string modId, UiMenuSection section)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
@@ -267,12 +262,10 @@ public static unsafe partial class Ui
     /// <summary>
     /// Opens the Kiln menu on a section of <paramref name="modId"/> (<see cref="AddMenuSection"/>): the one with
     /// <paramref name="sectionId"/>, or with none the mod's first on the rail; <paramref name="target"/> goes to its page's
-    /// <see cref="UiMenuSection.Open"/>. False when the mod has no such section (nothing opens). Any thread. Experimental
-    /// (KILNX033).
+    /// <see cref="UiMenuSection.Open"/>. False when the mod has no such section (nothing opens). Any thread.
     /// </summary>
     /// <example><c>Ui.OpenMenuSection("lantern-keeper", target: "lantern:12")</c></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenMenuSection(string modId, string? sectionId = null, string? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
@@ -286,11 +279,9 @@ public static unsafe partial class Ui
     /// owners, with one on that mod's settings form (the directory's row focused, as the Mods page's Settings button does).
     /// False when Kiln's overlay is unavailable (such as on a dedicated server or with overlay drawing off) or the mod has
     /// nothing in Settings (a typed config, a page of its own, an action row, an EMF setting), and nothing opens. Any thread.
-    /// Experimental (KILNX033).
     /// </summary>
     /// <example><c>Ui.OpenSettings("lantern-keeper")</c></example>
     [ClientOnly, AnyThread]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenSettings(string? modId = null)
     {
         if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)

@@ -4,7 +4,7 @@
 
 The timing of the start-up logos and the main menu's fade-in on this player's game, in seconds. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. The logos play right after the game starts: whether Kiln's values are in place before the first logo shows is not known yet. Not checked in a real game yet. Since 0.2.0-dev.32.2.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.IntroEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.IntroEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 

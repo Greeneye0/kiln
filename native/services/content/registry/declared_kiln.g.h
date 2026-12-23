@@ -12,9 +12,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:clearance",
   "declaredBy": "kiln",
   "typeName": "KilnClearance",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Measured path clearance of pets: the space a pet's route asks for, one profile per calibrated creature and scale (the creature's id, \".s<scale x 100>\" when the scale is not 1) or per body. Profiles come first from the server's file, then from the defining mod's, then from Kiln's shipped calibration. Read-only: a profile is a lab calibration's result, never an estimate.",
   "ids": {
@@ -88,9 +87,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:gemSockets",
   "declaredBy": "kiln",
   "typeName": "KilnGemSockets",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Gem sockets on gear besides weapons (the gem system, docs/kiln/services/gems-sockets.md): which kinds may hold a gem and how likely a new item of each kind rolls an empty socket. One entry, kiln:sockets. Kiln's own mechanism, not game data: kiln.items' item creation reads it, together with every older mod's Gems.AllowSockets call (allowed: any of them; roll chance: the highest). The defaults keep the game's behaviour: no socket on other gear, no rolls. The Gem Forge lists of a game client stay with Gems.AllowSockets on that client.",
   "ids": {
@@ -208,9 +206,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:itemCosts",
   "declaredBy": "kiln",
   "typeName": "KilnItemCost",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "What Kiln's features charge in items, by the definition that names the cost: a pet definition's revive (<mod>:<pet>.revive). Read-only in this release: the features pay through kiln.item_costs with the definition's own cost.",
   "ids": {
@@ -248,9 +245,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:lootTables",
   "declaredBy": "kiln",
   "typeName": "KilnLootTable",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Kiln's loot tables: the tables mods define as loot table blocks, rolled by Kiln when a creature of a block dies, by code, or by whatever names them. One entry per table (<mod>:<table>). A data pack or code edits how often a table rolls and each stack's counts, chance and weight; its stacks and their items stay the block's.",
   "ids": {
@@ -345,9 +341,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:modValues",
   "declaredBy": "kiln",
   "typeName": "KilnModValue",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The mod values mods define (Kiln.ModValues: counters, currencies, experience), one entry per definition (<owner>:<id>). Read-only: a definition is its mod's contract with the saved values (a change needs the mod's new version); the values themselves stay in the mod-values ledger.",
   "ids": {
@@ -439,9 +434,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:movementProfiles",
   "declaredBy": "kiln",
   "typeName": "KilnMovementProfiles",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Limits for creatures driven with Kiln's default scripted flight profile. A new lease transition samples the resolved profile. Explicit profiles take precedence.",
   "ids": {
@@ -493,9 +487,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.6",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): the server's files (server:<name>), those mods define (<mod>:<preset>) and Kiln's built-in ones. Kiln writes its Creative preset as rules/creative.json at start, so on a server it is server:creative, and a data pack edits it there (kiln:creative names no preset). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
   "ids": {
@@ -741,8 +734,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.)KILN"
-R"KILN(2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no fli)KILN"
+R"KILN(ght hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {
@@ -853,9 +846,8 @@ R"KILN(2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailab
   "registry": "kiln:rarityRolls",
   "declaredBy": "kiln",
   "typeName": "KilnRarityRoll",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Rarity at creation: which rarity an item comes out at when the game crafts it, loot makes it or a give asks for none. One entry per rule a mod defines (a rarityRolls block, <mod>:<rule>); the items a rule names stay the rule's. A data pack or code edits a rule's sources and weights.",
   "ids": {
@@ -949,9 +941,8 @@ R"KILN(2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailab
   "registry": "kiln:stationMenus",
   "declaredBy": "kiln",
   "typeName": "KilnStationMenu",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
   "ids": {
@@ -1056,9 +1047,8 @@ R"KILN(2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailab
   "registry": "kiln:toolFamilies",
   "declaredBy": "kiln",
   "typeName": "KilnToolFamily",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The tool families mods define through kiln.tools (a terrain tool, its material pool and what its two actions do), one entry per family by its tool's 32-bit item id (kiln:tool_<id in hex>). Read-only in this release: a family is its mod's definition.",
   "ids": {

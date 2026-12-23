@@ -9,7 +9,7 @@ exclude = ["crates/sfi"]
 
 [workspace.package]
 # Keep equal to the repository's VERSION file (kiln-manage's tests check it).
-version = "0.2.0-dev"
+version = "1.0.0-dev"
 edition = "2024"
 license = "MIT"
 publish = false

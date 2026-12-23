@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the perks registry. The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -35,7 +34,6 @@ public sealed partial class PerkEntry : IRegistryEntry
 }
 
 /// <summary>The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkArmor
 {
     private readonly IRegistryCells _c;
@@ -84,7 +82,6 @@ public sealed partial class PerkArmor
 }
 
 /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkDamage
 {
     private readonly IRegistryCells _c;

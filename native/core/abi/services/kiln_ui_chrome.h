@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.chrome v1 (native/services/ui, client only; experimental since 0.2.0-dev.32.2, KILNX033): the game look's frame
+ * kiln.ui.chrome v1 (native/services/ui, client only; since 0.2.0-dev.32.2): the game look's frame
  * around a window, and Kiln's notices as the approved design "Kiln in Embervale" draws them (plates 09 and 10). A table of
  * its own next to kiln.ui and kiln.ui.theme (whose tokens, scale, type, art and sounds it uses).
  *

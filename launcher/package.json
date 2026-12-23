@@ -1,7 +1,7 @@
 {
   "name": "kiln-launcher",
   "private": true,
-  "version": "0.2.0-dev",
+  "version": "1.0.0-dev",
   "description": "Kiln Launcher: play, configure and administer Enshrouded with Kiln (frontend; backend in src-tauri/)",
   "license": "MIT",
   "type": "module",

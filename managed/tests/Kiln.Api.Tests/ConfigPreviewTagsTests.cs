@@ -118,7 +118,7 @@ public sealed class PreviewBadConfig
 public sealed class ConfigPreviewTagsTests : KilnTest
 {
     [Fact]
-    public void Preview_metadata_is_additive_experimental_and_keeps_ConfigEntry_shape()
+    public void Preview_metadata_is_additive_and_keeps_ConfigEntry_shape()
     {
         // Shipped 11-parameter constructor and Deconstruct stay intact
         Assert.Single(typeof(ConfigEntry).GetConstructors(), c => c.GetParameters().Length == 11);
@@ -136,7 +136,7 @@ public sealed class ConfigPreviewTagsTests : KilnTest
                      typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.Preview))!,
                      typeof(ConfigEntry).GetMethod(nameof(ConfigEntry.PreviewFor))!,
                  })
-            Assert.Equal("KILNX033", m.GetCustomAttribute<ExperimentalAttribute>()?.DiagnosticId);
+            Assert.Null(m.GetCustomAttribute<ExperimentalAttribute>());  // normal API since 1.0
 
         Assert.Null(typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.OptionPreviews)));
         Assert.NotNull(typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.OptionPreviews), BindingFlags.Instance | BindingFlags.NonPublic));

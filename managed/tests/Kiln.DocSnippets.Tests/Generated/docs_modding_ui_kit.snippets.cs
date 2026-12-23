@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_ui_kit_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 47 "docs/kiln/modding/ui-kit.md"
+#line 41 "docs/kiln/modding/ui-kit.md"
 private readonly UiKit _kit = new();
 
 void Draw(UiDraw ui)
@@ -36,7 +36,7 @@ namespace DocSnippets.docs_modding_ui_kit_2
     {
         public void DrawStation()
         {
-#line 106 "docs/kiln/modding/ui-kit.md"
+#line 100 "docs/kiln/modding/ui-kit.md"
 var top = k.InspectorTop(info, picture, "Station", station.Name);
 var foot = k.InspectorFootBottom(info);
 var x0 = info.X + k.U(35);
@@ -72,7 +72,7 @@ namespace DocSnippets.docs_modding_ui_kit_3
         public async Task Run()
         {
             string _term = "";
-#line 128 "docs/kiln/modding/ui-kit.md"
+#line 122 "docs/kiln/modding/ui-kit.md"
 var (search, list, foot) = k.BookLayout(book);
 ui.PlaceNextWidget(search.X, search.Y, search.X + search.Width, search.Y + search.Height);
 if (ui.SearchField("##ledger.search", ref _term, "Search your stock")) _rows.ScrollToTop();
@@ -121,7 +121,7 @@ namespace DocSnippets.docs_modding_ui_kit_4
         public async Task Run()
         {
             int _chosen = -1;
-#line 174 "docs/kiln/modding/ui-kit.md"
+#line 168 "docs/kiln/modding/ui-kit.md"
 var (clicked, item) = k.Hit("##chest" + i, x0, y, x1, y + h);
 var fill = k.Tile(x0, y, x1, y + h, i == _chosen, item);   // ground, hover, selection bar, cream fill, focus outline
 k.Text(x0 + k.U(20), y + k.U(14), chest.Name, GameTextStyle.UiSubsection, 28, fill ? UiToken.FocusInk : UiToken.Ink);
@@ -150,7 +150,7 @@ namespace DocSnippets.docs_modding_ui_kit_5
         public async Task Run()
         {
             int _chosen = -1;
-#line 193 "docs/kiln/modding/ui-kit.md"
+#line 187 "docs/kiln/modding/ui-kit.md"
 for (var i = 0; i < slots.Count; i++)
 {
     var x = x0 + i * (side + k.U(10));
@@ -170,7 +170,7 @@ namespace DocSnippets.docs_modding_ui_kit_6
     public sealed partial class Snippet { ItemId _tracked; void Save() { } }
     public sealed partial class Snippet : Mod
     {
-#line 229 "docs/kiln/modding/ui-kit.md"
+#line 223 "docs/kiln/modding/ui-kit.md"
 private readonly UiItemPicker _picker = new() { Filter = i => i.Category is ItemCategory.Materials or ItemCategory.Consumables };
 
 private void DrawPick(UiDraw ui)
@@ -200,7 +200,7 @@ namespace DocSnippets.docs_modding_ui_kit_7
         {
             long _target = 1;
             bool _dirty = false;
-#line 254 "docs/kiln/modding/ui-kit.md"
+#line 248 "docs/kiln/modding/ui-kit.md"
 if (k.Stepper("ledger.target", x, y, ref _target, 1, 1_000_000, new UiStepperOptions { Tip = "The stock to keep", Compact = true }))
     _dirty = true;
 var s = k.LastStepper;                                   // its rectangle, for what goes beside it
@@ -224,7 +224,7 @@ namespace DocSnippets.docs_modding_ui_kit_8
     {
         public async Task Run()
         {
-#line 272 "docs/kiln/modding/ui-kit.md"
+#line 266 "docs/kiln/modding/ui-kit.md"
 var (barW, _) = ui.MeasureHintBar(Foot);
 float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
 var barX = Math.Max(foot.X, right - barW);

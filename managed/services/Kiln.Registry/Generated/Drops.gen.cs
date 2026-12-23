@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the drops registry. The game's drop tables (default inventories): what a container, an enemy or a plant gives, with counts and chances.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/drops.md")]
 public sealed partial class DropTableEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -29,7 +28,6 @@ public sealed partial class DropTableEntry : IRegistryEntry
 }
 
 /// <summary>How many of the item the entry gives: a number from min to max.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/drops.md")]
 public sealed partial class DropEntryCount
 {
     private readonly IRegistryCells _c;
@@ -46,7 +44,6 @@ public sealed partial class DropEntryCount
 }
 
 /// <summary>The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended. Index i in a field path (entries[3].chance) is that order. Game tables keep their stacks (their items and order); a mod's own added table may clear or replace its copied stacks at GameStart before appending its own.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/drops.md")]
 public sealed partial class DropEntry
 {
     private readonly IRegistryCells _c;

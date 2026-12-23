@@ -8,7 +8,6 @@ namespace Kiln;
 
 /// <summary>The Gate's keys of a player: the character a <c>playerState</c> value belongs to, and the player's inventories
 /// for <c>inventoryState</c>.</summary>
-[Experimental("KILNX032")]
 public static class PlayerKeys
 {
     /// <summary>The <c>playerState</c> key of a character (<c>playerState[c:..]</c>): its values follow the character, also

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>What Kiln draws over or into this client's frames (kiln.ui: outlines of entities in the game's own highlight, the overlay, the graphics tools and the upscaler behind the game's FSR 3 option, the main menu's Kiln line and page). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localRender: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalRender
 {
     /// <summary>The registry's name: <c>localRender</c>.</summary>

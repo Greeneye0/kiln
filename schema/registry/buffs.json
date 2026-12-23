@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "buffs",
   "typeName": "Buff",
-  "version": "0.1.2",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts, and (raw, for power users) every config it carries by id.",
   "ids": {
     "game": "game:buff_<its 32-bit buff id as 8 hex digits>",

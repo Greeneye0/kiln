@@ -18,14 +18,8 @@ diamond emblem in place of a missing icon, the system font, no sound. Your windo
 
 ## Opting in
 
-`UiKit` is part of the experimental game-look surface: `[Experimental("KILNX033")]`, like the widget set. Opt in once
-in your project ([analyzers.md](analyzers.md#kilnx033)):
-
-```xml
-<PropertyGroup>
-  <NoWarn>$(NoWarn);KILNX033</NoWarn>
-</PropertyGroup>
-```
+`UiKit` is normal API since 1.0.0, like the widget set. An SDK before 1.0.0 asks for `KILNX033` in the project's `NoWarn`
+([analyzers.md](analyzers.md#kilnx033)).
 
 ## Which Kiln you need
 

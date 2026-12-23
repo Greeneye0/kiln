@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "stations",
   "typeName": "Station",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's crafting stations: the workbench, the production stations and the crafters' stations of the villagers. A recipe names its station (recipes.station), so a station's recipes are the recipes that name it.",
   "ids": {
     "game": "game:<the station's item>",

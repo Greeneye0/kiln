@@ -101,7 +101,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static CenterOf(CellPos c) -> WorldPosition` — World position of a cell's centre.
 - `static CheckPlacement(string item, WorldPosition position, Quaternion rotation) -> PlacementCheck` `0.2.45` — Places nothing: checks `item` at `position` turned by `rotation` the way the game's build cursor checks it, with the...
 - `static CheckPlacementZones(WorldPosition noBuildMin, WorldPosition noBuildMax, WorldPosition boundsMin, WorldPosition boundsMax) -> PlacementZones` `0.2.45` — The game's own placement-zone checks for a box, the two its build cursor runs before it places an item: the world's...
-- `static CheckUndo(long id, BuildHistoryOptions options) -> UndoCheckResult` `upcoming` — Whether the undo of the entry `id` (or its redo, when it is on the redo list) would be refused now, asked as the run...
+- `static CheckUndo(long id, BuildHistoryOptions options) -> UndoCheckResult` `1.0.0` — Whether the undo of the entry `id` (or its redo, when it is on the redo list) would be refused now, asked as the run...
 - `static ConfigureHistory(BuildHistoryDepth depth, string? owner = null) -> void` `0.2.44` — Sets one owner's combined retention bounds, evicting oldest entries immediately.
 - `static ConfigureJobs(BuildJobSettings settings) -> void` `0.2.44` — Changes the server-wide slice budget and tick-rate pause threshold.
 - `static CornerOf(CellPos c) -> WorldPosition` — World position of a cell's low corner.
@@ -146,9 +146,9 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static ReadInto(CellBox box, Span<Voxel> cells) -> bool` `0.2.46` — Reads the cells of a box (x fastest) into the caller's buffer, which needs room for `CellBox.Count` cells (more is...
 - `static Redo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `0.2.44` — Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
 - `static RedoHistory(string? owner = null) -> IReadOnlyList<JournalInfo>` `0.2.44` — Redo history in application order, next first.
-- `static RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `upcoming` — `Build.Redo` as `options` say; see `Build.UndoWith`.
+- `static RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.Redo` as `options` say; see `Build.UndoWith`.
 - `static Release(CellBox box) -> long` — Forgets the save regions inside a box: their terrain reverts at the next restart unless a base covers it.
-- `static ReleaseWith(CellBox box, BuildOptions options) -> BuildReleaseResult` `upcoming` — `Build.Release` that can ask protected zones first: with `BuildFlags.RespectZones` set, a zone that denies...
+- `static ReleaseWith(CellBox box, BuildOptions options) -> BuildReleaseResult` `1.0.0` — `Build.Release` that can ask protected zones first: with `BuildFlags.RespectZones` set, a zone that denies...
 - `static RemoveProp(EntityId entity, BuildOptions? options = null) -> bool` — Removes a prop (any static entity; never creatures, villagers or players).
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.
 - `static ShapeBox(ShapeOp op, BuildShape shape, double levelY = NaN) -> CellBox` — The cells a shape edit touches.
@@ -168,8 +168,8 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static TryRemoveProp(EntityId entity, BuildOptions? options = null) -> PropRemoveResult` `0.2.46` — Removes a prop as `Build.RemoveProp` does, and says why when it does not: no such prop, a `BuildEditingEvent`...
 - `static Undo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` — Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*").
 - `static UndoEntry(long id, TimeSpan? timeout = null) -> Task<UndoResult?>` — Reverts a journal entry by id.
-- `static UndoEntryWith(long id, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `upcoming` — `Build.UndoEntry` as `options` say; see `Build.UndoWith`.
-- `static UndoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `upcoming` — `Build.Undo` as `options` say: asking protected zones and player bases first, and stopped by their token.
+- `static UndoEntryWith(long id, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.UndoEntry` as `options` say; see `Build.UndoWith`.
+- `static UndoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.Undo` as `options` say: asking protected zones and player bases first, and stopped by their token.
 - `static WasPlaced(string key) -> bool` — Whether the calling mod placed `key` in this world.
 - `static Write(CellBox box, ReadOnlySpan<Voxel> cells, BuildOptions? options = null, ReadOnlySpan<bool> mask = default(ReadOnlySpan<bool>)) -> BuildResult` — Writes exact cells (x fastest) through the game's block writer.
 - `static WriteAsync(CellBox box, Voxel[] cells, BuildOptions? options = null, bool[]? mask = null) -> Task<BuildResult>` — Loads the tiles, then `Build.Write`s.
@@ -194,7 +194,7 @@ enum: Air, Terrain, Building
 - `PropsPlaced { get; } -> IReadOnlyList<EntityId>` — The props the edit placed.
 - `PropsRemoved { get; } -> IReadOnlyList<EntityId>` — The props the edit removed.
 - `Result { get; } -> BuildResult?` — The voxel part (null for prop-only edits).
-- `ReversedId { get; } -> long` `upcoming` — For `BuildEditKind.Undo` and `BuildEditKind.Redo`, the history entry that was undone or redone (`JournalInfo.Id`...
+- `ReversedId { get; } -> long` `1.0.0` — For `BuildEditKind.Undo` and `BuildEditKind.Redo`, the history entry that was undone or redone (`JournalInfo.Id`...
 
 ## BuildEditingEvent — Posted before a Kiln edit (managed API, schematics, commands) changes the world.
 - `Actor { get; } -> EntityId` — The player the edit is for, or none (Kiln itself).
@@ -221,7 +221,7 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 - `DisplayName { get; } -> string` — Never-null human-readable name.
 - `Entries { get; init; } -> int` — Maximum entries (default 64).
 
-## BuildHistoryOptions `upcoming` — How one undo or redo goes: `Build.UndoWith`, `Build.RedoWith`, `Build.UndoEntryWith` and `Build.CheckUndo`.
+## BuildHistoryOptions `1.0.0` — How one undo or redo goes: `Build.UndoWith`, `Build.RedoWith`, `Build.UndoEntryWith` and `Build.CheckUndo`.
 - `Actor { get; init; } -> EntityId` — The player it is for: whom `BuildHistoryOptions.RespectZones` asks the zones about.
 - `BasePermission { get; init; } -> Func<PlayerBase, bool>?` — Asked for every player base a part of the reversal touches, as `WaterOptions.BasePermission`: false refuses with...
 - `CancellationToken { get; init; } -> CancellationToken` — Stops the reversal between two steps, on the tick.
@@ -252,7 +252,7 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 ## BuildJobResult `0.2.44` — The terminal outcome, also for a failed kernel or tile timeout (Completed never faults).
 - `BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string Reason)`
 - `Canceled { get; init; } -> bool` — Cancel was requested (also on mod unload).
-- `CellsChanged { get; init; } -> long` `upcoming` — How much the job wrote before it ended: `BuildJobProgress.CellsChanged` at that point (a throwing partial native...
+- `CellsChanged { get; init; } -> long` `1.0.0` — How much the job wrote before it ended: `BuildJobProgress.CellsChanged` at that point (a throwing partial native...
 - `DisplayName { get; } -> string` — Never-null outcome name.
 - `JournalId { get; init; } -> long` — Successful edit id, or the partial edit retained after an incomplete rollback.
 - `NotUndoable { get; init; } -> bool` — Same as `BuildJobProgress.NotUndoable`, decided when the job started.
@@ -310,7 +310,7 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 ## BuildRefusal — Why an edit changed nothing.
 enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 
-## BuildReleaseResult `upcoming` — What `Build.ReleaseWith` did.
+## BuildReleaseResult `1.0.0` — What `Build.ReleaseWith` did.
 - `BuildReleaseResult(CellBox Box, long Chunks, BuildRefusal Refusal, uint Zone)`
 - `Box { get; init; } -> CellBox` — The cells the call named.
 - `Chunks { get; init; } -> long` — The 16 m chunks released.
@@ -459,8 +459,8 @@ enum: None, PlayerTerrain, Terrain
 ## JournalInfo — One recorded edit.
 - `JournalInfo(long Id, string Owner, string Label, BuildEditKind Kind, DateTimeOffset At, long Cells, int PropsPlaced, int PropsRemoved)`
 - `At { get; init; } -> DateTimeOffset` — When the edit started.
-- `Box { get; init; } -> CellBox?` `upcoming` — The box round everything in `JournalInfo.Boxes`, so it may cover ground the entry never touched; null when the entry...
-- `Boxes { get; init; } -> IReadOnlyList<CellBox>` `upcoming` — Boxes that together cover everything the entry changes: the cells, the water and the cell of each prop, and little else.
+- `Box { get; init; } -> CellBox?` `1.0.0` — The box round everything in `JournalInfo.Boxes`, so it may cover ground the entry never touched; null when the entry...
+- `Boxes { get; init; } -> IReadOnlyList<CellBox>` `1.0.0` — Boxes that together cover everything the entry changes: the cells, the water and the cell of each prop, and little else.
 - `Cells { get; init; } -> long` — Recorded cells.
 - `Id { get; init; } -> long` — The entry's id.
 - `Kind { get; init; } -> BuildEditKind` — The edit kind.
@@ -632,7 +632,7 @@ enum: None, Placed, Altar, Saved
 - `Undecided { get; init; } -> int` — Candidates whose requested extent could neither match nor be ruled out.
 
 ## PropRemoveRefusal `0.2.46` — Why `Build.TryRemoveProp` did not remove a prop.
-enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable, Zone `upcoming`
+enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable, Zone `1.0.0`
 
 ## PropRemoveResult `0.2.46` — What `Build.TryRemoveProp` did.
 - `PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal, PlacedProp? Prop, int FilledSlots)`
@@ -643,7 +643,7 @@ enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable, Zone `upcoming`
 - `Prop { get; init; } -> PlacedProp?` — The prop as it was read right before the removal (removed or left); null with `PropRemoveRefusal.NotFound` when no...
 - `Reason { get; } -> string?` — Why the prop was not removed, in words (`PropRemoveResult.Refusal` is the code); null when `PropRemoveResult.Ok`.
 - `Refusal { get; init; } -> PropRemoveRefusal` — Why the prop is still there; `PropRemoveRefusal.None` when it was removed.
-- `Zone { get; init; } -> uint` `upcoming` — With `PropRemoveRefusal.Zone`: the denying zone, `UInt32.MaxValue` when the zones could not be checked; otherwise 0.
+- `Zone { get; init; } -> uint` `1.0.0` — With `PropRemoveRefusal.Zone`: the denying zone, `UInt32.MaxValue` when the zones could not be checked; otherwise 0.
 
 ## Schematic — A captured region: cells (x fastest, then y, then z) and props.
 - `Schematic(int sizeX, int sizeY, int sizeZ, Voxel[] cells, IReadOnlyList<SchematicProp>? props = null, CellPos? anchor = null, double cellSize = 0.5)` — Builds a schematic from cells (x fastest, then y, then z).
@@ -790,7 +790,7 @@ enum: UntouchedAir, Excluded, Clearance, Structure, Support
 enum: Once, Command, Event
 
 ## StructureRefusal `0.2.44` — Why a data-pack structure was not placed (`StructureResult.Refusal`).
-enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed, ModUnloaded `upcoming`
+enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed, ModUnloaded `1.0.0`
 
 ## StructureResult `0.2.44` — What placing a data-pack structure did (`Build.PlaceStructure`, `Build.RaiseStructureEvent`).
 - `AlreadyPlaced { get; } -> bool` — Its mod had placed it in this world already (once per world), so nothing was placed now.
@@ -803,7 +803,7 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `Record { get; } -> PlaceOnceRecord?` — The once-per-world record: the new one when `StructureResult.Placed`, the earlier one when...
 - `Refusal { get; } -> StructureRefusal` — Why it was not placed; `StructureRefusal.None` when `StructureResult.Ok`.
 
-## UndoCheckResult `upcoming` — What `Build.CheckUndo` answered.
+## UndoCheckResult `1.0.0` — What `Build.CheckUndo` answered.
 - `UndoCheckResult(long Id, bool Found, bool Redo, BuildRefusal Refusal, uint Zone, CellBox? RefusedAt)`
 - `DisplayName { get; } -> string` — The entry's label, else its number; never null or empty.
 - `Found { get; init; } -> bool` — History has the entry, on the undo or the redo list.
@@ -825,11 +825,11 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `PropsRemoved { get; init; } -> int` — Props removed by this reversal.
 - `PropsRestored { get; init; } -> int` — Props restored by this reversal.
 - `Reason { get; init; } -> string` `0.2.44` — Why `UndoResult.Complete` is false, in words (cells left alone, a prop that changed since, a prop put back without...
-- `Refusal { get; init; } -> BuildRefusal` `upcoming` — Why the reversal was refused or stopped (`BuildHistoryOptions`): `BuildRefusal.Zone`, `BuildRefusal.Base` or...
-- `RefusedAt { get; init; } -> CellBox?` `upcoming` — The box of the part that was refused; null when nothing was.
+- `Refusal { get; init; } -> BuildRefusal` `1.0.0` — Why the reversal was refused or stopped (`BuildHistoryOptions`): `BuildRefusal.Zone`, `BuildRefusal.Base` or...
+- `RefusedAt { get; init; } -> CellBox?` `1.0.0` — The box of the part that was refused; null when nothing was.
 - `WaterMissing { get; init; } -> double` `0.2.45` — Recorded full-cell volume that could not be restored after flow, drainage or a refusal.
 - `WaterRestored { get; init; } -> double` `0.2.45` — Full-cell volume restored (added or removed) by this reversal.
-- `Zone { get; init; } -> uint` `upcoming` — The denying zone (`BuildRefusal.Zone`) or the base's altar (`BuildRefusal.Base`); `UInt32.MaxValue` when the zones...
+- `Zone { get; init; } -> uint` `1.0.0` — The denying zone (`BuildRefusal.Zone`) or the base's altar (`BuildRefusal.Base`); `UInt32.MaxValue` when the zones...
 
 ## Voxel — One voxel cell as the game stores it (a 0.5 m cube on svn 1285601): `Voxel.Material` and `Voxel.Fill` 0..255 (255 = solid; values between place the surface inside the...
 - `Voxel()`

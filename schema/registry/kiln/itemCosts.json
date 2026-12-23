@@ -3,9 +3,8 @@
   "registry": "kiln:itemCosts",
   "declaredBy": "kiln",
   "typeName": "KilnItemCost",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "What Kiln's features charge in items, by the definition that names the cost: a pet definition's revive (<mod>:<pet>.revive). Read-only in this release: the features pay through kiln.item_costs with the definition's own cost.",
   "ids": {

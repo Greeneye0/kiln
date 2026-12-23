@@ -5,8 +5,8 @@
  * "<mod id>:<name>") and Kiln fields ("maxStack", "damage.fire"); Kiln maps them onto this game build and refuses, per
  * edit, what it cannot map there. This table is append-only: its existing layout and member meanings are kept from now
  * on (check header.size). Registry P2's live-change API belongs to a separate kiln.registry.live table, never this table's
- * tail. The registry schemas (registries, fields, ids) are experimental until API 1.0.0 (C#: KILNX031) and change only
- * with an id migration.
+ * tail. The registry schemas (registries, fields, ids) were experimental until API 1.0.0 and are frozen since
+ * (additive only).
  *
  * Mods: Kiln binds each owner to one mod id, the one it was made for (a Kiln mod's owner from Kiln.Host: its manifest id; a
  * native mod's: its native.json id; a plugin's: the id it was loaded under), the owner's id without its kind prefix, folded

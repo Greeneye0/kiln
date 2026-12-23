@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The game's own texts on a game client, per language and with the game's markup: a read-only view of its text tables. It belongs to the game client's own Gate and answers in the main menu and on a joined client too. A dedicated server's data has no texts: every read, write and hold there is refused. The key is a language and a page: localTexts[de-de].count, localTexts[de-de:3].texts (without a page: page 0). At most 256 language names from keys are kept while the game runs (a further one is gate:no_key). A read runs on the calling thread, and the first count, pages or texts of a language parses its whole table there (the two languages read last stay parsed). Content.TextIn, Content.TryGetTexts and Content.LoadTextsAsync read the tables on a worker and keep them: most mods use those. The Gate's instance registry localTexts: one value per language key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalTexts
 {
     /// <summary>The registry's name: <c>localTexts</c>.</summary>

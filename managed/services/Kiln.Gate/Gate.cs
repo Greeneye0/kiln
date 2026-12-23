@@ -20,7 +20,6 @@ namespace Kiln;
 /// <para>A mod built with the Gate's SDK is generation 1: its relative writes and registry edits stack on the value beneath
 /// them. A mod built before it keeps the game's value as its base (its numbers stay what they were).</para>
 /// </remarks>
-[Experimental("KILNX032")]
 public static unsafe class Gate
 {
     private static IGateBackend? _backend;
@@ -331,7 +330,6 @@ public static unsafe class Gate
 
 /// <summary>A read lease on a world's live state: component bytes straight from game memory, no copies, valid until disposed
 /// (before the callback that opened it ends). Counted against the mod's frame-read budget.</summary>
-[Experimental("KILNX032")]
 public unsafe ref struct GateFrame
 {
     private readonly IGateBackend _backend;
@@ -390,7 +388,6 @@ public unsafe ref struct GateFrame
 /// <summary>The Advanced tier (the Native tier, docs/kiln/modding/tiers.md): game memory by game path, symbol or address,
 /// owned, journaled and reverted like every Gate write. Prefer a registry field: a raw place that is a Kiln field's memory is
 /// that field (refused <c>gate:raw_covered</c> when it cannot be written that way).</summary>
-[Experimental("KILNX032")]
 public static class GateRaw
 {
     /// <summary>Reads <paramref name="into"/>.Length bytes at the place (SEH-guarded; never journaled).</summary>

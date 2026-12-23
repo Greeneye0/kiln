@@ -1,14 +1,1338 @@
 #nullable enable
-[KILNX032]static Kiln.LocalAudio.NarrateVoiceover(Kiln.GateKey key, string! line, long? nameLoca = null, long? descriptionLoca = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.LocalAudio.PlayVoiceover(Kiln.GateKey key, string! line, long? speaker = null, System.Numerics.Vector3? at = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.LocalMarkers.SetMarker(Kiln.GateKey key, string! keyArgument, System.Numerics.Vector3 position, string! text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.LocalUi.RemoveProvider(Kiln.GateKey key, string! handle) -> Kiln.GateAction!
-[KILNX032]static Kiln.LocalUi.SetGemForgeSockets(Kiln.GateKey key, long categories) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerMarkers.SendMarker(Kiln.GateKey key, string! keyArgument, System.Numerics.Vector3 position, string! text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null) -> Kiln.GateAction!
-[KILNX032]Kiln.GateHold.Active.get -> bool
-[KILNX032]Kiln.GateHold.Field.get -> string!
-[KILNX032]Kiln.GateHold.Key.get -> Kiln.GateKey
-[KILNX032]Kiln.GateHold.Kind.get -> Kiln.GateHoldKind
-[KILNX032]Kiln.GateHold.Max.get -> Kiln.GateValue
-[KILNX032]Kiln.GateHold.Value.get -> Kiln.GateValue
-[KILNX032]static Kiln.Gate.HoldRange<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T min, T max, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!
+static Kiln.LocalAudio.NarrateVoiceover(Kiln.GateKey key, string! line, long? nameLoca = null, long? descriptionLoca = null) -> Kiln.GateAction!
+static Kiln.LocalAudio.PlayVoiceover(Kiln.GateKey key, string! line, long? speaker = null, System.Numerics.Vector3? at = null) -> Kiln.GateAction!
+static Kiln.LocalMarkers.SetMarker(Kiln.GateKey key, string! keyArgument, System.Numerics.Vector3 position, string! text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null) -> Kiln.GateAction!
+static Kiln.LocalUi.RemoveProvider(Kiln.GateKey key, string! handle) -> Kiln.GateAction!
+static Kiln.LocalUi.SetGemForgeSockets(Kiln.GateKey key, long categories) -> Kiln.GateAction!
+static Kiln.PlayerMarkers.SendMarker(Kiln.GateKey key, string! keyArgument, System.Numerics.Vector3 position, string! text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null) -> Kiln.GateAction!
+Kiln.GateHold.Active.get -> bool
+Kiln.GateHold.Field.get -> string!
+Kiln.GateHold.Key.get -> Kiln.GateKey
+Kiln.GateHold.Kind.get -> Kiln.GateHoldKind
+Kiln.GateHold.Max.get -> Kiln.GateValue
+Kiln.GateHold.Value.get -> Kiln.GateValue
+static Kiln.Gate.HoldRange<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T min, T max, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!
+*REMOVED*[KILNX032]Kiln.AssetRegistry
+Kiln.AssetRegistry
+*REMOVED*[KILNX032]Kiln.CharacterState
+Kiln.CharacterState
+*REMOVED*[KILNX032]Kiln.CharacterState.Attributes
+Kiln.CharacterState.Attributes
+*REMOVED*[KILNX032]Kiln.CharacterState.Rules
+Kiln.CharacterState.Rules
+*REMOVED*[KILNX032]Kiln.ClientSkillCache
+Kiln.ClientSkillCache
+*REMOVED*[KILNX032]Kiln.ClientStationCache
+Kiln.ClientStationCache
+*REMOVED*[KILNX032]Kiln.CreatureState
+Kiln.CreatureState
+*REMOVED*[KILNX032]Kiln.CreatureState.Attributes
+Kiln.CreatureState.Attributes
+*REMOVED*[KILNX032]Kiln.CreatureState.DeathLoot
+Kiln.CreatureState.DeathLoot
+*REMOVED*[KILNX032]Kiln.CreatureState.Relations
+Kiln.CreatureState.Relations
+*REMOVED*[KILNX032]Kiln.CreatureState.Resist
+Kiln.CreatureState.Resist
+*REMOVED*[KILNX032]Kiln.FrameState
+Kiln.FrameState
+*REMOVED*[KILNX032]Kiln.FrameState.Ai
+Kiln.FrameState.Ai
+*REMOVED*[KILNX032]Kiln.FrameState.Transform
+Kiln.FrameState.Transform
+*REMOVED*[KILNX032]Kiln.FrameState.Transform.Position
+Kiln.FrameState.Transform.Position
+*REMOVED*[KILNX032]Kiln.FrameState.Transform.Scale
+Kiln.FrameState.Transform.Scale
+*REMOVED*[KILNX032]Kiln.Gate
+Kiln.Gate
+*REMOVED*[KILNX032]Kiln.GateAction
+Kiln.GateAction
+*REMOVED*[KILNX032]Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
+Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
+*REMOVED*[KILNX032]Kiln.GateAction.Arguments.get -> string!
+Kiln.GateAction.Arguments.get -> string!
+*REMOVED*[KILNX032]Kiln.GateAction.Arguments.init -> void
+Kiln.GateAction.Arguments.init -> void
+*REMOVED*[KILNX032]Kiln.GateAction.Deconstruct(out string! Ref, out string! Arguments) -> void
+Kiln.GateAction.Deconstruct(out string! Ref, out string! Arguments) -> void
+*REMOVED*[KILNX032]Kiln.GateAction.Equals(Kiln.GateAction? other) -> bool
+Kiln.GateAction.Equals(Kiln.GateAction? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateAction.GateAction(string! Ref, string! Arguments) -> void
+Kiln.GateAction.GateAction(string! Ref, string! Arguments) -> void
+*REMOVED*[KILNX032]Kiln.GateAction.Ref.get -> string!
+Kiln.GateAction.Ref.get -> string!
+*REMOVED*[KILNX032]Kiln.GateAction.Ref.init -> void
+Kiln.GateAction.Ref.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg
+Kiln.GateActionArg
+*REMOVED*[KILNX032]Kiln.GateActionArg.<Clone>$() -> Kiln.GateActionArg!
+Kiln.GateActionArg.<Clone>$() -> Kiln.GateActionArg!
+*REMOVED*[KILNX032]Kiln.GateActionArg.Deconstruct(out string! Name, out Kiln.GateArgType Type, out bool Required, out double? Min, out double? Max, out System.Collections.Generic.IReadOnlyList<string!>! Values, out string! Doc) -> void
+Kiln.GateActionArg.Deconstruct(out string! Name, out Kiln.GateArgType Type, out bool Required, out double? Min, out double? Max, out System.Collections.Generic.IReadOnlyList<string!>! Values, out string! Doc) -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Doc.get -> string!
+Kiln.GateActionArg.Doc.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionArg.Doc.init -> void
+Kiln.GateActionArg.Doc.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Equals(Kiln.GateActionArg? other) -> bool
+Kiln.GateActionArg.Equals(Kiln.GateActionArg? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateActionArg.GateActionArg(string! Name, Kiln.GateArgType Type, bool Required, double? Min, double? Max, System.Collections.Generic.IReadOnlyList<string!>! Values, string! Doc) -> void
+Kiln.GateActionArg.GateActionArg(string! Name, Kiln.GateArgType Type, bool Required, double? Min, double? Max, System.Collections.Generic.IReadOnlyList<string!>! Values, string! Doc) -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Max.get -> double?
+Kiln.GateActionArg.Max.get -> double?
+*REMOVED*[KILNX032]Kiln.GateActionArg.Max.init -> void
+Kiln.GateActionArg.Max.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Min.get -> double?
+Kiln.GateActionArg.Min.get -> double?
+*REMOVED*[KILNX032]Kiln.GateActionArg.Min.init -> void
+Kiln.GateActionArg.Min.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Name.get -> string!
+Kiln.GateActionArg.Name.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionArg.Name.init -> void
+Kiln.GateActionArg.Name.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Required.get -> bool
+Kiln.GateActionArg.Required.get -> bool
+*REMOVED*[KILNX032]Kiln.GateActionArg.Required.init -> void
+Kiln.GateActionArg.Required.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Type.get -> Kiln.GateArgType
+Kiln.GateActionArg.Type.get -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateActionArg.Type.init -> void
+Kiln.GateActionArg.Type.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionArg.Values.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.GateActionArg.Values.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX032]Kiln.GateActionArg.Values.init -> void
+Kiln.GateActionArg.Values.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo
+Kiln.GateActionInfo
+*REMOVED*[KILNX032]Kiln.GateActionInfo.<Clone>$() -> Kiln.GateActionInfo!
+Kiln.GateActionInfo.<Clone>$() -> Kiln.GateActionInfo!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Action.get -> string!
+Kiln.GateActionInfo.Action.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Action.init -> void
+Kiln.GateActionInfo.Action.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Arguments.get -> System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>!
+Kiln.GateActionInfo.Arguments.get -> System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Arguments.init -> void
+Kiln.GateActionInfo.Arguments.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.ClientOwned.get -> bool
+Kiln.GateActionInfo.ClientOwned.get -> bool
+*REMOVED*[KILNX032]Kiln.GateActionInfo.ClientOwned.init -> void
+Kiln.GateActionInfo.ClientOwned.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Deconstruct(out string! Name, out string! Registry, out string! Action, out Kiln.GateKeyKind Key, out bool ClientOwned, out bool Pending, out string! Receipt, out System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>! Arguments, out string! Doc) -> void
+Kiln.GateActionInfo.Deconstruct(out string! Name, out string! Registry, out string! Action, out Kiln.GateKeyKind Key, out bool ClientOwned, out bool Pending, out string! Receipt, out System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>! Arguments, out string! Doc) -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Doc.get -> string!
+Kiln.GateActionInfo.Doc.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Doc.init -> void
+Kiln.GateActionInfo.Doc.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Equals(Kiln.GateActionInfo? other) -> bool
+Kiln.GateActionInfo.Equals(Kiln.GateActionInfo? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateActionInfo.GateActionInfo(string! Name, string! Registry, string! Action, Kiln.GateKeyKind Key, bool ClientOwned, bool Pending, string! Receipt, System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>! Arguments, string! Doc) -> void
+Kiln.GateActionInfo.GateActionInfo(string! Name, string! Registry, string! Action, Kiln.GateKeyKind Key, bool ClientOwned, bool Pending, string! Receipt, System.Collections.Generic.IReadOnlyList<Kiln.GateActionArg!>! Arguments, string! Doc) -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Key.get -> Kiln.GateKeyKind
+Kiln.GateActionInfo.Key.get -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Key.init -> void
+Kiln.GateActionInfo.Key.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Name.get -> string!
+Kiln.GateActionInfo.Name.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Name.init -> void
+Kiln.GateActionInfo.Name.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Pending.get -> bool
+Kiln.GateActionInfo.Pending.get -> bool
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Pending.init -> void
+Kiln.GateActionInfo.Pending.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Proven.get -> bool
+Kiln.GateActionInfo.Proven.get -> bool
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Reason.get -> string?
+Kiln.GateActionInfo.Reason.get -> string?
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Reason.init -> void
+Kiln.GateActionInfo.Reason.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Receipt.get -> string!
+Kiln.GateActionInfo.Receipt.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Receipt.init -> void
+Kiln.GateActionInfo.Receipt.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.RefOf(Kiln.GateKey key) -> string!
+Kiln.GateActionInfo.RefOf(Kiln.GateKey key) -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Registry.get -> string!
+Kiln.GateActionInfo.Registry.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.Registry.init -> void
+Kiln.GateActionInfo.Registry.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionInfo.State.get -> string!
+Kiln.GateActionInfo.State.get -> string!
+*REMOVED*[KILNX032]Kiln.GateActionInfo.State.init -> void
+Kiln.GateActionInfo.State.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionResult
+Kiln.GateActionResult
+*REMOVED*[KILNX032]Kiln.GateActionResult.<Clone>$() -> Kiln.GateActionResult!
+Kiln.GateActionResult.<Clone>$() -> Kiln.GateActionResult!
+*REMOVED*[KILNX032]Kiln.GateActionResult.Deconstruct(out Kiln.GateResult! Result, out string? Receipt) -> void
+Kiln.GateActionResult.Deconstruct(out Kiln.GateResult! Result, out string? Receipt) -> void
+*REMOVED*[KILNX032]Kiln.GateActionResult.Equals(Kiln.GateActionResult? other) -> bool
+Kiln.GateActionResult.Equals(Kiln.GateActionResult? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateActionResult.GateActionResult(Kiln.GateResult! Result, string? Receipt) -> void
+Kiln.GateActionResult.GateActionResult(Kiln.GateResult! Result, string? Receipt) -> void
+*REMOVED*[KILNX032]Kiln.GateActionResult.Get(string! name) -> string?
+Kiln.GateActionResult.Get(string! name) -> string?
+*REMOVED*[KILNX032]Kiln.GateActionResult.Ok.get -> bool
+Kiln.GateActionResult.Ok.get -> bool
+*REMOVED*[KILNX032]Kiln.GateActionResult.Reason.get -> string?
+Kiln.GateActionResult.Reason.get -> string?
+*REMOVED*[KILNX032]Kiln.GateActionResult.Receipt.get -> string?
+Kiln.GateActionResult.Receipt.get -> string?
+*REMOVED*[KILNX032]Kiln.GateActionResult.Receipt.init -> void
+Kiln.GateActionResult.Receipt.init -> void
+*REMOVED*[KILNX032]Kiln.GateActionResult.Result.get -> Kiln.GateResult!
+Kiln.GateActionResult.Result.get -> Kiln.GateResult!
+*REMOVED*[KILNX032]Kiln.GateActionResult.Result.init -> void
+Kiln.GateActionResult.Result.init -> void
+*REMOVED*[KILNX032]Kiln.GateActions
+Kiln.GateActions
+*REMOVED*[KILNX032]Kiln.GateArgType
+Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Bool = 3 -> Kiln.GateArgType
+Kiln.GateArgType.Bool = 3 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Enum = 8 -> Kiln.GateArgType
+Kiln.GateArgType.Enum = 8 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Id = 5 -> Kiln.GateArgType
+Kiln.GateArgType.Id = 5 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Int = 2 -> Kiln.GateArgType
+Kiln.GateArgType.Int = 2 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Json = 9 -> Kiln.GateArgType
+Kiln.GateArgType.Json = 9 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Key = 6 -> Kiln.GateArgType
+Kiln.GateArgType.Key = 6 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Number = 1 -> Kiln.GateArgType
+Kiln.GateArgType.Number = 1 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.String = 4 -> Kiln.GateArgType
+Kiln.GateArgType.String = 4 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgType.Vec3 = 7 -> Kiln.GateArgType
+Kiln.GateArgType.Vec3 = 7 -> Kiln.GateArgType
+*REMOVED*[KILNX032]Kiln.GateArgs
+Kiln.GateArgs
+*REMOVED*[KILNX032]Kiln.GateArgs.GateArgs() -> void
+Kiln.GateArgs.GateArgs() -> void
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, Kiln.GateKey key) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, Kiln.GateKey key) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, bool value) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, bool value) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, double value) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, double value) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, double x, double y, double z) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, double x, double y, double z) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, int value) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, int value) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, long value) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, long value) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.Set(string! name, string? value) -> Kiln.GateArgs!
+Kiln.GateArgs.Set(string! name, string? value) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateArgs.SetJson(string! name, string! json) -> Kiln.GateArgs!
+Kiln.GateArgs.SetJson(string! name, string! json) -> Kiln.GateArgs!
+*REMOVED*[KILNX032]Kiln.GateCadence
+Kiln.GateCadence
+*REMOVED*[KILNX032]Kiln.GateCadence.Change = 2 -> Kiln.GateCadence
+Kiln.GateCadence.Change = 2 -> Kiln.GateCadence
+*REMOVED*[KILNX032]Kiln.GateCadence.Default = 0 -> Kiln.GateCadence
+Kiln.GateCadence.Default = 0 -> Kiln.GateCadence
+*REMOVED*[KILNX032]Kiln.GateCadence.Inline = 3 -> Kiln.GateCadence
+Kiln.GateCadence.Inline = 3 -> Kiln.GateCadence
+*REMOVED*[KILNX032]Kiln.GateCadence.Step = 1 -> Kiln.GateCadence
+Kiln.GateCadence.Step = 1 -> Kiln.GateCadence
+*REMOVED*[KILNX032]Kiln.GateField<T>
+Kiln.GateField<T>
+*REMOVED*[KILNX032]Kiln.GateField<T>.GateField(string! registry, string! name, Kiln.GateSpace space = Kiln.GateSpace.Instance) -> void
+Kiln.GateField<T>.GateField(string! registry, string! name, Kiln.GateSpace space = Kiln.GateSpace.Instance) -> void
+*REMOVED*[KILNX032]Kiln.GateField<T>.Name.get -> string!
+Kiln.GateField<T>.Name.get -> string!
+*REMOVED*[KILNX032]Kiln.GateField<T>.RefOf(Kiln.GateKey key) -> string!
+Kiln.GateField<T>.RefOf(Kiln.GateKey key) -> string!
+*REMOVED*[KILNX032]Kiln.GateField<T>.Registry.get -> string!
+Kiln.GateField<T>.Registry.get -> string!
+*REMOVED*[KILNX032]Kiln.GateField<T>.Space.get -> Kiln.GateSpace
+Kiln.GateField<T>.Space.get -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateFrame
+Kiln.GateFrame
+*REMOVED*[KILNX032]Kiln.GateFrame.Component(Kiln.EntityId entity, uint componentHash) -> System.ReadOnlySpan<byte>
+Kiln.GateFrame.Component(Kiln.EntityId entity, uint componentHash) -> System.ReadOnlySpan<byte>
+*REMOVED*[KILNX032]Kiln.GateFrame.Dispose() -> void
+Kiln.GateFrame.Dispose() -> void
+*REMOVED*[KILNX032]Kiln.GateFrame.GateFrame() -> void
+Kiln.GateFrame.GateFrame() -> void
+*REMOVED*[KILNX032]Kiln.GateFrame.Read<T>(Kiln.EntityId entity, uint componentHash) -> T
+Kiln.GateFrame.Read<T>(Kiln.EntityId entity, uint componentHash) -> T
+*REMOVED*[KILNX032]Kiln.GateFrame.ReadsLeft.get -> uint
+Kiln.GateFrame.ReadsLeft.get -> uint
+*REMOVED*[KILNX032]Kiln.GateFrame.Step.get -> ulong
+Kiln.GateFrame.Step.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateHold
+Kiln.GateHold
+*REMOVED*[KILNX032]Kiln.GateHold.Dispose() -> void
+Kiln.GateHold.Dispose() -> void
+*REMOVED*[KILNX032]Kiln.GateHold.Ok.get -> bool
+Kiln.GateHold.Ok.get -> bool
+*REMOVED*[KILNX032]Kiln.GateHold.Reason.get -> string?
+Kiln.GateHold.Reason.get -> string?
+*REMOVED*[KILNX032]Kiln.GateHold.Release(Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> bool
+Kiln.GateHold.Release(Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> bool
+*REMOVED*[KILNX032]Kiln.GateHold.Ticket.get -> Kiln.GateTicket
+Kiln.GateHold.Ticket.get -> Kiln.GateTicket
+*REMOVED*[KILNX032]Kiln.GateHoldKind
+Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.GateHoldKind.Max = 3 -> Kiln.GateHoldKind
+Kiln.GateHoldKind.Max = 3 -> Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.GateHoldKind.Min = 2 -> Kiln.GateHoldKind
+Kiln.GateHoldKind.Min = 2 -> Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.GateHoldKind.Pin = 1 -> Kiln.GateHoldKind
+Kiln.GateHoldKind.Pin = 1 -> Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.GateHoldKind.Range = 4 -> Kiln.GateHoldKind
+Kiln.GateHoldKind.Range = 4 -> Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.GateKey
+Kiln.GateKey
+*REMOVED*[KILNX032]Kiln.GateKey.A.get -> ulong
+Kiln.GateKey.A.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateKey.B.get -> ulong
+Kiln.GateKey.B.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateKey.Equals(Kiln.GateKey other) -> bool
+Kiln.GateKey.Equals(Kiln.GateKey other) -> bool
+*REMOVED*[KILNX032]Kiln.GateKey.GateKey() -> void
+Kiln.GateKey.GateKey() -> void
+*REMOVED*[KILNX032]Kiln.GateKey.Kind.get -> Kiln.GateKeyKind
+Kiln.GateKey.Kind.get -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKey.Text.get -> string?
+Kiln.GateKey.Text.get -> string?
+*REMOVED*[KILNX032]Kiln.GateKeyKind
+Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Asset = 10 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Asset = 10 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Character = 2 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Character = 2 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Entity = 1 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Entity = 1 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Event = 8 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Event = 8 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Holder = 4 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Holder = 4 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Id = 7 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Id = 7 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Item = 3 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Item = 3 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.None = 0 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.None = 0 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Pet = 6 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Pet = 6 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.Raw = 9 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.Raw = 9 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateKeyKind.World = 5 -> Kiln.GateKeyKind
+Kiln.GateKeyKind.World = 5 -> Kiln.GateKeyKind
+*REMOVED*[KILNX032]Kiln.GateOp
+Kiln.GateOp
+*REMOVED*[KILNX032]Kiln.GateOp.Add = 1 -> Kiln.GateOp
+Kiln.GateOp.Add = 1 -> Kiln.GateOp
+*REMOVED*[KILNX032]Kiln.GateOp.Mul = 2 -> Kiln.GateOp
+Kiln.GateOp.Mul = 2 -> Kiln.GateOp
+*REMOVED*[KILNX032]Kiln.GateOp.Set = 0 -> Kiln.GateOp
+Kiln.GateOp.Set = 0 -> Kiln.GateOp
+*REMOVED*[KILNX032]Kiln.GateOutcome
+Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Applied = 1 -> Kiln.GateOutcome
+Kiln.GateOutcome.Applied = 1 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Clamped = 2 -> Kiln.GateOutcome
+Kiln.GateOutcome.Clamped = 2 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Dropped = 4 -> Kiln.GateOutcome
+Kiln.GateOutcome.Dropped = 4 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Pending = 5 -> Kiln.GateOutcome
+Kiln.GateOutcome.Pending = 5 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Queued = 0 -> Kiln.GateOutcome
+Kiln.GateOutcome.Queued = 0 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Refused = 3 -> Kiln.GateOutcome
+Kiln.GateOutcome.Refused = 3 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateOutcome.Uncertain = 6 -> Kiln.GateOutcome
+Kiln.GateOutcome.Uncertain = 6 -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateRaw
+Kiln.GateRaw
+*REMOVED*[KILNX032]Kiln.GateRawRef
+Kiln.GateRawRef
+*REMOVED*[KILNX032]Kiln.GateRawRef.Deconstruct(out string! Text) -> void
+Kiln.GateRawRef.Deconstruct(out string! Text) -> void
+*REMOVED*[KILNX032]Kiln.GateRawRef.Equals(Kiln.GateRawRef other) -> bool
+Kiln.GateRawRef.Equals(Kiln.GateRawRef other) -> bool
+*REMOVED*[KILNX032]Kiln.GateRawRef.GateRawRef() -> void
+Kiln.GateRawRef.GateRawRef() -> void
+*REMOVED*[KILNX032]Kiln.GateRawRef.GateRawRef(string! Text) -> void
+Kiln.GateRawRef.GateRawRef(string! Text) -> void
+*REMOVED*[KILNX032]Kiln.GateRawRef.Text.get -> string!
+Kiln.GateRawRef.Text.get -> string!
+*REMOVED*[KILNX032]Kiln.GateRawRef.Text.init -> void
+Kiln.GateRawRef.Text.init -> void
+*REMOVED*[KILNX032]Kiln.GateRemoval
+Kiln.GateRemoval
+*REMOVED*[KILNX032]Kiln.GateRemoval.Default = 0 -> Kiln.GateRemoval
+Kiln.GateRemoval.Default = 0 -> Kiln.GateRemoval
+*REMOVED*[KILNX032]Kiln.GateRemoval.Keep = 2 -> Kiln.GateRemoval
+Kiln.GateRemoval.Keep = 2 -> Kiln.GateRemoval
+*REMOVED*[KILNX032]Kiln.GateRemoval.Revert = 1 -> Kiln.GateRemoval
+Kiln.GateRemoval.Revert = 1 -> Kiln.GateRemoval
+*REMOVED*[KILNX032]Kiln.GateReport
+Kiln.GateReport
+*REMOVED*[KILNX032]Kiln.GateReport.<Clone>$() -> Kiln.GateReport!
+Kiln.GateReport.<Clone>$() -> Kiln.GateReport!
+*REMOVED*[KILNX032]Kiln.GateReport.Deconstruct(out string! Json) -> void
+Kiln.GateReport.Deconstruct(out string! Json) -> void
+*REMOVED*[KILNX032]Kiln.GateReport.Equals(Kiln.GateReport? other) -> bool
+Kiln.GateReport.Equals(Kiln.GateReport? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateReport.GateReport(string! Json) -> void
+Kiln.GateReport.GateReport(string! Json) -> void
+*REMOVED*[KILNX032]Kiln.GateReport.Json.get -> string!
+Kiln.GateReport.Json.get -> string!
+*REMOVED*[KILNX032]Kiln.GateReport.Json.init -> void
+Kiln.GateReport.Json.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult
+Kiln.GateResult
+*REMOVED*[KILNX032]Kiln.GateResult.<Clone>$() -> Kiln.GateResult!
+Kiln.GateResult.<Clone>$() -> Kiln.GateResult!
+*REMOVED*[KILNX032]Kiln.GateResult.After.get -> Kiln.GateValue
+Kiln.GateResult.After.get -> Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.GateResult.After.init -> void
+Kiln.GateResult.After.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Before.get -> Kiln.GateValue
+Kiln.GateResult.Before.get -> Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.GateResult.Before.init -> void
+Kiln.GateResult.Before.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Deconstruct(out Kiln.GateOutcome Outcome, out ulong Ticket, out ulong Step, out Kiln.GateValue Before, out Kiln.GateValue After, out string! Reason) -> void
+Kiln.GateResult.Deconstruct(out Kiln.GateOutcome Outcome, out ulong Ticket, out ulong Step, out Kiln.GateValue Before, out Kiln.GateValue After, out string! Reason) -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Equals(Kiln.GateResult? other) -> bool
+Kiln.GateResult.Equals(Kiln.GateResult? other) -> bool
+*REMOVED*[KILNX032]Kiln.GateResult.GateResult(Kiln.GateOutcome Outcome, ulong Ticket, ulong Step, Kiln.GateValue Before, Kiln.GateValue After, string! Reason) -> void
+Kiln.GateResult.GateResult(Kiln.GateOutcome Outcome, ulong Ticket, ulong Step, Kiln.GateValue Before, Kiln.GateValue After, string! Reason) -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Ok.get -> bool
+Kiln.GateResult.Ok.get -> bool
+*REMOVED*[KILNX032]Kiln.GateResult.Outcome.get -> Kiln.GateOutcome
+Kiln.GateResult.Outcome.get -> Kiln.GateOutcome
+*REMOVED*[KILNX032]Kiln.GateResult.Outcome.init -> void
+Kiln.GateResult.Outcome.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Reason.get -> string!
+Kiln.GateResult.Reason.get -> string!
+*REMOVED*[KILNX032]Kiln.GateResult.Reason.init -> void
+Kiln.GateResult.Reason.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.SameTurn.get -> bool
+Kiln.GateResult.SameTurn.get -> bool
+*REMOVED*[KILNX032]Kiln.GateResult.SameTurn.init -> void
+Kiln.GateResult.SameTurn.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Step.get -> ulong
+Kiln.GateResult.Step.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateResult.Step.init -> void
+Kiln.GateResult.Step.init -> void
+*REMOVED*[KILNX032]Kiln.GateResult.Ticket.get -> ulong
+Kiln.GateResult.Ticket.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateResult.Ticket.init -> void
+Kiln.GateResult.Ticket.init -> void
+*REMOVED*[KILNX032]Kiln.GateSpace
+Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Asset = 6 -> Kiln.GateSpace
+Kiln.GateSpace.Asset = 6 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Declared = 7 -> Kiln.GateSpace
+Kiln.GateSpace.Declared = 7 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Definitions = 1 -> Kiln.GateSpace
+Kiln.GateSpace.Definitions = 1 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Event = 4 -> Kiln.GateSpace
+Kiln.GateSpace.Event = 4 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Frame = 3 -> Kiln.GateSpace
+Kiln.GateSpace.Frame = 3 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Instance = 2 -> Kiln.GateSpace
+Kiln.GateSpace.Instance = 2 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateSpace.Raw = 5 -> Kiln.GateSpace
+Kiln.GateSpace.Raw = 5 -> Kiln.GateSpace
+*REMOVED*[KILNX032]Kiln.GateTicket
+Kiln.GateTicket
+*REMOVED*[KILNX032]Kiln.GateTicket.GateTicket() -> void
+Kiln.GateTicket.GateTicket() -> void
+*REMOVED*[KILNX032]Kiln.GateTicket.Ok.get -> bool
+Kiln.GateTicket.Ok.get -> bool
+*REMOVED*[KILNX032]Kiln.GateTicket.Poll() -> Kiln.GateResult!
+Kiln.GateTicket.Poll() -> Kiln.GateResult!
+*REMOVED*[KILNX032]Kiln.GateTicket.Reason.get -> string?
+Kiln.GateTicket.Reason.get -> string?
+*REMOVED*[KILNX032]Kiln.GateTicket.Result.get -> System.Threading.Tasks.Task<Kiln.GateResult!>!
+Kiln.GateTicket.Result.get -> System.Threading.Tasks.Task<Kiln.GateResult!>!
+*REMOVED*[KILNX032]Kiln.GateTicket.Ticket.get -> ulong
+Kiln.GateTicket.Ticket.get -> ulong
+*REMOVED*[KILNX032]Kiln.GateTransaction
+Kiln.GateTransaction
+*REMOVED*[KILNX032]Kiln.GateTransaction.Commit() -> Kiln.GateTicket
+Kiln.GateTransaction.Commit() -> Kiln.GateTicket
+*REMOVED*[KILNX032]Kiln.GateTransaction.Dispose() -> void
+Kiln.GateTransaction.Dispose() -> void
+*REMOVED*[KILNX032]Kiln.GateTransaction.Reason.get -> string?
+Kiln.GateTransaction.Reason.get -> string?
+*REMOVED*[KILNX032]Kiln.GateTransaction.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+Kiln.GateTransaction.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+*REMOVED*[KILNX032]Kiln.GateValue
+Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.GateValue.Deconstruct(out Kiln.GateValueType Type, out long Integer, out double Number) -> void
+Kiln.GateValue.Deconstruct(out Kiln.GateValueType Type, out long Integer, out double Number) -> void
+*REMOVED*[KILNX032]Kiln.GateValue.Equals(Kiln.GateValue other) -> bool
+Kiln.GateValue.Equals(Kiln.GateValue other) -> bool
+*REMOVED*[KILNX032]Kiln.GateValue.GateValue() -> void
+Kiln.GateValue.GateValue() -> void
+*REMOVED*[KILNX032]Kiln.GateValue.GateValue(Kiln.GateValueType Type, long Integer, double Number) -> void
+Kiln.GateValue.GateValue(Kiln.GateValueType Type, long Integer, double Number) -> void
+*REMOVED*[KILNX032]Kiln.GateValue.Integer.get -> long
+Kiln.GateValue.Integer.get -> long
+*REMOVED*[KILNX032]Kiln.GateValue.Integer.init -> void
+Kiln.GateValue.Integer.init -> void
+*REMOVED*[KILNX032]Kiln.GateValue.Number.get -> double
+Kiln.GateValue.Number.get -> double
+*REMOVED*[KILNX032]Kiln.GateValue.Number.init -> void
+Kiln.GateValue.Number.init -> void
+*REMOVED*[KILNX032]Kiln.GateValue.Type.get -> Kiln.GateValueType
+Kiln.GateValue.Type.get -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValue.Type.init -> void
+Kiln.GateValue.Type.init -> void
+*REMOVED*[KILNX032]Kiln.GateValueType
+Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.Bool = 1 -> Kiln.GateValueType
+Kiln.GateValueType.Bool = 1 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.Float = 3 -> Kiln.GateValueType
+Kiln.GateValueType.Float = 3 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.Guid = 5 -> Kiln.GateValueType
+Kiln.GateValueType.Guid = 5 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.Int = 2 -> Kiln.GateValueType
+Kiln.GateValueType.Int = 2 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.None = 0 -> Kiln.GateValueType
+Kiln.GateValueType.None = 0 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.GateValueType.Time = 4 -> Kiln.GateValueType
+Kiln.GateValueType.Time = 4 -> Kiln.GateValueType
+*REMOVED*[KILNX032]Kiln.InventoryState
+Kiln.InventoryState
+*REMOVED*[KILNX032]Kiln.ItemState
+Kiln.ItemState
+*REMOVED*[KILNX032]Kiln.LocalAudio
+Kiln.LocalAudio
+*REMOVED*[KILNX032]Kiln.LocalCamera
+Kiln.LocalCamera
+*REMOVED*[KILNX032]Kiln.LocalCamera.Position
+Kiln.LocalCamera.Position
+*REMOVED*[KILNX032]Kiln.LocalMap
+Kiln.LocalMap
+*REMOVED*[KILNX032]Kiln.LocalMap.Cursor
+Kiln.LocalMap.Cursor
+*REMOVED*[KILNX032]Kiln.LocalMarkers
+Kiln.LocalMarkers
+*REMOVED*[KILNX032]Kiln.LocalPlayer
+Kiln.LocalPlayer
+*REMOVED*[KILNX032]Kiln.LocalPlayer.Crosshair
+Kiln.LocalPlayer.Crosshair
+*REMOVED*[KILNX032]Kiln.LocalRender
+Kiln.LocalRender
+*REMOVED*[KILNX032]Kiln.LocalScreen
+Kiln.LocalScreen
+*REMOVED*[KILNX032]Kiln.LocalSurfaces
+Kiln.LocalSurfaces
+*REMOVED*[KILNX032]Kiln.LocalTexts
+Kiln.LocalTexts
+*REMOVED*[KILNX032]Kiln.LocalUi
+Kiln.LocalUi
+*REMOVED*[KILNX032]Kiln.PersonalPins
+Kiln.PersonalPins
+*REMOVED*[KILNX032]Kiln.PetState
+Kiln.PetState
+*REMOVED*[KILNX032]Kiln.PetState.Taming
+Kiln.PetState.Taming
+*REMOVED*[KILNX032]Kiln.PlayerAnimation
+Kiln.PlayerAnimation
+*REMOVED*[KILNX032]Kiln.PlayerCamera
+Kiln.PlayerCamera
+*REMOVED*[KILNX032]Kiln.PlayerKeys
+Kiln.PlayerKeys
+*REMOVED*[KILNX032]Kiln.PlayerMarkers
+Kiln.PlayerMarkers
+*REMOVED*[KILNX032]Kiln.WorldState
+Kiln.WorldState
+*REMOVED*[KILNX032]Kiln.WorldState.Settings
+Kiln.WorldState.Settings
+*REMOVED*[KILNX032]Kiln.WorldState.Weather
+Kiln.WorldState.Weather
+*REMOVED*[KILNX032]const Kiln.AssetRegistry.Name = "assets" -> string!
+const Kiln.AssetRegistry.Name = "assets" -> string!
+*REMOVED*[KILNX032]const Kiln.CharacterState.Name = "playerState" -> string!
+const Kiln.CharacterState.Name = "playerState" -> string!
+*REMOVED*[KILNX032]const Kiln.ClientSkillCache.Name = "clientSkills" -> string!
+const Kiln.ClientSkillCache.Name = "clientSkills" -> string!
+*REMOVED*[KILNX032]const Kiln.ClientStationCache.Name = "clientStations" -> string!
+const Kiln.ClientStationCache.Name = "clientStations" -> string!
+*REMOVED*[KILNX032]const Kiln.CreatureState.Name = "creatureState" -> string!
+const Kiln.CreatureState.Name = "creatureState" -> string!
+*REMOVED*[KILNX032]const Kiln.FrameState.Name = "frame" -> string!
+const Kiln.FrameState.Name = "frame" -> string!
+*REMOVED*[KILNX032]const Kiln.InventoryState.Name = "inventoryState" -> string!
+const Kiln.InventoryState.Name = "inventoryState" -> string!
+*REMOVED*[KILNX032]const Kiln.ItemState.Name = "itemState" -> string!
+const Kiln.ItemState.Name = "itemState" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalAudio.Name = "localAudio" -> string!
+const Kiln.LocalAudio.Name = "localAudio" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalCamera.Name = "localCamera" -> string!
+const Kiln.LocalCamera.Name = "localCamera" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalMap.Name = "localMap" -> string!
+const Kiln.LocalMap.Name = "localMap" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalMarkers.Name = "localMarkers" -> string!
+const Kiln.LocalMarkers.Name = "localMarkers" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalPlayer.Name = "localPlayer" -> string!
+const Kiln.LocalPlayer.Name = "localPlayer" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalRender.Name = "localRender" -> string!
+const Kiln.LocalRender.Name = "localRender" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalScreen.Name = "localScreen" -> string!
+const Kiln.LocalScreen.Name = "localScreen" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalSurfaces.Name = "localSurfaces" -> string!
+const Kiln.LocalSurfaces.Name = "localSurfaces" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalTexts.Name = "localTexts" -> string!
+const Kiln.LocalTexts.Name = "localTexts" -> string!
+*REMOVED*[KILNX032]const Kiln.LocalUi.Name = "localUi" -> string!
+const Kiln.LocalUi.Name = "localUi" -> string!
+*REMOVED*[KILNX032]const Kiln.PersonalPins.Name = "personalPins" -> string!
+const Kiln.PersonalPins.Name = "personalPins" -> string!
+*REMOVED*[KILNX032]const Kiln.PetState.Name = "petState" -> string!
+const Kiln.PetState.Name = "petState" -> string!
+*REMOVED*[KILNX032]const Kiln.PlayerAnimation.Name = "playerAnimation" -> string!
+const Kiln.PlayerAnimation.Name = "playerAnimation" -> string!
+*REMOVED*[KILNX032]const Kiln.PlayerCamera.Name = "playerCamera" -> string!
+const Kiln.PlayerCamera.Name = "playerCamera" -> string!
+*REMOVED*[KILNX032]const Kiln.PlayerMarkers.Name = "playerMarkers" -> string!
+const Kiln.PlayerMarkers.Name = "playerMarkers" -> string!
+*REMOVED*[KILNX032]const Kiln.WorldState.Name = "worldState" -> string!
+const Kiln.WorldState.Name = "worldState" -> string!
+*REMOVED*[KILNX032]override Kiln.GateAction.Equals(object? obj) -> bool
+override Kiln.GateAction.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateAction.GetHashCode() -> int
+override Kiln.GateAction.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateAction.ToString() -> string!
+override Kiln.GateAction.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateActionArg.Equals(object? obj) -> bool
+override Kiln.GateActionArg.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateActionArg.GetHashCode() -> int
+override Kiln.GateActionArg.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateActionArg.ToString() -> string!
+override Kiln.GateActionArg.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateActionInfo.Equals(object? obj) -> bool
+override Kiln.GateActionInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateActionInfo.GetHashCode() -> int
+override Kiln.GateActionInfo.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateActionInfo.ToString() -> string!
+override Kiln.GateActionInfo.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateActionResult.Equals(object? obj) -> bool
+override Kiln.GateActionResult.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateActionResult.GetHashCode() -> int
+override Kiln.GateActionResult.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateActionResult.ToString() -> string!
+override Kiln.GateActionResult.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateArgs.ToString() -> string!
+override Kiln.GateArgs.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateField<T>.ToString() -> string!
+override Kiln.GateField<T>.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateKey.GetHashCode() -> int
+override Kiln.GateKey.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateKey.ToString() -> string!
+override Kiln.GateKey.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateRawRef.GetHashCode() -> int
+override Kiln.GateRawRef.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateRawRef.ToString() -> string!
+override Kiln.GateRawRef.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateReport.Equals(object? obj) -> bool
+override Kiln.GateReport.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateReport.GetHashCode() -> int
+override Kiln.GateReport.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateReport.ToString() -> string!
+override Kiln.GateReport.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateResult.Equals(object? obj) -> bool
+override Kiln.GateResult.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.GateResult.GetHashCode() -> int
+override Kiln.GateResult.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateResult.ToString() -> string!
+override Kiln.GateResult.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.GateValue.GetHashCode() -> int
+override Kiln.GateValue.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.GateValue.ToString() -> string!
+override Kiln.GateValue.ToString() -> string!
+*REMOVED*[KILNX032]static Kiln.CharacterState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
+static Kiln.CharacterState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
+static Kiln.CharacterState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
+static Kiln.CharacterState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+static Kiln.CharacterState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.CharacterState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
+static Kiln.CharacterState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CharacterState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+static Kiln.CharacterState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.AcquireControl(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.CreatureState.AcquireControl(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.AssignRoutine(Kiln.GateKey key, string! plan) -> Kiln.GateAction!
+static Kiln.CreatureState.AssignRoutine(Kiln.GateKey key, string! plan) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.Damage(Kiln.GateKey key, long amount, Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null) -> Kiln.GateAction!
+static Kiln.CreatureState.Damage(Kiln.GateKey key, long amount, Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.Heal(Kiln.GateKey key, long amount) -> Kiln.GateAction!
+static Kiln.CreatureState.Heal(Kiln.GateKey key, long amount) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.Kill(Kiln.GateKey key, Kiln.GateKey? attacker = null, bool? noCredit = null) -> Kiln.GateAction!
+static Kiln.CreatureState.Kill(Kiln.GateKey key, Kiln.GateKey? attacker = null, bool? noCredit = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.ReleaseControl(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.CreatureState.ReleaseControl(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.RemoveRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.CreatureState.RemoveRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
+static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.FrameState.Teleport(Kiln.GateKey entity, System.Numerics.Vector3 to, double? faceYaw = null, bool findGround = true, bool checkpoint = false) -> Kiln.GateAction!
+static Kiln.FrameState.Teleport(Kiln.GateKey entity, System.Numerics.Vector3 to, double? faceYaw = null, bool findGround = true, bool checkpoint = false) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.FrameState.TeleportToSpawnPoint(Kiln.GateKey entity, Kiln.EntityId spawnPoint, bool checkpoint = false) -> Kiln.GateAction!
+static Kiln.FrameState.TeleportToSpawnPoint(Kiln.GateKey entity, Kiln.EntityId spawnPoint, bool checkpoint = false) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.FrameState.World.get -> Kiln.GateKey
+static Kiln.FrameState.World.get -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
+static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
+*REMOVED*[KILNX032]static Kiln.Gate.Begin() -> Kiln.GateTransaction!
+static Kiln.Gate.Begin() -> Kiln.GateTransaction!
+*REMOVED*[KILNX032]static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
+static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
+*REMOVED*[KILNX032]static Kiln.Gate.Hold<T>(Kiln.GateField<T>! field, Kiln.GateKey key, Kiln.GateHoldKind kind, T value, T? max = default(T?), Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!
+static Kiln.Gate.Hold<T>(Kiln.GateField<T>! field, Kiln.GateKey key, Kiln.GateHoldKind kind, T value, T? max = default(T?), Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!
+*REMOVED*[KILNX032]static Kiln.Gate.Journal<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> string!
+static Kiln.Gate.Journal<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> string!
+*REMOVED*[KILNX032]static Kiln.Gate.Read<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T
+static Kiln.Gate.Read<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T
+*REMOVED*[KILNX032]static Kiln.Gate.ReadJson(string! reference) -> string!
+static Kiln.Gate.ReadJson(string! reference) -> string!
+*REMOVED*[KILNX032]static Kiln.Gate.Report() -> Kiln.GateReport!
+static Kiln.Gate.Report() -> Kiln.GateReport!
+*REMOVED*[KILNX032]static Kiln.Gate.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+static Kiln.Gate.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+*REMOVED*[KILNX032]static Kiln.GateAction.operator !=(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+static Kiln.GateAction.operator !=(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateAction.operator ==(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+static Kiln.GateAction.operator ==(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionArg.operator !=(Kiln.GateActionArg? left, Kiln.GateActionArg? right) -> bool
+static Kiln.GateActionArg.operator !=(Kiln.GateActionArg? left, Kiln.GateActionArg? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionArg.operator ==(Kiln.GateActionArg? left, Kiln.GateActionArg? right) -> bool
+static Kiln.GateActionArg.operator ==(Kiln.GateActionArg? left, Kiln.GateActionArg? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionInfo.operator !=(Kiln.GateActionInfo? left, Kiln.GateActionInfo? right) -> bool
+static Kiln.GateActionInfo.operator !=(Kiln.GateActionInfo? left, Kiln.GateActionInfo? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionInfo.operator ==(Kiln.GateActionInfo? left, Kiln.GateActionInfo? right) -> bool
+static Kiln.GateActionInfo.operator ==(Kiln.GateActionInfo? left, Kiln.GateActionInfo? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionResult.operator !=(Kiln.GateActionResult? left, Kiln.GateActionResult? right) -> bool
+static Kiln.GateActionResult.operator !=(Kiln.GateActionResult? left, Kiln.GateActionResult? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActionResult.operator ==(Kiln.GateActionResult? left, Kiln.GateActionResult? right) -> bool
+static Kiln.GateActionResult.operator ==(Kiln.GateActionResult? left, Kiln.GateActionResult? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateActions.Act(string! registry, Kiln.GateKey key, string! action, Kiln.GateArgs? args = null) -> Kiln.GateTicket
+static Kiln.GateActions.Act(string! registry, Kiln.GateKey key, string! action, Kiln.GateArgs? args = null) -> Kiln.GateTicket
+*REMOVED*[KILNX032]static Kiln.GateActions.Catalog() -> System.Collections.Generic.IReadOnlyList<Kiln.GateActionInfo!>!
+static Kiln.GateActions.Catalog() -> System.Collections.Generic.IReadOnlyList<Kiln.GateActionInfo!>!
+*REMOVED*[KILNX032]static Kiln.GateActions.Find(string! name) -> Kiln.GateActionInfo?
+static Kiln.GateActions.Find(string! name) -> Kiln.GateActionInfo?
+*REMOVED*[KILNX032]static Kiln.GateActions.Of(string! registry, Kiln.GateKey key, string! action, Kiln.GateArgs? args = null) -> Kiln.GateAction!
+static Kiln.GateActions.Of(string! registry, Kiln.GateKey key, string! action, Kiln.GateArgs? args = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.GateActions.Receipt(Kiln.GateTicket ticket) -> string?
+static Kiln.GateActions.Receipt(Kiln.GateTicket ticket) -> string?
+*REMOVED*[KILNX032]static Kiln.GateActions.Records() -> string!
+static Kiln.GateActions.Records() -> string!
+*REMOVED*[KILNX032]static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
+static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
+*REMOVED*[KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
+static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
+static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
+static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
+static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey
+static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Of(Kiln.EntityId entity) -> Kiln.GateKey
+static Kiln.GateKey.Of(Kiln.EntityId entity) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Of(Kiln.EntityRef entity) -> Kiln.GateKey
+static Kiln.GateKey.Of(Kiln.EntityRef entity) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Of(Kiln.ItemInstanceRef item) -> Kiln.GateKey
+static Kiln.GateKey.Of(Kiln.ItemInstanceRef item) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.Pet(ulong record) -> Kiln.GateKey
+static Kiln.GateKey.Pet(ulong record) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.World.get -> Kiln.GateKey
+static Kiln.GateKey.World.get -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.GateKey.operator !=(Kiln.GateKey left, Kiln.GateKey right) -> bool
+static Kiln.GateKey.operator !=(Kiln.GateKey left, Kiln.GateKey right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateKey.operator ==(Kiln.GateKey left, Kiln.GateKey right) -> bool
+static Kiln.GateKey.operator ==(Kiln.GateKey left, Kiln.GateKey right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateRaw.Patch(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes) -> Kiln.GateTicket
+static Kiln.GateRaw.Patch(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes) -> Kiln.GateTicket
+*REMOVED*[KILNX032]static Kiln.GateRaw.Read(Kiln.GateRawRef place, System.Span<byte> into) -> bool
+static Kiln.GateRaw.Read(Kiln.GateRawRef place, System.Span<byte> into) -> bool
+*REMOVED*[KILNX032]static Kiln.GateRaw.Write(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes, Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> Kiln.GateTicket
+static Kiln.GateRaw.Write(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes, Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> Kiln.GateTicket
+*REMOVED*[KILNX032]static Kiln.GateRawRef.operator !=(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+static Kiln.GateRawRef.operator !=(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateRawRef.operator ==(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+static Kiln.GateRawRef.operator ==(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateReport.operator !=(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+static Kiln.GateReport.operator !=(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateReport.operator ==(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+static Kiln.GateReport.operator ==(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateResult.operator !=(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+static Kiln.GateResult.operator !=(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateResult.operator ==(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+static Kiln.GateResult.operator ==(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateValue.operator !=(Kiln.GateValue left, Kiln.GateValue right) -> bool
+static Kiln.GateValue.operator !=(Kiln.GateValue left, Kiln.GateValue right) -> bool
+*REMOVED*[KILNX032]static Kiln.GateValue.operator ==(Kiln.GateValue left, Kiln.GateValue right) -> bool
+static Kiln.GateValue.operator ==(Kiln.GateValue left, Kiln.GateValue right) -> bool
+*REMOVED*[KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
+static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.InventoryState.Give(Kiln.GateKey key, string! item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null) -> Kiln.GateAction!
+static Kiln.InventoryState.Give(Kiln.GateKey key, string! item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null, bool? actionBar = null, bool? equipped = null) -> Kiln.GateAction!
+static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null, bool? actionBar = null, bool? equipped = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!
+static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.InventoryState.Take(Kiln.GateKey key, string! item, long? count = null, long? slot = null) -> Kiln.GateAction!
+static Kiln.InventoryState.Take(Kiln.GateKey key, string! item, long? count = null, long? slot = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
+static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalAudio.Narrate(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalAudio.Narrate(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalAudio.Play(Kiln.GateKey key, string! cue, long? scene = null, System.Numerics.Vector3? at = null, long? follow = null, double? volume = null, long? fadeInMs = null) -> Kiln.GateAction!
+static Kiln.LocalAudio.Play(Kiln.GateKey key, string! cue, long? scene = null, System.Numerics.Vector3? at = null, long? follow = null, double? volume = null, long? fadeInMs = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalAudio.Stop(Kiln.GateKey key, long? sound = null, long? fadeMs = null) -> Kiln.GateAction!
+static Kiln.LocalAudio.Stop(Kiln.GateKey key, long? sound = null, long? fadeMs = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalAudio.Voiceover(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalAudio.Voiceover(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalCamera.Apply(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+static Kiln.LocalCamera.Apply(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+static Kiln.LocalCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalMarkers.Remove(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+static Kiln.LocalMarkers.Remove(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalMarkers.Set(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalMarkers.Set(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalPlayer.Build(Kiln.GateKey key, string! action, long? item = null, long? material = null, long? slot = null, System.Numerics.Vector3? position = null, string? rotation = null, System.Numerics.Vector3? scale = null, long? target = null) -> Kiln.GateAction!
+static Kiln.LocalPlayer.Build(Kiln.GateKey key, string! action, long? item = null, long? material = null, long? slot = null, System.Numerics.Vector3? position = null, string? rotation = null, System.Numerics.Vector3? scale = null, long? target = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalPlayer.Input(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalPlayer.Input(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalPlayer.PlayInput(Kiln.GateKey key, string! step, string? action = null, long? samples = null, double? directionX = null, double? directionY = null, long? slot = null, bool? relative = null, bool? whileUnfocused = null) -> Kiln.GateAction!
+static Kiln.LocalPlayer.PlayInput(Kiln.GateKey key, string! step, string? action = null, long? samples = null, double? directionX = null, double? directionY = null, long? slot = null, bool? relative = null, bool? whileUnfocused = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalRender.ClearOutlines(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalRender.ClearOutlines(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalRender.GameUi(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalRender.GameUi(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> Kiln.GateAction!
+static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalScreen.Play(Kiln.GateKey key, double? strength = null, double? fadeIn = null, double? seconds = null, double? fadeOut = null, double? exposure = null, double? contrast = null, double? saturation = null, double? gamma = null, double? temperature = null, string? tint = null, string? vignette = null, double? vignetteRadius = null, double? vignetteSoftness = null, string? fill = null, long? order = null) -> Kiln.GateAction!
+static Kiln.LocalScreen.Play(Kiln.GateKey key, double? strength = null, double? fadeIn = null, double? seconds = null, double? fadeOut = null, double? exposure = null, double? contrast = null, double? saturation = null, double? gamma = null, double? temperature = null, string? tint = null, string? vignette = null, double? vignetteRadius = null, double? vignetteSoftness = null, string? fill = null, long? order = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalScreen.Stop(Kiln.GateKey key, long? handle = null, bool? immediate = null) -> Kiln.GateAction!
+static Kiln.LocalScreen.Stop(Kiln.GateKey key, long? handle = null, bool? immediate = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalUi.CloseDetails(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalUi.CloseDetails(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalUi.GemForge(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalUi.GemForge(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.LocalUi.Provider(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.LocalUi.Provider(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PersonalPins.Remove(Kiln.GateKey key, string! id) -> Kiln.GateAction!
+static Kiln.PersonalPins.Remove(Kiln.GateKey key, string! id) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PetState.Command(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.PetState.Command(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PetState.Dismiss(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.PetState.Dismiss(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PetState.Release(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.PetState.Release(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PetState.Revive(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.PetState.Revive(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PetState.Summon(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+static Kiln.PetState.Summon(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+static Kiln.PlayerCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerCamera.Mode(Kiln.GateKey key, long camera, long durationMs, long? priority = null, string? transition = null) -> Kiln.GateAction!
+static Kiln.PlayerCamera.Mode(Kiln.GateKey key, long camera, long durationMs, long? priority = null, string? transition = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerCamera.Visual(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+static Kiln.PlayerCamera.Visual(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
+static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
+static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey
+static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey
+*REMOVED*[KILNX032]static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerMarkers.Send(Kiln.GateKey key) -> Kiln.GateAction!
+static Kiln.PlayerMarkers.Send(Kiln.GateKey key) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Build(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null) -> Kiln.GateAction!
+static Kiln.WorldState.Build(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
+static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
+static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!
+static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Destroy(Kiln.GateKey key, Kiln.GateKey entity) -> Kiln.GateAction!
+static Kiln.WorldState.Destroy(Kiln.GateKey key, Kiln.GateKey entity) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Inject(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+static Kiln.WorldState.Inject(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Offer(Kiln.GateKey key, Kiln.GateKey entity, string! op, long component) -> Kiln.GateAction!
+static Kiln.WorldState.Offer(Kiln.GateKey key, Kiln.GateKey entity, string! op, long component) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Spawn(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null, long? level = null, string? tag = null) -> Kiln.GateAction!
+static Kiln.WorldState.Spawn(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null, long? level = null, string? tag = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.SpawnRule(Kiln.GateKey key, string! from, string! to, double chance) -> Kiln.GateAction!
+static Kiln.WorldState.SpawnRule(Kiln.GateKey key, string! from, string! to, double chance) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Terrain(Kiln.GateKey key, string! op, string! shape, System.Numerics.Vector3 center, System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null) -> Kiln.GateAction!
+static Kiln.WorldState.Terrain(Kiln.GateKey key, string! op, string! shape, System.Numerics.Vector3 center, System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static Kiln.WorldState.Zone(Kiln.GateKey key, string! op, long? id = null, string? zone = null) -> Kiln.GateAction!
+static Kiln.WorldState.Zone(Kiln.GateKey key, string! op, long? id = null, string? zone = null) -> Kiln.GateAction!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.Kind -> Kiln.GateField<string!>!
+static readonly Kiln.AssetRegistry.Kind -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.Layers -> Kiln.GateField<long>!
+static readonly Kiln.AssetRegistry.Layers -> Kiln.GateField<long>!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.Loaded -> Kiln.GateField<long>!
+static readonly Kiln.AssetRegistry.Loaded -> Kiln.GateField<long>!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.Override -> Kiln.GateField<string!>!
+static readonly Kiln.AssetRegistry.Override -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.Source -> Kiln.GateField<string!>!
+static readonly Kiln.AssetRegistry.Source -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.AssetRegistry.UsedBy -> Kiln.GateField<string!>!
+static readonly Kiln.AssetRegistry.UsedBy -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Attributes.BodyHeat -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Attributes.BodyHeat -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Attributes.Mana -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Attributes.Mana -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Attributes.Oxygen -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Attributes.Oxygen -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Attributes.Stamina -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Attributes.Stamina -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Experience -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.Experience -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.ExperienceNeeded -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.ExperienceNeeded -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Health -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.Health -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Knowledge -> Kiln.GateField<string!>!
+static readonly Kiln.CharacterState.Knowledge -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Nodes -> Kiln.GateField<string!>!
+static readonly Kiln.CharacterState.Nodes -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.BuildCost -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Rules.BuildCost -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.BuildOutsideBases -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.BuildOutsideBases -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.BuildRefund -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Rules.BuildRefund -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.DigDamage -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Rules.DigDamage -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.Flight -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.Flight -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.FlyAnywhere -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.FlyAnywhere -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.FreeCrafting -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.FreeCrafting -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.GlideBoost -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.GlideBoost -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.GlideSteer -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.GlideSteer -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.GlideUnlimited -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.GlideUnlimited -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreOccupied -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreOccupied -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreSurfaceAngle -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreSurfaceAngle -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTerrainMaterial -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreTerrainMaterial -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTooFar -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreTooFar -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreWater -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.IgnoreWater -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.KeepConsumables -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.KeepConsumables -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.NoGlider -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.NoGlider -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.Noclip -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.Noclip -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.SkillPoints -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.SkillPoints -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CharacterState.SkillPointsTotal -> Kiln.GateField<int>!
+static readonly Kiln.CharacterState.SkillPointsTotal -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ClientSkillCache.Nodes -> Kiln.GateField<int>!
+static readonly Kiln.ClientSkillCache.Nodes -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ClientSkillCache.Ready -> Kiln.GateField<bool>!
+static readonly Kiln.ClientSkillCache.Ready -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.ClientStationCache.Count -> Kiln.GateField<int>!
+static readonly Kiln.ClientStationCache.Count -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ClientStationCache.Ready -> Kiln.GateField<bool>!
+static readonly Kiln.ClientStationCache.Ready -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Attributes.BodyHeat -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Attributes.BodyHeat -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Attributes.Mana -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Attributes.Mana -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Attributes.Oxygen -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Attributes.Oxygen -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Attributes.ShroudTime -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Attributes.ShroudTime -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Attributes.Stamina -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Attributes.Stamina -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.DamageFactor -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.DamageFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Dead -> Kiln.GateField<bool>!
+static readonly Kiln.CreatureState.Dead -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.DeathLoot.Disabled -> Kiln.GateField<bool>!
+static readonly Kiln.CreatureState.DeathLoot.Disabled -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Faction -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Faction -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Health -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Health -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.HealthMax -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.HealthMax -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Invulnerable -> Kiln.GateField<bool>!
+static readonly Kiln.CreatureState.Invulnerable -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Level -> Kiln.GateField<int>!
+static readonly Kiln.CreatureState.Level -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Ancients -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Ancients -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.AutomatedPlayer -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.AutomatedPlayer -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Cyclops -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Cyclops -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Drak -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Drak -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Environment -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Environment -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.FarmAnimal -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.FarmAnimal -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Fogger -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Fogger -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.HitAll -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.HitAll -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.HitOthers -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.HitOthers -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Player -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Player -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.PlayerAlly -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.PlayerAlly -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Scavenger -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Scavenger -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Skeleton -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Skeleton -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Vukah -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Vukah -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.WildBeast -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.WildBeast -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Relations.Wildlife -> Kiln.GateField<string!>!
+static readonly Kiln.CreatureState.Relations.Wildlife -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Blunt -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Blunt -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Cut -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Cut -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Explosion -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Explosion -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Fire -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Fire -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Ice -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Ice -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Lightning -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Lightning -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Metal -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Metal -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Physical -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Physical -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Pierce -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Pierce -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Poison -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Poison -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Shroud -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Shroud -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.SkillShot -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.SkillShot -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Stone -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Stone -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Resist.Wood -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Resist.Wood -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.Scale -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.Scale -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.SpeedFactor -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.SpeedFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.CreatureState.XpFactor -> Kiln.GateField<double>!
+static readonly Kiln.CreatureState.XpFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Ai.Target -> Kiln.GateField<Kiln.EntityId>!
+static readonly Kiln.FrameState.Ai.Target -> Kiln.GateField<Kiln.EntityId>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.ProgramSlots -> Kiln.GateField<string!>!
+static readonly Kiln.FrameState.ProgramSlots -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Position.X -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Position.X -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Position.Y -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Position.Y -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Position.Z -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Position.Z -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Scale.X -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Scale.X -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Y -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Scale.Y -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Z -> Kiln.GateField<double>!
+static readonly Kiln.FrameState.Transform.Scale.Z -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.InventoryState.Slots -> Kiln.GateField<string!>!
+static readonly Kiln.InventoryState.Slots -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.ArmourScale -> Kiln.GateField<double>!
+static readonly Kiln.ItemState.ArmourScale -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Durability -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Durability -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.DurabilityMax -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.DurabilityMax -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Dye -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Dye -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Enhancements -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Enhancements -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Equipped -> Kiln.GateField<bool>!
+static readonly Kiln.ItemState.Equipped -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Fuel -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Fuel -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.FuelMax -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.FuelMax -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Gem -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Gem -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.GemLevel -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.GemLevel -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Level -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Level -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.PowerScale -> Kiln.GateField<double>!
+static readonly Kiln.ItemState.PowerScale -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.ItemState.Rarity -> Kiln.GateField<int>!
+static readonly Kiln.ItemState.Rarity -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalAudio.Live -> Kiln.GateField<int>!
+static readonly Kiln.LocalAudio.Live -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalAudio.VoiceVolume -> Kiln.GateField<double>!
+static readonly Kiln.LocalAudio.VoiceVolume -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalCamera.Fov -> Kiln.GateField<double>!
+static readonly Kiln.LocalCamera.Fov -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalCamera.Leases -> Kiln.GateField<int>!
+static readonly Kiln.LocalCamera.Leases -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalCamera.Position.X -> Kiln.GateField<double>!
+static readonly Kiln.LocalCamera.Position.X -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalCamera.Position.Y -> Kiln.GateField<double>!
+static readonly Kiln.LocalCamera.Position.Y -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalCamera.Position.Z -> Kiln.GateField<double>!
+static readonly Kiln.LocalCamera.Position.Z -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMap.Cursor.X -> Kiln.GateField<double>!
+static readonly Kiln.LocalMap.Cursor.X -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMap.Cursor.Z -> Kiln.GateField<double>!
+static readonly Kiln.LocalMap.Cursor.Z -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMap.Open -> Kiln.GateField<bool>!
+static readonly Kiln.LocalMap.Open -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMap.Screen -> Kiln.GateField<int>!
+static readonly Kiln.LocalMap.Screen -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMap.Zoom -> Kiln.GateField<double>!
+static readonly Kiln.LocalMap.Zoom -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalMarkers.Count -> Kiln.GateField<int>!
+static readonly Kiln.LocalMarkers.Count -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Distance -> Kiln.GateField<double>!
+static readonly Kiln.LocalPlayer.Crosshair.Distance -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Entity -> Kiln.GateField<int>!
+static readonly Kiln.LocalPlayer.Crosshair.Entity -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Hit -> Kiln.GateField<bool>!
+static readonly Kiln.LocalPlayer.Crosshair.Hit -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.X -> Kiln.GateField<double>!
+static readonly Kiln.LocalPlayer.Crosshair.X -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Y -> Kiln.GateField<double>!
+static readonly Kiln.LocalPlayer.Crosshair.Y -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Z -> Kiln.GateField<double>!
+static readonly Kiln.LocalPlayer.Crosshair.Z -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Entity -> Kiln.GateField<int>!
+static readonly Kiln.LocalPlayer.Entity -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalPlayer.Session -> Kiln.GateField<int>!
+static readonly Kiln.LocalPlayer.Session -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalRender.Outlines -> Kiln.GateField<int>!
+static readonly Kiln.LocalRender.Outlines -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalRender.OverlayOpen -> Kiln.GateField<bool>!
+static readonly Kiln.LocalRender.OverlayOpen -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalScreen.Playing -> Kiln.GateField<int>!
+static readonly Kiln.LocalScreen.Playing -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalScreen.Ready -> Kiln.GateField<bool>!
+static readonly Kiln.LocalScreen.Ready -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalSurfaces.State -> Kiln.GateField<int>!
+static readonly Kiln.LocalSurfaces.State -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalTexts.Count -> Kiln.GateField<int>!
+static readonly Kiln.LocalTexts.Count -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalTexts.Languages -> Kiln.GateField<string!>!
+static readonly Kiln.LocalTexts.Languages -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalTexts.Pages -> Kiln.GateField<int>!
+static readonly Kiln.LocalTexts.Pages -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalTexts.Shipped -> Kiln.GateField<bool>!
+static readonly Kiln.LocalTexts.Shipped -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalTexts.Texts -> Kiln.GateField<string!>!
+static readonly Kiln.LocalTexts.Texts -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalUi.DetailsOpen -> Kiln.GateField<bool>!
+static readonly Kiln.LocalUi.DetailsOpen -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.LocalUi.Providers -> Kiln.GateField<int>!
+static readonly Kiln.LocalUi.Providers -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PersonalPins.Count -> Kiln.GateField<int>!
+static readonly Kiln.PersonalPins.Count -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Downed -> Kiln.GateField<bool>!
+static readonly Kiln.PetState.Downed -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Health -> Kiln.GateField<int>!
+static readonly Kiln.PetState.Health -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.HealthMax -> Kiln.GateField<int>!
+static readonly Kiln.PetState.HealthMax -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Level -> Kiln.GateField<int>!
+static readonly Kiln.PetState.Level -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Order -> Kiln.GateField<string!>!
+static readonly Kiln.PetState.Order -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Summoned -> Kiln.GateField<bool>!
+static readonly Kiln.PetState.Summoned -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Taming.HeldRefunds -> Kiln.GateField<string!>!
+static readonly Kiln.PetState.Taming.HeldRefunds -> Kiln.GateField<string!>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Taming.Progress -> Kiln.GateField<int>!
+static readonly Kiln.PetState.Taming.Progress -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PetState.Taming.Steps -> Kiln.GateField<int>!
+static readonly Kiln.PetState.Taming.Steps -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PlayerAnimation.State -> Kiln.GateField<int>!
+static readonly Kiln.PlayerAnimation.State -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PlayerAnimation.States -> Kiln.GateField<int>!
+static readonly Kiln.PlayerAnimation.States -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PlayerCamera.Leases -> Kiln.GateField<int>!
+static readonly Kiln.PlayerCamera.Leases -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.PlayerMarkers.Sent -> Kiln.GateField<int>!
+static readonly Kiln.PlayerMarkers.Sent -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.DayLength -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.DayLength -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.FlameLevel -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.FlameLevel -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.IsDay -> Kiln.GateField<bool>!
+static readonly Kiln.WorldState.IsDay -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.NightLength -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.NightLength -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.AggroPoolAmount -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.AggroPoolAmount -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.BossDamageFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.BossDamageFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.BossHealthFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.BossHealthFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.CurseModifier -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.CurseModifier -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.DayTimeDuration -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.DayTimeDuration -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnableDurability -> Kiln.GateField<bool>!
+static readonly Kiln.WorldState.Settings.EnableDurability -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnableGliderTurbulences -> Kiln.GateField<bool>!
+static readonly Kiln.WorldState.Settings.EnableGliderTurbulences -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnableStarvingDebuff -> Kiln.GateField<bool>!
+static readonly Kiln.WorldState.Settings.EnableStarvingDebuff -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnemyDamageFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.EnemyDamageFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnemyHealthFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.EnemyHealthFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnemyPerceptionRangeFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.EnemyPerceptionRangeFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.EnemyStaminaFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.EnemyStaminaFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceCombatFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ExperienceCombatFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceExplorationQuestsFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ExperienceExplorationQuestsFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceMiningFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ExperienceMiningFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.FactoryProductionSpeedFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.FactoryProductionSpeedFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.FishingDifficulty -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.FishingDifficulty -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.FlameLevelFogRemoval -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.FlameLevelFogRemoval -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.FoodBuffDurationFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.FoodBuffDurationFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.FromHungerToStarving -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.FromHungerToStarving -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.MiningDamageFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.MiningDamageFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.NightTimeDuration -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.NightTimeDuration -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PacifyAllEnemies -> Kiln.GateField<bool>!
+static readonly Kiln.WorldState.Settings.PacifyAllEnemies -> Kiln.GateField<bool>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PerkCostFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PerkCostFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PerkUpgradeRecyclingFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PerkUpgradeRecyclingFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlantGrowthSpeedFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlantGrowthSpeedFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlayerBodyHeatFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlayerBodyHeatFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlayerDivingTimeFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlayerDivingTimeFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlayerHealthFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlayerHealthFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlayerManaFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlayerManaFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.PlayerStaminaFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.PlayerStaminaFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.RandomSpawnerAmount -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.RandomSpawnerAmount -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ResourceDropStackAmountFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ResourceDropStackAmountFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ShroudTimeFactor -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ShroudTimeFactor -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.TamingStartleRepercussion -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.TamingStartleRepercussion -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.ThreatBonus -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.Settings.ThreatBonus -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.TombstoneMode -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.TombstoneMode -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Settings.WeatherFrequency -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Settings.WeatherFrequency -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.TimeOfDay -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.TimeOfDay -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.TimeScale -> Kiln.GateField<double>!
+static readonly Kiln.WorldState.TimeScale -> Kiln.GateField<double>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer0 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer0 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer1 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer1 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer10 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer10 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer11 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer11 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer12 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer12 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer13 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer13 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer14 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer14 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer15 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer15 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer2 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer2 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer3 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer3 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer4 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer4 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer5 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer5 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer6 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer6 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer7 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer7 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer8 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer8 -> Kiln.GateField<int>!
+*REMOVED*[KILNX032]static readonly Kiln.WorldState.Weather.Layer9 -> Kiln.GateField<int>!
+static readonly Kiln.WorldState.Weather.Layer9 -> Kiln.GateField<int>!
+*REMOVED*~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
+~override Kiln.GateKey.Equals(object obj) -> bool
+*REMOVED*~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
+~override Kiln.GateRawRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
+~override Kiln.GateValue.Equals(object obj) -> bool

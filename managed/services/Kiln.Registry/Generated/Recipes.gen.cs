@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the recipes registry. Every crafting recipe: what it takes, what it makes and how long it takes.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/recipes.md")]
 public sealed partial class RecipeEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -45,7 +44,6 @@ public sealed partial class RecipeEntry : IRegistryEntry
 }
 
 /// <summary>What one craft takes: an item or an input category, and a count.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/recipes.md")]
 public sealed partial class RecipeInput
 {
     private readonly IRegistryCells _c;
@@ -69,7 +67,6 @@ public sealed partial class RecipeInput
 }
 
 /// <summary>What one craft makes.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/recipes.md")]
 public sealed partial class RecipeOutput
 {
     private readonly IRegistryCells _c;
@@ -89,7 +86,6 @@ public sealed partial class RecipeOutput
 }
 
 /// <summary>When players see the recipe: game = the game's own knowledge requirement, always = no knowledge requirement, listed once the character has picked up one of its ingredients in that world. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/recipes.md")]
 public enum RecipeUnlockMode
 {
     /// <summary>game</summary>

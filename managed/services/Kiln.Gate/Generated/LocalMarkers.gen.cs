@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>Markers this client shows (kiln.markers' local store: world markers, compass and map icons of its mods). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localMarkers: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalMarkers
 {
     /// <summary>The registry's name: <c>localMarkers</c>.</summary>

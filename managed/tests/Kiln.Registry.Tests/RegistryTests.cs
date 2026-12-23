@@ -150,8 +150,8 @@ public class RegistryTests
         Assert.True(RegistrySchema.Find("impacts.kind")!.ReadOnly);
         Assert.False(RegistrySchema.Find("impacts.lifetime")!.ReadOnly);
         Assert.False(RegistrySchema.Find("items.launch.speed")!.ReadOnly);
-        Assert.Equal("0.1.2", RegistrySchema.Versions["buffs"]);  // R2d: the raw map (buffs.configs) added within 0.1
-        Assert.Equal("0.1.1", RegistrySchema.Versions["impacts"]);  // dev.32 J1c: radius and gravity
+        Assert.Equal("1.0.0", RegistrySchema.Versions["buffs"]);  // R2d: the raw map (buffs.configs) added within 0.1
+        Assert.Equal("1.0.0", RegistrySchema.Versions["impacts"]);  // dev.32 J1c: radius and gravity
         Assert.Equal(typeof(RegistryEntries<ImpactEntry>), typeof(RegistryStage).GetProperty("Impacts")!.PropertyType);
         Assert.Equal(typeof(TimeSpan), typeof(BuffTick).GetProperty("Interval")!.PropertyType);
         Assert.Equal(typeof(double), typeof(BuffEntry).GetProperty("Magnitude")!.PropertyType);
@@ -192,7 +192,7 @@ public class RegistryTests
     {
         // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
         // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
-        Assert.Equal("0.1.11", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2); 0.1.6: G11's read-only fields; 0.1.7: toolWear (G11b); 0.1.8: EMBER Q1a (glider, altarSlot, placed materials); 0.1.9: EMBER #10 (ammunition); 0.1.10: attr-gear's weapon fields and configs; 0.1.11: spells-registry-builder (placedTemplate writable, ability, debuff)
+        Assert.Equal("1.0.0", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2); 0.1.6: G11's read-only fields; 0.1.7: toolWear (G11b); 0.1.8: EMBER Q1a (glider, altarSlot, placed materials); 0.1.9: EMBER #10 (ammunition); 0.1.10: attr-gear's weapon fields and configs; 0.1.11: spells-registry-builder (placedTemplate writable, ability, debuff)
         foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
                                   "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
                                   "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
@@ -228,7 +228,7 @@ public class RegistryTests
 
     // 0.2.0-dev.32.2 (client-looks): every field of a registry a player's own game owns is restart, client-side and localOnly (never
     // in the join check), writable; its one or every entry's DisplayName is never empty
-    private static void ClientLook(string registry, int fields, string version = "0.1.0")
+    private static void ClientLook(string registry, int fields, string version = "1.0.0")
     {
         Assert.Equal(version, RegistrySchema.Versions[registry]);
         var specs = RegistrySchema.Fields.Where(f => f.Registry == registry).ToList();
@@ -243,7 +243,7 @@ public class RegistryTests
         // 47: the world settings menu's slider steps (one entry, 29 ordered lists; day, night and starving in minutes); 0.2.0 since
         // 0.2.0-dev.33.17: each list holds at most 32 steps, the menu's own limit (a longer one closed the game)
         Assert.Equal(typeof(DifficultyUiEntry), typeof(RegistryStage).GetProperty("DifficultyUi")!.PropertyType);
-        ClientLook("difficultyUi", 29, "0.2.0");
+        ClientLook("difficultyUi", 29);
         Assert.All(RegistrySchema.Fields.Where(f => f.Registry == "difficultyUi"), f => Assert.Equal(32, f.MaxItems));
         Assert.Equal("min", RegistrySchema.Find("difficultyUi.dayTime")!.Unit);
         Assert.Null(RegistrySchema.Find("difficultyUi.enemyDamage")!.Unit);
@@ -325,7 +325,7 @@ public class RegistryTests
     public void DifficultyPresetsRegistryIsTyped()
     {
         Assert.Equal(typeof(RegistryEntries<DifficultyPresetEntry>), typeof(RegistryStage).GetProperty("DifficultyPresets")!.PropertyType);
-        Assert.Equal("0.1.0", RegistrySchema.Versions["difficultyPresets"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["difficultyPresets"]);
         var cells = new FakeCells();
         cells.Values[(DifficultyPresetFields.PresetId, -1)] = "hard";
         var hard = new DifficultyPresetEntry(RegistryId.Game("hard"), cells);
@@ -363,7 +363,7 @@ public class RegistryTests
         // damage distances and the discovery range now (read at use from the template), the slope angles at restart (taken when a
         // character is made), the steep floor angle and the slide values cautious (no game code reads them)
         Assert.Equal(typeof(RegistryEntries<MovementEntry>), typeof(RegistryStage).GetProperty("Movement")!.PropertyType);
-        Assert.Equal("0.1.0", RegistrySchema.Versions["movement"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["movement"]);
         foreach (var f in new[] { "movement.stepHeight.voxels", "movement.stepHeight.props", "movement.fallDamage.start", "movement.fallDamage.lethal",
                                   "movement.discoveryRange" })
             Assert.Equal(RegistryApplies.Now, RegistrySchema.Find(f)!.Applies);
@@ -395,8 +395,8 @@ public class RegistryTests
         Assert.True(RegistrySchema.Find("balance.unlockCost.item")!.ReadOnly);
         Assert.False(RegistrySchema.Find("balance.salvage.start")!.ReadOnly);
         Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("creatures.sight.coneAngle")!.Applies);
-        Assert.Equal("0.1.0", RegistrySchema.Versions["materials"]);
-        Assert.Equal("0.1.0", RegistrySchema.Versions["spawns"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["materials"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["spawns"]);
     }
 
     [Fact]
@@ -415,23 +415,13 @@ public class RegistryTests
     }
 
     [Fact]
-    public void GameFunctionsAreStableAndDataRegistryMembersKeepTheirOptIn()
+    public void NothingOfTheRegistriesIsExperimental()
     {
+        const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance;
         foreach (var t in Asm.GetExportedTypes())
         {
-            var a = t.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>();
-            if (t == typeof(Registries) || t.Name.StartsWith("GameFunction", StringComparison.Ordinal))
-                Assert.Null(a);
-            else
-                Assert.Equal("KILNX031", a?.DiagnosticId);
-        }
-        const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Static;
-        foreach (var m in typeof(Registries).GetMembers(declared))
-        {
-            if (m is MethodInfo { IsSpecialName: true }) continue;
-            var attr = m.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>();
-            if (m.Name == nameof(Registries.GameFunctions)) Assert.Null(attr);
-            else Assert.Equal("KILNX031", attr?.DiagnosticId);
+            Assert.Null(t.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>());
+            foreach (var m in t.GetMembers(declared)) Assert.Null(m.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>());
         }
     }
 
@@ -574,7 +564,7 @@ public class RegistryTests
         Assert.Same(RegistrySchema.Find("balance.fogResistance.base"), RegistrySchema.Find("balance.shroudTime.base"));
         Assert.Same(RegistrySchema.Find("balance.fogResistance.perFlameLevel"), RegistrySchema.Find("balance.shroudTime.perFlameLevel"));
         Assert.Null(RegistrySchema.Find("balance.shroudTime"));  // a struct is no field, under either name
-        Assert.Equal("0.1.5", RegistrySchema.Versions["balance"]);  // 0.1.5: knowledge reward family controls
+        Assert.Equal("1.0.0", RegistrySchema.Versions["balance"]);  // 0.1.5: knowledge reward family controls
         // one property per field carries its [RegistryField]: the other name's property does not
         Assert.Null(typeof(BalanceEntry).GetProperty(nameof(BalanceEntry.PlayerLevelMax))!.GetCustomAttribute<RegistryFieldAttribute>());
     }
@@ -584,8 +574,8 @@ public class RegistryTests
     [Fact]
     public void StorageLootFieldsAndTheSlotCount()
     {
-        Assert.Equal("0.1.2", RegistrySchema.Versions["storage"]);
-        Assert.Equal("0.1.3", RegistrySchema.Versions["creatures"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["storage"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["creatures"]);
         foreach (var field in new[] { "storage.loot.slots.min", "storage.loot.slots.max" })
         {
             var spec = RegistrySchema.Find(field)!;

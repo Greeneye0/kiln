@@ -62,7 +62,7 @@ or an existing pin's `Type`.
 
 ## The Gate kind (personalPins)
 
-Kiln.Gate's client-owned kind `personalPins` (experimental KILNX032, since 0.2.0-dev.32.2; reference page
+Kiln.Gate's client-owned kind `personalPins` (since 0.2.0-dev.32.2; reference page
 [personalPins.md](../modding/registries/personalPins.md)) answers through this service's own table, never the game's
 list. It is client only like the service: a dedicated server knows the kind only to refuse it (`gate:client_owned`).
 

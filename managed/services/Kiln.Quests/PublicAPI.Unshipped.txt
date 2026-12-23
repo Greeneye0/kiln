@@ -4,3 +4,73 @@ static Kiln.Quests.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.
 static Kiln.Quests.FindAction(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.Quests.FindPredicate(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.Quests.Predicates.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+*REMOVED*[KILNX002]Kiln.LocalJournal
+Kiln.LocalJournal
+*REMOVED*[KILNX002]Kiln.LocalJournalReading
+Kiln.LocalJournalReading
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.DisplayName.get -> string!
+Kiln.LocalJournalReading.DisplayName.get -> string!
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.IsMet(int index) -> bool
+Kiln.LocalJournalReading.IsMet(int index) -> bool
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.KnowledgeVersion.get -> uint
+Kiln.LocalJournalReading.KnowledgeVersion.get -> uint
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.MetCount.get -> int
+Kiln.LocalJournalReading.MetCount.get -> int
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.Reason.get -> string?
+Kiln.LocalJournalReading.Reason.get -> string?
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.Revision.get -> ulong
+Kiln.LocalJournalReading.Revision.get -> ulong
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!
+Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus
+Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState
+Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState
+*REMOVED*[KILNX002]Kiln.LocalJournalState
+Kiln.LocalJournalState
+*REMOVED*[KILNX002]Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState
+Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState
+*REMOVED*[KILNX002]Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState
+Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState
+*REMOVED*[KILNX002]Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState
+Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState
+*REMOVED*[KILNX002]Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch
+Kiln.LocalJournalWatch
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.DisplayName.get -> string!
+Kiln.LocalJournalWatch.DisplayName.get -> string!
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Dispose() -> void
+Kiln.LocalJournalWatch.Dispose() -> void
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.IsDisposed.get -> bool
+Kiln.LocalJournalWatch.IsDisposed.get -> bool
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode
+Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!
+Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Revision.get -> ulong
+Kiln.LocalJournalWatch.Revision.get -> ulong
+*REMOVED*[KILNX002]Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus
+Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus
+*REMOVED*[KILNX002]const Kiln.LocalJournal.MaxQueries = 4096 -> int
+const Kiln.LocalJournal.MaxQueries = 4096 -> int
+*REMOVED*[KILNX002]override Kiln.LocalJournalReading.ToString() -> string!
+override Kiln.LocalJournalReading.ToString() -> string!
+*REMOVED*[KILNX002]override Kiln.LocalJournalWatch.ToString() -> string!
+override Kiln.LocalJournalWatch.ToString() -> string!
+*REMOVED*[KILNX002]static Kiln.LocalJournal.Available.get -> bool
+static Kiln.LocalJournal.Available.get -> bool
+*REMOVED*[KILNX002]static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
+static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!

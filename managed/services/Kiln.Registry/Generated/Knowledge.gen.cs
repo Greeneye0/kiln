@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the knowledge registry. Skill-point rewards attached to the character knowledge flags, including Shroud Roots and Elixir Wells. Values are served before the world loads and the join check runs.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/knowledge.md")]
 public sealed partial class KnowledgeRewardEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -33,7 +32,6 @@ public sealed partial class KnowledgeRewardEntry : IRegistryEntry
 }
 
 /// <summary>The reward family from the game-authored knowledge names. Named whole wells are Elixir Wells; additional skill-point plants and the unnamed legacy root rewards are Shroud Roots. Independent of skillPoints.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/knowledge.md")]
 public enum KnowledgeRewardKind
 {
     /// <summary>shroudRoot</summary>

@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "knowledge",
   "typeName": "KnowledgeReward",
-  "version": "0.1.1",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Skill-point rewards attached to the character knowledge flags, including Shroud Roots and Elixir Wells. Values are served before the world loads and the join check runs.",
   "ids": {
     "game": "game:knowledge_<flag id>",

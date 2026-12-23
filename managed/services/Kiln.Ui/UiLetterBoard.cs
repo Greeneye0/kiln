@@ -5,7 +5,6 @@
 // main action. A key adds its character at once (the game's textEnter sound), Delete takes the last one (textDelete).
 // Controller shortcuts as on the platforms' own keyboards: X / Square deletes, Y / Triangle adds a space, LT switches
 // capitals, Start / Options submits, B / Circle cancels. A keyboard can type into the text directly; Enter there submits.
-// Experimental (KILNX033) while the redesign lands.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -15,7 +14,6 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>What <see cref="UiLetterBoard.Draw"/> saw this frame.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiLetterBoardResult
 {
     /// <summary>Nothing happened.</summary>
@@ -47,7 +45,6 @@ public enum UiLetterBoardResult
 /// <see cref="UiKey.Escape"/> and <see cref="UiKey.GamepadB"/> everywhere else, in the frame the board cancels too, Escape
 /// does not close the <see cref="UiScreen"/> it is on, and Kiln's menu takes no Back for that press. The next press is the
 /// window's again.</para></summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiLetterBoard
 {
     private const string Keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?";
@@ -97,7 +94,6 @@ public sealed class UiLetterBoard
     /// <see cref="UiLetterBoardResult.Submitted"/> or <see cref="UiLetterBoardResult.Cancelled"/> (or been
     /// <see cref="Close"/>d) since. While it is open and drawn each frame, it has Escape and B (see the class). Since
     /// 0.2.0-dev.32.24.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool IsOpen
     {
         get => _isOpen;
@@ -106,7 +102,6 @@ public sealed class UiLetterBoard
 
     /// <summary>Closes the board without an answer (your window closed it another way): Escape and B are the window's
     /// again from the next press. Since 0.2.0-dev.32.24.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void Close()
     {
         IsOpen = false;

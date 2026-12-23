@@ -44,3 +44,213 @@ static Kiln.EmfLuaExportInfo.operator !=(Kiln.EmfLuaExportInfo? left, Kiln.EmfLu
 static Kiln.EmfLuaExportInfo.operator ==(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
 static Kiln.NamedCodeInfo.operator !=(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
 static Kiln.NamedCodeInfo.operator ==(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
+*REMOVED*[KILNX031]Kiln.RegistryContext
+Kiln.RegistryContext
+*REMOVED*[KILNX031]Kiln.RegistryContext.EntryPoint.get -> Kiln.RegistryEntryPoint
+Kiln.RegistryContext.EntryPoint.get -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryContext.Identity.get -> string!
+Kiln.RegistryContext.Identity.get -> string!
+*REMOVED*[KILNX031]Kiln.RegistryContext.ModId.get -> string!
+Kiln.RegistryContext.ModId.get -> string!
+*REMOVED*[KILNX031]Kiln.RegistryContext.OffTick.get -> bool
+Kiln.RegistryContext.OffTick.get -> bool
+*REMOVED*[KILNX031]Kiln.RegistryContext.Pass.get -> Kiln.RegistryPassKind
+Kiln.RegistryContext.Pass.get -> Kiln.RegistryPassKind
+*REMOVED*[KILNX031]Kiln.RegistryContext.Phase.get -> Kiln.RegistryPhase
+Kiln.RegistryContext.Phase.get -> Kiln.RegistryPhase
+*REMOVED*[KILNX031]Kiln.RegistryContext.World.get -> Kiln.RegistryWorld?
+Kiln.RegistryContext.World.get -> Kiln.RegistryWorld?
+*REMOVED*[KILNX031]Kiln.RegistryContextError
+Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.Closed = 0 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.Closed = 0 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.ReadOnly = 5 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.ReadOnly = 5 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.RuntimeExportUnavailable = 6 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.RuntimeExportUnavailable = 6 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.Unloaded = 1 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.Unloaded = 1 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.WorldChanged = 4 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WorldChanged = 4 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.WorldSettingsUnavailable = 3 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WorldSettingsUnavailable = 3 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextError.WrongThread = 2 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WrongThread = 2 -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextException
+Kiln.RegistryContextException
+*REMOVED*[KILNX031]Kiln.RegistryContextException.Code.get -> Kiln.RegistryContextError
+Kiln.RegistryContextException.Code.get -> Kiln.RegistryContextError
+*REMOVED*[KILNX031]Kiln.RegistryContextException.RegistryContextException(Kiln.RegistryContextError code, string! message) -> void
+Kiln.RegistryContextException.RegistryContextException(Kiln.RegistryContextError code, string! message) -> void
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint.GameStart = 1 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.GameStart = 1 -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint.HotReload = 8 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.HotReload = 8 -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint.Manual = 16 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.Manual = 16 -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint.ModLoad = 2 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.ModLoad = 2 -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPoint.WorldLoad = 4 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.WorldLoad = 4 -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPointsAttribute
+Kiln.RegistryEntryPointsAttribute
+*REMOVED*[KILNX031]Kiln.RegistryEntryPointsAttribute.Points.get -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPointsAttribute.Points.get -> Kiln.RegistryEntryPoint
+*REMOVED*[KILNX031]Kiln.RegistryEntryPointsAttribute.RegistryEntryPointsAttribute(Kiln.RegistryEntryPoint points) -> void
+Kiln.RegistryEntryPointsAttribute.RegistryEntryPointsAttribute(Kiln.RegistryEntryPoint points) -> void
+*REMOVED*[KILNX031]Kiln.RegistryPassKind
+Kiln.RegistryPassKind
+*REMOVED*[KILNX031]Kiln.RegistryPassKind.Point = 1 -> Kiln.RegistryPassKind
+Kiln.RegistryPassKind.Point = 1 -> Kiln.RegistryPassKind
+*REMOVED*[KILNX031]Kiln.RegistryPassKind.ReauthoredOffTick = 3 -> Kiln.RegistryPassKind
+Kiln.RegistryPassKind.ReauthoredOffTick = 3 -> Kiln.RegistryPassKind
+*REMOVED*[KILNX031]Kiln.RegistryPassKind.ReauthoredOnTick = 2 -> Kiln.RegistryPassKind
+Kiln.RegistryPassKind.ReauthoredOnTick = 2 -> Kiln.RegistryPassKind
+*REMOVED*[KILNX031]Kiln.RegistryPhase
+Kiln.RegistryPhase
+*REMOVED*[KILNX031]Kiln.RegistryPhase.Add = 1 -> Kiln.RegistryPhase
+Kiln.RegistryPhase.Add = 1 -> Kiln.RegistryPhase
+*REMOVED*[KILNX031]Kiln.RegistryPhase.Alter = 2 -> Kiln.RegistryPhase
+Kiln.RegistryPhase.Alter = 2 -> Kiln.RegistryPhase
+*REMOVED*[KILNX031]Kiln.RegistryPhase.Final = 3 -> Kiln.RegistryPhase
+Kiln.RegistryPhase.Final = 3 -> Kiln.RegistryPhase
+*REMOVED*[KILNX031]Kiln.RegistryReadyPhase
+Kiln.RegistryReadyPhase
+*REMOVED*[KILNX031]Kiln.RegistryReadyPhase.Start = 4 -> Kiln.RegistryReadyPhase
+Kiln.RegistryReadyPhase.Start = 4 -> Kiln.RegistryReadyPhase
+*REMOVED*[KILNX031]Kiln.RegistryReadyPhase.WorldLoad = 5 -> Kiln.RegistryReadyPhase
+Kiln.RegistryReadyPhase.WorldLoad = 5 -> Kiln.RegistryReadyPhase
+*REMOVED*[KILNX031]Kiln.RegistryWorld
+Kiln.RegistryWorld
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Deconstruct(out ulong Token, out Kiln.WorldKind Kind, out string? Id) -> void
+Kiln.RegistryWorld.Deconstruct(out ulong Token, out Kiln.WorldKind Kind, out string? Id) -> void
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Equals(Kiln.RegistryWorld other) -> bool
+Kiln.RegistryWorld.Equals(Kiln.RegistryWorld other) -> bool
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Id.get -> string?
+Kiln.RegistryWorld.Id.get -> string?
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Id.init -> void
+Kiln.RegistryWorld.Id.init -> void
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Kind.get -> Kiln.WorldKind
+Kiln.RegistryWorld.Kind.get -> Kiln.WorldKind
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Kind.init -> void
+Kiln.RegistryWorld.Kind.init -> void
+*REMOVED*[KILNX031]Kiln.RegistryWorld.RegistryWorld() -> void
+Kiln.RegistryWorld.RegistryWorld() -> void
+*REMOVED*[KILNX031]Kiln.RegistryWorld.RegistryWorld(ulong Token, Kiln.WorldKind Kind, string? Id) -> void
+Kiln.RegistryWorld.RegistryWorld(ulong Token, Kiln.WorldKind Kind, string? Id) -> void
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Token.get -> ulong
+Kiln.RegistryWorld.Token.get -> ulong
+*REMOVED*[KILNX031]Kiln.RegistryWorld.Token.init -> void
+Kiln.RegistryWorld.Token.init -> void
+*REMOVED*[KILNX031]override Kiln.RegistryWorld.GetHashCode() -> int
+override Kiln.RegistryWorld.GetHashCode() -> int
+*REMOVED*[KILNX031]static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
+static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
+*REMOVED*[KILNX031]static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
+static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
+*REMOVED*[KILNX031]virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
+virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
+*REMOVED*[KILNX033]Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
+Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
+*REMOVED*[KILNX033]Kiln.ConfigEntry.Preview.init -> void
+Kiln.ConfigEntry.Preview.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
+Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
+*REMOVED*[KILNX033]Kiln.ConfigEntry.Unit.get -> string?
+Kiln.ConfigEntry.Unit.get -> string?
+*REMOVED*[KILNX033]Kiln.ConfigEntry.Unit.init -> void
+Kiln.ConfigEntry.Unit.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview
+Kiln.ConfigPreview
+*REMOVED*[KILNX033]Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
+Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
+*REMOVED*[KILNX033]Kiln.ConfigPreview.ConfigPreview(string! Path) -> void
+Kiln.ConfigPreview.ConfigPreview(string! Path) -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.Deconstruct(out string! Path) -> void
+Kiln.ConfigPreview.Deconstruct(out string! Path) -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.DisplayName.get -> string!
+Kiln.ConfigPreview.DisplayName.get -> string!
+*REMOVED*[KILNX033]Kiln.ConfigPreview.Equals(Kiln.ConfigPreview? other) -> bool
+Kiln.ConfigPreview.Equals(Kiln.ConfigPreview? other) -> bool
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameCount.get -> int
+Kiln.ConfigPreview.FrameCount.get -> int
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameCount.init -> void
+Kiln.ConfigPreview.FrameCount.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameHeight.get -> int
+Kiln.ConfigPreview.FrameHeight.get -> int
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameHeight.init -> void
+Kiln.ConfigPreview.FrameHeight.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameWidth.get -> int
+Kiln.ConfigPreview.FrameWidth.get -> int
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FrameWidth.init -> void
+Kiln.ConfigPreview.FrameWidth.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FramesPerSecond.get -> double
+Kiln.ConfigPreview.FramesPerSecond.get -> double
+*REMOVED*[KILNX033]Kiln.ConfigPreview.FramesPerSecond.init -> void
+Kiln.ConfigPreview.FramesPerSecond.init -> void
+*REMOVED*[KILNX033]Kiln.ConfigPreview.IsSpriteSheet.get -> bool
+Kiln.ConfigPreview.IsSpriteSheet.get -> bool
+*REMOVED*[KILNX033]Kiln.ConfigPreview.Path.get -> string!
+Kiln.ConfigPreview.Path.get -> string!
+*REMOVED*[KILNX033]Kiln.ConfigPreview.Path.init -> void
+Kiln.ConfigPreview.Path.init -> void
+*REMOVED*[KILNX033]Kiln.ItemIconAttribute
+Kiln.ItemIconAttribute
+*REMOVED*[KILNX033]Kiln.ItemIconAttribute.Item.get -> string!
+Kiln.ItemIconAttribute.Item.get -> string!
+*REMOVED*[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
+Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
+*REMOVED*[KILNX033]Kiln.ModInfo.Icon.get -> string?
+Kiln.ModInfo.Icon.get -> string?
+*REMOVED*[KILNX033]Kiln.ModInfo.Icon.init -> void
+Kiln.ModInfo.Icon.init -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute
+Kiln.PreviewImageAttribute
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameCount.get -> int
+Kiln.PreviewImageAttribute.FrameCount.get -> int
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameCount.set -> void
+Kiln.PreviewImageAttribute.FrameCount.set -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.get -> int
+Kiln.PreviewImageAttribute.FrameHeight.get -> int
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.set -> void
+Kiln.PreviewImageAttribute.FrameHeight.set -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.get -> int
+Kiln.PreviewImageAttribute.FrameWidth.get -> int
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.set -> void
+Kiln.PreviewImageAttribute.FrameWidth.set -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.get -> double
+Kiln.PreviewImageAttribute.FramesPerSecond.get -> double
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.set -> void
+Kiln.PreviewImageAttribute.FramesPerSecond.set -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.Path.get -> string!
+Kiln.PreviewImageAttribute.Path.get -> string!
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
+Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
+*REMOVED*[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
+Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
+*REMOVED*[KILNX033]Kiln.RangeAttribute.Unit.get -> string?
+Kiln.RangeAttribute.Unit.get -> string?
+*REMOVED*[KILNX033]Kiln.RangeAttribute.Unit.set -> void
+Kiln.RangeAttribute.Unit.set -> void
+*REMOVED*[KILNX033]Kiln.SwatchAttribute
+Kiln.SwatchAttribute
+*REMOVED*[KILNX033]Kiln.SwatchAttribute.Color.get -> string!
+Kiln.SwatchAttribute.Color.get -> string!
+*REMOVED*[KILNX033]Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void
+Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void
+*REMOVED*[KILNX033]override Kiln.ConfigPreview.Equals(object? obj) -> bool
+override Kiln.ConfigPreview.Equals(object? obj) -> bool
+*REMOVED*[KILNX033]override Kiln.ConfigPreview.GetHashCode() -> int
+override Kiln.ConfigPreview.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.ConfigPreview.ToString() -> string!
+override Kiln.ConfigPreview.ToString() -> string!
+*REMOVED*[KILNX033]static Kiln.ConfigPreview.operator !=(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+static Kiln.ConfigPreview.operator !=(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+*REMOVED*[KILNX033]static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+*REMOVED*~[KILNX031]override Kiln.RegistryWorld.Equals(object obj) -> bool
+~override Kiln.RegistryWorld.Equals(object obj) -> bool
+*REMOVED*~[KILNX031]override Kiln.RegistryWorld.ToString() -> string
+~override Kiln.RegistryWorld.ToString() -> string

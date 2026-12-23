@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031 // Kiln's registries are experimental: Kiln.Admin follows them release by release
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;

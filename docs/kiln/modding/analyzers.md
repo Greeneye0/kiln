@@ -175,11 +175,9 @@ kiln.mod.json, else `KilnApiVersion`). When neither reads, nothing is said.
 
 **Fix.** Either of:
 - keep the earlier look. `ClassicLook = true` draws the window or screen as a mod made for an older API did (classic look, display
-  scale, ImGui's title bar, no frame). It is `[Experimental("KILNX033")]`, so the project opts in once
-  (`<NoWarn>$(NoWarn);KILNX033</NoWarn>`, see [KILNX033](#kilnx033)) or the line gets a pragma:
+  scale, ImGui's title bar, no frame):
 
 ```csharp
-#pragma warning disable KILNX033   // ClassicLook is experimental
 _window = Ui.Window("Panel", Draw, new UiWindowOptions { Width = 320, Height = 200, ClassicLook = true });
 ```
 - or lay the window out for the game look. Size it in layout units, `ui.Scale` times a size in UI units
@@ -921,11 +919,10 @@ The task-thread world reads and writes (`WorldConcurrent`) are not lab members a
 <a id="kilnx002"></a>
 ## KILNX002: not yet proven in the game client
 **What.** The member works in Kiln's labs, but no player has confirmed it in the real game client yet (the guided client
-pass settles it). `[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`),
-`NativeTaming.PlaceBait` and `PetStep`, and since 0.2.0-dev.33.17 the joined client's journal (`LocalJournal`,
-`LocalJournalWatch`, `LocalJournalReading`, `LocalJournalState`, `LocalJournalStatus`; kiln#329) and the round map
-canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`; kiln#329) and the map's terrain heights
-(`MapTerrain`; kiln#330).
+pass settles it). `[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`)
+and `NativeTaming.PlaceBait`. `NativeTaming.PetStep`, the joined client's journal (`LocalJournal` and its types), the round
+map canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`) and the map's terrain heights
+(`MapTerrain`) had the id until 1.0.0 and are normal API since.
 
 The round map canvas and the joined client's journal have since been seen in a player's game (0.2.0-dev.33.26); their
 marks are still on.
@@ -944,15 +941,14 @@ client APIs retain their own opt-ins. Threading, bounds, capability checks and r
 KILN101 still reports tick-only API in task work, and KILN105 still reports task-unsafe uses, including escaped
 world reads and compare-exchange writes on the tick. See the [task guide](tasks.md#project-setup).
 
-## KILNX031: registries
+<a id="kilnx031"></a>
+## KILNX031: registries (retired in 1.0.0)
 **What.** The code uses `Kiln.Registry` (the registries' entry types such as `ItemEntry`, `RegistryId`, `RegistrySchema`)
-or `Kiln.RegistryApplies`. They are `[Experimental("KILNX031")]`: generated from Kiln's registry schemas, documented, but
-new: names and fields can still change. The registry stage reads and edits through them since 0.2.0-dev.31
-([registries](registries/README.md)). Without the opt-in the compiler reports the use as an error.
+or `Kiln.RegistryApplies`. From 0.2.0-dev.31 until 1.0.0 they were `[Experimental("KILNX031")]`. Since mod API 1.0.0 every
+registry is stable, its contract is frozen ([registries](registries/README.md)) and no opt-in is needed: an existing `KILNX031`
+suppression is harmless and can go.
 
-**Since when.** 0.2.0-dev.31.
-
-**Fix.** Opt in once in the mod's project file (and its test project):
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file (and its test project):
 
 ```xml
 <PropertyGroup>
@@ -960,11 +956,17 @@ new: names and fields can still change. The registry stage reads and edits throu
 </PropertyGroup>
 ```
 
-A registry leaves experimental when its schema is marked stable; until then field names and types can still change. The
-guide: [registries/README.md](registries/README.md).
+The guide: [registries/README.md](registries/README.md).
+
+<a id="kilnx032"></a>
+## KILNX032: the Gate (retired in 1.0.0)
+**What.** `Kiln.Gate` (`Gate`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
+`AssetRegistry`; [gate.md](../services/gate.md)) was `[Experimental("KILNX032")]` from 0.2.0-dev.32 until 1.0.0. It is normal API
+since mod API 1.0.0; an existing suppression is harmless and can go. On an older SDK, opt in with
+`<NoWarn>$(NoWarn);KILNX032</NoWarn>`.
 
 <a id="kilnx033"></a>
-## KILNX033: the in-game UI rebuild
+## KILNX033: the in-game UI rebuild (retired in 1.0.0)
 **What.** The code uses the API of Kiln's in-game UI rebuilt in the game's own look (the guide:
 [game-look-ui.md](game-look-ui.md)). One id covers all of it: the foundation (`UiGameLook` with its tokens, the one UI
 scale `UiGameLook.Scale`, the game's UI art, the art paths a build declares (`UiGameLook.ArtPaths`; since
@@ -982,15 +984,14 @@ mod UI kit (`UiKit`, `UiDraw.MeasureHintBar`, `ModIcons.Image` and `UiGameArt.Im
 [ui-kit.md](ui-kit.md)) and the
 typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`, `[PreviewImage]`,
 `ConfigPreview`, `ConfigEntry.Preview`, `ConfigEntry.PreviewFor`:
-[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)) and `UiWidgetState.HighlightedChoice`. They are
-`[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every
-mod gets without opting in (its windows' new frame, the new toasts) is not
-behind the id.
+[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)) and `UiWidgetState.HighlightedChoice`. They were
+`[Experimental("KILNX033")]` until 1.0.0 and are normal API since mod API 1.0.0: an existing `KILNX033` suppression is harmless
+and can go.
 
 **Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9;
 `UiGameLook.ArtPaths` 0.2.0-dev.33.23 (mod API 0.2.71).
 
-**Fix.** Opt in once in the mod's project file:
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file:
 
 ```xml
 <PropertyGroup>
@@ -999,19 +1000,18 @@ behind the id.
 ```
 
 <a id="kilnx034"></a>
-## KILNX034: the spell combat preview's numbers
+## KILNX034: the spell combat preview's numbers (retired in 1.0.0)
 **What.** The code uses what the spell combat preview (`CombatPreview.PreviewSpell` and `CombatPreview.PreviewSpellInstance`, GitHub issue 166) works out past the
 hit's damage config: `SpellCombatPreview.Hit`, `HitMax`, `CritDamageMax`, `HitsPerCast`, `ChargeTime`, `FireTime`,
 `DamagePerSecond` and `Applied`, with `CombatPreview.PreviewSpellInstance`, `SpellPreviewStatus.StaleSpell`,
 `PreviewValue.Min`, `PreviewValue.Max`, `PreviewValue.HasBounds`, `SpellAppliedEffect` and `SpellAppliedEffectKind`
-([abilities.md](../services/abilities.md#spell-combat-preview-since-020-dev321)). They are `[Experimental("KILNX034")]`
-for their first releases: a lab has not yet compared them with real hits, and a later release adds numbers that are gaps
-today (zones, channels, ticks of periodic damage), which can change what a member holds. The preview's older members
-(`BaseHitDamage`, `CritProbability` and the rest) are not behind the id.
+([abilities.md](../services/abilities.md#spell-combat-preview-since-020-dev321)). They were `[Experimental("KILNX034")]`
+until 1.0.0 and are normal API since mod API 1.0.0: an existing suppression is harmless and can go. A later release can add numbers
+that are gaps today (zones, channels, ticks of periodic damage); a gap names its reason in `PreviewValue.Gap`.
 
 **Since when.** 0.2.0-dev.32.25 (`PreviewSpellInstance`, `StaleSpell` and `PreviewValue` bounds since 0.2.0-dev.32.26).
 
-**Fix.** Opt in once in the mod's project file:
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file:
 
 ```xml
 <PropertyGroup>
@@ -1024,8 +1024,7 @@ today (zones, channels, ticks of periodic damage), which can change what a membe
 
 From API `0.2.64`, `GameFunctions`, `Registries.GameFunctions` and their TestKit helpers
 need no experimental opt-in. Projects targeting earlier APIs can keep `KILNX035` in
-`NoWarn` while they still target those versions. Data registry editing has its own
-`KILNX031` opt-in.
+`NoWarn` while they still target those versions.
 
 See the [game functions catalog](registries/gameFunctions.md) for built-in entries and
 [sharing a game function](community-libraries.md#share-a-game-function) for provider contracts.

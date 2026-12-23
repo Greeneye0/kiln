@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>One item entity's live values (a piece of gear, a tool, a water container): its durability, level, rarity and enhancements, Kiln's power and armour scales, and its fuel. Keyed by the item entity and its kiln.items stamp (ie:&lt;entity&gt;.&lt;stamp&gt;), so a key never names a newer item that took the id. Server world: what the game replicates (durability, level, rarity) reaches joined clients and their tooltips. The Gate's instance registry itemState: one value per item key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class ItemState
 {
     /// <summary>The registry's name: <c>itemState</c>.</summary>

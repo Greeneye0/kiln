@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the lootRules registry. World-wide random loot rules: the rarity weights a random roll uses where its table (randomLoot) has none of its own.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/lootRules.md")]
 public sealed partial class LootRulesEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -28,7 +27,6 @@ public sealed partial class LootRulesEntry : IRegistryEntry
 }
 
 /// <summary>How likely each rarity is in a random roll, as weights: a rarity's chance is its weight divided by the sum of the weights of the rarities the item can have.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/lootRules.md")]
 public sealed partial class LootRulesRarityWeights
 {
     private readonly IRegistryCells _c;

@@ -233,7 +233,7 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Key { get; init; } -> string` — The layout's key in your mod: letters, digits, '.', '_' and '-', at most 64.
 - `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>` — The tabs, 1 to 15.
 
-## StationMenuLayer `upcoming` — A layout a mod laid over a station's menu with `StationMenus.Define`, as the store holds it (`StationMenus.Find`, `StationMenus.Layers`).
+## StationMenuLayer `1.0.0` — A layout a mod laid over a station's menu with `StationMenus.Define`, as the store holds it (`StationMenus.Find`, `StationMenus.Layers`).
 - `Definition { get; } -> StationMenuDefinition` — The layout as Define took it (a copy: changing its lists changes nothing in Kiln).
 - `DefinitionId { get; } -> Guid` — The layout's id: `StationMenuRegistration.DefinitionId`.
 - `DisplayName { get; } -> string` — "spells (rune-mod, 3 tabs)".
@@ -248,8 +248,8 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 
 ## StationMenus `0.2.17` — Station menus with tabs of their own, laid out at run time.
 - `static Define(BlockHandle<StationBlock> station, StationMenuDefinition definition) -> MenuDefinitionResult` — Lays `definition` over the menu of `station`, as a layer of the calling mod.
-- `static Find(string key) -> StationMenuLayer?` `upcoming` — The calling mod's layer of the key `key` (`StationMenuDefinition.Key`): the station and the definition as...
-- `static Layers(BlockHandle<StationBlock> station) -> IReadOnlyList<StationMenuLayer>` `upcoming` — Every mod's layers that `StationMenus.Define` laid over `station` on this game and the store holds, in the order the...
+- `static Find(string key) -> StationMenuLayer?` `1.0.0` — The calling mod's layer of the key `key` (`StationMenuDefinition.Key`): the station and the definition as...
+- `static Layers(BlockHandle<StationBlock> station) -> IReadOnlyList<StationMenuLayer>` `1.0.0` — Every mod's layers that `StationMenus.Define` laid over `station` on this game and the store holds, in the order the...
 
 ## StationMenuSetBlock `0.2.17` — A set of recipes in a tab, under a heading of its own.
 - `Heading { get; init; } -> UiText?` — The heading over the set.

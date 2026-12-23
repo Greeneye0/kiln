@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "perks",
   "typeName": "Perk",
-  "version": "0.1.1",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.",
   "ids": {
     "game": "game:<stable name>",

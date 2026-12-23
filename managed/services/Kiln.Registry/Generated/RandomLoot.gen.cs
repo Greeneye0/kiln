@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the randomLoot registry. The random loot tables: for each kind of enemy, generic container (barrels, crates, generic chests) and chest placed in the world, the level its random loot rolls at and its own rarity weights. Which items can drop is the loot registry's; the world-wide rarity weights are lootRules'. Where a table is used shows in its id: game:labels_* tables serve enemies and generic containers, game:world_* tables the chests placed in the world.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -37,7 +36,6 @@ public sealed partial class RandomLootEntry : IRegistryEntry
 }
 
 /// <summary>The level the table's random loot rolls at. Without a mode the level of the place decides (the area level).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootLevel
 {
     private readonly IRegistryCells _c;
@@ -54,7 +52,6 @@ public sealed partial class RandomLootLevel
 }
 
 /// <summary>Levels applied after level, before the random range.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootLevelOffset
 {
     private readonly IRegistryCells _c;
@@ -71,7 +68,6 @@ public sealed partial class RandomLootLevelOffset
 }
 
 /// <summary>A random number of extra levels each roll adds, from min to max (0 and 0: none).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootLevelOffsetRange
 {
     private readonly IRegistryCells _c;
@@ -88,7 +84,6 @@ public sealed partial class RandomLootLevelOffsetRange
 }
 
 /// <summary>The table's own weight of common drops.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarityCommon
 {
     private readonly IRegistryCells _c;
@@ -105,7 +100,6 @@ public sealed partial class RandomLootRarityCommon
 }
 
 /// <summary>The table's own weight of uncommon drops.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarityUncommon
 {
     private readonly IRegistryCells _c;
@@ -122,7 +116,6 @@ public sealed partial class RandomLootRarityUncommon
 }
 
 /// <summary>The table's own weight of rare drops.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarityRare
 {
     private readonly IRegistryCells _c;
@@ -139,7 +132,6 @@ public sealed partial class RandomLootRarityRare
 }
 
 /// <summary>The table's own weight of epic drops.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarityEpic
 {
     private readonly IRegistryCells _c;
@@ -156,7 +148,6 @@ public sealed partial class RandomLootRarityEpic
 }
 
 /// <summary>The table's own weight of legendary drops.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarityLegendary
 {
     private readonly IRegistryCells _c;
@@ -173,7 +164,6 @@ public sealed partial class RandomLootRarityLegendary
 }
 
 /// <summary>The table's own rarity weights. A table whose five modes are none rolls with the world-wide weights (lootRules); elites, bosses and special chests set all five.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public sealed partial class RandomLootRarity
 {
     private readonly IRegistryCells _c;
@@ -197,7 +187,6 @@ public sealed partial class RandomLootRarity
 }
 
 /// <summary>How value changes the level: none leaves the area level, set uses value as the level, add adds value to it, multiply multiplies it by value.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/randomLoot.md")]
 public enum RandomLootMode
 {
     /// <summary>none</summary>

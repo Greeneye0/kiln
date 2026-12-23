@@ -58,7 +58,7 @@
     "kilnSdkVersion": {
       "type": "parameter",
       "datatype": "text",
-      "defaultValue": "0.2.0",
+      "defaultValue": "1.0.0",
       "replaces": "KILN_SDK_VERSION",
       "description": "Kiln.TestKit version (the MDK this template came with; use the Kiln.Sdk version of the mod)"
     },

@@ -4,7 +4,6 @@ using System.Diagnostics.CodeAnalysis;
 namespace Kiln.Registry;
 
 /// <summary>The outcome of an explicit registry change. Pending is not a claim that game bytes changed.</summary>
-[Experimental("KILNX031")]
 public enum RegistryChangeOutcome
 {
     /// <summary>Applied through the mapped backend.</summary>
@@ -36,7 +35,6 @@ public enum RegistryChangeOutcome
 /// <param name="Generation">The registry generation the outcome belongs to (1 at game start, one more at each application
 /// of the live fields).</param>
 /// <param name="Reason">Why it is not Ok, in words for a log; null when it is.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryChangeResult(RegistryChangeOutcome Outcome, uint Accepted, uint Refused, uint Skipped,
     ulong World, ulong Generation, string? Reason) : IKilnResult
 {
@@ -60,7 +58,6 @@ public sealed record RegistryChangeResult(RegistryChangeOutcome Outcome, uint Ac
 
 /// <summary>An owner-bound live change. Only explicit Revert or owner retirement removes it; leaving a scope does not.
 /// Revert removes this transaction, never an old memory snapshot.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryChange
 {
     private readonly WeakReference<ModContext> _owner;
@@ -106,7 +103,6 @@ public sealed class RegistryChange
 /// 0.2.0-dev.32).</summary>
 /// <param name="Ok">The pass is queued (it runs on a later host tick).</param>
 /// <param name="Reason">Why it was not queued, in Kiln's words; null when Ok.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryReauthorResult(bool Ok, string? Reason) : IKilnResult
 {
     internal static readonly RegistryReauthorResult Queued = new(true, null);
@@ -117,7 +113,6 @@ public sealed record RegistryReauthorResult(bool Ok, string? Reason) : IKilnResu
 /// <param name="Generation">The registry generation now in force (1 at game start, one more at each application of the
 /// live fields).</param>
 /// <param name="World">The world the live fields were applied to; null at game start or when no world is known.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryReady(RegistryReadyPhase Phase, ulong Generation, RegistryWorld? World);
 
 public static partial class Registries
@@ -136,7 +131,6 @@ public static partial class Registries
     /// capabilities. Any thread.</summary>
     /// <returns>True when the registry back-end is there; false on a client without it, or before the host is up.</returns>
     [AnyThread, CapabilityGuard("kiln.registry", "kiln.registry.live")]
-    [Experimental("KILNX031")]
     public static bool Available => RegistryRuntime.Available?.Invoke() == true;
     /// <summary>Raised after a complete stage/live application. A late subscriber gets a copied notification on its next tick.</summary>
     /// <remarks>Subscribe in <c>OnLoad</c> (a handler added from a game-start author throws <see cref="RegistryContextException"/>). The
@@ -150,7 +144,6 @@ public static partial class Registries
     /// Registries.Ready += ready =&gt; Log.Info($"registry generation {ready.Generation} is in force ({ready.Phase})");
     /// </code></example>
     [TickThreadOnly]
-    [Experimental("KILNX031")]
     public static event Action<RegistryReady> Ready
     {
         add
@@ -217,7 +210,6 @@ public static partial class Registries
     /// <seealso cref="Reauthor"/>
     /// <seealso cref="Read"/>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
-    [Experimental("KILNX031")]
     public static RegistryChange Change(Action<RegistryStage> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
@@ -267,7 +259,6 @@ public static partial class Registries
     /// <seealso cref="RegistryEntryPointsAttribute"/>
     /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
-    [Experimental("KILNX031")]
     public static RegistryReauthorResult Reauthor()
     {
         if (CallingMod("Registries.Reauthor", out _) is not { } owner) return new(false, UnloadedReason);
@@ -296,7 +287,6 @@ public static partial class Registries
     /// Registries.Read(stage =&gt; stack = stage.Items["game:material_t1_wood_logs"].MaxStack);
     /// </code></example>
     [TickThreadOnly, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static void Read(Action<RegistryStage> read)
     {
         ArgumentNullException.ThrowIfNull(read);

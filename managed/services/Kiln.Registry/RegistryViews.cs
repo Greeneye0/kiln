@@ -14,7 +14,6 @@ using System.Text.Json.Nodes;
 namespace Kiln.Registry;
 
 /// <summary>How far a view's names and fields are promised (the tiers of docs/kiln/modding/tiers.md).</summary>
-[Experimental("KILNX031")]
 public enum RegistryViewTier
 {
     /// <summary>A registry: Kiln's schema, mapped and proven per game build; survives game updates, frozen with API 1.0.0.</summary>
@@ -25,7 +24,6 @@ public enum RegistryViewTier
 }
 
 /// <summary>A field's value kind in a view.</summary>
-[Experimental("KILNX031")]
 public enum RegistryViewFieldType
 {
     /// <summary>A whole number.</summary>
@@ -58,7 +56,6 @@ public enum RegistryViewFieldType
 }
 
 /// <summary>Whether a field can be read on this game build.</summary>
-[Experimental("KILNX031")]
 public enum RegistryViewFieldState
 {
     /// <summary>An advanced field whose member resolves on this build.</summary>
@@ -93,7 +90,6 @@ public enum RegistryViewFieldState
 /// only reads it); null when none.</param>
 /// <param name="Exact">CoveredBy holds the same number or true/false, one to one: not a value computed through a formula,
 /// an enum's or flags' own Kiln names, or another conversion.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryViewField(string Path, RegistryViewFieldType Type, RegistryViewFieldType? Element,
     IReadOnlyList<string> Values, string? Ref, bool ReadOnly, RegistryViewFieldState State, string? Reason, string? CoveredBy, bool Exact)
 {
@@ -127,12 +123,10 @@ public sealed record RegistryViewField(string Path, RegistryViewFieldType Type, 
 /// <param name="Entry">Its registry's entries are this view's (see <see cref="RegistryViewField.Entry"/>).</param>
 /// <param name="Writable">An edit through the view takes it (<see cref="RegistryStage.View"/>): exact, over the registry's own
 /// entries, and a registry field that takes edits.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryViewCover(string At, string By, bool Exact, bool Entry, bool Writable);
 
 /// <summary>One kind of value of a variant field (a template's <c>components[lifeTime]</c>), with its own fields, their paths
 /// from the view's root (<c>"components[lifeTime].lifeTime"</c>). Since 0.2.0-dev.32.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryViewKind
 {
     internal RegistryViewKind(string view, string field, string name, IReadOnlyList<RegistryViewField> fields) =>
@@ -159,7 +153,6 @@ public sealed class RegistryViewKind
 /// <param name="Id">The entry.</param>
 /// <param name="Fields">Kiln path to value (a list's element fields inside the list's value).</param>
 /// <param name="Refused">Kiln path to the reason that field did not read for this entry.</param>
-[Experimental("KILNX031")]
 public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyDictionary<string, JsonNode?> Fields,
     IReadOnlyDictionary<string, string> Refused)
 {
@@ -198,7 +191,6 @@ public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyD
 /// <seealso cref="RegistryView"/>
 /// <seealso cref="Registry"/>
 /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/views.md">Registry views</seealso>
-[Experimental("KILNX031")]
 public static class RegistryViews
 {
     /// <summary>The native service and capability row (<c>kiln.registry.view</c>).</summary>
@@ -436,7 +428,6 @@ public static class RegistryViews
 
 /// <summary>One view: a registry (<see cref="RegistryViewTier.Stable"/>) or another resource type of the game
 /// (<see cref="RegistryViewTier.Advanced"/>). Holds no native state: every read asks Kiln again.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryView
 {
     private IReadOnlyList<RegistryViewField>? _fields;
@@ -681,7 +672,6 @@ public sealed class RegistryView
 }
 
 /// <summary>One entry of a view. Every read asks Kiln again (nothing is cached), so a value follows the game's data.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryViewEntry
 {
     internal RegistryViewEntry(RegistryView view, RegistryId id) => (View, Id) = (view, id);

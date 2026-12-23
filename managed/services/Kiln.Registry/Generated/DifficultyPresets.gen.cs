@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the difficultyPresets registry. The four named world-setting presets: Default, Relaxed, Hard and Survival. Each holds the 38 settings used when a dedicated server starts or a hosting client establishes its world session. A change takes effect after a restart, including for an existing world using that named preset, not immediately in a running world. Custom uses its own saved or configured settings and the separate difficulty bounds registry. Only the server or hosting client needs the preset mod: the game sends the chosen settings block to joining players, which do not select their own local preset. The menu has independent preset copies; editing this registry does not change its descriptions or slider choices. Numeric ranges are the storage types' full ranges, not the game's stock difficulty bounds; time values are seconds. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public sealed partial class DifficultyPresetEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -181,7 +180,6 @@ public sealed partial class DifficultyPresetEntry : IRegistryEntry
 }
 
 /// <summary>The preset identity: default, relaxed, hard or survival on this build; custom is a settings mode, not a fifth preset entry. Read-only; reordering the game data does not change which entry an edit names. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetIdentity
 {
     /// <summary>default</summary>
@@ -202,7 +200,6 @@ internal static class DifficultyPresetIdentityNames
 }
 
 /// <summary>What a player leaves in a tombstone on death. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetTombstoneMode
 {
     /// <summary>addBackpackMaterials</summary>
@@ -219,7 +216,6 @@ internal static class DifficultyPresetTombstoneModeNames
 }
 
 /// <summary>How frequently weather occurs. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetWeatherFrequency
 {
     /// <summary>disabled</summary>
@@ -238,7 +234,6 @@ internal static class DifficultyPresetWeatherFrequencyNames
 }
 
 /// <summary>The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetFishingDifficulty
 {
     /// <summary>veryEasy</summary>
@@ -259,7 +254,6 @@ internal static class DifficultyPresetFishingDifficultyNames
 }
 
 /// <summary>The amount of randomly spawned enemies. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetRandomSpawnerAmount
 {
     /// <summary>few</summary>
@@ -280,7 +274,6 @@ internal static class DifficultyPresetRandomSpawnerAmountNames
 }
 
 /// <summary>The amount of enemies that may aggro together. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetAggroPoolAmount
 {
     /// <summary>few</summary>
@@ -299,7 +292,6 @@ internal static class DifficultyPresetAggroPoolAmountNames
 }
 
 /// <summary>What startling an animal does to taming progress. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetTamingStartleRepercussion
 {
     /// <summary>keepProgress</summary>
@@ -316,7 +308,6 @@ internal static class DifficultyPresetTamingStartleRepercussionNames
 }
 
 /// <summary>The curse difficulty. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetCurseModifier
 {
     /// <summary>easy</summary>

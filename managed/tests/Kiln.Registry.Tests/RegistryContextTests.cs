@@ -260,7 +260,7 @@ public sealed class RegistryContextTests
             };
             Assert.True(f.Min == lo && f.Max == hi, $"{f.Field}: {f.Min}..{f.Max}, the type holds {lo}..{hi}");
         }
-        Assert.Equal("0.1.1", RegistrySchema.Versions["difficulty"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["difficulty"]);
     }
 
     // 0.2.0-dev.32: the singleton loot rules and the keyed random loot tables record edits in Kiln names and shapes

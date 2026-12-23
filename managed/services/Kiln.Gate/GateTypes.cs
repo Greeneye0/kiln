@@ -7,7 +7,6 @@ using System.Globalization;
 namespace Kiln;
 
 /// <summary>Where a field's values live (kiln_gate.h KILN_GATE_SPACE_*).</summary>
-[Experimental("KILNX032")]
 public enum GateSpace
 {
     /// <summary>Definitions: today's registries (items, recipes, ...); a write is the mod's registry layer.</summary>
@@ -28,7 +27,6 @@ public enum GateSpace
 
 /// <summary>A relative or absolute write (kiln_gate.h KILN_GATE_OP_*). Relative ops compute on the field's value at the
 /// Gate's turn (the value beneath).</summary>
-[Experimental("KILNX032")]
 public enum GateOp
 {
     /// <summary>The value as given.</summary>
@@ -40,7 +38,6 @@ public enum GateOp
 }
 
 /// <summary>What happens to a write or a hold when its mod goes (unloaded, disabled, removed).</summary>
-[Experimental("KILNX032")]
 public enum GateRemoval
 {
     /// <summary>The default: <see cref="Revert"/> (for <see cref="GateHold.Release"/>: the hold's own choice).</summary>
@@ -54,7 +51,6 @@ public enum GateRemoval
 
 /// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field;
 /// <see cref="Change"/> and <see cref="Inline"/> only of a field whose default they are.</summary>
-[Experimental("KILNX032")]
 public enum GateCadence
 {
     /// <summary>The field's own cadence.</summary>
@@ -68,7 +64,6 @@ public enum GateCadence
 }
 
 /// <summary>A hold's kind (kiln_gate.h KILN_GATE_PIN ..).</summary>
-[Experimental("KILNX032")]
 public enum GateHoldKind
 {
     /// <summary>The field stays at the value.</summary>
@@ -82,7 +77,6 @@ public enum GateHoldKind
 }
 
 /// <summary>What became of a write (kiln_gate.h KILN_GATE_QUEUED ..).</summary>
-[Experimental("KILNX032")]
 public enum GateOutcome
 {
     /// <summary>Waiting for the Gate's next turn.</summary>
@@ -103,7 +97,6 @@ public enum GateOutcome
 }
 
 /// <summary>The kind of thing a key names (kiln_gate.h KILN_GATE_KEY_*).</summary>
-[Experimental("KILNX032")]
 public enum GateKeyKind
 {
     /// <summary>No key.</summary>
@@ -134,7 +127,6 @@ public enum GateKeyKind
 /// <summary>Which thing of a registry a value belongs to: one creature, one character, one item, the world, a definitions
 /// entry. Its <see cref="ToString"/> is the text form a ref holds between the brackets
 /// (<c>creatureState[e:4711.3].health</c>).</summary>
-[Experimental("KILNX032")]
 public readonly record struct GateKey
 {
     private GateKey(GateKeyKind kind, ulong a, ulong b, string? text)
@@ -229,7 +221,6 @@ public readonly record struct GateKey
 /// <typeparam name="T">The value's type: <see cref="bool"/>, <see cref="int"/>, <see cref="long"/>, <see cref="uint"/>,
 /// <see cref="float"/>, <see cref="double"/>, <see cref="EntityId"/> (an entity a field names, <see cref="EntityId.None"/>
 /// for none; since 0.2.0-dev.32.2), or <see cref="string"/> (enum names, ids, and any value as JSON).</typeparam>
-[Experimental("KILNX032")]
 public sealed class GateField<T>
 {
     /// <summary>A field of a registry: <c>new GateField&lt;int&gt;("creatureState", "health")</c>.</summary>
@@ -270,7 +261,6 @@ public sealed class GateField<T>
 /// <param name="Integer">The value as a whole number, for <see cref="GateValueType.Bool"/> (0 or 1) and
 /// <see cref="GateValueType.Int"/>.</param>
 /// <param name="Number">The value as a number, for <see cref="GateValueType.Float"/> and <see cref="GateValueType.Time"/>.</param>
-[Experimental("KILNX032")]
 public readonly record struct GateValue(GateValueType Type, long Integer, double Number)
 {
     /// <summary>The value as text: <c>true</c>, <c>250</c>, <c>1.5</c>, or empty for none.</summary>
@@ -284,7 +274,6 @@ public readonly record struct GateValue(GateValueType Type, long Integer, double
 }
 
 /// <summary>A <see cref="GateValue"/>'s type (kiln_content.h KILN_CV_*).</summary>
-[Experimental("KILNX032")]
 public enum GateValueType
 {
     /// <summary>No value.</summary>
@@ -308,7 +297,6 @@ public enum GateValueType
 /// <param name="Before">The field's value before the turn.</param>
 /// <param name="After">The field's value after the turn.</param>
 /// <param name="Reason">Why, starting with a stable <c>gate:</c> token; empty when applied as asked.</param>
-[Experimental("KILNX032")]
 public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason) : IKilnResult
 {
     /// <summary>Applied (as asked, or clamped by a hold).</summary>
@@ -322,7 +310,6 @@ public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, G
 
 /// <summary>A write's receipt: refused at once (<see cref="Ok"/> false, <see cref="Reason"/>), or queued for the Gate's next turn,
 /// whose outcome <see cref="Result"/> gives.</summary>
-[Experimental("KILNX032")]
 public readonly struct GateTicket : IKilnResult
 {
     internal GateTicket(ulong ticket, string? reason)
@@ -352,7 +339,6 @@ public readonly struct GateTicket : IKilnResult
 
 /// <summary>A hold on one field of one key: the Gate re-applies it at the field's cadence until it is released (or its mod goes,
 /// with its <see cref="GateRemoval"/> choice). Dispose releases it with that choice.</summary>
-[Experimental("KILNX032")]
 public sealed class GateHold : IDisposable, IKilnResult
 {
     private const string Over =
@@ -438,12 +424,10 @@ public sealed class GateHold : IDisposable, IKilnResult
 /// recorded with the mod that asked. The arguments each action takes are in its registry's docs.</summary>
 /// <param name="Ref">The action's field with its key: <c>inventoryState[h:...].give</c>.</param>
 /// <param name="Arguments">Its arguments as one JSON object (<c>{"amount":25}</c>; <see cref="GateArgs"/> builds it).</param>
-[Experimental("KILNX032")]
 public sealed record GateAction(string Ref, string Arguments);
 
 /// <summary>Several writes in one turn, all or nothing (a refusal of one refuses all). Dispose without
 /// <see cref="Commit"/> aborts them.</summary>
-[Experimental("KILNX032")]
 public sealed class GateTransaction : IDisposable
 {
     private readonly ulong _owner;
@@ -489,13 +473,11 @@ public sealed class GateTransaction : IDisposable
 /// <summary>The Gate's report: owners, holds, journals, refusals and the turn's cost, as JSON (registry.json's Gate sections
 /// are made from it).</summary>
 /// <param name="Json">The report as JSON; <c>{}</c> when the Gate is not available.</param>
-[Experimental("KILNX032")]
 public sealed record GateReport(string Json);
 
 /// <summary>A place of the raw tier (Advanced, the Native tier): <c>sym:&lt;name&gt;+0x18:4</c>, <c>addr:0x7ff6...:4</c>, or
 /// <c>game:&lt;view&gt;/&lt;id&gt;/&lt;member path&gt;</c>.</summary>
 /// <param name="Text">The place as text, without <c>raw[...]</c>: <c>sym:&lt;name&gt;+0x18:4</c>.</param>
-[Experimental("KILNX032")]
 public readonly record struct GateRawRef(string Text)
 {
     /// <summary>The ref as <c>raw[...]</c>.</summary>

@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the abilities registry. Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts; since 0.1.2 each of its events of these kinds by its place (hits[2].time), and what some of them do: an impulse's push, a hit's lifetime, a buff's duration, the costs an event pays itself or skips; since 0.1.4 a release's chance, count, ammunition use and the skills it needs or is stopped by. Costs are otherwise the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class AbilityEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -68,7 +67,6 @@ public sealed partial class AbilityEntry : IRegistryEntry
 }
 
 /// <summary>How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max, picked anew each time; a max at or below min always spawns min, and 0 spawns none. Each one is a projectile, thrown item or summon of its own, and each uses up ammunition while consume is on. Read at each release. Since abilities 0.1.4.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityReleaseCount
 {
     private readonly IRegistryCells _c;
@@ -85,7 +83,6 @@ public sealed partial class RegistryAbilityReleaseCount
 }
 
 /// <summary>The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release, and releases[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2. Since abilities 0.1.4 each release also has its chance, count, ammunition use (consume) and skill conditions (skill, forbiddenSkill).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityRelease
 {
     private readonly IRegistryCells _c;
@@ -120,7 +117,6 @@ public sealed partial class RegistryAbilityRelease
 }
 
 /// <summary>The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityHit
 {
     private readonly IRegistryCells _c;
@@ -140,7 +136,6 @@ public sealed partial class RegistryAbilityHit
 }
 
 /// <summary>The ability's payments of its cost in the game's order: index i in a field path (costs[1].time) is the i-th payment, and costs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityCost
 {
     private readonly IRegistryCells _c;
@@ -180,7 +175,6 @@ public sealed partial class RegistryAbilityCost
 }
 
 /// <summary>The ability's buff applications (a food's, a potion's, an ability's buff on its user) in the game's order: index i in a field path (buffs[1].time) is the i-th buff application, and buffs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityBuff
 {
     private readonly IRegistryCells _c;
@@ -200,7 +194,6 @@ public sealed partial class RegistryAbilityBuff
 }
 
 /// <summary>The ability's sounds in the game's order: index i in a field path (sounds[1].time) is the i-th sound, and sounds[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilitySound
 {
     private readonly IRegistryCells _c;
@@ -216,7 +209,6 @@ public sealed partial class RegistryAbilitySound
 }
 
 /// <summary>The ability's visual effects (only clients show them) in the game's order: index i in a field path (effects[1].time) is the i-th visual effect, and effects[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityEffect
 {
     private readonly IRegistryCells _c;
@@ -232,7 +224,6 @@ public sealed partial class RegistryAbilityEffect
 }
 
 /// <summary>The ability's camera shakes in the game's order: index i in a field path (shakes[1].time) is the i-th camera shake, and shakes[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityShake
 {
     private readonly IRegistryCells _c;
@@ -248,7 +239,6 @@ public sealed partial class RegistryAbilityShake
 }
 
 /// <summary>The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityNoise
 {
     private readonly IRegistryCells _c;
@@ -264,7 +254,6 @@ public sealed partial class RegistryAbilityNoise
 }
 
 /// <summary>The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityPushUpright
 {
     private readonly IRegistryCells _c;
@@ -285,7 +274,6 @@ public sealed partial class RegistryAbilityPushUpright
 }
 
 /// <summary>The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityPushOriented
 {
     private readonly IRegistryCells _c;
@@ -306,7 +294,6 @@ public sealed partial class RegistryAbilityPushOriented
 }
 
 /// <summary>The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path (impulses[1].time) is the i-th impulse, and impulses[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). A character holds at most four impulses at once: one started while four run is dropped (the game's own limit). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class RegistryAbilityImpulse
 {
     private readonly IRegistryCells _c;
@@ -332,7 +319,6 @@ public sealed partial class RegistryAbilityImpulse
 }
 
 /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class AbilityTiming
 {
     private readonly IRegistryCells _c;
@@ -373,7 +359,6 @@ public sealed partial class AbilityTiming
 }
 
 /// <summary>The costs this event does not pay, whatever its item's or its own configs say (an ability that skips its mana: ["mana"]). Read at each payment. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 [global::System.Flags]
 public enum RegistryAbilityCostKinds : uint
 {

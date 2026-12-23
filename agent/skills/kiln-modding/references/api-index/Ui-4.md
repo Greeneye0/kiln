@@ -1,4 +1,103 @@
-# Ui (Kiln.Ui): part 4 of 4
+# Ui (Kiln.Ui): part 4 of 5
+
+## UiDraw.FontChoice — The scope `UiDraw.Font` returns; dispose it to go back to the earlier font.
+- `FontChoice()`
+- `FontChoice(bool pushed)`
+- `Dispose() -> void` — Ends the font scope, if it was pushed.
+- `Pushed { get; } -> bool` — True when the font was pushed; false when it is not loaded or kiln.ui is older than v4.
+
+## UiDraw.FontScope — The scope `UiDraw.FontSize` returns; dispose it to go back to the earlier size.
+- `FontScope()`
+- `FontScope(bool pushed)`
+- `Dispose() -> void` — Ends the font size scope.
+
+## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
+- `Dispose() -> void` — Ends the id scope.
+
+## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
+- `Dispose() -> void` — Ends the look, if it is still the one on top.
+
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1) or `UiDraw.PushVar` (kind 2).
+- `PopScope()`
+- `PopScope(int kind)`
+- `Dispose() -> void` — Takes the colour or spacing off again.
+
+## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
+enum: Standard, Close, Linear, Press
+
+## UiFace `1.0.0` — A face of the game's UI font (Harmonique Display).
+enum: Regular, Bold, Italic, BoldItalic
+
+## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
+enum: Default, Game, GameBold, GameItalic `1.0.0`, GameBoldItalic `1.0.0`
+
+## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
+- `Bytes { get; } -> int` — The size of its file in bytes.
+- `Dispose() -> void` — Frees the font.
+
+## UiGameArt `1.0.0` — One of the game's UI textures, read from the player's own game files at run time (`UiGameLook.Art`, `UiGameLook.ArtAt`).
+- `Border { get; } -> (float Left, float Top, float Right, float Bottom)` — The configuration's nine-slice border, left, top, right and bottom, as fractions of the texture; all 0 for a plain...
+- `Height { get; } -> int` — Its height in pixels (when ready).
+- `Image { get; } -> UiImage?` — The picture as an image, for every place that takes one: a list row's or a card's icon (`UiRowContent.Icon`...
+- `Path { get; } -> string` — The field of the game's UI configuration it comes from.
+- `State { get; } -> UiArtState` — Whether it draws now.
+- `Width { get; } -> int` — Its width in pixels (when ready).
+
+## UiGameLook `1.0.0` — The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds.
+- `static Art(UiArt art) -> UiGameArt?` — A piece of the game's UI art by Kiln's name.
+- `static ArtAt(string path) -> UiGameArt?` — Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture...
+- `static ArtPaths(string? prefix = null) -> IReadOnlyList<string>` — The dotted paths of the game's UI configuration's texture fields this build declares: the names `UiGameLook.ArtAt`...
+- `static Available { get; } -> bool` — Whether kiln.ui.theme is here (a game client whose overlay draws, with this Kiln's kiln.ui).
+- `static PadGlyph(UiPadFamily family, UiPadButton button) -> UiGameArt?` — The game's own picture of a controller button for a family: what its hint bars show.
+- `static PlaySound(UiSound sound) -> bool` — Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies).
+- `static Preload() -> void` — Starts reading the game's UI configuration, Kiln's art and sounds now (a menu's first open), so the first frames...
+- `static Scale { get; } -> UiScaleInfo` — The one UI scale: the game's own pixels per UI unit times the player's Kiln size.
+- `static Tokens { get; } -> UiTokens` — The tokens in effect (any thread; inside a draw callback with its `UiDraw.TokenOverride`).
+
+## UiGlyphFamily `1.0.0` — A family of controller glyphs (`UiWidgetInput.Glyphs`).
+enum: Auto, Xbox, PlayStation, Switch
+
+## UiHint `1.0.0` — One entry of a hint bar (`UiDraw.HintBar`): "A Select", "B Back".
+- `UiHint()`
+- `UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false)`
+- `Action { get; init; } -> UiHintAction` — The action whose key cap or controller glyph is drawn.
+- `Deconstruct(out UiHintAction Action, out string Label, out string? Key, out bool Disabled) -> void`
+- `Disabled { get; init; } -> bool` — Shown dimmed: the action is not available now.
+- `Equals(UiHint other) -> bool`
+- `Key { get; init; } -> string?` — The keyboard legend: "+" separates key caps ("Ctrl+F" draws [Ctrl][F]), and an arrow (U+2190 to U+2193) is drawn as...
+- `Label { get; init; } -> string` — The words after it; null or empty: this hint belongs to the next one in the bar ([Q][E] Sections).
+- `static operator !=(UiHint left, UiHint right) -> bool`
+- `static operator ==(UiHint left, UiHint right) -> bool`
+
+## UiHintAction `1.0.0` — What a key cap or controller glyph stands for (`UiDraw.KeyHint`, `UiHint`).
+enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Move, Scroll, Menu, View
+
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.
+
+## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
+enum: KeyboardMouse, Gamepad
+
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.
 
 ## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
 - `UiItemDetailLine(string Text, float? Value)`
@@ -21,6 +120,20 @@
 - `Lines { get; init; } -> IReadOnlyList<UiItemDetailLine>` — The panel's text lines in display order.
 - `Rarity { get; init; } -> ItemRarity?` — The item's rarity, when known.
 - `Session { get; init; } -> ulong` — The client session of the capture.
+
+## UiItemPicker `1.0.0` — A searchable item picker in the game's look: a search box over a list of the game's items (and mods' new ones) with their icons and names in the player's language...
+- `Count { get; } -> int` — How many items the search and the filter leave.
+- `Draw(UiDraw ui, string id, string? placeholder = null, float rowUnits = 64) -> UiItemPickerResult` — Draws the picker at the cursor into the space left: the search box (`placeholder` while empty; null: "Search items"...
+- `Filter { get; set; } -> Func<GameItemEntry, bool>?` — Which items it offers (null: every named item, `GameItemCatalog.Named`).
+- `GroupByCategory { get; set; } -> bool` — The rows are grouped under their categories' captions (the default); false: one list by name, the category as each...
+- `Picked { get; } -> ItemId` — The item picked last (`UiItemPickerResult.Picked`), `ItemId` 0 before any.
+- `Search { get; set; } -> string` — The search box's text (set it to search from code).
+- `Select(ItemId item) -> void` — Selects `item` (when it is listed) and scrolls it into view at the next `UiItemPicker.Draw`: the item your setting...
+- `Selection { get; } -> GameItemEntry?` — The selected row's item (the keys, the d-pad and clicks move it), or null.
+- `Shown { get; } -> IReadOnlyList<GameItemEntry>` — The items listed now (the search and the filter applied), in their order.
+
+## UiItemPickerResult `1.0.0` — What `UiItemPicker.Draw` saw this frame.
+enum: None, Moved, Picked
 
 ## UiItemState `0.2.17` — What the widget drawn last is doing (`UiDraw.LastItemState`).
 enum: None, Active, Deactivated, DeactivatedAfterEdit, Edited
@@ -46,7 +159,66 @@ enum: None, Active, Deactivated, DeactivatedAfterEdit, Edited
 - `UnitsPerCharge { get; init; } -> uint` — Raw fuel units per charge: the detail view's divisor, at least 1.
 
 ## UiKey — Keys for `UiDraw.KeyPressed` (keyboard and gamepad).
-enum: Tab, Left, Right, Up, Down, PageUp, PageDown, Home, End, Enter, Escape, Backspace, F, GamepadLB, GamepadRB, GamepadX, GamepadY, GamepadStart, GamepadBack
+enum: Tab, Left, Right, Up, Down, PageUp, PageDown, Home, End, Enter, Escape, Backspace, F, GamepadLB, GamepadRB, GamepadX, GamepadY, GamepadStart, GamepadBack, GamepadLT `1.0.0`, GamepadRT `1.0.0`, GamepadB `1.0.0`, A `1.0.0`, B `1.0.0`, C `1.0.0`, D `1.0.0`, E `1.0.0`, G `1.0.0`, H `1.0.0`, I `1.0.0`, J `1.0.0`, K `1.0.0`, L `1.0.0`, M `1.0.0`, N `1.0.0`, O `1.0.0`, P `1.0.0`, Q `1.0.0`, R `1.0.0`, S `1.0.0`, T `1.0.0`, U `1.0.0`, V `1.0.0`, W `1.0.0`, X `1.0.0`, Y `1.0.0`, Z `1.0.0`, GamepadDpadUp `1.0.0`, GamepadDpadDown `1.0.0`, GamepadDpadLeft `1.0.0`, GamepadDpadRight `1.0.0`
+
+## UiKit `1.0.0` — The drawing kit Kiln's own menu pages are made of, for a mod's window or screen that should look exactly like them: the list "book" beside a framed inspector, the...
+- `UiKit()` — A kit; start it each frame with `UiKit.Begin`.
+- `At(float x, float y) -> void` — The cursor at (`x`, `y`) screen pixels in the current window or child region (its scroll included): the next widget...
+- `Badge(float right, float cy, string text, UiTone tone, float maxWidth = 0) -> float` — A state badge (`UiDraw.StateBadge`) whose right edge is at `right`, centred on `cy`, sized to its words at the...
+- `BadgeWidth(string text) -> float` — The width in pixels `UiKit.Badge` gives a badge with `text` (its glyph, padding and words at the player's text...
+- `Begin(UiDraw ui) -> UiKit` — Starts a frame in a window or screen of your own: the window's game-look scale (`UiDraw.Scale`), the tokens in...
+- `Begin(UiDraw ui, UiMenuPageContext page) -> UiKit` — Starts a frame of your section in Kiln's menu (`Ui.AddMenuSection`): the shell's scale and its navigation state...
+- `BeginBody(string id, float x0, float x1, float top, float bottom) -> UiBody` — Starts an inspector's scrolling body, as Kiln's Commands detail: a region from `top` to `bottom` whose text column...
+- `BookFoot(UiRect foot, string? counter) -> float` — A book's foot (`UiKit.BookLayout`): the hairline over it and `counter` on its left in muted type ("12-19 of 46"...
+- `BookHead(UiRect book, string title, string? counter = null, UiTone? counterTone = null) -> float` — The book's head: the screen title in capitals (46 units) and a counter on its right (a plain warm caption, or a...
+- `BookLayout(UiRect book) -> (UiRect Search, UiRect List, UiRect Foot)` — The parts of a book under its `UiKit.BookHead`, as Kiln's Mods and Commands pages place them: the search line (a...
+- `ButtonAt(float x, float y, string label, UiButtonKind kind = UiButtonKind.Secondary, UiWidgetOptions options = default(UiWidgetOptions), float maxWidth = 0) -> bool` — A game button (`UiDraw.ActionButton`) with its top left at (`x`, `y`) screen pixels in its own size...
+- `ButtonHeight(bool compact = false) -> float` — The game button's height in pixels: the theme's (`UiMetric.ButtonHeight`), 40 units `compact`.
+- `ButtonSize(string label, bool compact = false, float minUnits = 0) -> (float Width, float Height)` — The size in pixels `UiDraw.ActionButton` gives a button with `label` (the part before "##"): the label in the...
+- `ContentArea { get; } -> UiRect` — The space left in the current window or child region at the cursor, in screen pixels (where your page's layout goes).
+- `static CountText(long count) -> string` — A count for a slot's corner (`UiKit.ItemSlot`), short enough for a slot (five characters below 1,000 trillion), in...
+- `Diamond(float cx, float cy, float size, Color fill) -> void` — The design's small diamond, `size` pixels across (the game's art, or a square).
+- `Divider(float x0, float x1, float y, string caption, string? trailing = null) -> float` — A gold caption in capitals with the diamond-tipped rule across (`x0`, `x1`) at `y` and a muted note at its right end...
+- `Draw { get; } -> UiDraw` — The draw callback's `UiDraw` of this frame (`UiKit.Begin`).
+- `EmptyState(UiRect area, string title, string? hint = null, string? action = null, UiWidgetOptions actionOptions = default(UiWidgetOptions)) -> bool` — The empty state of a list (Kiln's Mods and Commands pages): `title` in the subsection style, a hint under it (null...
+- `EndBody(float end) -> void` — Ends `UiKit.BeginBody`: the body scrolls as far as `end` (the bottom of what you drew, in the same scrolled pixels...
+- `FillShown(in UiWidgetState row) -> bool` — The cream focus fill shows on this row (it has the focus and navigation shows): draw its text in `UiToken.FocusInk`...
+- `Fit(string text, GameTextStyle style, float size, float width) -> string` — `text`, or its start and "..." when it is wider than `width` pixels.
+- `Focus(float x0, float y0, float x1, float y1) -> void` — The focus outline (gold, outside the rectangle) around a hand-drawn control, only while keyboard or controller...
+- `Hit(string id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false) -> (bool Clicked, UiItem Item)` — A clickable area over (`x0`, `y0`)-(`x1`, `y1`) screen pixels that draws nothing itself (you draw the row, then...
+- `Icon(string path, float x, float y, float size, Color tint) -> bool` — A white-mask icon of the game's UI art by its configuration's field path ("icons.genericIcons.settings"...
+- `IconOr(string path, float x, float y, float size, Color tint) -> void` — `UiKit.Icon`, or Kiln's own emblem in its place (a diamond in a diamond, tinted) when this game build has no such...
+- `InspectorFootBottom(UiRect inspector) -> float` — Where the inspector's foot buttons end (screen pixels): `UiKit.InspectorFootUnits` over its bottom.
+- `static InspectorFootUnits { get; } -> float` — Units from the inspector's bottom edge to its foot buttons' bottom (`UiKit.InspectorFootBottom`): more than the...
+- `InspectorTop(UiRect inspector, UiImage? picture, string caption, string heading) -> float` — `UiKit.InspectorTop` with a picture of yours in the motif instead of a game icon: an item's icon (`Ui.ItemImage`)...
+- `InspectorTop(UiRect inspector, string iconPath, string caption, string heading) -> float` — The inspector's head: the motif (the game icon at `iconPath`, or Kiln's emblem, over a warm rule), a gold caption in...
+- `ItemSlot(float x0, float y0, float x1, float y1, UiImage? icon, bool selected, in UiItem item, Color? rarity = null, string? corner = null, bool disabled = false) -> bool` — The game's item slot over (`x0`, `y0`)-(`x1`, `y1`) screen pixels, drawn only: `UiDraw.ItemSlotTile`'s look, from...
+- `LastButton { get; } -> UiRect` — The rectangle of the last `UiKit.ButtonAt` in screen pixels.
+- `LastStepper { get; } -> UiRect` — The rectangle (screen pixels) of the `UiKit.Stepper` drawn last, from its [-] button's left to its [+] button's...
+- `LineHeight(GameTextStyle style, float size = 0) -> float` — The height a line of `style` at `size` units (0: the style's) takes in a stack of rows, in pixels: the face's line...
+- `LinesIn(float height, GameTextStyle style, float size = 0, float lineGap = 1.3) -> int` — How many lines of a `UiKit.Paragraph` in `style` at `size` units fit in `height` pixels (0 when not one): give it as...
+- `Measure(string? text, GameTextStyle style, float size = 0) -> (float Width, float Height)` — The size of styled text in pixels ((0, 0) for null or empty text).
+- `ModPicture(string modId, float x, float y, float size) -> bool` — The picture of Kiln mod `modId` (`ModIcons.Of`: its icon, or the Kiln emblem), `size` pixels square at (`x`, `y`)...
+- `NavVisible { get; set; } -> bool` — Keyboard or controller navigation shows: a focused row draws the cream focus fill (`UiKit.FillShown`) and...
+- `Pair(float x0, float x1, float y, string key, string value, UiToken valueInk = UiToken.Ink, float height = 42) -> float` — A key on the left (secondary colour) and a value on the right over a hairline, `height` units tall (style.css...
+- `Paragraph(float x, float y, float width, string? text, GameTextStyle style, float size = 0, UiToken? ink = null, int maxLines = 2147483647, float lineGap = 1.3) -> float` — A paragraph wrapped at `width` pixels from (`x`, `y`); answers its height in pixels.
+- `RangeText(UiScrollList list) -> string` — The range counter of a list in the player's language, as Kiln's lists show it: "12-19 of 46" for the rows in view...
+- `Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 0) -> void` — A rectangle filled with `color`, or its outline `thickness` pixels wide.
+- `RowInk(in UiWidgetState row, UiToken normal = UiToken.Ink) -> UiToken` — The colour token for text you draw over a row (`UiKit.FillShown`): `normal` on the plain row; on the cream focus...
+- `Rule(float x0, float x1, float y, UiToken token = UiToken.Rule, float alpha = 1) -> void` — A hairline (one unit, at least one pixel) across (`x0`, `x1`) at `y`.
+- `Scale { get; } -> float` — Pixels per UI unit this frame.
+- `ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) -> void` — The thin scroll rail with the game's gold thumb at `x` (its left) beside a region you scroll yourself, from `y0` to...
+- `static SectionGapUnits { get; } -> float` — Units between an inspector's paragraph and its next `UiKit.Divider`.
+- `Split(UiRect area) -> (UiRect Book, UiRect Inspector)` — Kiln's split of a work area: the list book on the left and the framed inspector on the right (1.46 : 0.87 with a...
+- `Stepper(string id, float x, float y, ref long value, long min, long max, UiStepperOptions options = default(UiStepperOptions)) -> bool` — The amount stepper at (`x`, `y`) screen pixels: a [-] button, the amount on a sunken plate, a [+] button.
+- `StepperWidth(string text, UiStepperOptions options = default(UiStepperOptions)) -> float` — The width in pixels a `UiKit.Stepper` takes with `text` on its plate (the amount as it will show), for laying out...
+- `Text(float x, float y, string? text, GameTextStyle style, float size = 0, UiToken? ink = null, TextAlign align = TextAlign.Left, UiLayer layer = UiLayer.Window) -> void` — Styled text in the game's type (`UiDraw.StyledText`) at (`x`, `y`) screen pixels, its top; `size` in units (0: the...
+- `TextGrow { get; } -> float` — How much the player's text scale grows rows that hold text: 1 at 100 % and below, 1.4 at 140 %.
+- `Tile(float x0, float y0, float x1, float y1, bool selected, in UiItem item) -> bool` — A boxed record tile drawn by hand (Kiln's Conflicts and Server records): the panel ground, hover and selected...
+- `Tip(float x, float y, string text, float right) -> void` — A tip with `text` whole, over everything, its top left at (`x`, `y`) and kept left of `right`: the name a row had to...
+- `TokenColor(UiToken token, float alpha = 1) -> Color` — A colour token's colour, its alpha times `alpha` (0 to 1).
+- `Tokens { get; } -> UiTokens` — The tokens in effect when the frame began (`UiGameLook.Tokens`).
+- `U(float units) -> float` — `units` UI units in pixels.
 
 ## UiLabelEdit `0.2.3` — A label edit: `UiLabelMode.Set` needs a `Text`, the other modes take none.
 - `UiLabelEdit(UiLabelMode Mode, UiText? Text = null)`
@@ -59,11 +231,99 @@ enum: Keep, Set, Clear, Game
 ## UiLayer — Where `UiDraw.DrawRect` draws.
 enum: Window, Background, Foreground
 
+## UiLetterBoard `1.0.0` — Text entry with a controller: the design's letter board for a search or a short text, drawn into the current window (a dialog of your own: open it when a controller...
+- `UiLetterBoard(int maxBytes = 100)` — A board for texts of at most `maxBytes` UTF-8 bytes (1 to 65536; the design's search takes 100, its greeting 80).
+- `Backspace() -> bool` — Takes the last character off (a whole one: an accented letter or an emoji typed on a keyboard too).
+- `Capitals { get; set; } -> bool` — The letter keys type capitals (the default; Shift or LT switches).
+- `Clear() -> bool` — Empties the text.
+- `Close() -> void` — Closes the board without an answer (your window closed it another way): Escape and B are the window's again from the...
+- `const Columns = 8 -> int` — Keys to a row.
+- `Draw(UiDraw ui, string submitLabel) -> UiLetterBoardResult` — Draws the board into the current window at the cursor: the text, the keys and the actions, with `submitLabel` on the...
+- `IsOpen { get; } -> bool` — The board is showing: `UiLetterBoard.Open` was called or it was drawn, and it has not answered...
+- `static Letters { get; } -> string` — The board's keys in order, row by row (`UiLetterBoard.Columns` to a row): A to Z, 0 to 9, then . , ! ?.
+- `MaxBytes { get; } -> int` — The longest text in UTF-8 bytes.
+- `Open(string text = "") -> void` — Starts with `text`; the next `UiLetterBoard.Draw` puts the focus on the first key.
+- `Press(char key) -> bool` — One of the board's keys (a letter types in the board's case, see `UiLetterBoard.Capitals`) or a space.
+- `Text { get; set; } -> string` — The text.
+
+## UiLetterBoardResult `1.0.0` — What `UiLetterBoard.Draw` saw this frame.
+enum: None, Changed, Submitted, Cancelled
+
+## UiListRange `1.0.0` — A run of rows of a `UiScrollList` (`UiScrollList.Visible`): `foreach (var i in list.Visible) ...` visits `UiListRange.First` to `UiListRange.Last`; an empty run...
+- `Contains(int row) -> bool` — Whether `row` is in the run.
+- `Count { get; } -> int` — How many rows: `UiListRange.Last` - `UiListRange.First` + 1, or 0.
+- `First { get; } -> int` — The first row, -1 when the run is empty.
+- `GetEnumerator() -> UiListRange.Enumerator` — The rows in order, for `foreach`.
+- `Last { get; } -> int` — The last row (inclusive), -1 when the run is empty.
+
+## UiListRange.Enumerator `1.0.0` — Visits the rows of a `UiListRange` (no allocation).
+- `Current { get; } -> int` — The row.
+- `MoveNext() -> bool` — Moves to the next row; false after the last.
+
 ## UiLook `0.2.8` — The player's choice of look for Kiln's UI (kiln.json `ui.look`).
 enum: Game, Translucent, Kiln, Theme
 
+## UiMenuPageContext `1.0.0` — What your page knows about the Kiln menu and tells it, this frame (`UiMenuSection.Draw`, `UiMenuSection.Back`).
+- `Close() -> void` — Closes the Kiln menu (after this frame): a row that opens a window of your own.
+- `Content { get; } -> UiRect` — The area your page draws in, in screen pixels: the work area right of the rail, inside the panel's padding when...
+- `FirstShown { get; } -> bool` — True on the first frame the section shows after the menu opened on it, the player switched to it, or...
+- `Focused(string key) -> void` — Tells the shell that the control `key` has the focus: remembered for this section and route, asked for again when...
+- `Gamepad { get; } -> bool` — The player used a controller last (draw its glyphs, a larger focus).
+- `HoldKeys() -> void` — A text field or a key capture of your page has the keyboard this frame: the shell leaves Q / E, LB / RB and Back to it.
+- `ModalUp { get; } -> bool` — A confirmation of Kiln is up over your page this frame and has the input: act on no key or button you read yourself.
+- `ModId { get; } -> string` — The mod the section belongs to (the id given to `Ui.AddMenuSection`).
+- `NavVisible { get; } -> bool` — Keyboard or controller navigation is in use: focused rows draw their focus fill.
+- `PopToRoot() -> void` — Back to your page's root route.
+- `Push(string route) -> void` — Goes one level deeper in your page (a detail view); Back pops it.
+- `Route { get; } -> string` — Your page's route: "" at its root, else what it pushed last (`UiMenuPageContext.Push`).
+- `Scale { get; } -> float` — Pixels per UI unit (the game's pixels per unit times the player's Kiln size).
+- `SectionId { get; } -> string` — The section's `UiMenuSection.Id` (`"main"` when none was given).
+- `U(float units) -> float` — `units` UI units in pixels.
+- `WantsDefaultFocus() -> bool` — True once when the shell wants your page's default control focused (nothing remembered, or that control is gone).
+- `WantsFocus(string key) -> bool` — True once when the shell wants the control `key` focused (the one your page reported with...
+
+## UiMenuSection `1.0.0` — A section a mod adds to the Kiln menu's rail (`Ui.AddMenuSection`): a row with your icon and `UiMenuSection.Title` under the rail's "Mods" caption, and your page in...
+- `Back { get; init; } -> Func<UiMenuPageContext, bool>?` — B / Esc / the Back hint, asked before the shell's own steps: answer true when the press closed something of your...
+- `Badge { get; init; } -> Func<int>?` — A small number at the rail row's end (things waiting for the player), 0 for none.
+- `Draw { get; init; } -> Action<UiDraw, UiMenuPageContext>?` — Draws your page, every frame it is shown.
+- `Hidden { get; init; } -> Action?` — Your page stopped being shown: another section, the menu closed, or the section was removed.
+- `Hints { get; init; } -> Func<IReadOnlyList<UiHint>>?` — Your page's hints for the hint bar this frame, left to right (Search, a page action ...).
+- `Icon { get; init; } -> ModIcon?` — The picture on the rail row; null: your mod's icon (`ModIcons.Of`).
+- `Id { get; init; } -> string?` — Tells your sections apart (`Ui.OpenMenuSection`); never shown to the player.
+- `Open { get; init; } -> Func<string, bool>?` — Shows a place in your page that `Ui.OpenMenuSection` named (its `target`): push a route, select a row.
+- `Order { get; init; } -> int` — Where the row goes among the mods' sections: lower first; the same order in the order they were added.
+- `Panel { get; init; } -> bool` — True (the default): Kiln draws the page's surface (the panel of Kiln's own pages) and gives your drawing its padding...
+- `Title { get; init; } -> string` — The row's words on the rail, in the player's language (a word or two: the rail is narrow and a longer title is cut...
+
+## UiMenuSectionHandle `1.0.0` — The answer of `Ui.AddMenuSection`: Dispose removes the section.
+- `Added { get; } -> bool` — True when the section was added (it shows until Dispose or your mod unloads).
+- `Dispose() -> void` — Removes the section (nothing when it was refused or is already gone).
+- `RefusedReason { get; } -> string?` — Why the section was not added, in a sentence; null when it was.
+
+## UiMetric `1.0.0` — A size of Kiln's game look in UI units (pixels at 1920x1080 and scale 1; times `UiScaleInfo.Scale` on screen).
+enum: Space1, Space2, Space3, Space4, Space5, Space6, PanelPadding, Gutter, RailGap, OuterInset, SidebarWidth, SidebarRow, LibraryRow, PropertyRow, HeaderHeight, FooterHeight, ControlHeight, ButtonHeight, FocusWidth, FocusOffset, KeycapRadius, CornerRadius, ScrollMinThumb, CutFade, ListIcon, ScrollbarWidth, FrameEdge, ButtonEdge, SelectedBar, WorkMaxWidth, Hairline
+
+## UiMotion `1.0.0` — A motion token: durations in milliseconds, travel in UI units.
+enum: OpenMs, CloseMs, SectionMs, HoverMs, PressMs, NoticeInMs, NoticeHoldMs, NoticeOutMs, HoverSoundMs, OpenTravel, SectionTravel, PressTravel, NoticeTravel
+
 ## UiMouseButton — A mouse button for `UiDraw.ItemClicked`.
 enum: Left, Right, Middle
+
+## UiNineSliceOptions `1.0.0` — How `UiDraw.NineSlice` and `UiDraw.NineSliceImage` cut and draw an image.
+- `Border { get; init; } -> (float Left, float Top, float Right, float Bottom)` — Where the source is cut, as fractions of the source: left, top, right, bottom.
+- `Edge { get; init; } -> (float Left, float Top, float Right, float Bottom)` — How thick each border is drawn, in pixels.
+- `FlipX { get; init; } -> bool` — Mirrored left to right.
+- `FlipY { get; init; } -> bool` — Mirrored top to bottom.
+- `NoCenter { get; init; } -> bool` — Only the border: a frame over something else.
+- `Scale { get; init; } -> float` — With no `UiNineSliceOptions.Edge`: drawn pixels per source pixel (0 = 1).
+- `Source { get; init; } -> (float U0, float V0, float U1, float V1)` — The source rectangle in the image, 0 to 1 (all 0: the whole image).
+- `Stretch { get; init; } -> bool` — One piece, ignoring any border: a tinted mask, a gradient, a glow.
+
+## UiPadButton `1.0.0` — A controller button by its position, as the game names them (`UiGameLook.PadGlyph`).
+enum: FaceBottom, FaceRight, FaceLeft, FaceTop, ShoulderLeft, ShoulderRight, TriggerLeft, TriggerRight, View, Menu, Dpad, DpadUp, DpadDown, DpadLeft, DpadRight, DpadVertical, DpadHorizontal, LeftStick, LeftStickPress, LeftStickVertical, LeftStickHorizontal, RightStick, RightStickPress, RightStickVertical, RightStickHorizontal
+
+## UiPadFamily `1.0.0` — A controller family whose button pictures `UiGameLook.PadGlyph` draws.
+enum: Current, Xbox, PlayStation, Switch
 
 ## UiPalette `0.2.8` — The colours of a look by role (`UiDraw.Palette`): draw your own shapes and text in the look in use.
 - `UiPalette()`
@@ -81,6 +341,9 @@ enum: Left, Right, Middle
 - `this[UiThemeRole role] { get; } -> Color` — The colour of `role`.
 - `Warning { get; init; } -> Color` — A status colour: a problem (`UiThemeRole.Warning`).
 - `WindowBackground { get; init; } -> Color` — Windows, title bars and pop-ups (`UiThemeRole.WindowBackground`).
+
+## UiPanelStyle `1.0.0` — How a panel is drawn (`UiDraw.BeginGamePanel`).
+enum: Plain, Framed, Book
 
 ## UiPlacement `0.2.20` — Where a Kiln screen or window was drawn last (`UiScreen.Placement`, `UiWindow.Placement`).
 - `Bottom { get; init; } -> float` — The bottom edge, as a fraction of the viewport's height.
@@ -121,6 +384,29 @@ enum: Left, Right, Middle
 - `X { get; init; } -> float` — The left edge.
 - `Y { get; init; } -> float` — The top edge.
 
+## UiRowContent `1.0.0` — A library row's content (`UiDraw.ListRow`): an icon, the name, a second line, a right-aligned text and a state badge.
+- `Badge { get; init; } -> string?` — The state badge's words (On, Off, Error, Needs restart); null or empty: no badge.
+- `Chevron { get; init; } -> bool` — A ">" at the right end: the row opens something.
+- `Height { get; init; } -> float` — The row's height in UI units; 0: the list's row height (outside a list: the library row, 82 units).
+- `Icon { get; init; } -> UiImage?` — The icon: a mod's icon, an image of the mod's own (`Ui.LoadImage`) or an item's icon (`Ui.ItemImage`); null: none.
+- `SmallIcon { get; init; } -> bool` — The icon at text height (a compact list), not in the 56-unit slot.
+- `Subtitle { get; init; } -> string?` — The second line (author and engine); null or empty: one line.
+- `Title { get; init; } -> string?` — The name.
+- `Tone { get; init; } -> UiTone` — The badge's tone.
+- `Trailing { get; init; } -> string?` — Right-aligned text (the installed version); null or empty: none.
+
+## UiScaleInfo `1.0.0` — The one UI scale of Kiln's game look (`UiGameLook.Scale`).
+- `UiScaleInfo()`
+- `UiScaleInfo(float Scale, float PixelsPerUnit, float GameScale, float PlayerScale, float TextScale, float CanvasWidth, float CanvasHeight, bool FromGame)`
+- `CanvasHeight { get; init; } -> float` — The game's canvas height in UI units.
+- `CanvasWidth { get; init; } -> float` — The game's canvas width in UI units.
+- `FromGame { get; init; } -> bool` — True when read from the game's UI this second; false: min(width / 1920, height / 1080).
+- `GameScale { get; init; } -> float` — The game's UI-scale setting as a factor (above 1: the game draws its UI larger).
+- `PixelsPerUnit { get; init; } -> float` — The game's own pixels per UI unit (its 1920x1080 canvas and UI-scale setting).
+- `PlayerScale { get; init; } -> float` — Kiln's own size setting.
+- `Scale { get; init; } -> float` — Pixels per UI unit: the game's pixels per unit times the player's Kiln size.
+- `TextScale { get; init; } -> float` — The player's text-scale step.
+
 ## UiScreen — A full screen of a mod: a menu with lists, buttons, sliders, text fields and images.
 - `Close() -> void` — Closes the screen, if it is open.
 - `Closed -> Action?` — Runs (as the owning mod, on the thread that closed it) when the screen closes.
@@ -144,6 +430,7 @@ enum: Left, Right, Middle
 - `Station { get; init; } -> uint` — The `keen::WorkshopId` of the crafting menu's station; 0 for the player's own crafting.
 
 ## UiScreenOptions — Options of a `UiScreen`.
+- `ClassicLook { get; init; } -> bool` `1.0.0` — Draws the screen as Kiln drew screens before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod...
 - `CloseButton { get; init; } -> bool` — A close button (X) in the title bar.
 - `CloseOnEscape { get; init; } -> bool` — Escape closes the screen (the top one first).
 - `DimBackground { get; init; } -> bool` — Darken the game behind the screen.
@@ -156,488 +443,55 @@ enum: Left, Right, Middle
 - `Style { get; init; } -> UiStyle` — The screen's look; `UiStyle.Player` by default (the game's look unless the player chose another; before...
 - `Theme { get; init; } -> UiTheme?` `0.2.8` — Your own theme for the screen (`Themes.Define`), over `UiScreenOptions.Style`.
 - `TitleBar { get; init; } -> bool` — Whether the screen has a title bar.
+- `TitleMark { get; init; } -> UiTitleMark?` `1.0.0` — The picture at the start of the title row when the window wears the game look's frame: `UiTitleMark.OwnerIcon` (the...
 - `Width { get; init; } -> float` — Size in pixels at UI scale 1, centred on the screen (or at `UiScreenOptions.Position`).
+
+## UiScrollList `1.0.0` — A virtualised scroll list in Kiln's game look (the Mods library, the Settings directory): the game's gold thumb on its dark rail, fades at a cut edge, the wheel and...
+- `UiScrollList()` — A list with nothing selected.
+- `AtBottom { get; } -> bool` — The last row's bottom is in view (no fade at the bottom).
+- `AtTop { get; } -> bool` — The first row's top is in view (no fade at the top).
+- `Begin(UiDraw ui, string id, int count, float rowUnits) -> bool` — Starts the list: `count` rows of `rowUnits` UI units each (82: the library row) in the space left in the current...
+- `Captions { get; } -> IReadOnlyList<int>` — The caption rows, ascending.
+- `Count { get; } -> int` — The row count the last `UiScrollList.Begin` had.
+- `End() -> void` — Ends a list `UiScrollList.Begin` returned true for (the rail, the fades, the selection's keys).
+- `Fits { get; } -> bool` — Every row fits: no rail.
+- `Focused { get; } -> bool` — The list has keyboard or controller focus.
+- `FullyVisible { get; } -> UiListRange` — The rows fully in view.
+- `IsCaption(int row) -> bool` — Whether `row` is a section caption (`UiScrollList.SetCaptions`).
+- `Reveal() -> void` — The next `UiScrollList.Begin` scrolls `UiScrollList.Selected` fully into view.
+- `RowHeight { get; } -> float` — One row's height in pixels.
+- `Scroll { get; } -> float` — The scroll offset in UI units (kept per id across frames and sections).
+- `Scrolled { get; } -> bool` — The list moved this frame.
+- `ScrollMax { get; } -> float` — The largest scroll offset in UI units.
+- `ScrollToTop() -> void` — The next `UiScrollList.Begin` starts at the first row and selects it (the search or a filter changed).
+- `Selected { get; set; } -> int` — The selected row, -1 for none.
+- `SelectionMoved { get; } -> bool` — `UiScrollList.Selected` changed this frame (keys, a click, free scrolling): refresh what shows the selection.
+- `SetCaptions(IEnumerable<int>? rows) -> void` — Names the rows that are section captions (`UiDraw.ListCaption`): the arrows, the d-pad, free scrolling and...
+- `Visible { get; } -> UiListRange` — The rows in view, partly visible ones included: draw these.
 
 ## UiSelectableFlags — Flags of the sized `UiDraw.Selectable`.
 enum: None, SpanAllColumns, AllowDoubleClick, Disabled, AllowOverlap, Highlight
 
-## UiSortDirection `upcoming` — Which way a sortable table's column sorts (`UiDraw.TableSort`).
-enum: Ascending, Descending
+## UiSettingsAction `1.0.0` — One button of a mod's action row in Settings (`UiSettingsActions`).
+- `UiSettingsAction(string label, Action onClick)` — A button with `label` that runs `onClick`.
+- `Enabled { get; init; } -> Func<bool>?` — Asked each frame the row is drawn: false shows the button disabled (nothing to restore yet).
+- `Kind { get; init; } -> UiButtonKind` — Which stone: `UiButtonKind.Primary` (gold) for the row's main action, the plain stone (`UiButtonKind.Secondary`, the...
+- `Label { get; } -> string` — The button's words.
+- `OnClick { get; } -> Action` — What the button does (see the constructor).
 
-## UiStatus — Diagnostics of the overlay (`Ui.Status`).
-- `UiStatus()`
-- `UiStatus(bool Hooked, bool Device, bool Swapchain, bool Window, uint Width, uint Height, uint Format, long Presents, long FramesDrawn, double FrameMs, float Scale, string Error)`
-- `Device { get; init; } -> bool` — The game's Vulkan device has been seen.
-- `Error { get; init; } -> string` — The last overlay error; empty when there is none.
-- `Format { get; init; } -> uint` — The Vulkan format (`VkFormat`) of the swapchain.
-- `FrameMs { get; init; } -> double` — CPU time of the last overlay frame in milliseconds (the UI, the callbacks, recording and submitting).
-- `FramesDrawn { get; init; } -> long` — Presents the overlay drew into.
-- `Height { get; init; } -> uint` — The swapchain's height in pixels.
-- `Hooked { get; init; } -> bool` — The Vulkan hooks are installed.
-- `Presents { get; init; } -> long` — Game presents seen.
-- `Scale { get; init; } -> float` — The UI scale (DPI).
-- `Swapchain { get; init; } -> bool` — A swapchain of the game window exists.
-- `Width { get; init; } -> uint` — The swapchain's width in pixels.
-- `Window { get; init; } -> bool` — The game window's message handling is hooked.
+## UiSettingsActions `1.0.0` — A mod's row of action buttons under its settings in the Kiln menu (`Ui.AddSettingsActions`; plate 17 of the design)...
+- `Buttons { get; init; } -> IReadOnlyList<UiSettingsAction>` — The buttons, left to right.
+- `Caption { get; init; } -> string?` — The row's caption; null: "\<mod name> actions".
+- `Description { get; init; } -> string?` — One line saying what the buttons do; null: none.
+- `Status { get; init; } -> Func<string?>?` — Asked each frame the row is drawn: a short status line under the buttons ("Nearby lanterns .
 
-## UiStyle — The look of a Kiln window or screen.
-enum: Kiln, Game, Player `0.2.8`
-
-## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
-enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize
-
-## UiTableColumn `0.2.60` — A column of a table (`UiDraw.BeginTableWith`).
-- `UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch, TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false)`
-- `HeaderAlign { get; init; } -> TextAlign` — Where the header sits in its column: left (the default), centre or right.
-- `Name { get; init; } -> string` — The header text; ImGui's "##" id rule applies (the text after "##" is not shown).
-- `NoResize { get; init; } -> bool` — The player cannot drag this column's edge.
-- `Sizing { get; init; } -> UiColumnSizing` — How the column takes its width: `UiColumnSizing.Stretch` (the default) or `UiColumnSizing.Fixed`.
-- `Sortable { get; init; } -> bool` `upcoming` — False: the player cannot sort by this column (an actions column, say) - its header carries no sort arrow and...
-- `Width { get; init; } -> float` — Fixed: the width in UI units (pixels at UI scale 1, times `UiDraw.Scale`), 0 = fits its header and cells.
-
-## UiTableOptions `0.2.60` — How `UiDraw.BeginTableWith` draws a table.
-- `HeaderRow { get; init; } -> bool` — Kiln draws the header row from the columns' names (the default).
-- `Sortable { get; init; } -> bool` `upcoming` — Sortable headers: the player clicks one to sort the table by it and clicks it again to reverse the direction (Dear...
-
-## UiTableSort `upcoming` — A sortable table's current sort (`UiDraw.TableSort`).
-- `UiTableSort()`
-- `UiTableSort(int Column, UiSortDirection Direction, bool Changed)`
-- `Changed { get; init; } -> bool` — True on every read in the frame the table first answers this sort - the player clicked a header, or this is the...
-- `Column { get; init; } -> int` — The sorted column's index, in the `UiTableColumn` order the table was begun with.
-- `Direction { get; init; } -> UiSortDirection` — Which way the column sorts.
-
-## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").
-- `UiText(IReadOnlyDictionary<string, string> texts)` — A text per language: the keys are language keys ("en", "pt-br") or `*` for any language.
-- `UiText(string text)` — A text that is the same in every language.
-- `For(string languageKey) -> string` — The text for a game language key ("de-de", "en-us"; see `GameLanguage`).
-- `static implicit operator UiText(string text) -> UiText` — A plain string as a text for every language.
-- `Languages { get; } -> IReadOnlyCollection<string>` — The languages given ("en", "de", "*", ...).
-- `static Of(params (string Language, string Text)[] texts) -> UiText` — `UiText.Of(("en", "Mods"), ("de", "Mods"), ("fr", "Mods"))`.
-
-## UiTextFieldFlags `0.2.17` — How `UiDraw.TextField` behaves.
-enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
-
-## UiTheme `0.2.8` — A mod's theme (`Themes.Define`): give it to your windows (`UiWindowOptions.Theme`, `UiScreenOptions.Theme`, `CraftingPanelOptions.Theme`) or use it inside your own...
-- `Base { get; } -> UiStyle` — What it starts from (`UiStyle.Game` or `UiStyle.Kiln`).
-- `DisplayName { get; } -> UiText` — Its name in Kiln's Look list.
-- `Dispose() -> void` — Removes the theme (its windows fall back to the player's look; a player who picked it sees the game's look until it...
-- `Id { get; } -> string` — `<mod id>:<name>`: what kiln.json's `ui.theme` names when the player picks it.
-- `IsDisposed { get; } -> bool` — Removed (disposed, or its mod unloaded).
-- `Name { get; } -> string` — The name given to `Themes.Define`.
-- `OfferedToPlayer { get; } -> bool` — Listed in Kiln's Look setting (`UiThemeSpec.OfferToPlayer`), on a game client whose overlay draws.
-
-## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
-enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
-
-## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
-- `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
-- `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.
-- `Colors { get; init; } -> Dictionary<UiColorSlot, Color>` — Single colours (with alpha), set after the roles.
-- `Font { get; init; } -> UiFontFile?` — Its windows' text (`Ui.LoadFont`; null: the base's font, the game's for the game look).
-- `Name { get; init; } -> UiText?` — Its name in Kiln's Look list (per language); null: the name given to `Themes.Define`.
-- `OfferToPlayer { get; init; } -> bool` — Lists it in Kiln's Look setting, where the player may pick it for all of Kiln's UI.
-- `Roles { get; init; } -> Dictionary<UiThemeRole, Color>` — Colours by role over the base's (the alpha is ignored: `UiThemeSpec.Background` is the windows' opacity).
-- `Rounding { get; init; } -> float?` — Every corner (windows, frames, panels, pop-ups, grabs, tabs), pixels at scale 1 (null: the base's).
-- `Vars { get; init; } -> Dictionary<UiStyleVar, (float X, float Y)>` — Spacings and sizes in pixels at UI scale 1 (Kiln applies the scale); the `Align` ones 0..1.
-
-## UiTooltipDecision `0.2.3` — A tooltip-lines provider's answer: Ok with the lines to add (at most 16 per detail view, all providers together; a provider whose lines do not fit adds none), or not...
-- `UiTooltipDecision(bool Ok, string? Reason, IReadOnlyList<UiText> Lines)`
-- `Lines { get; init; } -> IReadOnlyList<UiText>` — The lines to add.
-- `static readonly None -> UiTooltipDecision` — No lines.
-- `Ok { get; init; } -> bool` — True to add `Lines`; false to add none.
-- `Reason { get; init; } -> string?` — Why it refused; null when `UiTooltipDecision.Ok`.
-- `static Refuse(string reason) -> UiTooltipDecision` — Refuse, saying why (for the log).
-- `static With(params UiText[] lines) -> UiTooltipDecision` — These lines.
-
-## UiTooltipLines `0.2.12` — A tooltip-lines provider's answer: Ok with the lines to add (at most 16 per detail view, all providers of Ui.Tooltip and Ui.Values.TooltipLines together; a provider...
-- `UiTooltipLines(bool Ok, string? Reason, IReadOnlyList<TooltipLine> Lines)`
-- `Lines { get; init; } -> IReadOnlyList<TooltipLine>` — The lines to add.
-- `static readonly None -> UiTooltipLines` — No lines.
-- `Ok { get; init; } -> bool` — True to add `Lines`; false to add none.
-- `Reason { get; init; } -> string?` — Why it refused; null when `UiTooltipLines.Ok`.
-- `static Refuse(string reason) -> UiTooltipLines` — Refuse, saying why (for the log).
-- `static With(params TooltipLine[] lines) -> UiTooltipLines` — These lines.
-
-## UiTooltipLinesProvider `0.2.12` — A provider of lines for the game's item detail view.
-- `Invoke(in UiValueContext context, in UiItemView item) -> UiTooltipLines`
-
-## UiTooltipOpenResult `0.2.3` — The details window was opened: Ok with the snapshot's session and source frame, or not Ok ("no tooltip": no item detail with lines in this session; "viewport too small").
-- `UiTooltipOpenResult(bool Ok, string? Reason, ulong Session, ulong SourceFrame)`
-- `Ok { get; init; } -> bool` — True when the window was opened.
-- `Reason { get; init; } -> string?` — Why not; null when `UiTooltipOpenResult.Ok`.
-- `Session { get; init; } -> ulong` — The session of the snapshot it shows.
-- `SourceFrame { get; init; } -> ulong` — The game UI frame the snapshot was collected at.
-
-## UiTooltipPanelChangedEvent `0.2.3` — Kiln's details window opened or closed (also closed by a world change or a provider change).
-- `UiTooltipPanelChangedEvent(bool open, ulong session, ulong sourceFrame, ItemId item, string? reason)`
-- `Item { get; } -> ItemId` — The item the window is about.
-- `Open { get; } -> bool` — True when the window opened, false when it closed.
-- `Reason { get; } -> string?` — Why it closed or could not open; null when opened or closed by a call.
-- `Session { get; } -> ulong` — The session of the snapshot it shows.
-- `SourceFrame { get; } -> ulong` — The game UI frame the snapshot was collected at.
-
-## UiTooltipProvider `0.2.3` — A tooltip-lines provider.
-- `Invoke(in UiValueContext context, in UiItemView item) -> UiTooltipDecision`
-
-## UiTooltipProviderInfo `upcoming` — One provider of `Tooltip` as Kiln.Ui holds it now (`Tooltip.Providers`, `Tooltip.ProvidersOf`): lines or a stat factor, for which item and where, and whose it is...
-- `DisplayName { get; init; } -> string` — Whose and what it adds, for a player or an admin: "\<holder>: \<what>", the holder being the mod's name (its id when...
-- `Handle { get; init; } -> ulong` — The registration's native handle, as `UiValueRegistration.Handle`: a mod tells its own registrations apart by it.
-- `Instance { get; init; } -> bool` — Added with AddInstanceLines or AddInstanceValues: told the exact item's server entity.
-- `Item { get; init; } -> ItemId` — The item it was registered for; `ItemId` 0 for every item.
-- `Kind { get; init; } -> UiTooltipProviderKind` — What it gives: lines, or a factor for the detail's power and armour numbers.
-- `Mine { get; init; } -> bool` — The mod whose code reads added it (the same mod load).
-- `Mod { get; init; } -> string?` — The id of the loaded mod that added it; null for Kiln's own.
-- `Place { get; init; } -> TooltipPlace` — Where its lines go, as added; `TooltipPlace.End` for a stat factor.
-
-## UiTooltipProviderKind `upcoming` — What a provider of `Tooltip` gives (`UiTooltipProviderInfo.Kind`).
-enum: Lines, Values
-
-## UiTooltipScale `0.2.12` — A tooltip-values provider's answer: Ok with a factor the detail's stat numbers are multiplied by (finite, 0 to 1000; providers multiply in order), or not Ok (the...
-- `UiTooltipScale(bool Ok, string? Reason, float Factor)`
-- `static By(float factor) -> UiTooltipScale` — Multiply the numbers by `factor`.
-- `Factor { get; init; } -> float` — What the stat numbers are multiplied by: finite, 0 to 1000.
-- `static readonly None -> UiTooltipScale` — No change (factor 1).
-- `Ok { get; init; } -> bool` — True to apply `Factor`; false to leave the numbers.
-- `Reason { get; init; } -> string?` — Why it refused; null when `UiTooltipScale.Ok`.
-- `static Refuse(string reason) -> UiTooltipScale` — Refuse, saying why (for the log).
-
-## UiTooltipValuesProvider `0.2.12` — A provider of a factor for the power and armour numbers of the game's item detail view (see `Tooltip.AddValues`), on this client only.
-- `Invoke(in UiValueContext context, in UiItemView item) -> UiTooltipScale`
-
-## UiValueChangedEvent `0.2.3` — A value shown by the game's UI changed (also a game value changing while every provider passes).
-- `UiValueChangedEvent(UiValueIdentity identity, UiBarValue? before, UiBarValue? after, ulong frame, UiValueChangeKind changeKind)`
-- `After { get; } -> UiBarValue?` — The value shown now; null for `UiValueChangeKind.Removed`.
-- `Before { get; } -> UiBarValue?` — The value shown before; null for `UiValueChangeKind.Added`.
-- `ChangeKind { get; } -> UiValueChangeKind` — How the value changed.
-- `Frame { get; } -> ulong` — The completed game UI frame it was published at.
-- `Identity { get; } -> UiValueIdentity` — What the value is a value of.
-
-## UiValueChangeKind `0.2.3` — How a published value changed.
-enum: Added, Updated, Removed, Evicted
-
-## UiValueContext `0.2.3` — Where a provider call happens.
-- `UiValueContext()`
-- `UiValueContext(UiValueKind Kind, ulong Session, ulong Frame, ulong ClientStep)`
-- `ClientStep { get; init; } -> ulong` — The client world's step.
-- `Frame { get; init; } -> ulong` — The game UI frame (see above for what it is by kind).
-- `Kind { get; init; } -> UiValueKind` — Which value of the game's UI is asked for.
-- `Session { get; init; } -> ulong` — The session of the call (see `UiValueIdentity.Session`).
-
-## UiValueIdentity `0.2.3` — A presentation identity (what `UiValueChangedEvent` keys on).
-- `UiValueIdentity()`
-- `UiValueIdentity(UiValueKind Kind, ulong Session, EntityId LocalPlayer, UiScreenKey Screen, EntityId InventoryPage, byte SlotIndex, EntityId ClientEntity, ItemId Item, bool SyntheticGroup)`
-- `ClientEntity { get; init; } -> EntityId` — The item's entity in the client's world; none when there is none.
-- `InventoryPage { get; init; } -> EntityId` — The inventory page entity of the slot; none for a HUD value.
-- `Item { get; init; } -> ItemId` — The item's id; 0 for a HUD value.
-- `Kind { get; init; } -> UiValueKind` — Which value of the game's UI it is.
-- `LocalPlayer { get; init; } -> EntityId` — The local player's entity.
-- `Screen { get; init; } -> UiScreenKey` — The part of the game screen it was shown on.
-- `Session { get; init; } -> ulong` — The session the identity was published in: it changes when every value is forgotten (`UiValuesResetEvent`).
-- `SlotIndex { get; init; } -> byte` — The slot's index on its page.
-- `SyntheticGroup { get; init; } -> bool` — True for a synthetic detail (built for an item id alone); its page, slot and entity are empty.
-
-## UiValueKind `0.2.3` — Which value of the game's UI a provider replaces.
-enum: Detail, Slot, Held, Health, Stamina, Mana
-
-## UiValueProviderChange `0.2.3` — How a value provider's registration changed.
-enum: Added, Removed, Faulted
-
-## UiValueProviderChangedEvent `0.2.3` — A value provider was registered, removed, or removed for its faults.
-- `UiValueProviderChangedEvent(UiValueKind kind, ItemId item, string mod, UiValueProviderChange change)`
-- `Change { get; } -> UiValueProviderChange` — What happened to the registration.
-- `Item { get; } -> ItemId` — The provider's item filter (`ItemId` 0: every item).
-- `Kind { get; } -> UiValueKind` — The kind of value the provider replaces.
-- `Mod { get; } -> string` — The id of the mod that registered it ("kiln" for Kiln's own).
-
-## UiValueProviderInfo `upcoming` — One value provider of `Values` as Kiln.Ui holds it now (`Values.Providers`, `Values.ProvidersOf`): what it replaces, for which item, and whose it is, never the provider.
-- `DisplayName { get; init; } -> string` — Whose and what it replaces, for a player or an admin: "\<holder>: \<what>", the holder being the mod's name (its id...
-- `Handle { get; init; } -> ulong` — The registration's native handle, as `UiValueRegistration.Handle`: a mod tells its own registrations apart by it.
-- `Instance { get; init; } -> bool` — An `Values.InstanceItemBar`: told the exact item's server entity.
-- `Item { get; init; } -> ItemId` — The item it was registered for; `ItemId` 0 for every item (and for the held and HUD kinds, which take no item).
-- `Kind { get; init; } -> UiValueKind` — Which value it replaces: `UiValueKind.Detail` (`Values.ItemBar`, `Values.InstanceItemBar`, `Values.TooltipLines`)...
-- `Mine { get; init; } -> bool` — The mod whose code reads registered it (the same mod load).
-- `Mod { get; init; } -> string?` — The id of the loaded mod that registered it; null for Kiln's own.
-- `TooltipLines { get; init; } -> bool` — A `Values.TooltipLines` provider (lines for Kiln's "Item details" window) rather than a bar.
-
-## UiValueProviderRefusedEvent `0.2.3` — A value provider refused (Ok false, or its label did not fit the text budget).
-- `UiValueProviderRefusedEvent(UiValueKind kind, string mod, ulong frame, string reason)`
-- `Frame { get; } -> ulong` — The game UI frame in which it refused.
-- `Kind { get; } -> UiValueKind` — The kind of value the provider replaces.
-- `Mod { get; } -> string` — The id of the mod that registered the provider ("kiln" for Kiln's own).
-- `Reason { get; } -> string` — The provider's reason, cut at 256 characters.
-
-## UiValueRegistration `0.2.3` — A registration of `Values`.
-- `Dispose() -> void` — Removes the registration.
-- `Handle { get; } -> ulong` — The native handle (0 when refused).
-- `Ok { get; } -> bool` — True when the registration was accepted.
-- `Reason { get; } -> string?` — Why it was refused; null when `UiValueRegistration.Ok`.
-
-## UiValuesResetEvent `0.2.3` — Every published value was forgotten at once (instead of a Removed per identity).
-- `UiValuesResetEvent(UiValuesResetReason reason, ulong oldSession, ulong newSession)`
-- `NewSession { get; } -> ulong` — The session that began.
-- `OldSession { get; } -> ulong` — The session that ended (`UiValueIdentity.Session` of the forgotten values).
-- `Reason { get; } -> UiValuesResetReason` — Why they were forgotten.
-
-## UiValuesResetReason `0.2.3` — Why the published values were forgotten at once.
-enum: World, Capability, Registry
-
-## UiWheel — A radial wheel in the middle of the screen: one or more entries, 8 per page (the mouse wheel turns the page).
-- `static Available { get; } -> bool` — The wheel exists in this process (a game client whose kiln.ui has it).
-- `const Cancelled = -1 -> int` — The result of a wheel that was cancelled or closed.
-- `Close() -> void` — Ends the wheel without a pick: `UiWheel.Result` completes with `UiWheel.Cancelled` and the result callback does not run.
-- `Dispose() -> void` — Closes the wheel (the same as `UiWheel.Close`).
-- `Entries { get; } -> IReadOnlyList<string>` — The labels of the first ring, as given.
-- `const HoldAlt = 18 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
-- `const HoldCtrl = 17 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
-- `HoldKey { get; } -> uint` — The key held while the wheel is open; 0 for none (`UiWheelOptions.HoldKey`).
-- `const HoldShift = 16 -> uint` — Generic virtual-key codes for `UiWheelOptions.HoldKey`.
-- `static IsAnyOpen { get; } -> bool` — Some wheel (any mod's) is open now.
-- `IsOpen { get; } -> bool` — The wheel is still showing.
-- `static IsValidHoldKey(uint vk) -> bool` — A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).
-- `Items { get; } -> IReadOnlyList<UiWheelEntry>` `upcoming` — The first ring's entries: the objects the wheel was opened with (since 1.0).
-- `const MaxEntries = 64 -> int` — The former entry-count limit, no longer enforced.
-- `const MaxRings = 3 -> int` `upcoming` — How many rings a wheel has at most: an entry, its children and their children (since 1.0).
-- `static PageCount(int entries) -> int` — How many pages `entries` entries make (8 per page).
-- `const PageEntries = 8 -> int` — How many entries a page of the wheel shows.
-- `Picked { get; } -> Task<UiWheelPick>` `upcoming` — Completes with the chosen entry and its path, or `UiWheelPick.None` when the player cancelled or the wheel was...
-- `Result { get; } -> Task<int>` — Completes with the index of the chosen entry, or `UiWheel.Cancelled` when the player cancelled or the wheel was...
-- `Title { get; } -> string?` — The title shown in the middle of the wheel; null for none (`UiWheelOptions.Title`).
-
-## UiWheelEntry `upcoming` — An entry of a `UiWheel` that can have entries of its own (since 1.0).
-- `Children { get; init; } -> IReadOnlyList<UiWheelEntry>` — The entries this one opens, in order; empty for an entry the player can pick.
-- `DisplayName { get; } -> string` — The label, or "Wheel entry" for an empty one; never null or empty.
-- `Label { get; init; } -> string` — What the wheel shows (cut at 256 bytes).
-
-## UiWheelOptions — Options of a `UiWheel`.
-- `HoldKey { get; init; } -> uint` — 0, or a keyboard key's generic virtual-key code that the player holds while the wheel is open (`UiWheel.HoldShift`...
-- `Title { get; init; } -> string?` — Shown in the middle of the wheel (cut at 64 bytes); null = none.
-
-## UiWheelPick `upcoming` — How a `UiWheel` ended (`UiWheel.Picked`, `Ui.OpenWheelTree`; since 1.0).
-- `DisplayName { get; init; } -> string` — The names along `UiWheelPick.Path` ("Pets / Wolf / Call"), or "Cancelled"; never null or empty.
-- `Entry { get; init; } -> UiWheelEntry?` — The entry the player chose (the object the wheel was opened with), or null when the wheel was cancelled or closed.
-- `IsCancelled { get; } -> bool` — The wheel was cancelled or closed: there is no `UiWheelPick.Entry`.
-- `static None { get; } -> UiWheelPick` — The cancelled result: no entry, an empty path.
-- `Path { get; init; } -> IReadOnlyList<int>` — Where `UiWheelPick.Entry` is: its index in the first ring, then in that entry's children, and so on (`[0, 2, 1]`).
-
-## UiWindow — A Kiln window (Forge: a Screen).
-- `ContentScale { get; set; } -> float` `0.2.60` — The window's `UiWindowOptions.ContentScale` now: the multiplier on `UiDraw.Scale` and what follows it inside the...
-- `DisplayName { get; } -> string` `0.2.61` — The visible title without its note or hidden ID.
-- `Dispose() -> void` — Removes the window for good (also done when the owning mod unloads).
-- `DockChanged -> Action<UiDockChange>?` `0.2.23` — The window's dock changed: your `UiWindow.DockTo` / `UiWindow.Undock` (on the thread that called it), or the...
-- `DockedTo { get; } -> UiWindowHandle?` `0.2.23` — The window this one is docked to (`UiWindow.DockTo`); null when it is not docked.
-- `DockTo(UiWindowHandle target, DockSide side, float offset = 0) -> void` `0.2.23` — Docks this window to `target` (another window, also another mod's, that accepts docks: `Ui.FindWindow`), on `side`...
-- `Hide() -> void` — Closes the window (`UiWindow.Open` = false).
-- `MoveTo(float x, float y, float pivotX = 0.5, float pivotY = 0.5) -> void` `0.2.20` — Moves the window: the point (`pivotX`, `pivotY`) of the window (0.5, 0.5 = its centre; 0, 0 = its top left corner)...
-- `Open { get; set; } -> bool` — Shown right now.
-- `Options { get; } -> UiWindowOptions` — The options the window was created with.
-- `Placement { get; } -> UiPlacement?` `0.2.20` — Where the window was drawn last (fractions of the viewport, sizes at UI scale 1); null before its first frame.
-- `RememberedPlacement { get; } -> SavedWindowPlacement?` `0.2.61` — What Kiln remembers for this window (`UiWindowOptions.RememberPlacement`), read from Kiln's store now, before the...
-- `Resize(float width, float height) -> void` `0.2.20` — Resizes the window to `width` x `height` pixels at UI scale 1, at most the viewport; ImGui's minimum window size...
-- `Show() -> void` — Opens the window (`UiWindow.Open` = true).
-- `Title { get; set; } -> string` — The window's title.
-- `TitleNote { get; set; } -> string?` `0.2.60` — A muted suffix after the title, for a state the title should not carry itself ("Restart needed"): in the game's...
-- `Toggle() -> void` — Opens the window if it is closed, closes it if it is open.
-- `Undock() -> void` `0.2.23` — Takes the window out of its dock (it stays where it is).
-
-## UiWindowFlags — Window flags for child regions.
-enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollbar
-
-## UiWindowHandle `0.2.23` — A window of some mod that accepts docks (`UiWindowOptions.AcceptDock`), by its mod's id and its placement id (`Ui.FindWindow`): what `UiWindow.DockTo` takes.
-- `Available { get; } -> bool` — Such a window exists now: its mod is loaded, the window was made and not removed, and it accepts docks.
-- `Equals(UiWindowHandle? other) -> bool` — The same mod and placement id.
-- `ModId { get; } -> string` — The id of the mod whose window it is.
-- `Open { get; } -> bool` — That window is open now (false when it is not `UiWindowHandle.Available`).
-- `static operator !=(UiWindowHandle? left, UiWindowHandle? right) -> bool` — Not the same mod and placement id.
-- `static operator ==(UiWindowHandle? left, UiWindowHandle? right) -> bool` — The same mod and placement id (both null: true), like `UiWindowHandle.Equals`: each `Ui.FindWindow` makes a new...
-- `Placement { get; } -> UiPlacement?` — Where that window was drawn last (`UiWindow.Placement`); null when it is not `UiWindowHandle.Available` or before...
-- `PlacementId { get; } -> string` — The window's placement id (`UiWindowOptions.PlacementId`, else its title when it was made).
-
-## UiWindowOptions — Options of a Kiln window.
-- `AcceptDock { get; init; } -> bool` `0.2.23` — Other windows, also other mods' ones, may dock to this one (`UiWindow.DockTo`): only a window that accepts docks is...
-- `AutoResize { get; init; } -> bool` — The window grows and shrinks with its contents.
-- `BackgroundAlpha { get; init; } -> float?` — Background opacity (0..1), null = the theme's.
-- `ContentScale { get; init; } -> float` `0.2.60` — A multiplier on the scale of what the window's callback lays out and draws, on top of the player's UI scale: inside...
-- `DisplayName { get; } -> string` `0.2.61` — A description for settings and logs, available before the window has a title.
-- `FirstUsePivot { get; init; } -> (float X, float Y)?` `0.2.61` — The point of the window that `UiWindowOptions.Position` places, as fractions of the window (0, 0 = its top left...
-- `Height { get; init; } -> float` — Initial size in pixels at scale 1 (0 = fit the contents).
-- `Interactive { get; init; } -> bool` — While open, Kiln takes mouse and keyboard from the game (a screen).
-- `Movable { get; init; } -> bool` `0.2.72` — Whether the player can move the window.
-- `PlacementId { get; init; } -> string?` `0.2.20` — The id the remembered placement is kept under, unique among your mod's windows; null = the window's title when it...
-- `Position { get; init; } -> (float X, float Y)?` — Initial position as a fraction of the screen (0..1), placing its `UiWindowOptions.FirstUsePivot` (default centre).
-- `RememberPivot { get; init; } -> (float X, float Y)?` `0.2.61` — The point of the window that Kiln remembers and puts back (with `UiWindowOptions.RememberPlacement`), as fractions...
-- `RememberPlacement { get; init; } -> bool` `0.2.20` — Kiln remembers where the player left the window (and its size, unless `UiWindowOptions.AutoResize`), per mod and...
-- `Resizable { get; init; } -> bool` `0.2.72` — Whether the player can resize the window.
-- `StartOpen { get; init; } -> bool` — Whether the window is open when it is created.
-- `Style { get; init; } -> UiStyle` `0.2.8` — The window's look: `UiStyle.Player` (the default: the look the player chose for Kiln's UI), `UiStyle.Game` or...
-- `Theme { get; init; } -> UiTheme?` `0.2.8` — Your own theme for the window (`Themes.Define`), over `UiWindowOptions.Style`.
-- `TitleBar { get; init; } -> bool` — Whether the window has a title bar.
-- `Width { get; init; } -> float` — Initial size in pixels at scale 1 (0 = fit the contents).
-
-## VisibleSlot `0.2.3` — One slot draw of a frame.
-- `VisibleSlot(uint Occurrence, EntityId InventoryPage, byte SlotIndex, ItemId Item, uint Count, EntityId ClientEntity, EntityId ServerEntity, uint ViewFlags, UiRect? OuterUi, UiRect? InnerUi, IReadOnlyList<byte> NativeState, uint Availability, UiRect? OuterPixels, UiRect? InnerPixels)`
-- `Availability { get; init; } -> uint` — Bit flags of what this record holds: 1 the outer rectangle, 2 the inner, 4 the native state, 8 the viewport, 16 a...
-- `ClientEntity { get; init; } -> EntityId` — The item's entity in the client's world; none for an empty slot or a plain stack.
-- `Count { get; init; } -> uint` — How many items are in the stack.
-- `Holder { get; init; } -> EntityId` — The client entity whose inventory holds the page (the player, a chest).
-- `HolderFlags { get; init; } -> uint` — Bit flags of the holder: 1 known, 2 the local player, 4 `VisibleSlot.PageOrdinal` set, 8 proven to be the server's...
-- `HolderSerial { get; init; } -> ulong` — Kiln's lifetime serial of the holder in this process; a destroyed and recreated holder gets a new one, never reused.
-- `InnerPixels { get; init; } -> UiRect?` — The inner rectangle in pixels; null until the pixel mapping is verified.
-- `InnerUi { get; init; } -> UiRect?` — The slot's inner rectangle in the game's UI units; null when the game gave none usable.
-- `InventoryPage { get; init; } -> EntityId` — The inventory page entity the slot is on.
-- `Item { get; init; } -> ItemId` — The item's id; 0 for an empty slot.
-- `Level { get; init; } -> int` `0.2.14` — The item's level as the game drew the slot (0 for an empty slot, an item without levels, or a Kiln without the value).
-- `NativeState { get; init; } -> IReadOnlyList<byte>` — The slot record's 16 state bytes.
-- `Occurrence { get; init; } -> uint` — The draw order of this slot in the frame; not an identity.
-- `OuterPixels { get; init; } -> UiRect?` — The outer rectangle in pixels; null until the pixel mapping is verified.
-- `OuterUi { get; init; } -> UiRect?` — The slot's outer rectangle in the game's UI units; null when the game gave none usable.
-- `PageOrdinal { get; init; } -> uint` — The page's position among the holder's pages, in the game's model order (not proven to be the saved inventory's page...
-- `Rarity { get; init; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (the value its tooltip shows), captured on the game's main/UI thread and...
-- `ServerEntity { get; init; } -> EntityId` — The item's entity in the server's world for a slot of a proven holder; none otherwise (see above).
-- `SlotIndex { get; init; } -> byte` — The slot's index on its page.
-- `ViewFlags { get; init; } -> uint` — The game's flags of the item view the slot was drawn from.
-
-## VisibleSlotsResult `0.2.3` — A slots read: Ok false with a reason when there is no frame yet, the frame is older than 1000 ms, or it had more than 4096 slot draws (no partial list); for a late...
-- `VisibleSlotsResult(bool Ok, string? Reason, VisibleSlotsSnapshot? Snapshot)`
-- `Ok { get; init; } -> bool` — True when a frame was read.
-- `Reason { get; init; } -> string?` — Why not; null when `VisibleSlotsResult.Ok`.
-- `Snapshot { get; init; } -> VisibleSlotsSnapshot?` — The frame's slots; null when not `VisibleSlotsResult.Ok`.
-
-## VisibleSlotsSnapshot `0.2.3` — One completed frame's slots.
-- `VisibleSlotsSnapshot(ulong Session, ulong Frame, ulong CaptureMs, EntityId LocalPlayer, GameScreen Screen, UiRect ViewportPixels, float PixelsPerUnit, uint TransformFlags, IReadOnlyList<VisibleSlot> Slots)`
-- `CaptureMs { get; init; } -> ulong` — When the frame was captured, on the `Environment.TickCount64` clock.
-- `Frame { get; init; } -> ulong` — The game UI frame the slots were drawn in.
-- `LocalPlayer { get; init; } -> EntityId` — The local player's entity.
-- `PixelsPerUnit { get; init; } -> float` — Pixels per game UI unit.
-- `Screen { get; init; } -> GameScreen` — The game screen of the frame.
-- `Session { get; init; } -> ulong` — The client session the frame belongs to.
-- `Slots { get; init; } -> IReadOnlyList<VisibleSlot>` — The slots drawn in the frame, in draw order.
-- `TransformFlags { get; init; } -> uint` — Bit flags of the unit-to-pixel transform: 8 the viewport numbers are sane, 16 the pixel mapping is verified.
-- `ViewportPixels { get; init; } -> UiRect` — The viewport in pixels.
-
-## WorldCellSide `0.2.44` — A side of an axis-aligned cell, for `WorldFace.CellSide` (x east, y up, z north).
-enum: West, East, Down, Up, South, North
-
-## WorldDraw — Drawing at world positions (metres) with the frame's camera.
-- `Box(WorldPosition center, Vector3 size, Color color, float thickness = 2) -> void` — A box of `size` metres centred on `center`.
-- `Box(WorldPosition min, WorldPosition max, Color color, float thickness = 2) -> void` — The edges of an axis-aligned box between two corners.
-- `Circle(WorldPosition center, double radius, Color color, float thickness = 2, int segments = 48) -> void` — A level ring of `radius` metres around `center` (on the ground at its height).
-- `DistanceTo(WorldPosition p) -> double` — Metres from the camera.
-- `Icon(WorldPosition p, UiImage image, float size = 32, Color? tint = null) -> bool` — An image centred on `p`, `size` pixels wide (times the UI scale; the height follows the image).
-- `Image(UiImage image, WorldPosition center, Vector3 right, Vector3 up, float width, float height, Color? tint = null) -> bool` `0.2.42` — An image on a flat rectangle in the world (since 0.2.0-dev.32.14): centred on `center`, `width` metres along `right`...
-- `Label(WorldPosition p, string text, Color? color = null, float size = 0, float offsetY = 14, TextStyle style = TextStyle.Outline) -> bool` — Text centred above `p`, raised by `offsetY` pixels (times the UI scale).
-- `Line(WorldPosition a, WorldPosition b, Color color, float thickness = 2) -> void` — A line between two world points, cut where it passes behind the camera.
-- `Marker(WorldPosition p, Color color, float size = 10, MarkerShape shape = MarkerShape.Diamond, bool outline = true) -> bool` — A marker of `size` pixels (times the UI scale) at `p`.
-- `Ready { get; } -> bool` — The camera is known this frame.
-- `ToScreen(WorldPosition p, out Vector2 screen) -> bool` — Pixels of `p`; false when it is behind the camera or there is no camera.
-- `ToScreenClamped(WorldPosition p, float margin, out Vector2 screen, out float angle) -> bool` — Like `WorldDraw.ToScreen`, but a point off screen or behind the camera is placed on the screen's edge (inset by...
-
-## WorldFace `0.2.44` — One flat four-sided face of a `WorldFaceBatch`: the parallelogram `Corner + a * EdgeU + b * EdgeV` for a and b in 0..1, in metres relative to the batch's origin...
-- `WorldFace()` — A face from a corner and two edges (metres, relative to the batch's origin).
-- `WorldFace(Vector3 corner, Vector3 edgeU, Vector3 edgeV, Color color)` — A face from a corner and two edges (metres, relative to the batch's origin).
-- `static CellSide(Vector3 min, float size, WorldCellSide side, Color color) -> WorldFace` — The `side` of the cube from `min` to `min` + `size` on each axis (metres from the batch's origin), its front facing...
-- `Color { get; } -> Color` — The face's colour and alpha.
-- `Corner { get; } -> Vector3` — The corner the edges start from (metres from the batch's origin).
-- `EdgeU { get; } -> Vector3` — The first edge (metres).
-- `EdgeV { get; } -> Vector3` — The second edge (metres).
-- `Equals(WorldFace other) -> bool` — Same corner, edges and colour.
-- `static operator !=(WorldFace a, WorldFace b) -> bool` — Not the same corner, edges or colour.
-- `static operator ==(WorldFace a, WorldFace b) -> bool` — Same corner, edges and colour.
-
-## WorldFaceBatch `0.2.44` — A set of translucent faces in the world for a mod (since 0.2.0-dev.32.16), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows and...
-- `DepthTested { get; } -> bool` — The last frame's faces were tested against the scene depth.
-- `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
-- `DisplayName { get; } -> string` — The name given at creation, or "World faces".
-- `Dispose() -> void` — Ends the batch now; its GPU buffer goes once no frame in flight uses it.
-- `Drawn { get; } -> int` — Faces drawn in the last overlay frame.
-- `FaceCount { get; } -> int` — Faces in the batch (0 once it ended).
-- `Frame { get; } -> ulong` — The overlay frame (present count) that last drew some of it; 0 before the first.
-- `LastRefusal { get; } -> WorldFaceBatchReason` — The last `WorldFaceBatch.SetFaces`' refusal (None: taken).
-- `Options { get; } -> WorldFaceOptions` — The options last taken (`WorldFaceBatch.SetOptions`).
-- `Reason { get; } -> WorldFaceBatchReason` — Why the batch is in its state (None while live).
-- `SetFaces(ReadOnlySpan<WorldFace> faces) -> WorldFaceBatchReason` — Replaces all of the batch's faces (an empty span empties it); the native side copies them.
-- `SetOptions(WorldFaceOptions options) -> WorldFaceBatchReason` — Replaces where and how the batch draws (moving or hiding it costs no face copy).
-- `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it.
-- `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
-
-## WorldFaceBatchReason `0.2.44` — Why a `WorldFaceBatch` is in its state, or why a change was refused.
-enum: None, NoBackend, OverlayOff, Released, OwnerUnloaded, WorldChanged, OwnerLimit, TotalLimit, FaceLimit
-
-## WorldFaceBatchState `0.2.44` — A `WorldFaceBatch`'s state.
-enum: Live, Ended, Failed, Unavailable
-
-## WorldFaceDepth `0.2.44` — How a `WorldFaceBatch` meets the game's scene (`WorldFaceOptions.Depth`).
-enum: Tested, TestedOrPlain, Plain
-
-## WorldFaceOptions `0.2.44` — Where and how a `WorldFaceBatch` draws.
-- `CullBackFaces { get; init; } -> bool` — Draw each face only from its front (`WorldFace`).
-- `Depth { get; init; } -> WorldFaceDepth` — How the faces meet the scene (default `WorldFaceDepth.Tested`).
-- `DepthBias { get; init; } -> float` — Metres a face may lie behind the scene and still count as in front, 0..1000 (default 0.02: a face on a surface stays...
-- `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the face's distance, 0..1 (default 0.001: 1 mm per metre).
-- `Hidden { get; init; } -> bool` — Kept but not drawn.
-- `OccludedAlpha { get; init; } -> float` — The share of a face's alpha kept where the scene covers it, 0..1 (default 0: hidden there).
-- `Origin { get; init; } -> WorldPosition` — The world position the faces are relative to (metres, within 1e9 of 0).
-- `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top).
-
-## WorldFaceShown `0.2.44` — What Kiln's last overlay frame did with a live `WorldFaceBatch`.
-enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, Gpu
-
-## WorldFaceStats `0.2.44` — `Render.FaceStats`: the world faces of every mod.
-- `WorldFaceStats()`
-- `WorldFaceStats(bool Available, bool Depth, bool DepthLive, int Batches, int Faces, int Drawn, int Budget, int DepthWidth, int DepthHeight, long DepthFrames, long Frames, string Detail, string DepthDetail)`
-- `Available { get; init; } -> bool` — Batches draw now (`Render.FacesCapability`'s native side).
-- `Batches { get; init; } -> int` — Live batches, all mods.
-- `Budget { get; init; } -> int` — Faces an overlay frame draws at most, all batches.
-- `Depth { get; init; } -> bool` — The scene depth can be read on this game build (`Render.FaceDepthCapability`'s native side).
-- `DepthDetail { get; init; } -> string` — Why the last frame had no scene depth; empty when it had.
-- `DepthFrames { get; init; } -> long` — Copies of the scene depth made since the game started.
-- `DepthHeight { get; init; } -> int` — The last depth copy's height.
-- `DepthLive { get; init; } -> bool` — The last overlay frame had the scene depth.
-- `DepthWidth { get; init; } -> int` — The last depth copy's width (the game's render width).
-- `Detail { get; init; } -> string` — Why batches do not draw, in words; empty when they do.
-- `Drawn { get; init; } -> int` — Faces drawn in the last overlay frame.
-- `Faces { get; init; } -> int` — Faces in them.
-- `Frames { get; init; } -> long` — Overlay frames that drew faces.
-
-## WorldOutline `0.2.13` — An outline on an entity's model in this player's game (`World.Outline`).
-- `Active { get; } -> bool` — `WorldOutline.State` is not `OutlineState.Ended`: it shows or may show later.
-- `ColorShared { get; } -> bool` — More than two colours are in use at once, and this one shows with the nearest other colour (the game has two...
-- `Dispose() -> void` — Takes the outline away (kiln.render gives the entity's highlight back at the next client step).
-- `Entity { get; } -> EntityId` — The outlined entity (in the client's world: the server's id of a replicated entity).
-- `Options { get; } -> OutlineOptions` — The options it was asked with.
-- `Reason { get; } -> OutlineReason` — Why it waits or ended (`OutlineReason.None` while shown).
-- `SilhouetteReason { get; } -> SilhouetteReason` `0.2.41` — Why the silhouette was not drawn as `OutlineOptions.Silhouette` asks in the latest overlay frame...
-- `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
-- `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
-
-## WorldRing `0.2.73` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
-- `WorldRing()` — A ring.
-- `WorldRing(Vector3 center, float radius, Color color, float width = 2, float fill = 0)` — A ring.
-- `Center { get; } -> Vector3` — The ball's centre, relative to the batch's origin.
-- `Color { get; } -> Color` — The line's colour and alpha.
-- `Equals(WorldRing other) -> bool` — Same centre, radius, width, fill and colour.
-- `Fill { get; } -> float` — The share of the alpha given to the surface inside the ball.
-- `static operator !=(WorldRing a, WorldRing b) -> bool` — Different values.
-- `static operator ==(WorldRing a, WorldRing b) -> bool` — Equal values.
-- `Radius { get; } -> float` — The ball's radius in metres.
-- `Width { get; } -> float` — The line's width in screen pixels.
-
-## WorldRingBatch `0.2.73` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
-- `CanDraw { get; } -> bool` — Nothing keeps it from drawing, as far as the last overlay frame shows: it is live, and that frame had a camera, the...
-- `Detail { get; } -> string` — Why it is not live, or why the last frame could not draw it (no scene depth, no pipeline for rings), in words; empty...
-- `DisplayName { get; } -> string` — The name given at creation, or "World rings".
-- `Dispose() -> void` — Ends the batch now.
-- `Drawn { get; } -> int` — Rings drawn in the last overlay frame.
-- `Frame { get; } -> ulong` — The overlay frame (present count) that last drew some of it; 0 before the first.
-- `LastRefusal { get; } -> WorldFaceBatchReason` — The last `WorldRingBatch.SetRings`' refusal (None: taken).
-- `Options { get; } -> WorldRingOptions` — The options last taken (`WorldRingBatch.SetOptions`).
-- `Reason { get; } -> WorldFaceBatchReason` — Why the batch is in its state (None while live).
-- `Rings { get; } -> IReadOnlyList<WorldRing>` — The rings last taken (`WorldRingBatch.SetRings`), or those given at creation: also after the batch ended, and for a...
-- `SetOptions(WorldRingOptions options) -> WorldFaceBatchReason` — Replaces where and how the batch draws (moving or hiding it costs no copy of the rings).
-- `SetRings(ReadOnlySpan<WorldRing> rings) -> WorldFaceBatchReason` — Replaces all of the batch's rings (an empty span empties it); the native side copies them.
-- `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it: NoDepth without the scene depth, Gpu where the game's graphics device could...
-- `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
-
-## WorldRingOptions `0.2.73` — Where and how a `WorldRingBatch` draws.
-- `Hidden { get; init; } -> bool` — Kept but not drawn.
-- `Origin { get; init; } -> WorldPosition` — The world position the rings are relative to (metres, within 1e9 of 0).
-- `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top), together with world faces.
+## UiSliderScale `1.0.0` — How a `UiDraw.ValueSlider`'s track maps to its values: linear, logarithmic (each tenfold the same length of track: 1, 10, 100, 1,000 at quarters), or piecewise...
+- `DisplayName { get; } -> string` — The scale's kind in words ("Linear", "Logarithmic", "Piecewise"), for a log line or a tip.
+- `static Linear(float min, float max) -> UiSliderScale` — The ordinary slider from `min` to `max`.
+- `static Log(float min, float max) -> UiSliderScale` — A logarithmic track from `min` to `max` (both above 0): every tenfold takes the same length of track, so 1..100,000...
+- `Max { get; } -> float` — The value at the track's right end.
+- `Min { get; } -> float` — The value at the track's left end.
+- `static Piecewise(IReadOnlyList<(float Position, float Value)> points) -> UiSliderScale` — A track through `points`: each a place of the track (0 to 1) and the value shown there, linear between two.
+- `Points { get; } -> IReadOnlyList<(float Position, float Value)>` — The points of the scale: each place of the track (0 at the left end, 1 at the right) and the value shown there, both...
+- `ToPosition(float value) -> float` — The place of the track (0 to 1) that shows `value` (0 below `UiSliderScale.Min` or NaN, 1 above `UiSliderScale.Max`...
+- `ToValue(float position) -> float` — The value the track shows at `position` (0 to 1; outside: the end's value).

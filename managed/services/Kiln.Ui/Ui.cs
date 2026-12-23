@@ -744,8 +744,7 @@ public sealed record UiWindowOptions
     /// <summary>While the window takes the mouse and keys (<see cref="Interactive"/>), the world behind Kiln's windows is blurred
     /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
     /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     public bool Backdrop { get; init; } = true;
 
     /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
@@ -757,8 +756,7 @@ public sealed record UiWindowOptions
     /// made with <c>UiThemeSpec { Base = UiStyle.Game }</c> also draws in the classic recipe at the DPI scale and without the
     /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
     /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -770,8 +768,7 @@ public sealed record UiWindowOptions
     /// shows it from this Kiln on (set <see cref="UiTitleMark.KilnMark"/> to keep Kiln's mark). No effect where the window
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>). A null value is Kiln's mark.</summary>
-    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256).</remarks>
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 
     private float _contentScale = 1;
@@ -1084,17 +1081,15 @@ public sealed class HudLine : IDisposable
     /// <summary>A picture before the text (<see cref="Ui.LoadImage(byte[])"/>, <see cref="Ui.ItemImage"/>), drawn as it is, 23
     /// units square, in the game's look (the player's look is the game's): the design's HUD line ("[icon] Cinderwatch · 84 m").
     /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiImage? Icon { get; set; }
 
     /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
     /// the line's colour; in another look than the game's it follows the text as " · value". Null or empty (the default): none.
     /// Any thread.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Value { get; set; }
 
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world

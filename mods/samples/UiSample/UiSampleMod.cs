@@ -7,8 +7,7 @@ namespace UiSample;
 /// Kiln.Ui in three parts:
 ///  - a HUD line (top right): overlay frames per second and the client state;
 ///  - a window (F8, remappable in the Kiln menu's Keys tab) with a checkbox, a slider, a text field, a button, a
-///    sortable table and, optionally, the game's own status icons, listed by the paths UiGameLook.ArtPaths discovers
-///    (experimental);
+///    sortable table and, optionally, the game's own status icons, listed by the paths UiGameLook.ArtPaths discovers;
 ///  - a toast when the window's button is pressed.
 /// </summary>
 public sealed class UiSampleMod : Mod
@@ -87,7 +86,7 @@ public sealed class UiSampleMod : Mod
         ui.Checkbox("List the game's status icons", ref _showIcons);
         if (_showIcons)
         {
-            // UiGameLook.ArtPaths (experimental) lists the UI-config texture fields this game build declares; ArtAt
+            // UiGameLook.ArtPaths lists the UI-config texture fields this game build declares; ArtAt
             // resolves each path. A hardcoded name turns into a Missing picture silently when a game update
             // renames the field; this list is what the build the player runs actually has. It holds for the
             // process, so it is asked once (again only while it is empty) rather than every frame.

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The current player's own map pins (kiln.pins: the pins the game saves with the character, not kiln.markers' session markers). Client-owned: it lives only in the game client's own Gate, an action applies there and is never sent; a server refuses it (gate:client_owned). Kiln keeps no copy: the game saves the pins. Creating one takes a whole pin spec, so it stays Kiln.Markers' Markers.Pins.CreateAsync. The Gate's instance registry personalPins: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class PersonalPins
 {
     /// <summary>The registry's name: <c>personalPins</c>.</summary>

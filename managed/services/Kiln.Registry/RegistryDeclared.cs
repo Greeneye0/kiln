@@ -18,7 +18,6 @@ using System.Text.RegularExpressions;
 namespace Kiln.Registry;
 
 /// <summary>What a declaration or a binder's entries came to: <see cref="Ok"/>, else every reason Kiln refused it.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryDeclareResult
 {
     internal RegistryDeclareResult(bool ok, IReadOnlyList<string> errors) => (Ok, Errors) = (ok, errors);
@@ -32,7 +31,6 @@ public sealed class RegistryDeclareResult
 
 /// <summary>A live change of declared registries (<see cref="Registries.ChangeDeclared"/>): its handle (0 when nothing of it
 /// was taken), how many edits were taken, and why the others were refused.</summary>
-[Experimental("KILNX031")]
 public sealed class DeclaredChange
 {
     internal DeclaredChange(ulong handle, int accepted, IReadOnlyList<string> refused) => (Handle, Accepted, Refused) = (handle, accepted, refused);
@@ -47,7 +45,6 @@ public sealed class DeclaredChange
 /// <summary>A copied snapshot of a declared registry's resolved values: its entries by Kiln id, each field by its Kiln path
 /// (<c>"speed"</c>, <c>"cost.fuel"</c>, a list whole). Values are what every writer's layers composed to, in load order, with
 /// the schema's defaults for what nobody gave.</summary>
-[Experimental("KILNX031")]
 public sealed class DeclaredRegistryValues
 {
     private readonly JsonObject _entries;
@@ -127,7 +124,6 @@ public sealed class DeclaredRegistryValues
 /// <param name="Default">Default value declared by the schema, independent of the current edit.</param>
 /// <param name="AllowRelativeChanges">Whether the schema permits relative number operations.</param>
 /// <param name="Applies">Point at which the registry applies this field's edits.</param>
-[Experimental("KILNX031")]
 public readonly record struct DeclaredNumberField(string Registry, string Entry, string Field, string Version,
     int Minimum, int Maximum, int Default, bool AllowRelativeChanges, RegistryApplies Applies);
 
@@ -144,7 +140,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The retired instance's own call (the mod's code that Kiln runs as it unloads,
     /// after its OnUnload): the mod retired, as before 1.0.</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static RegistryDeclareResult Declare(string schemaJson)
     {
         ArgumentException.ThrowIfNullOrEmpty(schemaJson);
@@ -157,7 +152,6 @@ public static partial class Registries
     /// no registry of that name is declared. Before the stage it holds the declaration's and its binder's entries.</summary>
     /// <param name="registry">The registry's name (<c>"busy-hands:workshops"</c>, <c>"kiln:rarityRolls"</c>).</param>
     [AnyThread]
-    [Experimental("KILNX031")]
     public static DeclaredRegistryValues? Declared(string registry)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry);
@@ -178,7 +172,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
     /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static RegistryDeclareResult SetDeclaredEntries(string registry, JsonObject entries)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(entries);
@@ -198,7 +191,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
     /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static IDisposable WatchDeclared(string registry, Action<DeclaredRegistryValues> changed)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(changed);
@@ -215,7 +207,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
     /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static DeclaredChange ChangeDeclared(JsonArray edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
@@ -229,7 +220,7 @@ public static partial class Registries
     /// call (as for <see cref="Declare"/>) submits nothing: handle 0, refused with "the mod has unloaded" (since 1.0).</summary>
     /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
     /// <see cref="Declare"/>).</exception>
-    [Experimental("KILNX031"), TickThreadOnly, RequiresCapability("kiln.registry")]
+    [TickThreadOnly, RequiresCapability("kiln.registry")]
     public static DeclaredChange SetDeclaredNumber(string key, DeclaredNumberField target, int value)
     {
         if (CallingMod("Registries.SetDeclaredNumber", out _) is not { } mod) return LateChange;
@@ -269,7 +260,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
     /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static bool RevertDeclared(ulong handle)
     {
         if (handle == 0) return false;

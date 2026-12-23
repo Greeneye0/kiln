@@ -3,9 +3,8 @@
   "registry": "kiln:gemSockets",
   "declaredBy": "kiln",
   "typeName": "KilnGemSockets",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Gem sockets on gear besides weapons (the gem system, docs/kiln/services/gems-sockets.md): which kinds may hold a gem and how likely a new item of each kind rolls an empty socket. One entry, kiln:sockets. Kiln's own mechanism, not game data: kiln.items' item creation reads it, together with every older mod's Gems.AllowSockets call (allowed: any of them; roll chance: the highest). The defaults keep the game's behaviour: no socket on other gear, no rolls. The Gem Forge lists of a game client stay with Gems.AllowSockets on that client.",
   "ids": {

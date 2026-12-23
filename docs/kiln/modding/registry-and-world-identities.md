@@ -9,7 +9,6 @@ Several game items can share a name. Use the exact `RegistryId` overload in the 
 change just one of them. This example also reads the status of a fuel field. The status read is independent of the rename.
 
 ```csharp
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 using DataRegistry = Kiln.Registry.Registries;

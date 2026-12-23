@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the mapMarkerLooks registry. How the map treats each kind of map marker on this player's game: whether it offers the fast-travel action on it and draws it as a fast-travel point. One entry per kind of marker, named by the marker's own id, never its place in the game's list. Presentation only: the server decides where a player may travel, and the server has no marker settings. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/mapMarkerLooks.md")]
 public sealed partial class MapMarkerLookEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;

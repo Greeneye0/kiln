@@ -439,8 +439,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/combat-preview.json:113",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:348",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:515-516"
+        "managed/services/Kiln.Abilities/CombatPreview.cs:332",
+        "managed/services/Kiln.Abilities/CombatPreview.cs:498-499"
       ],
       "confidence": "checked",
       "note": "no hook and no write: the preview repeats the game's hit arithmetic in C# (Preview/PreviewNumbers.cs) and gives those numbers only while this feature says the code it repeats is this build's (else a named gap)"
@@ -461,8 +461,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/combat-preview.json:129",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:348",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:517-518"
+        "managed/services/Kiln.Abilities/CombatPreview.cs:332",
+        "managed/services/Kiln.Abilities/CombatPreview.cs:500-501"
       ],
       "confidence": "checked",
       "note": "no hook and no write: the cast builder's charge/fire times and non-channelled Fire->AimAndCharge re-entry check repeated in C#, given only while this feature is on (else a named gap)"

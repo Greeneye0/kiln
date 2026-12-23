@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the materials registry. The game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/materials.md")]
 public sealed partial class BuildingMaterialEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -45,7 +44,6 @@ public sealed partial class BuildingMaterialEntry : IRegistryEntry
 }
 
 /// <summary>The values of materials.hardness and terrainMaterials.hardness.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/materials.md")]
 public enum RegistryHardness
 {
     /// <summary>soft</summary>
@@ -68,7 +66,6 @@ internal static class RegistryHardnessNames
 }
 
 /// <summary>The values of materials.breaks and terrainMaterials.breaks.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/materials.md")]
 public enum RegistryMaterialClass
 {
     /// <summary>none</summary>

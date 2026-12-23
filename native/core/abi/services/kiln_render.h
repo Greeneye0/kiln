@@ -87,7 +87,7 @@ enum {
     KILN_TEXT_STYLE_TITLE = 6,
     KILN_TEXT_STYLE_NOTICE = 7,
     KILN_TEXT_STYLE_HINT = 8,
-    /* Kiln's game-look type scale (kiln.ui.theme, experimental): the design's styles in the game's faces, sized in UI
+    /* Kiln's game-look type scale (kiln.ui.theme): the design's styles in the game's faces, sized in UI
      * units at the UI scale (kiln_ui_theme.h KilnUiScale) and the player's text scale; a mod's push_tokens changes them
      * for its own drawing. Older kiln.render draws them as NONE. */
     KILN_TEXT_STYLE_UI_FIRST = 32,

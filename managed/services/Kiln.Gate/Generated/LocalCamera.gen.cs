@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The local player's camera as this client drew it (kiln.camera's rendered snapshot) and its render-only leases (kiln.camera's LOCAL_VISUAL endpoint: a lens, a shake; the player's input camera and aim never move). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localCamera: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalCamera
 {
     /// <summary>The registry's name: <c>localCamera</c>.</summary>

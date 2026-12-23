@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "terrainMaterials",
   "typeName": "TerrainMaterial",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's terrain materials (soil, stone, ores, sand): what digging each one takes and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.",
   "ids": {
     "game": "game:terrain_<n>",

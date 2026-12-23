@@ -472,8 +472,7 @@ is empty. What a joined client can read instead:
   it needs a client with two real Steam accounts.
 - **The local player's knowledge and quests:** since 0.2.0-dev.33.17 a joined client can ask its own journal:
   `LocalJournal.Watch(queries)` reads requirements through the client's own journal code, against the knowledge copy
-  the client keeps from what the server sends ([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3317-experimental),
-  experimental `KILNX002`). Read-only. The rest of kiln.knowledge (grants, the maps, events) stays server-side.
+  the client keeps from what the server sends ([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3317)). Read-only. The rest of kiln.knowledge (grants, the maps, events) stays server-side.
 
 ## In a game client (hosted worlds)
 - Only the server world's `ServerPlayers` / `BasicPlayerInfos` are used: a client also registers `BasicPlayerInfos` in

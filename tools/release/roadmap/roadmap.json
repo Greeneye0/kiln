@@ -9057,6 +9057,295 @@
           "kind": "fix"
         }
       ]
+    },
+    {
+      "version": "1.0.0",
+      "status": "planned",
+      "title": "A mod API that stays",
+      "summary": "Kiln 1.0 ends early access and freezes the C# mod API: a mod built for 1.0 keeps working on every later 1.x. New for players: item data that travels with a character, mod updates from the launcher with undo, and villagers that walk to places and work.",
+      "note": "Test builds come to the beta channel first. No date yet.",
+      "features": [
+        {
+          "title": "A mod API that stays",
+          "text": "Everything that isn't marked experimental is frozen at 1.0.0. From here the API only grows, so a mod built for 1.0 keeps working on every later 1.x.",
+          "area": "api"
+        },
+        {
+          "title": "Your 0.x mods keep loading",
+          "text": "A mod that names its Kiln version the way the SDK writes it loads on 1.0 without a new version. A few mods say in their own file that they stop before 1.0; their authors change one or two lines.",
+          "area": "api"
+        },
+        {
+          "title": "Item data can travel with your character",
+          "text": "A mod can give an item a value, such as a kill count, that stays with it when you take the character to another world. Both worlds and your own game need Kiln 1.0, and a world decides whether it accepts such data.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Fewer mods to install before you join a server",
+          "text": "An item with a picture of its own no longer needs the mod on every player's PC. Without the mod you still get the item, with a similar icon from the game. It starts once the mod's author rebuilds the mod with 1.0.",
+          "area": "servers"
+        },
+        {
+          "title": "Keys page: find and check your keys faster",
+          "text": "Filters for conflicts and changed keys, a mark on keys you changed, a search that finds labels, and a question before Kiln saves a key another action already uses. By Maskinen.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "A second key for every action",
+          "text": "On the Keys page an action can have a second key or controller button, so Esc and a mouse side button can do the same thing.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Placed things of a missing mod stay in the world",
+          "text": "If a mod is missing at a start, its chests, stations, doors, signs and decorations stay as plain ones, and what is in a chest stays in it. When the mod is back, they are its own again.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Lists in mod windows can be sorted",
+          "text": "Where a mod offers it, click a column's header to sort and click again to turn the order round. Kiln remembers your choice. By crypticjunk.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "A mod's wheel can open outward",
+          "text": "Point at an entry that holds more, and its choices open as a ring around the first one, up to three rings. EMF Lua mods can do it too. A switch in the launcher puts everything back in one ring.",
+          "area": "content"
+        },
+        {
+          "title": "A server mod's sounds and effects stop when the mod unloads",
+          "text": "Music, looping sounds, effects and screen effects that a mod sent to players end with it, also after a reload.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Undo and redo put water back around buildings",
+          "text": "Water is taken out first, then blocks and props change, and water is poured back last. A drained pool gets its water back when you undo it, and an undo goes at the speed of the edit it reverses.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "/rays shows which mods use the most ray checks",
+          "text": "One command adds up the next seconds and answers with each mod's share of the server's limit. Admins only. By Maskinen.",
+          "area": "servers"
+        },
+        {
+          "title": "A server with a half-finished Kiln install doesn't start",
+          "text": "It says so, and the Docker image installs Kiln again by itself. The world no longer opens without its mods.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Big mod packs can join",
+          "text": "Hundreds of mods and a thousand channels fit through the join handshake between a 1.0 server and a 1.0 player. A refusal that names many missing mods always reaches the player. Players and servers on 33.x connect as before.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Install mod updates from the launcher",
+          "text": "A mod with a newer version has an Update button, and Update all does the rest in one go. What's new shows what the author wrote. The Nexus Mods launcher keeps its notice and link.",
+          "area": "launcher"
+        },
+        {
+          "title": "Undo an update",
+          "text": "One press brings the old version of a mod back. If the mod's data changed since, Kiln asks which data to keep.",
+          "area": "launcher"
+        },
+        {
+          "title": "Update the mods on a server too",
+          "text": "The server's Mods page updates mods on this PC's servers, over SSH and on rented servers. On a running server the update waits for the next restart, and Go back brings the old version again.",
+          "area": "launcher"
+        },
+        {
+          "title": "Automatic updates, if you want them",
+          "text": "Per mod you choose Automatic, Ask me or Stay on this version. It is off at first, and a new version goes in by itself only after it has been out for a day. Updates wait until you close the game.",
+          "area": "launcher"
+        },
+        {
+          "title": "A smaller launcher download",
+          "text": "The launcher gets Kiln's game files when you first press Install and checks every byte. A download that stopped goes on where it was. The Nexus Mods launcher still brings everything with it.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Remove old runtimes",
+          "text": "The Runtime page lists the older Kiln versions with their size and frees the space. What a game or server on this PC still uses stays.",
+          "area": "launcher"
+        },
+        {
+          "title": "An install that was cut off is noticed",
+          "text": "The launcher says that Kiln is only partly installed and offers Repair, and the game doesn't start half modded.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Modpacks that need a newer Kiln say so first",
+          "text": "Installing, updating and starting a modpack check the Kiln version it asks for, on your PC and on a server, before anything is downloaded or changed.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Settings in your language",
+          "text": "The help texts and choices in Settings that were still English are translated into all ten other languages of the launcher. The search finds the English names too.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Open config folder",
+          "text": "The Configs window opens the folder its settings are in, for a profile and for a server on this PC. By Maskinen.",
+          "area": "launcher"
+        },
+        {
+          "title": "The launcher tells us which of Kiln's features mods use",
+          "text": "After a game it sends which of Kiln's own hooks, game functions and registries are in your mods' code, so we know what to improve. It never names your mods and has no id of you or your PC. Settings has the switch.",
+          "area": "launcher"
+        },
+        {
+          "title": "Villagers walk to places and work",
+          "text": "Mods can send a villager to a named place and let them work at a station with its stock, its room and its jobs. A task that can't go on says why.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "AI and behaviour for every villager",
+          "text": "How far a villager wanders, whose side they are on and a mod's own brain work without combat, and tune the villager while they fight.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "A chest lid or a door of a mod's own",
+          "text": "Mods can animate the lid of a chest or a swinging door on their own models. The game still decides who may open it.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "See-through materials",
+          "text": "Mods can draw glass, veils and force fields with shaders of their own, on models that don't bend. You can turn these shaders off.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Blood, mud and snow over a whole character",
+          "text": "Mods can lay their own picture over a character's body, armour and what they hold. It comes in by strength and fades. An idea by V-Astra.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Images on the ground",
+          "text": "Effects can put a flat picture on whatever lies under it: blood pools, scorch marks or a ring under a boss. An idea by V-Astra.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Held spells with their own charge-up",
+          "text": "A held spell can show an effect of its own on the caster, for everyone who can see it, and mods choose whether it brings Shroud Fatigue.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Character presets with body parts",
+          "text": "A preset can set the head, hands, feet and more.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Cancel a placed piece",
+          "text": "Mods can see a block, blueprint piece or prop before the game takes the materials and places it, and cancel it. A canceled piece costs nothing.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Undo and redo that ask protected zones first",
+          "text": "Building mods can respect protected zones and ask about each base before the first block changes. A refusal names the zone and the place.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Placed baits",
+          "text": "Mods can put an animal's favourite bait down for it. Seen with wild dogs on a dedicated server and in a hosted world. Experimental.",
+          "area": "api"
+        },
+        {
+          "title": "Free cameras the player's aim follows",
+          "text": "A mod's free camera can take the player's aim along.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Keys that work in one place only",
+          "text": "A mod's key can wait for a place, such as the open map, and says so in a few words. Two keys for different places no longer count as a conflict. By Maskinen.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "What a mod sets, it can read back",
+          "text": "Sounds, effects, cameras, map pins, villagers, quests, network settings and whose code stands behind a name: what a mod can change, it can now also ask for.",
+          "area": "api"
+        },
+        {
+          "title": "Held time and weather belong to their mod",
+          "text": "The newest hold counts, and when it ends the one before comes back. A mod's holds end when it unloads, and an admin tool can end everyone's.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "The Gate from a mod's own tasks",
+          "text": "Holds on game values work from a mod's own tasks and threads, say what they hold and can keep a value between two limits.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Calls after a mod has unloaded",
+          "text": "Code that outlives its mod no longer changes or registers anything. What a player would lose, such as saved data and items, can still be saved while the mod unloads.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "A prompt comes on when you stand still",
+          "text": "The key hint on a mod's creature, door or station comes on wherever the mod lets you use the thing, without a step first.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Taming keeps animals apart",
+          "text": "The game gives a new animal the number of one that is gone. Kiln tells the two apart, so steps, baits and the tamer's name are not carried over, and a held refund is not lost at a world's start.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Values go back when several mods are removed together",
+          "text": "Changed fields return to the game's own value whatever the order, and one mod's unload no longer takes away another mod's quest NPC, dialogue or HUD line.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "What a mod keeps on a chest goes when you break it",
+          "text": "It stays while the area is only unloaded, however long you are away. A look-alike built beside it doesn't get its data.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Names of new items right away",
+          "text": "An item from the registry or a data pack shows its own name and description at once.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "kiln lint finds more",
+          "text": "It finds one name used by two blocks that make the same kind of thing, and materials or effects the game's start would refuse.",
+          "area": "tools",
+          "kind": "improved"
+        }
+      ]
     }
   ],
   "later": [

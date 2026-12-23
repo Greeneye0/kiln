@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the mapZoom registry. How far the map zooms on this player's game: the scale of each of the map's zoom levels. A look, not a rule: the server has no map screen. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/mapZoom.md")]
 public sealed partial class MapZoomEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -29,7 +28,6 @@ public sealed partial class MapZoomEntry : IRegistryEntry
 }
 
 /// <summary>The map's zoom levels in the game's order (five on this build), each with its scale. Written in place: the number of levels cannot change (an edit that adds or removes one is refused), and each level's other settings stay the game's. The map menu's zoom steps come from the first four; the map's drawing reads every level. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/mapZoom.md")]
 public sealed partial class MapZoomLevel
 {
     private readonly IRegistryCells _c;

@@ -23,3 +23,29 @@ Kiln.MapCanvasStatus.NotMade = 64 -> Kiln.MapCanvasStatus
 Kiln.MapCanvasStatus.Disposed = 65 -> Kiln.MapCanvasStatus
 Kiln.MapCanvasStatus.ModUnloaded = 66 -> Kiln.MapCanvasStatus
 Kiln.MapCanvasStatus.Unknown = 67 -> Kiln.MapCanvasStatus
+*REMOVED*[KILNX002]Kiln.MapCanvasShape
+Kiln.MapCanvasShape
+*REMOVED*[KILNX002]Kiln.MapCanvasShape.Rectangle = 0 -> Kiln.MapCanvasShape
+Kiln.MapCanvasShape.Rectangle = 0 -> Kiln.MapCanvasShape
+*REMOVED*[KILNX002]Kiln.MapCanvasShape.Round = 1 -> Kiln.MapCanvasShape
+Kiln.MapCanvasShape.Round = 1 -> Kiln.MapCanvasShape
+*REMOVED*[KILNX002]Kiln.MapCanvasView.Shape.get -> Kiln.MapCanvasShape
+Kiln.MapCanvasView.Shape.get -> Kiln.MapCanvasShape
+*REMOVED*[KILNX002]Kiln.MapCanvasView.Shape.init -> void
+Kiln.MapCanvasView.Shape.init -> void
+*REMOVED*[KILNX002]Kiln.MapTerrain
+Kiln.MapTerrain
+*REMOVED*[KILNX002]const Kiln.MapCanvas.RoundPieces = 25 -> int
+const Kiln.MapCanvas.RoundPieces = 25 -> int
+*REMOVED*[KILNX002]const Kiln.MapTerrain.MaxGridCells = 16777216 -> int
+const Kiln.MapTerrain.MaxGridCells = 16777216 -> int
+*REMOVED*[KILNX002]static Kiln.MapTerrain.Available.get -> bool
+static Kiln.MapTerrain.Available.get -> bool
+*REMOVED*[KILNX002]static Kiln.MapTerrain.HeightAt(double x, double z) -> float?
+static Kiln.MapTerrain.HeightAt(double x, double z) -> float?
+*REMOVED*[KILNX002]static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int rows) -> float[]?
+static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int rows) -> float[]?
+*REMOVED*[KILNX002]static Kiln.MapTerrain.UnavailableReason.get -> string!
+static Kiln.MapTerrain.UnavailableReason.get -> string!
+*REMOVED*[KILNX002]static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
+static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds

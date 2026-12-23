@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "skills",
   "typeName": "SkillNode",
-  "version": "0.1.2",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.",
   "ids": {
     "game": "game:skill_<node id>",

@@ -3,9 +3,8 @@
   "registry": "kiln:clearance",
   "declaredBy": "kiln",
   "typeName": "KilnClearance",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Measured path clearance of pets: the space a pet's route asks for, one profile per calibrated creature and scale (the creature's id, \".s<scale x 100>\" when the scale is not 1) or per body. Profiles come first from the server's file, then from the defining mod's, then from Kiln's shipped calibration. Read-only: a profile is a lab calibration's result, never an estimate.",
   "ids": {

@@ -2433,8 +2433,8 @@ def render_section(model, lock):
         "description": ("Generated from schema/registry/*.json by tools/registrygen/registrygen.py. Do not edit. Edits of Kiln "
                         "registries by stage: every mod's add, then every mod's alter, then every mod's final (later in load "
                         "order wins and is reported; relative operations stack; exclusive keeps the strict rule; yield applies "
-                        "only where no earlier writer set the field). Experimental (KILNX031): read by the registry stage from "
-                        "the release that wires it (docs/kiln/modding/registries/README.md)."),
+                        "only where no earlier writer set the field). Read by the registry stage "
+                        "(docs/kiln/modding/registries/README.md)."),
         "type": "object", "additionalProperties": False,
         "properties": {s: {"type": "array", "items": {"$ref": "#/$defs/edit"}} for s in ("add", "alter", "final")},
         "$defs": defs,

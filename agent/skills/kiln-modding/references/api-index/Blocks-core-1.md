@@ -168,11 +168,11 @@ enum: PendingContent, Applied, Refused, Removed
 
 ## BlockUi.Bindings `0.2.17` — A mod's own data for its UI blocks: define a source (a scalar, rows or a tree with typed fields) before the blocks that bind it as `mod.<id>`, on every side, then...
 - `const Capability = "ui.blocks.bindings" -> string` — The capability of mods' own data.
-- `static Current(string id) -> UiDataPublication?` `upcoming` — The last committed publication of this mod's data source `id` (what windows show), in the terms `Bindings.Publish`...
+- `static Current(string id) -> UiDataPublication?` `1.0.0` — The last committed publication of this mod's data source `id` (what windows show), in the terms `Bindings.Publish`...
 - `static Define(string id, UiDataSchema schema) -> UiDataRegistration` — Declares a data source of this mod (at most 64).
-- `static Defined { get; } -> IReadOnlyList<string>` `upcoming` — The ids of this mod's data sources now (`Bindings.Define`d and not disposed), in ordinal order.
+- `static Defined { get; } -> IReadOnlyList<string>` `1.0.0` — The ids of this mod's data sources now (`Bindings.Define`d and not disposed), in ordinal order.
 - `static Publish(string id, UiDataSnapshot snapshot) -> Task<UiDataPublishResult>` — Publishes a snapshot of a source: copied and checked at once, committed at Kiln's next service tick...
-- `static Schema(string id) -> UiDataSchema?` `upcoming` — The schema of this mod's data source `id`, as `Bindings.Define` took it; null when this mod has none of that id...
+- `static Schema(string id) -> UiDataSchema?` `1.0.0` — The schema of this mod's data source `id`, as `Bindings.Define` took it; null when this mod has none of that id...
 
 ## `BootBlockId<T>` `0.2.3` — A staged definition's name: what other definitions and data files name it by (`BootBlockId.QualifiedName`).
 - `BootBlockId(string Mod, string Kind, string Name)`
@@ -237,7 +237,7 @@ enum: View, Ground
 
 ## ChannelBlock `0.2.56` — A held cast (`CastBlock.Channel`): the game's own channel, as its Shroud Beam's.
 - `ManaPerSecond { get; init; } -> int` — Mana each second the cast is held, 0 or more.
-- `ShroudFatigue { get; init; } -> bool?` `upcoming` — Whether holding the cast brings Shroud Fatigue (the game takes Time in the Shroud from the caster).
+- `ShroudFatigue { get; init; } -> bool?` `1.0.0` — Whether holding the cast brings Shroud Fatigue (the game takes Time in the Shroud from the caster).
 
 ## ClientsLevel — What a mod asks of players' games, lowest first: nothing, Kiln (definitions by the content sync), the mod itself (its own assets).
 enum: None, Kiln, Mod

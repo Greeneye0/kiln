@@ -4,7 +4,7 @@ Generated from schema/registry/personalPins.json by tools/registrygen/registryge
 
 The current player's own map pins (kiln.pins: the pins the game saves with the character, not kiln.markers' session markers). Client-owned: it lives only in the game client's own Gate, an action applies there and is never sent; a server refuses it (gate:client_owned). Kiln keeps no copy: the game saves the pins. Creating one takes a whole pin spec, so it stays Kiln.Markers' Markers.Pins.CreateAsync.
 
-- Key: `world` (one value per world); side: client; version 0.1.0, experimental (KILNX032)
+- Key: `world` (one value per world); side: client; version 1.0.0
 - Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `PersonalPins.<Field>`; refs: `personalPins[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

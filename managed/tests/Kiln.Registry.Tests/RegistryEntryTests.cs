@@ -283,7 +283,7 @@ public sealed class RegistryEntryTests
         var scalars = RegistrySchema.Fields.Where(f => f.Field == "abilities.length" || f.Field.StartsWith("abilities.timing.", StringComparison.Ordinal)).ToList();
         Assert.Equal(9, scalars.Count);
         Assert.All(scalars, f => Assert.True(f.Type == RegistryFieldType.Time && f.Min == 0.0 && f.Max == 9223372036.0, $"{f.Field}: {f.Min}..{f.Max}"));
-        Assert.Equal("0.1.4", RegistrySchema.Versions["abilities"]);  // attr-gear R4: the release members since
+        Assert.Equal("1.0.0", RegistrySchema.Versions["abilities"]);  // attr-gear R4: the release members since
         var context = Frame(RegistryPhase.Alter);
         using var scope = context.Enter();
         DataRegistry.For(context).Alter(stage =>

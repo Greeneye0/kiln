@@ -4,10 +4,10 @@ Kiln.KeyBinding.Context.get -> Kiln.KeyContext?
 Kiln.KeyBinding.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBinding.ContextLabel.set -> void
 Kiln.KeyBinding.ContextValue.get -> string?
-[KILNX033]Kiln.UiTokenOverride.TryGetColor(Kiln.UiToken token, out Kiln.Color color) -> bool
-[KILNX033]Kiln.UiTokenOverride.TryGetMetric(Kiln.UiMetric metric, out float units) -> bool
-[KILNX033]Kiln.UiTokenOverride.TryGetMotion(Kiln.UiMotion motion, out float value) -> bool
-[KILNX033]Kiln.UiTokenOverride.TryGetType(Kiln.GameTextStyle style, out Kiln.UiTypeToken type) -> bool
+Kiln.UiTokenOverride.TryGetColor(Kiln.UiToken token, out Kiln.Color color) -> bool
+Kiln.UiTokenOverride.TryGetMetric(Kiln.UiMetric metric, out float units) -> bool
+Kiln.UiTokenOverride.TryGetMotion(Kiln.UiMotion motion, out float value) -> bool
+Kiln.UiTokenOverride.TryGetType(Kiln.GameTextStyle style, out Kiln.UiTypeToken type) -> bool
 Kiln.UiValueProviderInfo
 Kiln.UiValueProviderInfo.<Clone>$() -> Kiln.UiValueProviderInfo!
 Kiln.UiValueProviderInfo.DisplayName.get -> string!
@@ -126,3 +126,1785 @@ static Kiln.UiWheelPick.operator !=(Kiln.UiWheelPick? left, Kiln.UiWheelPick? ri
 static Kiln.UiWheelPick.operator ==(Kiln.UiWheelPick? left, Kiln.UiWheelPick? right) -> bool
 ~override Kiln.UiTableSort.Equals(object obj) -> bool
 ~override Kiln.UiTableSort.ToString() -> string
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiBody = 36 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiBody = 36 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiButton = 42 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiButton = 42 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiCaption = 39 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiCaption = 39 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiControl = 37 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiControl = 37 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiKeycap = 43 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiKeycap = 43 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiListName = 35 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiListName = 35 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiMark = 40 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiMark = 40 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiPlaceholder = 44 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiPlaceholder = 44 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiScreenTitle = 32 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiScreenTitle = 32 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiSecondary = 38 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiSecondary = 38 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiSubsection = 34 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiSubsection = 34 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiTab = 41 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiTab = 41 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.GameTextStyle.UiWindowTitle = 33 -> Kiln.GameTextStyle
+Kiln.GameTextStyle.UiWindowTitle = 33 -> Kiln.GameTextStyle
+*REMOVED*[KILNX033]Kiln.HudLine.Icon.get -> Kiln.UiImage?
+Kiln.HudLine.Icon.get -> Kiln.UiImage?
+*REMOVED*[KILNX033]Kiln.HudLine.Icon.set -> void
+Kiln.HudLine.Icon.set -> void
+*REMOVED*[KILNX033]Kiln.HudLine.Value.get -> string?
+Kiln.HudLine.Value.get -> string?
+*REMOVED*[KILNX033]Kiln.HudLine.Value.set -> void
+Kiln.HudLine.Value.set -> void
+*REMOVED*[KILNX033]Kiln.KeyBinding.WindowOnly.get -> bool
+Kiln.KeyBinding.WindowOnly.get -> bool
+*REMOVED*[KILNX033]Kiln.ModIcon
+Kiln.ModIcon
+*REMOVED*[KILNX033]Kiln.ModIcon.Emblem.get -> string!
+Kiln.ModIcon.Emblem.get -> string!
+*REMOVED*[KILNX033]Kiln.ModIcon.IsDefault.get -> bool
+Kiln.ModIcon.IsDefault.get -> bool
+*REMOVED*[KILNX033]Kiln.ModIcon.Path.get -> string?
+Kiln.ModIcon.Path.get -> string?
+*REMOVED*[KILNX033]Kiln.ModIcon.Png.get -> System.ReadOnlyMemory<byte>
+Kiln.ModIcon.Png.get -> System.ReadOnlyMemory<byte>
+*REMOVED*[KILNX033]Kiln.ModIcons
+Kiln.ModIcons
+*REMOVED*[KILNX033]Kiln.UiArt
+Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Attention = 49 -> Kiln.UiArt
+Kiln.UiArt.Attention = 49 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Button = 7 -> Kiln.UiArt
+Kiln.UiArt.Button = 7 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonDestructive = 10 -> Kiln.UiArt
+Kiln.UiArt.ButtonDestructive = 10 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonGlow = 8 -> Kiln.UiArt
+Kiln.UiArt.ButtonGlow = 8 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonOrnament = 9 -> Kiln.UiArt
+Kiln.UiArt.ButtonOrnament = 9 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonPlain = 11 -> Kiln.UiArt
+Kiln.UiArt.ButtonPlain = 11 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonPlainDestructive = 13 -> Kiln.UiArt
+Kiln.UiArt.ButtonPlainDestructive = 13 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ButtonPlainGlow = 12 -> Kiln.UiArt
+Kiln.UiArt.ButtonPlainGlow = 12 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Card = 42 -> Kiln.UiArt
+Kiln.UiArt.Card = 42 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.CardOutline = 43 -> Kiln.UiArt
+Kiln.UiArt.CardOutline = 43 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Circle = 35 -> Kiln.UiArt
+Kiln.UiArt.Circle = 35 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.CircleOutline = 36 -> Kiln.UiArt
+Kiln.UiArt.CircleOutline = 36 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Diamond = 37 -> Kiln.UiArt
+Kiln.UiArt.Diamond = 37 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Frame = 1 -> Kiln.UiArt
+Kiln.UiArt.Frame = 1 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.FrameFull = 0 -> Kiln.UiArt
+Kiln.UiArt.FrameFull = 0 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.FrameMinimal = 3 -> Kiln.UiArt
+Kiln.UiArt.FrameMinimal = 3 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.FrameSimple = 2 -> Kiln.UiArt
+Kiln.UiArt.FrameSimple = 2 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.GlowLarge = 28 -> Kiln.UiArt
+Kiln.UiArt.GlowLarge = 28 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.GlowSmall = 27 -> Kiln.UiArt
+Kiln.UiArt.GlowSmall = 27 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.GradientBottom = 25 -> Kiln.UiArt
+Kiln.UiArt.GradientBottom = 25 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.GradientRight = 24 -> Kiln.UiArt
+Kiln.UiArt.GradientRight = 24 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Hairline = 31 -> Kiln.UiArt
+Kiln.UiArt.Hairline = 31 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.HairlineVertical = 32 -> Kiln.UiArt
+Kiln.UiArt.HairlineVertical = 32 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Headline = 44 -> Kiln.UiArt
+Kiln.UiArt.Headline = 44 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.HoldFill = 48 -> Kiln.UiArt
+Kiln.UiArt.HoldFill = 48 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.HoldRing = 47 -> Kiln.UiArt
+Kiln.UiArt.HoldRing = 47 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.InnerGlow = 26 -> Kiln.UiArt
+Kiln.UiArt.InnerGlow = 26 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.PanelPattern = 6 -> Kiln.UiArt
+Kiln.UiArt.PanelPattern = 6 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.PanelShape = 4 -> Kiln.UiArt
+Kiln.UiArt.PanelShape = 4 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.PanelShapeFull = 5 -> Kiln.UiArt
+Kiln.UiArt.PanelShapeFull = 5 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ProgressBar = 46 -> Kiln.UiArt
+Kiln.UiArt.ProgressBar = 46 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ProgressTrack = 45 -> Kiln.UiArt
+Kiln.UiArt.ProgressTrack = 45 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.RoundedBox = 33 -> Kiln.UiArt
+Kiln.UiArt.RoundedBox = 33 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.RoundedOutline = 34 -> Kiln.UiArt
+Kiln.UiArt.RoundedOutline = 34 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.RowBand = 23 -> Kiln.UiArt
+Kiln.UiArt.RowBand = 23 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ScrollThumb = 19 -> Kiln.UiArt
+Kiln.UiArt.ScrollThumb = 19 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ScrollTrack = 20 -> Kiln.UiArt
+Kiln.UiArt.ScrollTrack = 20 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Separator = 29 -> Kiln.UiArt
+Kiln.UiArt.Separator = 29 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.SeparatorLeft = 30 -> Kiln.UiArt
+Kiln.UiArt.SeparatorLeft = 30 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.SliderKnob = 17 -> Kiln.UiArt
+Kiln.UiArt.SliderKnob = 17 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.SliderLine = 18 -> Kiln.UiArt
+Kiln.UiArt.SliderLine = 18 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Slot = 40 -> Kiln.UiArt
+Kiln.UiArt.Slot = 40 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.SlotOutline = 41 -> Kiln.UiArt
+Kiln.UiArt.SlotOutline = 41 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.SoftGlow = 39 -> Kiln.UiArt
+Kiln.UiArt.SoftGlow = 39 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.TabBand = 22 -> Kiln.UiArt
+Kiln.UiArt.TabBand = 22 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.TabGlow = 21 -> Kiln.UiArt
+Kiln.UiArt.TabGlow = 21 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ToggleGlow = 16 -> Kiln.UiArt
+Kiln.UiArt.ToggleGlow = 16 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ToggleOff = 15 -> Kiln.UiArt
+Kiln.UiArt.ToggleOff = 15 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.ToggleOn = 14 -> Kiln.UiArt
+Kiln.UiArt.ToggleOn = 14 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArt.Triangle = 38 -> Kiln.UiArt
+Kiln.UiArt.Triangle = 38 -> Kiln.UiArt
+*REMOVED*[KILNX033]Kiln.UiArtState
+Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiArtState.Failed = 3 -> Kiln.UiArtState
+Kiln.UiArtState.Failed = 3 -> Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiArtState.Loading = 1 -> Kiln.UiArtState
+Kiln.UiArtState.Loading = 1 -> Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiArtState.Missing = 0 -> Kiln.UiArtState
+Kiln.UiArtState.Missing = 0 -> Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiArtState.Ready = 2 -> Kiln.UiArtState
+Kiln.UiArtState.Ready = 2 -> Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiBody
+Kiln.UiBody
+*REMOVED*[KILNX033]Kiln.UiBody.Deconstruct(out float X0, out float X1, out float Top) -> void
+Kiln.UiBody.Deconstruct(out float X0, out float X1, out float Top) -> void
+*REMOVED*[KILNX033]Kiln.UiBody.Equals(Kiln.UiBody other) -> bool
+Kiln.UiBody.Equals(Kiln.UiBody other) -> bool
+*REMOVED*[KILNX033]Kiln.UiBody.Top.get -> float
+Kiln.UiBody.Top.get -> float
+*REMOVED*[KILNX033]Kiln.UiBody.Top.init -> void
+Kiln.UiBody.Top.init -> void
+*REMOVED*[KILNX033]Kiln.UiBody.UiBody() -> void
+Kiln.UiBody.UiBody() -> void
+*REMOVED*[KILNX033]Kiln.UiBody.UiBody(float X0, float X1, float Top) -> void
+Kiln.UiBody.UiBody(float X0, float X1, float Top) -> void
+*REMOVED*[KILNX033]Kiln.UiBody.Width.get -> float
+Kiln.UiBody.Width.get -> float
+*REMOVED*[KILNX033]Kiln.UiBody.X0.get -> float
+Kiln.UiBody.X0.get -> float
+*REMOVED*[KILNX033]Kiln.UiBody.X0.init -> void
+Kiln.UiBody.X0.init -> void
+*REMOVED*[KILNX033]Kiln.UiBody.X1.get -> float
+Kiln.UiBody.X1.get -> float
+*REMOVED*[KILNX033]Kiln.UiBody.X1.init -> void
+Kiln.UiBody.X1.init -> void
+*REMOVED*[KILNX033]Kiln.UiButtonKind
+Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiButtonKind.Destructive = 2 -> Kiln.UiButtonKind
+Kiln.UiButtonKind.Destructive = 2 -> Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiButtonKind.DestructivePlain = 3 -> Kiln.UiButtonKind
+Kiln.UiButtonKind.DestructivePlain = 3 -> Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiButtonKind.Primary = 0 -> Kiln.UiButtonKind
+Kiln.UiButtonKind.Primary = 0 -> Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiButtonKind.Secondary = 1 -> Kiln.UiButtonKind
+Kiln.UiButtonKind.Secondary = 1 -> Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiCardContent
+Kiln.UiCardContent
+*REMOVED*[KILNX033]Kiln.UiCardContent.Caption.get -> string?
+Kiln.UiCardContent.Caption.get -> string?
+*REMOVED*[KILNX033]Kiln.UiCardContent.Caption.init -> void
+Kiln.UiCardContent.Caption.init -> void
+*REMOVED*[KILNX033]Kiln.UiCardContent.Height.get -> float
+Kiln.UiCardContent.Height.get -> float
+*REMOVED*[KILNX033]Kiln.UiCardContent.Height.init -> void
+Kiln.UiCardContent.Height.init -> void
+*REMOVED*[KILNX033]Kiln.UiCardContent.Image.get -> Kiln.UiImage?
+Kiln.UiCardContent.Image.get -> Kiln.UiImage?
+*REMOVED*[KILNX033]Kiln.UiCardContent.Image.init -> void
+Kiln.UiCardContent.Image.init -> void
+*REMOVED*[KILNX033]Kiln.UiCardContent.Subtitle.get -> string?
+Kiln.UiCardContent.Subtitle.get -> string?
+*REMOVED*[KILNX033]Kiln.UiCardContent.Subtitle.init -> void
+Kiln.UiCardContent.Subtitle.init -> void
+*REMOVED*[KILNX033]Kiln.UiCardContent.Title.get -> string?
+Kiln.UiCardContent.Title.get -> string?
+*REMOVED*[KILNX033]Kiln.UiCardContent.Title.init -> void
+Kiln.UiCardContent.Title.init -> void
+*REMOVED*[KILNX033]Kiln.UiCardContent.UiCardContent() -> void
+Kiln.UiCardContent.UiCardContent() -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.ActionButton(string! label, Kiln.UiButtonKind kind = Kiln.UiButtonKind.Primary, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.ActionButton(string! label, Kiln.UiButtonKind kind = Kiln.UiButtonKind.Primary, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.BeginGamePanel(string! id, Kiln.UiPanelStyle style, float width = 0, float height = 0) -> bool
+Kiln.UiDraw.BeginGamePanel(string! id, Kiln.UiPanelStyle style, float width = 0, float height = 0) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.Card(string! id, in Kiln.UiCardContent card, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.Card(string! id, in Kiln.UiCardContent card, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.CheckOption(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.CheckOption(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.Dropdown(string! label, ref int index, System.Collections.Generic.IReadOnlyList<string!>! choices, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.Dropdown(string! label, ref int index, System.Collections.Generic.IReadOnlyList<string!>! choices, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.EndGamePanel() -> void
+Kiln.UiDraw.EndGamePanel() -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.FocusRing(float x0, float y0, float x1, float y1) -> void
+Kiln.UiDraw.FocusRing(float x0, float y0, float x1, float y1) -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.HintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> int
+Kiln.UiDraw.HintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> int
+*REMOVED*[KILNX033]Kiln.UiDraw.InfoLine(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+Kiln.UiDraw.InfoLine(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiDraw.InfoTip(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+Kiln.UiDraw.InfoTip(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiDraw.ItemSlotTile(string! id, Kiln.UiImage? icon, Kiln.Color? rarity = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.ItemSlotTile(string! id, Kiln.UiImage? icon, Kiln.Color? rarity = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.KeyHint(Kiln.UiHintAction action, string! label) -> bool
+Kiln.UiDraw.KeyHint(Kiln.UiHintAction action, string! label) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.KeyPressed(Kiln.KeyBinding! binding) -> bool
+Kiln.UiDraw.KeyPressed(Kiln.KeyBinding! binding) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.LastWidget.get -> Kiln.UiWidgetState
+Kiln.UiDraw.LastWidget.get -> Kiln.UiWidgetState
+*REMOVED*[KILNX033]Kiln.UiDraw.ListCaption(string! caption, string? trailing = null) -> void
+Kiln.UiDraw.ListCaption(string! caption, string? trailing = null) -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.ListRow(string! id, in Kiln.UiRowContent row, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.ListRow(string! id, in Kiln.UiRowContent row, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.MeasureHintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> (float Width, float Height)
+Kiln.UiDraw.MeasureHintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> (float Width, float Height)
+*REMOVED*[KILNX033]Kiln.UiDraw.MeasureStyledText(string! text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+Kiln.UiDraw.MeasureStyledText(string! text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+*REMOVED*[KILNX033]Kiln.UiDraw.Meter(string! id, float fraction, string? label = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+Kiln.UiDraw.Meter(string! id, float fraction, string? label = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiDraw.NineSlice(Kiln.UiGameArt! art, float x0, float y0, float x1, float y1, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window, Kiln.UiNineSliceOptions? options = null) -> bool
+Kiln.UiDraw.NineSlice(Kiln.UiGameArt! art, float x0, float y0, float x1, float y1, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window, Kiln.UiNineSliceOptions? options = null) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.NineSliceImage(Kiln.UiImage! image, float x0, float y0, float x1, float y1, Kiln.UiNineSliceOptions! options, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> bool
+Kiln.UiDraw.NineSliceImage(Kiln.UiImage! image, float x0, float y0, float x1, float y1, Kiln.UiNineSliceOptions! options, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.PlaceNextWidget(float x0, float y0, float x1, float y1) -> void
+Kiln.UiDraw.PlaceNextWidget(float x0, float y0, float x1, float y1) -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.SearchField(string! id, ref string! text, string! placeholder = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.SearchField(string! id, ref string! text, string! placeholder = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.SectionDivider(string! caption, string? trailing = null) -> void
+Kiln.UiDraw.SectionDivider(string! caption, string? trailing = null) -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.ShowFocus() -> void
+Kiln.UiDraw.ShowFocus() -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.StateBadge(string! text, Kiln.UiTone tone, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+Kiln.UiDraw.StateBadge(string! text, Kiln.UiTone tone, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiDraw.StyledText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+Kiln.UiDraw.StyledText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+*REMOVED*[KILNX033]Kiln.UiDraw.TabStrip(string! id, System.Collections.Generic.IReadOnlyList<string!>! labels, ref int selected, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.TabStrip(string! id, System.Collections.Generic.IReadOnlyList<string!>! labels, ref int selected, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.TextBox(string! label, ref string! text, string! placeholder = "", int maxBytes = 256, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.TextBox(string! label, ref string! text, string! placeholder = "", int maxBytes = 256, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.Toggle(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.Toggle(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.TokenLook() -> Kiln.UiTokenScope
+Kiln.UiDraw.TokenLook() -> Kiln.UiTokenScope
+*REMOVED*[KILNX033]Kiln.UiDraw.TokenOverride(Kiln.UiTokenOverride! changes) -> Kiln.UiTokenScope
+Kiln.UiDraw.TokenOverride(Kiln.UiTokenOverride! changes) -> Kiln.UiTokenScope
+*REMOVED*[KILNX033]Kiln.UiDraw.ValueRow(string! key, string! value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+Kiln.UiDraw.ValueRow(string! key, string! value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiDraw.ValueSlider(string! label, ref float value, Kiln.UiSliderScale! scale, float step = 0, string! format = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.ValueSlider(string! label, ref float value, Kiln.UiSliderScale! scale, float step = 0, string! format = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiDraw.ValueSlider(string! label, ref float value, float min, float max, float step = 0, string! format = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiDraw.ValueSlider(string! label, ref float value, float min, float max, float step = 0, string! format = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiEase
+Kiln.UiEase
+*REMOVED*[KILNX033]Kiln.UiEase.Close = 1 -> Kiln.UiEase
+Kiln.UiEase.Close = 1 -> Kiln.UiEase
+*REMOVED*[KILNX033]Kiln.UiEase.Linear = 2 -> Kiln.UiEase
+Kiln.UiEase.Linear = 2 -> Kiln.UiEase
+*REMOVED*[KILNX033]Kiln.UiEase.Press = 3 -> Kiln.UiEase
+Kiln.UiEase.Press = 3 -> Kiln.UiEase
+*REMOVED*[KILNX033]Kiln.UiEase.Standard = 0 -> Kiln.UiEase
+Kiln.UiEase.Standard = 0 -> Kiln.UiEase
+*REMOVED*[KILNX033]Kiln.UiFace
+Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiFace.Bold = 1 -> Kiln.UiFace
+Kiln.UiFace.Bold = 1 -> Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiFace.BoldItalic = 3 -> Kiln.UiFace
+Kiln.UiFace.BoldItalic = 3 -> Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiFace.Italic = 2 -> Kiln.UiFace
+Kiln.UiFace.Italic = 2 -> Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiFace.Regular = 0 -> Kiln.UiFace
+Kiln.UiFace.Regular = 0 -> Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiFont.GameBoldItalic = 4 -> Kiln.UiFont
+Kiln.UiFont.GameBoldItalic = 4 -> Kiln.UiFont
+*REMOVED*[KILNX033]Kiln.UiFont.GameItalic = 3 -> Kiln.UiFont
+Kiln.UiFont.GameItalic = 3 -> Kiln.UiFont
+*REMOVED*[KILNX033]Kiln.UiGameArt
+Kiln.UiGameArt
+*REMOVED*[KILNX033]Kiln.UiGameArt.Border.get -> (float Left, float Top, float Right, float Bottom)
+Kiln.UiGameArt.Border.get -> (float Left, float Top, float Right, float Bottom)
+*REMOVED*[KILNX033]Kiln.UiGameArt.Height.get -> int
+Kiln.UiGameArt.Height.get -> int
+*REMOVED*[KILNX033]Kiln.UiGameArt.Image.get -> Kiln.UiImage?
+Kiln.UiGameArt.Image.get -> Kiln.UiImage?
+*REMOVED*[KILNX033]Kiln.UiGameArt.Path.get -> string!
+Kiln.UiGameArt.Path.get -> string!
+*REMOVED*[KILNX033]Kiln.UiGameArt.State.get -> Kiln.UiArtState
+Kiln.UiGameArt.State.get -> Kiln.UiArtState
+*REMOVED*[KILNX033]Kiln.UiGameArt.UiGameArt() -> void
+Kiln.UiGameArt.UiGameArt() -> void
+*REMOVED*[KILNX033]Kiln.UiGameArt.Width.get -> int
+Kiln.UiGameArt.Width.get -> int
+*REMOVED*[KILNX033]Kiln.UiGameLook
+Kiln.UiGameLook
+*REMOVED*[KILNX033]Kiln.UiGlyphFamily
+Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiGlyphFamily.Auto = 0 -> Kiln.UiGlyphFamily
+Kiln.UiGlyphFamily.Auto = 0 -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiGlyphFamily.PlayStation = 2 -> Kiln.UiGlyphFamily
+Kiln.UiGlyphFamily.PlayStation = 2 -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiGlyphFamily.Switch = 3 -> Kiln.UiGlyphFamily
+Kiln.UiGlyphFamily.Switch = 3 -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiGlyphFamily.Xbox = 1 -> Kiln.UiGlyphFamily
+Kiln.UiGlyphFamily.Xbox = 1 -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiHint
+Kiln.UiHint
+*REMOVED*[KILNX033]Kiln.UiHint.Action.get -> Kiln.UiHintAction
+Kiln.UiHint.Action.get -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHint.Action.init -> void
+Kiln.UiHint.Action.init -> void
+*REMOVED*[KILNX033]Kiln.UiHint.Deconstruct(out Kiln.UiHintAction Action, out string! Label, out string? Key, out bool Disabled) -> void
+Kiln.UiHint.Deconstruct(out Kiln.UiHintAction Action, out string! Label, out string? Key, out bool Disabled) -> void
+*REMOVED*[KILNX033]Kiln.UiHint.Disabled.get -> bool
+Kiln.UiHint.Disabled.get -> bool
+*REMOVED*[KILNX033]Kiln.UiHint.Disabled.init -> void
+Kiln.UiHint.Disabled.init -> void
+*REMOVED*[KILNX033]Kiln.UiHint.Equals(Kiln.UiHint other) -> bool
+Kiln.UiHint.Equals(Kiln.UiHint other) -> bool
+*REMOVED*[KILNX033]Kiln.UiHint.Key.get -> string?
+Kiln.UiHint.Key.get -> string?
+*REMOVED*[KILNX033]Kiln.UiHint.Key.init -> void
+Kiln.UiHint.Key.init -> void
+*REMOVED*[KILNX033]Kiln.UiHint.Label.get -> string!
+Kiln.UiHint.Label.get -> string!
+*REMOVED*[KILNX033]Kiln.UiHint.Label.init -> void
+Kiln.UiHint.Label.init -> void
+*REMOVED*[KILNX033]Kiln.UiHint.UiHint() -> void
+Kiln.UiHint.UiHint() -> void
+*REMOVED*[KILNX033]Kiln.UiHint.UiHint(Kiln.UiHintAction Action, string! Label, string? Key = null, bool Disabled = false) -> void
+Kiln.UiHint.UiHint(Kiln.UiHintAction Action, string! Label, string? Key = null, bool Disabled = false) -> void
+*REMOVED*[KILNX033]Kiln.UiHintAction
+Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Alt = 2 -> Kiln.UiHintAction
+Kiln.UiHintAction.Alt = 2 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Back = 1 -> Kiln.UiHintAction
+Kiln.UiHintAction.Back = 1 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Confirm = 0 -> Kiln.UiHintAction
+Kiln.UiHintAction.Confirm = 0 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.LeftTrigger = 6 -> Kiln.UiHintAction
+Kiln.UiHintAction.LeftTrigger = 6 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Menu = 10 -> Kiln.UiHintAction
+Kiln.UiHintAction.Menu = 10 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Move = 8 -> Kiln.UiHintAction
+Kiln.UiHintAction.Move = 8 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Next = 5 -> Kiln.UiHintAction
+Kiln.UiHintAction.Next = 5 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Previous = 4 -> Kiln.UiHintAction
+Kiln.UiHintAction.Previous = 4 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.RightTrigger = 7 -> Kiln.UiHintAction
+Kiln.UiHintAction.RightTrigger = 7 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Scroll = 9 -> Kiln.UiHintAction
+Kiln.UiHintAction.Scroll = 9 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.Search = 3 -> Kiln.UiHintAction
+Kiln.UiHintAction.Search = 3 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiHintAction.View = 11 -> Kiln.UiHintAction
+Kiln.UiHintAction.View = 11 -> Kiln.UiHintAction
+*REMOVED*[KILNX033]Kiln.UiInputDevice
+Kiln.UiInputDevice
+*REMOVED*[KILNX033]Kiln.UiInputDevice.Gamepad = 1 -> Kiln.UiInputDevice
+Kiln.UiInputDevice.Gamepad = 1 -> Kiln.UiInputDevice
+*REMOVED*[KILNX033]Kiln.UiInputDevice.KeyboardMouse = 0 -> Kiln.UiInputDevice
+Kiln.UiInputDevice.KeyboardMouse = 0 -> Kiln.UiInputDevice
+*REMOVED*[KILNX033]Kiln.UiItemPicker
+Kiln.UiItemPicker
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Count.get -> int
+Kiln.UiItemPicker.Count.get -> int
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Draw(Kiln.UiDraw! ui, string! id, string? placeholder = null, float rowUnits = 64) -> Kiln.UiItemPickerResult
+Kiln.UiItemPicker.Draw(Kiln.UiDraw! ui, string! id, string? placeholder = null, float rowUnits = 64) -> Kiln.UiItemPickerResult
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Filter.get -> System.Func<Kiln.GameItemEntry!, bool>?
+Kiln.UiItemPicker.Filter.get -> System.Func<Kiln.GameItemEntry!, bool>?
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Filter.set -> void
+Kiln.UiItemPicker.Filter.set -> void
+*REMOVED*[KILNX033]Kiln.UiItemPicker.GroupByCategory.get -> bool
+Kiln.UiItemPicker.GroupByCategory.get -> bool
+*REMOVED*[KILNX033]Kiln.UiItemPicker.GroupByCategory.set -> void
+Kiln.UiItemPicker.GroupByCategory.set -> void
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Picked.get -> Kiln.ItemId
+Kiln.UiItemPicker.Picked.get -> Kiln.ItemId
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Search.get -> string!
+Kiln.UiItemPicker.Search.get -> string!
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Search.set -> void
+Kiln.UiItemPicker.Search.set -> void
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Select(Kiln.ItemId item) -> void
+Kiln.UiItemPicker.Select(Kiln.ItemId item) -> void
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Selection.get -> Kiln.GameItemEntry?
+Kiln.UiItemPicker.Selection.get -> Kiln.GameItemEntry?
+*REMOVED*[KILNX033]Kiln.UiItemPicker.Shown.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+Kiln.UiItemPicker.Shown.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+*REMOVED*[KILNX033]Kiln.UiItemPicker.UiItemPicker() -> void
+Kiln.UiItemPicker.UiItemPicker() -> void
+*REMOVED*[KILNX033]Kiln.UiItemPickerResult
+Kiln.UiItemPickerResult
+*REMOVED*[KILNX033]Kiln.UiItemPickerResult.Moved = 1 -> Kiln.UiItemPickerResult
+Kiln.UiItemPickerResult.Moved = 1 -> Kiln.UiItemPickerResult
+*REMOVED*[KILNX033]Kiln.UiItemPickerResult.None = 0 -> Kiln.UiItemPickerResult
+Kiln.UiItemPickerResult.None = 0 -> Kiln.UiItemPickerResult
+*REMOVED*[KILNX033]Kiln.UiItemPickerResult.Picked = 2 -> Kiln.UiItemPickerResult
+Kiln.UiItemPickerResult.Picked = 2 -> Kiln.UiItemPickerResult
+*REMOVED*[KILNX033]Kiln.UiKey.A = 23 -> Kiln.UiKey
+Kiln.UiKey.A = 23 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.B = 24 -> Kiln.UiKey
+Kiln.UiKey.B = 24 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.C = 25 -> Kiln.UiKey
+Kiln.UiKey.C = 25 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.D = 26 -> Kiln.UiKey
+Kiln.UiKey.D = 26 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.E = 27 -> Kiln.UiKey
+Kiln.UiKey.E = 27 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.G = 29 -> Kiln.UiKey
+Kiln.UiKey.G = 29 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey
+Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadDpadDown = 51 -> Kiln.UiKey
+Kiln.UiKey.GamepadDpadDown = 51 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadDpadLeft = 52 -> Kiln.UiKey
+Kiln.UiKey.GamepadDpadLeft = 52 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadDpadRight = 53 -> Kiln.UiKey
+Kiln.UiKey.GamepadDpadRight = 53 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadDpadUp = 50 -> Kiln.UiKey
+Kiln.UiKey.GamepadDpadUp = 50 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey
+Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey
+Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.H = 30 -> Kiln.UiKey
+Kiln.UiKey.H = 30 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.I = 31 -> Kiln.UiKey
+Kiln.UiKey.I = 31 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.J = 32 -> Kiln.UiKey
+Kiln.UiKey.J = 32 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.K = 33 -> Kiln.UiKey
+Kiln.UiKey.K = 33 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.L = 34 -> Kiln.UiKey
+Kiln.UiKey.L = 34 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.M = 35 -> Kiln.UiKey
+Kiln.UiKey.M = 35 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.N = 36 -> Kiln.UiKey
+Kiln.UiKey.N = 36 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.O = 37 -> Kiln.UiKey
+Kiln.UiKey.O = 37 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.P = 38 -> Kiln.UiKey
+Kiln.UiKey.P = 38 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.Q = 39 -> Kiln.UiKey
+Kiln.UiKey.Q = 39 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.R = 40 -> Kiln.UiKey
+Kiln.UiKey.R = 40 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.S = 41 -> Kiln.UiKey
+Kiln.UiKey.S = 41 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.T = 42 -> Kiln.UiKey
+Kiln.UiKey.T = 42 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.U = 43 -> Kiln.UiKey
+Kiln.UiKey.U = 43 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.V = 44 -> Kiln.UiKey
+Kiln.UiKey.V = 44 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.W = 45 -> Kiln.UiKey
+Kiln.UiKey.W = 45 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.X = 46 -> Kiln.UiKey
+Kiln.UiKey.X = 46 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.Y = 47 -> Kiln.UiKey
+Kiln.UiKey.Y = 47 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKey.Z = 48 -> Kiln.UiKey
+Kiln.UiKey.Z = 48 -> Kiln.UiKey
+*REMOVED*[KILNX033]Kiln.UiKit
+Kiln.UiKit
+*REMOVED*[KILNX033]Kiln.UiKit.At(float x, float y) -> void
+Kiln.UiKit.At(float x, float y) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone, float maxWidth = 0) -> float
+Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone, float maxWidth = 0) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.BadgeWidth(string! text) -> float
+Kiln.UiKit.BadgeWidth(string! text) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui) -> Kiln.UiKit!
+Kiln.UiKit.Begin(Kiln.UiDraw! ui) -> Kiln.UiKit!
+*REMOVED*[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui, Kiln.UiMenuPageContext! page) -> Kiln.UiKit!
+Kiln.UiKit.Begin(Kiln.UiDraw! ui, Kiln.UiMenuPageContext! page) -> Kiln.UiKit!
+*REMOVED*[KILNX033]Kiln.UiKit.BeginBody(string! id, float x0, float x1, float top, float bottom) -> Kiln.UiBody
+Kiln.UiKit.BeginBody(string! id, float x0, float x1, float top, float bottom) -> Kiln.UiBody
+*REMOVED*[KILNX033]Kiln.UiKit.BookFoot(Kiln.UiRect foot, string? counter) -> float
+Kiln.UiKit.BookFoot(Kiln.UiRect foot, string? counter) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.BookHead(Kiln.UiRect book, string! title, string? counter = null, Kiln.UiTone? counterTone = null) -> float
+Kiln.UiKit.BookHead(Kiln.UiRect book, string! title, string? counter = null, Kiln.UiTone? counterTone = null) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)
+Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)
+*REMOVED*[KILNX033]Kiln.UiKit.ButtonAt(float x, float y, string! label, Kiln.UiButtonKind kind = Kiln.UiButtonKind.Secondary, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions), float maxWidth = 0) -> bool
+Kiln.UiKit.ButtonAt(float x, float y, string! label, Kiln.UiButtonKind kind = Kiln.UiButtonKind.Secondary, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions), float maxWidth = 0) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.ButtonHeight(bool compact = false) -> float
+Kiln.UiKit.ButtonHeight(bool compact = false) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.ButtonSize(string! label, bool compact = false, float minUnits = 0) -> (float Width, float Height)
+Kiln.UiKit.ButtonSize(string! label, bool compact = false, float minUnits = 0) -> (float Width, float Height)
+*REMOVED*[KILNX033]Kiln.UiKit.ContentArea.get -> Kiln.UiRect
+Kiln.UiKit.ContentArea.get -> Kiln.UiRect
+*REMOVED*[KILNX033]Kiln.UiKit.Diamond(float cx, float cy, float size, Kiln.Color fill) -> void
+Kiln.UiKit.Diamond(float cx, float cy, float size, Kiln.Color fill) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Divider(float x0, float x1, float y, string! caption, string? trailing = null) -> float
+Kiln.UiKit.Divider(float x0, float x1, float y, string! caption, string? trailing = null) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.Draw.get -> Kiln.UiDraw!
+Kiln.UiKit.Draw.get -> Kiln.UiDraw!
+*REMOVED*[KILNX033]Kiln.UiKit.EmptyState(Kiln.UiRect area, string! title, string? hint = null, string? action = null, Kiln.UiWidgetOptions actionOptions = default(Kiln.UiWidgetOptions)) -> bool
+Kiln.UiKit.EmptyState(Kiln.UiRect area, string! title, string? hint = null, string? action = null, Kiln.UiWidgetOptions actionOptions = default(Kiln.UiWidgetOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.EndBody(float end) -> void
+Kiln.UiKit.EndBody(float end) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.FillShown(in Kiln.UiWidgetState row) -> bool
+Kiln.UiKit.FillShown(in Kiln.UiWidgetState row) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.Fit(string! text, Kiln.GameTextStyle style, float size, float width) -> string!
+Kiln.UiKit.Fit(string! text, Kiln.GameTextStyle style, float size, float width) -> string!
+*REMOVED*[KILNX033]Kiln.UiKit.Focus(float x0, float y0, float x1, float y1) -> void
+Kiln.UiKit.Focus(float x0, float y0, float x1, float y1) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Hit(string! id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false) -> (bool Clicked, Kiln.UiItem Item)
+Kiln.UiKit.Hit(string! id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false) -> (bool Clicked, Kiln.UiItem Item)
+*REMOVED*[KILNX033]Kiln.UiKit.Icon(string! path, float x, float y, float size, Kiln.Color tint) -> bool
+Kiln.UiKit.Icon(string! path, float x, float y, float size, Kiln.Color tint) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.IconOr(string! path, float x, float y, float size, Kiln.Color tint) -> void
+Kiln.UiKit.IconOr(string! path, float x, float y, float size, Kiln.Color tint) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.InspectorFootBottom(Kiln.UiRect inspector) -> float
+Kiln.UiKit.InspectorFootBottom(Kiln.UiRect inspector) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, Kiln.UiImage? picture, string! caption, string! heading) -> float
+Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, Kiln.UiImage? picture, string! caption, string! heading) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, string! iconPath, string! caption, string! heading) -> float
+Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, string! iconPath, string! caption, string! heading) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.ItemSlot(float x0, float y0, float x1, float y1, Kiln.UiImage? icon, bool selected, in Kiln.UiItem item, Kiln.Color? rarity = null, string? corner = null, bool disabled = false) -> bool
+Kiln.UiKit.ItemSlot(float x0, float y0, float x1, float y1, Kiln.UiImage? icon, bool selected, in Kiln.UiItem item, Kiln.Color? rarity = null, string? corner = null, bool disabled = false) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.LastButton.get -> Kiln.UiRect
+Kiln.UiKit.LastButton.get -> Kiln.UiRect
+*REMOVED*[KILNX033]Kiln.UiKit.LastStepper.get -> Kiln.UiRect
+Kiln.UiKit.LastStepper.get -> Kiln.UiRect
+*REMOVED*[KILNX033]Kiln.UiKit.LineHeight(Kiln.GameTextStyle style, float size = 0) -> float
+Kiln.UiKit.LineHeight(Kiln.GameTextStyle style, float size = 0) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.LinesIn(float height, Kiln.GameTextStyle style, float size = 0, float lineGap = 1.3) -> int
+Kiln.UiKit.LinesIn(float height, Kiln.GameTextStyle style, float size = 0, float lineGap = 1.3) -> int
+*REMOVED*[KILNX033]Kiln.UiKit.Measure(string? text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+Kiln.UiKit.Measure(string? text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+*REMOVED*[KILNX033]Kiln.UiKit.ModPicture(string! modId, float x, float y, float size) -> bool
+Kiln.UiKit.ModPicture(string! modId, float x, float y, float size) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.NavVisible.get -> bool
+Kiln.UiKit.NavVisible.get -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.NavVisible.set -> void
+Kiln.UiKit.NavVisible.set -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Pair(float x0, float x1, float y, string! key, string! value, Kiln.UiToken valueInk = Kiln.UiToken.Ink, float height = 42) -> float
+Kiln.UiKit.Pair(float x0, float x1, float y, string! key, string! value, Kiln.UiToken valueInk = Kiln.UiToken.Ink, float height = 42) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.Paragraph(float x, float y, float width, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, int maxLines = 2147483647, float lineGap = 1.3) -> float
+Kiln.UiKit.Paragraph(float x, float y, float width, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, int maxLines = 2147483647, float lineGap = 1.3) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.RangeText(Kiln.UiScrollList! list) -> string!
+Kiln.UiKit.RangeText(Kiln.UiScrollList! list) -> string!
+*REMOVED*[KILNX033]Kiln.UiKit.Rect(float x0, float y0, float x1, float y1, Kiln.Color color, float thickness = 0) -> void
+Kiln.UiKit.Rect(float x0, float y0, float x1, float y1, Kiln.Color color, float thickness = 0) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.RowInk(in Kiln.UiWidgetState row, Kiln.UiToken normal = Kiln.UiToken.Ink) -> Kiln.UiToken
+Kiln.UiKit.RowInk(in Kiln.UiWidgetState row, Kiln.UiToken normal = Kiln.UiToken.Ink) -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiKit.Rule(float x0, float x1, float y, Kiln.UiToken token = Kiln.UiToken.Rule, float alpha = 1) -> void
+Kiln.UiKit.Rule(float x0, float x1, float y, Kiln.UiToken token = Kiln.UiToken.Rule, float alpha = 1) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Scale.get -> float
+Kiln.UiKit.Scale.get -> float
+*REMOVED*[KILNX033]Kiln.UiKit.ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) -> void
+Kiln.UiKit.ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.Split(Kiln.UiRect area) -> (Kiln.UiRect Book, Kiln.UiRect Inspector)
+Kiln.UiKit.Split(Kiln.UiRect area) -> (Kiln.UiRect Book, Kiln.UiRect Inspector)
+*REMOVED*[KILNX033]Kiln.UiKit.Stepper(string! id, float x, float y, ref long value, long min, long max, Kiln.UiStepperOptions options = default(Kiln.UiStepperOptions)) -> bool
+Kiln.UiKit.Stepper(string! id, float x, float y, ref long value, long min, long max, Kiln.UiStepperOptions options = default(Kiln.UiStepperOptions)) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.StepperWidth(string! text, Kiln.UiStepperOptions options = default(Kiln.UiStepperOptions)) -> float
+Kiln.UiKit.StepperWidth(string! text, Kiln.UiStepperOptions options = default(Kiln.UiStepperOptions)) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.Text(float x, float y, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+Kiln.UiKit.Text(float x, float y, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.TextGrow.get -> float
+Kiln.UiKit.TextGrow.get -> float
+*REMOVED*[KILNX033]Kiln.UiKit.Tile(float x0, float y0, float x1, float y1, bool selected, in Kiln.UiItem item) -> bool
+Kiln.UiKit.Tile(float x0, float y0, float x1, float y1, bool selected, in Kiln.UiItem item) -> bool
+*REMOVED*[KILNX033]Kiln.UiKit.Tip(float x, float y, string! text, float right) -> void
+Kiln.UiKit.Tip(float x, float y, string! text, float right) -> void
+*REMOVED*[KILNX033]Kiln.UiKit.TokenColor(Kiln.UiToken token, float alpha = 1) -> Kiln.Color
+Kiln.UiKit.TokenColor(Kiln.UiToken token, float alpha = 1) -> Kiln.Color
+*REMOVED*[KILNX033]Kiln.UiKit.Tokens.get -> Kiln.UiTokens!
+Kiln.UiKit.Tokens.get -> Kiln.UiTokens!
+*REMOVED*[KILNX033]Kiln.UiKit.U(float units) -> float
+Kiln.UiKit.U(float units) -> float
+*REMOVED*[KILNX033]Kiln.UiKit.UiKit() -> void
+Kiln.UiKit.UiKit() -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoard
+Kiln.UiLetterBoard
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Backspace() -> bool
+Kiln.UiLetterBoard.Backspace() -> bool
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Capitals.get -> bool
+Kiln.UiLetterBoard.Capitals.get -> bool
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Capitals.set -> void
+Kiln.UiLetterBoard.Capitals.set -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Clear() -> bool
+Kiln.UiLetterBoard.Clear() -> bool
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Close() -> void
+Kiln.UiLetterBoard.Close() -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Draw(Kiln.UiDraw! ui, string! submitLabel) -> Kiln.UiLetterBoardResult
+Kiln.UiLetterBoard.Draw(Kiln.UiDraw! ui, string! submitLabel) -> Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.IsOpen.get -> bool
+Kiln.UiLetterBoard.IsOpen.get -> bool
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.MaxBytes.get -> int
+Kiln.UiLetterBoard.MaxBytes.get -> int
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Open(string! text = "") -> void
+Kiln.UiLetterBoard.Open(string! text = "") -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Press(char key) -> bool
+Kiln.UiLetterBoard.Press(char key) -> bool
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Text.get -> string!
+Kiln.UiLetterBoard.Text.get -> string!
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.Text.set -> void
+Kiln.UiLetterBoard.Text.set -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoard.UiLetterBoard(int maxBytes = 100) -> void
+Kiln.UiLetterBoard.UiLetterBoard(int maxBytes = 100) -> void
+*REMOVED*[KILNX033]Kiln.UiLetterBoardResult
+Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiLetterBoardResult.Cancelled = 3 -> Kiln.UiLetterBoardResult
+Kiln.UiLetterBoardResult.Cancelled = 3 -> Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiLetterBoardResult.Changed = 1 -> Kiln.UiLetterBoardResult
+Kiln.UiLetterBoardResult.Changed = 1 -> Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiLetterBoardResult.None = 0 -> Kiln.UiLetterBoardResult
+Kiln.UiLetterBoardResult.None = 0 -> Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiLetterBoardResult.Submitted = 2 -> Kiln.UiLetterBoardResult
+Kiln.UiLetterBoardResult.Submitted = 2 -> Kiln.UiLetterBoardResult
+*REMOVED*[KILNX033]Kiln.UiListRange
+Kiln.UiListRange
+*REMOVED*[KILNX033]Kiln.UiListRange.Contains(int row) -> bool
+Kiln.UiListRange.Contains(int row) -> bool
+*REMOVED*[KILNX033]Kiln.UiListRange.Count.get -> int
+Kiln.UiListRange.Count.get -> int
+*REMOVED*[KILNX033]Kiln.UiListRange.Enumerator
+Kiln.UiListRange.Enumerator
+*REMOVED*[KILNX033]Kiln.UiListRange.Enumerator.Current.get -> int
+Kiln.UiListRange.Enumerator.Current.get -> int
+*REMOVED*[KILNX033]Kiln.UiListRange.Enumerator.Enumerator() -> void
+Kiln.UiListRange.Enumerator.Enumerator() -> void
+*REMOVED*[KILNX033]Kiln.UiListRange.Enumerator.MoveNext() -> bool
+Kiln.UiListRange.Enumerator.MoveNext() -> bool
+*REMOVED*[KILNX033]Kiln.UiListRange.First.get -> int
+Kiln.UiListRange.First.get -> int
+*REMOVED*[KILNX033]Kiln.UiListRange.GetEnumerator() -> Kiln.UiListRange.Enumerator
+Kiln.UiListRange.GetEnumerator() -> Kiln.UiListRange.Enumerator
+*REMOVED*[KILNX033]Kiln.UiListRange.Last.get -> int
+Kiln.UiListRange.Last.get -> int
+*REMOVED*[KILNX033]Kiln.UiListRange.UiListRange() -> void
+Kiln.UiListRange.UiListRange() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext
+Kiln.UiMenuPageContext
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Close() -> void
+Kiln.UiMenuPageContext.Close() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Content.get -> Kiln.UiRect
+Kiln.UiMenuPageContext.Content.get -> Kiln.UiRect
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.FirstShown.get -> bool
+Kiln.UiMenuPageContext.FirstShown.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Focused(string! key) -> void
+Kiln.UiMenuPageContext.Focused(string! key) -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Gamepad.get -> bool
+Kiln.UiMenuPageContext.Gamepad.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.HoldKeys() -> void
+Kiln.UiMenuPageContext.HoldKeys() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.ModId.get -> string!
+Kiln.UiMenuPageContext.ModId.get -> string!
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.ModalUp.get -> bool
+Kiln.UiMenuPageContext.ModalUp.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.NavVisible.get -> bool
+Kiln.UiMenuPageContext.NavVisible.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.PopToRoot() -> void
+Kiln.UiMenuPageContext.PopToRoot() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Push(string! route) -> void
+Kiln.UiMenuPageContext.Push(string! route) -> void
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Route.get -> string!
+Kiln.UiMenuPageContext.Route.get -> string!
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.Scale.get -> float
+Kiln.UiMenuPageContext.Scale.get -> float
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.SectionId.get -> string!
+Kiln.UiMenuPageContext.SectionId.get -> string!
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.U(float units) -> float
+Kiln.UiMenuPageContext.U(float units) -> float
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.WantsDefaultFocus() -> bool
+Kiln.UiMenuPageContext.WantsDefaultFocus() -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuPageContext.WantsFocus(string! key) -> bool
+Kiln.UiMenuPageContext.WantsFocus(string! key) -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuSection
+Kiln.UiMenuSection
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Back.get -> System.Func<Kiln.UiMenuPageContext!, bool>?
+Kiln.UiMenuSection.Back.get -> System.Func<Kiln.UiMenuPageContext!, bool>?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Back.init -> void
+Kiln.UiMenuSection.Back.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Badge.get -> System.Func<int>?
+Kiln.UiMenuSection.Badge.get -> System.Func<int>?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Badge.init -> void
+Kiln.UiMenuSection.Badge.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Draw.get -> System.Action<Kiln.UiDraw!, Kiln.UiMenuPageContext!>?
+Kiln.UiMenuSection.Draw.get -> System.Action<Kiln.UiDraw!, Kiln.UiMenuPageContext!>?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Draw.init -> void
+Kiln.UiMenuSection.Draw.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Hidden.get -> System.Action?
+Kiln.UiMenuSection.Hidden.get -> System.Action?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Hidden.init -> void
+Kiln.UiMenuSection.Hidden.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Hints.get -> System.Func<System.Collections.Generic.IReadOnlyList<Kiln.UiHint>!>?
+Kiln.UiMenuSection.Hints.get -> System.Func<System.Collections.Generic.IReadOnlyList<Kiln.UiHint>!>?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Hints.init -> void
+Kiln.UiMenuSection.Hints.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Icon.get -> Kiln.ModIcon?
+Kiln.UiMenuSection.Icon.get -> Kiln.ModIcon?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Icon.init -> void
+Kiln.UiMenuSection.Icon.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Id.get -> string?
+Kiln.UiMenuSection.Id.get -> string?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Id.init -> void
+Kiln.UiMenuSection.Id.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Open.get -> System.Func<string!, bool>?
+Kiln.UiMenuSection.Open.get -> System.Func<string!, bool>?
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Open.init -> void
+Kiln.UiMenuSection.Open.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Order.get -> int
+Kiln.UiMenuSection.Order.get -> int
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Order.init -> void
+Kiln.UiMenuSection.Order.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Panel.get -> bool
+Kiln.UiMenuSection.Panel.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Panel.init -> void
+Kiln.UiMenuSection.Panel.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Title.get -> string!
+Kiln.UiMenuSection.Title.get -> string!
+*REMOVED*[KILNX033]Kiln.UiMenuSection.Title.init -> void
+Kiln.UiMenuSection.Title.init -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSection.UiMenuSection() -> void
+Kiln.UiMenuSection.UiMenuSection() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSectionHandle
+Kiln.UiMenuSectionHandle
+*REMOVED*[KILNX033]Kiln.UiMenuSectionHandle.Added.get -> bool
+Kiln.UiMenuSectionHandle.Added.get -> bool
+*REMOVED*[KILNX033]Kiln.UiMenuSectionHandle.Dispose() -> void
+Kiln.UiMenuSectionHandle.Dispose() -> void
+*REMOVED*[KILNX033]Kiln.UiMenuSectionHandle.RefusedReason.get -> string?
+Kiln.UiMenuSectionHandle.RefusedReason.get -> string?
+*REMOVED*[KILNX033]Kiln.UiMetric
+Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ButtonEdge = 27 -> Kiln.UiMetric
+Kiln.UiMetric.ButtonEdge = 27 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ButtonHeight = 17 -> Kiln.UiMetric
+Kiln.UiMetric.ButtonHeight = 17 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ControlHeight = 16 -> Kiln.UiMetric
+Kiln.UiMetric.ControlHeight = 16 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.CornerRadius = 21 -> Kiln.UiMetric
+Kiln.UiMetric.CornerRadius = 21 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.CutFade = 23 -> Kiln.UiMetric
+Kiln.UiMetric.CutFade = 23 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.FocusOffset = 19 -> Kiln.UiMetric
+Kiln.UiMetric.FocusOffset = 19 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.FocusWidth = 18 -> Kiln.UiMetric
+Kiln.UiMetric.FocusWidth = 18 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.FooterHeight = 15 -> Kiln.UiMetric
+Kiln.UiMetric.FooterHeight = 15 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.FrameEdge = 26 -> Kiln.UiMetric
+Kiln.UiMetric.FrameEdge = 26 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Gutter = 7 -> Kiln.UiMetric
+Kiln.UiMetric.Gutter = 7 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Hairline = 30 -> Kiln.UiMetric
+Kiln.UiMetric.Hairline = 30 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.HeaderHeight = 14 -> Kiln.UiMetric
+Kiln.UiMetric.HeaderHeight = 14 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.KeycapRadius = 20 -> Kiln.UiMetric
+Kiln.UiMetric.KeycapRadius = 20 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.LibraryRow = 12 -> Kiln.UiMetric
+Kiln.UiMetric.LibraryRow = 12 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ListIcon = 24 -> Kiln.UiMetric
+Kiln.UiMetric.ListIcon = 24 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.OuterInset = 9 -> Kiln.UiMetric
+Kiln.UiMetric.OuterInset = 9 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.PanelPadding = 6 -> Kiln.UiMetric
+Kiln.UiMetric.PanelPadding = 6 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.PropertyRow = 13 -> Kiln.UiMetric
+Kiln.UiMetric.PropertyRow = 13 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.RailGap = 8 -> Kiln.UiMetric
+Kiln.UiMetric.RailGap = 8 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ScrollMinThumb = 22 -> Kiln.UiMetric
+Kiln.UiMetric.ScrollMinThumb = 22 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.ScrollbarWidth = 25 -> Kiln.UiMetric
+Kiln.UiMetric.ScrollbarWidth = 25 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.SelectedBar = 28 -> Kiln.UiMetric
+Kiln.UiMetric.SelectedBar = 28 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.SidebarRow = 11 -> Kiln.UiMetric
+Kiln.UiMetric.SidebarRow = 11 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.SidebarWidth = 10 -> Kiln.UiMetric
+Kiln.UiMetric.SidebarWidth = 10 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space1 = 0 -> Kiln.UiMetric
+Kiln.UiMetric.Space1 = 0 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space2 = 1 -> Kiln.UiMetric
+Kiln.UiMetric.Space2 = 1 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space3 = 2 -> Kiln.UiMetric
+Kiln.UiMetric.Space3 = 2 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space4 = 3 -> Kiln.UiMetric
+Kiln.UiMetric.Space4 = 3 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space5 = 4 -> Kiln.UiMetric
+Kiln.UiMetric.Space5 = 4 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.Space6 = 5 -> Kiln.UiMetric
+Kiln.UiMetric.Space6 = 5 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMetric.WorkMaxWidth = 29 -> Kiln.UiMetric
+Kiln.UiMetric.WorkMaxWidth = 29 -> Kiln.UiMetric
+*REMOVED*[KILNX033]Kiln.UiMotion
+Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.CloseMs = 1 -> Kiln.UiMotion
+Kiln.UiMotion.CloseMs = 1 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.HoverMs = 3 -> Kiln.UiMotion
+Kiln.UiMotion.HoverMs = 3 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.HoverSoundMs = 8 -> Kiln.UiMotion
+Kiln.UiMotion.HoverSoundMs = 8 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.NoticeHoldMs = 6 -> Kiln.UiMotion
+Kiln.UiMotion.NoticeHoldMs = 6 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.NoticeInMs = 5 -> Kiln.UiMotion
+Kiln.UiMotion.NoticeInMs = 5 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.NoticeOutMs = 7 -> Kiln.UiMotion
+Kiln.UiMotion.NoticeOutMs = 7 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.NoticeTravel = 12 -> Kiln.UiMotion
+Kiln.UiMotion.NoticeTravel = 12 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.OpenMs = 0 -> Kiln.UiMotion
+Kiln.UiMotion.OpenMs = 0 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.OpenTravel = 9 -> Kiln.UiMotion
+Kiln.UiMotion.OpenTravel = 9 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.PressMs = 4 -> Kiln.UiMotion
+Kiln.UiMotion.PressMs = 4 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
+Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
+Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions
+Kiln.UiNineSliceOptions
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
+Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Border.init -> void
+Kiln.UiNineSliceOptions.Border.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Edge.get -> (float Left, float Top, float Right, float Bottom)
+Kiln.UiNineSliceOptions.Edge.get -> (float Left, float Top, float Right, float Bottom)
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Edge.init -> void
+Kiln.UiNineSliceOptions.Edge.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.FlipX.get -> bool
+Kiln.UiNineSliceOptions.FlipX.get -> bool
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.FlipX.init -> void
+Kiln.UiNineSliceOptions.FlipX.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.FlipY.get -> bool
+Kiln.UiNineSliceOptions.FlipY.get -> bool
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.FlipY.init -> void
+Kiln.UiNineSliceOptions.FlipY.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.NoCenter.get -> bool
+Kiln.UiNineSliceOptions.NoCenter.get -> bool
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.NoCenter.init -> void
+Kiln.UiNineSliceOptions.NoCenter.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Scale.get -> float
+Kiln.UiNineSliceOptions.Scale.get -> float
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Scale.init -> void
+Kiln.UiNineSliceOptions.Scale.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Source.get -> (float U0, float V0, float U1, float V1)
+Kiln.UiNineSliceOptions.Source.get -> (float U0, float V0, float U1, float V1)
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Source.init -> void
+Kiln.UiNineSliceOptions.Source.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Stretch.get -> bool
+Kiln.UiNineSliceOptions.Stretch.get -> bool
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.Stretch.init -> void
+Kiln.UiNineSliceOptions.Stretch.init -> void
+*REMOVED*[KILNX033]Kiln.UiNineSliceOptions.UiNineSliceOptions() -> void
+Kiln.UiNineSliceOptions.UiNineSliceOptions() -> void
+*REMOVED*[KILNX033]Kiln.UiPadButton
+Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.Dpad = 10 -> Kiln.UiPadButton
+Kiln.UiPadButton.Dpad = 10 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadDown = 12 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadDown = 12 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadHorizontal = 16 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadHorizontal = 16 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadLeft = 13 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadLeft = 13 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadRight = 14 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadRight = 14 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadUp = 11 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadUp = 11 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.DpadVertical = 15 -> Kiln.UiPadButton
+Kiln.UiPadButton.DpadVertical = 15 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.FaceBottom = 0 -> Kiln.UiPadButton
+Kiln.UiPadButton.FaceBottom = 0 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.FaceLeft = 2 -> Kiln.UiPadButton
+Kiln.UiPadButton.FaceLeft = 2 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.FaceRight = 1 -> Kiln.UiPadButton
+Kiln.UiPadButton.FaceRight = 1 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.FaceTop = 3 -> Kiln.UiPadButton
+Kiln.UiPadButton.FaceTop = 3 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.LeftStick = 17 -> Kiln.UiPadButton
+Kiln.UiPadButton.LeftStick = 17 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.LeftStickHorizontal = 20 -> Kiln.UiPadButton
+Kiln.UiPadButton.LeftStickHorizontal = 20 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.LeftStickPress = 18 -> Kiln.UiPadButton
+Kiln.UiPadButton.LeftStickPress = 18 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.LeftStickVertical = 19 -> Kiln.UiPadButton
+Kiln.UiPadButton.LeftStickVertical = 19 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.Menu = 9 -> Kiln.UiPadButton
+Kiln.UiPadButton.Menu = 9 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.RightStick = 21 -> Kiln.UiPadButton
+Kiln.UiPadButton.RightStick = 21 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.RightStickHorizontal = 24 -> Kiln.UiPadButton
+Kiln.UiPadButton.RightStickHorizontal = 24 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.RightStickPress = 22 -> Kiln.UiPadButton
+Kiln.UiPadButton.RightStickPress = 22 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.RightStickVertical = 23 -> Kiln.UiPadButton
+Kiln.UiPadButton.RightStickVertical = 23 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.ShoulderLeft = 4 -> Kiln.UiPadButton
+Kiln.UiPadButton.ShoulderLeft = 4 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.ShoulderRight = 5 -> Kiln.UiPadButton
+Kiln.UiPadButton.ShoulderRight = 5 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.TriggerLeft = 6 -> Kiln.UiPadButton
+Kiln.UiPadButton.TriggerLeft = 6 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.TriggerRight = 7 -> Kiln.UiPadButton
+Kiln.UiPadButton.TriggerRight = 7 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadButton.View = 8 -> Kiln.UiPadButton
+Kiln.UiPadButton.View = 8 -> Kiln.UiPadButton
+*REMOVED*[KILNX033]Kiln.UiPadFamily
+Kiln.UiPadFamily
+*REMOVED*[KILNX033]Kiln.UiPadFamily.Current = 0 -> Kiln.UiPadFamily
+Kiln.UiPadFamily.Current = 0 -> Kiln.UiPadFamily
+*REMOVED*[KILNX033]Kiln.UiPadFamily.PlayStation = 2 -> Kiln.UiPadFamily
+Kiln.UiPadFamily.PlayStation = 2 -> Kiln.UiPadFamily
+*REMOVED*[KILNX033]Kiln.UiPadFamily.Switch = 3 -> Kiln.UiPadFamily
+Kiln.UiPadFamily.Switch = 3 -> Kiln.UiPadFamily
+*REMOVED*[KILNX033]Kiln.UiPadFamily.Xbox = 1 -> Kiln.UiPadFamily
+Kiln.UiPadFamily.Xbox = 1 -> Kiln.UiPadFamily
+*REMOVED*[KILNX033]Kiln.UiPanelStyle
+Kiln.UiPanelStyle
+*REMOVED*[KILNX033]Kiln.UiPanelStyle.Book = 2 -> Kiln.UiPanelStyle
+Kiln.UiPanelStyle.Book = 2 -> Kiln.UiPanelStyle
+*REMOVED*[KILNX033]Kiln.UiPanelStyle.Framed = 1 -> Kiln.UiPanelStyle
+Kiln.UiPanelStyle.Framed = 1 -> Kiln.UiPanelStyle
+*REMOVED*[KILNX033]Kiln.UiPanelStyle.Plain = 0 -> Kiln.UiPanelStyle
+Kiln.UiPanelStyle.Plain = 0 -> Kiln.UiPanelStyle
+*REMOVED*[KILNX033]Kiln.UiRowContent
+Kiln.UiRowContent
+*REMOVED*[KILNX033]Kiln.UiRowContent.Badge.get -> string?
+Kiln.UiRowContent.Badge.get -> string?
+*REMOVED*[KILNX033]Kiln.UiRowContent.Badge.init -> void
+Kiln.UiRowContent.Badge.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Chevron.get -> bool
+Kiln.UiRowContent.Chevron.get -> bool
+*REMOVED*[KILNX033]Kiln.UiRowContent.Chevron.init -> void
+Kiln.UiRowContent.Chevron.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Height.get -> float
+Kiln.UiRowContent.Height.get -> float
+*REMOVED*[KILNX033]Kiln.UiRowContent.Height.init -> void
+Kiln.UiRowContent.Height.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Icon.get -> Kiln.UiImage?
+Kiln.UiRowContent.Icon.get -> Kiln.UiImage?
+*REMOVED*[KILNX033]Kiln.UiRowContent.Icon.init -> void
+Kiln.UiRowContent.Icon.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.SmallIcon.get -> bool
+Kiln.UiRowContent.SmallIcon.get -> bool
+*REMOVED*[KILNX033]Kiln.UiRowContent.SmallIcon.init -> void
+Kiln.UiRowContent.SmallIcon.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Subtitle.get -> string?
+Kiln.UiRowContent.Subtitle.get -> string?
+*REMOVED*[KILNX033]Kiln.UiRowContent.Subtitle.init -> void
+Kiln.UiRowContent.Subtitle.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Title.get -> string?
+Kiln.UiRowContent.Title.get -> string?
+*REMOVED*[KILNX033]Kiln.UiRowContent.Title.init -> void
+Kiln.UiRowContent.Title.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Tone.get -> Kiln.UiTone
+Kiln.UiRowContent.Tone.get -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiRowContent.Tone.init -> void
+Kiln.UiRowContent.Tone.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.Trailing.get -> string?
+Kiln.UiRowContent.Trailing.get -> string?
+*REMOVED*[KILNX033]Kiln.UiRowContent.Trailing.init -> void
+Kiln.UiRowContent.Trailing.init -> void
+*REMOVED*[KILNX033]Kiln.UiRowContent.UiRowContent() -> void
+Kiln.UiRowContent.UiRowContent() -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo
+Kiln.UiScaleInfo
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.CanvasHeight.get -> float
+Kiln.UiScaleInfo.CanvasHeight.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.CanvasHeight.init -> void
+Kiln.UiScaleInfo.CanvasHeight.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.CanvasWidth.get -> float
+Kiln.UiScaleInfo.CanvasWidth.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.CanvasWidth.init -> void
+Kiln.UiScaleInfo.CanvasWidth.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.Deconstruct(out float Scale, out float PixelsPerUnit, out float GameScale, out float PlayerScale, out float TextScale, out float CanvasWidth, out float CanvasHeight, out bool FromGame) -> void
+Kiln.UiScaleInfo.Deconstruct(out float Scale, out float PixelsPerUnit, out float GameScale, out float PlayerScale, out float TextScale, out float CanvasWidth, out float CanvasHeight, out bool FromGame) -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.Equals(Kiln.UiScaleInfo other) -> bool
+Kiln.UiScaleInfo.Equals(Kiln.UiScaleInfo other) -> bool
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.FromGame.get -> bool
+Kiln.UiScaleInfo.FromGame.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.FromGame.init -> void
+Kiln.UiScaleInfo.FromGame.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.GameScale.get -> float
+Kiln.UiScaleInfo.GameScale.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.GameScale.init -> void
+Kiln.UiScaleInfo.GameScale.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.PixelsPerUnit.get -> float
+Kiln.UiScaleInfo.PixelsPerUnit.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.PixelsPerUnit.init -> void
+Kiln.UiScaleInfo.PixelsPerUnit.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.PlayerScale.get -> float
+Kiln.UiScaleInfo.PlayerScale.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.PlayerScale.init -> void
+Kiln.UiScaleInfo.PlayerScale.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.Scale.get -> float
+Kiln.UiScaleInfo.Scale.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.Scale.init -> void
+Kiln.UiScaleInfo.Scale.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.TextScale.get -> float
+Kiln.UiScaleInfo.TextScale.get -> float
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.TextScale.init -> void
+Kiln.UiScaleInfo.TextScale.init -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.UiScaleInfo() -> void
+Kiln.UiScaleInfo.UiScaleInfo() -> void
+*REMOVED*[KILNX033]Kiln.UiScaleInfo.UiScaleInfo(float Scale, float PixelsPerUnit, float GameScale, float PlayerScale, float TextScale, float CanvasWidth, float CanvasHeight, bool FromGame) -> void
+Kiln.UiScaleInfo.UiScaleInfo(float Scale, float PixelsPerUnit, float GameScale, float PlayerScale, float TextScale, float CanvasWidth, float CanvasHeight, bool FromGame) -> void
+*REMOVED*[KILNX033]Kiln.UiScreenOptions.ClassicLook.get -> bool
+Kiln.UiScreenOptions.ClassicLook.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScreenOptions.ClassicLook.init -> void
+Kiln.UiScreenOptions.ClassicLook.init -> void
+*REMOVED*[KILNX033]Kiln.UiScreenOptions.TitleMark.get -> Kiln.UiTitleMark?
+Kiln.UiScreenOptions.TitleMark.get -> Kiln.UiTitleMark?
+*REMOVED*[KILNX033]Kiln.UiScreenOptions.TitleMark.init -> void
+Kiln.UiScreenOptions.TitleMark.init -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList
+Kiln.UiScrollList
+*REMOVED*[KILNX033]Kiln.UiScrollList.AtBottom.get -> bool
+Kiln.UiScrollList.AtBottom.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.AtTop.get -> bool
+Kiln.UiScrollList.AtTop.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.Begin(Kiln.UiDraw! ui, string! id, int count, float rowUnits) -> bool
+Kiln.UiScrollList.Begin(Kiln.UiDraw! ui, string! id, int count, float rowUnits) -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.Captions.get -> System.Collections.Generic.IReadOnlyList<int>!
+Kiln.UiScrollList.Captions.get -> System.Collections.Generic.IReadOnlyList<int>!
+*REMOVED*[KILNX033]Kiln.UiScrollList.Count.get -> int
+Kiln.UiScrollList.Count.get -> int
+*REMOVED*[KILNX033]Kiln.UiScrollList.End() -> void
+Kiln.UiScrollList.End() -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.Fits.get -> bool
+Kiln.UiScrollList.Fits.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.Focused.get -> bool
+Kiln.UiScrollList.Focused.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.FullyVisible.get -> Kiln.UiListRange
+Kiln.UiScrollList.FullyVisible.get -> Kiln.UiListRange
+*REMOVED*[KILNX033]Kiln.UiScrollList.IsCaption(int row) -> bool
+Kiln.UiScrollList.IsCaption(int row) -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.Reveal() -> void
+Kiln.UiScrollList.Reveal() -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.RowHeight.get -> float
+Kiln.UiScrollList.RowHeight.get -> float
+*REMOVED*[KILNX033]Kiln.UiScrollList.Scroll.get -> float
+Kiln.UiScrollList.Scroll.get -> float
+*REMOVED*[KILNX033]Kiln.UiScrollList.ScrollMax.get -> float
+Kiln.UiScrollList.ScrollMax.get -> float
+*REMOVED*[KILNX033]Kiln.UiScrollList.ScrollToTop() -> void
+Kiln.UiScrollList.ScrollToTop() -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.Scrolled.get -> bool
+Kiln.UiScrollList.Scrolled.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.Selected.get -> int
+Kiln.UiScrollList.Selected.get -> int
+*REMOVED*[KILNX033]Kiln.UiScrollList.Selected.set -> void
+Kiln.UiScrollList.Selected.set -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.SelectionMoved.get -> bool
+Kiln.UiScrollList.SelectionMoved.get -> bool
+*REMOVED*[KILNX033]Kiln.UiScrollList.SetCaptions(System.Collections.Generic.IEnumerable<int>? rows) -> void
+Kiln.UiScrollList.SetCaptions(System.Collections.Generic.IEnumerable<int>? rows) -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.UiScrollList() -> void
+Kiln.UiScrollList.UiScrollList() -> void
+*REMOVED*[KILNX033]Kiln.UiScrollList.Visible.get -> Kiln.UiListRange
+Kiln.UiScrollList.Visible.get -> Kiln.UiListRange
+*REMOVED*[KILNX033]Kiln.UiSettingsAction
+Kiln.UiSettingsAction
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.Enabled.get -> System.Func<bool>?
+Kiln.UiSettingsAction.Enabled.get -> System.Func<bool>?
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.Enabled.init -> void
+Kiln.UiSettingsAction.Enabled.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.Kind.get -> Kiln.UiButtonKind
+Kiln.UiSettingsAction.Kind.get -> Kiln.UiButtonKind
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.Kind.init -> void
+Kiln.UiSettingsAction.Kind.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.Label.get -> string!
+Kiln.UiSettingsAction.Label.get -> string!
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.OnClick.get -> System.Action!
+Kiln.UiSettingsAction.OnClick.get -> System.Action!
+*REMOVED*[KILNX033]Kiln.UiSettingsAction.UiSettingsAction(string! label, System.Action! onClick) -> void
+Kiln.UiSettingsAction.UiSettingsAction(string! label, System.Action! onClick) -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsActions
+Kiln.UiSettingsActions
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Buttons.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiSettingsAction!>!
+Kiln.UiSettingsActions.Buttons.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiSettingsAction!>!
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Buttons.init -> void
+Kiln.UiSettingsActions.Buttons.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Caption.get -> string?
+Kiln.UiSettingsActions.Caption.get -> string?
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Caption.init -> void
+Kiln.UiSettingsActions.Caption.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Description.get -> string?
+Kiln.UiSettingsActions.Description.get -> string?
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Description.init -> void
+Kiln.UiSettingsActions.Description.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Status.get -> System.Func<string?>?
+Kiln.UiSettingsActions.Status.get -> System.Func<string?>?
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.Status.init -> void
+Kiln.UiSettingsActions.Status.init -> void
+*REMOVED*[KILNX033]Kiln.UiSettingsActions.UiSettingsActions() -> void
+Kiln.UiSettingsActions.UiSettingsActions() -> void
+*REMOVED*[KILNX033]Kiln.UiSliderScale
+Kiln.UiSliderScale
+*REMOVED*[KILNX033]Kiln.UiSliderScale.DisplayName.get -> string!
+Kiln.UiSliderScale.DisplayName.get -> string!
+*REMOVED*[KILNX033]Kiln.UiSliderScale.Max.get -> float
+Kiln.UiSliderScale.Max.get -> float
+*REMOVED*[KILNX033]Kiln.UiSliderScale.Min.get -> float
+Kiln.UiSliderScale.Min.get -> float
+*REMOVED*[KILNX033]Kiln.UiSliderScale.Points.get -> System.Collections.Generic.IReadOnlyList<(float Position, float Value)>!
+Kiln.UiSliderScale.Points.get -> System.Collections.Generic.IReadOnlyList<(float Position, float Value)>!
+*REMOVED*[KILNX033]Kiln.UiSliderScale.ToPosition(float value) -> float
+Kiln.UiSliderScale.ToPosition(float value) -> float
+*REMOVED*[KILNX033]Kiln.UiSliderScale.ToValue(float position) -> float
+Kiln.UiSliderScale.ToValue(float position) -> float
+*REMOVED*[KILNX033]Kiln.UiSound
+Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Back = 4 -> Kiln.UiSound
+Kiln.UiSound.Back = 4 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Cancel = 5 -> Kiln.UiSound
+Kiln.UiSound.Cancel = 5 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Click = 2 -> Kiln.UiSound
+Kiln.UiSound.Click = 2 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Close = 8 -> Kiln.UiSound
+Kiln.UiSound.Close = 8 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Confirm = 3 -> Kiln.UiSound
+Kiln.UiSound.Confirm = 3 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Error = 6 -> Kiln.UiSound
+Kiln.UiSound.Error = 6 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Focus = 1 -> Kiln.UiSound
+Kiln.UiSound.Focus = 1 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Hover = 0 -> Kiln.UiSound
+Kiln.UiSound.Hover = 0 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Notice = 13 -> Kiln.UiSound
+Kiln.UiSound.Notice = 13 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Open = 7 -> Kiln.UiSound
+Kiln.UiSound.Open = 7 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Pane = 10 -> Kiln.UiSound
+Kiln.UiSound.Pane = 10 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.SideIn = 16 -> Kiln.UiSound
+Kiln.UiSound.SideIn = 16 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.SideOut = 17 -> Kiln.UiSound
+Kiln.UiSound.SideOut = 17 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Slider = 12 -> Kiln.UiSound
+Kiln.UiSound.Slider = 12 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Tab = 9 -> Kiln.UiSound
+Kiln.UiSound.Tab = 9 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.TextDelete = 15 -> Kiln.UiSound
+Kiln.UiSound.TextDelete = 15 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.TextEnter = 14 -> Kiln.UiSound
+Kiln.UiSound.TextEnter = 14 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiSound.Toggle = 11 -> Kiln.UiSound
+Kiln.UiSound.Toggle = 11 -> Kiln.UiSound
+*REMOVED*[KILNX033]Kiln.UiStepSize
+Kiln.UiStepSize
+*REMOVED*[KILNX033]Kiln.UiStepSize.Big = 1 -> Kiln.UiStepSize
+Kiln.UiStepSize.Big = 1 -> Kiln.UiStepSize
+*REMOVED*[KILNX033]Kiln.UiStepSize.Huge = 2 -> Kiln.UiStepSize
+Kiln.UiStepSize.Huge = 2 -> Kiln.UiStepSize
+*REMOVED*[KILNX033]Kiln.UiStepSize.Normal = 0 -> Kiln.UiStepSize
+Kiln.UiStepSize.Normal = 0 -> Kiln.UiStepSize
+*REMOVED*[KILNX033]Kiln.UiStepper
+Kiln.UiStepper
+*REMOVED*[KILNX033]Kiln.UiStepperOptions
+Kiln.UiStepperOptions
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Compact.get -> bool
+Kiln.UiStepperOptions.Compact.get -> bool
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Compact.init -> void
+Kiln.UiStepperOptions.Compact.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Disabled.get -> bool
+Kiln.UiStepperOptions.Disabled.get -> bool
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Disabled.init -> void
+Kiln.UiStepperOptions.Disabled.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.PlateWidth.get -> float
+Kiln.UiStepperOptions.PlateWidth.get -> float
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.PlateWidth.init -> void
+Kiln.UiStepperOptions.PlateWidth.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Step.get -> long
+Kiln.UiStepperOptions.Step.get -> long
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Step.init -> void
+Kiln.UiStepperOptions.Step.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Text.get -> string?
+Kiln.UiStepperOptions.Text.get -> string?
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Text.init -> void
+Kiln.UiStepperOptions.Text.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Tip.get -> string?
+Kiln.UiStepperOptions.Tip.get -> string?
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.Tip.init -> void
+Kiln.UiStepperOptions.Tip.init -> void
+*REMOVED*[KILNX033]Kiln.UiStepperOptions.UiStepperOptions() -> void
+Kiln.UiStepperOptions.UiStepperOptions() -> void
+*REMOVED*[KILNX033]Kiln.UiTitleMark
+Kiln.UiTitleMark
+*REMOVED*[KILNX033]Kiln.UiTitleMark.Icon.get -> Kiln.ModIcon?
+Kiln.UiTitleMark.Icon.get -> Kiln.ModIcon?
+*REMOVED*[KILNX033]Kiln.UiTitleMark.Image.get -> Kiln.UiImage?
+Kiln.UiTitleMark.Image.get -> Kiln.UiImage?
+*REMOVED*[KILNX033]Kiln.UiTitleMark.IsKilnMark.get -> bool
+Kiln.UiTitleMark.IsKilnMark.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTitleMark.IsOwnerIcon.get -> bool
+Kiln.UiTitleMark.IsOwnerIcon.get -> bool
+*REMOVED*[KILNX033]Kiln.UiToken
+Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Bad = 27 -> Kiln.UiToken
+Kiln.UiToken.Bad = 27 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Badge = 44 -> Kiln.UiToken
+Kiln.UiToken.Badge = 44 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Bar = 9 -> Kiln.UiToken
+Kiln.UiToken.Bar = 9 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.ButtonLabel = 29 -> Kiln.UiToken
+Kiln.UiToken.ButtonLabel = 29 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.CaptionGold = 38 -> Kiln.UiToken
+Kiln.UiToken.CaptionGold = 38 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Destructive = 31 -> Kiln.UiToken
+Kiln.UiToken.Destructive = 31 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.DestructiveLabel = 30 -> Kiln.UiToken
+Kiln.UiToken.DestructiveLabel = 30 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Divider = 41 -> Kiln.UiToken
+Kiln.UiToken.Divider = 41 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Edge = 10 -> Kiln.UiToken
+Kiln.UiToken.Edge = 10 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Ember = 23 -> Kiln.UiToken
+Kiln.UiToken.Ember = 23 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Field = 7 -> Kiln.UiToken
+Kiln.UiToken.Field = 7 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.FieldEdge = 11 -> Kiln.UiToken
+Kiln.UiToken.FieldEdge = 11 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.FocusFill = 20 -> Kiln.UiToken
+Kiln.UiToken.FocusFill = 20 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.FocusInk = 21 -> Kiln.UiToken
+Kiln.UiToken.FocusInk = 21 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.FocusSub = 22 -> Kiln.UiToken
+Kiln.UiToken.FocusSub = 22 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Gold = 18 -> Kiln.UiToken
+Kiln.UiToken.Gold = 18 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Hover = 13 -> Kiln.UiToken
+Kiln.UiToken.Hover = 13 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.HoverControl = 14 -> Kiln.UiToken
+Kiln.UiToken.HoverControl = 14 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Info = 25 -> Kiln.UiToken
+Kiln.UiToken.Info = 25 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Ink = 0 -> Kiln.UiToken
+Kiln.UiToken.Ink = 0 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Keycap = 35 -> Kiln.UiToken
+Kiln.UiToken.Keycap = 35 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.KeycapInk = 36 -> Kiln.UiToken
+Kiln.UiToken.KeycapInk = 36 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.KeycapShade = 37 -> Kiln.UiToken
+Kiln.UiToken.KeycapShade = 37 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.ListBottom = 6 -> Kiln.UiToken
+Kiln.UiToken.ListBottom = 6 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.ListTop = 5 -> Kiln.UiToken
+Kiln.UiToken.ListTop = 5 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Muted = 2 -> Kiln.UiToken
+Kiln.UiToken.Muted = 2 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Ok = 24 -> Kiln.UiToken
+Kiln.UiToken.Ok = 24 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Panel = 3 -> Kiln.UiToken
+Kiln.UiToken.Panel = 3 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.PanelDark = 4 -> Kiln.UiToken
+Kiln.UiToken.PanelDark = 4 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Pattern = 28 -> Kiln.UiToken
+Kiln.UiToken.Pattern = 28 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Placeholder = 40 -> Kiln.UiToken
+Kiln.UiToken.Placeholder = 40 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Rail = 8 -> Kiln.UiToken
+Kiln.UiToken.Rail = 8 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Rule = 12 -> Kiln.UiToken
+Kiln.UiToken.Rule = 12 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Scrim = 32 -> Kiln.UiToken
+Kiln.UiToken.Scrim = 32 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.ScrollThumb = 45 -> Kiln.UiToken
+Kiln.UiToken.ScrollThumb = 45 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Selected = 15 -> Kiln.UiToken
+Kiln.UiToken.Selected = 15 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.SelectedBar = 16 -> Kiln.UiToken
+Kiln.UiToken.SelectedBar = 16 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.SliderFill = 39 -> Kiln.UiToken
+Kiln.UiToken.SliderFill = 39 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Sub = 1 -> Kiln.UiToken
+Kiln.UiToken.Sub = 1 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.TabRule = 19 -> Kiln.UiToken
+Kiln.UiToken.TabRule = 19 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Toast = 42 -> Kiln.UiToken
+Kiln.UiToken.Toast = 42 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.ToastEdge = 43 -> Kiln.UiToken
+Kiln.UiToken.ToastEdge = 43 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Tooltip = 33 -> Kiln.UiToken
+Kiln.UiToken.Tooltip = 33 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.TooltipEdge = 34 -> Kiln.UiToken
+Kiln.UiToken.TooltipEdge = 34 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Trim = 17 -> Kiln.UiToken
+Kiln.UiToken.Trim = 17 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiToken.Warn = 26 -> Kiln.UiToken
+Kiln.UiToken.Warn = 26 -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiTokenOverride
+Kiln.UiTokenOverride
+*REMOVED*[KILNX033]Kiln.UiTokenOverride.SetColor(Kiln.UiToken token, Kiln.Color color) -> Kiln.UiTokenOverride!
+Kiln.UiTokenOverride.SetColor(Kiln.UiToken token, Kiln.Color color) -> Kiln.UiTokenOverride!
+*REMOVED*[KILNX033]Kiln.UiTokenOverride.SetMetric(Kiln.UiMetric metric, float units) -> Kiln.UiTokenOverride!
+Kiln.UiTokenOverride.SetMetric(Kiln.UiMetric metric, float units) -> Kiln.UiTokenOverride!
+*REMOVED*[KILNX033]Kiln.UiTokenOverride.SetMotion(Kiln.UiMotion motion, float value) -> Kiln.UiTokenOverride!
+Kiln.UiTokenOverride.SetMotion(Kiln.UiMotion motion, float value) -> Kiln.UiTokenOverride!
+*REMOVED*[KILNX033]Kiln.UiTokenOverride.SetType(Kiln.GameTextStyle style, Kiln.UiTypeToken type) -> Kiln.UiTokenOverride!
+Kiln.UiTokenOverride.SetType(Kiln.GameTextStyle style, Kiln.UiTypeToken type) -> Kiln.UiTokenOverride!
+*REMOVED*[KILNX033]Kiln.UiTokenOverride.UiTokenOverride() -> void
+Kiln.UiTokenOverride.UiTokenOverride() -> void
+*REMOVED*[KILNX033]Kiln.UiTokenScope
+Kiln.UiTokenScope
+*REMOVED*[KILNX033]Kiln.UiTokenScope.Dispose() -> void
+Kiln.UiTokenScope.Dispose() -> void
+*REMOVED*[KILNX033]Kiln.UiTokenScope.Pushed.get -> bool
+Kiln.UiTokenScope.Pushed.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTokenScope.UiTokenScope() -> void
+Kiln.UiTokenScope.UiTokenScope() -> void
+*REMOVED*[KILNX033]Kiln.UiTokens
+Kiln.UiTokens
+*REMOVED*[KILNX033]Kiln.UiTokens.Ease(Kiln.UiEase ease, float elapsedMs, float durationMs) -> float
+Kiln.UiTokens.Ease(Kiln.UiEase ease, float elapsedMs, float durationMs) -> float
+*REMOVED*[KILNX033]Kiln.UiTokens.Metric(Kiln.UiMetric metric) -> float
+Kiln.UiTokens.Metric(Kiln.UiMetric metric) -> float
+*REMOVED*[KILNX033]Kiln.UiTokens.Motion(Kiln.UiMotion motion) -> float
+Kiln.UiTokens.Motion(Kiln.UiMotion motion) -> float
+*REMOVED*[KILNX033]Kiln.UiTokens.Overridden.get -> bool
+Kiln.UiTokens.Overridden.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTokens.ReducedMotion.get -> bool
+Kiln.UiTokens.ReducedMotion.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTokens.Revision.get -> uint
+Kiln.UiTokens.Revision.get -> uint
+*REMOVED*[KILNX033]Kiln.UiTokens.SoundsOff.get -> bool
+Kiln.UiTokens.SoundsOff.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTokens.TextScale.get -> float
+Kiln.UiTokens.TextScale.get -> float
+*REMOVED*[KILNX033]Kiln.UiTokens.TypeOf(Kiln.GameTextStyle style) -> Kiln.UiTypeToken
+Kiln.UiTokens.TypeOf(Kiln.GameTextStyle style) -> Kiln.UiTypeToken
+*REMOVED*[KILNX033]Kiln.UiTokens.this[Kiln.UiToken token].get -> Kiln.Color
+Kiln.UiTokens.this[Kiln.UiToken token].get -> Kiln.Color
+*REMOVED*[KILNX033]Kiln.UiTone
+Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTone.Bad = 4 -> Kiln.UiTone
+Kiln.UiTone.Bad = 4 -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTone.Info = 2 -> Kiln.UiTone
+Kiln.UiTone.Info = 2 -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTone.Neutral = 0 -> Kiln.UiTone
+Kiln.UiTone.Neutral = 0 -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTone.Ok = 1 -> Kiln.UiTone
+Kiln.UiTone.Ok = 1 -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTone.Warn = 3 -> Kiln.UiTone
+Kiln.UiTone.Warn = 3 -> Kiln.UiTone
+*REMOVED*[KILNX033]Kiln.UiTypeToken
+Kiln.UiTypeToken
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Color.get -> Kiln.UiToken
+Kiln.UiTypeToken.Color.get -> Kiln.UiToken
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Color.init -> void
+Kiln.UiTypeToken.Color.init -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Deconstruct(out float Size, out float Tracking, out float LineHeight, out Kiln.UiFace Face, out bool Uppercase, out Kiln.UiToken Color) -> void
+Kiln.UiTypeToken.Deconstruct(out float Size, out float Tracking, out float LineHeight, out Kiln.UiFace Face, out bool Uppercase, out Kiln.UiToken Color) -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Equals(Kiln.UiTypeToken other) -> bool
+Kiln.UiTypeToken.Equals(Kiln.UiTypeToken other) -> bool
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Face.get -> Kiln.UiFace
+Kiln.UiTypeToken.Face.get -> Kiln.UiFace
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Face.init -> void
+Kiln.UiTypeToken.Face.init -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.LineHeight.get -> float
+Kiln.UiTypeToken.LineHeight.get -> float
+*REMOVED*[KILNX033]Kiln.UiTypeToken.LineHeight.init -> void
+Kiln.UiTypeToken.LineHeight.init -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Size.get -> float
+Kiln.UiTypeToken.Size.get -> float
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Size.init -> void
+Kiln.UiTypeToken.Size.init -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Tracking.get -> float
+Kiln.UiTypeToken.Tracking.get -> float
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Tracking.init -> void
+Kiln.UiTypeToken.Tracking.init -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.UiTypeToken() -> void
+Kiln.UiTypeToken.UiTypeToken() -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.UiTypeToken(float Size, float Tracking, float LineHeight, Kiln.UiFace Face, bool Uppercase, Kiln.UiToken Color) -> void
+Kiln.UiTypeToken.UiTypeToken(float Size, float Tracking, float LineHeight, Kiln.UiFace Face, bool Uppercase, Kiln.UiToken Color) -> void
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Uppercase.get -> bool
+Kiln.UiTypeToken.Uppercase.get -> bool
+*REMOVED*[KILNX033]Kiln.UiTypeToken.Uppercase.init -> void
+Kiln.UiTypeToken.Uppercase.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput
+Kiln.UiWidgetInput
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Deconstruct(out Kiln.UiInputDevice Device, out Kiln.UiGlyphFamily Glyphs, out Kiln.UiGlyphFamily GlyphSetting, out bool Live, out bool PadConnected, out bool PointerMoved, out bool TextActive, out float LeftTrigger, out float RightTrigger, out System.Numerics.Vector2 RightStick, out Kiln.PadButtons PadHeld, out ulong Frame, out ulong DeviceFrame) -> void
+Kiln.UiWidgetInput.Deconstruct(out Kiln.UiInputDevice Device, out Kiln.UiGlyphFamily Glyphs, out Kiln.UiGlyphFamily GlyphSetting, out bool Live, out bool PadConnected, out bool PointerMoved, out bool TextActive, out float LeftTrigger, out float RightTrigger, out System.Numerics.Vector2 RightStick, out Kiln.PadButtons PadHeld, out ulong Frame, out ulong DeviceFrame) -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Device.get -> Kiln.UiInputDevice
+Kiln.UiWidgetInput.Device.get -> Kiln.UiInputDevice
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Device.init -> void
+Kiln.UiWidgetInput.Device.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.DeviceFrame.get -> ulong
+Kiln.UiWidgetInput.DeviceFrame.get -> ulong
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.DeviceFrame.init -> void
+Kiln.UiWidgetInput.DeviceFrame.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Equals(Kiln.UiWidgetInput other) -> bool
+Kiln.UiWidgetInput.Equals(Kiln.UiWidgetInput other) -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Frame.get -> ulong
+Kiln.UiWidgetInput.Frame.get -> ulong
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Frame.init -> void
+Kiln.UiWidgetInput.Frame.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.GlyphSetting.get -> Kiln.UiGlyphFamily
+Kiln.UiWidgetInput.GlyphSetting.get -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.GlyphSetting.init -> void
+Kiln.UiWidgetInput.GlyphSetting.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Glyphs.get -> Kiln.UiGlyphFamily
+Kiln.UiWidgetInput.Glyphs.get -> Kiln.UiGlyphFamily
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Glyphs.init -> void
+Kiln.UiWidgetInput.Glyphs.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.LeftTrigger.get -> float
+Kiln.UiWidgetInput.LeftTrigger.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.LeftTrigger.init -> void
+Kiln.UiWidgetInput.LeftTrigger.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Live.get -> bool
+Kiln.UiWidgetInput.Live.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.Live.init -> void
+Kiln.UiWidgetInput.Live.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PadConnected.get -> bool
+Kiln.UiWidgetInput.PadConnected.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PadConnected.init -> void
+Kiln.UiWidgetInput.PadConnected.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PadHeld.get -> Kiln.PadButtons
+Kiln.UiWidgetInput.PadHeld.get -> Kiln.PadButtons
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PadHeld.init -> void
+Kiln.UiWidgetInput.PadHeld.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PointerMoved.get -> bool
+Kiln.UiWidgetInput.PointerMoved.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.PointerMoved.init -> void
+Kiln.UiWidgetInput.PointerMoved.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.RightStick.get -> System.Numerics.Vector2
+Kiln.UiWidgetInput.RightStick.get -> System.Numerics.Vector2
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.RightStick.init -> void
+Kiln.UiWidgetInput.RightStick.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.RightTrigger.get -> float
+Kiln.UiWidgetInput.RightTrigger.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.RightTrigger.init -> void
+Kiln.UiWidgetInput.RightTrigger.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.TextActive.get -> bool
+Kiln.UiWidgetInput.TextActive.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.TextActive.init -> void
+Kiln.UiWidgetInput.TextActive.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.UiWidgetInput() -> void
+Kiln.UiWidgetInput.UiWidgetInput() -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetInput.UiWidgetInput(Kiln.UiInputDevice Device, Kiln.UiGlyphFamily Glyphs, Kiln.UiGlyphFamily GlyphSetting, bool Live, bool PadConnected, bool PointerMoved, bool TextActive, float LeftTrigger, float RightTrigger, System.Numerics.Vector2 RightStick, Kiln.PadButtons PadHeld, ulong Frame, ulong DeviceFrame) -> void
+Kiln.UiWidgetInput.UiWidgetInput(Kiln.UiInputDevice Device, Kiln.UiGlyphFamily Glyphs, Kiln.UiGlyphFamily GlyphSetting, bool Live, bool PadConnected, bool PointerMoved, bool TextActive, float LeftTrigger, float RightTrigger, System.Numerics.Vector2 RightStick, Kiln.PadButtons PadHeld, ulong Frame, ulong DeviceFrame) -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions
+Kiln.UiWidgetOptions
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Compact.get -> bool
+Kiln.UiWidgetOptions.Compact.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Compact.init -> void
+Kiln.UiWidgetOptions.Compact.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.DefaultFocus.get -> bool
+Kiln.UiWidgetOptions.DefaultFocus.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.DefaultFocus.init -> void
+Kiln.UiWidgetOptions.DefaultFocus.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Disabled.get -> bool
+Kiln.UiWidgetOptions.Disabled.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Disabled.init -> void
+Kiln.UiWidgetOptions.Disabled.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Error.get -> string?
+Kiln.UiWidgetOptions.Error.get -> string?
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Error.init -> void
+Kiln.UiWidgetOptions.Error.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Invalid.get -> bool
+Kiln.UiWidgetOptions.Invalid.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Invalid.init -> void
+Kiln.UiWidgetOptions.Invalid.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.get -> bool
+Kiln.UiWidgetOptions.NoFindKeys.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.init -> void
+Kiln.UiWidgetOptions.NoFindKeys.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.get -> bool
+Kiln.UiWidgetOptions.NudgeButtons.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.init -> void
+Kiln.UiWidgetOptions.NudgeButtons.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Repeat.get -> bool
+Kiln.UiWidgetOptions.Repeat.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Repeat.init -> void
+Kiln.UiWidgetOptions.Repeat.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Selected.get -> bool
+Kiln.UiWidgetOptions.Selected.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Selected.init -> void
+Kiln.UiWidgetOptions.Selected.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.UiWidgetOptions() -> void
+Kiln.UiWidgetOptions.UiWidgetOptions() -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Width.get -> float
+Kiln.UiWidgetOptions.Width.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetOptions.Width.init -> void
+Kiln.UiWidgetOptions.Width.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetResult
+Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Active = 16 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Active = 16 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Cancelled = 256 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Cancelled = 256 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Changed = 2 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Changed = 2 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Clicked = 1 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Clicked = 1 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Focused = 8 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Focused = 8 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.GestureBegin = 32 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.GestureBegin = 32 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.GestureEnd = 64 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.GestureEnd = 64 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Hovered = 4 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Hovered = 4 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.None = 0 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.None = 0 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetResult.Submitted = 128 -> Kiln.UiWidgetResult
+Kiln.UiWidgetResult.Submitted = 128 -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetState
+Kiln.UiWidgetState
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Active.get -> bool
+Kiln.UiWidgetState.Active.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Cancelled.get -> bool
+Kiln.UiWidgetState.Cancelled.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Changed.get -> bool
+Kiln.UiWidgetState.Changed.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Clicked.get -> bool
+Kiln.UiWidgetState.Clicked.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Committed.get -> bool
+Kiln.UiWidgetState.Committed.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Committed.init -> void
+Kiln.UiWidgetState.Committed.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Deconstruct(out Kiln.UiWidgetResult Result, out float MinX, out float MinY, out float MaxX, out float MaxY, out uint Id) -> void
+Kiln.UiWidgetState.Deconstruct(out Kiln.UiWidgetResult Result, out float MinX, out float MinY, out float MaxX, out float MaxY, out uint Id) -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Equals(Kiln.UiWidgetState other) -> bool
+Kiln.UiWidgetState.Equals(Kiln.UiWidgetState other) -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Focused.get -> bool
+Kiln.UiWidgetState.Focused.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.GestureBegin.get -> bool
+Kiln.UiWidgetState.GestureBegin.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.GestureEnd.get -> bool
+Kiln.UiWidgetState.GestureEnd.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Height.get -> float
+Kiln.UiWidgetState.Height.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetState.HighlightedChoice.get -> int?
+Kiln.UiWidgetState.HighlightedChoice.get -> int?
+*REMOVED*[KILNX033]Kiln.UiWidgetState.HighlightedChoice.init -> void
+Kiln.UiWidgetState.HighlightedChoice.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Hovered.get -> bool
+Kiln.UiWidgetState.Hovered.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Id.get -> uint
+Kiln.UiWidgetState.Id.get -> uint
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Id.init -> void
+Kiln.UiWidgetState.Id.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MaxX.get -> float
+Kiln.UiWidgetState.MaxX.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MaxX.init -> void
+Kiln.UiWidgetState.MaxX.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MaxY.get -> float
+Kiln.UiWidgetState.MaxY.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MaxY.init -> void
+Kiln.UiWidgetState.MaxY.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MinX.get -> float
+Kiln.UiWidgetState.MinX.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MinX.init -> void
+Kiln.UiWidgetState.MinX.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MinY.get -> float
+Kiln.UiWidgetState.MinY.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgetState.MinY.init -> void
+Kiln.UiWidgetState.MinY.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Result.get -> Kiln.UiWidgetResult
+Kiln.UiWidgetState.Result.get -> Kiln.UiWidgetResult
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Result.init -> void
+Kiln.UiWidgetState.Result.init -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Submitted.get -> bool
+Kiln.UiWidgetState.Submitted.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWidgetState.UiWidgetState() -> void
+Kiln.UiWidgetState.UiWidgetState() -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.UiWidgetState(Kiln.UiWidgetResult Result, float MinX, float MinY, float MaxX, float MaxY, uint Id) -> void
+Kiln.UiWidgetState.UiWidgetState(Kiln.UiWidgetResult Result, float MinX, float MinY, float MaxX, float MaxY, uint Id) -> void
+*REMOVED*[KILNX033]Kiln.UiWidgetState.Width.get -> float
+Kiln.UiWidgetState.Width.get -> float
+*REMOVED*[KILNX033]Kiln.UiWidgets
+Kiln.UiWidgets
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.Backdrop.get -> bool
+Kiln.UiWindowOptions.Backdrop.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.Backdrop.init -> void
+Kiln.UiWindowOptions.Backdrop.init -> void
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.ClassicLook.get -> bool
+Kiln.UiWindowOptions.ClassicLook.get -> bool
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.ClassicLook.init -> void
+Kiln.UiWindowOptions.ClassicLook.init -> void
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.TitleMark.get -> Kiln.UiTitleMark?
+Kiln.UiWindowOptions.TitleMark.get -> Kiln.UiTitleMark?
+*REMOVED*[KILNX033]Kiln.UiWindowOptions.TitleMark.init -> void
+Kiln.UiWindowOptions.TitleMark.init -> void
+*REMOVED*[KILNX033]const Kiln.ModIcons.Convention = "mod-icon.png" -> string!
+const Kiln.ModIcons.Convention = "mod-icon.png" -> string!
+*REMOVED*[KILNX033]const Kiln.ModIcons.MaxBytes = 2097152 -> int
+const Kiln.ModIcons.MaxBytes = 2097152 -> int
+*REMOVED*[KILNX033]const Kiln.ModIcons.MaxEdge = 1024 -> int
+const Kiln.ModIcons.MaxEdge = 1024 -> int
+*REMOVED*[KILNX033]const Kiln.ModIcons.SafeSize = 214 -> int
+const Kiln.ModIcons.SafeSize = 214 -> int
+*REMOVED*[KILNX033]const Kiln.ModIcons.Size = 256 -> int
+const Kiln.ModIcons.Size = 256 -> int
+*REMOVED*[KILNX033]const Kiln.UiLetterBoard.Columns = 8 -> int
+const Kiln.UiLetterBoard.Columns = 8 -> int
+*REMOVED*[KILNX033]override Kiln.ModIcon.ToString() -> string!
+override Kiln.ModIcon.ToString() -> string!
+*REMOVED*[KILNX033]override Kiln.UiBody.GetHashCode() -> int
+override Kiln.UiBody.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.UiHint.GetHashCode() -> int
+override Kiln.UiHint.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.UiScaleInfo.GetHashCode() -> int
+override Kiln.UiScaleInfo.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.UiSliderScale.ToString() -> string!
+override Kiln.UiSliderScale.ToString() -> string!
+*REMOVED*[KILNX033]override Kiln.UiTitleMark.ToString() -> string!
+override Kiln.UiTitleMark.ToString() -> string!
+*REMOVED*[KILNX033]override Kiln.UiTypeToken.GetHashCode() -> int
+override Kiln.UiTypeToken.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.UiWidgetInput.GetHashCode() -> int
+override Kiln.UiWidgetInput.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.UiWidgetState.GetHashCode() -> int
+override Kiln.UiWidgetState.GetHashCode() -> int
+*REMOVED*[KILNX033]static Kiln.KeyBindings.HintKey(Kiln.KeyBinding! binding) -> string?
+static Kiln.KeyBindings.HintKey(Kiln.KeyBinding! binding) -> string?
+*REMOVED*[KILNX033]static Kiln.KeyBindings.RegisterWindowKey(string! id, string! defaultKey, string? description = null, string? category = null) -> Kiln.KeyBinding!
+static Kiln.KeyBindings.RegisterWindowKey(string! id, string! defaultKey, string? description = null, string? category = null) -> Kiln.KeyBinding!
+*REMOVED*[KILNX033]static Kiln.ModIcons.Default(string! engine) -> Kiln.ModIcon!
+static Kiln.ModIcons.Default(string! engine) -> Kiln.ModIcon!
+*REMOVED*[KILNX033]static Kiln.ModIcons.EmblemOf(string! engine) -> string!
+static Kiln.ModIcons.EmblemOf(string! engine) -> string!
+*REMOVED*[KILNX033]static Kiln.ModIcons.Emblems.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.ModIcons.Emblems.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX033]static Kiln.ModIcons.For(string! engine, string? folder) -> Kiln.ModIcon!
+static Kiln.ModIcons.For(string! engine, string? folder) -> Kiln.ModIcon!
+*REMOVED*[KILNX033]static Kiln.ModIcons.Image(Kiln.ModIcon! icon) -> Kiln.UiImage?
+static Kiln.ModIcons.Image(Kiln.ModIcon! icon) -> Kiln.UiImage?
+*REMOVED*[KILNX033]static Kiln.ModIcons.Of(string! modId) -> Kiln.ModIcon!
+static Kiln.ModIcons.Of(string! modId) -> Kiln.ModIcon!
+*REMOVED*[KILNX033]static Kiln.Ui.AddMenuSection(string! modId, Kiln.UiMenuSection! section) -> Kiln.UiMenuSectionHandle!
+static Kiln.Ui.AddMenuSection(string! modId, Kiln.UiMenuSection! section) -> Kiln.UiMenuSectionHandle!
+*REMOVED*[KILNX033]static Kiln.Ui.AddSettingsActions(string! modId, Kiln.UiSettingsActions! actions) -> System.IDisposable!
+static Kiln.Ui.AddSettingsActions(string! modId, Kiln.UiSettingsActions! actions) -> System.IDisposable!
+*REMOVED*[KILNX033]static Kiln.Ui.Crafting.FocusPanel(System.IDisposable! panel) -> bool
+static Kiln.Ui.Crafting.FocusPanel(System.IDisposable! panel) -> bool
+*REMOVED*[KILNX033]static Kiln.Ui.Crafting.PanelFocused(System.IDisposable! panel) -> bool
+static Kiln.Ui.Crafting.PanelFocused(System.IDisposable! panel) -> bool
+*REMOVED*[KILNX033]static Kiln.Ui.Crafting.ReturnFocus() -> void
+static Kiln.Ui.Crafting.ReturnFocus() -> void
+*REMOVED*[KILNX033]static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool
+static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool
+*REMOVED*[KILNX033]static Kiln.Ui.OpenSettings(string? modId = null) -> bool
+static Kiln.Ui.OpenSettings(string? modId = null) -> bool
+*REMOVED*[KILNX033]static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool
+static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool
+static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
+static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
+*REMOVED*[KILNX033]static Kiln.UiGameLook.ArtAt(string! path) -> Kiln.UiGameArt?
+static Kiln.UiGameLook.ArtAt(string! path) -> Kiln.UiGameArt?
+*REMOVED*[KILNX033]static Kiln.UiGameLook.ArtPaths(string? prefix = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.UiGameLook.ArtPaths(string? prefix = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX033]static Kiln.UiGameLook.Available.get -> bool
+static Kiln.UiGameLook.Available.get -> bool
+*REMOVED*[KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
+static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
+*REMOVED*[KILNX033]static Kiln.UiGameLook.PlaySound(Kiln.UiSound sound) -> bool
+static Kiln.UiGameLook.PlaySound(Kiln.UiSound sound) -> bool
+*REMOVED*[KILNX033]static Kiln.UiGameLook.Preload() -> void
+static Kiln.UiGameLook.Preload() -> void
+*REMOVED*[KILNX033]static Kiln.UiGameLook.Scale.get -> Kiln.UiScaleInfo
+static Kiln.UiGameLook.Scale.get -> Kiln.UiScaleInfo
+*REMOVED*[KILNX033]static Kiln.UiGameLook.Tokens.get -> Kiln.UiTokens!
+static Kiln.UiGameLook.Tokens.get -> Kiln.UiTokens!
+*REMOVED*[KILNX033]static Kiln.UiHint.operator !=(Kiln.UiHint left, Kiln.UiHint right) -> bool
+static Kiln.UiHint.operator !=(Kiln.UiHint left, Kiln.UiHint right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiHint.operator ==(Kiln.UiHint left, Kiln.UiHint right) -> bool
+static Kiln.UiHint.operator ==(Kiln.UiHint left, Kiln.UiHint right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiKit.CountText(long count) -> string!
+static Kiln.UiKit.CountText(long count) -> string!
+*REMOVED*[KILNX033]static Kiln.UiKit.InspectorFootUnits.get -> float
+static Kiln.UiKit.InspectorFootUnits.get -> float
+*REMOVED*[KILNX033]static Kiln.UiKit.SectionGapUnits.get -> float
+static Kiln.UiKit.SectionGapUnits.get -> float
+*REMOVED*[KILNX033]static Kiln.UiLetterBoard.Letters.get -> string!
+static Kiln.UiLetterBoard.Letters.get -> string!
+*REMOVED*[KILNX033]static Kiln.UiScaleInfo.operator !=(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+static Kiln.UiScaleInfo.operator !=(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiScaleInfo.operator ==(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+static Kiln.UiScaleInfo.operator ==(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiSliderScale.Linear(float min, float max) -> Kiln.UiSliderScale!
+static Kiln.UiSliderScale.Linear(float min, float max) -> Kiln.UiSliderScale!
+*REMOVED*[KILNX033]static Kiln.UiSliderScale.Log(float min, float max) -> Kiln.UiSliderScale!
+static Kiln.UiSliderScale.Log(float min, float max) -> Kiln.UiSliderScale!
+*REMOVED*[KILNX033]static Kiln.UiSliderScale.Piecewise(System.Collections.Generic.IReadOnlyList<(float Position, float Value)>! points) -> Kiln.UiSliderScale!
+static Kiln.UiSliderScale.Piecewise(System.Collections.Generic.IReadOnlyList<(float Position, float Value)>! points) -> Kiln.UiSliderScale!
+*REMOVED*[KILNX033]static Kiln.UiStepper.CanStep(long value, bool up, long min, long max) -> bool
+static Kiln.UiStepper.CanStep(long value, bool up, long min, long max) -> bool
+*REMOVED*[KILNX033]static Kiln.UiStepper.Next(long value, bool up, long min, long max, long step = 0, Kiln.UiStepSize size = Kiln.UiStepSize.Normal) -> long
+static Kiln.UiStepper.Next(long value, bool up, long min, long max, long step = 0, Kiln.UiStepSize size = Kiln.UiStepSize.Normal) -> long
+*REMOVED*[KILNX033]static Kiln.UiStepper.RoundStep(long value) -> long
+static Kiln.UiStepper.RoundStep(long value) -> long
+*REMOVED*[KILNX033]static Kiln.UiStepper.SizeOf(Kiln.KeyMods mods, float leftTrigger, float rightTrigger) -> Kiln.UiStepSize
+static Kiln.UiStepper.SizeOf(Kiln.KeyMods mods, float leftTrigger, float rightTrigger) -> Kiln.UiStepSize
+*REMOVED*[KILNX033]static Kiln.UiTitleMark.KilnMark.get -> Kiln.UiTitleMark!
+static Kiln.UiTitleMark.KilnMark.get -> Kiln.UiTitleMark!
+*REMOVED*[KILNX033]static Kiln.UiTitleMark.Of(Kiln.ModIcon! icon) -> Kiln.UiTitleMark!
+static Kiln.UiTitleMark.Of(Kiln.ModIcon! icon) -> Kiln.UiTitleMark!
+*REMOVED*[KILNX033]static Kiln.UiTitleMark.Of(Kiln.UiImage? image) -> Kiln.UiTitleMark!
+static Kiln.UiTitleMark.Of(Kiln.UiImage? image) -> Kiln.UiTitleMark!
+*REMOVED*[KILNX033]static Kiln.UiTitleMark.OwnerIcon.get -> Kiln.UiTitleMark!
+static Kiln.UiTitleMark.OwnerIcon.get -> Kiln.UiTitleMark!
+*REMOVED*[KILNX033]static Kiln.UiTitleMark.implicit operator Kiln.UiTitleMark!(Kiln.UiImage? image) -> Kiln.UiTitleMark!
+static Kiln.UiTitleMark.implicit operator Kiln.UiTitleMark!(Kiln.UiImage? image) -> Kiln.UiTitleMark!
+*REMOVED*[KILNX033]static Kiln.UiTypeToken.operator !=(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+static Kiln.UiTypeToken.operator !=(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiTypeToken.operator ==(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+static Kiln.UiTypeToken.operator ==(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgetInput.operator !=(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+static Kiln.UiWidgetInput.operator !=(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgetInput.operator ==(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+static Kiln.UiWidgetInput.operator ==(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgetState.operator !=(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+static Kiln.UiWidgetState.operator !=(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgetState.operator ==(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+static Kiln.UiWidgetState.operator ==(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgets.Available.get -> bool
+static Kiln.UiWidgets.Available.get -> bool
+*REMOVED*[KILNX033]static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
+static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
+*REMOVED*~[KILNX033]override Kiln.UiBody.Equals(object obj) -> bool
+~override Kiln.UiBody.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiBody.ToString() -> string
+~override Kiln.UiBody.ToString() -> string
+*REMOVED*~[KILNX033]override Kiln.UiHint.Equals(object obj) -> bool
+~override Kiln.UiHint.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiHint.ToString() -> string
+~override Kiln.UiHint.ToString() -> string
+*REMOVED*~[KILNX033]override Kiln.UiScaleInfo.Equals(object obj) -> bool
+~override Kiln.UiScaleInfo.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiScaleInfo.ToString() -> string
+~override Kiln.UiScaleInfo.ToString() -> string
+*REMOVED*~[KILNX033]override Kiln.UiTypeToken.Equals(object obj) -> bool
+~override Kiln.UiTypeToken.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiTypeToken.ToString() -> string
+~override Kiln.UiTypeToken.ToString() -> string
+*REMOVED*~[KILNX033]override Kiln.UiWidgetInput.Equals(object obj) -> bool
+~override Kiln.UiWidgetInput.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiWidgetInput.ToString() -> string
+~override Kiln.UiWidgetInput.ToString() -> string
+*REMOVED*~[KILNX033]override Kiln.UiWidgetState.Equals(object obj) -> bool
+~override Kiln.UiWidgetState.Equals(object obj) -> bool
+*REMOVED*~[KILNX033]override Kiln.UiWidgetState.ToString() -> string
+~override Kiln.UiWidgetState.ToString() -> string

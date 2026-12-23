@@ -1,16 +1,5 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
-## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
-- `GemCost()`
-- `GemCost(ItemId Item, int Count)`
-- `Count { get; init; } -> int` — How many; 0 is nothing.
-- `static Free { get; } -> GemCost` — Nothing.
-- `IsFree { get; } -> bool` — True when this is nothing.
-- `Item { get; init; } -> ItemId` — The item.
-
-## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
-enum: Socket, Unsocket, Upgrade, Recycle
-
 ## GemCraftedEvent `0.2.5` — A forge action happened: a player's own (after the game committed it) or one of `Gems`' calls, `Gems.ReturnSocketedGems` included (Unsocket, no forge).
 - `Action { get; } -> GemCraftAction` — The action.
 - `ByCode { get; } -> bool` — True for a call of `Gems`, false for a player's own forge action.
@@ -516,3 +505,30 @@ enum: None, EntityGone, ImpactGone, Replaced
 - `StackSize { get; init; } -> int` — The program's stack size.
 - `Streams { get; init; } -> int` — The streams the program uses, as bits: OnCollision 1, OnHit 2, OnParry 4, EntityInRange 8.
 - `Variables { get; init; } -> int` — The number of variables.
+
+## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
+- `ImpactRef()`
+- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
+- `ImpactId { get; init; } -> uint` — The game's id of the instance.
+- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
+- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
+- `Self { get; init; } -> EntityId` — The entity the program runs on.
+
+## ImpactReleasedEvent `0.2.56` — Kiln put an instance on the game's end list for a mod: a track's clean-up (`ImpactReleasedEvent.Track` is that tracker) or a mod's `Impacts.Release`...
+- `Instance { get; } -> ImpactInstanceInfo` — The instance when Kiln ended it.
+- `Step { get; } -> ulong` — The step it was ended in.
+- `Track { get; } -> ImpactTracker?` — The tracker whose clean-up ended it; null for a `Impacts.Release`.
+
+## ImpactReleaseResult `0.2.56` — What `Impacts.Release` did.
+enum: Released, AlreadyEnding, Owned, EntityAlive, NotSetUp, NotFound
+
+## ImpactSignalEvent — A program called kiln.Signal(value, tag): Kiln's bridge from Impact programs to mods (fire and forget; posted in the next Pre).
+- `AsEntity { get; } -> EntityId` — `ImpactSignalEvent.Value` as an entity id (its first 4 bytes).
+- `AsFloat { get; } -> float` — `ImpactSignalEvent.Value` as a float (its first 4 bytes); 0 when it is shorter.
+- `AsInt { get; } -> int` — `ImpactSignalEvent.Value` as an int: its first 4 bytes, or a 1-byte value as that byte; 0 otherwise.
+- `Impact { get; } -> ImpactRef` — The instance whose program signalled.
+- `Site { get; } -> uint` — The call-site id of the signal in the program.
+- `Step { get; } -> ulong` — The step the program signalled in.
+- `Tag { get; } -> uint` — The tag the program passed (the second argument of `kiln.Signal`).
+- `Value { get; } -> byte[]` — The bytes of the value argument: a variable's bytes, or the raw 32-bit value.
+- `ValueTypeHash { get; } -> uint` — The value variable's type hash (0 = a raw u32).

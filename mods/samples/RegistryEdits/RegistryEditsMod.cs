@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 
@@ -34,7 +33,7 @@ public sealed class RegistryEditsMod : Mod
             // World rules (dev.32) are restart fields: GameStart only. Build anywhere, and let worlds set enemy damage up to 10x.
             registry.Alter(stage => stage.World.NoBuildZones.Clear());
             registry.Alter(stage => stage.Difficulty.EnemyDamageFactor.Max = Math.Max(stage.Difficulty.EnemyDamageFactor.Max, 10));
-            // dev.32 (experimental): an ordinary storage chest counts as its base's crafting stock (the linked storage a
+            // dev.32: an ordinary storage chest counts as its base's crafting stock (the linked storage a
             // station's fill takes from), as a Magic chest does. At GameStart it is made in the templates (area deposits can
             // follow); since 0.2.0-dev.32.3 a later change applies at once through Kiln's list of each base's crafting stock.
             registry.Alter(stage => stage.Storage["game:prop_decoration_t1_storage_24"].CraftingStock = true);
@@ -47,7 +46,7 @@ public sealed class RegistryEditsMod : Mod
             if (chest.CraftingStock) chest.AreaDeposit = true;
         });
         registry.Alter(stage => stage.Items["game:material_t1_wood_logs"].MaxStack = settings.WoodStack);
-        // dev.32 (experimental): creatures, arsenals and perks. A creature edit is global to its kind (every Vukah warrior);
+        // dev.32: creatures, arsenals and perks. A creature edit is global to its kind (every Vukah warrior);
         // the level and other values a creature copies as it spawns reach those that spawn after it, its sight at once.
         registry.Alter(stage =>
         {

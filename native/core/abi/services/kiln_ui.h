@@ -656,7 +656,7 @@ enum {
     KILN_UI_FONT_DEFAULT = 0,    /* the current look's font */
     KILN_UI_FONT_GAME = 1,       /* the game's UI font, regular */
     KILN_UI_FONT_GAME_BOLD = 2,  /* the game's UI font, bold (its page titles) */
-    KILN_UI_FONT_GAME_ITALIC = 3,       /* the game's UI font, italic (kiln.ui.theme, experimental; older kiln.ui: false) */
+    KILN_UI_FONT_GAME_ITALIC = 3,       /* the game's UI font, italic (kiln.ui.theme; older kiln.ui: false) */
     KILN_UI_FONT_GAME_BOLD_ITALIC = 4,  /* the game's UI font, bold italic (likewise) */
 };
 

@@ -78,7 +78,7 @@ show the game's marker icons, the player's arrow, Kiln's map layers or Kiln mark
 
 ### Round canvases
 
-Since 0.2.0-dev.33.17 (kiln#329, experimental `KILNX002`). The game's UI clip stack cuts rectangles only, so a round
+Since 0.2.0-dev.33.17 (kiln#329). The game's UI clip stack cuts rectangles only, so a round
 canvas is drawn as a stepped outline of rectangles: the square inscribed in the circle, then on each of its four sides a
 cap cut into strips, each strip as wide as the circle's chord at the strip's middle. A cap takes the fewest strips (1 to
 6) no deeper than `KILN_MAP_CANVAS_ROUND_EDGE` (4) UI units; past 6 (a circle more than about 160 units across) it keeps
@@ -281,7 +281,7 @@ goes off, kiln.log says why).
 | `MapCanvasView(World, Clip, DisplayName)` + `Visible`, `AllScreens`, `Shape` | value | `UnitsPerMetre`, `VisibleWorld`, `ToUi(x, z)`: the producer's projection |
 | `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed`. A rejected update throws and leaves `View` unchanged |
 | `Map.CanvasesAvailable`, `CanvasesUnavailableReason` | any | `map.canvas` and kiln.map v5 here |
-| `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17, `KILNX002`). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
+| `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
 | `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit. Kiln logs the reason at registration and exposes current availability through `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
 | `Map.PanLimitOf(limit) -> MapWorldBounds?` (since 1.0) | any | the bounds of a `LimitPan` answer while kiln.map holds it (`pan_limit_info`, asked every time: kiln.map ends a limit on its own with a world change); whoever holds the answer reads it. Null once it ended (disposed, its mod unloaded, another world), for an inert limit or anything else, with a kiln-core older than 1.0, and for a late call (code of a mod that already unloaded), which never throws |

@@ -638,7 +638,7 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
 - Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.
-- **Keyboard and controller in a panel** (since 0.2.0-dev.32.24, experimental `KILNX033`): `Ui.Crafting.FocusPanel(panel)`
+- **Keyboard and controller in a panel** (since 0.2.0-dev.32.24): `Ui.Crafting.FocusPanel(panel)`
   (what `AddPanel` returned) gives the panel the keyboard and the controller while the game's screen stays open behind
   it: its window takes the focus with the gold outline shown, the d-pad and the arrows move through its widgets, A and
   Enter use them, and the game's screen gets no key or button. Esc or B gives the focus back (a drop-down, a field or a
@@ -1424,7 +1424,7 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
   not taken: the focus moves on, so the pad is never stuck in the square, and Tab leaves at any time. A, Enter or Space
   on the square or the bar do not move the pick (only a mouse press picks under the pointer). A mouse drag in
   progress wins over the keys. The D-pad needs the next release's kiln-ui.dll (`UiKey.GamepadDpadUp`, `Down`, `Left`,
-  `Right`, experimental `KILNX033`); on an older one only the keyboard moves the pick, and the swatches work as before.
+  `Right`); on an older one only the keyboard moves the pick, and the swatches work as before.
 - The picker never changes the alpha (`Color.A`); a swatch gives its red, green and blue.
 - Drawn with the same `id` every frame, it keeps the hue of a pick that ends on grey or black, which the colour alone no
   longer holds.
@@ -1551,13 +1551,13 @@ draw it, without the frame.
   scale. Toasts and HUD lines take the new look for every mod (below). Rebuilding a mod on a newer SDK moves it across that
   line with no change in its code: the analyzer rule [KILN150](modding/analyzers.md#kiln150) warns a `Ui.Window` or
   `Ui.Screen` that does not say `ClassicLook` in such a build.
-- `UiWindowOptions.Backdrop = false` (KILNX033) keeps the world sharp behind a window that takes input (The world behind,
+- `UiWindowOptions.Backdrop = false` keeps the world sharp behind a window that takes input (The world behind,
   below).
-- `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (KILNX033, since 0.2.0-dev.32.37): the picture at the start of
+- `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (since 0.2.0-dev.32.37): the picture at the start of
   the frame's title row. Default `UiTitleMark.OwnerIcon`, the mod's own icon (Kiln's mark when it has none);
   `UiTitleMark.KilnMark` keeps Kiln's mark; `UiTitleMark.Of(image)` or a `UiImage` shows any image while it lives
   ([game-look-ui.md](modding/game-look-ui.md#the-title-rows-mark-since-020-dev3237)).
-- **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` (KILNX033) draws
+- **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` draws
   the window or screen exactly as an older mod's: the classic game look at the DPI scale, ImGui's own title bar, no frame,
   `ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
   `ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
@@ -1882,7 +1882,7 @@ anchor at the bottom (the default, `BottomRight`) goes to one stack at the left 
 bottom edge; `TopCenter` (a server notice) shows under the compass, `TopLeft` under the status bars and `TopRight` under
 the minimap. By default, HUD lines use anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
 the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. A line can carry the
-design's icon and bold value (KILNX033): `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
+design's icon and bold value: `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
 (the icon 23 units square, as the image is; in another look the value follows the text as " · 84 m" and the icon is left
 out). See [shared lines and saved layouts](#shared-lines-and-saved-layouts) for placement in each look.
 Details: [modding/game-look-ui.md](modding/game-look-ui.md#toasts-server-notices-and-hud-lines).
@@ -2426,8 +2426,8 @@ settings form, its keys, its menu entry as the Mods page's main action):
 sections of its own to the rail, under a **Mods** caption between Conflicts and Developer: `Ui.AddMenuSection(modId,
 new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why in `RefusedReason`) and
 `Ui.OpenMenuSection(modId, sectionId, target)`
-([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)). **Since 0.2.0-dev.33.11,
-experimental (`KILNX033`)** `Ui.OpenSettings(modId)` opens the menu on the **Settings** section: the directory of owners
+([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)). **Since 0.2.0-dev.33.11**
+`Ui.OpenSettings(modId)` opens the menu on the **Settings** section: the directory of owners
 with no mod named, that mod's settings form with one (its row focused, as the Mods page's Settings button does); false
 when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens.
 
@@ -4387,9 +4387,9 @@ focus-full cue (`Ui.PlayerBars.PlayFocusFullCue`). Requires capability `ui.playe
 `kiln.ui.playerbars` v1). See [services/player-bars.md](services/player-bars.md). The game's weapon glow and sound when
 focus fills: [services/special-ability.md](services/special-ability.md).
 
-## Game-look foundation (experimental)
+## Game-look foundation
 
-Since 0.2.0-dev.32.2, experimental (`KILNX033`, opt in with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). The foundation of
+Since 0.2.0-dev.32.2 (normal API since 1.0.0; an older SDK asks for `KILNX033` in `NoWarn`). The foundation of
 Kiln's in-game UI in the game's own look, which Kiln's menu, its window frame, its toasts and its widgets are built on,
 and which mods use too: `UiGameLook.Tokens` (the design's colours, sizes, type styles and motion, with the player's text
 size, reduced motion and sound switch; `ui.TokenOverride`, `ui.TokenLook()`), `UiGameLook.Scale` (the one UI scale: the
@@ -4403,9 +4403,9 @@ time, never shipped; where it cannot be read the UI stays usable (flat colours, 
 Native plugins have the same through the `kiln.ui.theme` service (`native/core/abi/services/kiln_ui_theme.h`), the
 window frame, notices and HUD boxes through `kiln.ui.chrome` (`kiln_ui_chrome.h`).
 
-## Game-look widgets (experimental)
+## Game-look widgets
 
-Since 0.2.0-dev.32.2 (`KILNX033`): the widget set Kiln's menu is drawn with, for mods' windows too: `ui.ActionButton`,
+Since 0.2.0-dev.32.2: the widget set Kiln's menu is drawn with, for mods' windows too: `ui.ActionButton`,
 `ui.Toggle`, `ui.CheckOption`, `ui.ValueSlider`, `ui.Dropdown`, `ui.TextBox`, `ui.SearchField`, `ui.TabStrip`,
 `ui.KeyHint`, `ui.HintBar`, `ui.ListRow` in a `UiScrollList`, `ui.Card`, `ui.ItemSlotTile`, `ui.ValueRow`,
 `ui.StateBadge`, `ui.InfoTip`, `ui.InfoLine`, `ui.Meter`, `ui.SectionDivider`, `ui.FocusRing`, `ui.BeginGamePanel` /

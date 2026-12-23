@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The option, content and result types of Kiln's game-look widgets (UiDrawWidgets.cs, over kiln.ui.widgets:
-// WidgetsNative.cs), the scroll list's state (UiScrollList) and the widgets' input facts (UiWidgets.Input). Experimental
-// (KILNX033) while the redesign lands in 0.2.0-dev.32.2.
+// WidgetsNative.cs), the scroll list's state (UiScrollList) and the widgets' input facts (UiWidgets.Input).
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 
@@ -11,7 +10,6 @@ namespace Kiln;
 
 /// <summary>What a game-look widget did this frame (<see cref="UiWidgetState.Result"/>, and the passive widgets' answer).</summary>
 [Flags]
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiWidgetResult : uint
 {
     /// <summary>Nothing: not drawn, or nothing happened.</summary>
@@ -39,7 +37,6 @@ public enum UiWidgetResult : uint
 /// <summary>How a game-look widget is drawn (the last argument of <see cref="UiDraw.ActionButton"/>, <see cref="UiDraw.Toggle"/>,
 /// <see cref="UiDraw.ValueSlider"/> and the others): <c>new() { Disabled = busy, Error = problem }</c>. The default draws
 /// the widget in its normal state.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly struct UiWidgetOptions
 {
     /// <summary>Drawn at 0.48 alpha, takes no input and is skipped by keyboard and controller navigation.</summary>
@@ -87,7 +84,6 @@ public readonly struct UiWidgetOptions
 }
 
 /// <summary>Which stone a button is (<see cref="UiDraw.ActionButton"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiButtonKind
 {
     /// <summary>The main action: the game's pointed stone with its gold ornament and a cream label.</summary>
@@ -101,7 +97,6 @@ public enum UiButtonKind
 }
 
 /// <summary>The tone of a state badge or a list row's badge: a colour token, a glyph, and the words given.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiTone
 {
     /// <summary>Off, idle (<see cref="UiToken.Sub"/>).</summary>
@@ -117,7 +112,6 @@ public enum UiTone
 }
 
 /// <summary>How a panel is drawn (<see cref="UiDraw.BeginGamePanel"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiPanelStyle
 {
     /// <summary>The opaque reading surface with its edge.</summary>
@@ -130,7 +124,6 @@ public enum UiPanelStyle
 
 /// <summary>What a key cap or controller glyph stands for (<see cref="UiDraw.KeyHint"/>, <see cref="UiHint"/>). The glyph
 /// follows the device the player used last: the keyboard's key, or the controller family's button.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiHintAction
 {
     /// <summary>A / Cross; Enter.</summary>
@@ -166,12 +159,10 @@ public enum UiHintAction
 /// is drawn as an arrow cap. Null or empty: the action's default key (<see cref="UiHintAction.Move"/> and
 /// <see cref="UiHintAction.Scroll"/>: the up and down arrows).</param>
 /// <param name="Disabled">Shown dimmed: the action is not available now.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false);
 
 /// <summary>A library row's content (<see cref="UiDraw.ListRow"/>): an icon, the name, a second line, a right-aligned text
 /// and a state badge. <c>new UiRowContent { Title = mod.Name, Subtitle = mod.Author, Badge = "On", Tone = UiTone.Ok }</c>.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly struct UiRowContent
 {
     /// <summary>The name.</summary>
@@ -205,7 +196,6 @@ public readonly struct UiRowContent
 
 /// <summary>A card's content (<see cref="UiDraw.Card"/>): an image, a small capitals caption over a title, a second line.
 /// Its width is <see cref="UiWidgetOptions.Width"/>.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly struct UiCardContent
 {
     /// <summary>The picture (<see cref="Ui.LoadImage(byte[])"/>, an item's icon); null: none.</summary>
@@ -233,7 +223,6 @@ public readonly struct UiCardContent
 /// <param name="MaxX">Its right edge.</param>
 /// <param name="MaxY">Its bottom edge (without the error line).</param>
 /// <param name="Id">Its Dear ImGui id; 0 for a passive widget without one.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiWidgetState(UiWidgetResult Result, float MinX, float MinY, float MaxX, float MaxY, uint Id)
 {
     /// <summary>Its width in pixels.</summary>
@@ -275,7 +264,6 @@ public readonly record struct UiWidgetState(UiWidgetResult Result, float MinX, f
 }
 
 /// <summary>The device the player used last (<see cref="UiWidgetInput.Device"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiInputDevice
 {
     /// <summary>Keyboard and mouse (also until a controller is used).</summary>
@@ -285,7 +273,6 @@ public enum UiInputDevice
 }
 
 /// <summary>A family of controller glyphs (<see cref="UiWidgetInput.Glyphs"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiGlyphFamily
 {
     /// <summary>The player's setting only, "Automatic": Xbox style for now (no controller family is detected yet); pick
@@ -315,14 +302,12 @@ public enum UiGlyphFamily
 /// <param name="PadHeld">The controller buttons held now.</param>
 /// <param name="Frame">The overlay frame this snapshot is of (0: never filled).</param>
 /// <param name="DeviceFrame">The overlay frame <paramref name="Device"/> last changed.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiWidgetInput(UiInputDevice Device, UiGlyphFamily Glyphs, UiGlyphFamily GlyphSetting, bool Live,
     bool PadConnected, bool PointerMoved, bool TextActive, float LeftTrigger, float RightTrigger, Vector2 RightStick,
     PadButtons PadHeld, ulong Frame, ulong DeviceFrame);
 
 /// <summary>A run of rows of a <see cref="UiScrollList"/> (<see cref="UiScrollList.Visible"/>): <c>foreach (var i in
 /// list.Visible) ...</c> visits <see cref="First"/> to <see cref="Last"/>; an empty run visits nothing.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly struct UiListRange
 {
     internal UiListRange(int first, int last) => (First, Last) = first < 0 || last < first ? (-1, -1) : (first, last);
@@ -376,7 +361,6 @@ public readonly struct UiListRange
 /// answers false.</remarks>
 [ClientOnly]
 [RenderThread]
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed unsafe partial class UiScrollList
 {
     // pinned for the list's life: kiln.ui reads and writes it between list_begin and list_end
@@ -476,7 +460,6 @@ public sealed unsafe partial class UiScrollList
 }
 
 /// <summary>Kiln's game-look widgets outside a draw callback: whether they are here, and the input facts they draw by.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public static unsafe class UiWidgets
 {
     /// <summary>Whether kiln.ui.widgets is here (a game client whose overlay draws, with this Kiln's kiln.ui). Without it

@@ -4,7 +4,7 @@ Generated from schema/registry/creatureState.json by tools/registrygen/registryg
 
 One creature's, NPC's or player's live values on the server: health, attributes, god mode, kiln.creatures' per-entity values, its relations, and the actions that hurt, heal, kill, command or lease it. Server-owned (a joined client reads the game's own replicated values and sends requests). The old APIs (Combat, Attributes, CreatureRef) keep their signatures and write at once as before; the Gate journals those writes under the calling mod.
 
-- Key: `entity` (one value per entity); side: server; version 0.1.1, experimental (KILNX032)
+- Key: `entity` (one value per entity); side: server; version 1.0.0
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CreatureState.<Field>`; refs: `creatureState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

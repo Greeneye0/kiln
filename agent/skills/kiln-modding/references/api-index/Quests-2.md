@@ -1,19 +1,5 @@
 # Quests (Kiln.Quests): part 2 of 3
 
-## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
-enum: World, Player
-
-## KnowledgeOp — A change to the game's knowledge.
-enum: Grant, Revoke, Set
-
-## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
-- `KnowledgeOperation()`
-- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Player { get; init; } -> EntityId` — The player entity the operation is for.
-- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
-- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
-
 ## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
 - `KnowledgeQuery()`
 - `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
@@ -74,7 +60,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
 - `Target { get; } -> EntityId` — 0 = the world.
 - `TryWithholdExperience(IReadOnlyCollection<uint> ids) -> KnowledgeGuardResult` `0.2.42` — `KnowledgeScope.WithholdExperience` with its refusals as a result instead of exceptions: the ids are held for the...
-- `WithheldExperience { get; } -> IReadOnlyCollection<uint>` `upcoming` — The ids this mod withholds the XP of for this player: what `KnowledgeScope.WithholdExperience` or...
+- `WithheldExperience { get; } -> IReadOnlyCollection<uint>` `1.0.0` — The ids this mod withholds the XP of for this player: what `KnowledgeScope.WithholdExperience` or...
 - `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `0.2.41` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
 
 ## KnowledgeSecurity — The opt-in checks (`Security`).
@@ -165,6 +151,39 @@ enum: Bool, Counter, Flags, Unknown `0.2.42`, None
 - `KnowledgeValue(uint Id, uint Value)`
 - `Id { get; init; } -> uint` — The knowledge id (a player object).
 - `Value { get; init; } -> uint` — The least value.
+
+## LocalJournal `1.0.0` — The journal as this client sees it: on a joined client (and a hosting one) the game keeps its own copy of the knowledge its journal shows, and these read it through...
+- `static Available { get; } -> bool` — True when kiln.knowledge has these reads (0.2.0-dev.33.17 or later).
+- `const MaxQueries = 4096 -> int` — The former limit of 4096 queries per watch.
+- `static Watch(IEnumerable<KnowledgeQuery> queries, KnowledgeMode mode = KnowledgeMode.Shared, string? displayName = null) -> LocalJournalWatch` — Starts reading `queries` from the client's journal.
+
+## LocalJournalReading `1.0.0` — One read of a `LocalJournalWatch`: a state per query, in the order the queries were given, all from one pass (never half old, half new).
+- `DisplayName { get; } -> string` — The watch's name (`LocalJournalWatch.DisplayName`).
+- `IsMet(int index) -> bool` — True when the query at `index` is `LocalJournalState.Met`.
+- `KnowledgeVersion { get; } -> uint` — The client knowledge copy's version the states were read at (0 before the first read).
+- `MetCount { get; } -> int` — How many states are `LocalJournalState.Met`.
+- `Queries { get; } -> IReadOnlyList<KnowledgeQuery>` — The watch's queries, in the same order as `LocalJournalReading.States`.
+- `Reason { get; } -> string?` — Why the states are not ready, in plain words; null when `LocalJournalReading.Status` is `LocalJournalStatus.Ready`.
+- `Revision { get; } -> ulong` — Moves whenever a state changes (the first read included), and when the states go back to `LocalJournalState.Unknown`...
+- `States { get; } -> IReadOnlyList<LocalJournalState>` — One state per query, in the watch's order.
+- `Status { get; } -> LocalJournalStatus` — Where the watch stood at this read.
+- `this[int index] { get; } -> LocalJournalState` — The state of the query at `index`.
+
+## LocalJournalState `1.0.0` — One query's state in a `LocalJournalWatch`.
+enum: Unknown, Unmet, Met
+
+## LocalJournalStatus `1.0.0` — Where a `LocalJournalWatch` stands.
+enum: Off, NoWorld, Reading, Ready
+
+## LocalJournalWatch `1.0.0` — A list of requirements the client keeps reading from its own journal (`LocalJournal.Watch`).
+- `DisplayName { get; } -> string` — The name the mod gave the watch (or "Journal watch (n queries)"); shown in logs.
+- `Dispose() -> void` — Stops the reads.
+- `IsDisposed { get; } -> bool` — True once `LocalJournalWatch.Dispose` ran.
+- `Mode { get; } -> KnowledgeMode` — How the queries read knowledge that has a world object and a player twin.
+- `Queries { get; } -> IReadOnlyList<KnowledgeQuery>` — The queries, in the order the states come back.
+- `Read() -> LocalJournalReading` — The states now, with the status and revision they belong to.
+- `Revision { get; } -> ulong` — The current `LocalJournalReading.Revision` without copying the states (cheap enough to poll every frame): read again...
+- `Status { get; } -> LocalJournalStatus` — The current status without copying the states.
 
 ## NativeComputed — A knowledge object the engine keeps for what a line's one knowledge check cannot say.
 - `NativeComputed(string Mod, uint Id, string Kind, string Target, string Node, int Index, uint Gate, uint Heard)`
@@ -470,6 +489,3 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
 - `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
 - `Steps { get; init; } -> int` — The number of steps the quest has.
-
-## QuestFailedEvent — A quest is about to fail.
-- `Reason { get; } -> string` — Why it fails (may be empty).

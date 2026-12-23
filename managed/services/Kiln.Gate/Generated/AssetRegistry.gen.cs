@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>References to the game's and the mods' assets (models, textures, materials, sounds, VFX, animations, impact programs, icons, UI images, other resources and content blobs), never their bytes: the bytes stay in files and in kiln.assets' blob catalog. Every way a mod serves bytes for an asset (assets/assets.json, Kiln.Assets, a VFX block, a player animation state, a generated impact program, a sound replacement) is a layer of the asset's entry with its owner; the last layer is served, a new-SDK mod's (generation 1) above every old-SDK one whatever the load order (two stacks), the report names every layer and the conflict, and removing a mod takes its layers off. Ids: game:&lt;kind&gt;/&lt;resource id&gt;[/&lt;part&gt;] for an asset the game has, &lt;mod&gt;:&lt;kind&gt;/&lt;resource id&gt; for one a mod adds, game:blob/&lt;size&gt;-&lt;h0&gt;-&lt;h1&gt;-&lt;h2&gt; for a content blob, &lt;mod&gt;:&lt;kind&gt;/&lt;name&gt; for a reference a Kiln service declared (a VFX block, a player state). The Gate's asset registry assets: refs assets[&lt;asset id&gt;].&lt;field&gt;.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class AssetRegistry
 {
     /// <summary>The registry's name: <c>assets</c>.</summary>

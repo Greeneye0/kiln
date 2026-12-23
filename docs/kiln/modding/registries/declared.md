@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Declared registries: a registry of your own (0.2.0-dev.32, experimental, KILNX031)
+# Declared registries: a registry of your own (since 0.2.0-dev.32)
 
 A mod can declare a registry of its own, and Kiln declares its own data the same way. A declared registry has the tools of
 the game's registries: Kiln ids, fields with types, ranges and ops, layers in load order, `exclusive` and `yield`, Conflicts
@@ -59,7 +59,7 @@ registry goes through `Registries.ChangeDeclared` (it stays your layer until `Re
 ### Naming an integer edit
 
 Use `Registries.SetDeclaredNumber` when another mod needs to check that **your particular edit** took effect.
-This is a Registry operation under `KILNX031`. The contributor can be an ordinary C# mod.
+This is a Registry operation. The contributor can be an ordinary C# mod.
 The [Rates example](../../../../mods/samples/Community/Rates/RatesMod.cs) submits the following price during
 an independent server tick, after the schema has been declared.
 

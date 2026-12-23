@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>A joined client's read-only copy of the game client's own station cache (kiln.stations.client): a view of server-owned data. The Gate's instance registry clientStations: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class ClientStationCache
 {
     /// <summary>The registry's name: <c>clientStations</c>.</summary>

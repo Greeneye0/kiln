@@ -1,4 +1,4 @@
-# Ui (Kiln.Ui): part 2 of 4
+# Ui (Kiln.Ui): part 2 of 5
 
 ## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
 - `KeyChord()`
@@ -13,7 +13,7 @@
 
 ## KeyContext `0.2.63` — One mutually exclusive choice, such as which map tool is active.
 - `Active { get; set; } -> string?` — Which value can fire now, or null to activate none.
-- `Follows { get; } -> string?` `upcoming` — The value Kiln sets `KeyContext.Active` from: the name a data pack writes in its key's `context.of` ("game.screen")...
+- `Follows { get; } -> string?` `1.0.0` — The value Kiln sets `KeyContext.Active` from: the name a data pack writes in its key's `context.of` ("game.screen")...
 
 ## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
 - `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...
@@ -74,6 +74,25 @@ enum: Diamond, Circle, Square, Triangle, Cross
 
 ## MenuLocation — Where an entry goes.
 enum: MainMenu, PauseMenu
+
+## ModIcon `1.0.0` — The picture a mod shows in Kiln's menus and the launcher: its own icon, or the default emblem of its engine (`ModIcons`).
+- `Emblem { get; } -> string` — The emblem family of the mod's engine: `kiln`, `shroudforge`, `eml`, `xhl` or `other`.
+- `IsDefault { get; } -> bool` — True when the picture is the default emblem.
+- `Path { get; } -> string?` — The mod's own icon file when it is the picture; null when the default emblem shows (no icon, a missing file, one...
+- `Png { get; } -> ReadOnlyMemory<byte>` — The picture as PNG bytes (the mod's file as it is, or the emblem's 256 x 256 sRGB master): give them to...
+
+## ModIcons `1.0.0` — Which picture a mod shows: its own icon when it can be read, else the default emblem of its engine.
+- `const Convention = "mod-icon.png" -> string` — The file name of a mod's icon in every framework: `mod-icon.png` at the root of the mod's folder (no manifest...
+- `static Default(string engine) -> ModIcon` — The default emblem of `engine` (see `ModIcons.EmblemOf`).
+- `static EmblemOf(string engine) -> string` — The emblem family of an engine kind (the Mods page's engines: `kiln`, `native`, `plugin`, `shroudforge`, `eml`...
+- `static Emblems { get; } -> IReadOnlyList<string>` — The emblem families, in the order of the design's sheet.
+- `static For(string engine, string? folder) -> ModIcon` — The picture of the mod of engine `engine` in `folder` (a mod folder; a file, for engines whose mod is one DLL, has...
+- `static Image(ModIcon icon) -> UiImage?` — `icon` as an image to draw (a `UiRowContent.Icon`, `UiDraw.NineSliceImage`, `UiKit.ModPicture`): the same image...
+- `const MaxBytes = 2097152 -> int` — The largest icon file read, in bytes; a larger one shows the emblem.
+- `const MaxEdge = 1024 -> int` — The longest side read, in px; a larger icon shows the emblem.
+- `static Of(string modId) -> ModIcon` — The picture of the Kiln mod `modId` (`Mods.Get`, loaded or not); the Kiln emblem for an id Kiln never saw.
+- `const SafeSize = 214 -> int` — The middle square that holds the icon's silhouette (21 px free on each side).
+- `const Size = 256 -> int` — An icon's side in px: 256 x 256, sRGB, straight alpha.
 
 ## ModStatus — One mod's status lines, as `StatusLines.All` reads them.
 - `ModStatus(string ModId, string Name, string Version, IReadOnlyList<string> Lines)`
@@ -548,43 +567,3 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 - `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
 - `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
 - `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
-
-## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
-- `Active { get; } -> bool` — It began and has not ended.
-- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
-- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
-- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
-- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
-- `Ok { get; } -> bool` — The session began.
-- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
-
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
-
-## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
-enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
-
-## TooltipLine `0.2.12` — One line in the game's item detail view: its text, colour, and whether it uses the game's smaller detail text size.
-- `TooltipLine()`
-- `TooltipLine(UiText Text, TooltipColor Color = TooltipColor.Default, bool Small = false)`
-- `Color { get; init; } -> TooltipColor` — The line's colour.
-- `Deconstruct(out UiText Text, out TooltipColor Color, out bool Small) -> void`
-- `Equals(TooltipLine other) -> bool`
-- `static operator !=(TooltipLine left, TooltipLine right) -> bool`
-- `static operator ==(TooltipLine left, TooltipLine right) -> bool`
-- `Small { get; init; } -> bool` — True to use the game's smaller detail text size.
-- `Text { get; init; } -> UiText` — The line's text.
-
-## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
-enum: End, AfterStats
-
-## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
-- `TouchContact(int Id, bool Active, float X, string DisplayName)`
-- `Active { get; init; } -> bool` — A finger is on the pad.
-- `DisplayName { get; init; } -> string` — The contact in words ("finger 1 at 40% from the left", "finger 1 lifted"); never null or empty, including when...
-- `Id { get; init; } -> int` — The contact's place in the controller's report: 0 the first (the only one Kiln reads now).
-- `X { get; init; } -> float` — Where the finger is across the pad: 0 the left edge, 1 the right edge.

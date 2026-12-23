@@ -45,7 +45,6 @@ namespace Kiln;
 /// server) the text and art calls draw nothing and the shapes still draw. Since 0.2.0-dev.32.9.</remarks>
 [ClientOnly]
 [RenderThread]
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed partial class UiKit
 {
     private UiDraw? _ui;
