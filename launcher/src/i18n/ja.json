@@ -365,7 +365,7 @@
     },
     "connection": {
       "transportAuto": "自動（TCP、次にファイルブリッジ）",
-      "transportTcp": "KAP/1 over TCP",
+      "transportTcp": "TCP 経由の KAP/1",
       "transportFile": "ファイルブリッジ",
       "transportSsh": "SSH トンネル",
       "connecting": "サーバーの Kiln.Admin に接続中…",
@@ -2635,7 +2635,7 @@
       "connecting": "Kiln.Admin に接続中。",
       "notAnswering": "Kiln.Admin が応答しません。",
       "transportAuto": "自動（TCP、次にファイルブリッジ）",
-      "transportTcp": "KAP/1 over TCP",
+      "transportTcp": "TCP 経由の KAP/1",
       "reconnect": "Kiln.Admin に再接続",
       "connectOver": "接続方法: {transport}",
       "allServers": "すべてのサーバー",
@@ -3464,7 +3464,7 @@
         "origin": {
           "folder": "ホストの Mod フォルダー",
           "server": "サーバー上",
-          "modpack": "Modpack",
+          "modpack": "モッドパック",
           "kilnwarden": "Kilnwarden",
           "kiln": "Kiln"
         },
@@ -4183,7 +4183,21 @@
       "x11Software": "ランチャーがGPUなしで描画している間は使われません。",
       "x11Yours": "あなたのGDK_BACKEND={value}が優先されます。",
       "x11NextOn": "ランチャーが自動でX11に切り替えることがあります",
-      "x11NextOff": "次回の起動はWaylandのままです"
+      "x11NextOff": "次回の起動はWaylandのままです",
+      "force": "NVIDIA で GPU 描画を強制",
+      "forceIntro": "Linux 版ランチャーには Ubuntu の WebKit が同梱されていて、どの NVIDIA カードでも GPU を使わずに描画します。このスイッチはその制限を解除します（共有メモリを使う WEBKIT_FORCE_DMABUF_RENDERER=1、WEBKIT_DMABUF_RENDERER_FORCE_SHM=1）。初期状態ではオフです。一部の NVIDIA ドライバーは、これを使うとクラッシュしたり真っ黒なウィンドウになったりします。通常の NVIDIA 起動で画面が描けなかった場合、次の起動で共有メモリを一度だけ試し、うまくいけば記憶することがあります。このスイッチを自分でオフにすると、その復旧も無効になります。共有メモリでの起動に失敗した場合は、ランチャーが自動でオフにします。次回の起動時に反映されます。",
+      "forceOff": "今回の起動は制限をそのままにします。",
+      "forceBlocked": "今回の起動はその制限のため GPU を使わずに描画しています。これをオンにすると GPU を試します。",
+      "forceOn": "今回の起動は制限を解除して描画しています。",
+      "forceFailed": "前回これを使った起動が失敗したため、今回の起動は何も強制せず、スイッチはオフになります。",
+      "recoveryTitle": "ランチャーの描画を復旧しました",
+      "forceRecovery": "前回の通常の NVIDIA 起動では、画面の表示を一度も確認できませんでした。今回の起動で共有メモリによる GPU 描画を一度だけ試します。表示に成功した起動は、このインストールと表示バックエンドの組み合わせについて記憶されます。",
+      "forceRecovered": "このインストールと表示バックエンドでは、共有メモリが最後に成功した自動レンダラーです。このスイッチをオフにすると、自動復旧も無効になります。",
+      "forceUnguarded": "起動時クラッシュ対策を保存できなかったため、今回の起動は何も強制せず、スイッチはオフになります。",
+      "forceUnused": "NVIDIA がない場合、GPU を使わずに描画している場合、WebKit の DMA-BUF レンダラーがない場合は使いません。",
+      "forceYours": "あなた自身の WEBKIT_FORCE_DMABUF_RENDERER または WEBKIT_DMABUF_RENDERER_FORCE_SHM が優先されます。",
+      "forceNextOn": "次回の起動は Ubuntu の WebKit の NVIDIA 制限を解除して描画します",
+      "forceNextOff": "次回の起動は Ubuntu の WebKit の NVIDIA 制限をそのままにします"
     },
     "dev": {
       "mock": "開発者: モックデータで代用",
@@ -4229,6 +4243,7 @@
         "frameCap": "Kiln のフレーム上限と DLSS 設定は控えます。情報表示は引き続き使えます。",
         "frameCapUpscaler": "Kiln のフレーム上限、DLSS 設定、アップスケーラーの選択は控えます。情報表示は引き続き使えます。",
         "overlay": "Kiln のフレーム上限、DLSS 設定、アップスケーラーの選択は控え、Kiln のオーバーレイも控えます。情報表示は「それでも Kiln のオーバーレイを描画する」がオンのときだけ表示されます。",
+        "overlayFrameGen": "Kiln のフレーム上限、DLSS 設定、アップスケーラーの選択は控え、Kiln のオーバーレイも控えます。OptiScaler のフレーム生成と併用すると描画できないため、「それでも Kiln のオーバーレイを描画する」のオン・オフにかかわらず、情報表示は出ません。",
         "dlss": "Kiln の DLSS 設定は控えます。フレーム上限と情報表示は引き続き使えます。",
         "upscaler": "ゲームの隣に別のアップスケーラーツールのファイルがあります（{file}）",
         "upscalerOnly": "Kiln のアップスケーラーの選択は控えます。フレーム上限、DLSS 設定、情報表示は引き続き使えます。"
@@ -4236,7 +4251,8 @@
       "overlayAnyway": {
         "label": "それでも Kiln のオーバーレイを描画する（フレーム生成と併用すると起動時にクラッシュすることがあります）",
         "hint": "次回のゲーム起動から、{tools} と一緒に Kiln のウィンドウ、HUD、モッドページが表示されます。その後ゲームが起動時に終了する場合は、これをオフにしてください。オンの間、Kiln は起動のたびに再試行します。",
-        "hintNoTool": "Kiln のオーバーレイは、起動中に終了した回の後も含め、ゲームを起動するたびに描画されます。Kiln に再び判断させるには、これをオフにしてください。"
+        "hintNoTool": "Kiln のオーバーレイは、起動中に終了した回の後も含め、ゲームを起動するたびに描画されます。Kiln に再び判断させるには、これをオフにしてください。",
+        "hintFrameGen": "OptiScaler のフレーム生成と併用すると、これをオンにしても Kiln のオーバーレイは描画できません。ゲームのフレームは OptiScaler 独自のキューから表示され、描画は最初のフレームで停止します。Kiln のオーバーレイを使うには、OptiScaler.ini の [FrameGen] にある FGInput と FGOutput を auto にしてください（アップスケーリングはそのままです）。"
       },
       "labels": {
         "fpsCap": "フレーム上限",
@@ -4292,6 +4308,7 @@
         "changedNow": "そのゲームの起動後に {upscaler} を選びました。ゲームが次に FSR を準備したとき、または次回の起動から反映されます。",
         "restartNow": "{upscaler} を使うにはゲームを再起動してください。それまではゲーム自身の FSR 3 が動作します。",
         "detail": "詳細: {detail}",
+        "asideFiles": "ゲームのそばにあり、Kiln が控える対象のファイル: {files}。",
         "plan": {
           "amd": "ゲームのグラフィック設定で FSR 3 を選ぶと、Kiln はその代わりに AMD FSR 3.1 を実行します。FSR 4 は試験的な選択肢として選べます。",
           "amdFsr3": "ゲームのグラフィック設定で FSR 3 を選ぶと、Kiln がその代わりに AMD FSR 3.1 を実行します。",
@@ -4341,6 +4358,8 @@
       "failedTitle": "{name} はダウンロードされませんでした",
       "size": "{host} から {size}。",
       "partial": "すでに {done} が届いています。ダウンロードはその続きから再開します。",
+      "files": "{vendor} のアップスケーラーファイル（{package} {version}）",
+      "filesVersion": "{vendor} のアップスケーラーファイル（バージョン {version}）",
       "installed": "バージョン {version}、ディスク上 {size}。",
       "update": "バージョン {installed} をダウンロード済みです。バージョン {version} が出ています: {host} から {size}。",
       "state": {
@@ -4426,7 +4445,8 @@
     "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。",
     "sections": {
       "general": {
-        "title": "一般"
+        "title": "一般",
+        "say": "ランチャーの言語は{language}です。炎、Steam Deck、アプリメニューの項目もここにあります。"
       },
       "mods": {
         "title": "モッドとプロファイル",
@@ -4434,16 +4454,23 @@
         "sayNone": "このゲームにはプロファイルが読み込まれていません。どのモッドが動くかは、ゲームのフォルダーで決まります。"
       },
       "game": {
-        "title": "ゲームと Kiln"
+        "title": "ゲームと Kiln",
+        "say": "{game} には Kiln {version} が入っています。",
+        "sayNoKiln": "{game} にはまだ Kiln がありません。「ランタイム」でインストールしてください。",
+        "sayNoGame": "ゲームがまだ見つかりません。検出するか、フォルダーを追加してください。"
       },
       "graphics": {
-        "title": "グラフィック"
+        "title": "グラフィック",
+        "say": "{game} 向けの Kiln のフレーム上限、DLSS 設定、アップスケーラーです。",
+        "sayServer": "グラフィック設定はゲーム向けで、専用サーバー向けではありません。"
       },
       "online": {
-        "title": "アップデートとオンライン"
+        "title": "アップデートとオンライン",
+        "say": "ここの項目はすべてインターネットにつながります。ランチャーの更新、Nexus Mods、コミュニティページです。"
       },
       "advanced": {
-        "title": "詳細設定"
+        "title": "詳細設定",
+        "say": "ふだんは変更不要です。ランチャーやゲームの調子が悪いとき、またはサポートに頼まれたときに変更してください。"
       }
     },
     "summary": {
@@ -4479,12 +4506,33 @@
       "backUpSavesMore": "モッドが変わったとき、またはゲームがモッドなしで始まるとき、プレイ時に Kiln がセーブをコピーします。オフにする場合は、自分でバックアップを取ってください。「セーブ」ページで作るバックアップと復元は、これまでどおり使えます。モッドなしで保存したワールドは、モッドが追加したものを失うことがあります。",
       "removeReplaced": "更新後、元に戻すために保持したバージョンを除き、未使用のバージョンをライブラリから削除します。",
       "removeReplacedMore": "どのプロファイルも使用しておらず、ロールバック用にも保持されていない場合のみ削除します。この更新で保持数を超えた以前のロールバック用コピーも削除します。オフの場合、古いバージョンはクリーンアップするまで残ります。",
+      "languageLauncher": "ランチャー自身の表示言語です。すぐに反映されます。",
+      "languageGame": "ゲーム内の Kiln のメニューとメッセージです。",
+      "fire": "「プレイ」の炎。オフにすると、普通の「プレイ」ボタンになります。",
+      "fireMore": "WebGL で描画します。オフにすると非力な GPU でも楽になります。",
+      "deck": "「自動」は Steam Deck で Deck モードを開きます。",
+      "desktop": "タスクバーやドックに Kiln のアイコンが表示されます。",
       "folderNotes": "注意は新しいときに一度だけ表示されます。",
-      "dailyUpdates": "モッドのページを読むだけです。何もインストールしません。",
+      "folderNotesMore": "Kiln がそのままにしたフォルダー、残したモッドのファイル、あなた自身のフォルダーについての注意です。オフ: オフにしたモッドがまだ動くかもしれないフォルダーだけ表示します。すべての注意はモッド一覧の上の「注意」にあります。",
+      "dailyUpdates": "モッドのページと Crucible パックを読むだけです。何もインストールしません。",
       "typeToConfirm": "オフ: ワンクリックでモッドを削除できます。",
       "keepVersions": "モッドごと、メニューの「ロールバック」用です。0 で保持しません。",
+      "keepVersionsMore": "更新時、Kiln はモッドの以前のバージョンとその設定を保持します。",
+      "games": "ランチャーが把握しているインストールです。",
+      "addFolder": "Steam の一覧にないゲームのコピーです。",
+      "defaultGame": "「プレイ」で開くインストールです。",
+      "savesKeep": "ゲームごと。古いものから消えます。",
       "steamcmd": "専用サーバーのインストールと更新に使います。",
       "steamcmdMore": "プログラム本体、またはそれがあるフォルダー（Windows では steamcmd.exe、Linux では steamcmd.sh または steamcmd）。保存時にランチャーが確認し、それ以外は実行しません。設定できるのはランチャーだけです。サーバーの Web パネルには表示されますが、変更はできません。空欄: PATH 上の steamcmd。",
+      "amd": "「自動」は今のところ FSR 3.1 を使います。",
+      "upscalerGroup": "ゲームのグラフィック設定でアップスケーラーに FSR 3 を選んでください。Kiln がその代わりに選んだものを実行します。",
+      "upscalers": "AMD と Intel のファイルです。求められたときだけダウンロードします。",
+      "channel": "リリース版か、テスト版（ベータ）です。",
+      "updateState": "このランチャー",
+      "noGpu": "ウィンドウが真っ黒のままになる場合に。",
+      "x11": "HiDPI 画面でずっと速くなりますが、くっきり感は下がります。",
+      "forceDmabuf": "NVIDIA カード向け。初期状態はオフです。",
+      "sandbox": "ウィンドウが開かない場合を除き、オンのままにしてください。",
       "trayKeep": "ウィンドウを閉じると Kiln はトレイに隠れます。終了はアイコンから。",
       "trayKeepMore": "Kiln はアップデートの確認とサーバーの見守りを続けます。Kiln をもう一度起動するとウィンドウが戻ります。",
       "trayNotify": "Kiln が隠れている、最小化されている、またはゲームの後ろにあるときだけ。",
@@ -4496,9 +4544,22 @@
       "tabs": "タブを表示するページを選びます。非表示のページもリンクからは開けます。",
       "tabsMore": "プロファイル、カタログ、ランタイム、競合、コミュニティは最初は非表示です。非表示のページのタブは、そのページを開いている間だけ表示されます。コミュニティのタブは Kiln サポートから新しい返信がある間は表示されます。ランチャーを更新しても選んだタブはそのままです。"
     },
+    "tag": {
+      "nextStart": "次回起動",
+      "thisGame": "このゲーム"
+    },
     "more": "詳しく",
     "less": "閉じる",
+    "show": "表示",
+    "hide": "非表示",
+    "for": "対象",
     "version": "ランチャー {version}",
+    "noClient": "ゲームが見つかりません",
+    "noClientHint": "グラフィック設定はゲーム向けです。「ゲームと Kiln」で追加してください。",
+    "noClientServer": "ゲームクライアントがありません",
+    "noClientServerHint": "グラフィック設定はゲーム本体に反映されます。専用サーバーは画面を描画しません。「ゲームと Kiln」でゲームを追加してください。",
+    "openGames": "「ゲームと Kiln」を開く",
+    "failed": "このセクションでエラーが起きました",
     "nav": {
       "label": "設定のセクション",
       "groups": "{section} のグループ",
@@ -4523,11 +4584,60 @@
       "inMore": "「詳しく」の中:",
       "openIn": "「{section}」で開く"
     },
+    "kilnGame": {
+      "labels": {
+        "look": "外観",
+        "theme": "テーマ",
+        "background": "ウィンドウの背景",
+        "scale": "UI の大きさ",
+        "chatHistory": "チャット履歴",
+        "chatCompletion": "チャットの自動補完",
+        "offlineChat": "オフラインチャット",
+        "chatLinks": "チャット内のリンク",
+        "chatClicks": "クリックできるチャット行",
+        "chatLog": "チャットログ",
+        "wheelRings": "ホイールのリング",
+        "outlines": "モッドの輪郭線",
+        "kilnMenusAndNotices": "ゲームのメニューと通知に Kiln を表示"
+      }
+    },
+    "kilnFile": {
+      "labels": {
+        "opacity": "Kiln の UI 全体の不透明度",
+        "overlay": "Kiln のオーバーレイ",
+        "policy": "フックするゲームビルド",
+        "logLevel": "kiln.log の詳しさ",
+        "clr": ".NET とマネージドモッド",
+        "plugins": "Kiln のプラグイン",
+        "nativePolicy": "ネイティブモッドを読み込むタイミング",
+        "faultLimit": "モッドをオフにするまでのエラー回数",
+        "faultWindow": "エラーを数える期間",
+        "stopTimeout": "モッドの停止に許す時間",
+        "testTimeout": "モッドのテストに許す時間",
+        "crashReports": "クラッシュレポート"
+      }
+    },
     "groups": {
+      "look": "外観",
       "tray": "トレイと通知",
       "assistants": "AI アシスタント",
       "adding": "モッドの追加と削除",
-      "tabs": "タブ"
+      "kiln": "ゲーム内の Kiln",
+      "kilnHint": "ゲーム内の Kiln メニュー（Insert）にもあります。",
+      "graphics": "Kiln のグラフィックツール",
+      "graphicsHint": "ゲーム内の Kiln メニュー（Insert）の「グラフィック」にもあります。",
+      "graphicsMore": "フレーム上限と情報表示はすぐに、DLSS の設定はゲームが次に DLSS を準備したときに、アップスケーラーはゲームが次に FSR を準備したときに反映されます。",
+      "updates": "ランチャーの更新",
+      "community": "Discord",
+      "sends": "Kiln が送る情報",
+      "drawing": "ランチャーの描画",
+      "drawingHint": "Linux で WebKit がこのウィンドウを描画する方法です。変更は次回の起動から反映されます。",
+      "protection": "保護",
+      "steam": "Steam フォルダー",
+      "kilnjson": "Kiln のファイル",
+      "developer": "開発者",
+      "tabs": "タブ",
+      "computer": "このコンピューター"
     },
     "tray": {
       "keep": "閉じてもトレイで動作を続ける",
@@ -4906,6 +5016,9 @@
   "sfSelfHostedNotice": {
     "title": "ShroudForge 独自のローダーがインストールされています",
     "manage": "ShroudForge を Kiln で管理"
+  },
+  "emlRNotice": {
+    "interpreter": "EML-R のローダーがゲームフォルダーにある間、Kiln の ShroudForge インタープリターは控えます。EML-R がそれらのモッドを自分で実行する可能性があるためです。"
   },
   "shroudlinkNotice": {
     "title": "Shroudlink クライアントアドオン",
@@ -5913,7 +6026,9 @@
       "default": "既定値 {value}",
       "resetLabel": "{name} を既定値に戻す",
       "removeItem": "{item} を削除",
-      "addItem": "{type} を追加"
+      "addItem": "{type} を追加",
+      "more": "詳しく",
+      "less": "閉じる"
     },
     "taskProgress": {
       "titleFailed": "{title} に失敗しました",
@@ -7177,7 +7292,7 @@
         "loot": "ルート",
         "drops": "ドロップ",
         "added": "新規アイテム",
-        "raw": "Raw JSON"
+        "raw": "生の JSON"
       },
       "lint": {
         "line": "データチェック: {errors}、{warnings}",
