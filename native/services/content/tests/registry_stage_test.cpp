@@ -1033,11 +1033,14 @@ void raw_paths_at_start(const std::string& dir) {
     const std::vector<uint8_t> game = kc::rbtest::marker_bytes(kinds);
 
     // one raw path beside one of the registry's own fields, and readback of both base and effective values
+    std::string mixed_read;
+    KilnResult mixed_rc = KILN_ERR_UNAVAILABLE;
     const Start one = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28),
                                                   json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})},
                           [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
                               s.base_rc = runner.read(0, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.base_read);
                               s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                              mixed_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:iconDisplaySize", &mixed_read);
                           });
     check(one.markers[at + 0x18] == 0 && one.report["counts"]["refused"] == 0,
           "the entry was matched and its own field written, with nothing refused: " + one.report["refused"].dump());
@@ -1053,6 +1056,8 @@ void raw_paths_at_start(const std::string& dir) {
           "base read of raw path gives the archive value: " + one.base_read);
     check(one.eff_rc == KILN_OK && json::parse(one.eff_read).get<double>() == 28.0,
           "effective read of written raw path gives 28: " + one.eff_read);
+    check(mixed_rc == KILN_OK && json::parse(mixed_read).get<double>() == 28.0,
+          "effective read of mixed-case raw path gives 28: " + mixed_read);
     const json row = row_of(one.report, "fields", "iconDisplaySize");
     check(one.report["counts"]["refused"] == 0 && row.is_object() && row.value("raw", false) && row.value("applies", "") == "restart" &&
               row["result"].get<double>() == 28.0 && row.value("winner", "") == "m0",

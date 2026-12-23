@@ -4307,7 +4307,13 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         *out = v.to_json().dump();
         return KILN_OK;
     };
-    const FieldRef ref{registry, lc(id), field};
+    std::string read_field = field;
+    if (is_raw_field(field)) {
+        std::string norm, err;
+        if (!raw_key(field.substr(4), &norm, &err)) return KILN_ERR_INVALID_ARGUMENT;
+        read_field = raw_field(norm);
+    }
+    const FieldRef ref{registry, lc(id), read_field};
     if (view == 1) {
         std::lock_guard lk(d_->mu);
         const RegistrySpec* rs = d_->schema.registry(registry);
@@ -4362,10 +4368,10 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         if (reg != base.registries.end())
             for (const BaseModel::Entry& e : reg->second) {
                 if (e.id != ref.id || !e.removed_in.empty()) continue;
-                if (is_raw_field(field)) {
+                if (is_raw_field(ref.field)) {
                     std::string why;
                     if (base.raw)
-                        if (const auto m = base.raw(registry, ref.id, field.substr(4), &why)) return give(m->value);
+                        if (const auto m = base.raw(registry, ref.id, ref.field.substr(4), &why)) return give(m->value);
                     return KILN_ERR_UNAVAILABLE;
                 }
                 const auto f = e.fields.find(field);
