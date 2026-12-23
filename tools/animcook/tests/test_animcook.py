@@ -762,6 +762,7 @@ class Graphs(Base):
         (v1, i1, _), (v2, i2, _) = self.compile(plain), self.compile(off)
         self.assertEqual((v1, i1), (v2, i2))
         self.assertNotIn("starts", i1)
+        self.assertEqual(PS.most(v), PS.most(v1), "a clip that reads a number holds as many poses as one that plays by itself")
 
     def test_a_timed_state_refuses(self):
         clip = {"clip": "b", "timed": True}
