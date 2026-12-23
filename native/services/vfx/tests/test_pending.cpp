@@ -23,7 +23,7 @@ std::string read_text(const fs::path& p){std::ifstream f(p);return {std::istream
 #endif
 using Budget=kvx_pending::Budget;
 constexpr size_t kFiles=kvx_pending::kFiles;
-static_assert(kFiles>=2485+693,"every VFX and material client 27410447 has room for can be stored");
+static_assert(kFiles>=2485+625,"every VFX and material client 27410447 has room for can be stored");
 #endif
 static unsigned checks=0,failures=0;
 static void check(bool ok,const char* why){++checks;if(!ok){++failures;std::printf("FAIL %s\n",why);}}

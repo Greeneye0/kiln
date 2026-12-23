@@ -799,7 +799,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
     /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server. A request kiln.vfx
-    /// doesn't take (it can't reach the game, or 2,048 other VFX already wait for the game's VFX system) is dropped:
+    /// doesn't take (it can't reach the game, or 4,096 other VFX already wait for the game's VFX system) is dropped:
     /// <see cref="IsPreloaded"/> reads false for it.</summary>
     /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
@@ -829,7 +829,7 @@ public static unsafe partial class Vfx
     /// mod that asked unloads, and answers for every mod. It says the request was taken, not that the VFX is loaded: one there is no
     /// room for loads when it first plays, and one the game doesn't have is ignored at the game's next update of its effects, as a
     /// play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
-    /// take (it could not reach the game, or 2,048 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// take (it could not reach the game, or 4,096 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
     /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
     /// unloaded. Any thread. Since 1.0.</summary>
     /// <seealso cref="Preload"/>

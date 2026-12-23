@@ -8,7 +8,7 @@
 namespace kvx_pending {
 // A bound on the reading only; the cook's budget decides what fits the running game. A stored file is one VFX or one material, so the
 // VFX slots a game leaves free are not the number: client 27410447 has room for 2,485 VFX (in the larger table, expand.h) and
-// 693 materials.
+// 625 materials.
 constexpr size_t kFiles = 4096;
 constexpr size_t kFileBytes = 65536; // the existing content pending reader's file bound
 constexpr size_t kEntries = kFiles * 4;

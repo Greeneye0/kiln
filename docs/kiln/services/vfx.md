@@ -129,7 +129,7 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
 `Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
 releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. It doesn't say that
 the VFX is loaded: one there is no room for (above) loads when it first plays, and reads true too. A request kiln.vfx
-didn't take reads false: it couldn't reach the game, or 2,048 VFX already waited for the game's VFX system to be ready (since 1.0
+didn't take reads false: it couldn't reach the game, or 4,096 VFX already waited for the game's VFX system to be ready (since 1.0
 kiln.vfx says so with `KILN_ERR_BUFFER_TOO_SMALL`; before, it answered `KILN_OK` and dropped the request). A VFX the game doesn't
 have is ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a
 game name not resolved yet (the preload waits for it), and for a late call from a mod that has unloaded. Any thread.

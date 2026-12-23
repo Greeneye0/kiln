@@ -201,7 +201,7 @@ typedef struct KilnVfxApi {
     /* Holds a reference on the VFX, for the session, so its first real play does not start late; where the game's effect textures or
        effect data have no room for it, it is not held and loads when it first plays. Queued like play, until the VFX
        system is ready. Taken once per VFX for the process and never released (it has no owner: a mod's unload keeps it); a request
-       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 2,048 VFX
+       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 4,096 VFX
        already wait, and this one is not taken. KILN_ERR_UNAVAILABLE: kiln.vfx cannot reach the game. */
     KilnResult(KILN_CALL* preload)(const uint8_t guid[16]);
     KilnResult(KILN_CALL* status_json)(char* buf, size_t cap, size_t* out_len); /* status + recent handles */
