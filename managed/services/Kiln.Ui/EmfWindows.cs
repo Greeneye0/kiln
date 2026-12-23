@@ -628,13 +628,21 @@ internal sealed class EmfWindowView
         }
 
         // the flow: a row under the last one, or beside it with same_line
+        // in a region of its own that scrolls when the card is longer than the pane
+        k.At(x0, y);
+        var flow = ui.BeginChild("##kemf.flow", x1 - x0 + k.U(18), Math.Max(0, flowBottom - y), UiChildFlags.NavFlattened, UiWindowFlags.NoBackground);
+        if (!flow)
+        {
+            ui.EndChild();
+            return;
+        }
+        y = ui.Cursor.ScreenY;  // the region's top as it is scrolled now
         float lineX = x0, lineY = y, lineH = 0;
         for (var i = first; i < pinned; i++)
         {
             var r = rows[i];
             var beside = r.SameLine && i > first;
             float x = beside ? lineX : x0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
-            if (top >= flowBottom) break;  // no room: the rest is not drawn
             float w = 0, h = 0;
             var id = "##kemf.d" + i;
             switch (r.Type)
@@ -741,5 +749,9 @@ internal sealed class EmfWindowView
             lineY = top;
             lineX = x + w + gap;
         }
+        // the region's content ends under the last row
+        k.At(x0, lineY + lineH);
+        ui.Space(1, k.U(6));
+        ui.EndChild();
     }
 }
