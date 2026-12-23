@@ -2,20 +2,38 @@
 
 ## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
-- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `upcoming` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` declared it in this process, and whether the...
+- `static DefineTimedSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` `upcoming` — Declares a one-shot animation as `ActorAnimations.DefineSequence` does, on the server's clock: every screen shows...
+- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `upcoming` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`...
 - `static GraphInputId(string name) -> uint` `upcoming` — The id of a number in an animation graph, for `ActorAnimations.HoldGraphInput` and `ActorAnimations.GraphInputOf`...
 - `static GraphInputOf(EntityId actor, uint input) -> float?` `upcoming` — What the creature's graph was given as `input` in the last server step, whoever wrote it: the game or a mod's hold.
 - `static GraphStateOf(EntityId actor) -> uint?` `upcoming` — The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a hold...
+- `static HideGraphInput(EntityId actor, uint input = 0) -> bool` `upcoming` — Takes back what the calling mod shows on a creature with `ActorAnimations.ShowGraphInput`: from the next frame on...
 - `static HoldGraphInput(EntityId actor, uint input, float value, int priority = 0) -> AnimationRequest` `upcoming` — Holds a number of a creature's animation graph from the next server step on, until it is released, the mod unloads...
 - `static OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0) -> AnimationRequest` — Supplies the actor's declared idle and moving states.
 - `static OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) -> AnimationRequest` — Supplies idle and moving state IDs from a body's animation registry.
 - `static Play(EntityId actor, string sequence, int priority = 0) -> AnimationRequest` — Requests this mod's declared animation on the actor.
+- `static PlayFrom(EntityId actor, string sequence, AnimationStart start, int priority = 0) -> AnimationRequest` `upcoming` — Requests this mod's sequence as `ActorAnimations.Play` does, beginning at a moment of the server's clock: in a...
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
+- `static Restart(EntityId actor) -> bool` `upcoming` — Shows a creature's look from its first picture again: the state its animation graph is in now, whoever chose it (the...
+- `static ScreenGraphOf(EntityId actor, uint input = 0) -> ActorScreenGraph?` `upcoming` — What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long, and, for...
 - `static SetGraphInput(AnimationLease lease, float value) -> bool` `upcoming` — A new value for a held number, from the next server step on.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
+- `static SetStart(AnimationLease lease, AnimationStart start) -> bool` `upcoming` — Moves a requested animation to another start while it plays: on, back, or once more from its first picture...
+- `static ShowGraphInput(EntityId actor, uint input, float value) -> bool` `upcoming` — Gives a number to a creature's animation graph on this screen only: nothing is sent, and the other players see what...
+- `static StartOf(AnimationLease lease) -> AnimationStart?` `upcoming` — When a requested animation begins or began.
 
-## ActorSequenceInfo `upcoming` — An actor sequence a mod declared with `ActorAnimations.DefineSequence`, as `ActorAnimations.FindSequence` reads it back: the declaration in the terms it took, and...
+## ActorScreenGraph `upcoming` — A creature's animation graph as this screen plays it (`ActorAnimations.ScreenGraphOf`).
+- `Equals(ActorScreenGraph other) -> bool`
+- `static operator !=(ActorScreenGraph left, ActorScreenGraph right) -> bool`
+- `static operator ==(ActorScreenGraph left, ActorScreenGraph right) -> bool`
+- `Seconds { get; init; } -> double?` — Seconds since that state was asked for here, or began again (`ActorAnimations.Restart`): how far a clip that plays...
+- `ShownByMod { get; init; } -> bool` — `ActorScreenGraph.Value` is a mod's, shown on this screen (`ActorAnimations.ShowGraphInput`); else it is the game's...
+- `State { get; init; } -> uint` — The id of the state the graph is asked for here: the server's choice, sent to this screen (a state's id...
+- `Value { get; init; } -> float?` — What the graph is given here for the number asked about.
+- `Waiting { get; init; } -> bool` — This screen has the creature, but Kiln has watched its graph only since this call, or the graph has not run since...
+
+## ActorSequenceInfo `upcoming` — An actor sequence a mod declared with `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`, as `ActorAnimations.FindSequence` reads it back: the...
 - `DisplayName { get; } -> string` — A readable name made from `ActorSequenceInfo.Name` (`DisplayNames.FromDebugName`), or the name as it stands; never...
 - `Duration { get; init; } -> TimeSpan` — How long it plays, as declared.
 - `Mod { get; init; } -> string` — The declaring mod's id (the `BootContext`'s mod).
@@ -23,6 +41,7 @@
 - `Reason { get; init; } -> string?` — Null when served; otherwise why it is not served, or why Kiln cannot ask here.
 - `Served { get; init; } -> bool?` — True: the game serves the sequence in the running server world, so `ActorAnimations.Play` can request it.
 - `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
+- `Timed { get; init; } -> bool` — Declared with `ActorAnimations.DefineTimedSequence`: it runs on the server's clock and can begin at a moment of it...
 
 ## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
 - `Reason { get; } -> string?` `upcoming` — Why the request isn't playing, in words, when Kiln knows more than `AnimationLease.Status` says; null while it plays...
@@ -36,6 +55,22 @@ enum: Waiting, Playing, Completed, Interrupted, Released, Unavailable
 - `Lease { get; init; } -> AnimationLease?` — The mod-owned request handle, or null if the request was refused.
 - `Ok { get; } -> bool` — The request belongs to the calling mod and was accepted.
 - `Reason { get; init; } -> string?` — The reason for refusal, or null if the request was accepted.
+
+## AnimationStart `upcoming` — When an animation begins, on the server's clock: for a player's pose (`PlayerAnimStates.RequestPoseFrom`) and a creature's sequence (`ActorAnimations.PlayFrom`).
+- `static Ago(TimeSpan played) -> AnimationStart` — A while ago: the animation begins that far in.
+- `At { get; init; } -> TimeSpan?` — The moment, as the time since the server's world began; null: when the animation is first played.
+- `Equals(AnimationStart other) -> bool`
+- `static In(TimeSpan delay) -> AnimationStart` — A while from now.
+- `static Now { get; } -> AnimationStart` — This server step.
+- `static operator !=(AnimationStart left, AnimationStart right) -> bool`
+- `static operator ==(AnimationStart left, AnimationStart right) -> bool`
+
+## PlayerAnimBlend `upcoming` — Clips mixed by an input: at each value of the input its clip, blended in between, as in a creature's graph.
+- `Circular { get; init; } -> bool?` — The input wraps around, as a direction does (-180 is 180).
+- `Clips { get; init; } -> IDictionary<string, string>` — Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.
+- `Input { get; init; } -> string` — The input's name: one of this mod's own, set with `PlayerAnimStates.SetPoseInput` (a pose has two of them at most)...
+- `Nested { get; init; } -> IDictionary<string, PlayerAnimBlend>` — Value of the input -> the blend that plays there, mixed by an input of its own.
+- `Smoothing { get; init; } -> double?` — The engine's smoothing of the input, 0.2 without it. -1: none, for an input that already changes smoothly.
 
 ## PlayerAnimDefineResult `0.2.1` — The answer to `PlayerAnimStates.Define` and `PlayerAnimStates.DefinePose`.
 - `PlayerAnimDefineResult(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateStatus Status, string? Reason)`
@@ -56,6 +91,15 @@ enum: Waiting, Playing, Completed, Interrupted, Released, Unavailable
 
 ## PlayerAnimGraphState `0.2.1` — What the player's graph is.
 enum: Off, Waiting, Untouched, Merged
+
+## PlayerAnimPose `upcoming` — A whole-body pose of a player, for `PlayerAnimStates.DefinePlayerPose`: one clip, or a blend of clips by inputs the mod sets while the pose runs; repeated, or played...
+- `PlayerAnimPose(string Name)`
+- `Blend { get; init; } -> PlayerAnimBlend?` — The clips it mixes, instead of one `PlayerAnimPose.Clip`.
+- `BlendIn { get; init; } -> float` — Seconds it blends in over, 0 to 5.
+- `Clip { get; init; } -> string?` — A clip of this mod's cook by name, or a GUID written out.
+- `Loop { get; init; } -> bool` — Repeats the clip, as every pose did before.
+- `Name { get; init; } -> string` — The pose's name, 1 to 64 characters without `/`, unique among the mod's player states.
+- `Timed { get; init; } -> bool` — The server's clock says where in its clip the pose is, so every screen shows the same place.
 
 ## PlayerAnimState `0.2.1` — A state a mod adds to the player's animation graph: the C# form of one entry of `assets/player-states.json`.
 - `PlayerAnimState(string Name, string Clip, string Like)`
@@ -85,6 +129,7 @@ enum: State, Overlay, Pose `0.2.58`
 - `static All { get; } -> IReadOnlyList<PlayerAnimStateInfo>` — Every state mods define, by mod id, then name.
 - `static Available { get; } -> bool` — True when the native service `kiln.playeranim` is here.
 - `static Define(PlayerAnimState state) -> PlayerAnimDefineResult` — Defines a player state in the calling mod's own `OnBoot`, for this start's boot merge.
+- `static DefinePlayerPose(BootContext boot, PlayerAnimPose pose) -> PlayerAnimDefineResult` `upcoming` — Declares a pose of a player in the calling mod's OnBoot, as `PlayerAnimStates.DefinePose` does, with everything a...
 - `static DefinePose(BootContext boot, string name, string clip, float blendIn = 0.15) -> PlayerAnimDefineResult` `0.2.58` — Declares a looping full-body player pose in the calling mod's OnBoot.
 - `static Find(string mod, string name) -> PlayerAnimStateInfo?` — Mod `mod`'s state `name`, from its `assets/player-states.json` or from code, with its status.
 - `static FindGameStates(string name) -> IReadOnlyList<PlayerAnimGameState>` — The game's own states with this name, `State` or `Machine/State`.
@@ -92,7 +137,10 @@ enum: State, Overlay, Pose `0.2.58`
 - `static GraphHash { get; } -> string` — Which graph this side serves: 16 hex digits (the first 8 bytes of SHA-256 over the served graph), all zero when it...
 - `static GuidOf(string mod, string name) -> Guid` — The GUID of mod `mod`'s state `name`, by the rule alone (no lookup): UUIDv5 of `<mod>:state:<name>` in Kiln's id...
 - `static IdOf(Guid state) -> uint` — A state's id in the graph: FNV-1a-32 of its GUID's 16 bytes in the game's order (`Guid.ToByteArray`), as `BlockIds.Fnv`.
+- `static PoseInputOf(AnimationLease lease, string input) -> float?` `upcoming` — What `PlayerAnimStates.SetPoseInput` set last, 0 before that.
 - `static RequestPose(EntityId player, string name, int priority = 0) -> AnimationRequest` `0.2.58` — Requests a pose from this mod's live player graph.
+- `static RequestPoseFrom(EntityId player, string name, AnimationStart start, int priority = 0) -> AnimationRequest` `upcoming` — Requests a pose as `PlayerAnimStates.RequestPose` does, beginning at a moment of the server's clock: some seconds in...
+- `static SetPoseInput(AnimationLease lease, string input, float value) -> bool` `upcoming` — Sets an input of a requested pose's blend (`PlayerAnimBlend.Input`), drawn on every client from the next server step on.
 
 ## PlayerAnimStateStatus `0.2.1` — Where a mod's state stands.
 enum: Live, Refused, Pending, Unavailable

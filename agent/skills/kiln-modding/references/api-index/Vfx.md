@@ -55,6 +55,21 @@
 - `static readonly None -> ScreenHandle` — No effect: the default value, what a play that did not start returns.
 - `Value { get; init; } -> uint` — The handle's number; 0 is `ScreenHandle.None`.
 
+## ScreenSlot `upcoming` — A slot of a body, or a point beside it, as this screen last drew it (`Vfx.ScreenSlotOf`).
+- `Age { get; init; } -> TimeSpan` — How long ago the picture this comes from was taken: the last frame, so a few milliseconds.
+- `Equals(ScreenSlot other) -> bool`
+- `Forward { get; } -> Vector3` — The joint's forward axis in the world (unit).
+- `static operator !=(ScreenSlot left, ScreenSlot right) -> bool`
+- `static operator ==(ScreenSlot left, ScreenSlot right) -> bool`
+- `Position { get; init; } -> WorldPosition` — Where it is in the world.
+- `Right { get; } -> Vector3` — The joint's right axis in the world (unit).
+- `Rotation { get; init; } -> Quaternion` — The joint's turn in the world, without any scale: its right is +X, its up +Y, its forward +Z.
+- `Up { get; } -> Vector3` — The joint's up axis in the world (unit).
+- `Velocity { get; init; } -> Vector3` — Metres a second the point moved over the last tenth of a second or less, the body's own way and its animation together.
+
+## ScreenSlotState `upcoming` — What `Vfx.ScreenSlotOf` found.
+enum: Drawn, Waiting, NotOnScreen, NoSuchSlot, Unavailable
+
 ## ScreenStatus — What kiln.screen and the relay are doing.
 - `ScreenStatus(bool Available, bool Native, bool Enabled, bool Ready, int Playing, string Transfer, int Width, int Height, uint Format, long Plays, long Refused, long Frames, long Skipped, double PipelineMs, string Reason, bool Relay, long Sent, long Received)`
 - `Available { get; init; } -> bool` — A play would show: on a client, kiln.screen is on; on a server, the relay is open.
@@ -104,6 +119,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default(Offset), VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — Attaches `vfx` to `entity` at `slot`.
 - `static Preload(VfxId vfx) -> void` — Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in...
 - `static ResourceBudget { get; } -> CapacityQueryResult` `0.2.4` — Client: the game's VFX resources for this process, all mods together (chapter 17's budget).
+- `static ScreenSlotOf(EntityId body, Slot slot, out ScreenSlotState state, Vector3 offset = default(Vector3)) -> ScreenSlot?` `upcoming` — Where a slot of a body is drawn on this screen, and how fast it goes: for what a mod draws or plays there itself...
 - `static Set(VfxHandle h, string parameter, Color value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, Vector3 value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, float value) -> void` — Sets a named parameter of a running VFX.
@@ -123,6 +139,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static TryGet(VfxHandle h, string parameter, out float value) -> bool` `upcoming` — The value a parameter of a VFX has now, in the terms `Vfx.Set` and a play's `VfxParams` take: what the play's...
 - `static TryGet(VfxHandle h, string parameter, out int value) -> bool` `upcoming` — The whole-number value of a parameter now: the VFX's unsigned one (what `Vfx.Set` writes), else a signed one of that...
 - `static readonly UntilStopped -> TimeSpan` — As a lifetime: runs until `Vfx.Stop`.
+- `static Usage { get; } -> VfxUsage?` `upcoming` — How full the game's effect pools are on this game client, as the last frame read them.
 
 ## VfxCarried `0.2.56` — A VFX's parameters on what carries it (K12, since 0.2.0-dev.32.37): a template (a clone, or any template with the parameter component) and an entity.
 - `static ParametersOf(EntityId entity) -> uint[]?` — The block an entity's VFX starts with now: its `Vfx.EntityParametersComponent`'s when it has one and uses it, else...
@@ -242,6 +259,13 @@ enum: Unknown, Float, Float2, Float3, Float4, Color, Int, UInt, Bool, Quaternion
 - `TryGet(string name, out float value) -> bool` `0.2.71` — The float `VfxParams.Set` set under `name`: the last one when it was set more than once.
 - `TryGet(string name, out int value) -> bool` `0.2.71` — The integer `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
 
+## VfxPoolUse `upcoming` — One of the game's effect pools on this client.
+- `VfxPoolUse()`
+- `VfxPoolUse(int Running, int Max, int Peak)`
+- `Max { get; init; } -> int` — How many it holds.
+- `Peak { get; init; } -> int` — The most seen in it since this world loaded.
+- `Running { get; init; } -> int` — How many are in it now.
+
 ## VfxState — Where a VFX stands.
 enum: None, Pending, Playing, Stopped, Failed
 
@@ -264,3 +288,11 @@ enum: None, Pending, Playing, Stopped, Failed
 - `SystemReady { get; init; } -> bool` — The game's VFX system has entries in its map.
 - `Thread { get; init; } -> int` — The thread of the FxController update; 0 when not seen yet.
 - `Updates { get; init; } -> ulong` — FxController updates seen.
+
+## VfxUsage `upcoming` — How full the game's effect pools are (`Vfx.Usage`).
+- `Effects { get; init; } -> VfxPoolUse` — Effects and sounds that game objects and mods play, visual effects and audio together.
+- `Equals(VfxUsage other) -> bool`
+- `Instances { get; init; } -> VfxPoolUse` — Visual effects in the world.
+- `static operator !=(VfxUsage left, VfxUsage right) -> bool`
+- `static operator ==(VfxUsage left, VfxUsage right) -> bool`
+- `Simulating { get; init; } -> VfxPoolUse` — The visual effects the graphics card is simulating.

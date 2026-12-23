@@ -149,6 +149,10 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Seat { get; init; } -> BodySeatBlock?` — An optional rider capsule for the cook's rest-pose clearance checks.
 - `Slot { get; init; } -> Slot` — The engine slot whose joint supplies the point's origin and axes.
 
+## BodyPointEffects `upcoming` — Effects and places at a body's named points: the `AttachmentPoints` of a creature or NPC block's handle.
+- `static PlayOn(this IReadOnlyDictionary<string, BodyAttachmentPoint> points, string point, VfxId vfx, EntityId body, float scale = 1, VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — `Vfx.PlayOn` at the point named `point`: the effect follows that joint of `body`.
+- `static ScreenSlotOf(this IReadOnlyDictionary<string, BodyAttachmentPoint> points, string point, EntityId body, out ScreenSlotState state) -> ScreenSlot?` — `Vfx.ScreenSlotOf` for the point named `point`: where this screen draws it, and how fast it goes.
+
 ## BodySeatBlock `0.2.58` — An upright rider capsule with its base at the seat, in unscaled body metres for cook diagnostics.
 - `BodySeatBlock(float Radius, float Height)`
 - `Height { get; init; } -> float` — Full height including caps, at least twice the radius.
@@ -171,6 +175,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Clip()` — An empty clip: set `Clip.Name` or `Clip.Blend`.
 - `Clip(string name)` — The glTF animation by its name.
 - `Blend { get; init; } -> BlendSpace?` — Several animations mixed by an input, such as the direction a creature walks.
+- `BlendCurve { get; init; } -> string?` `upcoming` — How the weight of the fade into this state goes over `Clip.BlendIn`, one of the engine's curves by its name...
 - `BlendIn { get; init; } -> double?` — Seconds it blends in over.
 - `Bones { get; init; } -> IReadOnlyList<string>?` — On `AnimationBlock.Hit`: only these joints.
 - `static implicit operator Clip(string name) -> Clip` — The glTF animation by its name: the same as `new Clip(name)`.
@@ -179,7 +184,9 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Reference { get; init; } -> string?` — On `AnimationBlock.Hit`: the animation whose pose it is relative to, so it adds to whatever plays.
 - `RootMotion { get; init; } -> bool?` — The motion of the root joint moves the creature instead.
 - `Speed { get; init; } -> double?` — Plays faster (above 1) or slower.
+- `Sync { get; init; } -> bool?` `upcoming` — Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a trot keeps...
 - `Then { get; init; } -> AnimState?` — Moves on to this state of the same animation when its clip ends.
+- `Timed { get; init; } -> bool?` `upcoming` — On a state of `AnimationBlock.States`: the server's clock says where in its clip it is, so every screen shows the...
 
 ## ClothCapsuleBlock `0.2.17` — A capsule collider of cloth: two spheres and the space between them.
 - `ClothCapsuleBlock(ClothSphereBlock A, ClothSphereBlock B)`
@@ -203,6 +210,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Shape { get; init; } -> string` — `capsule` or `sphere`.
 
 ## CreatureBlock — A creature: its body, how it moves, how it sees, what it does.
+- `AddComponents { get; init; } -> IReadOnlyList<string>?` `upcoming` — Components of the game's types (`"GenericFeetIKComponent"`) that the creature's own template gets, zeroed, when the...
 - `AI { get; init; } -> PartRef<AIBlock>?` — Default: the body's, for a game body; the Vukah's for one of your own.
 - `Animation { get; init; } -> PartRef<AnimationBlock>?` — Default: the body's own, for a game body.
 - `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Default: the body's, for a game body; none for one of your own.
@@ -211,6 +219,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Name { get; init; } -> string?` — Its name, for logs and Kiln players (vanilla players see the body's own).
 - `Spawns { get; init; } -> IReadOnlyList<SpawnBlock>?` — Where it turns up by itself, in place of the game's creatures.
 - `Stats { get; init; } -> CreatureStats?` — What it is worth in a fight: its level, its damage and experience factors, and the damage it takes of each kind.
+- `Tweak { get; init; } -> FieldValues` `upcoming` — Game fields set on the creature's own template, by their `Component.field` path (`"ScaleComponent.uniformScale"`)...
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
 ## CreatureFlightStates `0.2.58` — The declared flight animation state IDs from the body's cooked graph.
@@ -274,19 +283,10 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `static DisplayName { get; } -> string` — The service name for a menu or log.
 - `static Points(EntityRef creature, IReadOnlyDictionary<string, BodyAttachmentPoint>? bodyPoints = null) -> IReadOnlyList<string>` — Initialized point names on the live rig.
 
-## FlightBlock `upcoming` — How a creature of yours flies (`AIBlock.Flight`).
-- `Acceleration { get; init; } -> double?` — How fast Kiln's hover and momentum flight change speed, in m/s2.
-- `FallsWhenHit { get; init; } -> bool?` — True: hits and stuns can take it out of the air.
-- `StartsFlying { get; init; } -> bool?` — True: it is in the air from its spawn.
-
-## FlightLooks `upcoming` — Who picks what a flying creature looks like (`FlightRolesBlock.Looks`).
-enum: Game, Mod
-
 ## FlightRolesBlock `0.2.58` — Case-sensitive state names in an authored creature's animation graph.
 - `Forward { get; init; } -> string?` — A looping forward flight state.
 - `Grounded { get; init; } -> string?` — The graph's engine Idle state, used on the ground.
 - `Hover { get; init; } -> string?` — A looping stationary flight state.
-- `Looks { get; init; } -> FlightLooks` `upcoming` — Who picks the looks.
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
@@ -323,6 +323,7 @@ enum: Game, Mod
 
 ## ModelChainBlock `0.2.17` — A chain of the skeleton's joints the game swings (its chains2): from `ModelChainBlock.RootJoint`, whose parent stays animated, to `ModelChainBlock.TipJoint` along one...
 - `BendStiffness { get; init; } -> double` — The game's own coefficient, [0, 1000000].
+- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` `upcoming` — Spheres the chain does not pass through: a mane against the neck, a tail against the rump.
 - `Damping { get; init; } -> double` — [0, 0.99].
 - `ParticleMassKg { get; init; } -> double` — The mass of one moving joint in kg (not of the chain), [0.001, 100].
 - `ParticleRadius { get; init; } -> double` — Metres, [0, 1] (stored in millimetres).

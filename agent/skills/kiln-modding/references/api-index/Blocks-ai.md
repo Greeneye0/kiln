@@ -8,7 +8,6 @@
 - `Faction { get; init; } -> Faction?` — Its side: who it fights.
 - `Fights { get; init; } -> bool?` — False: it does not fight (the game's Combat off).
 - `Flee { get; init; } -> FleeBlock?` — How it runs from a fight.
-- `Flight { get; init; } -> FlightBlock?` `upcoming` — How it flies: for a creature of yours that can fly, with `flightRoles` in its animation or a flying creature as its...
 - `Hearing { get; init; } -> double?` — How far it hears, as a share of the game's noise ranges, 1 as the game has it (`noiseListenerSetup.listenRangeFactor`).
 - `Hears { get; init; } -> bool?` — False: it does not react to noise (`noiseListenerSetup.isEnabled`).
 - `HelpRadius { get; init; } -> double?` — Metres its call reaches (`callForHelpSetup.radius`).
@@ -101,6 +100,18 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`, `Is.X
 - `Max { get; init; } -> double?` — Metres it runs at most (`fleeSetup.maxFleeRadius`).
 - `Min { get; init; } -> double?` — Metres it runs at least (`fleeSetup.minFleeRadius`).
 - `Seconds { get; init; } -> double?` — Seconds it runs at most before it turns again (`fleeSetup.maxFleeDuration`).
+
+## FoeSight `upcoming` — From how much of their sight foes see one player or creature while they haven't noticed it yet: `FoeSight.Set(player.Entity, 0.6)`, and a foe that would see this...
+- `static Available { get; } -> bool` — `FoeSight.Set` works now: a world runs in this process (a server's, or one a client hosts) and Kiln knows this game...
+- `static Of(EntityId seen) -> FoeSightFactor` — What counts for `seen` now, a setting made in this step included.
+- `static Reset(EntityId seen) -> void` — Gives back what the calling mod set for `seen`, from the next step; other mods' factors stay.
+- `static Set(EntityId seen, double factor, double seconds = 0) -> void` — Foes that haven't noticed `seen` yet see it from `factor` times the distance the game gives them: 0.6 from 60 %, 0...
+
+## FoeSightFactor `upcoming` — What `FoeSight.Of` says about one player or creature: from how much of their sight foes that haven't noticed it yet see it.
+- `Factor { get; init; } -> double` — What counts: every mod's factor for it, multiplied.
+- `Mine { get; init; } -> double?` — The calling mod's own factor; null: it has none set (or the call didn't come from a mod's code).
+- `MineSeconds { get; init; } -> double?` — Real seconds until the calling mod's own factor runs out; null: it doesn't, or there is none.
+- `Seconds { get; init; } -> double?` — Real seconds until the first of those factors runs out and `FoeSightFactor.Factor` changes by itself; null: none does.
 
 ## Relation — What a creature's check about another answers: does it fight it, is it on its side.
 enum: Game, Hostile, Friendly, Neutral

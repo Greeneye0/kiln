@@ -1,6 +1,7 @@
 # Blocks (Kiln.Blocks): pets
 
 ## PetBlock `0.2.33` — A pet: a creature an owner keeps, summons, orders and revives.
+- `AlsoTakes { get; init; } -> IReadOnlyList<PartRef<CreatureBlock>>` `upcoming` — Further creatures whose living body this pet also takes (`PetDefinition.AlsoTakes`), each written as...
 - `Creature { get; init; } -> PartRef<CreatureBlock>` — The creature its body is: a `CreatureBlock` (inline, a handle, or a block's name) or a game creature by its...
 - `Downed { get; init; } -> PetDownedPolicy` — What it becomes when it goes down.
 - `Hud { get; init; } -> PetHudPolicy` — What the owner's HUD shows of it.

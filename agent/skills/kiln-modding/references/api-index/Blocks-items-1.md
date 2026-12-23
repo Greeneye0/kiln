@@ -99,6 +99,19 @@
 ## BodyPart — A body part or a worn piece a look hides while it is worn.
 enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet, ArmorHead, ArmorUpperBody, ArmorArms, ArmorLowerBody, ArmorFeet, RingLeft, RingRight, Shield, MainHand
 
+## CarryStyle `upcoming` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
+- `static readonly Bow -> CarryStyle` — A bow.
+- `DisplayName { get; } -> string` — The name to show for it.
+- `static readonly DualWield -> CarryStyle` — A weapon in each hand.
+- `static readonly GreatSword -> CarryStyle` — A great sword.
+- `Key { get; } -> string` — How JSON names it: the game's own name.
+- `static readonly None -> CarryStyle` — With no weapon family's pose.
+- `static readonly SingleAndShield -> CarryStyle` — A one-handed weapon beside a shield.
+- `static readonly SingleNoShield -> CarryStyle` — A one-handed weapon on its own.
+- `static readonly Staff -> CarryStyle` — A staff.
+- `static readonly TwoHanded -> CarryStyle` — A two-handed weapon.
+- `static readonly Wand -> CarryStyle` — A wand.
+
 ## CosmeticBlock — A piece for a vanity slot: it shows over what the player wears there, with no stats of its own and none taken away.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
 - `Dyes { get; init; } -> bool` — Takes the game's dyes.
@@ -355,6 +368,3 @@ enum: None, Craft, Loot, Give
 - `CountMin { get; init; } -> int` — How many, at least.
 - `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
 - `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.
-
-## LootPick — What one roll of a `LootTableBlock` does.
-enum: Each, One
