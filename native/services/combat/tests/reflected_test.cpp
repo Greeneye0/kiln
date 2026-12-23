@@ -99,7 +99,10 @@ void build() {
     add({"keen::Quaternion", 16, KILN_TYPE_STRUCT, "", {{"x", "float", 0}, {"y", "float", 4}, {"z", "float", 8}, {"w", "float", 12}}, {}});
     add({"keen::WorldTransform", 56, KILN_TYPE_STRUCT, "",
          {{"position", "keen::WorldPosition", 0}, {"orientation", "keen::Quaternion", 24}, {"scale", "keen::float3", 40}}, {}});
-    add({"keen::ecs::BaseHitEvent", 0x68, KILN_TYPE_STRUCT, "", {{"targetTransform", "keen::WorldTransform", 8}}, {}});
+    add({"keen::MaterialFeedbackId", 4, KILN_TYPE_STRUCT, "", {}, {}});
+    add({"keen::ecs::BaseHitEvent", 0xA0, KILN_TYPE_STRUCT, "",
+         {{"targetTransform", "keen::WorldTransform", 8}, {"materialA", "keen::MaterialFeedbackId", 0x64},
+          {"materialB", "keen::MaterialFeedbackId", 0x68}}, {}});
     add({"keen::ecs::HitEvent", 0xF8, KILN_TYPE_STRUCT, "keen::ecs::BaseHitEvent", {}, {}});
     add({"keen::ecs::HitCandidate", 0x150, KILN_TYPE_STRUCT, "keen::ecs::HitEvent", {{"sourceTransform", "keen::WorldTransform", 0x108}}, {}});
     add({"keen::ecs::HitEventFlags", 4, KILN_TYPE_BITMASK32, "", {},
@@ -312,6 +315,73 @@ int main() {
         CHECK(!check(&why));
         CHECK(!check_view(nullptr, "keen::ecs::NetworkHealth", 8, {}, &why) && why == "kiln.types is not available");
         fake::build();
+    }
+
+    // The materials a hit's sound and sparks go by (since 0.2.0-dev.33.28): materialA (what hit) +0x64 and materialB (what
+    // was hit) +0x68 on every supported build, read by name; missing, of another size or past the record: neither read nor
+    // written. A hit a listener leaves alone is not written.
+    {
+        std::string why;
+        fake::build();
+        MaterialLayout m = check_material_layout(fake::api(), 0x150, &why);
+        CHECK(m.ok && m.a == 0x64 && m.b == 0x68 && why.empty());
+        uint8_t rec[0x150];
+        std::memset(rec, 0x5A, sizeof rec);
+        const uint32_t blade = 0x1bfcab66, plate = 0x8c53e584, leather = 0x292c445f;
+        std::memcpy(rec + 0x64, &blade, 4);
+        std::memcpy(rec + 0x68, &leather, 4);
+        uint32_t a = 7, b = 7;
+        read_materials(rec, m, &a, &b);
+        CHECK(a == blade && b == leather);
+        CHECK(!write_materials(rec, m, a, b, a, b));
+        CHECK(write_materials(rec, m, a, b, a, plate));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == blade && b == plate);
+        CHECK(rec[0x63] == 0x5A && rec[0x6C] == 0x5A);  // nothing beside the two words
+        CHECK(write_materials(rec, m, a, b, 0, plate));  // one side alone: nothing known of what hit
+        read_materials(rec, m, &a, &b);
+        CHECK(a == 0 && b == plate);
+
+        // another hit of the same impact, on another part (its event spoke of `blade` on `leather`): a side the listener left
+        // alone keeps that hit's own material
+        const uint32_t flesh = 0x66bd5f4d;
+        std::memcpy(rec + 0x64, &blade, 4);
+        std::memcpy(rec + 0x68, &flesh, 4);
+        CHECK(!write_materials(rec, m, blade, leather, blade, leather));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == blade && b == flesh);
+        CHECK(write_materials(rec, m, blade, leather, 0, leather));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == 0 && b == flesh);
+        CHECK(write_materials(rec, m, blade, leather, blade, plate));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == 0 && b == plate);
+
+        // no layout: nothing is read (0, 0) and nothing written
+        const MaterialLayout none;
+        a = b = 7;
+        read_materials(rec, none, &a, &b);
+        CHECK(a == 0 && b == 0);
+        uint8_t before[sizeof rec];
+        std::memcpy(before, rec, sizeof rec);
+        CHECK(!write_materials(rec, none, 0, 0, blade, leather) && !std::memcmp(before, rec, sizeof rec));
+
+        CHECK(!check_material_layout(nullptr, 0x150, &why).ok && why == "kiln.types is not available");
+        fake::build();
+        fake::g_types["keen::ecs::BaseHitEvent"].fields.pop_back();  // no materialB: the pair is off
+        why.clear();
+        m = check_material_layout(fake::api(), 0x150, &why);
+        CHECK(!m.ok && m.a < 0 && m.b < 0 && why.find("materialB") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::MaterialFeedbackId"].size = 8;
+        CHECK(!check_material_layout(fake::api(), 0x150, &why).ok);
+        fake::build();
+        CHECK(!check_material_layout(fake::api(), 0x68, &why).ok);  // materialB would lie past the record
+        // the transforms and bits don't care
+        fake::build();
+        fake::g_types["keen::ecs::BaseHitEvent"].fields.pop_back();
+        r = resolve(fake::api());
+        CHECK(r.transform_ok && r.dl.ok && all_bits(r.bits));
     }
 
     std::printf("reflected_test: %s\n", g_fail ? "FAILED" : "ok");

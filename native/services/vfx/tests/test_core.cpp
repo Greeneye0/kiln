@@ -207,6 +207,46 @@ static void test_real_guids(const char* path) {
     check(near == all.size(), "real set: every real GUID with one bit flipped is refused");
 }
 
+// Vfx.Usage: a snapshot of the last update, its peaks, and nothing where no world updates.
+static void test_usage(const uint8_t known[16]) {
+    auto use = [] {
+        KilnVfxUsage u{};
+        u.size = sizeof u;
+        const KilnResult r = core_usage(&u);
+        check(r == KILN_OK && u.size == sizeof u, "usage: known after an update");
+        return u;
+    };
+    KilnVfxUsage u{};
+    u.size = sizeof u;
+    u.effects = 77;
+    core_world_ended();
+    check(core_usage(&u) == KILN_ERR_UNAVAILABLE && u.effects == 77, "usage: nothing without a world, out untouched");
+    check(core_usage(nullptr) == KILN_ERR_INVALID_ARGUMENT, "usage: NULL");
+    u.size = 4;
+    check(core_usage(&u) == KILN_ERR_INVALID_ARGUMENT, "usage: too small");
+    ticks(2);
+    const uint32_t before = use().effects;
+    KilnVfx h[3];
+    for (KilnVfx& one : h) {
+        KilnVfxPlay p = at(known);
+        one = core_play(5, &p);
+    }
+    ticks(3);
+    const KilnVfxUsage playing = use();
+    check(playing.effects == before + 3 && playing.instances >= 3 && playing.simulating == playing.instances,
+          "usage: three plays are three effects with instances");
+    check(playing.effects_max == 8192 && playing.instances_max == 8192 && playing.simulating_max == 1024, "usage: the pools' sizes");
+    core_stop_owner(5, 1);
+    ticks(3);
+    const KilnVfxUsage after = use();
+    check(after.effects == before && after.instances_peak >= playing.instances && after.simulating_peak >= playing.simulating &&
+              after.effects_peak >= playing.effects,
+          "usage: the counts fall, the peaks stay");
+    std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+    u.size = sizeof u;
+    check(core_usage(&u) == KILN_ERR_UNAVAILABLE, "usage: stale after two seconds without an update");
+}
+
 // ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
 static void test_move(const uint8_t known[16]) {
     auto same_pos = [](const WorldTransform& t, float x, float y, float z) {
@@ -911,6 +951,7 @@ int main(int argc, char** argv) {
     core_stop(h_given, 1);
     core_set_build_hooks(nullptr, nullptr, nullptr);
 
+    test_usage(known);
     test_move(known);
     test_resend(known2);
 

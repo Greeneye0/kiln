@@ -1,2 +1,31 @@
 #nullable enable
 static Kiln.Combat.SetMaxHealth(Kiln.EntityId entity, int maximum) -> Kiln.MaxHealthResult!
+Kiln.EntityDamagedEvent.SourceMaterial.get -> Kiln.HitMaterial?
+Kiln.EntityDamagedEvent.TargetMaterial.get -> Kiln.HitMaterial?
+Kiln.HitMaterial
+Kiln.HitMaterial.Deconstruct(out uint Id) -> void
+Kiln.HitMaterial.DisplayName.get -> string!
+Kiln.HitMaterial.Equals(Kiln.HitMaterial other) -> bool
+Kiln.HitMaterial.HitMaterial() -> void
+Kiln.HitMaterial.HitMaterial(uint Id) -> void
+Kiln.HitMaterial.Id.get -> uint
+Kiln.HitMaterial.Id.init -> void
+Kiln.HitMaterial.IsArmour.get -> bool?
+Kiln.HitMaterial.Word.get -> string!
+Kiln.PendingHitEvent.SourceMaterial.get -> Kiln.HitMaterial?
+Kiln.PendingHitEvent.SourceMaterial.set -> void
+Kiln.PendingHitEvent.TargetMaterial.get -> Kiln.HitMaterial?
+Kiln.PendingHitEvent.TargetMaterial.set -> void
+override Kiln.HitMaterial.GetHashCode() -> int
+override Kiln.HitMaterial.ToString() -> string!
+static Kiln.HitMaterial.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.HitMaterial>!
+static Kiln.HitMaterial.ChainMail.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.Flesh.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.FromId(uint id) -> Kiln.HitMaterial?
+static Kiln.HitMaterial.Leather.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.Of(string! word) -> Kiln.HitMaterial
+static Kiln.HitMaterial.PlateArmour.get -> Kiln.HitMaterial
+static Kiln.HitMaterial.TryFind(string! word, out Kiln.HitMaterial material) -> bool
+static Kiln.HitMaterial.operator !=(Kiln.HitMaterial left, Kiln.HitMaterial right) -> bool
+static Kiln.HitMaterial.operator ==(Kiln.HitMaterial left, Kiln.HitMaterial right) -> bool
+~override Kiln.HitMaterial.Equals(object obj) -> bool

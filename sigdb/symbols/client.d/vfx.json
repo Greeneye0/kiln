@@ -113,6 +113,33 @@
     },
     "caps/vfx.init_state": {
       "min_votes": 1
+    },
+    "vfx/pool.live": {
+      "min_votes": 1
+    },
+    "vfx/pool.peak": {
+      "min_votes": 1
+    },
+    "vfx/pool.chunks": {
+      "min_votes": 1
+    },
+    "vfx/pool.chunk_capacity": {
+      "min_votes": 1
+    },
+    "vfx/scene.instance_capacity": {
+      "min_votes": 1
+    },
+    "vfx/scene.instance_live": {
+      "min_votes": 1
+    },
+    "vfx/scene.sim": {
+      "min_votes": 1
+    },
+    "vfx/sim.capacity": {
+      "min_votes": 1
+    },
+    "vfx/sim.live": {
+      "min_votes": 1
     }
   },
   "symbols": {
@@ -374,6 +401,68 @@
           "pattern": "0F B6 8E {caps/vfx.init_state:d32} 85 C9 74"
         }
       ]
+    },
+    "@vfx/FxPlayAt.insert": {
+      "find": [
+        {
+          "scope": {"symbol": "vfx/FxPlayAt", "size": 128},
+          "pattern": "48 8D 54 24 20 E8 {vfx/FxPool.insert:rel32} 48 8B 54 24 28 48 85 D2"
+        }
+      ]
+    },
+    "@vfx/FxPoolInsert.counts": {
+      "find": [
+        {
+          "scope": {"symbol": "vfx/FxPool.insert", "size": 256},
+          "pattern": "48 FF 43 {vfx/pool.live:d8} 48 8B 4B ?? 48 39 4B {vfx/pool.peak:d8} 48 0F 47 4B"
+        }
+      ]
+    },
+    "@vfx/FxPoolInit.capacity": {
+      "find": [
+        {
+          "pattern": "48 C7 46 {vfx/pool.chunks:d8} 01 00 00 00 48 8B CE 48 89 28 48 89 68 08 48 89 68 10 8B C7 48 89 46 ?? 4C 89 3E 4C 89 6E {vfx/pool.chunk_capacity:d8} 48 C7 46"
+        }
+      ]
+    },
+    "vfx/SceneDestroy": {
+      "find": [
+        {
+          "pattern": "48 8B C4 56 57 48 81 EC E8 00 00 00 48 8B 71 08 48 8B F9 0F B7 CA 48 3B 4F {vfx/scene.instance_capacity:d8} 0F 83"
+        }
+      ]
+    },
+    "@vfx/SceneDestroy.count": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/SceneDestroy",
+            "size": 512
+          },
+          "pattern": "48 89 2B B8 FF FF 00 00 FF 4F {vfx/scene.instance_live:d8}"
+        }
+      ]
+    },
+    "@vfx/SceneSimPool.place": {
+      "find": [
+        {
+          "pattern": "41 80 BD ?? ?? 00 00 00 49 8D BD {vfx/scene.sim:d32} 48 89 45 ?? 75"
+        }
+      ]
+    },
+    "@vfx/SceneSimPool.capacity": {
+      "find": [
+        {
+          "pattern": "48 89 47 ?? 4C 89 77 {vfx/sim.capacity:d8} 4D 85 F6"
+        }
+      ]
+    },
+    "@vfx/SimAlloc.count": {
+      "find": [
+        {
+          "pattern": "89 56 ?? EB ?? 8D 48 FF 48 6B C1 58 42 89 54 00 04 8B 46 ?? 41 89 06 89 56 ?? FF 46 {vfx/sim.live:d8} 0F B6 87"
+        }
+      ]
     }
   },
   "features": {
@@ -445,6 +534,33 @@
         "vfx/render.holder",
         "vfx/holder.scene",
         "vfx/fxc.render"
+      ]
+    },
+    "vfx.usage": {
+      "symbols": [
+        "@vfx/FxPlayAt.insert",
+        "@vfx/FxPoolInsert.counts",
+        "@vfx/FxPoolInit.capacity",
+        "vfx/SceneDestroy",
+        "@vfx/SceneDestroy.count",
+        "@vfx/SceneSimPool.place",
+        "@vfx/SceneSimPool.capacity",
+        "@vfx/SimAlloc.count"
+      ],
+      "constants": [
+        "vfx/render.holder",
+        "vfx/holder.scene",
+        "vfx/fxc.render",
+        "vfx/fxc.pool",
+        "vfx/pool.live",
+        "vfx/pool.peak",
+        "vfx/pool.chunks",
+        "vfx/pool.chunk_capacity",
+        "vfx/scene.instance_capacity",
+        "vfx/scene.instance_live",
+        "vfx/scene.sim",
+        "vfx/sim.capacity",
+        "vfx/sim.live"
       ]
     },
     "caps.vfx.expansion_sites": {

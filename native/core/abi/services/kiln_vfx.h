@@ -145,6 +145,18 @@ typedef struct KilnVfxStatus {
     uint64_t controller;    /* the FxController's address, 0 = none */
 } KilnVfxStatus;
 
+/* Since 0.2.0-dev.33.28: how full three of the game's effect pools are, as the last FxController update read them. None of the
+ * three ends the game when full: the first two start nothing more, the third keeps what matters most to the camera. */
+typedef struct KilnVfxUsage {
+    uint32_t size;          /* set by the caller: sizeof(KilnVfxUsage) */
+    /* effects and sounds game objects and mods play, in the FxController's pool; peak: the game's own, since the world loaded */
+    uint32_t effects, effects_max, effects_peak;
+    /* VFX in the world's scene; peak: the most Kiln has read at an update of this world */
+    uint32_t instances, instances_max, instances_peak;
+    /* ... of those, the ones the graphics card simulates this update; peak as instances_peak */
+    uint32_t simulating, simulating_max, simulating_peak;
+} KilnVfxUsage;
+
 typedef struct KilnVfxApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnVfxStatus* out);
@@ -227,6 +239,16 @@ typedef struct KilnVfxApi {
      * KILN_ERR_UNAVAILABLE: this build
      * cannot move effects (feature vfx.move off; KILN_VFX_HAS_MOVE clear). */
     KilnResult(KILN_CALL* move)(KilnVfx vfx, const KilnVec3* position, const float rotation[4]);
+
+    /* Kept for the members 0.2.0-dev.33.28 adds before the next one (get_param, get_block): NULL where they are not there. */
+    void* reserved_144;
+    void* reserved_152;
+
+    /* ---- how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size covers it ---- */
+    /* Fills all of out but size. KILN_ERR_INVALID_ARGUMENT: out NULL or out->size too small. KILN_ERR_UNAVAILABLE: this build's
+     * pools are not found, no client world, or none has updated for two seconds (a server, the main menu); out is untouched.
+     * A snapshot the update thread keeps: never a read of game memory. Any thread. */
+    KilnResult(KILN_CALL* usage)(KilnVfxUsage* out);
 } KilnVfxApi;
 
 #ifdef __cplusplus

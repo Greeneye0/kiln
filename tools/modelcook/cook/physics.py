@@ -26,6 +26,8 @@ reads a single vertex, and a model that both name is refused rather than one of 
   32 spheres, a capsule counting as two.
 - A chain runs from `rootJoint` (the first joint that swings: its parent stays animated) to `tipJoint` along the
   skeleton, 2 to 8 joints, no branches.
+- A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's, at
+  most 4 per chain (the game skips them all above that, and reads no capsules).
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -63,6 +65,7 @@ MAX_PHASES = 65535  # the runtime's phase indices are u16
 MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules, after the client expands capsules (client 0xe7360)
 MAX_ID = 2**31 - 1  # Kiln.Blocks' ModelClothBlock.ParticleIds are ints
 CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more overruns it (client 0xe7e30)
+MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3), and capsules are never uploaded
 WELD_M = 1e-6  # welded seam copies agree in bind position within this
 MIN_AREA = 1e-12  # m^2: a triangle at or below it is degenerate (the fabric's rule)
 
@@ -131,11 +134,15 @@ class Chain:
     stiffness: float = CHAIN_DEFAULTS["stiffness"]
     bend_stiffness: float = CHAIN_DEFAULTS["bendStiffness"]
     particle_radius: float = CHAIN_DEFAULTS["particleRadius"]
+    colliders: tuple = ()
     where: str = field(default="", compare=False)
 
     def to_json(self):
-        return {"rootJoint": self.root_joint, "tipJoint": self.tip_joint, "particleMassKg": self.particle_mass_kg, "damping": self.damping,
-                "stiffness": self.stiffness, "bendStiffness": self.bend_stiffness, "particleRadius": self.particle_radius}
+        out = {"rootJoint": self.root_joint, "tipJoint": self.tip_joint, "particleMassKg": self.particle_mass_kg, "damping": self.damping,
+               "stiffness": self.stiffness, "bendStiffness": self.bend_stiffness, "particleRadius": self.particle_radius}
+        if self.colliders:  # left out when there are none, as before there were any
+            out["colliders"] = [c.to_json() for c in self.colliders]
+        return out
 
 
 @dataclass(frozen=True)
@@ -338,8 +345,22 @@ def parse_cloth(v, where):
                  colliders=cols, where=where)
 
 
+def parse_chain_colliders(v, where):
+    if not isinstance(v, list):
+        raise PhysicsError(f"{where}: a list of spheres")
+    out = []
+    for i, c in enumerate(v):
+        at = f"{where}[{i}]"
+        if isinstance(c, dict) and c.get("type") == "capsule":
+            raise PhysicsError(f"{at}.type: a chain collides with spheres only, the game reads no capsule for it: use two or more spheres")
+        out.append(parse_collider(c, at))
+    if len(out) > MAX_CHAIN_SPHERES:
+        raise PhysicsError(f"{where}: {len(out)} spheres: a chain has at most {MAX_CHAIN_SPHERES} (the game skips all of a chain's colliders above that)")
+    return tuple(out)
+
+
 def parse_chain(v, where):
-    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius"), ("rootJoint", "tipJoint"))
+    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders"), ("rootJoint", "tipJoint"))
     root, tip = _name(v["rootJoint"], _at(where, "rootJoint")), _name(v["tipJoint"], _at(where, "tipJoint"))
     if root == tip:
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
@@ -349,6 +370,7 @@ def parse_chain(v, where):
                  stiffness=_num(v.get("stiffness", CHAIN_DEFAULTS["stiffness"]), _at(where, "stiffness"), CHAIN_STIFFNESS),
                  bend_stiffness=_num(v.get("bendStiffness", CHAIN_DEFAULTS["bendStiffness"]), _at(where, "bendStiffness"), CHAIN_BEND),
                  particle_radius=_num(v.get("particleRadius", CHAIN_DEFAULTS["particleRadius"]), _at(where, "particleRadius"), CHAIN_RADIUS),
+                 colliders=parse_chain_colliders(v.get("colliders", []), _at(where, "colliders")),
                  where=where)
 
 
@@ -417,7 +439,8 @@ def merge(*parts):
 # cook is refused, never cooked at run time). Every value with its kind: i<int>; d<IEEE-754 bits of the double, 16 hex digits>; s<UTF-8 byte
 # count>:<bytes>; n; null, l<count>[<items>]. A model is l2[cloth, chains]; a cloth entry l9[mesh, primitive, particleIds|n, pin, massKg,
 # gravity, damping, stiffness, colliders]; a sphere l6[s"sphere", x, y, z, radius, joint|n]; a capsule l3[s"capsule", end a, end b], an end
-# l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius].
+# l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius], and l8
+# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any.
 
 SPEC = "kiln-physics-1;"
 
@@ -450,7 +473,8 @@ def spec_bytes(mp):
     cloth = [[c.mesh, c.primitive, list(c.particle_ids) if c.particle_ids is not None else None, list(c.pin), c.mass_kg, c.gravity, c.damping, c.stiffness,
               [["sphere"] + _sphere_spec(x) if isinstance(x, Sphere) else ["capsule", _sphere_spec(x.a), _sphere_spec(x.b)] for x in c.colliders]]
              for c in mp.cloth]
-    chains = [[c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius] for c in mp.chains]
+    chains = [[c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius]
+              + ([[_sphere_spec(x) for x in c.colliders]] if c.colliders else []) for c in mp.chains]
     out = bytearray(SPEC.encode())
     _spec([cloth, chains], out)
     return bytes(out)

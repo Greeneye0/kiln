@@ -372,6 +372,35 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
 - See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
 
+## A thing in the hand for a few seconds
+
+Showing an item in a player's hand for a moment (an apple held out to a horse) is an override with an end the mod gives it
+itself. Nothing in the inventory changes, and the weapon is back as soon as the override is cleared.
+
+```csharp
+private readonly Dictionary<EntityId, int> offers = [];
+
+private async Task Offer(EntityId player, ItemId treat)
+{
+    if (!Visuals.Available) return;
+    var mine = offers.GetValueOrDefault(player) + 1;
+    offers[player] = mine;
+    Visuals.Set(player, VisualOverride.Show(VisualSlot.MainHand, treat, priority: 100, flags: VisualOverrideFlags.ApplyWhenEmpty));
+    await Task.Delay(TimeSpan.FromSeconds(3));                                // comes back on the tick thread
+    if (offers[player] == mine) Visuals.Clear(player, VisualSlot.MainHand);   // not when a newer offer took over
+}
+```
+
+- Everyone sees it, a game without Kiln too (what is in the hand is a server entity). What the player hits with is still
+  their own weapon.
+- The weapon comes back when the mod clears the override, when the mod unloads and when the player leaves. A death or a
+  teleport does not end it: the mod's end time does.
+- The item needs a model for the hand. Weapons, tools, shields and torches have one. Most foods and materials have only an
+  icon and a model on the ground, and leave the hand empty: give the mod an item of one of those classes with the model it
+  should show ([item blocks](../modding/item-blocks.md)).
+- Not while sitting, riding, sleeping, climbing, gliding or swimming: the game draws nothing in the hand then, whatever
+  is set.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and

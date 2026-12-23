@@ -43,9 +43,9 @@ uint64_t make_group(uint32_t root_target, uint32_t target, uint32_t impact) {
 }
 
 void test_abi_layout() {
-    static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent size must stay 144 bytes");
+    static_assert(sizeof(KilnCombatEvent) == 152, "KilnCombatEvent only grows at its end");
     static_assert(offsetof(KilnCombatEvent, program_id) == 140, "program_id must sit at offset 140");
-    CHECK(sizeof(KilnCombatEvent) == 144);
+    CHECK(sizeof(KilnCombatEvent) == 152);
     CHECK(offsetof(KilnCombatEvent, program_id) == 140);
 }
 

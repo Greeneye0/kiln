@@ -100,6 +100,10 @@ PHYSICS_LAYOUTS = {
                                                 "particleRadius": (0x58, "keen::uint16"), "bendStiffnessTipScale": (0x5a, "keen::uint8"), "gravityScale": (0x5b, "keen::uint8"),
                                                 "angleLimitCos": (0x5c, "keen::StaticArray<keen::uint16,7>"), "count": (0x6a, "keen::uint16")}),
         "keen::Matrix43": (64, {"rot": (0x0, "keen::Matrix33"), "pos": (0x30, "keen::Vector3")}),
+        "keen::RenderModelColliderData": (20, {"hasSkinning": (0x0, "keen::bool"), "spheres": (0x4, "keen::BlobArray<keen::RenderClothColliderSphere>"),
+                                               "capsules": (0xc, "keen::BlobArray<keen::RenderClothColliderCapsule>")}),
+        "keen::RenderClothColliderSphere": (24, {"center": (0x0, "keen::float3"), "radius": (0xc, "keen::float32"), "skinningData": (0x10, "keen::RenderClothColliderSkinningData")}),
+        "keen::RenderClothColliderSkinningData": (8, {"jointIndices": (0x0, "keen::StaticArray<keen::uint8,4>"), "jointWeights": (0x4, "keen::StaticArray<keen::uint8,4>")}),
     },
 }
 

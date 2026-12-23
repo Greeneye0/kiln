@@ -135,6 +135,10 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
     public bool Involves(EntityId entity) => !entity.IsNone && (Target == entity || Part == entity || Attacker == entity || Source == entity);
 
     private int _amount;
+    private uint _materialA, _materialB;
+    // the two words of the hit's record as handlers leave them (OnEvents writes them back)
+    internal uint MaterialA => _materialA;
+    internal uint MaterialB => _materialB;
 
     // A creature floor reserves its share of the remaining health at Lowest. A later handler may give
     // points back by reducing or canceling this hit, but cannot spend the other pending hits' shares.
@@ -158,6 +162,8 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
         IsPlayer = e.IsPlayer != 0;
         ImpactId = e.ImpactId;
         ProgramId = e.ProgramId;
+        _materialA = e.MaterialA;
+        _materialB = e.MaterialB;
         OwnerPlayer = Combat.ResolveOwnerPlayer(Attacker, Source, ImpactId);
         Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
         Step = e.Step;
@@ -231,6 +237,26 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
     public WorldPosition Position { get; }
     /// <summary>Sim step in which the engine produced the hit.</summary>
     public ulong Step { get; }
+
+    /// <summary>What was hit, as the game sees it: armour, flesh, leather, wood. The game picks the hit's sound and sparks
+    /// by it (together with <see cref="SourceMaterial"/>), on every player's game. A creature's is its template's (or the
+    /// hit part's); a player's is that of the chest armour they are seen in (leather without one), or of the shield or
+    /// weapon that blocked. Null when not known (<see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>
+    /// hits and heals that are no hit carry none). Write it before the hit applies to change its sound and sparks: <c>e.TargetMaterial =
+    /// HitMaterial.PlateArmour;</c>. It changes nothing about the damage. Since 0.2.0-dev.33.28.</summary>
+    public HitMaterial? TargetMaterial
+    {
+        get => HitMaterial.FromId(_materialB);
+        set => _materialB = value?.Id ?? 0;
+    }
+
+    /// <summary>What hit: the material of the weapon, claw or arrow, the other half of what the game picks the hit's sound
+    /// and sparks by. Null when not known. Writable like <see cref="TargetMaterial"/>. Since 0.2.0-dev.33.28.</summary>
+    public HitMaterial? SourceMaterial
+    {
+        get => HitMaterial.FromId(_materialA);
+        set => _materialA = value?.Id ?? 0;
+    }
 }
 
 /// <summary>An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent +
@@ -515,6 +541,8 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
         Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
         Step = e.Step;
         RawLethal = e.Lethal != 0;
+        TargetMaterial = HitMaterial.FromId(e.MaterialB);
+        SourceMaterial = HitMaterial.FromId(e.MaterialA);
         Reaction = (HitReaction)e.Reaction;
         PushBack = e.PushBack;
         AttackCategory = e.AttackCategory;
@@ -569,6 +597,13 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
     public int HealthMax { get; }
     /// <summary>The engine's hit flags of the hit.</summary>
     public HitFlags Flags { get; }
+    /// <summary>What was hit, as the game sees it: <c>if (e.TargetMaterial?.IsArmour == true) // sparks, else dust</c>. The
+    /// material the hit's sound and sparks went by (<see cref="PendingHitEvent.TargetMaterial"/>); null when not known
+    /// (a <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit). Since 0.2.0-dev.33.28.</summary>
+    public HitMaterial? TargetMaterial { get; }
+    /// <summary>What hit: the material of the weapon, claw or arrow (<see cref="PendingHitEvent.SourceMaterial"/>); null
+    /// when not known. Since 0.2.0-dev.33.28.</summary>
+    public HitMaterial? SourceMaterial { get; }
     /// <summary>This hit took the target from above 0 to 0 or below.</summary>
     public bool KillingBlow => (Flags & HitFlags.KillingBlow) != 0;
     /// <summary>Where the hit came from: the engine or a <see cref="Combat"/> call.</summary>

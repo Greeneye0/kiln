@@ -129,6 +129,16 @@ public:
             if (kv.second.instance == instance && !kv.second.dead) set_parameter(kv.second, hash, type, data, size);
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
     }
+    // the fake's pools: every live entry is one effect, those with an instance are in the scene and simulate
+    bool usage(void*, PoolUse* out) override {
+        uint32_t live = 0, instances = 0;
+        for (const auto& kv : fx_)
+            if (!kv.second.dead) ++live, instances += kv.second.instance ? 1 : 0;
+        peak_ = std::max(peak_, live);
+        *out = PoolUse{live, 8192, peak_, instances, 8192, instances, 1024};
+        return true;
+    }
+    uint32_t peak_ = 0;
     bool can_move() const override { return can_move_; }
     void set_transform(const Frame&, uint32_t instance, const WorldTransform& t) override {
         last_move_instance = instance;

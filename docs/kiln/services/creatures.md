@@ -117,6 +117,40 @@ through the game's own max-health modifier (vanilla players see it), never lower
 health's share and follows the creature's level and the player count; `ReleaseMaxHealth` ends it. Session only. Details
 and a recipe for a guarding companion as strong as its owner: [combat.md "Maximum health"](combat.md#maximum-health-since-020-dev3211).
 
+## The size of one creature
+
+`CreatureRef.Scale` resizes one creature, not its whole kind:
+
+```csharp
+void GiveSize(EntityId entity)
+{
+    if (!Capabilities.Is("kiln.creatures") || !Capabilities.Is("kiln.saves")) return;
+    float size = 0.94f + 0.12f * Random.Shared.NextSingle();        // 94 % to 106 %
+    Creatures.Of(entity).Scale = size;                              // this mod's layer: unloading the mod takes it back
+    EntityData.Set(entity, "size", new HorseSize { Scale = size });  // Kiln.Saves keeps the number; set it again on load
+}
+
+public sealed class HorseSize { public float Scale { get; set; } }
+```
+
+What goes with it and what does not (read in the game's code; most of it nobody has compared by eye):
+
+| | Goes with the scale? |
+|---|---|
+| The drawn body | Yes |
+| Feet and hooves on uneven ground | Yes |
+| A rider on a named point (`AttachmentTarget.Point`, `InheritScale: false`) | The point moves with the body and the rider keeps their own size. The seat offset is in metres: convert it once with `point.OffsetMetres(scale)` |
+| A rider on the root (`AttachmentTarget.Root`, `InheritScale: true`) | The rider is resized with the creature, and the offset is not: multiply it yourself |
+| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes |
+| The shape it walks and climbs steps with | No: the creature type's |
+| Name plate and health bar | No: at the usual height |
+| A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
+| Saving the world | No: the game loads the creature at its usual size. Set it again |
+| A player who joins later | Should: the scale is part of the creature the server sends. Not checked with a second client |
+
+Within a few percent these differences are small: at 106 % a hit at the very edge of the body can miss by a few
+centimetres. For a creature that has to be much larger, expect them to show.
+
 ## Private template settings (`CreatureRef.Ai`)
 
 The engine reads template components (`Enemy01BehaviorState` 2,520 B, `EnemyArsenalReference`, `Aggro`,

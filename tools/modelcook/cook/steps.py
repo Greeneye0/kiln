@@ -200,6 +200,21 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
             "instances": instances}
 
 
+def _chain_collider(chain, target, swinging):
+    """One chain's keen::RenderModelColliderData: its spheres in the bind pose, written as a cloth's. swinging: {skeleton joint: the chain that
+    swings it} of the model: the game moves a sphere with its joint's animated pose, so one on a swinging joint would stay behind."""
+    if not chain.colliders:
+        return dict(CH.EMPTY_COLLIDER)
+    for i, x in enumerate(chain.colliders):
+        j = joint_index(target, x.joint) if x.joint is not None else None
+        if j in swinging:
+            raise StepError(f"{chain.where}.colliders[{i}].joint: joint {x.joint!r} swings in {swinging[j]}: a sphere follows its joint's animated "
+                            "pose, not the swing. Name a joint that does not swing (the one the chain hangs from)")
+    spheres = [{"center": FB._v3(FB.to_game((x.x, x.y, x.z))), "radius": x.radius,
+                "skinningData": _collider_skin(target, x.joint, f"{chain.where}.colliders[{i}]")} for i, x in enumerate(chain.colliders)]
+    return {"hasSkinning": True, "spheres": spheres, "capsules": []}
+
+
 def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0)):
     """The cloth of a model step: its RenderClothMesh per entry, its colliders, which primitives they are (rendermodel.cloth_block). doc: LOD 0's glTF,
     bound; lod0: its prepared primitives (game space). swinging: {skeleton joint: the chain that swings it} of the same model: a cloth vertex may
@@ -271,10 +286,11 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
                                 "animation in this version (the game simulates it); take its channels out of the clip")
         smap, index = CH.palette(lods, plan)
         data, report = CH.chain_data(plan, target, index, mod, physics.model)
+        swinging = {j: c.where for c, path, _ in plan.chains for j in path}
+        data["chainColliders"] = [_chain_collider(c, target, swinging) for c, _, _ in plan.chains]
     except CH.ChainError as e:
         raise StepError(str(e)) from e
     ordinary = smap[:len(smap) - len(plan.simulated)]
-    swinging = {j: c.where for c, path, _ in plan.chains for j in path}
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging}
 
 
@@ -340,7 +356,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             p["material_slot"] = slot_for(prim)
             lod.append(p)
         lods.append(lod)
-    SK.check_limits(lods, pixel_sizes, materials)
+    SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None)
     name = name or Path(gltf_files[0]).stem
     morphs = []
     if target is not None:

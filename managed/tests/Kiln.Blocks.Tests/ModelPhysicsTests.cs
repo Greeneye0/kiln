@@ -58,6 +58,35 @@ public sealed class ModelPhysicsTests : IDisposable
         Assert.NotEqual(FullHash, NpcPhysics.SpecHash(Typed() with { Chains = [new ModelChainBlock { RootJoint = "zöpf_0", TipJoint = "zöpf_2", ParticleRadius = 0.03 }] }));
     }
 
+    // The same request the cook's test hashes (tools/modelcook/tests/test_chains.py): a chain with spheres is another request,
+    // one without is written as before chains had any.
+    [Fact]
+    public void A_chains_spheres_are_part_of_the_request_and_at_most_four_spheres_on_joints()
+    {
+        var ball = new ClothSphereBlock(0.2, 1.4, 0.1, 0.12, "spine");
+        BodyBlock Body(params ClothColliderBlock[] spheres) => new() { Model = "m.gltf", Chains = [new ModelChainBlock { RootJoint = "a", TipJoint = "b", Colliders = spheres }] };
+        const string json = """
+            { "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b",
+              "colliders": [ { "type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine" } ] } ] }
+            """;
+        Assert.Equal(NpcPhysics.SpecBytes(Body(ball)), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(json)));
+        var text = System.Text.Encoding.UTF8.GetString(NpcPhysics.SpecBytes(Body(ball))!);
+        Assert.Contains("l8[", text);
+        Assert.Contains("l7[", System.Text.Encoding.UTF8.GetString(NpcPhysics.SpecBytes(Body())!));
+        Assert.DoesNotContain("l8[", System.Text.Encoding.UTF8.GetString(NpcPhysics.SpecBytes(Body())!));
+
+        var ctx = new BlockContext(Mod("m"), "pendant");
+        NpcPhysics.Check(ctx, Body(ball, ball, ball, ball), "body");
+        foreach (var (bad, field) in new (ClothColliderBlock[], string)[]
+        {
+            ([ball, ball, ball, ball, ball], "body.chains[0].colliders"),
+            ([new ClothCapsuleBlock(ball, ball with { Y = 1 })], "body.chains[0].colliders[0].type"),
+            ([ball with { Joint = null }], "body.chains[0].colliders[0].joint"),
+            ([ball with { Radius = 0 }], "body.chains[0].colliders[0].radius"),
+        })
+            Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
+    }
+
     [Fact]
     public void The_json_form_round_trips_and_names_each_collider_by_type()
     {

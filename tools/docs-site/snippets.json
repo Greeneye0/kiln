@@ -29,6 +29,12 @@
       "2": { "wrap": "members" },
       "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
+    "docs/kiln/services/combat.md": { "cover": "listed", "fences": {
+      "8": { "wrap": "members", "stubs": ["HashSet<EntityId> barded"] }
+    } },
+    "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
+      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
+    } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" } } },
@@ -367,13 +373,15 @@
     } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/services/creatures.md": { "cover": "listed", "fences": { "2": { "wrap": "members" } } },
     "docs/kiln/services/visuals.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player", "ItemId helmItem", "ItemId dyeItem", "ItemId swordItem", "ItemId gliderItem"] },
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
       "3": { "wrap": "method", "stubs": ["ItemId chestItem"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
       "5": { "wrap": "file" },
-      "6": { "wrap": "method", "stubs": ["EntityId player"] }
+      "6": { "wrap": "method", "stubs": ["EntityId player"] },
+      "7": { "wrap": "members" }
     } },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },

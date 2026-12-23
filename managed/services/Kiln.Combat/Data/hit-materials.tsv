@@ -1,0 +1,279 @@
+# The game's hit materials (keen::MaterialFeedbackId): id, the game's word, a name for players, armour (1/0).
+# Made by tools/kfc: kfc.py hit-materials, from client 27410447, data svn=1326332.
+1adb0ab2	ancient_construct_heavy_shield_on_pushback	Ancient construct heavy shield on pushback	0
+ff60a7a1	armor_ancient	Ancient	0
+ce755219	armor_bat	Bat	0
+7611fc79	armor_catdeer	Catdeer	0
+f314a8b7	armor_critter	Critter	0
+66bd5f4d	armor_flesh	Flesh	0
+957d2e9e	armor_flesh	Flesh	0
+12bf75ed	armor_fogger	Fogger	0
+58d63e14	armor_fogger_armored	Armoured fogger	1
+711d1b9a	armor_fogger_armored_shield	Armoured fogger shield	1
+22e6311a	armor_fogger_depleted_shield	Fogger depleted shield	0
+147c5447	armor_fogger_heavy	Fogger heavy	0
+292c445f	armor_leather	Leather	0
+a1e631dc	armor_midboss_01	Midboss 01	0
+12442d75	armor_plague	Plague	0
+8c53e584	armor_plate	Plate armour	1
+b71a8426	armor_plate	Plate armour	1
+47cfee75	armor_scavenger_heavy_mage	Scavenger heavy mage	0
+0dc2430c	armor_scavenger_melee	Scavenger melee	0
+2dc0d7ff	armor_scavenger_weakling_shielded	Scavenger weakling shielded	0
+ffa2e1bd	armor_skeleton	Skeleton	0
+57ab2043	armor_spiderant	Spiderant	0
+89390320	armor_stinger	Stinger	0
+4a4e0c28	armor_tamed_pet_cat	Tamed pet cat	0
+ddd1ed91	armor_tamed_pet_dog	Tamed pet dog	0
+6d2c28b4	armor_tamed_pet_panda	Tamed pet panda	0
+aa186e64	armor_tamed_pet_piglet	Tamed pet piglet	0
+8fc4475c	armor_training_dummy	Training dummy	0
+18fbab36	armor_vukah	Vukah	0
+88154c22	armor_vukah_shaman	Vukah shaman	0
+376a2189	blizzard	Blizzard	0
+3dadafa1	building_bone	Bone	0
+a75b1436	building_carpet_red	Carpet red	0
+9ad2c42c	building_roof_shingles	Roof shingles	0
+bff59721	building_roof_shingles	Roof shingles	0
+498f365c	building_roof_straw	Roof straw	0
+77eaf3a4	enemy_weapon_bat_bite	Enemy weapon bat bite	0
+4198f14c	enemy_weapon_crab_projectile	Enemy weapon crab projectile	0
+57cf4250	enemy_weapon_critter_claw	Enemy weapon critter claw	0
+dd4cb163	enemy_weapon_critter_claw	Enemy weapon critter claw	0
+fa489edb	enemy_weapon_critter_claw	Enemy weapon critter claw	0
+97da6f3d	enemy_weapon_fogger_tentacle	Enemy weapon fogger tentacle	0
+3defd206	enemy_weapon_midboss_01	Enemy weapon midboss 01	0
+eca09b22	enemy_weapon_plague	Enemy weapon plague	0
+a7f695f6	enemy_weapon_vulture_claw	Enemy weapon vulture claw	0
+52a50bd4	explosion_damage	Explosion damage	0
+41b794ec	magic_damage_acid	Magic damage acid	0
+56227f0a	magic_heal	Magic heal	0
+4012c7f5	magic_heal_beam	Magic heal beam	0
+11496e1e	material_dirt	Dirt	0
+2080b7fa	material_dirt	Dirt	0
+231e9ae5	material_dirt	Dirt	0
+2c50fa86	material_dirt	Dirt	0
+2f2607aa	material_dirt	Dirt	0
+3259d453	material_dirt	Dirt	0
+4f1b4617	material_dirt	Dirt	0
+58b212f2	material_dirt	Dirt	0
+6490dc5c	material_dirt	Dirt	0
+794ff6f7	material_dirt	Dirt	0
+8118d198	material_dirt	Dirt	0
+812d2c82	material_dirt	Dirt	0
+8da43234	material_dirt	Dirt	0
+8dc813a3	material_dirt	Dirt	0
+8f8dcf01	material_dirt	Dirt	0
+94fb738a	material_dirt	Dirt	0
+95fcfe4a	material_dirt	Dirt	0
+a3d9c34e	material_dirt	Dirt	0
+a9f04bda	material_dirt	Dirt	0
+abb17808	material_dirt	Dirt	0
+b42f3d40	material_dirt	Dirt	0
+b7a914b9	material_dirt	Dirt	0
+c0468942	material_dirt	Dirt	0
+c123d9cd	material_dirt	Dirt	0
+c2357c72	material_dirt	Dirt	0
+c3bdcba9	material_dirt	Dirt	0
+c926e14e	material_dirt	Dirt	0
+c9693124	material_dirt	Dirt	0
+d42a6eb7	material_dirt	Dirt	0
+d6d29d6e	material_dirt	Dirt	0
+d7ae3413	material_dirt	Dirt	0
+dae0b619	material_dirt	Dirt	0
+deb49416	material_dirt	Dirt	0
+e043bb48	material_dirt	Dirt	0
+ea69867f	material_dirt	Dirt	0
+ef804f72	material_dirt	Dirt	0
+f165dbd5	material_dirt	Dirt	0
+f4c1d238	material_dirt	Dirt	0
+f69dc518	material_dirt	Dirt	0
+f9b22b0d	material_dirt	Dirt	0
+6b304a6d	material_ice	Ice	0
+984cb5ab	material_wetland_fogslime	Wetland fogslime	0
+09078128	material_wood	Wood	0
+118852a3	material_wood	Wood	0
+366e38da	material_wood	Wood	0
+66ce0850	material_wood	Wood	0
+827e4a2a	material_wood	Wood	0
+c37860c2	material_wood	Wood	0
+c47e0dcd	player_armor_chainmail	Chain mail	1
+a41bcfa6	player_armor_cloth	Cloth armour	0
+0f59e727	player_armor_leather	Leather armour	0
+d033e9e6	player_armor_plate	Plate armour	1
+855ed4ae	player_shield_metal	Player shield metal	0
+e15c7653	player_shield_ward	Player shield ward	0
+e035cb70	player_shield_wood	Player shield wood	0
+c9fc961d	player_spell_magic_shield	Player spell magic shield	0
+5546e7cd	player_tool_woodaxe	Player tool woodaxe	0
+3210d111	player_weapon_skill_bow_projectile	Player weapon skill bow projectile	0
+ab1cd4a0	player_weapon_skill_sword_projectile	Player weapon skill sword projectile	0
+2b6cc455	player_weapon_skill_wand_blunt_projectile	Player weapon skill wand blunt projectile	0
+440a8968	player_weapon_skill_wand_fire_projectile	Player weapon skill wand fire projectile	0
+f18bd992	player_weapon_skill_wand_fog_projectile	Player weapon skill wand fog projectile	0
+fc4037de	player_weapon_skill_wand_ice_projectile	Player weapon skill wand ice projectile	0
+44879c9a	player_weapon_skill_wand_lightning_projectile	Player weapon skill wand lightning projectile	0
+ba5e4f81	player_weapon_spell_bone_channel_projectile	Player weapon spell bone channel projectile	0
+69b237be	projectile_ancient_construct_beam	Projectile ancient construct beam	0
+85a2488f	projectile_ancient_construct_charged_attack	Projectile ancient construct charged attack	0
+31815ff6	projectile_ancient_construct_eye_laser_projectile	Projectile ancient construct eye laser projectile	0
+56560a30	projectile_arrow_fire	Projectile arrow fire	0
+b70b34e1	projectile_arrow_ice	Projectile arrow ice	0
+0f3c411f	projectile_arrow_lightning	Projectile arrow lightning	0
+f1e2243d	projectile_arrow_stun	Projectile arrow stun	0
+0290264a	projectile_arrow_wood	Projectile arrow wood	0
+4fa93554	projectile_arrow_wood	Projectile arrow wood	0
+78088958	projectile_arrow_wood	Projectile arrow wood	0
+ca28f094	projectile_arrow_wood	Projectile arrow wood	0
+d870ca8d	projectile_arrow_wood	Projectile arrow wood	0
+ece3caf9	projectile_arrow_wood	Projectile arrow wood	0
+9d20ea60	projectile_fogger_black_knight_fog_slash	Projectile fogger black knight fog slash	0
+a11b6ade	projectile_scavenger_heavy_whirlwind_rage	Projectile scavenger heavy whirlwind rage	0
+02d34d62	projectile_stinger	Projectile stinger	0
+6570f534	projectile_stinger_poison	Projectile stinger poison	0
+8971c6a6	prop_ancient	Ancient	0
+c6780400	prop_bamboo	Bamboo	0
+bdad6564	prop_beehive	Beehive	0
+6954385e	prop_bone	Bone	0
+39c6828b	prop_bone_crystal	Bone crystal	0
+b61509cd	prop_book	Book	0
+4136cbe1	prop_christmas_present	Christmas present	0
+c588c153	prop_critter_egg	Critter egg	0
+71e6acc4	prop_dirt_default	Dirt default	0
+43ec561f	prop_drak_heavy_obsidian	Drak heavy obsidian	0
+376bb4a4	prop_fabric	Fabric	0
+b163d6e2	prop_fibre	Fibre	0
+889de5df	prop_flame_altar	Flame altar	0
+4bd70781	prop_fogger_spore	Fogger spore	0
+2edb08c4	prop_gingerbread_house	Gingerbread house	0
+6190b5bc	prop_glass	Glass	0
+64531740	prop_glass	Glass	0
+ee95cfde	prop_glass	Glass	0
+f3d5bfd6	prop_glass	Glass	0
+b684ab55	prop_glass_fabric	Glass fabric	0
+51422258	prop_metal	Metal	0
+ec3d1ecc	prop_metal	Metal	0
+fb97f7ac	prop_metal	Metal	0
+f34ac9dc	prop_mushroom	Mushroom	0
+fb06fa31	prop_pottery	Pottery	0
+625db6a6	prop_pottery_cairns	Pottery cairns	0
+30c2863b	prop_pumpkin	Pumpkin	0
+cb6f7705	prop_resin	Resin	0
+c665567d	prop_shell	Shell	0
+6a4a0dfb	prop_snow	Snow	0
+c65ac313	prop_spider_egg	Spider egg	0
+7adcc6fb	prop_stone	Stone	0
+e3f9f6af	prop_stone	Stone	0
+ec581867	prop_straw	Straw	0
+16626133	prop_trap	Trap	0
+920981fa	prop_tree_juice	Tree juice	0
+f8229fcc	prop_tree_juice	Tree juice	0
+e8125eb1	prop_vegetation	Vegetation	0
+7938cfde	prop_vegetation_twigs	Vegetation twigs	0
+513ea21e	prop_wood	Wood	0
+ac04e344	prop_wood	Wood	0
+8f6ce3d4	prop_wood_explosive_barrel	Wood explosive barrel	0
+b45e4b03	prop_wood_frozen	Wood frozen	0
+d7d3e203	rain	Rain	0
+8d2686d9	skeleton_unarmored	Bare bone	0
+799e3ca9	skill_counterstrike_fire	Skill counterstrike fire	0
+e6ec0ef5	snow	Snow	0
+36016ac5	terraforming_snowmelter	Terraforming snowmelter	0
+ec224b57	terraforming_snowmelter_beam	Terraforming snowmelter beam	0
+dc38fe4b	terrain_bone_debris	Bone debris	0
+a410cab4	terrain_bone_fossil	Bone fossil	0
+86271a98	terrain_cairn_crystal	Cairn crystal	0
+d321b026	terrain_cairnplasma	Cairnplasma	0
+02fc6f70	terrain_default	Default	0
+8a61be09	terrain_fog_nest	Fog nest	0
+959825a4	terrain_fogessence	Fogessence	0
+a93dd473	terrain_gold_coin	Gold coin	0
+ef491a53	terrain_lava	Lava	0
+94fde002	terrain_mud	Mud	0
+6309c1b1	terrain_mud_fog	Mud fog	0
+a5eef3d7	terrain_snow	Snow	0
+01a9151f	terrain_stone	Stone	0
+23afaf27	terrain_stone	Stone	0
+2c71223e	terrain_stone	Stone	0
+31b7c731	terrain_stone	Stone	0
+3289d8b0	terrain_stone	Stone	0
+37b0e394	terrain_stone	Stone	0
+3aa77120	terrain_stone	Stone	0
+3c5a5c71	terrain_stone	Stone	0
+3e2a9cf9	terrain_stone	Stone	0
+4112b129	terrain_stone	Stone	0
+4412abbb	terrain_stone	Stone	0
+44d8d54e	terrain_stone	Stone	0
+47702f07	terrain_stone	Stone	0
+4e83d78e	terrain_stone	Stone	0
+5dd088c9	terrain_stone	Stone	0
+5ed2eef5	terrain_stone	Stone	0
+74eec937	terrain_stone	Stone	0
+7508c90c	terrain_stone	Stone	0
+871a55d6	terrain_stone	Stone	0
+897f2937	terrain_stone	Stone	0
+9cfd9671	terrain_stone	Stone	0
+bb13decf	terrain_stone	Stone	0
+c63517fc	terrain_stone	Stone	0
+cb57307c	terrain_stone	Stone	0
+ccc96cd3	terrain_stone	Stone	0
+d272c313	terrain_stone	Stone	0
+d5ebce1f	terrain_stone	Stone	0
+d714782c	terrain_stone	Stone	0
+eb384914	terrain_stone	Stone	0
+f3987c1a	terrain_stone	Stone	0
+f3c816dc	terrain_stone	Stone	0
+fa9c8363	terrain_stone	Stone	0
+fbc833fb	terrain_stone	Stone	0
+062a5824	terrain_tar	Tar	0
+69ff9049	terrain_water	Water	0
+91681084	tool_channelwater	Channelwater	0
+b1f55379	tool_hookshot	Hookshot	0
+071441c3	tool_overgrowth	Overgrowth	0
+c9ba5e26	tool_overgrowth	Overgrowth	0
+3d39b008	tool_pickaxe	Pickaxe	0
+c47cd7be	tool_pickaxe_specialability	Pickaxe specialability	0
+53e299b6	tool_sieve	Sieve	0
+e24987db	trap_laser_ancients	Trap laser ancients	0
+ea6676a5	trap_laser_hollow_hall	Trap laser hollow hall	0
+d741dc54	trap_spiketrap	Trap spiketrap	0
+eeba3a34	tree_bamboo	Tree bamboo	0
+9d9e240b	weapon_bat_frost_whirlwind	Bat frost whirlwind	0
+45db0dbb	weapon_bat_scream	Bat scream	0
+1bfcab66	weapon_blade	Blade	0
+8f60ae6e	weapon_blunt	Blunt	0
+f9f0243a	weapon_blunt	Blunt	0
+102d858e	weapon_blunt_fire	Blunt fire	0
+d199a37b	weapon_enemy_ancient_construct_drill	Enemy ancient construct drill	0
+288bd6be	weapon_enemy_fogger_banshee_projectile	Enemy fogger banshee projectile	0
+e9ac69ea	weapon_enemy_fogger_heavy_mage_sickle	Enemy fogger heavy mage sickle	0
+91b0f69e	weapon_enemy_fogger_heavy_shockwave	Enemy fogger heavy shockwave	0
+3bb38c7c	weapon_enemy_fogger_sporehead_projectile	Enemy fogger sporehead projectile	0
+d8ab7209	weapon_enemy_lizard_elite_hook	Enemy lizard elite hook	0
+d2970f8f	weapon_enemy_lizardmage_slow_projectile	Enemy lizardmage slow projectile	0
+10417ac9	weapon_enemy_scavenger_heavy_desert_harpoon	Enemy scavenger heavy desert harpoon	0
+51ba7a0a	weapon_flying_skull_projectile_player	Flying skull projectile player	0
+08cbe19d	weapon_flying_skull_projectile_skeleton	Flying skull projectile skeleton	0
+77996bc9	weapon_gem_meteoric_descent	Gem meteoric descent	0
+f222edf5	weapon_gem_of_focused_light_default_level_01	Gem of focused light default level 01	0
+95027b55	weapon_gem_of_focused_light_default_level_02	Gem of focused light default level 02	0
+827f43c6	weapon_gem_of_focused_light_default_level_03	Gem of focused light default level 03	0
+254f36e7	weapon_rune	Rune	0
+98e107e2	weapon_scavenger_heavy_tyrant_whip	Scavenger heavy tyrant whip	0
+c125d79d	weapon_scavenger_weakling_projectile_dagger	Scavenger weakling projectile dagger	0
+b7091ffa	weapon_scavenger_weakling_shielded	Scavenger weakling shielded	0
+295f5f08	weapon_skeleton_heavy_terraform	Skeleton heavy terraform	0
+65757296	weapon_skill_be_gone	Skill be gone	0
+3b23ef23	weapon_special	Special	0
+0cdafa89	weapon_spell_firebolt	Spell firebolt	0
+de868853	weapon_spell_shroud_beam	Spell shroud beam	0
+f6398a6f	weapon_unarmed	Unarmed	0
+873c9bf6	weapon_vorgoth_monstrosity	Vorgoth monstrosity	0
+dbd249f1	weapon_wand_bone	Wand bone	0
+9501194c	weapon_wand_fire	Wand fire	0
+432b8845	weapon_wand_fog	Wand fog	0
+a715138c	weapon_wand_ice	Wand ice	0
+69ed931c	weapon_wand_lightning	Wand lightning	0
+2409fcf6	weapon_weapon_gem_aerobatics_shuriken	Weapon gem aerobatics shuriken	0
+dd09c9f8	weapon_wisp_lightning	Wisp lightning	0
+e3361b5b	well_core_plant	Well core plant	0
