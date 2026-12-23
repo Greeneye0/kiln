@@ -9195,7 +9195,7 @@
     },
     "last": {
       "kicker": "前回のプレイ",
-      "world": "ワールド {n}",
+      "world": "ワールドスロット {n}",
       "played": "プレイ: {ago}",
       "joined": "参加: {ago}",
       "joinedServer": "{server} に参加: {ago}",

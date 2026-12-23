@@ -11285,7 +11285,7 @@
     },
     "last": {
       "kicker": "Ostatnio grane",
-      "world": "Świat {n}",
+      "world": "Miejsce świata {n}",
       "played": "Grano: {ago}",
       "joined": "Dołączono: {ago}",
       "joinedServer": "Dołączono do {server}: {ago}",

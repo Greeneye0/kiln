@@ -9486,7 +9486,7 @@
     },
     "last": {
       "kicker": "Dernière partie",
-      "world": "Monde {n}",
+      "world": "Emplacement de monde {n}",
       "played": "Joué : {ago}",
       "joined": "Rejoint : {ago}",
       "joinedServer": "{server} rejoint : {ago}",

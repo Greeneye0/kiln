@@ -9856,7 +9856,7 @@
     },
     "last": {
       "kicker": "Последняя игра",
-      "world": "Мир {n}",
+      "world": "Слот мира {n}",
       "played": "Играли: {ago}",
       "joined": "Подключение: {ago}",
       "joinedServer": "Подключение к {server}: {ago}",

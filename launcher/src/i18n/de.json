@@ -9410,7 +9410,7 @@
     },
     "last": {
       "kicker": "Zuletzt gespielt",
-      "world": "Welt {n}",
+      "world": "Weltplatz {n}",
       "played": "Gespielt: {ago}",
       "joined": "Beigetreten: {ago}",
       "joinedServer": "{server} beigetreten: {ago}",

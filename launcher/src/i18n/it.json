@@ -10765,7 +10765,7 @@
     },
     "last": {
       "kicker": "Ultima partita",
-      "world": "Mondo {n}",
+      "world": "Slot mondo {n}",
       "played": "Giocato: {ago}",
       "joined": "Entrato: {ago}",
       "joinedServer": "Entrato in {server}: {ago}",

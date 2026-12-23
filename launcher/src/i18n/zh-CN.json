@@ -9785,7 +9785,7 @@
     },
     "last": {
       "kicker": "上次游玩",
-      "world": "世界 {n}",
+      "world": "世界槽位 {n}",
       "played": "游玩于 {ago}",
       "joined": "加入于 {ago}",
       "joinedServer": "加入 {server}：{ago}",

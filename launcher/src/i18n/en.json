@@ -11047,7 +11047,7 @@
     },
     "last": {
       "kicker": "Last played",
-      "world": "World {n}",
+      "world": "World slot {n}",
       "played": "Played {ago}",
       "joined": "Joined {ago}",
       "joinedServer": "Joined {server} {ago}",
