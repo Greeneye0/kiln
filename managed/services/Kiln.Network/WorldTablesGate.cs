@@ -75,15 +75,22 @@ internal static unsafe class WorldTablesGate
         return t == null ? EmptyHash : t->TableHash().Text();
     }
 
-    /// <summary>What goes in HELLO and WELCOME.</summary>
+    /// <summary>What goes in a HELLO or WELCOME of one frame.</summary>
     public static Dictionary<string, string> Properties()
     {
-        var d = new Dictionary<string, string>(StringComparer.Ordinal) { [KeyHash] = OwnHash() };
-        var live = Live();
-        if (live.Count > 0) d[KeyIds] = Bounded(live.Select(m => $"{m.Id}={m.Guid}"));
+        var forms = new HandshakeForms();
+        Add(forms);
+        return forms.Framed;
+    }
+
+    public static void Add(HandshakeForms forms)
+    {
+        forms[KeyHash] = OwnHash();
+        var live = Live().Select(m => $"{m.Id}={m.Guid}").ToList();
+        if (live.Count > 0) forms.Set(KeyIds, string.Join(',', live), Bounded(live));
         // Empty is a current peer with no pools. Absent is an older peer that cannot describe them.
-        d[KeyPools] = Bounded(Pools().OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
-        return d;
+        var pools = Pools().OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}").ToList();
+        forms.Set(KeyPools, string.Join(',', pools), Bounded(pools));
     }
 
     /// <summary>The entries joined by commas, within <see cref="MaxValueBytes"/>.</summary>

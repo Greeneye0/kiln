@@ -63,7 +63,7 @@ internal static class BootGate
     }
 
     /// <summary>The fields property's value: count, then as many <c>name=hash</c> pairs (16 hex) as fit.</summary>
-    internal static string EncodeRegistryFields(IReadOnlyDictionary<string, string> fields)
+    internal static string EncodeRegistryFields(IReadOnlyDictionary<string, string> fields, int maxBytes = MaxValueBytes)
     {
         var sb = new StringBuilder("1:").Append(fields.Count).Append(':');
         var first = true;
@@ -71,7 +71,7 @@ internal static class BootGate
         {
             if (hash.Length < HashChars) continue;
             var cost = (first ? 0 : 1) + name.Length + 1 + HashChars;
-            if (sb.Length + cost > MaxValueBytes) break;
+            if (sb.Length + cost > maxBytes) break;
             if (!first) sb.Append(',');
             sb.Append(name).Append('=').Append(hash, 0, HashChars);
             first = false;
@@ -164,7 +164,7 @@ internal static class BootGate
         if (!own.AsSpan(2, 64).SequenceEqual(peer.AsSpan(2, 64)))
         {
             // 0.2.0-dev.32: the registry and field, when both sides sent their fields
-            var ownFields = RegistryFieldsOwn() is { } f ? DecodeRegistryFields(EncodeRegistryFields(f)) : null;
+            var ownFields = RegistryFieldsOwn() is { } f ? DecodeRegistryFields(EncodeRegistryFields(f, int.MaxValue)) : null;
             var names = DifferingFields(ownFields, DecodeRegistryFields(properties.GetValueOrDefault(RegistryFieldsKey)));
             return "The registry boot values differ from this server's" + FieldList(names) + ". Use the server's modpack and settings, then restart the game.";
         }
@@ -256,33 +256,46 @@ internal static class BootGate
         return d;
     }
 
-    /// <summary>What goes in HELLO and WELCOME: nothing without a boot generation, so a process without boot mods sends what it sent
-    /// before.</summary>
+    /// <summary>What goes in a HELLO or WELCOME of one frame: nothing without a boot generation, so a process without boot mods sends
+    /// what it sent before.</summary>
     public static Dictionary<string, string> Properties() => Properties(hello: false);
 
     /// <summary>The same; a HELLO (<paramref name="hello"/>) also carries the registry part's fields (<see cref="RegistryFieldsKey"/>):
     /// only the server compares, so its WELCOME never spends its frame budget (the required mods' list) on them.</summary>
     public static Dictionary<string, string> Properties(bool hello)
     {
+        var forms = new HandshakeForms();
+        Add(forms, hello);
+        return forms.Framed;
+    }
+
+    /// <summary><see cref="Properties(bool)"/> in both forms.</summary>
+    public static void Add(HandshakeForms forms, bool hello)
+    {
         var own = Own();
         var value = Encode(own, out var left);
-        if (left > 0 && Interlocked.Exchange(ref _cutLogged, 1) == 0)
-            NetEngine.Log(LogLevel.Warn, $"boot content: {left} boot mod(s) do not fit the handshake ({MaxValueBytes} bytes): their boot content is not compared at the join");
-        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (value.Length != 0) properties[Key] = value;
-        if (hello && value.Length != 0 && Offer(own, left) is { } offer)
+        if (left > 0)
+            HandshakeNotes.Say(() =>
+            {
+                if (Interlocked.Exchange(ref _cutLogged, 1) == 0)
+                    NetEngine.Log(LogLevel.Warn, $"boot content: {left} boot mod(s) do not fit the handshake ({MaxValueBytes} bytes): their boot content is not compared at the join");
+            });
+        if (value.Length != 0) forms.Set(Key, left > 0 ? Encode(own, out _, int.MaxValue) : value, value);
+        if (hello && value.Length != 0 && SharedOwn(own) is { } shared)
         {
-            properties[PersonalKey] = "1";
-            properties[SharedKey] = offer;
+            var offer = Offered(shared, left, own.Count);
+            var whole = EncodeShared(shared, out _, int.MaxValue);
+            forms.Set(PersonalKey, "1", offer is null ? null : "1");
+            forms.Set(SharedKey, whole, offer);
         }
         if (RegistryOwn() is { } registry)
         {
-            properties[RegistryKey] = registry;
-            if (hello && RegistryFieldsOwn() is { } fields) properties[RegistryFieldsKey] = EncodeRegistryFields(fields);
+            forms[RegistryKey] = registry;
+            if (hello && RegistryFieldsOwn() is { } fields)
+                forms.Set(RegistryFieldsKey, EncodeRegistryFields(fields, int.MaxValue), EncodeRegistryFields(fields));
         }
-        if (ReplayGate.Own() is { } replay) properties[ReplayGate.Key] = replay;  // effect replay at the join (0.2.0-dev.32)
-        if (NetEngine.ReplaySyncOn) properties[ReplayGate.SyncKey] = "1";          // read by a client from WELCOME only
-        return properties;
+        if (ReplayGate.Own(out var wholeReplay) is { } replay) forms.Set(ReplayGate.Key, wholeReplay!, replay);  // effect replay at the join (0.2.0-dev.32)
+        if (NetEngine.ReplaySyncOn) forms[ReplayGate.SyncKey] = "1";          // read by a client from WELCOME only
     }
 
     // ------------------------------------------------------------------------------------------------ personal resource patches (EMBER #11)
@@ -339,19 +352,21 @@ internal static class BootGate
 
     /// <summary>The HELLO's <see cref="SharedKey"/> value: <see cref="Encode"/>'s pairs, <c>+p</c> after a digest whose mod has a personal
     /// patch; <paramref name="left"/>: how many did not fit.</summary>
-    internal static string EncodeShared(IReadOnlyDictionary<string, (string Fp, bool Personal)> shared, out int left) =>
-        Encode(shared.ToDictionary(kv => kv.Key, kv => kv.Value.Personal && kv.Value.Fp != Out ? kv.Value.Fp + PersonalFlag : kv.Value.Fp, StringComparer.Ordinal), out left);
+    internal static string EncodeShared(IReadOnlyDictionary<string, (string Fp, bool Personal)> shared, out int left, int maxBytes = MaxValueBytes) =>
+        Encode(shared.ToDictionary(kv => kv.Key, kv => kv.Value.Personal && kv.Value.Fp != Out ? kv.Value.Fp + PersonalFlag : kv.Value.Fp, StringComparer.Ordinal), out left, maxBytes);
 
-    // The offer: every mod kiln.boot sends, whole, or nothing (an older Kiln.Host, a mod kiln.boot itself could not send, an offer over
-    // MaxValueBytes). The server then compares kiln.boot, personal patches counted.
-    private static string? Offer(IReadOnlyDictionary<string, string> own, int legacyLeft)
+    // The offer in one frame: every mod kiln.boot sends, whole, or nothing (a mod kiln.boot itself could not send there, an offer over
+    // MaxValueBytes). A server that gets only that frame then compares kiln.boot, personal patches counted.
+    private static string? Offered(IReadOnlyDictionary<string, (string Fp, bool Personal)> shared, int legacyLeft, int mods)
     {
-        if (SharedOwn(own) is not { } shared) return null;
         var offer = EncodeShared(shared, out var left);
         if (legacyLeft == 0 && left == 0) return offer;
-        if (Interlocked.Exchange(ref OfferCutLogged, 1) == 0)
-            NetEngine.Log(LogLevel.Warn, $"boot content: the fingerprints without personal resource patches of {own.Count} boot mod(s) do not fit the handshake " +
-                                         $"({MaxValueBytes} bytes): that comparison is not offered, so the server compares boot content with personal resource patches counted");
+        HandshakeNotes.Say(() =>
+        {
+            if (Interlocked.Exchange(ref OfferCutLogged, 1) == 0)
+                NetEngine.Log(LogLevel.Warn, $"boot content: the fingerprints without personal resource patches of {mods} boot mod(s) do not fit the handshake " +
+                                             $"({MaxValueBytes} bytes): that comparison is not offered, so the server compares boot content with personal resource patches counted");
+        });
         return null;
     }
 
@@ -442,16 +457,16 @@ internal static class BootGate
         return lines;
     }
 
-    /// <summary>The property's value: <c>id=fp</c> pairs in ordinal id order, within <see cref="MaxValueBytes"/>; <paramref name="left"/>:
+    /// <summary>The property's value: <c>id=fp</c> pairs in ordinal id order, within <paramref name="maxBytes"/>; <paramref name="left"/>:
     /// how many did not fit. Ids and fingerprints are ASCII, so characters are bytes.</summary>
-    internal static string Encode(IReadOnlyDictionary<string, string> fingerprints, out int left)
+    internal static string Encode(IReadOnlyDictionary<string, string> fingerprints, out int left, int maxBytes = MaxValueBytes)
     {
         var sb = new StringBuilder();
         left = 0;
         foreach (var (id, fp) in fingerprints.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             var cost = (sb.Length > 0 ? 1 : 0) + id.Length + 1 + fp.Length;
-            if (sb.Length + cost > MaxValueBytes)
+            if (sb.Length + cost > maxBytes)
             {
                 left++;
                 continue;

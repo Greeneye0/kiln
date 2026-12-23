@@ -81,17 +81,21 @@ internal static unsafe class PlayerGraphGate
     internal static string Hash(string? h) =>
         h is { Length: 16 } && h.All(Uri.IsHexDigit) ? h.ToLowerInvariant() : GameHash;
 
-    /// <summary>What goes in HELLO and WELCOME.</summary>
+    /// <summary>What goes in a HELLO or WELCOME of one frame.</summary>
     public static Dictionary<string, string> Properties()
     {
-        var d = new Dictionary<string, string>(StringComparer.Ordinal) { [KeyHash] = OwnHash() };
+        var forms = new HandshakeForms();
+        Add(forms);
+        return forms.Framed;
+    }
+
+    public static void Add(HandshakeForms forms)
+    {
+        forms[KeyHash] = OwnHash();
         var live = Live();
-        if (live.Count > 0)
-        {
-            d[KeyStates] = Join(live);
-            d[KeyCount] = live.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-        return d;
+        if (live.Count == 0) return;
+        forms.Set(KeyStates, Join(live, int.MaxValue, int.MaxValue), Join(live));
+        forms[KeyCount] = live.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>Null when a client with these handshake properties serves this server's player graph; else what a player reads.</summary>

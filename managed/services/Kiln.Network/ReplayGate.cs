@@ -54,17 +54,27 @@ internal static partial class ReplayGate
 
     private static int _cutLogged;
 
-    /// <summary>This process's property value, or null when its start has none (an older native service, no stage).</summary>
-    internal static string? Own()
+    /// <summary>This process's property value for one frame, or null when its start has none (an older native service, no stage).</summary>
+    internal static string? Own() => Own(out _);
+
+    /// <summary>The same, and <paramref name="whole"/>: every package, for a handshake that goes in parts and for this side's own
+    /// comparison.</summary>
+    internal static string? Own(out string? whole)
     {
+        whole = null;
         try
         {
-            if (TestSource is { } test) return test() is { } v && Decode(v) is not null ? v : null;
+            if (TestSource is { } test) return test() is { } v && Decode(v) is not null ? whole = v : null;
             if (HostValue() is not { } json) return null;
             using var doc = JsonDocument.Parse(json);
             var value = FromSync(doc.RootElement, out var left);
-            if (left > 0 && Interlocked.Exchange(ref _cutLogged, 1) == 0)
-                NetEngine.Log(LogLevel.Warn, $"effect replay: {left} package(s) do not fit the handshake ({MaxValueBytes} bytes): they are not compared at the join");
+            whole = left > 0 ? FromSync(doc.RootElement, out _, int.MaxValue) : value;
+            if (left > 0)
+                HandshakeNotes.Say(() =>
+                {
+                    if (Interlocked.Exchange(ref _cutLogged, 1) == 0)
+                        NetEngine.Log(LogLevel.Warn, $"effect replay: {left} package(s) do not fit the handshake ({MaxValueBytes} bytes): they are not compared at the join");
+                });
             return value;
         }
         catch (Exception) { return null; }
@@ -72,9 +82,9 @@ internal static partial class ReplayGate
 
     /// <summary>The property's value from the registry's start snapshot's <c>replaySync</c> object
     /// (<c>{"format": 1, "packages": [{"who", "state": "ran"|"replayed"|"failed", "record"}]}</c>): null when it is not one. Whole entries
-    /// within <see cref="MaxValueBytes"/>: a list that does not fit is a prefix of the ordinal order ending in the part <c>+</c>;
+    /// within <paramref name="maxBytes"/>: a list that does not fit is a prefix of the ordinal order ending in the part <c>+</c>;
     /// <paramref name="left"/>: how many did not fit (they are not compared, and the peer knows nothing of them).</summary>
-    internal static string? FromSync(JsonElement sync, out int left)
+    internal static string? FromSync(JsonElement sync, out int left, int maxBytes = MaxValueBytes)
     {
         left = 0;
         if (sync.ValueKind != JsonValueKind.Object ||
@@ -97,7 +107,7 @@ internal static partial class ReplayGate
         }
         var all = new StringBuilder("1:");
         foreach (var (who, code) in rows) all.Append(all.Length > 2 ? "," : "").Append(who).Append('=').Append(code);
-        if (all.Length <= MaxValueBytes) return all.ToString();
+        if (all.Length <= maxBytes) return all.ToString();
         // review-j3c: cut to its budget, a prefix of the ordinal order ending in the marker "+": the peer then knows that a package
         // after the last one listed is not known, never that this side does not have it
         var sb = new StringBuilder("1:");
@@ -105,7 +115,7 @@ internal static partial class ReplayGate
         foreach (var (who, code) in rows)
         {
             var cost = (listed == 0 ? 0 : 1) + who.Length + 1 + code.Length;
-            if (sb.Length + cost > MaxValueBytes - 2) break;
+            if (sb.Length + cost > maxBytes - 2) break;
             if (listed > 0) sb.Append(',');
             sb.Append(who).Append('=').Append(code);
             listed++;
@@ -122,7 +132,7 @@ internal static partial class ReplayGate
     internal static Dictionary<string, Package>? Decode(string? value, out string? cutAfter)
     {
         cutAfter = null;
-        if (value is null || !value.StartsWith("1:", StringComparison.Ordinal) || value.Length > MaxValueBytes) return null;
+        if (value is null || !value.StartsWith("1:", StringComparison.Ordinal)) return null;  // as long as its frame or its whole allowed
         var d = new Dictionary<string, Package>(StringComparer.Ordinal);
         var parts = value[2..].Split(',', StringSplitOptions.RemoveEmptyEntries);
         string? last = null;
@@ -168,8 +178,9 @@ internal static partial class ReplayGate
 
     /// <summary>One sentence per package that one side replays and the other does not (or both replay from different records), for
     /// the player (WELCOME warnings) and the server's log. Empty when either side sent nothing (an older peer) or they agree.
-    /// <paramref name="sync"/>: the server's replay sync is on (the client follows it: a restart applies it).</summary>
-    internal static List<string> Differences(string? server, string? client, bool sync)
+    /// <paramref name="sync"/>: the server's replay sync is on (the client follows it: a restart applies it). <paramref name="all"/>:
+    /// a line for every package (for a WELCOME that can go in parts), not <see cref="MaxLines"/>.</summary>
+    internal static List<string> Differences(string? server, string? client, bool sync, bool all = false)
     {
         var lines = new List<string>();
         var s = Decode(server, out var sCut);
@@ -209,7 +220,7 @@ internal static partial class ReplayGate
             }
             if (lines.Count > count) names.Add(name);
         }
-        return Bounded(lines, names);
+        return all ? lines : Bounded(lines, names);
     }
 
     /// <summary>The most lines <see cref="Differences"/> gives (review-j3c): WELCOME is one frame (with the mods, channels and properties,

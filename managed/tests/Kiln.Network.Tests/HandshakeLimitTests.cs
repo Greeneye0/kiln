@@ -37,6 +37,7 @@ public sealed partial class HandshakeLimitTests : IDisposable
         foreach (var mod in _mods) mod.Retire();
         Lifecycle.ModsLoaded = _modsLoaded;
         NetEngine.TestHosting = null;
+        NetEngine.TestPartsClock = null;
         NetAdmission.ResetForTests();
         NetAdmission.TestGate = null;
         NetEngine.UseConfigForTests(new NetworkConfig());

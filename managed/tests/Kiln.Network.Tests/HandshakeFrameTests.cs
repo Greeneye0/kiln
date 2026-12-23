@@ -66,10 +66,17 @@ public sealed partial class HandshakeLimitTests
         {
             var (to, frame) = _net.Sent.ElementAt(_delivered);
             if (frame.Length > _net.MaxFrameBytes) continue;  // KILN_ERR_BUFFER_TOO_SMALL
+            // a 33.x server drops a type it does not know
+            if (_serverIs33 && to == NetNative.PeerServer && Wire.TryHeader(frame, out var type) && type >= Wire.Type.Offer) continue;
             if (to == NetNative.PeerServer) NetEngine.OnFrame(peer, frame);
             else if (to == peer) NetEngine.OnFrame(NetNative.PeerServer, frame);
         }
     }
+
+    private bool _serverIs33;  // what reaches this process's server role is what a 33.x one reads
+
+    /// <summary>The first HELLO this process's client sent as one frame.</summary>
+    private byte[] FirstHello() => _net.Sent.First(s => s.Peer == NetNative.PeerServer && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Hello).Frame;
 
     // ------------------------------------------------------------------------------------------------ both sides at once
 
@@ -89,9 +96,12 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink!.State);
         Assert.All(channels, ch => Assert.True(server.HasChannel(ch.Name) && ch.ReachesServer, ch.Name));
         Assert.Empty(server.Warnings);
-        var hello = Dev28Wire.DecodeHello(_net.Sent.First(s => s.Peer == NetNative.PeerServer).Frame);  // a released Kiln reads it too
+        var hello = Dev28Wire.DecodeHello(FirstHello());  // a released Kiln reads the shortened one
         Assert.Equal("145", hello.Properties[PlayerGraphGate.KeyCount]);
-        Assert.Equal(10, Dev28Wire.DecodeWelcome(Last(peer, Wire.Type.Welcome)!).Mods.Count);
+        // between two 1.0 sides every name arrives, both ways, whatever it takes
+        Assert.Equal(145, server.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
+        Assert.Equal(145, NetEngine.ServerLink!.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
+        Assert.Equal(10, NetEngine.ServerLink!.Mods.Count);
         Assert.Equal(0, Logged("dropped frame") + Logged("cannot be read") + Logged("vanilla server"));
     }
 
@@ -107,8 +117,9 @@ public sealed partial class HandshakeLimitTests
         Assert.All(channels, ch => Assert.True(server.HasChannel(ch.Name) && ch.ReachesServer, ch.Name));
         Assert.Equal(25, server.Mods.Count);
         Assert.Equal(_anim.Hash, server.Properties[PlayerGraphGate.KeyHash]);
-        // the mods and channels take 6,300 bytes: the states' names went, their count stays
-        Assert.False(server.Properties.ContainsKey(PlayerGraphGate.KeyStates));
+        // the mods and channels take 6,300 bytes of one frame: the names went in parts, beside a shortened HELLO without them
+        Assert.False(Dev28Wire.DecodeHello(FirstHello()).Properties.ContainsKey(PlayerGraphGate.KeyStates));
+        Assert.Equal(200, server.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
         Assert.Equal("200", server.Properties[PlayerGraphGate.KeyCount]);
     }
 
@@ -133,7 +144,13 @@ public sealed partial class HandshakeLimitTests
     {
         ModsBackend.Current = Loaded(30);
         for (var i = 0; i < 300; i++) Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}");
-        Connect(P, hosted: false);
+        _serverIs33 = true;  // a 33.x server takes nothing in parts
+        NetEngine.TestHosting = false;
+        Lifecycle.ModsLoaded = true;
+        NetEngine.OnPeer(P, true);
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        ClientTry();
+        Deliver(P);
         for (var i = 0; i < 4; i++) ClientTry();
         Deliver(P);
         Assert.Null(Last(P, Wire.Type.Welcome));
@@ -183,7 +200,7 @@ public sealed partial class HandshakeLimitTests
 
         foreach (var frame in new[] { Last(P, Wire.Type.Welcome)!, Last(HostsOwn, Wire.Type.Welcome)! })
             Assert.DoesNotContain(Dev28Wire.DecodeWelcome(frame).Channels, c => c.Name == name);
-        Assert.DoesNotContain(Dev28Wire.DecodeHello(_net.Sent.First(s => s.Peer == NetNative.PeerServer).Frame).Channels, c => c.Name == name);
+        Assert.DoesNotContain(Dev28Wire.DecodeHello(FirstHello()).Channels, c => c.Name == name);
         Assert.Equal(1, Logged(said));
     }
 

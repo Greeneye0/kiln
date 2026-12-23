@@ -105,7 +105,7 @@ internal static class PlayerGate
     {
         if (p.Kick is { } pending) return pending.Done.Task;
         var now = DateTime.UtcNow;
-        var hasKiln = p.State == NetPeerState.Ready || p.KilnVersion is not null;
+        var hasKiln = p.State == NetPeerState.Ready || p.KilnVersion is not null || p.Parts.Open;
         var k = new PendingKick(pref, name, reason, by, banned,
             new TaskCompletionSource<KickResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         p.Kick = k;
@@ -172,7 +172,7 @@ internal static class PlayerGate
         if (p.LoginSeen) return;
         p.LoginSeen = true;
         if (!Events.HasSubscribers<PlayerLoginEvent>()) return;
-        var ev = Events.Post(new PlayerLoginEvent(p.Name, steam, account, p.Player, p.State == NetPeerState.Ready || p.KilnVersion is not null));
+        var ev = Events.Post(new PlayerLoginEvent(p.Name, steam, account, p.Player, p.State == NetPeerState.Ready || p.KilnVersion is not null || p.Parts.Open));
         if (ev.Canceled)
             _ = Refuse(p, pref, p.Name, string.IsNullOrWhiteSpace(ev.Reason) ? "You may not join this server." : ev.Reason, null, false);
     }
