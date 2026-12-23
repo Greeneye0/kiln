@@ -7,7 +7,7 @@ import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "embervale-toolkit"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "embervale-toolkit"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
