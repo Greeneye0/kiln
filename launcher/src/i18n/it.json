@@ -10151,6 +10151,14 @@
           "other": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
         }
       },
+      "creature-room": {
+        "title": "Quasi non c’è più spazio per altre creature delle mod",
+        "text": "Il gioco ha un numero fisso di posti per i modelli di creatura e per le sequenze di azioni (ciò che fa una creatura quando è ferita, stordita o muore), e le mod li occupano quasi tutti. Una creatura o un’animazione di una mod che non ci sta più viene rifiutata.",
+        "template": "Modelli di creatura: {templateLeft} liberi su {templateOf}.",
+        "templateUsers": "Usano più modelli: {templateUsers}.",
+        "sequence": "Sequenze di azioni: {sequenceLeft} libere su {sequenceOf}.",
+        "sequenceUsers": "Usano più sequenze di azioni: {sequenceUsers}."
+      },
       "missing-content": {
         "title": "Un mondo è stato caricato senza contenuti delle mod con cui era stato salvato",
         "text": "Il mondo è stato salvato con queste cose delle mod, e questo avvio non le ha. Ciò che di esse era nel mondo, il gioco l'ha tralasciato, con tutto il suo contenuto, e il prossimo salvataggio del mondo lo rende definitivo. Se hai rimosso la mod di proposito, non devi fare nulla.",
@@ -10212,6 +10220,7 @@
         "shroudforgeOffServer": "Rimuovi la cartella manuale di {mods} da mods/ sul server.\nAggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva, quindi riavvia il server."
       },
       "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate.",
+      "creature-room": "Per vedere quanto usa ogni mod, un amministratore scrive /kiln.templates nella chat.\nSe delle creature di una mod mancano o non reagiscono, disattiva o rimuovi una delle mod che ne usano di più, poi riavvia.",
       "missing-content": {
         "copied": "Chiudi il gioco o ferma il server. Non continuare prima a giocare in questo mondo: la copia non contiene nulla di ciò che succede dopo.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nNella pagina dei salvataggi (per un server: nella sua pagina Backup) ripristina la copia indicata come \"copia di sicurezza per i contenuti delle mod\". Rimette solo questo mondo.\nAvvia di nuovo con Kiln.",
         "notCopied": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",

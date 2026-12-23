@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2521,
-    "constants": 2774,
-    "features": 543
+    "symbols": 2533,
+    "constants": 2790,
+    "features": 546
   },
   "features": {
     "abilities.attributes": true,
@@ -631,7 +631,10 @@
     "world.systems": true,
     "world.teleport": true,
     "world.write": true,
-    "worldtables.preview_layout": true
+    "worldtables.preview_layout": true,
+    "gamedata.template_records": true,
+    "visuals.creature_model": true,
+    "visuals.creature_model_loading": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2209,7 +2212,18 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc"
+    "worldtables/PreviewSizeCheck": "0x523bc",
+    "visuals/AcquireModel": "0x103320",
+    "visuals/AcquireModelFill": "0x103427",
+    "visuals/CreatureModelDraw": "0x30cca4",
+    "visuals/MeshEntry": "0xe10f1",
+    "visuals/MeshUpload": "0xe2a07",
+    "visuals/ModelChanged": "0x30cbf3",
+    "visuals/ModelCreate": "0xfeb87",
+    "visuals/ModelDestroy": "0x11190f",
+    "visuals/ReleaseMesh": "0xe10e0",
+    "visuals/ReleaseModel": "0x109980",
+    "visuals/ReleaseModelMesh": "0x109987"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -4985,7 +4999,23 @@
     "worldtables/preview.inline": "0x48",
     "worldtables/preview.inline_bytes": "0x800",
     "worldtables/preview.inline_cap": "0x400",
-    "worldtables/rotate.allocator": "0x40"
+    "worldtables/rotate.allocator": "0x40",
+    "gamedata/tinfo.size": "0xa8",
+    "visuals/drm.component": "0x78",
+    "visuals/drm.scene": "0xe0",
+    "visuals/inst.model": "0x108",
+    "visuals/meshes.entries": "0x198",
+    "visuals/meshes.error": "0x14",
+    "visuals/meshes.generation": "0x12",
+    "visuals/meshes.loads": "0x13",
+    "visuals/meshes.stride": "0xd0",
+    "visuals/meshes.waiting": "0x200",
+    "visuals/model.guid": "0x18",
+    "visuals/model.mesh": "0x68",
+    "visuals/model.ready": "0x14",
+    "visuals/model.refs": "0x10",
+    "visuals/models.meshes": "0x16448",
+    "visuals/scene.models": "0x18"
   },
   "services": {
     "core": {
@@ -7584,6 +7614,7 @@
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.dynamic_default": "static",
         "@gamedata/RegisterTemplateInfo.dynamic_spans": "static",
+        "@gamedata/RegisterTemplateInfo.entry": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
         "@gamedata/RegisterTemplateInfo.span1": "static",
         "@gamedata/RegisterTemplateInfo.span2": "static",
@@ -7618,6 +7649,7 @@
         "gamedata/span.inline_cap": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
+        "gamedata/tinfo.size": "static",
         "gamedata/tmpl.array": "static",
         "gamedata/tmplinfo.dyn_span_shift": "static",
         "gamedata/tmplinfo.dyn_spans": "static",
@@ -7633,6 +7665,7 @@
         "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
         "gamedata.template_dynamic_spans": "static",
+        "gamedata.template_records": "static",
         "gamedata.template_span_layout": "static"
       }
     },
@@ -12413,13 +12446,42 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@visuals/IsHidden.read": "static",
+        "visuals/AcquireModel": "static",
+        "visuals/AcquireModelFill": "static",
         "visuals/AttachmentHideCall": "static",
+        "visuals/CreatureModelDraw": "static",
         "visuals/DynamicRenderModel": "static",
-        "visuals/IsHidden": "static"
+        "visuals/IsHidden": "static",
+        "visuals/MeshEntry": "static",
+        "visuals/MeshUpload": "static",
+        "visuals/ModelChanged": "static",
+        "visuals/ModelCreate": "static",
+        "visuals/ModelDestroy": "static",
+        "visuals/ReleaseMesh": "static",
+        "visuals/ReleaseModel": "static",
+        "visuals/ReleaseModelMesh": "static"
       },
-      "constants": {},
+      "constants": {
+        "visuals/drm.component": "static",
+        "visuals/drm.scene": "static",
+        "visuals/inst.model": "static",
+        "visuals/meshes.entries": "static",
+        "visuals/meshes.error": "static",
+        "visuals/meshes.generation": "static",
+        "visuals/meshes.loads": "static",
+        "visuals/meshes.stride": "static",
+        "visuals/meshes.waiting": "static",
+        "visuals/model.guid": "static",
+        "visuals/model.mesh": "static",
+        "visuals/model.ready": "static",
+        "visuals/model.refs": "static",
+        "visuals/models.meshes": "static",
+        "visuals/scene.models": "static"
+      },
       "features": {
-        "visuals.attachment_draw": "static"
+        "visuals.attachment_draw": "static",
+        "visuals.creature_model": "static",
+        "visuals.creature_model_loading": "static"
       }
     },
     "visuals": {

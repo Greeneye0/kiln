@@ -77,6 +77,9 @@ bool changes_of(const json& c, ArchiveJournal::Package* p, ArchiveJournal& journ
             if (!changed && k.contains("typeHash") && k["typeHash"] == "39768775" &&  // FNV-1a("keen::ecs::TemplateResource")
                 k.contains("part") && k["part"].is_number_unsigned() && k["part"] == 0)
                 journal.template_creators.try_emplace(g, p->id);
+            if (!changed && k.contains("typeHash") && k["typeHash"] == "9fd4a561" &&  // FNV-1a("keen::actor::ActorSequenceResource")
+                k.contains("part") && k["part"].is_number_unsigned() && k["part"] == 0)
+                journal.sequence_creators.try_emplace(g, p->id);
             if (changed && journal.format == 2) {
                 if (!k.contains("paths") || !k["paths"].is_array() || k["paths"].empty() || k["paths"].size() > kArchiveJournalPaths)
                     return *why = "a \"changed\" row of " + who + " has no list of 1 to " + std::to_string(kArchiveJournalPaths) + " member paths", false;

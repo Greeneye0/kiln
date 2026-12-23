@@ -39,6 +39,10 @@ internal static unsafe class ContentCaps
     /// <summary>The 4,096-clone buff room is reserved (native session row, since 0.2.0-dev.29).</summary>
     public const string ExpandedBuffRoom = "gamedata.expanded_buff_room";
 
+    /// <summary>The room left for creatures (<see cref="GameDataRegistry.GetCreatureBudget"/>; native row, since
+    /// 0.2.0-dev.33.28).</summary>
+    public const string CreatureBudget = "gamedata.creature_budget";
+
     /// <summary>The game's own texts (<see cref="Content.Text(uint)"/>; native session row, since 0.2.0-dev.29.18). kiln.content
     /// reports it; this file only when its table is missing or older.</summary>
     public const string Text = Content.TextCapability;
@@ -73,6 +77,10 @@ internal static unsafe class ContentCaps
             foreach (var row in (string[])[BuffBudget, BuffRegistration, ExpandedBuffRoom])
                 ServiceCaps.Static(row, false, reason, text, GameData);
         }
+        if (GameDataNative.Creatures(Content.GD) == null)
+            ServiceCaps.Static(CreatureBudget, false, Content.GD == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                Content.GD == null ? "kiln.gamedata is not loaded" : "this kiln.gamedata does not count the room left for creatures (update Kiln)",
+                GameData);
         ServiceCaps.Static(References, t != null && ContentNative.Has(t, 4) && t->SetRef != null, CapabilityReason.ServiceOlder,
             "this kiln.content has no reference support (v4; update Kiln)", Service);
         // kiln.content reports content.text itself (pending, then available; wrong-side on a server); said here only when it cannot
