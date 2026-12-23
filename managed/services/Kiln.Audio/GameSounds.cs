@@ -126,6 +126,7 @@ internal static unsafe class GameSounds
     private static Task _unsubscribes = Task.CompletedTask;  // one after another, off the caller's thread
     private static int _probe;          // 1: kiln.audio answered OK; -1: UNAVAILABLE; 0: not asked
     private static int _faults;
+    private static int _later;          // Syncs a handler left to the pool that have not run yet
     [ThreadStatic] private static int _dispatching;
 
     internal static int Count => Volatile.Read(ref _subs).Length;
@@ -194,7 +195,12 @@ internal static unsafe class GameSounds
     {
         if (_dispatching > 0)
         {
-            ThreadPool.QueueUserWorkItem(_ => Sync());
+            Interlocked.Increment(ref _later);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Sync(); }
+                finally { Interlocked.Decrement(ref _later); }
+            });
             return;
         }
         if (!AudioNative.HasGameSounds) return;
@@ -308,8 +314,10 @@ internal static unsafe class GameSounds
         }
     }
 
-    /// <summary>Tests: waits for background unsubscribes.</summary>
-    internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 30_000) => Volatile.Read(ref _unsubscribes).Wait(timeoutMs);
+    /// <summary>Tests: waits for what a handler left to the pool and for background unsubscribes. One that ran later would
+    /// look for kiln.audio while the next test puts its own table in, and take that table away again.</summary>
+    internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 30_000) =>
+        SpinWait.SpinUntil(() => Volatile.Read(ref _later) == 0, timeoutMs) && Volatile.Read(ref _unsubscribes).Wait(timeoutMs);
 
     /// <summary>Tests: no handlers, no subscription, nothing asked.</summary>
     internal static void ResetForTests()
