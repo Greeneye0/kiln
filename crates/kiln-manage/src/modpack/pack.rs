@@ -1504,7 +1504,6 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<
     }
     let tmp = crate::util::with_suffix(out, ".tmp");
     let written = (|| -> Result<()> {
-        let _asked = crate::give_way::ask(&dirs.root);
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
