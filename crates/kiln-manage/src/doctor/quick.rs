@@ -162,11 +162,15 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
 
 /// [`DoctorFinding::fingerprint`]: SHA-256 (hex) of the finding's id, level, plan token and values. The token already
 /// binds what the check saw (the data files' sizes and Steam's record, the loader's file, the chain lines), the values
-/// what the player is told: any change there is another fingerprint. One-way: the token cannot be read back from it.
+/// what the player is told: any change there is another fingerprint, except the Embervale Toolkit's note
+/// ([`super::toolkit::note_game_data`]). It is left out when the check's time runs out, so on a slow disk the same
+/// finding comes with it at one start and without it at the next, and the player would be asked again. One-way: the
+/// token cannot be read back from it.
 pub fn fingerprint(f: &DoctorFinding) -> String {
     let token = f.fix.as_ref().map(|x| x.token.clone()).unwrap_or_default();
     let level = serde_json::to_string(&f.level).expect("a level serializes");
-    let args = serde_json::to_string(&f.args).expect("strings serialize");
+    let args: BTreeMap<_, _> = f.args.iter().filter(|(k, _)| !super::toolkit::NOTE_ARGS.contains(&k.as_str())).collect();
+    let args = serde_json::to_string(&args).expect("strings serialize");
     token_of(&[f.id.clone(), level, token, args])
 }
 

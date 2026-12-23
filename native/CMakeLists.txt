@@ -151,7 +151,9 @@ foreach(part "struct IpMap {|bool build_ip_map(" "struct PatchBytes {|bool make_
     string(FIND "${KILN_HOOKS_CHAIN_TEXT}" "${from}" begin)
     string(FIND "${KILN_HOOKS_CHAIN_TEXT}" "${to}" end)
     if(begin EQUAL -1 OR end LESS begin)
-        message(FATAL_ERROR "hooks_chain.cpp: no '${from}' ... '${to}'")
+        # only clr-wine-apc-host (never built by default) fails for it, not the configure step of every native build
+        string(APPEND KILN_THREAD_STOP "#error \"hooks_chain.cpp has no '${from}' ... '${to}' (native/CMakeLists.txt cuts it out for this test)\"\n")
+        continue()
     endif()
     math(EXPR length "${end} - ${begin}")
     string(SUBSTRING "${KILN_HOOKS_CHAIN_TEXT}" ${begin} ${length} body)

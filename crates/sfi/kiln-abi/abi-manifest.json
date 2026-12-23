@@ -4878,9 +4878,10 @@
             "set": 56,
             "set_json": 64,
             "status": 8,
-            "unregister_section": 112
+            "unregister_section": 112,
+            "waiting": 168
           },
-          "size": 168
+          "size": 176
         },
         "KilnGdEntry": {
           "align": 8,
@@ -4896,7 +4897,7 @@
           "size": 56
         }
       },
-      "sha256": "5268add894329e1b2f961a404ec04dc448852403231a5e18decdb91695a6054e"
+      "sha256": "7b0f83126385945f8f5f83fd1c4d27ef149ceb6c68b2e9581816bb432108876b"
     },
     "native/core/abi/services/kiln_gameplay.h": {
       "function_macros": [],
@@ -17190,7 +17191,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "cfc39f3f467416583e478b4a31e19b3d0701d31b922f429a48c70d2d1926874d",
+    "src/layout.rs": "2c27c85dc40ebd0df3d14ad5aac69b729c66a57b1e03c9e07c3d6fa556e0dbdd",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17233,7 +17234,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
-    "src/services/kiln_gamedata.rs": "d7200972c1aab432ab7c7da0f471a0d29c36c6f67ba707326e01e505d18c1d16",
+    "src/services/kiln_gamedata.rs": "5e85fb61662d2f0fb1f0488940faaaff0c52ed1f4406e0daf799d1fcdd8b561c",
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
     "src/services/kiln_gameplay_protect.rs": "cf43aa4d732e3bdb496616dc5944bf4132e3b6f09f73bdbdb9c283089a3995c3",

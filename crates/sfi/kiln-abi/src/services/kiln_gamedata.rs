@@ -55,4 +55,5 @@ pub struct KilnGamedataApi {
     pub define_buff_result: Option<unsafe extern "C" fn(KilnOwner, KilnStr, u32, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub buff_registration: Option<unsafe extern "C" fn(KilnOwner, *const u8, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub creature_budget: Option<unsafe extern "C" fn(u32, *mut KilnCapacityInfo) -> KilnResult>,
+    pub waiting: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

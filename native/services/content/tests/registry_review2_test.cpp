@@ -3,11 +3,14 @@
 // removes a game entry and completes in any order with bounded cause chains; per-field ops and fixed-length lists; a cap on
 // every list; raw paths against Kiln fields (normalised cover keys, elements of a covered list, old writes on a covered
 // member); stage callbacks read the previous stage's resolved view; registry.json refusals name registry, entry and field,
-// writers per row are capped; the plan's load composes clearly under 100 ms at -O2 (KILN_BUDGET builds assert it).
+// writers per row are capped; the plan's load composes in its budget at -O2 (KILN_BUDGET builds assert it, as multiples
+// of a reference loop timed in the same run).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <map>
 #include <string>
+#include <vector>
 
 #include "../registry/report.h"
 
@@ -167,6 +170,19 @@ static Value result(const Result& r, const std::string& reg, const std::string& 
     return it == r.fields.end() ? Value{} : it->second.result;
 }
 static double ms_since(std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+// The load and the globs may take at most this many reference loops.
+[[maybe_unused]] constexpr double kLoadLoops = 40, kGlobLoops = 4;
+// A fixed amount of the composer's own kind of work: 54,096 names built, looked up in a tree of 4,000, a small value
+// appended to each. The time bounds below are multiples of it, so a slow or busy machine moves both alike.
+static double reference_ms() {
+    const auto t0 = std::chrono::steady_clock::now();
+    std::map<std::string, std::vector<std::string>> rows;
+    for (int i = 0; i < 54096; ++i)
+        rows["game:material_t1_something_" + std::to_string(100000 + i % 4000)].push_back("writer " + std::to_string(i % 25));
+    const double ms = ms_since(t0);
+    CHECK(rows.size() == 4000, "the reference loop did its work");
+    return ms;
+}
 
 int main() {
     const Schema s = schema();
@@ -408,9 +424,10 @@ int main() {
             edits += "]";
             mods.push_back(mod("r" + std::to_string(m), {batch(s, "r" + std::to_string(m), "alter", edits)}));
         }
-        double best = 1e9;
+        double best = 1e9, ref = 1e9;
         size_t refused = 1;
         for (int run = 0; run < 3; ++run) {
+            ref = std::min(ref, reference_ms());
             const auto t0 = std::chrono::steady_clock::now();
             const Result r = compose(s, b, old, mods);
             best = std::min(best, ms_since(t0));
@@ -421,14 +438,19 @@ int main() {
         for (int i = 0; i < 1000; ++i) globs += std::string(i ? "," : "") + R"({"registry": "items", "select": {"id": "game:weapon_*"}, "field": "maxStack", "op": {"add": 1}})";
         globs += "]";
         const Batch g = batch(s, "a", "alter", globs);
-        const auto t1 = std::chrono::steady_clock::now();
-        compose(s, b, {}, {mod("a", {g})});
-        const double glob_ms = ms_since(t1);
-        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
+        double glob_ms = 1e9;
+        for (int run = 0; run < 3; ++run) {
+            const auto t1 = std::chrono::steady_clock::now();
+            compose(s, b, {}, {mod("a", {g})});
+            glob_ms = std::min(glob_ms, ms_since(t1));
+        }
+        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms (best of 3)\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
+        std::printf("registry-review2-test: reference loop %.1f ms; the load is %.2f of it, the globs %.3f\n", ref, best / ref, glob_ms / ref);
 #ifdef KILN_BUDGET
-        CHECK(best < 100, "the plan's load: under 100 ms at -O2 (P1-PLAN.md 5.3)");
-        CHECK(glob_ms < 20, "a glob with a literal prefix looks at the entries with that prefix only");
+        // the plan's budget (P1-PLAN.md 5.3: under 100 ms on a desktop), in reference loops
+        CHECK(best < kLoadLoops * ref, "the plan's load: at most 40 reference loops at -O2");
+        CHECK(glob_ms < kGlobLoops * ref, "a glob with a literal prefix looks at the entries with that prefix only");
 #endif
     }
 

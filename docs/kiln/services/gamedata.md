@@ -29,7 +29,7 @@ sizes and the counts are read from the world's template table and the action seq
 **The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
 
 ```
-creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: War Horse 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
+creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
 ```
 
 It counts everything added, however: clones, pack templates, `creature` blocks, resource files of a mod, and what EML and
@@ -45,7 +45,7 @@ nobody for the rest, and the budget is `UnknownExternal`.
 **The warning.** With less than a tenth of the free room left:
 
 ```
-creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused
+creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by a creature mod 1,800. An action sequence that does not fit is refused
 ```
 
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
@@ -269,7 +269,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   FNV-1a(GUID), the id items and NetworkActor use). An item uses it through `sequences[i].sequence` (its
   `sequenceId` follows): a new spell = an ammo item clone (kiln.content) + a cast sequence clone (here) + a
   projectile template clone. `"add"` lists are registered before the pack's other sections, so rules of the same
-  pack may name the clone.
+  pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
+  sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
+  replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
@@ -351,7 +353,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   section (perks: debug name, GUID, `0x` id; buffs: `buff_<id>` / `0x<id>`, a GUID, or a clone's name), `fields` as
   layers of the "gamedata definitions" owner (any path of the section; mods' rules and code sit on top; rules of the
   same pack may name the clone). The id is FNV-1a of the GUID, as the game pairs its own: `PerkId` (`perkIds[i]`, the
-  PerkRegistry's key) and `buffTypeId` (a `BuffTypeReference`'s GUID hashes to it).
+  PerkRegistry's key) and `buffTypeId` (a `BuffTypeReference`'s GUID hashes to it). A new perk whose id another perk has
+  is refused and the log names both, as for sequences (since 0.2.0-dev.33.29; until then it could replace another mod's).
 - **Texts** (perks and buffs only): `displayName` / `description` (every language) and `texts` per language key
   (`"en"`, `"de"`, `"pt-BR"`, `"*"`; a string = the name). The clone gets new loca tags (GUIDs derived from its own);
   kiln.content's loca hooks answer them on clients, by the game's current language (fallback: the primary language,

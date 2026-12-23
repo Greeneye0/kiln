@@ -1927,9 +1927,30 @@ void draw_limit() {
         t.add(9, true);
         g_ui.parts = 10;
         t.room(kRoundCost);
-        CHECK(drawn.size() == 23 && t.limited(0) && info(t.h[0]).draws == 0 && g_ui.fatal.empty() && g_ui.depth() == 1 &&
-                  g_ui.list[11] == 1,
-              "stopped where the list ran out, and said (%zu pieces) %s", drawn.size(), g_ui.fatal.c_str());
+        const auto part_way = [&] {
+            const KilnMapCanvasInfo c = info(t.h[0]);
+            return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && !c.draws &&
+                   std::strstr(c.reason, "stopped part way") && !std::strstr(c.reason, "draw limit");
+        };
+        const auto lines = [] {
+            int n = 0;
+            for (const auto& l : fake::logs) n += l.find("stopped part way") != std::string::npos;
+            return n;
+        };
+        CHECK(drawn.size() == 23 && part_way() && g_ui.fatal.empty() && g_ui.depth() == 1 && g_ui.list[11] == 1,
+              "stopped where the list ran out, and said (%zu pieces) %s \"%s\"", drawn.size(), g_ui.fatal.c_str(),
+              info(t.h[0]).reason);
+        t.room(kRoundCost);
+        CHECK(part_way() && lines() == 1 && Limit::said() == 0, "one kiln.log line for it (%d)", lines());
+    }
+    {   // ... and the canvas after it finds the list full: the draw limit for it, not the world map
+        Limit t;
+        t.add(9, true);
+        t.add(9, false);
+        g_ui.parts = 10;
+        t.room(150);  // both fit by the count of five a draw; the first takes 275 of the 278 left
+        CHECK(t.pieces() == "25 0" && t.shown(0) && t.limited(1), "%s, then \"%s\"", t.pieces().c_str(),
+              info(t.h[1]).reason);
     }
     reset();
 }

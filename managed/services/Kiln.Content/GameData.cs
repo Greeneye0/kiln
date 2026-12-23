@@ -74,6 +74,18 @@ internal static unsafe class GameDataNative
     public static CreatureTable* Creatures(Table* t) =>
         t != null && t->Header.Size >= (uint)sizeof(CreatureTable) ? (CreatureTable*)t : null;
 
+    /// <summary>The table with the member appended in 0.2.0-dev.33.29 (kiln_gamedata.h: waiting).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WaitingTable
+    {
+        public CreatureTable V1Creatures;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> Waiting;
+    }
+
+    /// <summary>The pack sections that wait for their service, or null when kiln.gamedata is missing or older than 0.2.0-dev.33.29.</summary>
+    public static WaitingTable* Waiting(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(WaitingTable) ? (WaitingTable*)t : null;
+
     /// <summary>The most bytes a define or receipt report takes (the native side asks for this much before it does anything).</summary>
     public const int AnswerReport = 4096;
 
@@ -117,20 +129,6 @@ internal static unsafe class GameDataSectionStarter
         [("creatures", "Kiln.Creatures", "Kiln.Creatures"), ("abilities", "Kiln.Abilities", "Kiln.Abilities"),
          ("structures", "Kiln.Build", "Kiln.Build")];  // data-pack structures (since 0.2.0-dev.32.16)
     private static readonly HashSet<string> Tried = new();
-    private static bool _hasCheckedStatus;
-    private static int _dirty;
-    private static byte _lastReady;
-    private static ulong _lastGeneration;
-    private static uint _lastPacks, _lastChanged;
-    private static string? _lastStatusJson;
-
-    /// <summary>Notifies the starter that a runtime or synced pack apply may have stashed a waiting external section
-    /// without moving kiln.content's disk-pack counters.</summary>
-    internal static void MarkDirty()
-    {
-        Volatile.Write(ref _dirty, 1);
-        GameDataMissing.MarkDirty();
-    }
 
     [ModuleInitializer]
     internal static void Init()
@@ -163,45 +161,31 @@ internal static unsafe class GameDataSectionStarter
         }
     }
 
-    private static void Tick(ulong step)
+    internal static void Tick(ulong step)
     {
         // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
         if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
-        // Skip GameDataStatus() + JSON parsing when kiln.content's ready/generation/packs/changed counters have not moved,
-        // unless Content.Apply / ContentSync.Apply dirtied waiting sections or the conservative 500-step safety check is due.
-        var forced = Interlocked.Exchange(ref _dirty, 0) != 0 || step % 500 == 13;
-        var ct = Content.T;
-        if (ct != null)
-        {
-            ContentNative.Status cs = default;
-            cs.Size = (uint)sizeof(ContentNative.Status);
-            if (ct->GetStatus(&cs) == ContentNative.Ok)
-            {
-                if (!forced && _hasCheckedStatus && cs.Ready == _lastReady && cs.Generation == _lastGeneration &&
-                    cs.Packs == _lastPacks && cs.Changed == _lastChanged)
-                    return;
-                _hasCheckedStatus = true;
-                _lastReady = cs.Ready;
-                _lastGeneration = cs.Generation;
-                _lastPacks = cs.Packs;
-                _lastChanged = cs.Changed;
-            }
-        }
-        var raw = Content.GameDataStatus();
-        if (string.Equals(raw, _lastStatusJson, StringComparison.Ordinal)) return;
-        _lastStatusJson = raw;
-        if (!raw.Contains("\"waiting\"", StringComparison.Ordinal) || raw.Contains("\"waiting\":[]", StringComparison.Ordinal)) return;
-        JsonNode? st;
+        var table = GameDataNative.Waiting(Content.GD);
+        if (table == null) return;
+        // Only the list of what waits. "[]" at almost every look: no string, no parse.
+        const int room = 512;
+        var buf = stackalloc byte[room];
+        nuint len = 0;
+        var rc = table->Waiting(buf, room, &len);
+        if (rc == ContentNative.Ok && len <= 2) return;
+        var raw = rc == ContentNative.Ok ? System.Text.Encoding.UTF8.GetString(buf, (int)len)
+            : GameDataNative.Json((b, c, l) => GameDataNative.Waiting(Content.GD)->Waiting((byte*)b, c, (nuint*)l), (int)len + 1024).Text;
+        JsonArray? waiting;
         try
         {
-            st = JsonNode.Parse(raw);
+            waiting = JsonNode.Parse(raw) as JsonArray;
         }
         catch (JsonException)
         {
             return;
         }
-        if (st?["waiting"] is not JsonArray waiting || waiting.Count == 0) return;
+        if (waiting == null) return;
         foreach (var w in waiting)
         {
             var name = (string?)w;
