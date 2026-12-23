@@ -785,14 +785,15 @@ pub struct KilnFit {
 }
 
 fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    let ok = match ix.kiln.as_deref() {
-        None => true,
-        Some(r) => match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(crate::VERSION)) {
-            (Ok(range), Ok(v)) => range.satisfies(&v),
-            _ => true,
-        },
-    };
-    KilnFit { needs: ix.kiln.clone(), ok }
+    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
+}
+
+/// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
+fn kiln_takes(range: &str, kiln: &str) -> bool {
+    match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
+        (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
+        _ => true,
+    }
 }
 
 fn game_fit(ix: &PackIndex, game: Option<&GameInstall>) -> GameFit {

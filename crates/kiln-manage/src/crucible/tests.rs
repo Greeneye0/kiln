@@ -402,6 +402,32 @@ fn creator(t: &Tmp) -> (DataDirs, String) {
     (dirs, p.id)
 }
 
+/// A pack's `kiln` range is read as a mod's is, by this Kiln too: a range without a beta or dev build takes those of its
+/// release.
+#[test]
+fn a_packs_kiln_range_takes_the_betas_of_its_release() {
+    let own = crate::semver::SemVersion::parse(crate::VERSION).unwrap().release().to_string();
+    let fit = |range: Option<&str>| {
+        let mut index = serde_json::json!({"format": 2, "kind": "pack", "id": "night", "name": "Night", "version": "1.0.0", "mods": []});
+        if let Some(range) = range {
+            index["kiln"] = range.into();
+        }
+        kiln_fit(&serde_json::from_value(index).unwrap())
+    };
+    assert_eq!(fit(Some(&format!(">={own}"))), KilnFit { needs: Some(format!(">={own}")), ok: true }, "this is Kiln {}", crate::VERSION);
+    assert!(fit(None).ok && fit(Some(crate::VERSION)).ok && !fit(Some(">=999")).ok && !fit(Some("<0.1")).ok);
+    for (range, kiln, ok) in [
+        (">=1.0", "1.0.0-beta.1", true),
+        ("^1", "1.0.0-beta.1", true),
+        (">=1.0.0-beta.1", "1.0.0", true),
+        (">=1.0.0-beta.2", "1.0.0-beta.1", false),
+        (">=1.0", "0.2.0-dev.33.28", false),
+        ("<1.0", "1.0.0-beta.1", false),
+    ] {
+        assert_eq!(kiln_takes(range, kiln), ok, "{range} on {kiln}");
+    }
+}
+
 #[test]
 fn share_receive_update_and_undo() {
     let t = tmp("flow");
