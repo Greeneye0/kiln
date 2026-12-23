@@ -403,9 +403,9 @@ private async Task Offer(EntityId player, ItemId treat)
 
 ## Colour and glow of one creature (since 0.2.0-dev.33.28)
 
-`Visuals.SetModelColors` gives one creature (or one object with a model of its own) its own tint and glow while it
-lives: a horse whose armour glows, a boss that turns red as it gets angry. Server only; every player with this Kiln sees
-it, and a game without Kiln or with an older one shows the creature as the game draws it.
+`Visuals.SetModelColors` gives one creature its own tint and glow while it lives: a horse whose armour glows, a boss that
+turns red as it gets angry. Server only; every player with this Kiln sees it, and a game without Kiln or with an older one
+shows the creature as the game draws it.
 
 ```csharp
 // Plates that swell and fall about once a second, together on every player's screen. Set once: nothing is sent while
@@ -455,8 +455,10 @@ private void Calm(EntityId horse)
   body keeps it. A later entity with the same id does not get it. Nothing is saved: set it again after a load.
 - **Two mods on one creature.** The higher `Priority` shows, at the same priority the later call; when it ends the other
   one comes back, eased. `Visuals.ModelColorsOf` says what shows and whether it is the calling mod's.
-- It colours the creature's own model: not a player's or a villager's body, and not the things attached to the creature
-  (a saddle that is an attachment keeps its own look).
+- It colours the creature's own model, all of it at once (there is no choosing one material). Not a player's or a
+  villager's body, and not the things attached to the creature (a saddle that is an attachment keeps its own look). Chests
+  and stations are drawn by the same system as creatures and should take it too; plain props and voxel builds do not. Read
+  from the game's code: none of this has been seen in the game yet.
 - A dedicated server reports `Visuals.ModelColorsAvailable`; on a client it is off when the game's drawing could not be
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.

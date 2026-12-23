@@ -57,14 +57,14 @@ public static partial class Visuals
     [AnyThread, CapabilityGuard(ModelColorsCapability)]
     public static bool ModelColorsAvailable => VisualsRuntime.IsModelColorsAvailable();
 
-    /// <summary>Gives one creature's (or object's) own model a colour and glow of its own, for every player with this
+    /// <summary>Gives one creature's own model a colour and glow of its own, for every player with this
     /// Kiln; a game without Kiln, or with an older one, shows it as usual. It replaces what the calling mod had set for
     /// this entity. It stays until <see cref="ClearModelColors"/>, its <see cref="ModelColors.Duration"/>, the mod's
     /// unload, or the entity is gone (a dead creature's body keeps it); a later entity with the same id does not get it.
     /// Nothing is saved: set it again after a load. It does not show on a player's or a villager's body, nor on things
     /// attached to the creature. May be called every step: clients are sent at most about four changes a second for one
     /// entity and fade between them. Since 0.2.0-dev.33.28.</summary>
-    /// <param name="entity">The creature or object.</param>
+    /// <param name="entity">The creature.</param>
     /// <param name="colors">The colours.</param>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is none, or a value of <paramref name="colors"/> is
     /// out of its range.</exception>
