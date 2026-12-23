@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -24,9 +24,12 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 Since 0.2.0-dev.33.28. The game has a fixed number of places for two things a new creature needs: a **template** (its
 definition) and, for a body of its own, several **action sequences** (what it does when it is hurt, stunned or dies).
 `kiln.content` counts both in the running game and says who added what. Nothing is a number written into Kiln: the
-sizes and the counts are read from the world's template table and the action sequence map.
+sizes and the counts are read from the world's template table and the action sequence map. Since 0.2.0-dev.33.29 the
+template table itself is larger when mods need it ([Template room](#template-room)); the line and the warning then
+count its places and say "the larger table leaves free" instead of "the game leaves free".
 
-**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
+**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change. With the game's
+own table and map, on a game build where Kiln cannot make the map bigger (where it can, see "Action sequences grow"):
 
 ```
 creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
@@ -51,6 +54,26 @@ creature room: almost full: 126 action sequences left of the 1,926 the game leav
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
 what each mod uses, up to 12 by name; so does the refusal of a definition that comes after the world's first count.
 
+**Action sequences grow** (since 0.2.0-dev.33.29, not tried in a running game yet). The game makes each world's action
+sequence map for its own sequences with half of it free (2,170 on Patch #2: 8,192 slots, 1,926 for mods). When mods need
+more, Kiln grows it the way it grows the perk list ([perk room](#perk-and-buff-clones)): at its step of that world it has
+the game build a map at least twice as big with the game's own memory, copies every entry, checks that the game finds
+each one and swaps it in; the old arrays are freed a step later by the game's own destroy. Mods that fit get the game's
+own map, unchanged. A sequence defined at another moment (a mod's `OnLoad`, the content sync) is `waiting` and registers
+at the world's next step; player animations too. `kiln.log`: "the server world's action sequence list grew from 8192 to
+16384 slots: room for 8192 action sequences, 4096 now (2170 of the game's own) …".
+
+Where the map grows, sequences never run out: the line reads "…; mods use 2,400 action sequences (…); Kiln makes the list
+bigger when they need more", there is no warning for them, and the budget's capacity is what the map can grow to
+(8,388,608), with `Expanded` once it has grown. **Where it does not** (a game build whose map Kiln has not verified,
+`{"expandedRoom": false}` in `kiln/config/content.json`, or a map something else has rewritten) the game's room stays:
+the line and the warning above count it, a sequence past it is refused with the reason, and the capability row
+`gamedata.sequence_room` says why. **Joining:** a player whose Kiln cannot grow the map (an older Kiln, a game build
+Kiln has not verified, the switch off) and meets more sequences than the game's room does not get all of them: their
+`kiln.log` names each one that did not fit, and where the server adds buffs the join is refused with that reason. A
+joining player's weapon moves that only the server has, arriving while the list still has to grow, can stay the base
+weapon's until the server sends its content again.
+
 **Every mod's share**: `/kiln.templates` in the chat (admins).
 
 **For mods**: `Content.Templates.GetCreatureBudget()` and `Content.Sequences.GetCreatureBudget()` give a
@@ -60,6 +83,43 @@ what each mod uses, up to 12 by name; so does the refusal of a definition that c
 
 When the template table cannot be read, or does not hold the game's templates, Kiln says nothing about either table; when
 only the action sequence map cannot be read, the line is about templates alone.
+
+## Template room
+
+Since 0.2.0-dev.33.29. A world's template table has 13,000 places and the game uses 12,454 of them on Patch #2, which
+left 546 for every mod together. When mods need more, `kiln.content` gives the world a table with **16,384** places
+before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Not
+tried in a running game yet.**
+
+- **Only when needed.** A start whose templates fit in the game's table with 32 places to spare keeps that table: nothing
+  is written and no line is logged.
+- **Counted before the first template.** The table can only be swapped while it is empty. Kiln counts the templates
+  `kiln.assets` serves (the game's and mods') and the definitions it has not built yet. A definition that arrives later
+  (from code while a world runs, or a server's on a joining client) is not in that count. When mods need more than the
+  game's table holds, Kiln keeps the number in `kiln/data/content/template-room.json` for the next start. With the same
+  mods it only rises; after a mod was added or removed it counts once more and is then replaced by what that start
+  needed. A missing or damaged file is no number. Where the count was short, that world keeps the game's table, the
+  templates past it are refused, and the next world gets the larger one: load it again, or start the server again.
+- **In `kiln.log`:**
+  `gamedata: the world's template table holds 16384 (13000 without Kiln): 12454 the game's, 3930 for mods (mods need 612)`,
+  with ", as at the last start" when the number comes from that record.
+- **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's table (a client and a server each
+  have their own file). The templates that do not fit are then left out and counted by mod
+  (`gamedata: 66 mod templates are held back, ...`, with the reason); the game's own loop never gets more than the table
+  holds.
+- **Saves do not know the difference.** A save names a template by its GUID, never by its place, so entities of a clone
+  past place 13,000 are kept by the same rule as the game's own ([spawn.md](spawn.md#what-a-restart-keeps): most kinds
+  only inside a base), and still load when the table is the game's size again, as long as their template fits in it.
+- **When Kiln does not trust what it finds** (a game build whose table it has not verified, or a table something else has
+  changed), the game's table stays and the capability row `gamedata.template_room` says why. `kiln.log` says it only when
+  mods have more templates than fit.
+- **Saves** name a template by its GUID, never by its place in this table, so a world saved with the larger table loads
+  without Kiln; what has a template that is gone is left out, as with any removed mod. The same goes for a template that no
+  longer fits: turn the switch off, or go back to an older Kiln, with more templates than the game's table holds, and the
+  creatures and props of those past it are not in the world, and so not in its next save either. Make a copy of the save
+  first.
+- **Joining.** The network carries GUIDs, not places. A player whose own table is too small (an older Kiln, or the switch
+  off) does not get the templates that do not fit.
 
 ## Data packs
 Since dev.32 the registries [`buffs`](../modding/registries/buffs.md) (duration, stacking, magnitude, tick.interval),
@@ -240,17 +300,18 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   later rules (`"Kiln_Elite_Vukah": {...}`, globs) and mods' code layers work on clones and win over the definition.
 - **Lifecycle**: registered at world load (before the save is read) or at once when defined later; it stays
   registered until the process ends (a template cannot be removed); a pack definition that goes away is listed as
-  `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the template table holds
-  13,000 (12,269 game templates; lab on 1285601), Kiln refuses clones beyond that. Kiln reads the room from the running
-  game. The game data of Enshrouded Patch #2 has 12,454 templates. The remaining 546 table entries are only one limit.
-  How many are left, and who uses them: [room for creatures](#room-for-creatures).
+  `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the game's template table
+  holds 13,000 and the game data of Enshrouded Patch #2 has 12,454 templates; since 0.2.0-dev.33.29 a world gets 16,384
+  places when mods need them ([Template room](#template-room)). Kiln reads the room from the running game and refuses
+  clones beyond it. The table is only one limit. How many places are left, and who uses them:
+  [room for creatures](#room-for-creatures).
 - **World load with creature packs (since 0.2.0-dev.33).** The game stores each template's component data in a shared 340,000-entry
   span arena. On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reported 331,176
   entries used without packs, 339,683 with 72 added templates, and a `No allocator set in BaseDynamicArray` world-load
   failure with 85. On verified client and server builds (`gamedata.template_span_overflow`), Kiln spills overflow spans
   into Kiln-owned memory slabs without moving earlier templates' spans. A storage that overflows needs about 5.19 MiB
   for its first slab and normally 1 MiB per additional slab. Kiln releases the slabs after it confirms the game has
-  cleared that storage. The 13,000 template table limit still applies, and a load can still fail
+  cleared that storage. The template table's own limit still applies, and a load can still fail
   if Kiln cannot allocate a slab or verify the current buffer. Native tests cover the reported load size. In-game
   confirmation is pending. When `gamedata.template_span_overflow` is unavailable or held on client 27234833, Kiln falls
   back to warning in the main menu and `kiln.log` when the active kiln-eml or hosted ShroudForge change journal records

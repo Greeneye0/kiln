@@ -7,7 +7,7 @@
 # reload whose new files do not all read keeps them whole (packreload_test.cpp, host: content.cpp over the real packs.cpp and
 # store.cpp), and a pack that throws partway leaves nothing of its mod behind (packundo_test.cpp: newcontent.cpp's pack
 # journal; gdundo_test.cpp: gamedata's clones, config adds and other services' sections); a drop table patched before any caller walks it, whichever thread
-# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); the perk room (perkroom_test.cpp, host: the world's perk id map grown at a quiet point, every entry found, server/client parity); near memory
+# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); the perk room (perkroom_test.cpp, host: the world's perk id map grown at a quiet point, every entry found, server/client parity); the sequence room (seqroom_test.cpp, host: the same for the action sequence map, the game's own insert after it, the doubts that leave the map alone); near memory
 # (nearmem.cpp): the policy against simulated address spaces on the host (near_test.cpp: the layout of GitHub issue 14,
 # the Wine layout, no free hole, budget, top and bottom of the address space), then the Windows side (nearwin.h) on a
 # real fragmented address space under Wine, no game, with the walk's timing (near_win_test.cpp).
@@ -25,6 +25,8 @@ echo "== loot_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/altar_ui_guard_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_span_arena_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/gamedata_template_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
   # kiln.loot v2's input checks too (the fill reads min/max/cap/players from the producer's record).
   also=()
@@ -65,6 +67,7 @@ bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
+bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
 bash "$here/ground_start_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/villagercombat_collector_test.sh"
@@ -83,7 +86,8 @@ bash "$here/seqnames_test.sh"
 bash "$here/seqworld_test.sh"
 bash "$here/buffroom_test.sh"
 bash "$here/perkroom_test.sh"
-bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h): reading, the lines, the warning, who added what
+bash "$here/seqroom_test.sh"
+bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h, gamedata_creature_room.cpp): reading, the lines, the warning, who added what, the budgets with both lists bigger
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"
