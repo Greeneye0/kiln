@@ -155,6 +155,7 @@ internal static class TamingRuntime
                 if (ev is TamingChangedEvent c) TamingGate.Attempt(c);
                 tell(ev);
             };
+            e.Warn = m => Backend.Current.Log(0, LogLevel.Warn, m);
             e.ResolveCreature = id => PetCreatures.Resolve(id, out _)?.Template;
             // Taming.Definition reads on any thread: the first engine made is the one (never two)
             return Interlocked.CompareExchange(ref _engine, e, null) ?? e;
