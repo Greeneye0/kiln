@@ -474,8 +474,8 @@ zone checks. See the [layout evidence](../../re/world.md#runtime-lakes-and-surfa
 
 `Queries.GroundHeight` and `Queries.ShapeCast` read the game's own half-metre cells, in the **server's** world (tick
 thread) or in the world **the player's own game draws** (any thread, also inside a wrap stage on a client program, and on
-a player joined to someone else's server). A mod's client code can ask them every frame: the cells are kept in blocks of
-4 m for a quarter of a second, so forty questions round ten creatures ask the game once, not forty times.
+a player joined to someone else's server). A mod's client code can ask them every frame: the cells are read in blocks of
+4 m and a block is kept for a quarter of a second, so questions about the same block ask the game for it only once.
 
 **What they see: terrain and buildings.** Not props, placed objects, doors, creatures, players, the rider or water. A
 wall built from building blocks stops a cast; a chest, a tree's model or a fence that is a placed object does not.

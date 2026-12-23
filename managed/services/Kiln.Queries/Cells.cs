@@ -97,7 +97,7 @@ public static unsafe partial class Queries
 
     /// <summary>How high the ground is at or under <paramref name="from"/>, at most <paramref name="maxDown"/> metres down,
     /// in the server's world or in the world the player's own game draws. Since 0.2.0-dev.33.28. Cheap enough for every
-    /// frame: four points of ten creatures ask the game once a quarter of a second, not forty times a frame.
+    /// frame: a 4 m block of cells is read once and kept a quarter of a second, however many points ask about it.
     /// <para>It reads the game's half-metre cells: terrain and buildings, never creatures, players, props, placed objects or
     /// water. Terrain is followed smoothly; a building's block is a flat floor at its top, and a wall beside the point does
     /// not lift the ground.</para></summary>
