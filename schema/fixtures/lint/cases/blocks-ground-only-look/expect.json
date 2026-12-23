@@ -1,5 +1,5 @@
 {
-  "description": "A look whose model of the mod's own shows lying on the ground only (KL316): a weapon, a tool, an arrow and a watering can have a held model of their own. No warning for a potion (the model goes into the hand), a material (never held), a look with a vfx, or a block that points equipment.visualEntity itself.",
+  "description": "A look whose model of the mod's own shows lying on the ground only (KL316): a weapon, a tool, an arrow and a watering can have a held model of their own, and a potion or food is held in no hand unless its look says \"carry\". No warning for a potion with \"carry\", a material (never held), a look with a vfx, or a block that points equipment.visualEntity itself.",
   "diagnostics": [
     {
       "code": "KL316",
@@ -39,6 +39,22 @@
       "file": "blocks/looks.json",
       "line": 18,
       "message": "block \"hatchet\": its model shows lying on the ground only, not in the hand: a tool keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 55,
+      "file": "blocks/looks.json",
+      "line": 20,
+      "message": "block \"flask\": its model shows lying on the ground only, not in the hand: the game holds a potion in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 70,
+      "file": "blocks/looks.json",
+      "line": 22,
+      "message": "block \"honey\": its model shows lying on the ground only, not in the hand: the game holds food in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
       "severity": "warning"
     },
     {

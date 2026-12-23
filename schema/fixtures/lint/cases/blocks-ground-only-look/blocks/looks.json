@@ -16,6 +16,9 @@
     "dart": { "name": "Dart", "ammo": { }, "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
     "can": { "name": "Can", "kind": "watering-can", "visual": "bare" },
     "hatchet": { "name": "Hatchet", "tool": { "harvests": "wood" }, "visual": { "model": "11111111-2222-3333-4444-555555555555", "like": "Tool_T1_Axe_Scrap_Grassland" } },
-    "pick": { "name": "Pick", "tool": { "harvests": "stone" }, "visual": { "model": "item:Tool_T1_Pickaxe_Scrap_Grassland" } }
+    "pick": { "name": "Pick", "tool": { "harvests": "stone" }, "visual": { "model": "item:Tool_T1_Pickaxe_Scrap_Grassland" } },
+    "flask": { "name": "Flask", "heals": 5, "visual": "bare" },
+    "glow-flask": { "name": "Glow Flask", "onUse": [ { "heal": 1 } ], "visual": "lit" },
+    "honey": { "name": "Honey", "kind": "food", "visual": { "model": "11111111-2222-3333-4444-555555555555" } }
   }
 }

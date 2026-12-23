@@ -2948,18 +2948,26 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             }
         }
         // KL316: a model of the mod's own lies on the ground as itself, but these keep the held model of the game item they start from
-        // (Kiln.Blocks makes a held template for a consumable, and for any look with a vfx or moving parts).
+        // (Kiln.Blocks makes a held template for a potion or food whose look says "carry", and for any look with a vfx or moving parts).
         for section in ["weapons", "wands", "items"] {
             for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
-                let noun = if section != "items" {
-                    "a weapon"
+                // hand_less: the game holds it in no hand, so only a held template of Kiln's puts it there
+                let (noun, hand_less) = if section != "items" {
+                    ("a weapon", false)
                 } else {
-                    let kind = b.value.get("kind").and_then(Node::as_str).or_else(|| ["tool", "ammo"].into_iter().find(|k| b.value.get(k).is_some()));
+                    // as Kiln.Blocks finds the kind of an item block that does not say it
+                    let kind = b.value.get("kind").and_then(Node::as_str).or_else(|| {
+                        [("tool", "tool"), ("ammo", "ammo"), ("feeds", "food"), ("heals", "consumable"), ("onUse", "consumable")]
+                            .into_iter()
+                            .find_map(|(key, kind)| b.value.get(key).map(|_| kind))
+                    });
                     match kind {
-                        Some("tool") => "a tool",
-                        Some("ammo") => "an arrow",
-                        Some("watering-can") => "a watering can",
-                        Some("water-pouch") => "a water pouch",
+                        Some("consumable") => ("a potion", true),
+                        Some("food") => ("food", true),
+                        Some("tool") => ("a tool", false),
+                        Some("ammo") => ("an arrow", false),
+                        Some("watering-can") => ("a watering can", false),
+                        Some("water-pouch") => ("a water pouch", false),
                         _ => continue,
                     }
                 };
@@ -2976,12 +2984,18 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     None => visual,
                 };
                 let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
-                if look.get("vfx").is_some() || look.get("animated").is_some() || b.value.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                let carried = hand_less && look.get("carry").is_some();
+                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || b.value.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                let why = if hand_less {
+                    format!("the game holds {noun} in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly)")
+                } else {
+                    format!("{noun} keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model)")
+                };
                 out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
-                    "block \"{}\": its model shows lying on the ground only, not in the hand: {noun} keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model), or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
+                    "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)

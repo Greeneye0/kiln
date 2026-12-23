@@ -631,11 +631,12 @@ blocks/spells.json:7:36: error KL315: block "ember": its recipe.needs names the 
 
 ### KL316 look-ground-only
 
-Warning. A block's look gives a model of the mod's own (the GUID of one your `assets/assets.json` serves) to an item that keeps another
-held model: a weapon, a wand, a tool, an arrow, a watering can or a water pouch. The model shows when the item lies on the ground; in the
-hand a player sees the held model of the game item the block starts from. Kiln makes a held template with your model when the look has a
-`vfx` (or `animated`), and for a consumable (a potion, food) without either; your own template goes in with
-`"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held, and gets no warning.
+Warning. A block's look gives a model of the mod's own (the GUID of one your `assets/assets.json` serves) to an item whose hand shows
+something else: a weapon, a wand, a tool, an arrow, a watering can, a water pouch, a potion or food. The model shows when the item lies on
+the ground. In the hand a player sees the held model of the game item the block starts from, and nothing for a potion or food. Kiln makes a
+held template with your model when the look has a `vfx` (or `animated`), and for a potion or food also when the look has a `carry`
+(`"None"` holds it plainly). Your own template goes in with `"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held,
+and gets no warning.
 
 ```
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...

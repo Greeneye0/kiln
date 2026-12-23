@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // A look with a model of the mod's own and no VFX (0.2.0-dev.33.28): a consumable (a potion, food), which the game holds in
 // no hand, gets a visual template of its own with that model in the right hand, and the VfxComponent of the lit axe it
-// starts from taken off. An item with a held entity of its own keeps it, a material is never in a hand (it has no equipment
-// slot, and templates are few), and a look with no model of the mod's own is as it was. "carry" is the word for how it is
-// carried (equipment.primaryAnimationSet).
+// starts from taken off, when the look says how it is carried ("carry", equipment.primaryAnimationSet; "None" is a way too).
+// Without "carry" it is as in 33.27: a model made to lie on the ground doesn't turn up in a hand after an update. An item
+// with a held entity of its own keeps it, a material is never in a hand (it has no equipment slot, and templates are few),
+// and a look with no model of the mod's own is as it was.
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -31,13 +32,15 @@ public sealed class HeldModelTests
 
     private static string Look(string extra = "") => $$"""{ "model": "{{Own}}"{{extra}} }""";
 
+    private static string Carried(string how = "None") => Look($", \"carry\": \"{how}\"");
+
     [Theory]
     [InlineData("""{ "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": LOOK }""")]   // a potion of its own effects
     [InlineData("""{ "name": "Horn", "heals": 5, "visual": LOOK }""")]                     // a healing potion, another starter
     [InlineData("""{ "name": "Horn", "feeds": "sweet", "visual": LOOK }""")]               // food
     public void A_model_of_the_mods_own_is_in_the_hand_of_an_item_the_game_holds_in_no_hand(string block)
     {
-        var j = Lower(Item(block.Replace("LOOK", Look())));
+        var j = Lower(Item(block.Replace("LOOK", Carried())));
         var t = Held(j);
         Assert.NotNull(t);
         Assert.Equal(BlockIds.Derive(Mod, "template", "horn.held").ToString(), (string)t["guid"]!);
@@ -51,13 +54,34 @@ public sealed class HeldModelTests
     }
 
     [Theory]
+    [InlineData("""{ "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": LOOK }""")]
+    [InlineData("""{ "name": "Horn", "heals": 5, "visual": LOOK }""")]
+    [InlineData("""{ "name": "Horn", "feeds": "sweet", "visual": LOOK }""")]
+    public void Without_carry_it_stays_out_of_the_hand_as_before(string block)
+    {
+        var j = Lower(Item(block.Replace("LOOK", Look())));
+        Assert.Null(Held(j));
+        Assert.Null(Visual(j));
+        Assert.Null(j["held"]);
+    }
+
+    [Fact]
+    public void A_look_of_the_mods_own_blocks_says_carry_for_the_item_that_names_it()
+    {
+        var mod = new ModBlocks(Mod, 1) { ManifestClients = "mod" };
+        mod.Handles["flask"] = Compiler.Lower(mod, "flask", new VisualBlock { Model = Own, Carry = CarryStyle.Wand }).Handle;
+        var j = Compiler.Lower(mod, "horn", Item("""{ "name": "Horn", "heals": 5, "visual": "flask" }""")).Low.Json;
+        Assert.NotNull(Held(j));
+    }
+
+    [Theory]
     [InlineData("""{ "name": "Horn", "tool": { "harvests": "wood" }, "visual": LOOK }""")]
     [InlineData("""{ "name": "Horn", "ammo": { }, "visual": LOOK }""")]
     [InlineData("""{ "name": "Horn", "kind": "watering-can", "visual": LOOK }""")]
     [InlineData("""{ "name": "Horn", "kind": "water-pouch", "visual": LOOK }""")]
     public void An_item_with_a_hand_of_its_own_keeps_it(string block)
     {
-        var j = Lower(Item(block.Replace("LOOK", Look())));
+        var j = Lower(Item(block.Replace("LOOK", Carried())));
         Assert.Null(Held(j));
         Assert.Null(Visual(j));
     }
@@ -65,7 +89,7 @@ public sealed class HeldModelTests
     [Fact]
     public void A_material_is_never_in_a_hand_and_takes_no_template()
     {
-        var j = Lower(Item("""{ "name": "Horn", "visual": LOOK }""".Replace("LOOK", Look())));
+        var j = Lower(Item("""{ "name": "Horn", "visual": LOOK }""".Replace("LOOK", Carried())));
         Assert.Null(Held(j));
         Assert.Null(Visual(j));
     }
@@ -75,7 +99,7 @@ public sealed class HeldModelTests
     {
         const string Theirs = "22222222-3333-4444-5555-666666666666";
         var j = Lower(Item("""{ "name": "Horn", "heals": 5, "visual": LOOK, "tweak": { "equipment.visualEntity": "THEIRS" } }"""
-            .Replace("LOOK", Look()).Replace("THEIRS", Theirs)));
+            .Replace("LOOK", Carried()).Replace("THEIRS", Theirs)));
         Assert.Null(Held(j));
     }
 
@@ -88,11 +112,11 @@ public sealed class HeldModelTests
     }
 
     [Theory]
-    [InlineData("""{ }""")]
-    [InlineData("""{ "like": "Material_T2_CorruptedBoarTusk" }""")]
-    [InlineData("""{ "model": "item:Material_T1_Charcoal" }""")]
-    [InlineData("""{ "dropped": "Material_T1_Charcoal" }""")]
-    [InlineData("""{ "icon": "item:Material_T1_Charcoal" }""")]
+    [InlineData("""{ "carry": "None" }""")]
+    [InlineData("""{ "carry": "None", "like": "Material_T2_CorruptedBoarTusk" }""")]
+    [InlineData("""{ "carry": "None", "model": "item:Material_T1_Charcoal" }""")]
+    [InlineData("""{ "carry": "None", "dropped": "Material_T1_Charcoal" }""")]
+    [InlineData("""{ "carry": "None", "icon": "item:Material_T1_Charcoal" }""")]
     public void A_look_with_no_model_of_the_mods_own_makes_no_template(string look)
     {
         var j = Lower(Item("""{ "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": LOOK }""".Replace("LOOK", look)));
@@ -116,6 +140,7 @@ public sealed class HeldModelTests
     {
         var j = Lower(Item("""{ "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": LOOK }""".Replace("LOOK", Look(", \"carry\": \"GreatSword\""))));
         Assert.Equal("GreatSword", (string?)j["items"]![0]!["fields"]!["equipment.primaryAnimationSet"]);
+        Assert.NotNull(Held(j));
         // without it the starter's way
         var plain = Lower(Item("""{ "name": "Horn", "onUse": [ { "heal": 1 } ], "visual": LOOK }""".Replace("LOOK", Look())));
         Assert.Null(plain["items"]![0]!["fields"]?["equipment.primaryAnimationSet"]);

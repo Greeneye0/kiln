@@ -33,12 +33,13 @@ public sealed record VisualBlock : IBlock
     /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
-    /// <remarks>A consumable (a potion, food) has no held model of its own: with a GUID here and no <see cref="Vfx"/> this model is also what a player
-    /// holds in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone
-    /// shows on the ground only.</remarks>
+    /// <remarks>A consumable (a potion, food) has no held model: with a GUID here and a <see cref="Carry"/> this model is also what a player holds
+    /// in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone shows on
+    /// the ground only.</remarks>
     public string? Model { get; init; }
     /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
-    /// It sets the item's <c>equipment.primaryAnimationSet</c>. Unset: the starter's. Since 0.2.0-dev.33.28.</summary>
+    /// It sets the item's <c>equipment.primaryAnimationSet</c>. Unset: the starter's. On a consumable with a <see cref="Model"/> of the mod's own it
+    /// also puts that model into the hand (<c>"None"</c> holds it plainly). Since 0.2.0-dev.33.28.</summary>
     public CarryStyle? Carry { get; init; }
     /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder (then <c>clients: mod</c>).</summary>
     public string? Icon { get; init; }
