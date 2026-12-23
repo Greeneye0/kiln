@@ -952,7 +952,7 @@ pub fn write_zip(files: &Files, out: &Path) -> Result<u64> {
 /// spikes left out). A capability given as a constant is resolved as C# reads it: the `const string` of the type the
 /// member is in, then of the types around it, by the qualifier written (many services have a `Caps.Service`). One
 /// that no enclosing type holds is taken when every constant of that name says the same; otherwise it is written as
-/// it stands.
+/// it stands. An attribute on an accessor counts for its property. The values of an enum are not in the table.
 pub fn member_attrs(managed: &Path) -> String {
     let mut sources = vec![];
     let mut stack = vec![managed.to_path_buf()];
@@ -987,6 +987,8 @@ pub fn member_attrs_of(sources: &[String]) -> String {
         let mut depth: i64 = 0;
         let mut pending: Vec<String> = vec![];
         let mut in_comment = false;
+        // the member declared last and its type path: an attribute on `get` or `set` is that property's
+        let mut last_member: Option<(String, Vec<String>)> = None;
         // a `const string` statement not yet at its `;`, and the type path that declares it
         let mut open_const: Option<(Vec<String>, String)> = None;
         for raw in s.lines() {
@@ -1001,7 +1003,8 @@ pub fn member_attrs_of(sources: &[String]) -> String {
                 in_comment = true;
                 continue;
             }
-            if line.starts_with("//") || line.is_empty() {
+            // (a `#pragma` may stand between an attribute and its member)
+            if line.starts_with("//") || line.starts_with('#') || line.is_empty() {
                 continue;
             }
             let code = strip_strings(line);
@@ -1027,9 +1030,7 @@ pub fn member_attrs_of(sources: &[String]) -> String {
             if line.starts_with('[') {
                 pending.extend(attrs_in(line));
                 // an attribute line may hold the declaration after it: `[Experimental("X")] public void M()`
-                if let Some(close) = code.rfind(']')
-                    && code[close + 1..].trim().is_empty()
-                {
+                if after_attributes(&code).is_empty() {
                     depth += brace_delta(&code);
                     continue;
                 }
@@ -1054,9 +1055,19 @@ pub fn member_attrs_of(sources: &[String]) -> String {
                 if *kind == "type" {
                     // the type's body opens on this line or a later one
                     stack.push((name.clone(), depth + 1, false));
+                    last_member = None;
+                } else {
+                    last_member = (!owner.is_empty()).then(|| (full, types.iter().map(|(n, _, _)| n.clone()).collect()));
                 }
+            } else if let Some((full, scope)) = &last_member
+                && is_accessor(&code)
+            {
+                found.extend(pending.drain(..).map(|a| (full.clone(), scope.clone(), a)));
             } else if !line.starts_with('[') {
                 pending.clear();
+            }
+            if decl.is_none() && !is_accessor(&code) && matches!(after_attributes(&code).split_whitespace().next(), Some("internal" | "private")) {
+                last_member = None;
             }
             if let Some(name) = &any_type {
                 types.push((name.clone(), depth + 1, false));
@@ -1071,9 +1082,9 @@ pub fn member_attrs_of(sources: &[String]) -> String {
     }
     let out: std::collections::BTreeSet<String> = found
         .into_iter()
-        .map(|(full, scope, a)| match a.strip_prefix("capability:") {
-            Some(v) => format!("{full}\tcapability:{}\n", constant(&consts, &scope, v, 8).unwrap_or_else(|| v.to_string())),
-            None => format!("{full}\t{a}\n"),
+        .map(|(full, scope, a)| {
+            let (tag, v) = a.split_once(':').unwrap_or((a.as_str(), ""));
+            format!("{full}\t{tag}:{}\n", constant(&consts, &scope, v, 8).unwrap_or_else(|| v.to_string()))
         })
         .collect();
     out.into_iter().collect()
@@ -1187,8 +1198,7 @@ fn close_types(stack: &mut Vec<(String, i64, bool)>, depth: i64, ends: bool) {
 
 /// The type a line declares, whatever its access.
 fn type_name(code: &str) -> Option<String> {
-    let c = if code.starts_with('[') { code.split(']').next_back().unwrap_or(code) } else { code };
-    let mut words = c.split_whitespace();
+    let mut words = after_attributes(code).split_whitespace();
     while let Some(w) = words.next() {
         match w {
             "public" | "internal" | "private" | "protected" | "file" | "static" | "sealed" | "abstract" | "partial" | "readonly" | "ref" | "unsafe" | "new" => {}
@@ -1240,9 +1250,13 @@ fn attrs_in(line: &str) -> Vec<String> {
         let mut rest = line;
         while let Some(i) = rest.find(key) {
             let after = &rest[i + key.len()..];
-            let arg = after.split(')').next().unwrap_or("").trim();
-            // a capability keeps its quotes: `"mods.boot"` is the row itself, `Caps.Service` names a constant
-            let arg = if tag == "capability" { arg } else { arg.trim_matches('"') };
+            // the first argument (`UrlFormat = ...` may follow) with its quotes: `"mods.boot"` is the row itself,
+            // `Caps.Service` names a constant
+            let end = after.char_indices().scan(false, |in_s, (i, c)| {
+                *in_s ^= c == '"';
+                Some((i, !*in_s && matches!(c, ',' | ')')))
+            });
+            let arg = after[..end.filter(|(_, e)| *e).map(|(i, _)| i).next().unwrap_or(after.len())].trim();
             if !arg.is_empty() {
                 v.push(format!("{tag}:{arg}"));
             }
@@ -1252,35 +1266,66 @@ fn attrs_in(line: &str) -> Vec<String> {
     v
 }
 
+/// `code` without the attributes it begins with; empty when they are not closed on this line.
+fn after_attributes(code: &str) -> &str {
+    let mut c = code.trim();
+    while c.starts_with('[') {
+        let mut open = 0;
+        let Some(end) = c.char_indices().find_map(|(i, ch)| {
+            open += i32::from(ch == '[') - i32::from(ch == ']');
+            (open == 0).then_some(i)
+        }) else {
+            return "";
+        };
+        c = c[end + 1..].trim_start();
+    }
+    c
+}
+
+/// A `get`, `set` or `init` line of a property's body.
+fn is_accessor(code: &str) -> bool {
+    let c = after_attributes(code);
+    let word = c.split(|ch: char| !ch.is_alphanumeric() && ch != '_').find(|w| !matches!(*w, "private" | "protected" | "internal" | "readonly"));
+    matches!(word, Some("get" | "set" | "init"))
+}
+
 /// What a line declares: ("type", name) or ("member", name).
 fn declared(code: &str) -> Option<(&'static str, String)> {
-    let c = code.split(']').next_back().unwrap_or(code).trim();
-    let words: Vec<&str> = c.split_whitespace().collect();
-    if !words.iter().any(|w| matches!(*w, "public" | "protected")) {
+    let c = after_attributes(code);
+    if is_accessor(c) || !c.split_whitespace().any(|w| matches!(w, "public" | "protected")) {
         return None;
     }
-    for (i, w) in words.iter().enumerate() {
-        if matches!(*w, "class" | "struct" | "interface" | "enum" | "record") {
-            let n = words.get(i + 1).copied()?;
-            let n = if matches!(n, "struct" | "class") { words.get(i + 2).copied()? } else { n };
-            let name: String = n.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
-            return (!name.is_empty()).then_some(("type", name));
-        }
-        if *w == "delegate" {
-            break;
+    if let Some(name) = type_name(c) {
+        return Some(("type", name));
+    }
+    if c.contains(" this[") {
+        return Some(("member", "this[]".to_string()));
+    }
+    // a member: the identifier before its '(', '{', '=' or ';'. What stands in `<...>` and in the brackets of a tuple
+    // is a part of its type.
+    let (mut head, mut angle, mut round) = (String::new(), 0, 0);
+    for ch in c.chars() {
+        match ch {
+            '<' => angle += 1,
+            '>' => angle -= 1,
+            '(' if angle == 0 && round == 0 && !head.split_whitespace().last().is_none_or(is_modifier) => break,
+            '(' => round += 1,
+            ')' => round -= 1,
+            '{' | '=' | ';' if angle == 0 && round == 0 => break,
+            _ if angle == 0 && round == 0 => head.push(ch),
+            _ => {}
         }
     }
-    // a member: the identifier before '(' or before '{' / '=>' / '=' / ';'
-    let head = c.split(['(', '{', ';']).next().unwrap_or(c);
-    let head = head.split("=>").next().unwrap_or(head);
-    let head = head.split(" = ").next().unwrap_or(head).trim();
-    let last = head.split_whitespace().last()?;
-    let name: String = last.split('<').next().unwrap_or(last).chars().filter(|ch| ch.is_alphanumeric() || *ch == '_').collect();
-    if name.is_empty() || matches!(name.as_str(), "public" | "static" | "readonly" | "override" | "get" | "set" | "init") {
-        return None;
-    }
-    let name = if c.contains(" this[") { "this[]".to_string() } else { name };
-    Some(("member", name))
+    let name: String = head.split_whitespace().last()?.chars().filter(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+    (!name.is_empty() && !is_modifier(&name) && name != "operator").then_some(("member", name))
+}
+
+fn is_modifier(word: &str) -> bool {
+    matches!(
+        word,
+        "public" | "protected" | "internal" | "private" | "static" | "readonly" | "override" | "virtual" | "abstract" | "sealed" | "new" | "unsafe" | "extern" | "partial"
+            | "async" | "required" | "const" | "volatile" | "ref" | "event" | "delegate"
+    )
 }
 
 #[cfg(test)]
@@ -1324,6 +1369,66 @@ public static class Other
         assert!(t.contains("LabThing\texperimental:KILNX031\n"), "{t}");
         assert!(t.contains("Other.Boot\tcapability:mods.boot\n"), "{t}");
         assert!(!t.contains("Plain"), "{t}");
+    }
+
+    #[test]
+    fn attributes_of_members_with_arrays_tuples_and_accessors() {
+        let src = r#"
+internal static class LookApi { internal const string Id = "KILNX037"; internal const string Url = "https://x/y#z"; }
+public static class Assets
+{
+    [RequiresCapability("a.one")]
+    public static AssetKey[] List(uint type) => X();
+    [RequiresCapability("a.two")]
+#pragma warning disable KILNX028
+    public static void Register(AssetKey key, byte[] bytes, bool? mustBeNew = null)
+    {
+    }
+    [RequiresCapability("a.three")]
+    public static (int A, List<(int, string)> B)? Pair(int a) => null;
+    [RequiresCapability("a.four")]
+    public static IReadOnlyList<(string Name, int N)> All => _all;
+    [RequiresCapability("a.five")]
+    public static T Find<T1, T2>(T1 a, T2 b) where T : class
+    {
+    }
+    [RequiresCapability("a.six")] public static void Log([CallerMemberName] string? who = null) { }
+    public static int Power
+    {
+        [TickThreadOnly]
+        [RequiresCapability("a.seven")]
+        get => 1;
+        [RequiresCapability("a.eight")] private set { }
+    }
+    public static int Plain { get; set; }
+    [RequiresCapability("a.nine")]
+    internal static void Hidden() { }
+    public static void After() { }
+    internal static int Inner
+    {
+        [RequiresCapability("a.ten")]
+        get => 1;
+    }
+}
+[Experimental("KILNX031", UrlFormat = "https://x/(a),b#c")]
+public sealed record Entry(byte[] Bytes);
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed record Look(int A);
+"#;
+        let t = member_attrs_of(&[src.to_string()]);
+        let want = [
+            "Assets.All\tcapability:a.four",
+            "Assets.Find\tcapability:a.five",
+            "Assets.List\tcapability:a.one",
+            "Assets.Log\tcapability:a.six",
+            "Assets.Pair\tcapability:a.three",
+            "Assets.Power\tcapability:a.eight",
+            "Assets.Power\tcapability:a.seven",
+            "Assets.Register\tcapability:a.two",
+            "Entry\texperimental:KILNX031",
+            "Look\texperimental:KILNX037",
+        ];
+        assert_eq!(t.lines().collect::<Vec<_>>(), want);
     }
 
     #[test]
