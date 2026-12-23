@@ -8,7 +8,7 @@
     "docs/re/rider-mount-contact.md:44": "\nThe movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity",
     "docs/re/rider-realm.md:5-42": "Addresses below are RVAs",
     "docs/re/rider-realm.md:28-42": {"text": "## The recovery input", "offset": 1},
-    "docs/re/rider-recovery.md:271": "What starts it, read",
+    "docs/re/rider-recovery.md:289": "What starts it, read",
     "managed/Kiln.Api/EcsPrograms.cs:63": "public const string ClientWorldCapability",
     "managed/services/Kiln.Systems/Define.cs:155-180": "[TickThreadOnly, ServerOnly",
     "managed/services/Kiln.Systems/Systems.cs:184-196": "[TickThreadOnly, RequiresCapability(\"systems.wraps.",
