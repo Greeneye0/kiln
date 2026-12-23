@@ -1825,7 +1825,7 @@
         "sigdb/symbols/server.d/world.json:443",
         "native/services/world/rider_rock_check.cpp:21-26",
         "native/services/world/rider_recovery.h:159-163",
-        "docs/re/rider-recovery.md:271"
+        "docs/re/rider-recovery.md:289"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."

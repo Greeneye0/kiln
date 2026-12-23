@@ -19,6 +19,6 @@
     "native/services/creature_control/registry.cpp:498": "if (!still(key.entity",
     "native/services/creature_control/tests/ground_test.cpp:12-37": "KilnControlBodyKey body",
     "native/services/creature_control/tests/ground_test.cpp:40-49": "assert(next.empty() && desired_x == 0",
-    "native/services/creature_control/types_guard.h:40-70": "// guard-table-begin"
+    "native/services/creature_control/types_guard.h:41-71": "// guard-table-begin"
   }
 }

@@ -248,6 +248,24 @@ recovery never places anybody, and removes the component. A mod that cancels the
 in whatever order the mods' Pre run, so the rider keeps the seat. The game's search for ground at the target also takes
 some steps before it applies the teleport.
 
+That parent is id 1023 (`kNobody`). Read on server 27410843 (S) and client 27410447 (C):
+
+- **The lookup** (S `0x6549c0`, C `0x9bbbc0`, one and the same code) hashes the id, tests the slot's bit in a separate bitset
+  and compares the id only where that bit is set. No value of an id marks an empty slot, and none is used as an index.
+  Behind it are the component lookup (S `0x652750`/`0x6527f0`, C `0x9b9950`/`0x9b99f0`), the record lookup (S `0x6521f0`) and "is
+  it there" (S `0x649020`, C `0x9b0220`), which also takes 0 for nobody.
+- **Who looks the parent up:** `server_entity_attachment` (S `0x10a950`, C `0x34d360` for the prediction), the compute of all
+  `server_slot_attachment` programs (S `0xe5020`, C `0x328440`), `client_entity_attachment` (C `0x309200`) and the compute of all
+  `slot_attachment` programs (C `0x3254f0`). Without a parent each goes on to the next child and writes nothing. In the program
+  catalog only `player_cooking` lists a seat's component besides these (`ServerSlotAttachment` of another entity), and no code
+  of it names that component; its lookups are the ones above. The camera has no program of its own that lists one.
+- **0 is no choice for a slot seat:** the slot compute, and `slot_attachment` (C `0x3254f0`), put the child's own record parent in
+  its place.
+- **Ids that exist:** a player's is `(handle & 0x3f) + 1` (S `0x163f8d`, C `0x3bb43d`). The counter of each storage starts at
+  `0x3ff` and is raised first (S `0x5fa839`, `0x628403`; C `0x961d79`, `0x98f603`). An object of a scene cell has the top bit
+  ([entity-lifetime.md](entity-lifetime.md)), so `0xffffffff` would be one of cell 2047. Nothing makes 65 to 1023. A client
+  keeps the server's ids ([network.md](network.md)).
+
 The game's return home is a teleport too, and must leave a rider on the seat above the top of the world. It is known by
 `PlayerState.outsideSafeZoneCountdown`, which has run out when the game starts it, and for 2 seconds after that, because
 its action sequence teleports about a second later. A teleport asked for through `kiln.world` counts at any time. Without
