@@ -12,7 +12,8 @@
 //
 // So it is nothing in a long turn, whatever the model gets wrong, and gone one answer after the keys changed when the server
 // doesn't follow at all. Then it is held back: never further than the mod allows (ahead), never past the greatest lean and
-// climb of the flight, never past what the rider asks for, and every change of it is eased.
+// climb of the flight, never past what the rider asks for, and every change of it is eased. The mod's own numbers too: they may
+// change in the middle of a bank.
 //
 // Pure maths, any thread; the caller gives the time in seconds.
 #pragma once
@@ -137,8 +138,9 @@ struct Eased {
         now = to + (off + b * dt) * e;
         speed = (b - w * (off + b * dt)) * e;
         if (std::abs(now - before) > fastest * dt) {
-            speed = std::copysign(fastest, now - before);
-            now = before + speed * dt;
+            const double way = std::copysign(1.0, now - before);
+            now = before + way * fastest * dt;
+            speed = way * std::min(fastest, w * std::abs(to - now));  // no faster than it can stop: it never swings past `to`
         }
     }
     void set(double to) { now = to, speed = 0; }
@@ -196,6 +198,7 @@ public:
     static constexpr double kLeastEase = 0.1;      // a mod may ask for less: a change is never a jump
     static constexpr double kSoft = 0.06;          // the last easing over everything
     static constexpr double kFastest = 220;        // degrees a second: what is added never changes faster
+    static constexpr double kGone = 0.5;           // seconds without a row: what comes then under this number may be another creature
     static constexpr double kLeapMetres = 8, kLeapSpeed = 250;    // a place further away than anything flies
     static constexpr double kFlipDegrees = 60, kFlipSpeed = 1500;  // a turn no barrel roll makes
 
@@ -211,11 +214,12 @@ public:
         Turn q;
         if (!turn_of(sent.turn, &q)) {
             forget();
+            sent_ = drawn_ = sent;
             return {};
         }
         const Attitude a = attitude(q);
         const double dt = begun_ ? std::max(0.0, now - at_) : 0;
-        if (begun_ && leapt(sent, q, dt)) forget();
+        if (begun_ && (dt > kGone || leapt(sent, q, dt))) forget();
         on = on && in.known;
 
         const double level = clamp01((a.level - 0.1) / 0.3);  // near the vertical a bank and a heading mean nothing
@@ -237,13 +241,21 @@ public:
             asked_bank_ = (in.side + (1 - std::abs(in.side)) * view) * hint_.most_bank;
             asked_nose_ = std::clamp(in.pitch, -double(hint_.most_dive), double(hint_.most_climb));
         }
-        if (!begun_) bank_.set(asked_bank_), nose_.set(asked_nose_);
+        const double ease = std::max(kLeastEase, double(hint_.ease));
+        const double limits[6] = {hint_.most_bank, hint_.most_climb, hint_.most_dive, hint_.pivot[0], hint_.pivot[1], hint_.pivot[2]};
+        if (!begun_) {
+            bank_.set(asked_bank_), nose_.set(asked_nose_);
+            reach_[0].set(asked_bank_), reach_[1].set(asked_nose_);
+            for (size_t i = 0; i < 6; ++i) limits_[i].set(limits[i]);
+        }
+        for (size_t i = 0; i < 6; ++i) limits_[i].go(limits[i], dt, ease);
+        reach_[0].go(asked_bank_, dt, kLeastEase, kFastest);
+        reach_[1].go(asked_nose_, dt, kLeastEase, kFastest);
         bank_.go(asked_bank_, dt, hint_.answer);
         nose_.go(asked_nose_, dt, hint_.answer);
         keep(now);
         const Past then = past(now, now - delay_);
 
-        const double ease = std::max(kLeastEase, double(hint_.ease));
         most_ahead_[0].go(on ? hint_.bank : 0, dt, ease);
         most_ahead_[1].go(on ? hint_.nose : 0, dt, ease);
         most_ahead_[2].go(on ? hint_.turn : 0, dt, ease);
@@ -258,9 +270,11 @@ public:
 
         // On its side past anything the flight does (a barrel roll) nothing is added, wherever the mod's switch is.
         const double upright = level * clamp01((130 - std::abs(a.bank)) / 30);
+        // The easing trails: when the server's lean ends, what is left of it must not carry the mount over to the other side.
+        const double led_bank = toward(soft_[0].now, reach_[0].now - a.bank), led_nose = toward(soft_[1].now, reach_[1].now - a.nose);
         Added by;
-        by.bank = within(soft_[0].now, a.bank, hint_.most_bank, hint_.most_bank) * upright;
-        by.nose = within(soft_[1].now, a.nose, hint_.most_dive, hint_.most_climb) * upright;
+        by.bank = within(led_bank, a.bank, limits_[0].now, limits_[0].now) * upright;
+        by.nose = within(led_nose, a.nose, limits_[2].now, limits_[1].now) * upright;
         by.turn = soft_[2].now * upright;
         begun_ = true;
         at_ = std::max(at_, now);
@@ -271,7 +285,7 @@ public:
             by = {};
         } else {
             const Turn led = leaned(q, a, by);
-            const Vec pivot{hint_.pivot[0], hint_.pivot[1], hint_.pivot[2]};
+            const Vec pivot{limits_[3].now, limits_[4].now, limits_[5].now};
             const Vec was = rotate(q, pivot), is = rotate(led, pivot);
             const double moved[3] = {was.x - is.x, was.y - is.y, was.z - is.z};
             for (int i = 0; i < 3; ++i) out->at[i] = sent.at[i] + static_cast<int64_t>(std::llround(moved[i] * kMetre));
@@ -366,6 +380,8 @@ private:
     double heading_ = 0, level_ = 0, rate_ = 0, delay_ = 0;
     double asked_bank_ = 0, asked_nose_ = 0;
     Eased bank_, nose_;       // the model: how the flight will lean
+    Eased reach_[2];          // bank, nose: what the rider asks for, without its jumps
+    Eased limits_[6];         // the greatest bank, climb and dive, and the pivot
     Eased most_ahead_[3];     // bank, nose, turn: as far as it may go now
     Eased soft_[3];
     std::array<Past, kPasts> pasts_{};

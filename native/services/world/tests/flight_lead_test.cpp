@@ -151,6 +151,8 @@ std::vector<Frame> fly(const Flight& f) {
         Frame frame;
         frame.t = t;
         frame.sent = sent;
+        // A view held to the heading is held to the one of this frame: one behind it asks for a little of the other side.
+        if (!w.world_yaw) in.yaw = wrapped(of(sent).heading + w.yaw);
         const double truth = f.ping + kBehind + kStep / 2;
         frame.added = lead.draw(sent, in, f.on(t), f.told_delay < 0 ? truth : f.told_delay, t, &frame.drawn);
         frame.ideal_bank = ideal.bank(), frame.ideal_nose = ideal.nose;
@@ -219,7 +221,8 @@ void a_key_for_a_turn() {
                 lowest = std::min(lowest, of(fr.sent).bank), lowest_led = std::min(lowest_led, of(fr.drawn).bank);
             }
             // The server itself swings a little to the other side with a long ping: it hears an old view.
-            check(lowest_led > lowest - 3, "letting go doesn't swing it further to the other side than the server does", lowest_led, lowest);
+            check(lowest_led > lowest - 0.3, "letting go doesn't swing it further to the other side than the server does",
+                  lowest_led, lowest);
             std::printf("%3.0f frames, ping %3.0f ms: 5 degrees of bank after %3.0f ms, without the lead after %3.0f ms; off by %.1f instead of %.1f degrees\n",
                         fps, ping * 1000, with_it * 1000, without_it * 1000, off_ideal(frames, true), off_ideal(frames, false));
         }
@@ -329,6 +332,62 @@ void switched_in_flight() {
     }
     check(top > 3, "it was on", top);
     check(lead.rests() && same(out, level), "and then it rests");
+}
+
+void the_flights_own_numbers_change() {
+    // Banked by 30 with the lead on top of it; then each number that holds the lead back or places it is changed at once.
+    const Pose banked = pose_at({0, 100, 0}, standing(20, 10, 30));
+    const auto change = [&](const char* what, const std::function<void(Hint&)>& to) {
+        for (const double fps : {30.0, 60.0, 144.0}) {
+            Lead lead;
+            Hint h = horse();
+            h.most_bank = 60, h.most_climb = 40;
+            Input in;
+            in.known = true, in.yaw = 20;
+            Pose out{}, before{};
+            double led = 0;
+            for (int i = 0; i < int(2 * fps); ++i) {
+                const double t = i / fps;
+                in.side = t < 0.5 ? 0 : 1, in.pitch = t < 0.5 ? 0 : 40;
+                if (t >= 0.8) to(h);
+                lead.hint(h);
+                const Added a = lead.draw(banked, in, true, 0.6, t, &out);
+                if (t < 0.8) led = std::max(led, a.bank);
+                if (i) {
+                    check(turned(before, out) <= kFastest / fps + 0.05, what, turned(before, out), kFastest / fps);
+                    const double moved = apart(point(before, {}), point(out, {}));
+                    check(moved <= 10 / fps + 0.001, what, moved, 10 / fps);  // metres a second
+                }
+                before = out;
+            }
+            check(led > 8, "it leaned before the change", led, 8);
+        }
+    };
+    change("a smaller greatest bank is no jump", [](Hint& h) { h.most_bank = 31; });
+    change("a smaller greatest climb is no jump", [](Hint& h) { h.most_climb = 11; });
+    change("another pivot is no jump", [](Hint& h) { h.pivot[1] = 6; });
+}
+
+void a_row_that_was_gone() {
+    // The number of a creature that is gone may name another one a moment later: what was left isn't put on that one.
+    Lead lead;
+    lead.hint(horse());
+    Input in;
+    in.known = true;
+    const Pose level = pose_at({0, 100, 0}, standing(0, 0, 0));
+    Pose out{};
+    for (int i = 0; i < 40; ++i) in.side = i < 10 ? 0 : 1, lead.draw(level, in, true, 0.5, i / 60.0, &out);
+    check(!same(out, level), "it leans");
+    lead.draw(level, in, false, 0.5, 40 / 60.0 + 0.6, &out);
+    check(same(out, level) && lead.rests(), "after a while without a row it begins with nothing");
+
+    // A row that is no pose: nothing is remembered of it
+    for (int i = 0; i < 40; ++i) in.side = i < 10 ? 0 : 1, lead.draw(level, in, true, 0.5, 5 + i / 60.0, &out);
+    check(!same(lead.sent(), lead.drawn()), "it leans again");
+    Pose broken = level;
+    broken.turn[3] = 3;
+    lead.draw(broken, in, true, 0.5, 5 + 41 / 60.0, &out);
+    check(same(lead.sent(), broken) && same(lead.drawn(), broken), "nobody who hangs on it is turned by the lean of before");
 }
 
 void put_somewhere_else() {
@@ -531,6 +590,8 @@ int main() {
     same_at_every_frame_rate();
     against_a_wall();
     switched_in_flight();
+    the_flights_own_numbers_change();
+    a_row_that_was_gone();
     put_somewhere_else();
     a_barrel_roll();
     no_input_and_bad_numbers();
