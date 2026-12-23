@@ -575,6 +575,8 @@ internal static class NpcCompiler
             NpcBodyRig.SkeletonNames(ctx, bodySkeleton, skeleton);
             var graphName = body.Slots is { Count: > 0 } ? $"{p.Anim.Name}.{p.Body.Name}" : p.Anim.Name;
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
+            if (anim.Feet != null && graph.Feet == null)
+                ctx.Tolerate("animation.feet", $"its cooked graph {graphName} has no foot solver: a Kiln before 0.2.0-dev.33.28 cooked it and did not know the word. Cook the mod again");
             (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
@@ -1126,8 +1128,8 @@ internal static class NpcCompiler
                 throw new BlockError(ctx.Block, "animation", "an authored roster body needs this mod's cooked animation");
             NpcBodyRig.SkeletonNames(ctx, body.Block.Skeleton ?? Stem(body.Block.Model!), animation.Block.Skeleton ?? Stem(animation.Block.Clips));
             var graph = CookedGraph(ctx, mod, $"{animation.Name}.{body.Name}", "animation", "blocks/*.json");
-            if (graph.Feet != null)
-                ctx.Tolerate("animation.feet", "an NPC's template is the game's and gets no foot solver component: the solver in its graph may not run");
+            if (graph.Feet != null || animation.Block.Feet != null)
+                ctx.Tolerate("animation.feet", "an NPC's template is the game's and gets no foot solver component: its feet stay as the clips have them");
             points = BodyPoints.Cooked(ctx, body.Block, graph);
             // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)

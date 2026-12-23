@@ -552,6 +552,38 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.Equal(4, (int)fields["GenericFeetIKComponent.numGenericFeetIKCount"]!);
     }
 
+    // a mod that wrote the lines itself before the word came, and now has both
+    [Fact]
+    public void Old_lines_and_the_word_together_give_the_component_once_with_the_authors_values()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("""
+            {"addComponents":["GenericFeetIKComponent"],
+             "tweak":{"GenericFeetIKComponent.genericAnimationNodeId.value":947019889,"GenericFeetIKComponent.numGenericFeetIKCount":4}}
+            """);
+        Assert.Single(Added(low), "GenericFeetIKComponent");
+        Assert.Equal(947019889L, (long)low.Json["templateTweak"]!["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+    }
+
+    // cooked by a Kiln that did not know the word yet: the graph has no solver, and nothing else would say why the feet float
+    [Fact]
+    public void An_animation_with_feet_whose_cooked_graph_has_none_says_to_cook_again()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["animation"]!["feet"] = JsonNode.Parse("""{"legs":[["a","b"]]}""");
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("{}");
+        var (field, problem) = Assert.Single(low.Tolerated);
+        Assert.Equal("animation.feet", field);
+        Assert.Contains("cook", problem);
+        Assert.DoesNotContain("GenericFeetIKComponent", Added(low));
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        Assert.Empty(fixture.LowerCreatureJson("{}").Tolerated);
+    }
+
     [Fact]
     public void A_graph_without_feet_gives_the_creature_nothing_new()
     {
