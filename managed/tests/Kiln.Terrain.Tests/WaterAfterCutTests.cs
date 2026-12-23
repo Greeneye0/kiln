@@ -286,4 +286,153 @@ public sealed partial class WaterTests
         var fill = StartFill(kiln, Pit with { SizeX = 1, SizeY = 2, SizeZ = 1 });
         Assert.True(fill.IsCompleted, "error a cut of the last world was waited for");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_base_that_appears_while_the_water_waits_refuses_it(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        var real = new BuildWaterWorld();
+        f.CheckWith = real.Check;
+        Cut(kiln, Pit);
+        var task = pour ? StartPour(kiln) : StartFill(kiln, Pit);
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        FakeBuildTable.WaterBases = [new(new(777), Middle(Pit.Min), new(4, 4, 4), false)];
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Contains("base", r.Reason); Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_transaction_that_ends_while_the_water_waits_stops_it(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        var opts = new BuildOptions { Actor = new(97005) };
+        var job = kiln.Run(() => Build.StartJob(new CellBox(32, FakeBuildTable.GroundY, 32, 1, 1, 1), (_, v) => v, opts));
+        kiln.Run(() => { job.Hold(); Build.Write(Pit, Cells(Pit, Voxel.Air), job.Options); });
+        var task = kiln.Run(() => pour
+            ? Water.Pour(Middle(Pit.Min), 1, .25, new() { Actor = opts.Actor, Transaction = job.Options.Transaction, ColumnsPerStep = 1000 })
+            : Water.Fill(Pit, new() { Actor = opts.Actor, Transaction = job.Options.Transaction }));
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        kiln.Run(job.Cancel);
+        kiln.StepUntil(() => task.IsCompleted, 30);
+        Assert.True(task.IsFaulted); Assert.IsType<InvalidOperationException>(task.Exception!.InnerException);
+        Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 30);
+        Assert.True(job.Completed.Result.RollbackComplete, job.Completed.Result.Reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_spent_read_budget_after_the_wait_waits_for_the_next_step(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var cutAt = kiln.CurrentStep;
+        var task = pour ? StartPour(kiln) : StartFill(kiln, Pit);
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        f.SampleRefusal = _ => "FrameBudget";
+        kiln.Step(10);
+        Assert.False(task.IsCompleted, "error the water did not wait for the read budget");
+        Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+        f.SampleRefusal = null;
+        var r = Finish(kiln, task);
+        Assert.True(r.Ok, r.Reason); Assert.Equal(pour ? 1 : 4, r.CellsAdded); Assert.True(f.AddedAt[0] >= cutAt + 13);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_session_that_ends_while_the_water_waits_refuses_it(bool pour, bool newSession)
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var task = pour ? StartPour(kiln) : StartFill(kiln, Pit);
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        var saved = Lifecycle.Phase;
+        try
+        {
+            kiln.Run(() =>
+            {
+                if (newSession) { Lifecycle.Phase = ServerPhase.Booting; Lifecycle.Phase = ServerPhase.Running; }
+                else Lifecycle.Phase = ServerPhase.Stopping;
+            });
+            var r = Finish(kiln, task);
+            Assert.False(r.Ok); Assert.Contains("server stopped", r.Reason); Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+        }
+        finally { Lifecycle.Phase = saved; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mod_that_unloads_while_the_water_waits_refuses_it(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest(pour ? "water-cut-unload-pour" : "water-cut-unload-fill"));
+        kiln.Step(2);
+        Cut(kiln, Pit);
+        var task = kiln.As(mod, () => pour
+            ? Water.Pour(Middle(Pit.Min), 1, .25, new() { ColumnsPerStep = 1000 })
+            : Water.Fill(Pit));
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        kiln.Unload(mod, checkCollected: false);
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason); Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+        kiln.Step(2);
+        Assert.False(mod.Context.Alive, "error the waiting water edit kept the mod from unloading");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void An_unawaited_fill_or_pour_that_could_finish_in_one_step_commits_with_its_transaction(bool pour, bool unseenCut)
+    {
+        using var kiln = Cutting(out var f);
+        var one = Pit with { SizeX = 1, SizeZ = 1 };
+        var actor = new EntityId((uint)(97010 + (pour ? 2 : 0) + (unseenCut ? 1 : 0)));
+        var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = actor, Label = "basin" }));
+        if (unseenCut) FakeBuildTable.Pickaxe(one);
+        else kiln.Run(() => Build.Write(one, Cells(one, Voxel.Air), tx.Options));
+        var task = kiln.Run(() => pour
+            ? Water.Pour(Middle(one.Min), 1, .25, new() { Actor = actor, Transaction = tx, ColumnsPerStep = 1000 })
+            : Water.Fill(one, new() { Actor = actor, Transaction = tx }));
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        kiln.Run(() => { tx.Commit(); tx.Dispose(); });
+        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => Build.Write(one, Cells(one, Voxel.Air), tx.Options)));
+        var r = Finish(kiln, task);
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded); Assert.Equal(256, Total(f));
+        Assert.True(tx.JournalId > 0);
+        Assert.Single(Build.History($"player:{actor.Value}"));
+        var undo = Finish(kiln, kiln.Run(() => Build.Undo($"player:{actor.Value}")));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1, undo.WaterRestored); Assert.Equal(0, Total(f));
+        if (!unseenCut) Assert.Equal(Voxel.Of(1), FakeBuildTable.Get(one.Min));
+    }
+
+    [Fact]
+    public void An_unawaited_fill_with_more_columns_than_one_step_still_refuses_an_immediate_commit()
+    {
+        using var kiln = Cutting(out _);
+        var actor = new EntityId(97015);
+        var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = actor }));
+        kiln.Run(() => Build.Write(Pit, Cells(Pit, Voxel.Air), tx.Options));
+        var task = kiln.Run(() => Water.Fill(Pit, new() { Actor = actor, Transaction = tx }));
+        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => tx.Commit()));
+        var r = Finish(kiln, task);
+        Assert.True(r.Ok, r.Reason);
+        kiln.Run(() => tx.Commit());
+        Assert.Single(Build.History($"player:{actor.Value}"));
+    }
 }
