@@ -738,11 +738,15 @@ void write_look(const Look& seen, uint32_t style, KilnLandingCheck* out) {
 
 bool engine_lands(const Flight& f);
 
-// A drop asks only whether there is a flight to end. It takes over a landing that hasn't come to the engine yet.
+// A drop asks only whether the engine flies the body: it takes over a landing that hasn't come to the engine yet, and a body
+// whose flight ended by itself in the air. The game holds a body that isn't ready where it is, so that one is asked again.
 uint32_t drop_refusal(const Flight& f, bool flying) {
-    if (!flying || !(f.phase == FlightPhase::Airborne || over(f) || (f.phase == FlightPhase::Landing && !engine_lands(f))))
-        return KILN_LANDING_NOT_FLYING;
-    return f.waits ? KILN_LANDING_PENDING : KILN_LANDING_OK;  // the game holds a body that isn't ready where it is
+    if (!flying || !(f.phase == FlightPhase::Airborne || f.phase == FlightPhase::LostAuthority || over(f) ||
+                     (f.phase == FlightPhase::Landing && !engine_lands(f)))) return KILN_LANDING_NOT_FLYING;
+    uint64_t flags = 0;
+    bool action = false;
+    const Body body = read_body(f.authority.body.entity, &flags, &action);
+    return body == Body::Ready ? KILN_LANDING_OK : body == Body::NotReady ? KILN_LANDING_PENDING : KILN_LANDING_NOT_FLYING;
 }
 
 void drop_answer(const Flight& f, bool flying, KilnLandingCheck* out) {
@@ -906,10 +910,10 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
         }
     }
     float distance = 0;
-    const bool near = collider_distance(entity, &distance) && distance <= kRunSkim;
-    if (!near) land.skim = 0;
+    const bool skims = collider_distance(entity, &distance) && distance <= kRunSkim;
+    if (!skims) land.skim = 0;
     else if (!ordered || carried) ++land.skim;
-    return {{}, near && (distance <= kRunContact || land.skim >= kRunSkimSteps)};
+    return {{}, skims && (distance <= kRunContact || land.skim >= kRunSkimSteps)};
 }
 
 LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounded, bool action, float dt,
@@ -2316,7 +2320,7 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         }
         if (drop) drop_answer(*f, flying, out);
         else landing_answer(*f, flying, style, site, out);
-        passive = f->passive || over(*f);
+        passive = f->passive || over(*f) || (drop && f->phase == FlightPhase::LostAuthority);
     }
     if (!start) return KILN_OK;
     // A landing at a run doesn't wait for a look: the ground one step ahead is what counts, seen now.
@@ -2325,17 +2329,24 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     if (passive) {
         // Kiln takes a body the engine flies over, hovering, before it can set it down.
         KilnFlightState state{};
+        if (drop) {  // a flight that is lost answers no take-off, but it is no reason to leave the body up there
+            std::lock_guard lock(flights_mu);
+            if (const Flight* f = flight_of(owner, *a); f && f->phase == FlightPhase::LostAuthority) flights.erase(entity);
+        }
         Request take{};
         take.take_off = true;
         const auto rc = begin_flight(owner, a, take, &state);
         if (rc != KILN_OK) return rc;
         if (state.result != KILN_FLIGHT_ACCEPTED) {
             unavailable(out);
+            if (state.result == KILN_FLIGHT_NOT_READY) out->refusal = KILN_LANDING_PENDING;
             return KILN_OK;
         }
     }
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
+    // An action on a body just taken over holds nothing up: the engine leaves flight when it is over.
+    if (f && drop && passive && f->phase == FlightPhase::TakingOff) f->reached_air = true, f->phase = FlightPhase::Airborne;
     if (!f) {
         out->refusal = KILN_LANDING_NOT_FLYING;
         return KILN_OK;

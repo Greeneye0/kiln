@@ -4666,6 +4666,7 @@ void test_drop() {
         body.position = {0, 0.4f, 0};
         body.collider_ground_distance = 0;
         const auto a = flying(h, id, h.hover_profile(), KILN_CONTROL_ROLE_RIDDEN);
+        CHECK(h.check(a).refusal == KILN_LANDING_PENDING);  // the first one to ask: it is looked at from the next step on
         steered(h, id, 8);
         h.emitted.clear();
         return a;
@@ -4782,6 +4783,11 @@ void test_drop() {
         h.tick();
         CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING);
         CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING && h.stops() == 0);
+        body.actor_flags = kReadyBit | kFlyingBit;  // the ground is there
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick();
+        CHECK(h.stops() == 1);
+        h.emitted.clear();
         auto& other = h.add_entity(3426);
         other.actor_flags = kReadyBit | kFlyingBit;
         other.position = {40, 6, 0};
@@ -4790,6 +4796,34 @@ void test_drop() {
         CHECK(h.land(b, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
         h.tick();
         CHECK(h.stops() == 1 && h.read(b).phase == KILN_FLIGHT_LANDING);
+    }
+    // The drop is the first call of 0.2.0-dev.33.28 about a flight. When its body stopped being ready, the rules it had until
+    // then ended it, and the engine flies the body on: that is asked again until the ground is there, and never left up there.
+    for (const bool acts : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3427);
+        body.position = {0, 0.4f, 0};
+        const auto a = flying(h, 3427, h.hover_profile(), KILN_CONTROL_ROLE_RIDDEN);
+        steered(h, 3427, 4);
+        h.emitted.clear();
+        body.actor_flags = kFlyingBit;
+        h.tick(3);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // as 33.27 says it
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING && h.stops() == 0);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // a no changes nothing
+        body.actor_flags = kReadyBit | kFlyingBit;
+        body.action_active = acts;
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick();
+        CHECK(h.stops() == 1 && h.read(a).phase == KILN_FLIGHT_LANDING);
+        body.action_active = false;
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3427));
     }
 }
 

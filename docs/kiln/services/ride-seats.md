@@ -214,7 +214,8 @@ private bool LeapOutOfTheWater(RideSessionId ride, Vector3 ahead)
 // Once every server step after that, until it says false or the reading says Grounded.
 private bool KeepLeaping(RideSessionId ride, float seconds)
 {
-    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return false;
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return false;
+    if (!Capabilities.Is("creature_control.flight.landing")) return false;
     if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return false;
     _leap.Y -= Pull * seconds;
     if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne)
@@ -245,7 +246,7 @@ private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from th
 // its feet.
 private void RollOn(RideSessionId ride, Vector3 way, float degrees)
 {
-    if (!Capabilities.Is("creature_control.flight")) return;
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return;
     if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return;
     var attitude = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(way.X, way.Z), 0, degrees * MathF.PI / 180);
     _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way) { Attitude = attitude, Pivot = Middle });
