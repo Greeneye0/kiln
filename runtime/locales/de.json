@@ -49,7 +49,7 @@
     },
     "status": {
       "overlay": "Overlay",
-      "surface": "Surface",
+      "surface": "Zeichenfläche",
       "size": "{w} × {h}",
       "output": "Ausgabe",
       "hdr10": "HDR10",
@@ -214,7 +214,7 @@
     "confirm_no": "Nein",
     "not_sent": "Nicht gesendet: {why}",
     "show": "Zeigen",
-    "hide": "Ausblenden",
+    "hide": "Verbergen",
     "open_browser": "Im Browser öffnen",
     "copy": "Kopieren",
     "copied": "Kopiert.",
@@ -280,7 +280,7 @@
       "hosting": "Du hostest",
       "online": "Online",
       "vanilla": "Ohne Kiln",
-      "refused": "Abgewiesen",
+      "refused": "Abgelehnt",
       "joining": "Verbindet",
       "offline": "Offline"
     },
@@ -380,7 +380,7 @@
     "meta": {
       "connected": "Verbunden",
       "vanilla": "Server ohne Kiln",
-      "refused": "Abgewiesen",
+      "refused": "Abgelehnt",
       "joining": "Verbindet",
       "hosting": "Du hostest"
     },
@@ -410,7 +410,7 @@
       },
       "disable": {
         "title": "{mod} deaktivieren?",
-        "body": "{mod} wird in den ShroudForge-Einstellungen der Mod ausgeschaltet. ShroudForge stoppt sie innerhalb weniger Sekunden oder, wenn die Mod Spieldaten ändert, beim nächsten Spielstart. Führt dein Kiln-Profil sie, ändere es auch dort: Der Launcher setzt diesen Schalter aus dem Profil, wenn er das Spiel startet.",
+        "body": "{mod} wird in den ShroudForge-Einstellungen der Mod ausgeschaltet. ShroudForge stoppt sie innerhalb weniger Sekunden oder, wenn die Mod Spieldaten ändert, beim nächsten Spielstart. Steht sie in deinem Kiln-Profil, schalte sie auch dort aus: Der Launcher setzt diesen Schalter nach dem Profil, wenn er das Spiel startet.",
         "safe": "Aktiv lassen",
         "act": "Mod deaktivieren"
       },
@@ -422,7 +422,7 @@
       },
       "hide_kiln": {
         "title": "Kiln aus Menüs und Meldungen des Spiels ausblenden?",
-        "body": "Kiln hält sich dann zurück: Der Eintrag „Mods“ verschwindet aus dem Hauptmenü und dem Pausenmenü, ebenso Kilns Zeile in der Fußzeile des Hauptmenüs und das Fenster „Was ist neu“. Deine Mods laufen weiter, und alles, worum du dich kümmern musst, wird trotzdem angezeigt (eine Mod, die nicht gestartet ist, eine kaputte Installation, eine Spielversion, die Kiln nicht geprüft hat, eine Absturz- oder Overlay-Warnung). {key} öffnet weiterhin Kilns Menü. Um alles zurückzuholen, schalte „Kiln in den Menüs und Meldungen des Spiels zeigen“ in Kilns Menü (Einstellungen > Kiln) oder im Kiln Launcher (Einstellungen > Spiel & Kiln) ein. Nur mit Controller: Nimm den Launcher.",
+        "body": "Kiln hält sich dann zurück: Der Eintrag „Mods“ verschwindet aus dem Hauptmenü und dem Pausenmenü, ebenso Kilns Zeile in der Fußzeile des Hauptmenüs und das Fenster „Was ist neu“. Deine Mods laufen weiter, und alles, worum du dich kümmern musst, wird trotzdem angezeigt (eine Mod, die nicht gestartet ist, eine kaputte Installation, eine Spielversion, die Kiln nicht geprüft hat, eine Absturz- oder Overlay-Warnung). {key} öffnet weiterhin Kilns Menü. Um alles zurückzuholen, schalte „Kiln in den Menüs und Meldungen des Spiels zeigen“ in Kilns Menü (Einstellungen > Kiln) oder im Kiln Launcher (Einstellungen > Spiel & Kiln) ein. Wenn du nur einen Controller hast, nutze den Launcher.",
         "safe": "Weiter anzeigen",
         "act": "Ausblenden"
       }
@@ -519,7 +519,7 @@
       "error": "Fehler",
       "restart": "Neustart nötig",
       "not_loaded": "Nicht geladen",
-      "do_not_save": "Nicht speichern",
+      "do_not_save": "Speichere nicht!",
       "off_this_start": "Diesmal aus"
     },
     "list": {
@@ -597,7 +597,7 @@
       "metadata_reason_unreadable": "Datei konnte nicht gelesen werden"
     },
     "safety": {
-      "do_not_save": "Nicht speichern",
+      "do_not_save": "Speichere nicht!",
       "off_this_start": "Diesmal aus",
       "hide": "Banner ausblenden",
       "hidden": "Das Banner ist ausgeblendet. Es erscheint wieder, wenn du eine Welt betrittst, bei einer neuen Warnung und bei jedem Speichern."
@@ -1145,7 +1145,7 @@
       "other": "Geteilt mit {owner}: {action} (+{count} weitere)"
     },
     "unbound": "Nicht belegt",
-    "listening": "Warte auf Eingabe…",
+    "listening": "Taste drücken…",
     "pause_menu": "Pausenmenü",
     "keyboard_only": "Nur Tastatur",
     "foot": {
@@ -1199,7 +1199,7 @@
       "caption": "Server",
       "ready": "Kiln {version} auf dem Server",
       "vanilla": "der Server hat kein Kiln (Vanilla)",
-      "rejected": "der Server hat diesen Client abgewiesen",
+      "rejected": "der Server hat diesen Client abgelehnt",
       "handshake": "Handshake läuft",
       "round_trip": "Ping {ms:F0} ms",
       "mods": "Server-Mods: {mods}",
@@ -1228,7 +1228,7 @@
       "connecting": "Verbindet",
       "ready": "Bereit",
       "vanilla": "Vanilla",
-      "rejected": "Abgewiesen",
+      "rejected": "Abgelehnt",
       "closed": "Geschlossen"
     },
     "ms": "{ms:F0} ms",
@@ -1300,7 +1300,7 @@
       "parts_plain": "Die HUD-Teile des Spiels lassen sich in dieser Spielversion nicht anordnen. Die Panels von Mods und die Zeilenfelder schon.",
       "scale": "Die Größe der HUD-Teile des Spiels lässt sich in dieser Spielversion nicht ändern. Verschieben und Ausblenden funktionieren.",
       "paused": "Das Pausenmenü ist offen, und dahinter zeichnet das Spiel kein HUD. Schließe es und {how}.",
-      "other": "Anordnen geht nur aus der Spielansicht. Schließe den Spielbildschirm und {how}.",
+      "other": "Anordnen geht nur aus der Spielansicht. Schließe das offene Menü des Spiels und {how}.",
       "busy": "Ein anderer HUD-Editor ist offen. Schließe ihn zuerst.",
       "bars_pending": "Du hast nicht angewendete Änderungen an den Spielerbalken. Wende sie zuerst an oder verwirf sie."
     },
@@ -1320,12 +1320,12 @@
       "mod": "Ein Panel von {mod}."
     },
     "pair": {
-      "place": "Platz",
+      "place": "Position",
       "size": "Größe",
       "play": "Im Spiel"
     },
     "val": {
-      "default": "Wie vorgesehen",
+      "default": "Standard",
       "moved": "Verschoben",
       "fixed": "Fest",
       "hidden": "Ausgeblendet",
@@ -1359,7 +1359,7 @@
       "empty": "Leerer Teil",
       "fillend": "Helles Ende",
       "damage": "Gerade verloren",
-      "heal": "Gerade gewonnen"
+      "heal": "Gerade aufgefüllt"
     },
     "state": {
       "moved": "Verschoben",
@@ -1374,8 +1374,8 @@
     },
     "right": "Rechts",
     "down": "Unten",
-    "right_tip": "Nach rechts verschieben (negativ: nach links). Das Pausenmenü blendet das HUD aus;\nÄnderungen siehst du, wenn es geschlossen ist.",
-    "down_tip": "Nach unten verschieben (negativ: nach oben). Das Pausenmenü blendet das HUD aus;\nÄnderungen siehst du, wenn es geschlossen ist.",
+    "right_tip": "Nach rechts verschieben (negativ: nach links). Das Pausenmenü blendet das HUD aus;\nÄnderungen siehst du, sobald du das Menü schließt.",
+    "down_tip": "Nach unten verschieben (negativ: nach oben). Das Pausenmenü blendet das HUD aus;\nÄnderungen siehst du, sobald du das Menü schließt.",
     "hide": "Im Spiel ausgeblendet",
     "order": "Von oben",
     "order_value": "{place} von 3",
@@ -1400,7 +1400,7 @@
       "unsaved": "Wende zuerst die Änderungen an den Balken an oder verwirf sie."
     },
     "why": {
-      "old": "Dieser Kiln-Kern ist älter als die Balkenänderungen (0.2.0-dev.33.5).",
+      "old": "Dieser Kiln-Kern ist älter als die Balkenänderungen (ab 0.2.0-dev.33.5).",
       "row": "Kiln kann die Balken in dieser Spielversion nicht ändern.",
       "off": "Kiln konnte die Balkenänderungen nicht einschalten.",
       "refused": "Kilns Kern hat das Balkenlayout abgelehnt (Code {code})."
@@ -1418,7 +1418,7 @@
     "x": "Links",
     "y": "Oben",
     "scale": "Größe",
-    "hidden": "Im Spiel ausgeblendet",
+    "hidden": "Ausgeblendet",
     "snap": "Einrasten",
     "nothing": "Nichts ausgewählt",
     "label_hidden": "(ausgeblendet)",
@@ -1430,13 +1430,13 @@
       "one": "{count} Änderung nicht angewendet",
       "other": "{count} Änderungen nicht angewendet"
     },
-    "inner": "Liegt in {outer}: Wird mit verschoben und in der Größe geändert.",
+    "inner": "Liegt in {outer} und wird gemeinsam damit verschoben und skaliert.",
     "bar_note": "Ein Balken lässt sich in ganzen UI-Einheiten verschieben und behält seine Größe. Ausblenden, Reihenfolge und Farben findest du auf der Seite HUD.",
     "lost": "Der HUD-Editor wurde geschlossen: Ein anderer Editor hat die Anordnung übernommen.",
     "apply_failed": "Das HUD-Layout konnte nicht angewendet werden.",
     "refused": {
       "busy": "Ein anderer HUD-Editor ist offen.",
-      "not_in_play": "Anordnen geht nur aus der Spielansicht. Schließe zuerst den Spielbildschirm.",
+      "not_in_play": "Anordnen geht nur aus der Spielansicht. Schließe zuerst das offene Menü des Spiels.",
       "no_world": "Starte eine Welt oder tritt einer bei, um das HUD anzuordnen.",
       "open": "Das HUD wird schon angeordnet.",
       "unavailable": "Das HUD lässt sich hier nicht anordnen."
@@ -1454,7 +1454,7 @@
       "scale": "Größe",
       "hide": "Ausblenden",
       "reset": "Zurücksetzen",
-      "nosnap": "Frei",
+      "nosnap": "Ohne Einrasten",
       "apply": "Anwenden",
       "cancel": "Abbrechen"
     }
@@ -1529,6 +1529,7 @@
       "other": "Kiln: {count} Mods sind nicht gestartet."
     },
     "names_more": {
+      "one": "{names} und {count} weitere",
       "other": "{names} und {count} weitere"
     },
     "template_risk": "Mit mindestens {count} neuen Vorlagen lädt die Welt eventuell nicht",
@@ -1551,15 +1552,15 @@
     "where": "Das Fenster „Was ist neu“ schaltest du für alle Mods in den Kiln-Einstellungen auf der Seite Mods aus."
   },
   "refusal": {
-    "server": "Der Server hat dieses Spiel abgewiesen.",
-    "named": "{server} hat dieses Spiel abgewiesen.",
+    "server": "Der Server hat dieses Spiel abgelehnt.",
+    "named": "{server} hat dieses Spiel abgelehnt.",
     "needs_one": "Er braucht eine Mod, die du nicht hast:",
     "needs_many": "Er braucht Mods, die du nicht hast:",
     "you_have": "{mod} {version} (du hast {have})",
     "more": "und {count} weitere",
     "modpack": "Der Kiln Launcher bietet das Modpack dieses Servers an.",
     "add": "Füge sie im Kiln Launcher hinzu und tritt dann erneut bei.",
-    "no_reason": "Vom Server abgewiesen."
+    "no_reason": "Vom Server abgelehnt."
   },
   "creative": {
     "title": "Kreativ",
@@ -1577,7 +1578,7 @@
     "off": "Kreativmodus ist aus",
     "turn_off": "Ausschalten",
     "turn_on": "Einschalten",
-    "admin_turns_on": "(ein Admin schaltet ihn ein: /creative on <you>)",
+    "admin_turns_on": "(ein Admin schaltet ihn ein: /creative on <dein Name>)",
     "refused": "Abgelehnt: {reason}",
     "needs_creative": "Braucht den Kreativmodus.",
     "paused": "Das Spiel ist pausiert: Das gilt, sobald du weiterspielst.",
@@ -1933,7 +1934,7 @@
     "off": "Aus",
     "labelled": "{label}: {value}",
     "stepper": {
-      "hint": "Umschalt oder ein Trigger gehalten: 10 Schritte · Strg oder beide Trigger: 100"
+      "hint": "Mit Umschalt oder einem Trigger: 10 Schritte · mit Strg oder beiden Triggern: 100"
     },
     "items": {
       "search": "Gegenstände suchen",
@@ -2246,7 +2247,7 @@
     "holding": "Fixiert von",
     "earlier": "Frühere Änderung",
     "last": "Letzte Änderung",
-    "holds": "Fixiert",
+    "holds": "Fixierung",
     "effective_badge": "Wirksam",
     "more": {
       "one": "{count} weitere Änderung",
@@ -2299,8 +2300,8 @@
       "toggle_keyboard": "Flug an oder aus, Tastatur (Abheben per Flugtaste)",
       "up": "Hoch fliegen (wenn die Flugtaste den Flug angeschaltet hat)",
       "down": "Runter fliegen (wenn die Flugtaste den Flug angeschaltet hat)",
-      "sink": "Mit gezücktem Bauwerkzeug nach unten fliegen (ohne eines sinkst du mit der Schleichtaste des Spiels)",
-      "fast": "Mit gezücktem Bauwerkzeug schneller fliegen (ohne eines übernimmt das die Sprinttaste des Spiels)"
+      "sink": "Mit Bauwerkzeug in der Hand nach unten fliegen (ohne sinkst du mit der Schleichtaste des Spiels)",
+      "fast": "Mit Bauwerkzeug in der Hand schneller fliegen (ohne übernimmt das die Sprinttaste des Spiels)"
     },
     "toast": {
       "on": "Flug an: Verlasse den Boden, um zu fliegen; {up} steigt, {down} sinkt.",
@@ -2394,14 +2395,14 @@
     "when": {
       "now": "Sofort",
       "world": "Sobald eine Welt läuft",
-      "next_launch": "Nächster Start"
+      "next_launch": "Beim nächsten Start"
     },
     "inspector": {
       "caption": "Einstellungsdetails",
       "none": "Diese Mod hat hier keine eigenen Einstellungen: Ihre Seite und ihre Aktionen folgen.",
       "no_match": "Keine Einstellung passt zur Suche.",
       "value": "Wert",
-      "scope": "Geltung",
+      "scope": "Geltungsbereich",
       "current": "Aktuell",
       "default": "Standard",
       "range": "Bereich",
@@ -2416,7 +2417,7 @@
       "soft_both": "(andere Werte eintippbar)",
       "exact": "Genauer Wert",
       "exact_refused": "Diesen Wert nimmt die Einstellung nicht an.",
-      "raw": "# Rohe ID zeigen"
+      "raw": "# Rohe ID"
     },
     "kiln": {
       "name": "Kiln",
@@ -2442,7 +2443,7 @@
       "reduced_motion": "Weniger Bewegung",
       "reduced_motion_about": "Kilns Menü, seine Panels und Bedienelemente und die Meldungen im Aussehen des Spiels erscheinen und ändern sich sofort, ohne zu gleiten oder überzublenden.",
       "glyphs": "Controller-Symbole",
-      "glyphs_about": "Die Tastensymbole, die die Hinweise für einen Controller zeigen. Automatisch zeigt vorerst den Xbox-Stil: Kiln unterscheidet Controller noch nicht. Bei einem PlayStation- oder Nintendo-Switch-Controller wähle hier seinen Stil.",
+      "glyphs_about": "Die Tastensymbole, die in den Hinweisen für einen Controller erscheinen. Automatisch zeigt vorerst den Xbox-Stil: Kiln unterscheidet Controller noch nicht. Wähle hier den passenden Stil, wenn du einen PlayStation- oder Nintendo-Switch-Controller nutzt.",
       "glyph": {
         "auto": "Automatisch (vorerst Xbox-Stil)",
         "xbox": "Xbox",
@@ -2459,7 +2460,7 @@
       "language": "Sprache",
       "overlay_caption": "Kilns Menüs",
       "shown": "Kiln in den Menüs und Meldungen des Spiels zeigen",
-      "shown_about": "Ausschalten, damit Kiln sich zurückhält: Der Eintrag „Mods“ verschwindet aus dem Hauptmenü und dem Pausenmenü des Spiels, ebenso Kilns Zeile in der Fußzeile des Hauptmenüs und das Fenster „Was ist neu“. Deine Mods laufen weiter, und alles, worum du dich kümmern musst, wird trotzdem angezeigt (eine Mod, die nicht gestartet ist, eine kaputte Installation, eine Spielversion, die Kiln nicht geprüft hat, eine Absturz- oder Overlay-Warnung). {key} öffnet weiterhin Kilns Menü. Um alles zurückzuholen, schalte dies hier oder im Kiln Launcher (Einstellungen > Spiel & Kiln) wieder ein.",
+      "shown_about": "Schalte das aus, damit Kiln sich zurückhält: Der Eintrag „Mods“ verschwindet aus dem Hauptmenü und dem Pausenmenü des Spiels, ebenso Kilns Zeile in der Fußzeile des Hauptmenüs und das Fenster „Was ist neu“. Deine Mods laufen weiter, und alles, worum du dich kümmern musst, wird trotzdem angezeigt (eine Mod, die nicht gestartet ist, eine kaputte Installation, eine Spielversion, die Kiln nicht geprüft hat, eine Absturz- oder Overlay-Warnung). {key} öffnet weiterhin Kilns Menü. Um alles zurückzuholen, schalte dies hier oder im Kiln Launcher (Einstellungen > Spiel & Kiln) wieder ein.",
       "memory_check": "Grafikspeicher-Prüfung für Kilns Menüs",
       "memory_check_about": "Kiln prüft, ob noch Grafikspeicher frei ist, bevor seine Menüs mehr davon nutzen, und schaltet seine Menüs für die Sitzung ab, wenn nicht. Aus: keine Prüfung. Geht einer Grafikkarte dann wirklich der Speicher aus, kann das Spiel stocken oder abstürzen. Gilt ab dem nächsten Spielstart. Ist die Variable KILN_UI_MEMORY_CHECK gesetzt, hat sie Vorrang vor dieser Einstellung.",
       "memory_check_forced_on": "Auf diesem PC ist KILN_UI_MEMORY_CHECK=1 gesetzt, und das hat Vorrang vor dieser Einstellung: Die Prüfung bleibt an.",
