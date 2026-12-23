@@ -23,8 +23,7 @@
 //
 // How far a foe sees one entity (0.2.0-dev.33.28, FoeSight): enemy_combat_targets works out, for each foe and each candidate
 // near it, from how far that foe sees that candidate, all of the game's own factors in. One tap there multiplies the
-// finished number by what mods set for the candidate, unless the foe is alarmed about it already (sight.h, on_sight).
-// docs/re/npc-internals.md 3.8.
+// finished number by what mods set for the candidate, unless the foe is alarmed about it already (sight.h; docs/re/npc-internals.md 3.8).
 #include <windows.h>
 
 #include <algorithm>
@@ -473,8 +472,7 @@ void sight_step() {
         return;
     }
     if (g_sight_sub || g_sight_failed) return;
-    g_sight_sub = SightTap::modify(g_owner, &on_sight, 0, 0, "npcai.sightRange");
-    if (g_sight_sub) return;
+    if (g_sight_sub = SightTap::modify(g_owner, &on_sight, 0, KILN_GF_SUB_NO_CALLER, "npcai.sightRange"); g_sight_sub) return;
     g_sight_failed = true;
     NA_W("how far foes see one entity cannot be changed here: the hook did not go in (%d); foes see as the game says", g_sight_sub.status());
 }

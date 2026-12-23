@@ -59,13 +59,23 @@ struct GfHost {
         return KILN_OK;
     }
 
-    // Mid-function taps count apart: tap_installs, and tap_fail refuses them.
+    // Mid-function taps count apart: tap_installs, and tap_fail refuses them. tap() runs the last one as the game's code
+    // does, and caller_lookups counts how often a call had to find out who called the function.
     std::atomic<int> tap_installs{0};
     std::atomic<bool> tap_fail{false};
-    static KilnResult install_tap_cb(void* ctx, uint32_t, uint32_t, uintptr_t target, bool, KilnMidFn, void*, KilnHandle* out) {
+    std::atomic<int> caller_lookups{0};
+    KilnMidFn tap_fn = nullptr;
+    void* tap_user = nullptr;
+    void tap(KilnRegisters& regs) const { tap_fn(&regs, tap_user); }
+    static uintptr_t caller_cb(void* ctx, KilnHandle) {
+        static_cast<GfHost*>(ctx)->caller_lookups.fetch_add(1);
+        return 0;
+    }
+    static KilnResult install_tap_cb(void* ctx, uint32_t, uint32_t, uintptr_t target, bool, KilnMidFn fn, void* user, KilnHandle* out) {
         auto* self = static_cast<GfHost*>(ctx);
         if (self->tap_fail.load() || !target) return KILN_ERR_UNAVAILABLE;
         self->tap_installs.fetch_add(1);
+        self->tap_fn = fn, self->tap_user = user;
         if (out) *out = self->next_hook.fetch_add(1, std::memory_order_relaxed);
         return KILN_OK;
     }
@@ -90,6 +100,7 @@ struct GfHost {
         env.feature_on = &feature_cb;
         env.install_entry_hook = &install_entry_cb;
         env.install_tap_hook = &install_tap_cb;
+        env.caller_of = &caller_cb;
         env.ctx = this;
         core = std::make_unique<kiln::gate::GameFunctionsCore>(env);
         s_active = this;

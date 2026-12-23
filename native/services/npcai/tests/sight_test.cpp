@@ -36,6 +36,8 @@ void died(KilnEntity e) {
     gf::spawn::destroyEntity::invoke_for_test(reinterpret_cast<void*>(server_memory.storage()), e, 0, 0);
 }
 
+const kiln_npcai_test::GfHost* as_the_game = nullptr;  // set: through what was put into the game's code, not the test's own way in
+
 // One look of a foe at `seen` in `world`: the game's distance in, the distance it goes on with out.
 float look(KilnEntity seen, float distance, bool alarmed = false, const WorldMemory& world = server_memory) {
     uintptr_t job[1] = {world.storage()};
@@ -48,7 +50,8 @@ float look(KilnEntity seen, float distance, bool alarmed = false, const WorldMem
     regs.r12 = 0x5500 | (alarmed ? 1u : 0u);       // r12b is the flag, the rest of the register is left over
     regs.rbp = reinterpret_cast<uintptr_t>(frame);
     std::memcpy(&regs.xmm2, &distance, sizeof distance);
-    SightTap::trigger_for_test(regs);
+    if (as_the_game) as_the_game->tap(regs);
+    else SightTap::trigger_for_test(regs);
     std::memcpy(&distance, &regs.xmm2, sizeof distance);
     return distance;
 }
@@ -102,6 +105,9 @@ int main() {
     check(host.tap_installs == 1 && g_sight_sub, "hooked with the first setting");
     check(near_to(look(kPlayer, 32), 19.2f), "60 % of the distance");
     check(near_to(look(kPlayer, 16), 9.6f), "and of a sneaking player's half");
+    as_the_game = &host;
+    check(near_to(look(kPlayer, 32), 19.2f) && look(kOther, 32) == 32 && host.caller_lookups == 0, "who called is not looked up for each foe and candidate");
+    as_the_game = nullptr;
     check(look(kPlayer, 32, true) == 32, "a foe that is alarmed already sees as before");
     check(look(kHorse, 32) == 32 && look(kOther, 32) == 32, "others are seen as before");
     check(look(kPlayer, 32, false, client_memory) == 32, "another world's programs in this process are left alone");
