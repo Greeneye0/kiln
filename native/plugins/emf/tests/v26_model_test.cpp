@@ -814,7 +814,8 @@ static void test_window_look() {
     CHECK(input_text("", 5).empty());
     CHECK(input_text("abc", 0).empty());
     // broken UTF-8 (overlong, surrogate, > U+10FFFF, truncated, lone continuation) and C1/line separators dropped
-    CHECK(input_text(std::string_view("a\xC0\x80" "b\xED\xA0\x80" "c\xF4\x90\x80\x80" "d\xE2\x82" "e\x80" "f", 17), 64) == "abcdef");
+    static constexpr char kBadUtf8[] = "a\xC0\x80" "b\xED\xA0\x80" "c\xF4\x90\x80\x80" "d\xE2\x82" "e\x80" "f";
+    CHECK(input_text(std::string_view(kBadUtf8, sizeof(kBadUtf8) - 1), 64) == "abcdef");
     CHECK(input_text("a\xC2\x85" "b\xE2\x80\xA8" "c\xE2\x80\xA9" "d", 64) == "abcd");
     // non-BMP and combining / ZWJ sequences stay whole at the cut
     CHECK(input_text("a\xF0\x9F\x98\x80" "b", 2) == "a\xF0\x9F\x98\x80");
