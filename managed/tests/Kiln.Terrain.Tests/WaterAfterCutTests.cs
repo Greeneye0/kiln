@@ -398,7 +398,7 @@ public sealed partial class WaterTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void An_unawaited_fill_or_pour_that_could_finish_in_one_step_commits_with_its_transaction(bool pour, bool unseenCut)
+    public void An_unawaited_fill_or_pour_waiting_on_a_cut_refuses_an_immediate_commit(bool pour, bool unseenCut)
     {
         using var kiln = Cutting(out var f);
         var one = Pit with { SizeX = 1, SizeZ = 1 };
@@ -410,15 +410,46 @@ public sealed partial class WaterTests
             ? Water.Pour(Middle(one.Min), 1, .25, new() { Actor = actor, Transaction = tx, ColumnsPerStep = 1000 })
             : Water.Fill(one, new() { Actor = actor, Transaction = tx }));
         Assert.False(task.IsCompleted, "error the water did not wait");
-        kiln.Run(() => { tx.Commit(); tx.Dispose(); });
-        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => Build.Write(one, Cells(one, Voxel.Air), tx.Options)));
+        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => tx.Commit()));
+        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => tx.Dispose()));
         var r = Finish(kiln, task);
         Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded); Assert.Equal(256, Total(f));
+        var id = kiln.Run(() => tx.Commit());
+        Assert.True(id > 0); Assert.Equal(id, tx.JournalId);
+        // another edit made after Commit sits above it in history, and UndoEntry(id) reaches the right one
+        var other = Pit with { X = Pit.X + 6, SizeX = 1, SizeZ = 1 };
+        var id2 = kiln.Run(() => Build.Write(other, Cells(other, Voxel.Air), new() { Actor = actor, Label = "second" }));
+        Assert.True(id2.Changed);
+        var history = Build.History($"player:{actor.Value}");
+        Assert.Equal(2, history.Count);
+        Assert.Equal("second", history[0].Label);
+        Assert.Equal("basin", history[1].Label);
+        var undo = Finish(kiln, kiln.Run(() => Build.UndoEntry(id)));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1, undo.WaterRestored); Assert.Equal(0, Total(f));
+        if (!unseenCut) Assert.Equal(Voxel.Of(1), FakeBuildTable.Get(one.Min));
+    }
+
+    [Fact]
+    public void A_mod_unload_with_an_open_transaction_commits_the_earlier_cells()
+    {
+        using var kiln = Cutting(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-cut-tx-unload"));
+        kiln.Step(2);
+        var one = Pit with { SizeX = 1, SizeZ = 1 };
+        var actor = new EntityId(97016);
+        var tx = kiln.As(mod, () => Build.BeginTransaction(new() { Actor = actor, Label = "half" }));
+        kiln.As(mod, () => Build.Write(one, Cells(one, Voxel.Air), tx.Options));
+        var task = kiln.As(mod, () => Water.Fill(one, new() { Actor = actor, Transaction = tx }));
+        Assert.False(task.IsCompleted);
+        kiln.Unload(mod, checkCollected: false);
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Contains("unloaded", r.Reason);
         Assert.True(tx.JournalId > 0);
         Assert.Single(Build.History($"player:{actor.Value}"));
         var undo = Finish(kiln, kiln.Run(() => Build.Undo($"player:{actor.Value}")));
-        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1, undo.WaterRestored); Assert.Equal(0, Total(f));
-        if (!unseenCut) Assert.Equal(Voxel.Of(1), FakeBuildTable.Get(one.Min));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(Voxel.Of(1), FakeBuildTable.Get(one.Min));
+        Assert.Equal(0, Total(f));
     }
 
     [Fact]

@@ -198,7 +198,7 @@ public static partial class Water
         var owner = Journal.OwnerOf(o.BuildOptions);
         var total = box.SizeX * box.SizeZ;
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Water, o.BuildOptions) : null;
-        using var pending = o.Transaction?.HoldWater(total <= o.ColumnsPerStep);
+        using var pending = o.Transaction?.HoldWater();
         var mod = ModContext.CurrentMod;
         var sync = SynchronizationContext.Current ?? mod?.Scheduler.SynchronizationContext;
         TickWait? currentWait = null;
@@ -260,9 +260,9 @@ public static partial class Water
                 for (var ticks = ready - ServiceTick.Step; ticks > 0 && ServiceTick.Step < ready; ticks--)
                 {
                     if (DateTime.UtcNow - start >= o.LoadTimeout) { why = StillCut; return false; }
-                    using (pending?.CutWait()) await NextTick().ConfigureAwait(false);
+                    await NextTick().ConfigureAwait(false);
                     if (SessionEnded(generation, mod)) { why = StopReason(mod); return false; }
-                    pending?.Validate(o.BuildOptions);
+                    o.Transaction?.Validate(o.BuildOptions);
                 }
                 waited = ready;
             }
@@ -272,11 +272,11 @@ public static partial class Water
         // One column's turn: paced, checked, loaded and sampled. Null: the edit stops, and why says why.
         async Task<ushort[]?> Visit(CellBox column)
         {
-            if (slice++ == o.ColumnsPerStep) { slice = 1; pending?.MarkOtherWait(); await NextTick().ConfigureAwait(false); }
+            if (slice++ == o.ColumnsPerStep) { slice = 1; await NextTick().ConfigureAwait(false); }
             if (SessionEnded(generation, mod)) { why = StopReason(mod); return null; }
             // before the checks, so that they see the world as it is after the wait
             if (mode == Mode.Fill && real && !await Settle(HistoryPart.Footprint(column)).ConfigureAwait(false)) return null;
-            pending?.Validate(o.BuildOptions);
+            o.Transaction?.Validate(o.BuildOptions);
             // A point call's whole disk is checked again immediately before writing, after all loading waits.
             why = World.Check(point ? box : column, o);
             if (why.Length > 0) return null;
@@ -285,12 +285,11 @@ public static partial class Water
             while (mode != Mode.Clear && !World.IsLoaded(column))
             {
                 if (DateTime.UtcNow - start >= o.LoadTimeout) { why = "the water area's voxel tiles aren't loaded yet (timed out)"; break; }
-                pending?.MarkOtherWait();
                 await NextTick().ConfigureAwait(false);
                 if (SessionEnded(generation, mod)) { why = StopReason(mod); break; }
             }
             if (why.Length > 0) return null;
-            var sample = await Sample(column, o.LoadTimeout, generation, mod, pending, NextTick).ConfigureAwait(false);
+            var sample = await Sample(column, o.LoadTimeout, generation, mod, NextTick).ConfigureAwait(false);
             if (sample.Units is null) why = sample.Reason;
             return sample.Units;
         }
@@ -317,7 +316,7 @@ public static partial class Water
                     if (!real || mode == Mode.Fill && amount == 0) { processed++; continue; }
                     why = World.Check(writeBox, o); // callbacks/waits must not leave stale permission data
                     if (why.Length > 0) break;
-                    pending?.Validate(o.BuildOptions);
+                    o.Transaction?.Validate(o.BuildOptions);
                     Keep(writeBox, o);
                     var attempted = false;
                     var asks = 0;
@@ -339,7 +338,7 @@ public static partial class Water
                         return mode == Mode.Clear ? Writes.ClearBox(Corner(column.Min), Corner(column.End))
                             : amount == 0 ? (WaterStatus.Ok, 0)
                             : Writes.Add(Center(column.Min with { Y = column.Y + bottom }), amount, World.Grid.CellSize / 2, false);
-                    }, o, writeBox, generation, mod, pending, NextTick, () =>
+                    }, o, writeBox, generation, mod, NextTick, () =>
                     {
                         if (!Nothing() || asks >= JournalReversal.AsksPerCell || asked >= JournalReversal.AsksInAll) return false;
                         asks++; asked++;
@@ -353,7 +352,7 @@ public static partial class Water
                         ? before.Sum(x => (int)x) : mode == Mode.Fill && uncertainFault ? amount : result.Units;
                     if (result is (WaterStatus.Ok, 0, _) && Nothing()) dry++;  // the other columns are still filled
                     if (entry is not null) entry.WaterUnknownUnits += expected;
-                    var after = await Sample(column, o.LoadTimeout, generation, mod, pending, NextTick).ConfigureAwait(false);
+                    var after = await Sample(column, o.LoadTimeout, generation, mod, NextTick).ConfigureAwait(false);
                     if (after.Units is { } values)
                     {
                         if (pendingPatch is not null) values.CopyTo(pendingPatch.After, 0);
@@ -395,19 +394,19 @@ public static partial class Water
                         // large pour reading for ever
                         if (!reread) { reread = true; continue; }
                     }
-                    why = World.Check(box, o); pending?.Validate(o.BuildOptions);
+                    why = World.Check(box, o); o.Transaction?.Validate(o.BuildOptions);
                     if (why.Length == 0 && real && units > 0)
                     {
                         Keep(box, o);
                         // never the game's sphere pour: in a lab it added 2 or 3 of 10 cells and once left them unsimulated
                         var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, false) : Writes.Remove(at, units, radius),
-                            o, box, generation, mod, pending, NextTick).ConfigureAwait(false);
+                            o, box, generation, mod, NextTick).ConfigureAwait(false);
                         if (mode == Mode.Pour && result is (WaterStatus.Ok, 0, _) && PourRoom(snapshots, at, radius))
                         {
                             asking ??= DateTime.UtcNow;
                             if (asks++ < JournalReversal.AsksPerCell && DateTime.UtcNow - asking < o.LoadTimeout)
                             {
-                                using (pending?.CutWait()) await NextTick().ConfigureAwait(false);
+                                await NextTick().ConfigureAwait(false);
                                 slice = 0;
                                 continue;
                             }
@@ -421,8 +420,8 @@ public static partial class Water
                         for (var i = 0; i < snapshots.Count; i++)
                         {
                             var s = snapshots[i];
-                            if (slice++ == o.ColumnsPerStep) { slice = 1; pending?.MarkOtherWait(); await NextTick().ConfigureAwait(false); }
-                            var after = await Sample(s.Box, o.LoadTimeout, generation, mod, pending, NextTick).ConfigureAwait(false);
+                            if (slice++ == o.ColumnsPerStep) { slice = 1; await NextTick().ConfigureAwait(false); }
+                            var after = await Sample(s.Box, o.LoadTimeout, generation, mod, NextTick).ConfigureAwait(false);
                             if (after.Units is { } values)
                             {
                                 if (patches[i] is { } patch)
@@ -542,7 +541,7 @@ public static partial class Water
         public void Clear() { _mod = null; _sync = null; _tick = null; }
     }
     private static async Task<(ushort[]? Units, string Reason)> Sample(CellBox box, TimeSpan timeout, long generation,
-        ModContext? mod, BuildTransaction.WaterLease? pending, Func<Task> nextTick)
+        ModContext? mod, Func<Task> nextTick)
     {
         var start = DateTime.UtcNow;
         while (true)
@@ -551,7 +550,6 @@ public static partial class Water
             var r = World.Sample(box);
             if (r.Units is not null || !Retry(r.Reason)) return r;
             if (DateTime.UtcNow - start >= timeout) return (null, "that water isn't loaded or its read budget is spent (timed out)");
-            pending?.MarkOtherWait();
             await nextTick().ConfigureAwait(false);
         }
     }
@@ -563,22 +561,21 @@ public static partial class Water
     private static bool Retry(string why) => why is "FrameBudget" or "WorldNotReady";
     // again: asked when the game answers Ok and takes nothing; true lets a tick pass and writes once more.
     private static async Task<(WaterStatus Status, int Units, string Refusal)> Write(Func<(WaterStatus Status, int Units)> write,
-        WaterOptions options, CellBox box, long generation, ModContext? mod, BuildTransaction.WaterLease? pending,
+        WaterOptions options, CellBox box, long generation, ModContext? mod,
         Func<Task> nextTick, Func<bool>? again = null)
     {
         var start = DateTime.UtcNow;
         while (true)
         {
             if (SessionEnded(generation, mod)) return (WaterStatus.Off, 0, StopReason(mod));
-            pending?.Validate(options.BuildOptions);
+            options.Transaction?.Validate(options.BuildOptions);
             var refusal = World.Check(box, options);
             if (refusal.Length > 0) return (WaterStatus.Fault, 0, refusal);
             var r = write();
-            var cutRetry = r.Units == 0 && r.Status == WaterStatus.Ok && again?.Invoke() == true;
-            var retry = cutRetry || r.Units == 0 && r.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget;
+            var retry = r.Units == 0 && (r.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget
+                || r.Status == WaterStatus.Ok && again?.Invoke() == true);
             if (!retry || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "");
-            if (cutRetry) { using var _ = pending?.CutWait(); await nextTick().ConfigureAwait(false); }
-            else { pending?.MarkOtherWait(); await nextTick().ConfigureAwait(false); }
+            await nextTick().ConfigureAwait(false);
         }
     }
     internal static string Reason(WaterStatus status) => status switch

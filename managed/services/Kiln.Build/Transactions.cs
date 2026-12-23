@@ -14,45 +14,27 @@ public sealed class BuildTransaction : IDisposable
     // The mod whose unload closes it: the one that opened it, also from an await that had no mod on its thread.
     private readonly ModContext? _mod;
     private readonly long _session = Lifecycle.ServerSession;
-    private bool _closed, _sealed, _committing;
+    private bool _closed, _sealed;
     // What a late call gets (Kiln 1.0, services/README.md "Late calls"): no edit joins it, no member of it throws.
     private readonly bool _inert;
     internal bool IsInert => _inert;
     private readonly bool _jobOwned;
-    private int _pendingWater, _cutWaitingWater;
+    private int _pendingWater;
     private bool _retiring;
     internal bool PendingWater => _pendingWater != 0;
-    internal WaterLease HoldWater(bool canDeferCommit = false)
+    internal IDisposable HoldWater()
     {
         _pendingWater++;
-        return new WaterLease(this, canDeferCommit);
+        return new WaterLease(this);
     }
-    internal sealed class WaterLease(BuildTransaction transaction, bool canDeferCommit) : IDisposable
+    private sealed class WaterLease(BuildTransaction transaction) : IDisposable
     {
-        private bool _disposed, _canDefer = canDeferCommit, _inCutWait;
-        internal void Validate(BuildOptions options) => transaction.ValidateHeld(options);
-        internal void MarkOtherWait() => _canDefer = false;
-        internal CutWaitScope CutWait() => _canDefer && !_inCutWait ? new(this) : default;
-        private void EnterCutWait() { _inCutWait = true; transaction._cutWaitingWater++; }
-        private void LeaveCutWait() { if (!_inCutWait) return; _inCutWait = false; transaction._cutWaitingWater--; }
+        private bool _disposed;
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            LeaveCutWait();
-            if (--transaction._pendingWater == 0 && (transaction._retiring || transaction._committing))
-            {
-                if (Lifecycle.ServerSession == transaction._session
-                    && Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle))
-                    transaction.Close();
-                else transaction.Abandon();
-            }
-        }
-        internal readonly struct CutWaitScope : IDisposable
-        {
-            private readonly WaterLease? _lease;
-            internal CutWaitScope(WaterLease lease) { _lease = lease; lease.EnterCutWait(); }
-            public void Dispose() => _lease?.LeaveCutWait();
+            if (--transaction._pendingWater == 0 && transaction._retiring) transaction.CloseIfLive();
         }
     }
     internal BuildTransaction(BuildOptions options, ModContext? mod, bool jobOwned = false)
@@ -98,12 +80,6 @@ public sealed class BuildTransaction : IDisposable
     internal void Validate(BuildOptions options)
     {
         if (_inert) return;
-        if (_closed || _committing) throw new InvalidOperationException("the build transaction has already committed");
-        ValidateHeld(options);
-    }
-    internal void ValidateHeld(BuildOptions options)
-    {
-        if (_inert) return;
         if (_closed) throw new InvalidOperationException("the build transaction has already committed");
         if (_sealed) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
         if (_caller != Build.Caller || Journal.OwnerOf(options) != Owner)
@@ -122,21 +98,9 @@ public sealed class BuildTransaction : IDisposable
     {
         if (_inert) return 0;
         Services.RequireTickThread("BuildTransaction.Commit");
-        if (_closed || _committing) return JournalId;
+        if (_closed) return JournalId;
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
-        if (PendingWater)
-        {
-            // Since 1.0: Fill/Pour can yield solely to wait out a fresh cut (or ask again after one) where
-            // 0.2.0-dev.33.28 finished in one step. Finish committing once those edits end so older mods that did not
-            // await before Commit/Dispose keep working.
-            if (_cutWaitingWater == _pendingWater)
-            {
-                Validate(Options);
-                _committing = true;
-                return 0;
-            }
-            throw new InvalidOperationException("await the transaction's water edits before committing it");
-        }
+        if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before committing it");
         Validate(Options);
         return Close();
     }
@@ -147,11 +111,17 @@ public sealed class BuildTransaction : IDisposable
         if (_mod is not null) _mod.Retiring -= Retire;
         return _entry.HasContent ? Journal.Commit(_entry, _entry.Label) : 0;
     }
+    private void CloseIfLive()
+    {
+        if (Lifecycle.ServerSession == _session && Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle))
+            Close();
+        else Abandon();
+    }
     private void Retire()
     {
         if (_closed) return;
         _retiring = true; _sealed = true;
-        if (!PendingWater) Close();
+        if (!PendingWater) CloseIfLive();
     }
     internal void Seal() => _sealed = true;
     internal long FinishJob(bool retain)

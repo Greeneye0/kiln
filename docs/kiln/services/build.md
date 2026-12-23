@@ -334,10 +334,8 @@ run off. Kiln waits those ticks out itself.
   on with its other columns. A column with no room, or already full, is `Ok`.
 - After each wait, zones, bases, the transaction, the loaded tiles, the server and the mod are checked again, and the
   volume is planned from what is there then. The waits end at `LoadTimeout`.
-- Await `Fill` and `Pour` before committing a `BuildTransaction`. For compatibility with older mods, if `Commit` (or
-  `Dispose`) is called while a transaction's only pending water edits are waiting out a cut and could have finished in
-  one step before 1.0, the transaction finishes committing once they end instead of throwing (returning `0` at once and
-  setting `JournalId` when they finish).
+- Await `Fill` and `Pour` before committing a `BuildTransaction`; because they may now wait after a cut, calling
+  `Commit` or `Dispose` while one is still waiting throws `InvalidOperationException`.
 - After a cut Kiln did not see, the game may also put the water a cell higher and report it as taken. Kiln can't tell
   that apart, and counts it as added.
 
