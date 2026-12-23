@@ -301,6 +301,29 @@ fn notes(changes: &[Change]) -> Vec<String> {
     n
 }
 
+fn reconcile_rented_eml(dirs: &DataDirs, m: &Path, req: &Request, reconcile_notes: &mut Vec<String>, progress: &mut dyn Progress) -> Result<()> {
+    if matches!(req, Request::Restore { .. }) {
+        return Ok(());
+    }
+    let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(m) else { return Ok(()) };
+    if crate::winpath::same_folder(&sf_mods, &m.join("mods")) {
+        for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), m)? {
+            if !reconcile_notes.contains(&line) {
+                progress.report(None, &line);
+                reconcile_notes.push(line);
+            }
+        }
+    } else if m.join("kiln/eml/mods").is_dir() {
+        let shown = RPath::of_local(m, &sf_mods).map(|p| p.as_str().to_string()).unwrap_or_else(|_| sf_mods.display().to_string());
+        let line = format!("ShroudForge is configured to read mods from {shown}, outside mods/: EML mods in kiln/eml/mods were left in place; move them by hand.");
+        if !reconcile_notes.contains(&line) {
+            progress.report(None, &line);
+            reconcile_notes.push(line);
+        }
+    }
+    Ok(())
+}
+
 /// Makes the plan for `req` (nothing on the server changes). It waits for [`apply`] or [`discard`].
 pub fn plan(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, req: &Request, progress: &mut dyn Progress) -> Result<Plan> {
     plan_at(dirs, id, Layout::of(id)?, &mut open(spec, secret)?, req, progress)
@@ -314,6 +337,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     let mut reconcile_notes: Vec<String> = Vec::new();
     let made = (|| -> Result<Vec<Change>> {
         let inst = here.instance();
+        reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         match req {
             Request::Add { entries } => {
                 for r in entries {
@@ -339,21 +363,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
                 }
             }
         }
-        if !matches!(req, Request::Restore { .. })
-            && let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(&m)
-        {
-            if crate::winpath::same_folder(&sf_mods, &m.join("mods")) {
-                for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), &m)? {
-                    progress.report(None, &line);
-                    reconcile_notes.push(line);
-                }
-            } else if m.join("kiln/eml/mods").is_dir() {
-                let shown = RPath::of_local(&m, &sf_mods).map(|p| p.as_str().to_string()).unwrap_or_else(|_| sf_mods.display().to_string());
-                let line = format!("ShroudForge is configured to read mods from {shown}, outside mods/: EML mods in kiln/eml/mods were left in place; move them by hand.");
-                progress.report(None, &line);
-                reconcile_notes.push(line);
-            }
-        }
+        reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         plan::diff(&here.base(), &m)
     })();
     let changes = match made {

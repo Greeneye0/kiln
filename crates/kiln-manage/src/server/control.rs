@@ -401,6 +401,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     let keep_off: Vec<LibraryRef> = keep_off.iter().map(|r| crate::library::moved_to(dirs, r)).collect();
     let off_now = |r: &LibraryRef| keep_off.iter().any(|k| k.kind == r.kind && k.id == r.id);
     let server = instance.local_dir()?.to_path_buf();
+    let is_rented = instance.runner == super::instance::ServerRunner::Rented;
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
     let engine_busy = server_running || super::run::pid(instance).is_some() || engine_running(&server)?;
@@ -450,8 +451,9 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         }
     }
     // Reconcile any launcher-owned EML copies in kiln/eml/mods into ShroudForge's folder before step 2 so updates carry
-    // over player files in place instead of creating a second copy. Never move engine folders while the server runs.
-    if !engine_busy {
+    // over player files in place instead of creating a second copy. Never move engine folders while the server runs;
+    // rented server plans run reconciliation themselves so plan notes and custom-folder guards stay in one place.
+    if !engine_busy && !is_rented {
         reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
     }
     // 2. installs and updates
@@ -647,8 +649,8 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         }
     }
     // If step 2 installed or updated a ShroudForge mod, move any previously-synced EML mods from kiln/eml/mods into
-    // ShroudForge's folder now so they load on the next start (only while the server is stopped).
-    if !engine_busy {
+    // ShroudForge's folder now so they load on the next start (only while the server is stopped; rented plans do it in ops).
+    if !engine_busy && !is_rented {
         reconcile_eml_locked(Some(dirs), &server, &mut copies, progress)?;
     }
     let answered = live.is_some();
@@ -1011,7 +1013,7 @@ fn reconcile_eml_locked(dirs: Option<&DataDirs>, server: &Path, copies: &mut Eng
     Ok(notes)
 }
 
-fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool) -> Result<()> {
+fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool, reconcile: bool) -> Result<()> {
     refuse_running_engine(running || engine_running(server)?)?;
     let _lock = server_library_lock(server)?;
     let mut copies = engine_copies(server)?;
@@ -1056,8 +1058,10 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool)
         }
     }
     // Switching on a ShroudForge mod may make ShroudForge run EML mods on this server: move launcher-owned EML copies.
-    let mut noop = crate::task::NoProgress;
-    let _ = reconcile_eml_locked(None, server, &mut copies, &mut noop)?;
+    if reconcile {
+        let mut noop = crate::task::NoProgress;
+        let _ = reconcile_eml_locked(None, server, &mut copies, &mut noop)?;
+    }
     Ok(())
 }
 
@@ -1118,7 +1122,13 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
         return Err(Error::new(ErrorCode::Conflict, format!("more than one kind has a mod folder {folder}")));
     }
     let Some(dir) = core.pop() else {
-        return set_engine_enabled(server, folder, enabled, super::run::pid(instance).is_some());
+        return set_engine_enabled(
+            server,
+            folder,
+            enabled,
+            super::run::pid(instance).is_some(),
+            instance.runner != super::instance::ServerRunner::Rented,
+        );
     };
     let flag = dir.join(DISABLED);
     if enabled {
