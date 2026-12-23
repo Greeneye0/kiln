@@ -5869,7 +5869,16 @@
       "bootData": "Données du jeu pour les mods OnBoot",
       "notCookedTitle": "Des mods n'ont pas été préparés",
       "startsAnyway": "{error} Le jeu se lance quand même.",
-      "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées"
+      "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées",
+      "taskMulti": "Préparation de {active} mods ({done} sur {total} terminés)",
+      "taskMultiFailed": "Préparation de {active} mods ({done} sur {total} terminés, {failed} en échec)",
+      "taskOneOf": "Préparation de {name} ({n} sur {total})",
+      "taskWaiting": "En attente des autres tâches du launcher",
+      "taskPausedRunning": "En pause pendant que le jeu tourne",
+      "taskPausedStarting": "En pause pendant le lancement du jeu",
+      "taskPausedSteam": "En pause pendant que Steam met à jour le jeu",
+      "taskDone": "{count} préparé(s)",
+      "taskDoneFailed": "{done} préparé(s), {failed} en échec ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "Trouvez d'abord Enshrouded sur la page Jouer.",

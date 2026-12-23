@@ -6784,7 +6784,16 @@
       "bootData": "Game data for OnBoot mods",
       "notCookedTitle": "Mods were not cooked",
       "startsAnyway": "{error} The game starts all the same.",
-      "bootDataNotMade": "Game data for OnBoot mods was not made"
+      "bootDataNotMade": "Game data for OnBoot mods was not made",
+      "taskMulti": "Cooking {active} mods ({done} of {total} done)",
+      "taskMultiFailed": "Cooking {active} mods ({done} of {total} done, {failed} failed)",
+      "taskOneOf": "Cooking {name} ({n} of {total})",
+      "taskWaiting": "Waiting for the launcher's other work",
+      "taskPausedRunning": "Paused while the game runs",
+      "taskPausedStarting": "Paused while the game starts",
+      "taskPausedSteam": "Paused while Steam updates the game",
+      "taskDone": "{count} cooked",
+      "taskDoneFailed": "{done} cooked, {failed} failed ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "Find Enshrouded on Play first.",

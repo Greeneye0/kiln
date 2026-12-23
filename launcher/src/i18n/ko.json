@@ -5431,7 +5431,16 @@
       "bootData": "OnBoot 모드용 게임 데이터",
       "notCookedTitle": "모드를 쿡하지 못했습니다",
       "startsAnyway": "{error} 게임은 그대로 시작합니다.",
-      "bootDataNotMade": "OnBoot 모드용 게임 데이터를 만들지 못함"
+      "bootDataNotMade": "OnBoot 모드용 게임 데이터를 만들지 못함",
+      "taskMulti": "모드 {active}개 쿡 중 ({total}개 중 {done}개 완료)",
+      "taskMultiFailed": "모드 {active}개 쿡 중 ({total}개 중 {done}개 완료, {failed}개 실패)",
+      "taskOneOf": "{name} 쿡 중 ({n}/{total})",
+      "taskWaiting": "런처의 다른 작업이 끝날 때까지 대기 중",
+      "taskPausedRunning": "게임 실행 중 일시 중지됨",
+      "taskPausedStarting": "게임 시작 중 일시 중지됨",
+      "taskPausedSteam": "Steam 게임 업데이트 중 일시 중지됨",
+      "taskDone": "{count}개 쿡 완료",
+      "taskDoneFailed": "{done}개 쿡 완료, {failed}개 실패 ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "먼저 플레이에서 Enshrouded를 찾으세요.",

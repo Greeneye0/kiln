@@ -3,6 +3,19 @@
 import { expect, test } from "bun:test";
 import type { Task } from "../src/api/commands";
 import { COOK_AHEAD, cookingMod, cookingMods, sayOnce } from "../src/shell/cookAhead";
+import { displayTaskMessage } from "../src/ui/taskTitle";
+import { registerLocale, setLanguage, t } from "../src/i18n";
+import en from "../src/i18n/en.json";
+import de from "../src/i18n/de.json";
+import es from "../src/i18n/es.json";
+import fr from "../src/i18n/fr.json";
+import it from "../src/i18n/it.json";
+import ja from "../src/i18n/ja.json";
+import ko from "../src/i18n/ko.json";
+import pl from "../src/i18n/pl.json";
+import ptBR from "../src/i18n/pt-BR.json";
+import ru from "../src/i18n/ru.json";
+import zhCN from "../src/i18n/zh-CN.json";
 
 const task = (id: string, stage: string | undefined, state: Task["state"] = "running", kind = COOK_AHEAD): Task =>
   ({ id, kind, title: "Cook mods in the background", state, stage, progress: 0, message: null, started: "now", finished: null });
@@ -40,4 +53,39 @@ test("a task's failed mods are said once in a run of the launcher", () => {
   for (const k of kept.keys()) kept.set(k, "{}");
   expect(sayOnce("cook_ahead-1", store)).toBe(true);
   expect(sayOnce("cook_ahead-1", null)).toBe(true);
+});
+
+test("cook task messages translate in all 11 locales and leave raw tool lines untouched", () => {
+  const locales = [
+    ["en", en], ["de", de], ["es", es], ["fr", fr], ["it", it],
+    ["ja", ja], ["ko", ko], ["pl", pl], ["pt-BR", ptBR], ["ru", ru], ["zh-CN", zhCN],
+  ] as const;
+  const samples = [
+    "Cooking 3 mods (1 of 4 done)",
+    "Cooking 2 mods (2 of 4 done, 1 failed)",
+    "Cooking New Items (1 of 1)",
+    "Waiting for the launcher's other work",
+    "Paused while the game runs",
+    "Paused while the game starts",
+    "Paused while Steam updates the game",
+    "3 cooked",
+    "2 cooked, 1 failed (bad-mod)",
+  ];
+  try {
+    for (const [code, dict] of locales) {
+      registerLocale(code, dict);
+      setLanguage(code);
+      for (const s of samples) {
+        const out = displayTaskMessage(s, t);
+        expect(out).not.toContain("{");
+        if (code === "en") expect(out).toBe(s);
+        else expect(out).not.toBe(s);
+      }
+      // Raw tool lines pass through untouched.
+      expect(displayTaskMessage("New Items: kiln: cooking assets/cook.json (modelcook)", t))
+        .toBe("New Items: kiln: cooking assets/cook.json (modelcook)");
+    }
+  } finally {
+    setLanguage("en");
+  }
 });

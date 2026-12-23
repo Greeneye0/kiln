@@ -5243,7 +5243,16 @@
       "bootData": "OnBoot モッド用のゲームデータ",
       "notCookedTitle": "モッドはクックされませんでした",
       "startsAnyway": "{error} ゲームはそのまま起動します。",
-      "bootDataNotMade": "OnBoot モッド用のゲームデータは作成されませんでした"
+      "bootDataNotMade": "OnBoot モッド用のゲームデータは作成されませんでした",
+      "taskMulti": "{active} 個のモッドをクック中 ({total} 件中 {done} 件完了)",
+      "taskMultiFailed": "{active} 個のモッドをクック中 ({total} 件中 {done} 件完了、{failed} 件失敗)",
+      "taskOneOf": "{name} をクック中 ({n} / {total})",
+      "taskWaiting": "ランチャーの他の処理の完了を待機中",
+      "taskPausedRunning": "ゲームの実行中は一時停止",
+      "taskPausedStarting": "ゲームの起動中は一時停止",
+      "taskPausedSteam": "Steam によるゲーム更新中は一時停止",
+      "taskDone": "{count} 件クック完了",
+      "taskDoneFailed": "{done} 件クック完了、{failed} 件失敗 ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "先に「プレイ」で Enshrouded を見つけてください。",

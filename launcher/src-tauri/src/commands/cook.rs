@@ -53,29 +53,70 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
         let p = std::cell::RefCell::new(p);
         // Play's cook is the start's first step (launch_begin): each mod's time is its own (start_progress)
         let play = mod_id.is_none();
-        // how many mods the background cook did while Play waited for it: the start counts them in
-        let waited = std::cell::Cell::new(0);
-        let said = |i: usize, n: usize, job: &CookJob, line: Option<&str>| {
-            let (i, n) = (waited.get() + i, waited.get() + n);
+        // Keep Play's task percentage monotonic and free of multi-mod tool line flicker across joined + follow-up cooks.
+        let max_pct = std::cell::Cell::new(0.0_f32);
+        let last_report: std::cell::RefCell<Option<(u32, String)>> = std::cell::RefCell::new(None);
+        let report = |active: usize, done: usize, total: usize, failed: usize, job: &CookJob, line: Option<&str>, ended: bool| {
             if play {
                 let key = kiln_manage::start_progress::cook_key(&job.id, &job.identity);
-                super::launch::track(&g.id, |t| t.cook_event(super::launch::now_ms(), i, n, &key, &job.name, line));
+                super::launch::track(&g.id, |t| {
+                    t.cook_parallel_event(super::launch::now_ms(), active, done, total, failed, &key, &job.name, line, ended)
+                });
             }
-            let text = match line {
-                None => format!("Cooking {} ({} of {n})", job.name, i + 1),
-                Some(l) => format!("{}: {l}", job.name),
+            let pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999).max(max_pct.get());
+            max_pct.set(pct);
+            let text = if active > 1 || ended {
+                let shown_active = active.max(1);
+                if active > 1 {
+                    if failed > 0 {
+                        format!("Cooking {shown_active} mods ({done} of {total} done, {failed} failed)")
+                    } else {
+                        format!("Cooking {shown_active} mods ({done} of {total} done)")
+                    }
+                } else {
+                    format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total))
+                }
+            } else {
+                match line {
+                    None => format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total)),
+                    Some(l) => format!("{}: {l}", job.name),
+                }
             };
-            p.borrow_mut().report(Some(i as f32 / n.max(1) as f32), &text);
+            let pct_key = (pct * 10_000.0).round() as u32;
+            let mut prev = last_report.borrow_mut();
+            if prev.as_ref().is_none_or(|(k, m)| *k != pct_key || m != &text) {
+                *prev = Some((pct_key, text.clone()));
+                drop(prev);
+                p.borrow_mut().report(Some(pct), &text);
+            }
         };
         let canceled = || p.borrow().canceled();
         // Play joins the background cook: it waits for the rest of it, then cooks what that left
         // (kiln_manage::cook_ahead). No background round starts until this task ends.
         let ahead = play.then(|| super::cook_ahead::ahead_of(&g.id));
-        let joined = ahead.as_ref().map(|a| a.join(&mut |i, n, job, line| said(i, n, job, line), &canceled));
+        let joined = ahead.as_ref().map(|a| {
+            a.join(&mut |i, n, job, line| {
+                let (running, done, total, failed) = a.progress_detail();
+                let active = running.len().max(1);
+                let total = total.max(n).max(done).max(i + 1);
+                report(active, done, total, failed, job, line, false);
+            }, &canceled)
+        });
         let before = joined.as_ref().map_or(&[][..], |j| &j.cooked);
-        waited.set(before.len());
-        let run = cook::cook_due_after(&dirs, &g, mod_id.as_deref(), before, &locate,
-            &mut |i, n, job, line| said(i, n, job, line), &canceled);
+        let waited = before.len();
+        let waited_failed = before.iter().filter(|(m, _)| !m.ok).count();
+        let run = cook::cook_due_after_events(&dirs, &g, mod_id.as_deref(), before, &locate,
+            &mut |ev| match ev {
+                cook::CookProgress::Start { total, active, done, failed, job, .. } => {
+                    report(active, waited + done, waited + total, waited_failed + failed, job, None, false);
+                }
+                cook::CookProgress::Line { total, active, done, failed, job, line, .. } => {
+                    report(active, waited + done, waited + total, waited_failed + failed, job, Some(line), false);
+                }
+                cook::CookProgress::End { total, active, done, failed, job, .. } => {
+                    report(active, waited + done, waited + total, waited_failed + failed, job, None, true);
+                }
+            }, &canceled);
         if play {
             super::launch::track(&g.id, |t| t.cook_done(super::launch::now_ms()));
         }
