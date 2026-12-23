@@ -246,7 +246,7 @@ internal sealed partial class PetRoster
 
     // ---- requests ----
 
-    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt, MaxHealth, SummonInto }
+    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt, MaxHealth, SummonInto, SetFree }
 
     internal sealed class Op
     {
@@ -1130,7 +1130,7 @@ internal sealed partial class PetRoster
             else Complete(op, false, $"Busy: the pet is {(p.Transition != PetTransition.None ? p.Transition.ToString() : p.PendingLeave is not null ? "leaving" : "busy")}", p);
             return;
         }
-        if (op.Kind != Kind.Grant && op.Kind != Kind.Release && op.Kind != Kind.Dismiss)
+        if (op.Kind != Kind.Grant && op.Kind != Kind.Release && op.Kind != Kind.Dismiss && op.Kind != Kind.SetFree)
         {
             var owner = op.Internal ? _world.OnlineOwner(op.OwnerKey) : _world.Owner(op.Who, out var why) ?? Refuse(op, p, why);
             if (owner is null)
@@ -1150,6 +1150,7 @@ internal sealed partial class PetRoster
             case Kind.Revive: StartRevive(op, p); break;
             case Kind.MaxHealth: SetMaxHealth(op, p); break;
             case Kind.SummonInto: SummonInto(op, p); break;
+            case Kind.SetFree: SetFree(op, p); break;
             default: Complete(op, false, "Unsupported", p); break;
         }
     }

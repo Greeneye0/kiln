@@ -62,7 +62,13 @@ public sealed class PetReviveCanceledEvent : PetChangeEvent { internal PetRevive
 /// <summary>A pet was revived: a new protected body. Since 0.2.0-dev.32.</summary>
 public sealed class PetRevivedEvent : PetChangeEvent { internal PetRevivedEvent(PetChange c) : base(c) { } }
 /// <summary>A pet was released: its record is a tombstone. Since 0.2.0-dev.32.</summary>
-public sealed class PetReleasedEvent : PetChangeEvent { internal PetReleasedEvent(PetChange c) : base(c) { } }
+public sealed class PetReleasedEvent : PetChangeEvent
+{
+    internal PetReleasedEvent(PetChange c) : base(c) { }
+    /// <summary>The creature the pet lives on as, when it was set free (<see cref="Pets.SetFree"/>); none when its body was
+    /// removed or it had none. Since 0.2.0-dev.33.28.</summary>
+    public EntityRef FreedBody { get; internal init; }
+}
 /// <summary>A pet's level, health or maximum health changed. Since 0.2.0-dev.32.</summary>
 public sealed class PetStatsChangedEvent : PetChangeEvent { internal PetStatsChangedEvent(PetChange c) : base(c) { } }
 /// <summary>Kiln could no longer protect a pet's body (a capability went away) and retired it. Since 0.2.0-dev.32.</summary>

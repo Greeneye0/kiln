@@ -108,6 +108,48 @@ internal sealed partial class PetRoster
         HealthFraction = share, MaxHealth = p.OwnMaxHealth,
     };
 
+    // ---- set free: the other way round ----
+
+    // the pet's body lives on as a creature and the record is released, in one step: there is no moment with two or none
+    private void SetFree(Op op, PetRecord p)
+    {
+        if (p.Life == PetLife.Downed)
+        {
+            Complete(op, false, "Downed: a downed pet has no body to set free (release it)", p);
+            return;
+        }
+        if (p.Body is not { } body)
+        {
+            Complete(op, false, "NotSummoned: the pet has no body to set free (summon it first, or release it)", p);
+            return;
+        }
+        if (DownedNow(p, out var downed))
+        {
+            BeginDown(p, downed);
+            Complete(op, false, "BodyDowned: the pet went down; it is not set free", p);
+            return;
+        }
+        ReadInto(p);
+        if (!_world.TurnLoose(body, out var why))
+        {
+            Complete(op, false, why ?? "ControlRefused: the body could not be let go", p);
+            return;
+        }
+        CancelChannel(p, PetChangeCause.Request);
+        Mutate(p, op.OperationId, PetChangeCause.Request, s =>
+        {
+            s.Body = null;
+            s.Life = PetLife.Released;
+            s.Presence = PetPresence.Absent;
+            s.Transition = PetTransition.None;
+            s.WantsSummoned = false;
+            s.Target = EntityRef.None;
+            s.Snapshot = null;
+            DropSession(s);
+        }, c => new PetReleasedEvent(c) { FreedBody = body.Entity });
+        Complete(op, true, null, p);
+    }
+
     // ---- adopt, keeping the creature's body ----
 
     private void AdoptInBody(Op op, PetDefinition def, PetCreatureInfo creature, PetOwner owner, PetSourceReading src, PetAdoptOptions options)

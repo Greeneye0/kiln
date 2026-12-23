@@ -351,6 +351,25 @@ public static partial class Pets
     [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
     public static Task<PetResult> Release(PlayerRef owner, PetId pet, PetRequest request) => Request(PetRoster.Kind.Release, "Pets.Release", Caps.Records, owner, pet, request);
 
+    /// <summary>Sets a pet free: its body stays in the world as a creature of no player (the same entity, never a second
+    /// one and no moment without one), and the record is released as <see cref="Release"/> releases it.</summary>
+    /// <param name="owner">The pet's owner.</param>
+    /// <param name="pet">The pet's id. It has to have a body.</param>
+    /// <param name="request">The request.</param>
+    /// <returns>Ok with the released pet; <see cref="PetReleasedEvent.FreedBody"/> is the creature. Else <c>NotSummoned</c>,
+    /// <c>Downed</c>, <c>BodyDowned</c>, <c>ControlRefused</c> (somebody rides it), <c>Busy</c>, <c>NotOwner</c>,
+    /// <c>AlreadyReleased</c>, <c>StaleRevision</c>, <c>RequestConflict</c>. A refusal changes nothing.</returns>
+    /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>It cannot be undone, except by winning the creature again. A mod that offers it should ask the player to
+    /// confirm first. Since 0.2.0-dev.33.28.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Summon)]
+    public static Task<PetResult> SetFree(PlayerRef owner, PetId pet, PetRequest request) => Request(PetRoster.Kind.SetFree, "Pets.SetFree", Caps.Summon, owner, pet, request);
+
     /// <summary>Orders a live pet: follow, stay, or attack <paramref name="target"/> (needs <c>pets.fight</c>, and the pet's
     /// target rule must allow it: else <c>TargetProtected</c> and no threat is added).</summary>
     /// <param name="owner">The pet's owner, in game.</param>

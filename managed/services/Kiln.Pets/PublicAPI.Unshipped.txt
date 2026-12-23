@@ -33,4 +33,6 @@ override Kiln.PetSummonIntoOptions.GetHashCode() -> int
 override Kiln.PetSummonIntoOptions.ToString() -> string!
 static Kiln.PetSummonIntoOptions.operator !=(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
 static Kiln.PetSummonIntoOptions.operator ==(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.Pets.SetFree(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetReleasedEvent.FreedBody.get -> Kiln.EntityRef
 static Kiln.Pets.SummonInto(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetSummonIntoOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!

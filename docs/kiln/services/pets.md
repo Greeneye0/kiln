@@ -274,6 +274,26 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
   summon makes a new body of the definition's creature. What a mod stored on the entity goes with the entity; Kiln.Pets
   stores nothing there.
 
+### Setting a pet free (since 0.2.0-dev.33.28)
+
+`Pets.SetFree(owner, pet, request)` is the other way round: the pet's body stays in the world as a creature of no player,
+the same entity, and the record is released.
+
+```csharp
+PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
+// PetReleasedEvent.FreedBody is the creature; a released pet with a removed body has none there
+```
+
+- **The body** gets back the side it was on, the game's AI and its own maximum health (the pet's own number is let go, the
+  share of health stays). A creature that was taken over also gets its own level and size back; one Kiln made keeps the
+  pet's. It keeps its creature variant. A creature block's brain does not start again by this.
+- **The record** is released as by `Release` (a tombstone). Events: `PetReleasedEvent` with `FreedBody`; no
+  `PetBodyRetiredEvent`, nothing was removed.
+- **Items.** Kiln.Pets holds none. What a mod keeps for the pet (armour, a saddle, a name of its own) is under the pet's id
+  in the mod's data: give it back to the player in the `PetReleasedEvent` handler, and take what it attached off the body.
+- **Saved.** The freed creature is in no record and is never saved: after a restart it is gone.
+- **Refusals.** `NotSummoned` (no body: use `Release`), `Downed`, `BodyDowned`, `ControlRefused` (somebody rides it).
+
 ## Bodies, the broker and following
 
 A body is spawned transient (never saved), on the players' side, at its level and scale, and bound in the same tick to

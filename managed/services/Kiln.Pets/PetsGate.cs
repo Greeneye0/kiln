@@ -17,7 +17,7 @@ internal static unsafe class PetsGate
         PetRoster.Kind.Dismiss => "dismiss",
         PetRoster.Kind.Command => "command",
         PetRoster.Kind.Revive => "revive",
-        PetRoster.Kind.Release => "release",
+        PetRoster.Kind.Release or PetRoster.Kind.SetFree => "release",
         _ => null,
     };
 
