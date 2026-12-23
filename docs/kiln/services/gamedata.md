@@ -107,6 +107,9 @@ tried in a running game yet.**
   have their own file). The templates that do not fit are then left out and counted by mod
   (`gamedata: 66 mod templates are held back, ...`, with the reason); the game's own loop never gets more than the table
   holds.
+- **Saves do not know the difference.** A save names a template by its GUID, never by its place, so entities of a clone
+  past place 13,000 are kept by the same rule as the game's own ([spawn.md](spawn.md#what-a-restart-keeps): most kinds
+  only inside a base), and still load when the table is the game's size again, as long as their template fits in it.
 - **When Kiln does not trust what it finds** (a game build whose table it has not verified, or a table something else has
   changed), the game's table stays and the capability row `gamedata.template_room` says why. `kiln.log` says it only when
   mods have more templates than fit.

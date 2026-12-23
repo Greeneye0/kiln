@@ -6,5 +6,5 @@
   "entryAssembly": "TemplateRoomTest.dll",
   "side": "server",
   "clients": "kiln",
-  "description": "Lab servers only: defines template clones (config Clones, 600) so a world needs more places than the game's 13,000, spawns two witnesses whose templates sit past place 13,000 and looks for them after a restart. Logs 'template-room-test: ...' PASS / FAIL lines and 'template-room-test done: N PASS, M FAIL'."
+  "description": "Lab servers only: defines template clones (config Clones, 600) so a world needs more places than the game's 13,000, founds a base, places props and animals whose templates sit below and past place 13,000 beside the game's own, and looks for them after each restart (config Witnesses). Logs 'template-room-test: ...' PASS / FAIL lines and 'template-room-test done: N PASS, M FAIL'."
 }

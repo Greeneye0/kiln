@@ -134,8 +134,10 @@ templates.
   `cap` before a world's first template, only when the table is as the game made it, and puts `cap`, `count` and
   `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs (the number is looked up as
   the save's own GUID table is written, server 27410843 0x65f910; the loader checks every GUID of that table against the
-  world's map and blanks those it does not have, 0x7cc035), and a replication message carries the template's GUID
-  (0x601be7: an unknown one is logged and skipped). The name table at `storage+0x745868` is made for 13,000 as well, but
+  world's map and blanks those it does not have, 0x7cc035; that table is made for 8,192 different templates in one save,
+  0x91eaf0, less than the game's own 13,000 places, so the larger table changes nothing there; what happens past 8,192
+  was not followed), and a replication message carries the template's GUID (0x601be7: an unknown one is logged and
+  skipped). The name table at `storage+0x745868` is made for 13,000 as well, but
   with room for 16,384 and an allocator: it grows. The game destroys the storage in two places, a world's end (server
   0x641ae0, client 0x9a8ce0) and the end of the object that holds it (server 0x5ed536, client 0x954c46), both through
   `DestroyTemplateStorage`. Its loop does not look at what `RegisterTemplateInfo` returns, so leaving a template out with
