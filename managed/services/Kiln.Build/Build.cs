@@ -920,7 +920,7 @@ public static partial class Build
     /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. The other options are not used. Since 1.0.</summary>
     /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
     /// <see cref="BuildRefusal.Canceled"/>.</remarks>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuildReleaseResult ReleaseWith(CellBox box, BuildOptions options)
     {
         var late = new BuildReleaseResult(box, 0, BuildRefusal.Canceled, 0) { Why = "the calling mod has unloaded" };

@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2517,
-    "constants": 2770,
-    "features": 536
+    "symbols": 2519,
+    "constants": 2772,
+    "features": 537
   },
   "features": {
     "abilities.attributes": true,
@@ -561,6 +561,7 @@
     "ui.menu_page_sound": true,
     "ui.menu_scroll": true,
     "ui.mesh_glow": true,
+    "ui.model_overlay": true,
     "ui.native_images": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
@@ -1435,6 +1436,7 @@
     "quests/QuestRewardPaid": "0x420cd5",
     "quests/StaticPlayerFind": "0x1249e50",
     "quests/StaticWorldFind": "0x1249f80",
+    "render/AllocateBindlessRange": "0xfea160",
     "render/UploadHeapAlloc": "0xfead80",
     "render/client.CameraWritten": "0x3b4108",
     "repl/AckReceive": "0x9cce80",
@@ -3482,6 +3484,7 @@
     "preview/image.desc_format": "0x15",
     "preview/image.descs": "0x190",
     "preview/image_desc.bytes": "0x30",
+    "preview/image_desc.mips": "0x12",
     "preview/image_ref.bytes": "0x10",
     "preview/instance.align": "0x8",
     "preview/instance.bytes": "0x510",
@@ -4617,6 +4620,7 @@
     "ui/hud.no_ui": "0x33",
     "ui/hud.special_full": "0xf",
     "ui/image.format_rgba8": "0x25",
+    "ui/image.usage_sampled": "0x6",
     "ui/image.usage_tile": "0x46",
     "ui/info.perkIds": "0x65c",
     "ui/list.bar": "0xe0",
@@ -8771,6 +8775,22 @@
       },
       "features": {
         "devbridge.load_world": "static"
+      }
+    },
+    "model-overlay": {
+      "level": "static",
+      "date": "2026-12-22",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/DescriptionMips": "static",
+        "render/AllocateBindlessRange": "static"
+      },
+      "constants": {
+        "preview/image_desc.mips": "static",
+        "ui/image.usage_sampled": "static"
+      },
+      "features": {
+        "ui.model_overlay": "static"
       }
     },
     "models-physics": {

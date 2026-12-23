@@ -247,7 +247,7 @@ public static unsafe partial class Markers
         /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
         /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
         public static Task<PinResult> CreateAsync(PinSpec spec)
         {
             ArgumentNullException.ThrowIfNull(spec);
@@ -277,7 +277,7 @@ public static unsafe partial class Markers
         /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
         /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
         public static Task<PinResult> RemoveAsync(PinId id)
         {
             if (id.Value == 0) throw new ArgumentException("the id must not be default(PinId): use a Pin.Id", nameof(id));

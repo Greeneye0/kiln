@@ -116,7 +116,7 @@ public static unsafe partial class Items
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Caps.GearPower)]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GearValuesResult SetPower(ItemInstanceRef item, double scale) =>
         ModContext.TryCallerOrRetired("Items.SetPower", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
             ? SetScale(mod, item, ItemsNative.ScalePower, scale, Caps.GearPower, "Items.SetPower")
@@ -137,7 +137,7 @@ public static unsafe partial class Items
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Caps.GearArmor)]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GearValuesResult SetArmor(ItemInstanceRef item, double scale) =>
         ModContext.TryCallerOrRetired("Items.SetArmor", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
             ? SetScale(mod, item, ItemsNative.ScaleArmor, scale, Caps.GearArmor, "Items.SetArmor")

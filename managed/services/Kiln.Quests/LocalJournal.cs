@@ -203,7 +203,7 @@ public static unsafe class LocalJournal
     /// faulted. The watch belongs to the calling mod also when called from the mod's own thread or task, so it ends when
     /// that mod unloads.</summary>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static LocalJournalWatch Watch(IEnumerable<KnowledgeQuery> queries, KnowledgeMode mode = KnowledgeMode.Shared,
         string? displayName = null)
     {

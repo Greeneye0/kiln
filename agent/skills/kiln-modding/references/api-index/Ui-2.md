@@ -581,3 +581,10 @@ enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Uniq
 
 ## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
 enum: End, AfterStats
+
+## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
+- `TouchContact(int Id, bool Active, float X, string DisplayName)`
+- `Active { get; init; } -> bool` — A finger is on the pad.
+- `DisplayName { get; init; } -> string` — The contact in words ("finger 1 at 40% from the left", "finger 1 lifted"); never null or empty, including when...
+- `Id { get; init; } -> int` — The contact's place in the controller's report: 0 the first (the only one Kiln reads now).
+- `X { get; init; } -> float` — Where the finger is across the pad: 0 the left edge, 1 the right edge.

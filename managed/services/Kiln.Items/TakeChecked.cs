@@ -84,7 +84,7 @@ public static unsafe partial class Items
     /// <seealso cref="CheckedTakesAvailable"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> TakeChecked(EntityId target, InventorySlot slot, bool dryRun = false)
     {
         const string api = "Items.TakeChecked";

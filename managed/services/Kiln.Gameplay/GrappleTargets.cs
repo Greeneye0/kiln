@@ -68,7 +68,7 @@ public static unsafe class GrappleTargets
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     [AnyThread]
     [RequiresCapability(EligibilityCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable Subscribe(string id, string revision, GrappleFacts requires, Func<GrappleCandidate, GrappleDecision> decide)
     {
         ArgumentNullException.ThrowIfNull(decide);
@@ -123,7 +123,7 @@ public static unsafe class GrappleTargets
     /// on the authority its own facts (and how many connected clients match, in the reason); on a joined client what the
     /// server declared for it. Any thread.</summary>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GrappleReadiness Readiness(string id)
     {
         var mod = ModContext.CurrentMod ?? ModAttribution.Calling("GrappleTargets.Readiness", System.Reflection.Assembly.GetCallingAssembly());

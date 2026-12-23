@@ -184,7 +184,7 @@ public static class MapGameMenu
     /// <exception cref="ArgumentNullException"><paramref name="trigger"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MapGameMenuBinding Rebind(MapTrigger trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
@@ -212,7 +212,7 @@ public static class MapGameMenu
     /// it unloads). The game may still open nothing for a press it got (a click it does not take as a menu click).</summary>
     public static event Action<MapGameMenuOpening>? Opening
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add
         {
             if (value is null) return;

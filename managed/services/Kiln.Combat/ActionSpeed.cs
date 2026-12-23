@@ -125,14 +125,14 @@ public static class ActionSpeed
     /// <see cref="Max"/>], NaN or infinite.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetDefault(ActionKind kind, double multiplier) =>
         ActionSpeedState.Write(nameof(SetDefault), kind, null, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's default for <paramref name="kind"/>. Server or host only, tick thread.</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearDefault(ActionKind kind) => ActionSpeedState.Write(nameof(ClearDefault), kind, null, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective default multiplier of <paramref name="kind"/>: what <see cref="SetDefault"/> set, every mod's
@@ -150,20 +150,20 @@ public static class ActionSpeed
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity (1 to 1023).</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Set(EntityId player, ActionKind kind, double multiplier) =>
         ActionSpeedState.Write(nameof(Set), kind, player, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's value for one player and kind (its default applies again).</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Clear(EntityId player, ActionKind kind) => ActionSpeedState.Write(nameof(Clear), kind, player, null, Assembly.GetCallingAssembly());
 
     /// <summary>Removes all of this mod's values for one player.</summary>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Clear(EntityId player) => ActionSpeedState.ClearPlayer(player, Assembly.GetCallingAssembly());
 
     /// <summary>The effective multiplier: every mod's value multiplied, clamped to [<see cref="Min"/>, <see cref="Max"/>].
@@ -200,7 +200,7 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetCategoryDefault(WeaponCategory category, double multiplier) =>
         ActionSpeedState.WriteClass(nameof(SetCategoryDefault), category, null, multiplier, Assembly.GetCallingAssembly());
 
@@ -208,7 +208,7 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearCategoryDefault(WeaponCategory category) =>
         ActionSpeedState.WriteClass(nameof(ClearCategoryDefault), category, null, null, Assembly.GetCallingAssembly());
 
@@ -228,7 +228,7 @@ public static class ActionSpeed
     /// <paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetCategory(EntityId player, WeaponCategory category, double multiplier) =>
         ActionSpeedState.WriteClass(nameof(SetCategory), category, player, multiplier, Assembly.GetCallingAssembly());
 
@@ -236,7 +236,7 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearCategory(EntityId player, WeaponCategory category) =>
         ActionSpeedState.WriteClass(nameof(ClearCategory), category, player, null, Assembly.GetCallingAssembly());
 
@@ -267,7 +267,7 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetItem(ItemId item, double multiplier) => ActionSpeedState.WriteItem(nameof(SetItem), item, multiplier, Assembly.GetCallingAssembly());
 
     /// <summary>Removes this mod's multiplier for one item. Server or host only, tick thread.</summary>
@@ -276,7 +276,7 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearItem(ItemId item) => ActionSpeedState.WriteItem(nameof(ClearItem), item, null, Assembly.GetCallingAssembly());
 
     /// <summary>The effective factor of one item: every mod's value and the items registry's <c>attackSpeed</c> factor
@@ -331,7 +331,7 @@ public static class ActionSpeed
     /// server's rates arrive. A handler goes when its mod unloads.</remarks>
     public static event Action<ActionSpeedChanged>? Changed
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add => ActionSpeedState.AddHandler(value, Assembly.GetCallingAssembly());
         remove => ActionSpeedState.RemoveHandler(value);
     }

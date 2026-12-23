@@ -123,28 +123,28 @@ public static unsafe partial class Attributes
     /// has no such attribute (see <see cref="TrySet(EntityId, GameAttribute, int, out AttributeReading)"/>).
     /// A mod that has unloaded writes nothing through any of the writes here (since 1.0).</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int Set(EntityId entity, GameAttribute attribute, int value) =>
         Write("Attributes.Set", entity, attribute, value, add: false, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Adds <paramref name="delta"/> (negative to spend) to the current value, clamped like Set. Returns the new
     /// value.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int Add(EntityId entity, GameAttribute attribute, int delta) =>
         Write("Attributes.Add", entity, attribute, delta, add: true, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Set by the game's attribute id of a pair's current value (see <see cref="Ids"/>).</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Attributes)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int Set(EntityId entity, uint attributeId, int value) =>
         Write("Attributes.Set", entity, attributeId, value, add: false, Assembly.GetCallingAssembly()).Current;
 
     /// <summary>Add by the game's attribute id of a pair's current value.</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Attributes)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int Add(EntityId entity, uint attributeId, int delta) =>
         Write("Attributes.Add", entity, attributeId, delta, add: true, Assembly.GetCallingAssembly()).Current;
 
@@ -153,7 +153,7 @@ public static unsafe partial class Attributes
     /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
     /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TrySet(EntityId entity, GameAttribute attribute, int value, out AttributeReading result) =>
         TryWrite(entity, attribute, value, add: false, Assembly.GetCallingAssembly(), out result);
 
@@ -162,7 +162,7 @@ public static unsafe partial class Attributes
     /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
     /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryAdd(EntityId entity, GameAttribute attribute, int delta, out AttributeReading result) =>
         TryWrite(entity, attribute, delta, add: true, Assembly.GetCallingAssembly(), out result);
 

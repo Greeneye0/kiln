@@ -277,7 +277,7 @@ public static partial class MapActions
     /// <seealso cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>
     /// <seealso cref="Handlers"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
     public static NamedCodeInfo? FindHandler(string mod, string id)
     {
         ArgumentNullException.ThrowIfNull(mod);
@@ -295,7 +295,7 @@ public static partial class MapActions
     [ServerOnly, AnyThread]
     public static IReadOnlyList<NamedCodeInfo> Handlers
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         get => ModContext.TryReader("MapActions.Handlers", Assembly.GetCallingAssembly(), out var reader) ? MapActionServer.Infos(reader) : [];
     }
 
@@ -309,7 +309,7 @@ public static partial class MapActions
     /// <seealso cref="OfferProvider"/>
     /// <seealso cref="OfferProviders"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
     public static NamedCodeInfo? FindOfferProvider(string mod, string id)
     {
         ArgumentNullException.ThrowIfNull(mod);
@@ -326,7 +326,7 @@ public static partial class MapActions
     [ServerOnly, AnyThread]
     public static IReadOnlyList<NamedCodeInfo> OfferProviders
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         get => ModContext.TryReader("MapActions.OfferProviders", Assembly.GetCallingAssembly(), out var reader) ? MapOfferServer.ProviderInfos(reader) : [];
     }
 

@@ -106,7 +106,7 @@ public static unsafe partial class Combat
     /// nothing (<see cref="MaxHealthRefusal.ModUnloaded"/>, since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) =>
         MaxHealthCall(entity, MaxHealthOp.Raise, atLeast, "Combat.RaiseMaxHealth", Assembly.GetCallingAssembly());
 
@@ -116,7 +116,7 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MaxHealthResult ReleaseMaxHealth(EntityId entity) =>
         MaxHealthCall(entity, MaxHealthOp.Release, 0, "Combat.ReleaseMaxHealth", Assembly.GetCallingAssembly());
 
@@ -126,7 +126,7 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MaxHealthResult GetMaxHealth(EntityId entity) =>
         MaxHealthCall(entity, MaxHealthOp.Get, 0, "Combat.GetMaxHealth", Assembly.GetCallingAssembly());
 

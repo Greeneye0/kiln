@@ -777,7 +777,7 @@ public static class Commands
     /// node) and returns a registration that holds nothing (since 1.0). Code Kiln runs for the mod as it unloads gets the
     /// throws of a registration (a name another mod holds), then registers nothing either (since 1.0). A loaded mod's call
     /// from its own thread, a timer or an await is the mod's (since 1.0).</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
     public static CommandRegistration Register(LiteralNode root, CommandPermission permission = CommandPermission.Everyone,
         string? description = null, params string[] aliases)
     {
@@ -811,7 +811,7 @@ public static class Commands
     /// (since 1.0). Code Kiln runs for the mod as it unloads gets the throws of a registration, then registers nothing and
     /// returns an empty list (since 1.0). A loaded mod's call from its own thread, a timer or an await is the mod's (since
     /// 1.0).</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
     public static IReadOnlyList<CommandRegistration> RegisterAll(object target)
     {
         ArgumentNullException.ThrowIfNull(target);

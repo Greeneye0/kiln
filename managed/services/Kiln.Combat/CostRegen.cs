@@ -226,7 +226,7 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.cost")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnCost(CostHandler handler, int priority = 0)
     {
         var calling = Assembly.GetCallingAssembly();
@@ -272,7 +272,7 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.regen_rate")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnRegen(RegenHandler handler, int priority = 0)
     {
         var calling = Assembly.GetCallingAssembly();

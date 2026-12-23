@@ -472,12 +472,15 @@ public sealed class CapabilitiesTests : KilnTest
     [InlineData(false)]
     public void The_identity_rows_follow_their_sources_as_session_rows(bool native)
     {
+        // every source the rows look at: a service an earlier test of this process started leaves its entity source for good
         var (players, entities) = (IdentitySources.Players, IdentitySources.Entities);
+        var places = Enum.GetValues<EntitySourceOrder>().Select(p => (Place: p, Source: IdentitySources.EntitySource(p))).ToArray();
         using var caps = native ? Native() : null;
         try
         {
             IdentitySources.Players = null;
             IdentitySources.Entities = null;
+            foreach (var (place, _) in places) IdentitySources.SetEntitySource(place, null);
             Assert.Equal(CapabilityReason.Unknown, Capabilities.Get("identity.players").Reason);  // nothing before Start
             Capabilities.Start();
             var row = Capabilities.Get("identity.players");
@@ -507,6 +510,7 @@ public sealed class CapabilitiesTests : KilnTest
         {
             IdentitySources.Players = players;
             IdentitySources.Entities = entities;
+            foreach (var (place, source) in places) IdentitySources.SetEntitySource(place, source);
         }
     }
 

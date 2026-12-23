@@ -183,7 +183,7 @@ public static class BuffTags
     /// nothing.</summary>
     /// <exception cref="ArgumentException"><paramref name="buff"/> is <see cref="BuffId.None"/> or <paramref name="tag"/> is
     /// <c>default</c>.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable Add(BuffId buff, BuffTag tag)
     {
         if (!ModContext.TryCallerOrRetired("BuffTags.Add", Assembly.GetCallingAssembly(), out var mod)) return NothingHandle.Instance;

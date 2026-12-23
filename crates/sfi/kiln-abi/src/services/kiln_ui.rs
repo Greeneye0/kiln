@@ -1011,6 +1011,7 @@ pub struct KilnUiApi {
     pub mod_keys_blocked: Option<unsafe extern "C" fn() -> bool>,
     pub table_sort_specs: Option<unsafe extern "C" fn(*mut KilnUiTableSort) -> bool>,
     pub wheel_open_tree: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiWheelTree, KilnUiWheelFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub wheel_rings_shown: Option<unsafe extern "C" fn() -> bool>,
 }
 
 #[repr(C)]

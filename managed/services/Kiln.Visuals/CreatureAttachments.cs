@@ -50,7 +50,7 @@ public sealed class CreatureAttachment
     /// <exception cref="InvalidOperationException">Wrong thread, wrong side, no active mod or a stale attachment.</exception>
     /// <exception cref="KilnUnavailableException">The visibility service is unavailable.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(CreatureAttachments.VisibilityCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public IDisposable Hide(TimeSpan duration) =>
         VisualsRuntime.HideAttachment(this, duration, Assembly.GetCallingAssembly());
 

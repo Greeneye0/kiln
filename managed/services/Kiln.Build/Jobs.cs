@@ -153,7 +153,7 @@ public sealed partial class BuildJob
     /// hold that holds nothing, as every call does on the job a late <see cref="Build.StartJob"/> returned. Since 1.0.</remarks>
     /// <exception cref="InvalidOperationException">The job has completed, or its cancel or rollback has begun (no more
     /// calls can join it).</exception>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public IDisposable Hold()
     {
         if (_inert || !ModContext.TryCallerOrRetired("BuildJob.Hold", Assembly.GetCallingAssembly(), out var holder))
@@ -400,7 +400,7 @@ public static partial class Build
     /// keeps its edit open for the caller's later calls.</summary>
     /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) starts
     /// nothing: the returned job is already completed and canceled, and calls edit for no cell. Since 1.0.</remarks>
-    [TickThreadOnly, RequiresCapability("build.jobs"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("build.jobs"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
     {
         if (!ModContext.TryCallerOrRetired("Build.StartJob", Assembly.GetCallingAssembly(), out var mod, edit))

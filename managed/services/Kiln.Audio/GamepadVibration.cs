@@ -62,7 +62,7 @@ public static class Audio
     ///     PadRumble.Play(e.Controller, 0.5f * e.Intensity, 0.2f * e.Intensity, TimeSpan.FromMilliseconds(150), fade: true));
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose handler this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose handler this is
     public static IDisposable OnGamepadVibration(Action<GamepadVibrationEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);

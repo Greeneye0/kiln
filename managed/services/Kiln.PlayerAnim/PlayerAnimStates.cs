@@ -394,7 +394,7 @@ public static unsafe partial class PlayerAnimStates
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [AnyThread]
     [RequiresCapability("anim.player_states")]
-    [MethodImpl(MethodImplOptions.NoInlining)] // GetCallingAssembly needs the caller of Define.
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod] // GetCallingAssembly needs the caller of Define.
     public static PlayerAnimDefineResult Define(PlayerAnimState state)
     {
         Validate(state);

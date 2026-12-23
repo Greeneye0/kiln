@@ -206,12 +206,12 @@ public static class MapGameMarkers
     /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> or <c>markers.game_rules</c> is off here
     /// (see <see cref="RulesUnavailableReason"/>); missing invalidation or translation never writes a guessed value.</exception>
     [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose rules these are
     public static IDisposable SetRules(params MapGameMarkerRule[] rules) => Set(rules, Assembly.GetCallingAssembly());
 
     /// <inheritdoc cref="SetRules(MapGameMarkerRule[])"/>
     [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose rules these are
     public static IDisposable SetRules(IEnumerable<MapGameMarkerRule> rules) => Set(rules, Assembly.GetCallingAssembly());
 
     private static IDisposable Set(IEnumerable<MapGameMarkerRule> rules, Assembly calling)
@@ -233,7 +233,7 @@ public static class MapGameMarkers
     /// <summary>Drops this mod's rules: the game's own markers come back at the next client step. Any thread.</summary>
     /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> is off here.</exception>
     [AnyThread, RequiresCapability("markers.game_rows")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose rules these are
     public static void ClearRules()
     {
         var late = !ModContext.TryCallerOrRetired("MapGameMarkers.ClearRules", Assembly.GetCallingAssembly(), out var mod);

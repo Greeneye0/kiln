@@ -23,7 +23,7 @@ public static partial class Abilities
     /// <seealso cref="Combat.HealingReceivedOf"/>
     [ServerOnly]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable AddHealingReceivedWhile(BuffId buff, double share)
     {
         const string api = "Abilities.AddHealingReceivedWhile";

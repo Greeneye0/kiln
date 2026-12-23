@@ -476,8 +476,8 @@ public sealed unsafe class PadTouchTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
-    // 0.2.0-dev.33.4: SubscribeTail is only a call of the API, so a tail call in a Release build (no frame of its own). The mod whose
-    // entry started the worker names it then (ModAttribution); the fixture carries no attribute.
+    // 0.2.0-dev.33.4: Subscribe is only a call of the API, which an optimized build turns into a jump with no frame of its own. Since
+    // 1.0 the API keeps that frame; under it is still the mod whose entry started the worker (ModAttribution).
     [Fact]
     public void A_worker_started_in_a_mods_entry_owns_its_framework_delegate_whatever_the_jit_did_to_its_frame()
     {
@@ -487,7 +487,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         {
             var code = load.LoadFromAssemblyPath(typeof(TouchWorker).Assembly.Location);
             ModContext.Remember(code, mod);
-            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.SubscribeTail))!;
+            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.Subscribe))!;
             var previous = HostAccess.Current;
             Task<IDisposable> work;
             HostAccess.Current = mod;  // the host enters the mod's OnLoad, which starts its worker
@@ -649,13 +649,7 @@ public sealed unsafe class PadTouchTests : IDisposable
 
 public static class TouchWorker
 {
-    // The stack path's test asserts this frame: with no context at all PadInput.OnTouchpad names its calling mod by the assembly of
-    // the frame that called it, and in a Release build the JIT makes this method's only call a tail call, which removes the frame
-    // (the caller is then the reflection invoker, in no mod, so Retire would not remove the subscription). Not optimized and not
-    // inlined, the frame stays, as the TestKit fixtures do.
-    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
+    // The stack path's test needs this frame: with no context at all PadInput.OnTouchpad names its calling mod by the assembly of the
+    // frame that called it. Plain code, as a mod writes it: OnTouchpad keeps the frame, in a Release build too.
     public static IDisposable Subscribe() => PadInput.OnTouchpad(new List<PadTouch>().Add);
-
-    // The same call as a mod writes it: nothing else in the method, so a tail call in a Release build.
-    public static IDisposable SubscribeTail() => PadInput.OnTouchpad(new List<PadTouch>().Add);
 }
