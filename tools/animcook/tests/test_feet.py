@@ -237,6 +237,9 @@ class Legs(Base):
         value, nodes = self.graph(bare)
         self.assertEqual(nodes[value["genericFeetIkNodeId"]["value"]]["disableIK"]["value"], 0)
 
+    def test_off_a_name_that_is_no_state_is_refused_also_when_it_is_the_word_none(self):
+        self.assertIn("'none'", self.refused(graph_step(dict(FEET, off=["none"]))))
+
     def test_off_a_state_a_then_leads_into_says_that_the_first_one_keeps_it(self):
         _, report = self.cook(graph_step(dict(FEET, off=["jump_air"])))
         warnings = next(s for s in report["steps"] if s["op"] == "graph")["warnings"]
@@ -343,7 +346,7 @@ class Refusals(Base):
     def test_a_bone_that_does_not_lie_along_x_names_the_joint_and_what_to_do(self):
         table = [(n, p, t, FLAT if n == "fr_b" else q) for n, p, t, q in joints()]
         said = self.refused(graph_step(FEET), table=table)
-        for part in ("fr_b", "fr_c", "x axis", "-x", "model"):
+        for part in ("fr_b", "fr_c", "x axis", "-x", "model", "Blender", "Edit Mode", "not connected", "Foot solvers", "animations.md"):
             self.assertIn(part, said)
 
     def test_what_the_legs_say_is_checked_by_name(self):

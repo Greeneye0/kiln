@@ -234,7 +234,9 @@ def check_bones(feet, sk):
                 raise FeetError(f"feet: the bone {above} -> {under_} does not lie along {above!r}'s x axis ({under_!r} is at ({x:.3f}, {y:.3f}, {z:.3f}) "
                                 f"as seen from it). The foot solver aims a leg by that axis. Turn {above!r} in the model so that its -x axis, as the "
                                 f"glTF file has it, points at {under_!r} (the game mirrors x), keep the mesh where it is (the joint's inverse bind "
-                                "matrix changes with it), and cook again")
+                                f"matrix changes with it), and cook again. In Blender, in the armature's Edit Mode: the bone {above!r} stands across "
+                                f"the leg, its head where it is, not connected, and turned until its -X points at the head of {under_!r} (\"Foot "
+                                "solvers\" in Kiln's animations.md)")
 
 
 def skeleton_value(sk, hung, guid):
@@ -256,7 +258,7 @@ def off_values(feet, states, state_ids, warn):
     named by the engine's state it is (the blocks' "fall" is the graph's "Fall")."""
     out, names = [], []
     for given in feet["off"]:
-        name = given if given in states else next((n for n, s in state_ids.items() if str(s[2]).lower() == given.lower()), None)
+        name = given if given in states else next((n for n, s in state_ids.items() if s[2] and s[2].lower() == given.lower()), None)
         if name is None:
             raise FeetError(f"feet.off: there is no state {given!r} (there are: {', '.join(states)})")
         names.append(name)
