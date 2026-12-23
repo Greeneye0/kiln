@@ -4,6 +4,7 @@
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,22 @@ class Names(unittest.TestCase):
         self.assertLess(len(all_names), 20_000)
         self.assertTrue(all(0 < len(n) <= 200 and n.isprintable() for n in all_names))
         self.assertLess((ROOT / usage_names.OUT).stat().st_size, 2 * 1024 * 1024)
+
+    def test_every_assembly_of_kilns_is_an_api_area_or_listed_as_none(self):
+        # a copy of one beside a mod is Kiln's use, never the mod's (crates/kiln-manage usage_counts NOT_AREAS)
+        rust = (ROOT / "crates/kiln-manage/src/usage_counts/mod.rs").read_text(encoding="utf-8")
+        listed = set(re.findall(r'"(Kiln\.[^"]+)"', rust.split("const NOT_AREAS", 1)[1].split("];", 1)[0]))
+        areas = set(json.loads((ROOT / usage_names.OUT).read_text(encoding="utf-8"))["api"])
+        packaging = {"Kiln.Api.Ref", "Kiln.TestKit.Pack"}  # they make packages, no assembly of their own
+        for project in sorted((ROOT / "managed").rglob("*.csproj")):
+            parts = project.relative_to(ROOT).parts
+            if {"tests", "bin", "obj"} & set(parts):
+                continue
+            named = re.search(r"<AssemblyName>([^<$]+)</AssemblyName>", project.read_text(encoding="utf-8"))
+            name = named.group(1) if named else project.stem
+            if name.startswith("Kiln.") and name not in packaging:
+                self.assertIn(name, areas | listed, project)
+        self.assertFalse(areas & listed, "an API area is not also none")
 
 
 if __name__ == "__main__":

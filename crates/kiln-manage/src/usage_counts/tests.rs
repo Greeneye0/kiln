@@ -125,6 +125,27 @@ fn registries_a_mod_added_or_changed_something_in_and_native_mods_hooks() {
     assert_eq!(got.other, BTreeMap::from([("hooks", 2), ("registries", 1)]));
 }
 
+#[test]
+fn one_mod_under_the_names_the_report_gives_it_counts_once() {
+    let game = Game::new();
+    game.mods(&[("blades", "loaded")]);
+    let who = |who: &str| json!({"who": who, "kind": "code"});
+    game.state(
+        "registry.json",
+        json!({
+            "format": 1,
+            "fields": [{"registry": "items", "writers": [{"kind": "registry", "mod": "blades"}, who("blades/edges"), who("blades: content/a.json")]}],
+            "instance": [
+                {"registry": "creatureState", "writers": [who("mod:blades"), who("blades/aura"), who("native:blades")]},
+                // Kiln's services, an admin's own command and an owner that is gone are no mods
+                {"registry": "playerState", "writers": [who("service:kiln-items"), who("mod:kiln-admin"), who("console"), who("(revoked)")]},
+            ],
+        }),
+    );
+    let got = game.summarize().expect("a mod was loaded");
+    assert_eq!(got.used["registries"], counts(&[("creatureState", 1), ("items", 1)]));
+}
+
 /// Everything about a player's mods that must never leave: the message is searched for each word of it.
 #[test]
 fn no_word_of_the_players_mods_is_in_the_bytes() {
@@ -217,6 +238,21 @@ fn broken_and_foreign_dlls_are_passed_over() {
     // a copy of a Kiln assembly in the mod's folder refers to Kiln's own parts
     game.dll("one", "Kiln.Vfx.dll", &[("Kiln.Audio", "Kiln.GameSoundEvent")], &[]);
     assert_eq!(game.summarize(), Some(Counts::default()));
+}
+
+/// A build's output folder holds copies of the Kiln assemblies it was built against: the mod's use of them counts.
+#[test]
+fn a_copy_of_kilns_assembly_beside_the_mod_changes_nothing() {
+    let game = Game::new();
+    game.mods(&[("one", "loaded")]);
+    game.dll("one", "Mod.dll", &[("Kiln.Api", "Kiln.PlayerJoinedEvent")], &[]);
+    game.dll("one", "Kiln.Api.dll", &[("Kiln.Audio", "Kiln.GameSoundEvent")], &[]);
+    // and Kiln's assemblies that are no API area (the host, the build's tools): what they refer to is not the mod's
+    game.dll("one", "Kiln.Host.dll", &[("Kiln.Api", "Kiln.ModsLoadedEvent"), ("Kiln.Vfx", "Kiln.Vfx")], &[]);
+    game.dll("one", "Kiln.Analyzers.dll", &[("Kiln.Api", "Kiln.ServerStartedEvent")], &[]);
+    let got = game.summarize().expect("a mod was loaded");
+    assert_eq!(got.used["api"], counts(&[("Kiln.Api", 1)]));
+    assert_eq!(got.used["events"], counts(&[("Kiln.PlayerJoinedEvent", 1)]));
 }
 
 #[test]

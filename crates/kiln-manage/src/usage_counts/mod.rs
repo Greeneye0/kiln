@@ -186,6 +186,20 @@ pub fn message(kiln: &str, counts: &Counts) -> Option<Vec<u8>> {
     (bytes.len() <= MESSAGE_MAX).then_some(bytes)
 }
 
+/// Kiln's assemblies under managed/ that are no API area (names.json's `api`): the host and the build's tools
+/// (tools/launcher/test_usage_names.py keeps the list complete).
+const NOT_AREAS: &[&str] = &[
+    "Kiln.Analyzers",
+    "Kiln.Analyzers.CodeFixes",
+    "Kiln.GameIds",
+    "Kiln.Host",
+    "Kiln.ImpactNatives",
+    "Kiln.LibraryCheck",
+    "Kiln.Sdk.Bake",
+    "Kiln.Sdk.Tasks",
+    "Kiln.Sigs.Generator",
+];
+
 /// Kiln's own among the ids the state files give: Kiln, the game, Kiln's own mods and registries.
 fn is_kiln(id: &str) -> bool {
     matches!(id, "kiln" | "game" | "enshrouded" | "native" | "permissions")
@@ -266,11 +280,13 @@ fn from_mods(names: &Names, session: &Session, tally: &mut Tally) {
                 read.extend(clr::references(&bytes));
             }
         }
+        // a build's output folder holds copies of Kiln's assemblies beside the mod's own: what a copy refers to is
+        // Kiln's own use, and what the mod refers to in it is still Kiln's
+        let kilns = |name: &str| names.listed(Kind::Api, name).is_some() || NOT_AREAS.contains(&name);
         // a mod's own assemblies, whatever they are called, are not Kiln's areas
-        let own: BTreeSet<&str> = read.iter().map(|r| r.name.as_str()).collect();
+        let own: BTreeSet<&str> = read.iter().map(|r| r.name.as_str()).filter(|name| !kilns(name)).collect();
         for refs in &read {
-            // a copy of one of Kiln's assemblies in the mod's folder is Kiln's own use
-            if names.listed(Kind::Api, &refs.name).is_none() {
+            if !kilns(&refs.name) {
                 from_references(names, refs, &own, id, tally);
             }
         }
@@ -319,15 +335,23 @@ fn from_references(names: &Names, refs: &clr::References, own: &BTreeSet<&str>, 
     }
 }
 
+/// The mod behind a writer's name in the report, which also calls it `mod:<id>`, `native:<id>`, `<id>/<key>` and
+/// `<id>: <place>`; None for one that is no mod (Kiln and its services, an admin's command, an owner that is gone).
+fn mod_of(who: &str) -> Option<&str> {
+    let who = who.strip_prefix("mod:").or_else(|| who.strip_prefix("native:")).unwrap_or(who);
+    // a hosted loader's package keeps its loader: "eml:<package>: <place>"
+    let who = who.split('/').next()?.split(": ").next()?;
+    let none = who.is_empty() || is_kiln(who) || who.starts_with("service:") || matches!(who, "console" | "the game" | "(revoked)");
+    (!none).then_some(who)
+}
+
 /// Which mods added or changed something in which registry, as the game reports it (schema/state-registry.schema.json).
 fn from_registry(names: &Names, session: &Session, tally: &mut Tally) {
     let Some(doc) = state(session, crate::registry_plan::REPORT_REL, REGISTRY_MAX) else { return };
     let mut changed = |registry: Option<&str>, who: Option<&str>| {
-        let (Some(registry), Some(who)) = (registry, who) else { return };
-        if !who.is_empty() && !is_kiln(who) {
-            tally.any = true;
-            tally.name(Kind::Registries, names.listed(Kind::Registries, registry), who, registry);
-        }
+        let (Some(registry), Some(who)) = (registry, who.and_then(mod_of)) else { return };
+        tally.any = true;
+        tally.name(Kind::Registries, names.listed(Kind::Registries, registry), who, registry);
     };
     for field in list(&doc, "fields") {
         for w in list(field, "writers") {
