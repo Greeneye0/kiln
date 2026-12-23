@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "animations": {
+    "horse-moves": {
+      "clips": "horse.glb",
+      "idle": "idle",
+      "walk": { "clip": "walk", "then": "idle" },
+      "states": {
+        "jump": { "clip": "jump", "loop": false, "then": "jump_air" },
+        "jump_air": { "clip": "fall", "loop": true },
+        "leap": { "blend": { "input": "turn", "clips": { "-1": "leap_left", "1": "leap_right" } }, "loop": false, "then": "leap_air" },
+        "leap_air": { "clip": "fall", "loop": true },
+        "land": { "clip": "land", "then": "Walk" },
+        "typo": { "clip": "fall", "then": "jmup_air" }
+      }
+    }
+  },
+  "bodies": {
+    "horse-body": {
+      "model": "horse.glb",
+      "slots": { "Generic00": "seat" },
+      "size": { "height": 1.6 },
+      "attachmentPoints": [ { "name": "saddle", "slot": "Generic00" } ]
+    }
+  },
+  "effects": {
+    "burst": { "heal": 1, "then": [ "missing" ] }
+  }
+}

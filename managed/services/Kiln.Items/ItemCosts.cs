@@ -56,6 +56,8 @@ public enum CostKind
     StackRefund = 3,
     /// <summary>Durability given back for a gear wear (<see cref="ItemCosts.Refund(CostReceipt, Guid)"/>).</summary>
     GearRestore = 4,
+    /// <summary>Items given to a player under a request id (<see cref="ItemCosts.Give"/>). Since 0.2.0-dev.33.28.</summary>
+    StackGive = 5,
 }
 
 /// <summary>Where a cost ended. Since 0.2.0-dev.32.</summary>
@@ -187,7 +189,8 @@ public sealed record CostReceipt(ItemId Item, int Requested, int Taken, bool Com
 /// <summary>A cost was paid, or may have been (its receipt is <see cref="CostState.Committed"/> or
 /// <see cref="CostState.Uncertain"/>): posted on the tick thread when the receipt arrives, before the caller's task
 /// continues; also when the mod that asked has unloaded. Not cancelable (it already happened). Stack takes also raise
-/// <see cref="ItemsTakenEvent"/>, stack refunds <see cref="ItemsGivenEvent"/>. Since 0.2.0-dev.32.</summary>
+/// <see cref="ItemsTakenEvent"/>, stack refunds and gives <see cref="ItemsGivenEvent"/> (a give's without
+/// <see cref="ItemsResult.Changes"/>: the game picks the slot). Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class ItemCostSettledEvent : KilnEvent
 {
@@ -407,6 +410,7 @@ public static unsafe partial class ItemCosts
         Services.RequireTickThread(api);
         if (requestId == Guid.Empty) throw new ArgumentException("an empty request id", nameof(requestId));
         if (receipt.Kind is CostKind.StackRefund or CostKind.GearRestore) throw new ArgumentException("a refund is not refunded", nameof(receipt));
+        if (receipt.Kind == CostKind.StackGive) throw new ArgumentException("a give is not refunded: take the items back (ItemCosts.Take)", nameof(receipt));
         Durable.EnsureOpen();  // a receipt paid before a restart is back with the world's save (kiln#248)
         var kind = receipt.Kind == CostKind.StackTake ? CostKind.StackRefund : CostKind.GearRestore;
         Task<CostReceipt> Nothing(CostRefusal why, string reason, int amount) => Task.FromResult(new CostReceipt(receipt.Item, amount, 0, false)
@@ -510,7 +514,11 @@ public static unsafe partial class ItemCosts
     }
 
     /// <summary>What a cost asked, kept with it to build its receipt.</summary>
-    internal sealed record Ask(CostKind Kind, ItemSelection Selection, ItemId Item, int Amount, Guid RequestId, Guid? RefundOf);
+    internal sealed record Ask(CostKind Kind, ItemSelection Selection, ItemId Item, int Amount, Guid RequestId, Guid? RefundOf)
+    {
+        /// <summary>A give's character: it is told what arrived (ItemCostsGive.cs).</summary>
+        public Gives.Holder? To { get; init; }
+    }
 
     private sealed class Pending(TaskCompletionSource<CostReceipt> tcs, ModContext? mod, string origin, Ask ask, ItemCostsNative.SelectedCost cost)
     {
@@ -565,7 +573,7 @@ public static unsafe partial class ItemCosts
 
     private static Task<CostReceipt> Submit(ItemCostsNative.SelectedCost c, Ask ask, string api, ulong world = 0)
     {
-        var stack = ask.Kind is CostKind.StackTake or CostKind.StackRefund;
+        var stack = ask.Kind is CostKind.StackTake or CostKind.StackRefund or CostKind.StackGive;
         if (!(stack ? Runtime.StacksOn() : Runtime.WearOn()))
             throw new KilnUnavailableException(stack ? StacksCapability : WearCapability, $"{api}: {(stack ? "stack" : "gear")} costs are not available here");
         var t = Runtime.Table ?? throw new KilnUnavailableException(stack ? StacksCapability : WearCapability, $"{api}: kiln.item_costs is not loaded");
@@ -579,10 +587,11 @@ public static unsafe partial class ItemCosts
             return Refused(ask, CostRefusal.Busy, "the world's saved receipts are not read yet (Kiln.Saves' writer is still busy with the world's folder): ask again later");
         lock (Gate)
         {
-            // one debit per request id: the same cost is the same task or receipt; another is a conflict
-            if (ByRequest.TryGetValue(ask.RequestId, out var running))
+            // one debit per request id: the same cost is the same task or receipt; another is a conflict (Give has
+            // decided its number itself: a number that gave nothing runs again)
+            if (ask.Kind != CostKind.StackGive && ByRequest.TryGetValue(ask.RequestId, out var running))
                 return Same(running.Cost, c) ? running.Tcs.Task : Refused(ask, CostRefusal.RequestConflict, "the request id is held by another cost");
-            if (Settled.TryGetValue(ask.RequestId, out var done))
+            if (ask.Kind != CostKind.StackGive && Settled.TryGetValue(ask.RequestId, out var done))
                 return (done.Restored ? SameInAnySession(done.Cost, c) : Same(done.Cost, c))
                     ? Task.FromResult(done.Receipt)
                     : Refused(ask, CostRefusal.RequestConflict, done.Restored ? "the request id was used by another cost before the restart" : "the request id was used by another cost");
@@ -876,6 +885,7 @@ public static unsafe partial class ItemCosts
             ReadDurability = r => Items.GearOf(r) is { Durability: { } d, DurabilityMax: { } m } ? (d, m) : null;
             Observer = null;
             Released = null;
+            Gives.Characters = null;
             Deferred.Clear();
             Durable.ResetForTests();
             lock (Gate)
@@ -967,8 +977,11 @@ public static unsafe partial class ItemCosts
                 {
                     InFlight.Remove(p.Ticket);
                     ByRequest.Remove(p.Ask.RequestId);
-                    Settled[p.Ask.RequestId] = new Done(p.Cost, receipt, false);
-                    SettledOrder.Enqueue(p.Ask.RequestId);
+                    // only a give's number runs again; a try that gave nothing does not unsay one that may have arrived
+                    var known = Settled.TryGetValue(p.Ask.RequestId, out var before);
+                    if (!known) SettledOrder.Enqueue(p.Ask.RequestId);
+                    if (!known || receipt.State != CostState.Refused || before!.Receipt.State == CostState.Refused)
+                        Settled[p.Ask.RequestId] = new Done(p.Cost, receipt, false);
                     TrimSettled();
                     Account(receipt, p.Cost.WorldEpoch);
                 }
@@ -976,6 +989,8 @@ public static unsafe partial class ItemCosts
                 else Report(receipt, p.Origin);
                 try
                 {
+                    // before the world save that may be staging now takes the character's data (Gives, ItemCostsGive.cs)
+                    if (p.Ask.To is { } to && receipt is { Committed: true, Taken: > 0 }) Gives.Characters?.Write(to, receipt.RequestId, receipt.Taken);
                     Observer?.Invoke(receipt);
                 }
                 catch (Exception e)
@@ -1008,11 +1023,12 @@ public static unsafe partial class ItemCosts
             try
             {
                 Sink(new ItemCostSettledEvent(r, origin));
-                if (r is { Committed: true, Taken: > 0, Selection: { } s } && r.Kind is CostKind.StackTake or CostKind.StackRefund)
+                if (r is { Committed: true, Taken: > 0, Selection: { } s } && r.Kind is CostKind.StackTake or CostKind.StackRefund or CostKind.StackGive)
                 {
-                    var change = new ItemChange(s.Slot, r.Item, r.Taken, EntityId.None);
+                    // where a give landed is the game's choice and is not reported: no slot to name
+                    ItemChange[] changes = r.Kind == CostKind.StackGive ? [] : [new ItemChange(s.Slot, r.Item, r.Taken, EntityId.None)];
                     var result = new ItemsResult(r.Taken == r.Requested ? ItemsStatus.Done : ItemsStatus.Partial, s.InventoryOwner.Id, r.Item, r.Requested,
-                        r.Taken, [change], r.Reason, 0, 1, false);
+                        r.Taken, changes, r.Reason, 0, 1, false);
                     Sink(r.Kind == CostKind.StackTake ? new ItemsTakenEvent(result, origin) : new ItemsGivenEvent(result, origin));
                 }
             }

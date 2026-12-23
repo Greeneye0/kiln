@@ -668,6 +668,14 @@ public sealed record CreatureBlock : INpcBlock
     /// Kiln rolls it on the server where the creature dies, and drops the stacks as loose pickups. The game's own drops come from its death sequence, which runs only near a player;
     /// this runs wherever the death is reported.</summary>
     public PartRef<LootTableBlock>? Drops { get; init; }
+    /// <summary>Components of the game's types (<c>"GenericFeetIKComponent"</c>) that the creature's own template gets, zeroed, when the creature it is
+    /// made from has none of them; one it has already stays as it is. <see cref="Tweak"/> gives their fields values. Only for a body of your own: a
+    /// game body's template is the game's. Since 0.2.0-dev.33.28.</summary>
+    public IReadOnlyList<string>? AddComponents { get; init; }
+    /// <summary>Game fields set on the creature's own template, by their <c>Component.field</c> path (<c>"ScaleComponent.uniformScale"</c>), written when
+    /// content is ready, so it wins over what the blocks set. Only for a body of your own. Since 0.2.0-dev.33.28.</summary>
+    [JsonConverter(typeof(TemplateTweakConverter))]
+    public FieldValues Tweak { get; init; } = new();
 }
 
 // --------------------------------------------------------------------------------------------------------- NPCs -----

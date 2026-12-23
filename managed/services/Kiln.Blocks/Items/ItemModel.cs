@@ -33,8 +33,15 @@ public sealed record VisualBlock : IBlock
     /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
+    /// <remarks>A consumable (a potion, food) has no held model: with a GUID here and a <see cref="Carry"/> this model is also what a player holds
+    /// in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone shows on
+    /// the ground only.</remarks>
     [ClientsModWhen(WornLook.OwnModel)]
     public string? Model { get; init; }
+    /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
+    /// It sets the item's <c>equipment.primaryAnimationSet</c>. Unset: the starter's. On a consumable with a <see cref="Model"/> of the mod's own it
+    /// also puts that model into the hand (<c>"None"</c> holds it plainly). Since 0.2.0-dev.33.28.</summary>
+    public CarryStyle? Carry { get; init; }
     /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder. A PNG is never sent to players and asks nothing more of them: with
     /// <c>clients: kiln</c>, a player who has the mod sees the PNG, and a player who hasn't gets the item with <see cref="Like"/>'s icon, or its starter's
     /// without one.</summary>
@@ -691,6 +698,41 @@ public sealed record ItemKind : IPremade
     /// <summary>A water container's: the water one step of filling or pouring moves, in the game's units (64 a charge): its item's Volume config.</summary>
     internal int Volume { get; }
     internal bool HoldsWater => Water != null;
+    /// <summary>Its starter can be equipped and has no held model: the game holds it in no hand.</summary>
+    internal bool HandLess => this == Consumable || this == Food;
+}
+
+/// <summary>How a thing is carried: the game's weapon families (<c>keen::PrimaryAnimationSet</c>), by which a player's poses are picked. A look's
+/// <see cref="VisualBlock.Carry"/>. Since 0.2.0-dev.33.28.</summary>
+[JsonConverter(typeof(PremadeConverter<CarryStyle>))]
+public sealed record CarryStyle : IPremade
+{
+    private CarryStyle(string key, string displayName) => (Key, DisplayName) = (key, displayName);
+
+    /// <summary>With no weapon family's pose.</summary>
+    public static readonly CarryStyle None = new("None", "Plain");
+    /// <summary>A one-handed weapon beside a shield.</summary>
+    public static readonly CarryStyle SingleAndShield = new("SingleAndShield", "One-handed with a shield");
+    /// <summary>A one-handed weapon on its own.</summary>
+    public static readonly CarryStyle SingleNoShield = new("SingleNoShield", "One-handed");
+    /// <summary>A weapon in each hand.</summary>
+    public static readonly CarryStyle DualWield = new("DualWield", "Dual wield");
+    /// <summary>A two-handed weapon.</summary>
+    public static readonly CarryStyle TwoHanded = new("TwoHanded", "Two-handed");
+    /// <summary>A bow.</summary>
+    public static readonly CarryStyle Bow = new("Bow", "Bow");
+    /// <summary>A staff.</summary>
+    public static readonly CarryStyle Staff = new("Staff", "Staff");
+    /// <summary>A wand.</summary>
+    public static readonly CarryStyle Wand = new("Wand", "Wand");
+    /// <summary>A great sword.</summary>
+    public static readonly CarryStyle GreatSword = new("GreatSword", "Great sword");
+    internal static readonly CarryStyle[] All = [None, SingleAndShield, SingleNoShield, DualWield, TwoHanded, Bow, Staff, Wand, GreatSword];
+
+    /// <summary>How JSON names it: the game's own name.</summary>
+    public string Key { get; }
+    /// <summary>The name to show for it. Never null.</summary>
+    public string DisplayName { get; }
 }
 
 /// <summary>What a tool does: what it is for, and how well. Each class takes the fields it has a number for, and refuses the others by name.</summary>
@@ -845,6 +887,10 @@ public sealed record RecipeBlock : IBlock
     /// <summary>Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a <see cref="KnowledgeBlock"/> with <see cref="KnowledgeTrigger.Craft"/> puts the
     /// recipe in the game's knowledge table, which the mark reads. False: no mark. Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     public bool TrackCrafted { get; init; }
+    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player. <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
+    /// <c>quests/*.json</c> declares under <c>"knowledge"</c> (a bool or a counter; another mod's: <c>"knowledge:other-mod:name"</c>). It is the requirement the game's own
+    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28.</summary>
+    public string? Unlock { get; init; }
 }
 
 public static partial class Stations

@@ -739,6 +739,7 @@ A creature: its body, animation, AI and behaviour.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `addComponents` | array of string |  | Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own. |
 | `ai` | [ref](#ref) or [ai](#ai) |  |  |
 | `animation` | [ref](#ref) or [animation](#animation) |  |  |
 | `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
@@ -747,6 +748,7 @@ A creature: its body, animation, AI and behaviour.
 | `name` | string |  |  |
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
+| `tweak` | [tweak](#tweak) |  |  |
 | `was` | string |  |  |
 
 ## creatureAttack
@@ -1807,6 +1809,7 @@ How something is crafted.
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
 | `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
+| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), or "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28). |
 
 ## ref
 
@@ -2682,10 +2685,11 @@ What an item looks like. Empty: its starter's look.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `animated` | [animatedModel](#animatedmodel) |  |  |
+| `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
 | `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
-| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). |
+| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
 | `vfx` | [vfx](#vfx) |  | A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing. |
 

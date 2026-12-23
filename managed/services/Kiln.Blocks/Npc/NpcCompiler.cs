@@ -602,6 +602,12 @@ internal static partial class NpcCompiler
         if (!own && ai.Flight != null)
             throw new BlockError(ctx.Block, "ai.flight", $"the game's {body.Template} is used as it is: flight tuning is for a body of your own");
 
+        if (c.AddComponents?.Any(string.IsNullOrWhiteSpace) == true) throw new BlockError(ctx.Block, "addComponents", "a component is named by its type (\"GenericFeetIKComponent\")");
+        if (!own && c.AddComponents is { Count: > 0 })
+            throw new BlockError(ctx.Block, "addComponents", $"the game's {body.Template} is used as it is: components go on the template of a body of your own");
+        if (!own && c.Tweak.Count > 0)
+            throw new BlockError(ctx.Block, "tweak", $"the game's {body.Template} is used as it is: fields are set on the template of a body of your own");
+
         // the template: a game body's own, or a new one for a body of yours
         string template;
         var templateGuid = Guid.Empty;
@@ -613,8 +619,10 @@ internal static partial class NpcCompiler
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
             var flightBody = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);
             // the base creature's gear hangs on its own slots: a body of your own does without it
-            low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: flightBody.Add, removeComponents: GearOf(aiBase),
+            var added = c.AddComponents is { Count: > 0 } mine ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
+            low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
                 startsOnGround: flightBody.StartsOnGround);
+            if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
         }

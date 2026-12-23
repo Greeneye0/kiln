@@ -32,6 +32,7 @@
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
       "2": { "wrap": "method" }
     } },
+    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }
@@ -92,7 +93,8 @@
     "docs/kiln/modding/item-costs.md": { "cover": "all", "fences": {
       "1": { "wrap": "file", "stubs": ["void GiveTheBlessing(EntityId player) { }"] },
       "2": { "wrap": "members", "stubs": ["EntityId ShardChest", "ItemId Shards"] },
-      "3": { "wrap": "members", "stubs": ["ItemId Shards"] }
+      "3": { "wrap": "members", "stubs": ["ItemId Shards"] },
+      "4": { "wrap": "members", "stubs": ["void Forget(Guid owed) { }"] }
     } },
     "docs/kiln/modding/terrain-tiles.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }

@@ -152,6 +152,13 @@ def _recipe_bytes(path, given=None):
     return json.dumps(given, sort_keys=True).encode() if given is not None else Path(path).read_bytes()
 
 
+def _check_bounds(i, b):
+    def point(v):
+        return isinstance(v, list) and len(v) == 3 and all(not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x) for x in v)
+    if not (isinstance(b, dict) and set(b) == {"min", "max"} and point(b["min"]) and point(b["max"]) and all(a <= z for a, z in zip(b["min"], b["max"]))):
+        raise RecipeError(f'step {i} (model): bounds {b!r}: {{"min": [x, y, z], "max": [x, y, z]}} in metres, in the glTF file\'s axes, min not above max')
+
+
 def load(path, given=None):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
@@ -182,6 +189,8 @@ def load(path, given=None):
             gs = st.get("globalScale")
             if gs is not None and (isinstance(gs, bool) or not isinstance(gs, (int, float)) or not math.isfinite(gs) or gs <= 0):
                 raise RecipeError(f"step {i} (model): globalScale {gs!r}: a number above 0 (1 is the game's own size)")
+            if "bounds" in st:
+                _check_bounds(i, st["bounds"])
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     named = {st.get("model") for st in doc.get("steps", []) if st.get("op") == "worn"}
     doc["steps"] = doc.get("steps", []) + [st for st in W.steps_from_blocks(_mod_dir(p)) if st["model"] not in named]
@@ -605,7 +614,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
                               mode=st.get("mode"), name=st.get("name"), material=material,
                               material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
                               target=_target(doc, st, inputs, k, t, base_dir, p), global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"),
-                              physics=physics.get(model_file), features=turned_on, mod=_chain_mod(doc, p, physics.get(model_file)), sources=sidecars,
+                              physics=physics.get(model_file), features=turned_on, mod=_chain_mod(doc, p, physics.get(model_file)), sources=sidecars, bounds=st.get("bounds"),
                               animated=_animated(doc, st, base_dir) if physics.get(model_file) is not None and physics.get(model_file).chains else None)
             r["warnings"] = r.get("warnings", []) + from_gltf
         else:

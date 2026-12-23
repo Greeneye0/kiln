@@ -80,6 +80,8 @@ internal static partial class Compiler
         public string? Model, Icon;
         /// <summary>What shows where <see cref="Icon"/>'s PNG isn't: the icon of the item the look is like. Null: the starter's.</summary>
         public string? IconFallback;
+        /// <summary>The look says how it is carried: a consumable's model is held only then.</summary>
+        public bool Carried;
         /// <summary>A worn item's models for what the character wears and is: the game's <c>equipment.visualModels</c>.</summary>
         public List<(uint Mask, string Model)>? VisualModels;
         public string?[]? Perks;
@@ -235,6 +237,19 @@ internal static partial class Compiler
         d.Low.Json["held"] = new JsonObject { ["template"] = template, ["vfx"] = vfx.Name };
     }
 
+    // A consumable is held in no hand: its starter has no visual template. With a model of the mod's own, a look that says how it is carried ("None" is a
+    // way too: without "carry" a model made to lie on the ground stays there, as before 33.28) and nothing that has given it a template already (a VFX,
+    // moving parts, the block's own tweak), it gets one: the lit axe's template with the model in the right hand and the VFX taken off.
+    private static void HeldModel(Draft d, FieldValues tweak)
+    {
+        if (!d.Carried || d.Model is not { } model || !Guid.TryParse(model, out _) || d.Refs.ContainsKey("equipment.visualEntity") || tweak.ContainsKey("equipment.visualEntity")) return;
+        var template = $"{d.Game}.held";
+        var guid = BlockIds.Derive(d.Ctx.Mod.Id, "template", $"{d.Key}.held");
+        d.Low.Clone("templates", guid, template, HeldVfxStarter, new JsonObject { ["ModelResource.model"] = model }, removeComponents: ["VfxComponent", "VfxComponentResource"]);
+        d.Refs["equipment.visualEntity"] = guid.ToString();
+        d.Low.Json["held"] = new JsonObject { ["template"] = template };
+    }
+
     private static BlockError NoLookVfx(BlockContext ctx, string path) =>
         new(ctx.Block, path, "a look cannot carry a VFX yet: put it on what happens, an onHit or a status");
 
@@ -315,6 +330,7 @@ internal static partial class Compiler
             d.Fields["itemColorCombinationSetup.color0"] = (double)KeenColour(t);
             d.Fields["itemColorCombinationSetup.isSet"] = true;
         }
+        if (v.Carry is { } carry) (d.Fields["equipment.primaryAnimationSet"], d.Carried) = (carry.Key, true);
         if (v.Animated is { } animated) AnimatedHeld(d, v, animated, $"{path}.animated");
         else if (v.Vfx is { } held) HeldVfx(d, v, held, $"{path}.vfx");
     }
@@ -815,6 +831,7 @@ internal static partial class Compiler
         d.Guid = LegacyIdentities.Claim(ctx, "item", b.Identity, "identity", d.Guid);
         if (b.Stack is { } stack) d.Fields["maxStackSize"] = stack;
         ApplyVisual(d, b.Visual, "visual");
+        if (kind.HandLess) HeldModel(d, b.Tweak);
         ApplyLoot(d, b.Loot);
         if (kind.Water is { } water && b.Holds is { } holds)
         {

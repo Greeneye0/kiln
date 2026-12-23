@@ -211,6 +211,15 @@ internal static class CharacterSync
         return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
     }
 
+    /// <summary>The player's own copy of their character may still be on its way (ItemCosts.Give waits for it).</summary>
+    internal static bool Awaited(EntityId player)
+    {
+        if (!_started || ServerCharacters.Status is { Requested: true, Enabled: false }) return false;
+        if (!Sessions.TryGetValue(player.Value, out var s)) return true;  // not looked at yet: within a second of joining
+        if (s.ServerOwned || s.Local || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
+        return !s.StorageWindow.TimedOut && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
+    }
+
     /// <summary>Client side: the character the server said this player joined with (empty before its hello).</summary>
     internal static Guid ClientCharacter => _clientCharacter;
 
@@ -461,6 +470,10 @@ internal static class CharacterSync
                 return Answer(s, false, "server characters keep their own mod data");
             offered = offered.Where(kv => ServerModData.Keeps(rule, kv.Key)).ToDictionary();
         }
+        // ItemCosts.Give's numbers say what is in the bag that came, so the character's own copy of them counts, older or
+        // newer than ours (ItemGives.cs, 0.2.0-dev.33.28)
+        if (s.ServerOwned) offered.Remove(ItemGives.Mod);
+        else if (s.ProgressAllowed || s.StorageTrusted) ItemGives.Offered(s.Key, offered);
         if (s.StorageWindow.Offer())
         {
             s.StorageOffer = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
@@ -605,7 +618,10 @@ internal static class CharacterSync
     private static void Push(Session s, bool final)
     {
         if (s.ServerOwned || !s.Speaks || s.Key.Id == Guid.Empty) return;
-        var snap = s.ProgressAllowed ? Canon(Flat(CharacterStore.Snapshot(s.Key))) : new Dictionary<(string Mod, string Key), string>();
+        var mine = s.ProgressAllowed ? Flat(CharacterStore.Snapshot(s.Key)) : new Dictionary<(string Mod, string Key), string>();
+        // a server that keeps its own progress still sends ItemCosts.Give's numbers: they belong to the bag (ItemGives.cs)
+        if (!s.ProgressAllowed && CharacterStore.CarriedJson(s.Key, ItemGives.Mod, ItemGives.Key) is { } given) mine[(ItemGives.Mod, ItemGives.Key)] = given;
+        var snap = Canon(mine);
         var storageAt = (Mod: PlayerStorageStore.Mod, Key: PlayerStorageStore.Key);
         snap.Remove(storageAt);
         var storage = s.StorageTrusted ? SavesRuntime.Store.Storage.Carried(s.Key) : null;
