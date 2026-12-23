@@ -84,13 +84,27 @@ export function focusRest(scope: Element, gone?: string | null): HTMLElement | n
   return pick;
 }
 
+/** Where a control stands for someone outside its scrolling box: one scrolled out of sight is at that box's edge. */
+function atEdge(el: HTMLElement, from: HTMLElement): Box {
+  const r = el.getBoundingClientRect();
+  let top = r.top;
+  for (let p = el.parentElement; p && !p.contains(from); p = p.parentElement) {
+    if (p.scrollHeight <= p.clientHeight || !/auto|scroll/.test(getComputedStyle(p).overflowY)) continue;
+    const view = p.getBoundingClientRect();
+    top = Math.max(view.top, Math.min(top, view.bottom - r.height));
+  }
+  return { left: r.left, right: r.right, top, bottom: top + r.height };
+}
+
 /** Moves focus one step; false when nothing lies that way. */
 export function move(scope: Element, dir: Dir): boolean {
   const cur = document.activeElement as HTMLElement | null;
   if (!cur || !scope.contains(cur) || cur === scope || !focusable(cur)) return !!focusFirst(scope);
   const from = cur.getBoundingClientRect();
   const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() }));
-  const next = nearest(from, items, dir);
+  // nothing that way: then what is scrolled out of sight counts where its box would bring it up (a window's tick box
+  // under the fold is "up" from the window's buttons)
+  const next = nearest(from, items, dir) ?? nearest(from, items.map(({ el }) => ({ el, rect: atEdge(el, cur) })), dir);
   if (!next) return false;
   byPlayer(() => focusEl(next.el));
   return true;
