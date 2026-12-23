@@ -478,13 +478,16 @@ public sealed class RoutineTests : IDisposable
         var down = RoutineStore.Decide(saved, true, Plan(Day with { Version = 1 }));
         Assert.Equal((RoutineRestore.Downgrade, RoutineAssignmentState.VersionMismatch, false, "Downgrade"), (down.Action, down.State, down.NewRevision, down.Reason));
         Assert.Null(down.Plan);
-        // the owner is not loaded, or the plan is not defined: removed
+        // the owner is not loaded: it waits, and nobody is told
         var gone = RoutineStore.Decide(saved, false, Plan(Day));
-        Assert.Equal((RoutineRestore.Remove, RoutineAssignmentState.Removed, true, "OwnerMissing"), (gone.Action, gone.State, gone.NewRevision, gone.Reason));
+        Assert.Equal((RoutineRestore.Wait, RoutineAssignmentState.PendingSpawn, false, false, "OwnerMissing"), (gone.Action, gone.State, gone.NewRevision, gone.Announced, gone.Reason));
         Assert.Null(gone.Plan);
-        Assert.Equal("DefinitionMissing", RoutineStore.Decide(saved, true, null).Reason);
+        // the plan is not defined: refused, stays saved and suspended
+        var undefined = RoutineStore.Decide(saved, true, null);
+        Assert.Equal((RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, false, true, "DefinitionMissing"),
+            (undefined.Action, undefined.State, undefined.NewRevision, undefined.Announced, undefined.Reason));
         // a plan of another key cannot stand in
-        Assert.Equal(RoutineRestore.Remove, RoutineStore.Decide(saved, true, Plan(Day, "night")).Action);
+        Assert.Equal(RoutineRestore.NotDefined, RoutineStore.Decide(saved, true, Plan(Day, "night")).Action);
     }
 
     [Fact]
@@ -505,9 +508,10 @@ public sealed class RoutineTests : IDisposable
             ["routine-test:edited"] = Plan(new RoutineBlock { Fallback = new RoamTask() }, "edited"),
         };
         var results = RoutineStore.Restore(book, "world-1", owner => owner == Mod, key => now.GetValueOrDefault(key));
-        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Migrate, RoutineRestore.Remove, RoutineRestore.Remove, RoutineRestore.VersionNotBumped], results.Select(r => r.Decision.Action));
-        Assert.Equal(["OwnerMissing", "DefinitionMissing"], results.Where(r => r.Decision.Action == RoutineRestore.Remove).Select(r => r.Decision.Reason));
-        Assert.Equal([1u, 2u, 5u], book.Assignments.Select(a => a.NpcId));
+        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Migrate, RoutineRestore.Wait, RoutineRestore.NotDefined, RoutineRestore.VersionNotBumped], results.Select(r => r.Decision.Action));
+        Assert.Equal([1u, 2u, 3u, 4u, 5u], book.Assignments.Select(a => a.NpcId));  // no row of this world goes
+        Assert.Equal(("gone-mod", 3ul), (book.Find(3)!.Owner, book.Find(3)!.Revision));  // as it was saved
+        Assert.Equal(4ul, book.Find(4)!.Revision);
         Assert.Equal(1ul, book.Find(1)!.Revision);                              // the same revision
         var migrated = book.Find(2)!;
         Assert.Equal((2u, now[night.Key].ContentHash, true), (migrated.PlanVersion, migrated.ContentHash, migrated.ManualSuspended));
@@ -515,12 +519,12 @@ public sealed class RoutineTests : IDisposable
         Assert.Equal(1u, results[1].Saved.PlanVersion);                         // what was saved, for the event's Before
         var kept = book.Find(5)!;
         Assert.Equal((1u, 5ul), (kept.PlanVersion, kept.Revision));             // refused: never silently changed
-        Assert.Equal(8ul, book.LastRevision);                                   // 5 saved, one migration, two removals
+        Assert.Equal(6ul, book.LastRevision);                                   // 5 saved, one migration
 
         // a second restart with the same definitions changes nothing
         var again = RoutineStore.Restore(book, "world-1", owner => owner == Mod, key => now.GetValueOrDefault(key));
-        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Rebind, RoutineRestore.VersionNotBumped], again.Select(r => r.Decision.Action));
-        Assert.Equal(8ul, book.LastRevision);
+        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Rebind, RoutineRestore.Wait, RoutineRestore.NotDefined, RoutineRestore.VersionNotBumped], again.Select(r => r.Decision.Action));
+        Assert.Equal(6ul, book.LastRevision);
 
         // a book of another world keeps nothing
         var other = RoutineStore.Restore(book, "world-2", _ => true, key => now.GetValueOrDefault(key));
