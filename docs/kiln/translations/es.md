@@ -15,7 +15,7 @@ terms were matched to Enshrouded's own Spanish texts (es-ES), read from the game
 (tools/kfc): *el Velo*, *Vigor*, *Diseños*, *espacio*, *mesa de trabajo*, and the world settings' names. "Answered"
 under each question says what changed.
 
-Files: `launcher/src/i18n/es.json` (5,845 of 6,863 texts; newer ones show in English until translated) and
+Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English until translated) and
 `runtime/locales/es.json` (926 of 971). Plural forms written: `one`, `other`.
 
 ## Address form and style
@@ -95,6 +95,24 @@ Files: `launcher/src/i18n/es.json` (5,845 of 6,863 texts; newer ones show in Eng
 | drop-in folders | carpetas drop-in |
 | sign in | iniciar sesión |
 | endorsements (Nexus) | recomendaciones |
+| computer | PC ("equipo" where the text also means a Mac; never "ordenador") |
+| data pack; a Crucible pack or a Pack Studio pack; a runtime bundle | paquete de datos; pack; paquete de runtime |
+| runtime part ("Kiln's {part} part") | componente |
+| ability / skill | aptitud / habilidad |
+| perk / buff (lists of game data) | ventaja / efecto |
+| admin powers; Powers | poderes de admin; Poderes |
+| zone; safe zone; PvP zone | zona; zona segura; zona PvP |
+| spawner / raid / summon | generador / incursión / invocar |
+| combat tally; kills (column) | recuento de combate; víctimas |
+| server characters (menu entry: Characters) | personajes del servidor (Personajes) |
+| Keep / Reset / Set (a part of a character profile) | Conservar / Reiniciar / Fijar |
+| Locked for players (tab) | Bloqueos |
+| New zone here… (the map's menu) | Nueva zona aquí… |
+| rarities (the game's words, agreeing with *rareza*) | Común, Extraordinaria (Uncommon), Poco común (Rare), Épica, Legendaria |
+| Beastmaster / Trickster (classes) | Maestro de las bestias / Estafador (the game's words) |
+| grappling hook; wildlife; weapon gems; cosmetic (category) | Gancho; Fauna; Gemas para armas; Cosmética (the game's words) |
+| rights (a player's) / permissions | permisos |
+| Remove server (activity list) | Retirada (the button says Quitar) |
 
 Names stay as they are: Kiln, ShroudForge, EMF, EML, SET, Flame (the loader), Greeneye, Enshwick, XHL-Core,
 shroudlink, Shroudtopia, Ember, Steam, Proton, Wine, Discord, Nexus Mods, GitHub, DLSS, FSR, XeSS, file names, keys.
@@ -112,6 +130,13 @@ Answered in review 1 (SantiagoAgudelo369 on #93, and the game's own es-ES texts)
   Salud de los enemigos, Daño / Salud de los jefes, Daño de extracción, XP de extracción, Duración de ventajas de la
   comida, Mantener progreso, Poco común. "Penalización por inanición", "Ventajas" and "Bonificación de amenaza" have no
   label of the same English in the game and stay. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
+- **World settings, rarities and classes.** Answered from the game's own texts: a world setting has the label of the
+  game's server settings even where Kiln's English words it differently: Turbulencias al planear, Fenómenos
+  meteorológicos adversos, Cantidad de enemigos, Velocidad de crecimiento de plantas, Cantidad de botín, Velocidad de
+  producción del taller, Rendimiento de reciclaje de equipo mejorado, Coste de mejora de arma, XP de misiones y
+  exploración, Ataques simultáneos de enemigos, Distancia de percepción de los enemigos, Aplacar enemigos,
+  Consecuencia de asustar al domesticar. **Open**: the game also calls buffs *ventajas*; Kiln keeps *efectos* so that
+  buffs and perks stay apart where both are listed.
 - **"Flame" alone.** **Open**: it is either the loader's name (kept) or the game's Flame ("la Llama").
 - **Steam menu names.** **Open** (the reviewer did not check them): these guess Steam's Spanish UI: "Propiedades",
   "Opciones de lanzamiento" (Spain may show "Parámetros de lanzamiento"), "Archivos instalados", "Verificar la
