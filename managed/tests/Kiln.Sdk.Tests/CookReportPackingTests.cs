@@ -101,6 +101,7 @@ public sealed class CookReportPackingTests : IDisposable
         Write("mod/assets/cooked/cook-report.soundcook.json", OldDrive);
         Write("mod/assets/cooked/cook-report.modelcook.json", OldDisk);
         File.SetAttributes(Path.Combine(_root, "mod/assets/cooked/cook-report.modelcook.json"), FileAttributes.ReadOnly);
+        Write("mod/assets/cooked/a.report.json", """{ "bin": "cooked/a.bin", "warnings": [ "/home/somebody/art/a.glb: too big" ] }""");
         Write("mod/assets/cooked/a.bin", "abc");
         Write("mod/content/notes.json", """{ "from": "/home/somebody/x" }""");
 
@@ -119,6 +120,7 @@ public sealed class CookReportPackingTests : IDisposable
         Assert.Equal(("impact/cook.json", "enshrouded.kfc"), ((string?)windows["recipe"], (string?)windows["game"]!["kfc"]));
         Assert.Equal("not in ~\\AppData\\Local\\x", (string?)windows["warnings"]![0]);
         Assert.DoesNotContain("somebody", files["assets/cooked/cook-report.json"]);
+        Assert.DoesNotContain("somebody", files["assets/cooked/a.report.json"]);
         Assert.DoesNotContain("Some Body", files["assets/cooked/impact/cook-report.json"]);
         var drive = JsonNode.Parse(files["assets/cooked/cook-report.soundcook.json"])!;
         Assert.Equal(("assets/cook.json", "enshrouded.kfc"), ((string?)drive["recipe"], (string?)drive["game"]!["kfc"]));

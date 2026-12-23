@@ -8,7 +8,7 @@ using Microsoft.Build.Framework;
 namespace Kiln.Sdk;
 
 /// <summary>
-/// KilnPack's clean-up of the cook's reports in the package it stages (<c>assets/cooked/**/cook-report*.json</c>). A mod that ships its
+/// KilnPack's clean-up of the cook's reports in the package it stages (<c>assets/cooked/**/cook-report*.json</c> and <c>*.report.json</c>). A mod that ships its
 /// cooked files ships them too, and a cook before 0.2.0-dev.33.28 wrote full folders into them: the recipe, the game's archive, the sound
 /// helper, and whatever a message named, with the account's name in them. Only names and paths in the mod stay. The author's own files are
 /// not touched, a report with nothing to take out is packed byte for byte, and what a cook reads back to know whether it is due (hashes,
@@ -27,7 +27,10 @@ public sealed class KilnCookReports : Microsoft.Build.Utilities.Task
     {
         var cooked = Path.Combine(Root, "assets", "cooked");
         if (!Directory.Exists(cooked)) return true;
-        foreach (var file in Directory.EnumerateFiles(cooked, "cook-report*.json", SearchOption.AllDirectories))
+        // a recipe's report, and the one a single step writes (modelcook.py cook)
+        var reports = Directory.EnumerateFiles(cooked, "*.json", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) is var name
+            && (name.StartsWith("cook-report", StringComparison.Ordinal) || name.EndsWith(".report.json", StringComparison.Ordinal)));
+        foreach (var file in reports.ToList())
         {
             try
             {
