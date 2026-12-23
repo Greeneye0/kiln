@@ -134,6 +134,28 @@ public sealed class TakeBodyTests : IDisposable
     }
 
     [Fact]
+    public void A_creature_something_else_removes_is_not_a_body_whoever_spawned_it()
+    {
+        static bool Linked(GamePetWorld.CreatureTies c) => GamePetWorld.WhoRemoves(c)?.StartsWith("CreatureLinked", StringComparison.Ordinal) ?? false;
+        foreach (var tag in new[] { null, "", "war:wild" })
+        {
+            Assert.False(Linked(new() { Tag = tag }));
+            Assert.True(Linked(new() { Tag = tag, LifeTime = true }));
+            Assert.True(Linked(new() { Tag = tag, DespawnLink = true }));
+        }
+        // a spawner's marks count for the game's own; a mod's spawn has them from the template at most
+        Assert.True(Linked(new() { ConditionalDespawn = true }));
+        Assert.True(Linked(new() { LogicSpawner = true }));
+        Assert.True(Linked(new() { Parent = true }));
+        Assert.False(Linked(new() { Tag = "war:wild", ConditionalDespawn = true }));
+        // what Kiln's own services take away again
+        Assert.True(Linked(new() { Tag = "quest:mod-a:hunt.wolves" }));
+        Assert.True(Linked(new() { Tag = "blocks:mod-a:summon" }));
+        Assert.False(Linked(new() { Tag = "quest:mod-a" }));
+        Assert.False(Linked(new() { Tag = "blocks:mod-a:horse" }));
+    }
+
+    [Fact]
     public void A_downed_pet_is_not_given_a_creature()
     {
         var pet = _t.Summoned(_t.A).Id;

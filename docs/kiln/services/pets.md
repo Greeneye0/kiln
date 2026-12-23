@@ -259,8 +259,11 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
   them if the taking fails after that (rare: its body never became ready).
 - **Which creature.** The definition's creature, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
   `NotACreature`, `AlreadyAPet`, `SourceGone`). `CreatureSaved`: the game saves it with the world (no `DoNotSave`), so a
-  restart would bring it back beside the pet. `CreatureLinked`: the game removes it by itself (its spawner's despawn or a
-  life time). A creature a mod spawned with the transient flag is neither. Bosses, villagers and unknown kinds cannot be a
+  restart would bring it back beside the pet. `CreatureLinked`: something else removes it: a life
+  time, the entity it belongs to, one of the game's spawners (boss arenas and quests too), a Kiln quest's step or the
+  creature that summoned it. A creature a mod spawned with the transient flag is neither. Two that Kiln cannot tell: a
+  quest step's creature with a tag of the mod's own, and one tracked with `Summons.Track` (call `Summons.Release`
+  first). Bosses, villagers and unknown kinds cannot be a
   pet's creature at all (`CreatureUnsupported`).
 - **The pet.** `Downed` (a downed pet gets a body by its revive only) and `AlreadyOut` (it has a body) refuse. The owner's
   live limits apply, creatures being taken included (`Capacity`).

@@ -39,15 +39,54 @@ internal sealed partial class GamePetWorld
         {
             if (!World.Has(e, "DoNotSave"))
                 return "CreatureSaved: the game saves this creature with the world, so it would be back after a restart beside the pet";
-            if (Spawn.Inspect(e) is { IsTracked: true }) return null;   // a mod spawned it: nothing of the game's holds it
-            foreach (var link in (ReadOnlySpan<string>)["ConditionalDespawn", "DespawnLink", "LifeTime"])
-                if (World.Has(e, link)) return "CreatureLinked: the game removes this creature by itself (its spawner or its life time)";
-            return null;
+            var info = Spawn.Inspect(e);
+            return WhoRemoves(new CreatureTies
+            {
+                // null: the game made it. Kiln's list is searched only for what is on it
+                Tag = info is { IsTracked: true } ? Spawn.Tracked.FirstOrDefault(t => t.Serial == info.Serial)?.Tag ?? "" : null,
+                LifeTime = World.Has(e, "LifeTime"),
+                DespawnLink = World.TryRead<uint>(e, "DespawnLink", out var parent) && !new EntityId(parent).IsNone,
+                ConditionalDespawn = World.Has(e, "ConditionalDespawn"),
+                LogicSpawner = World.TryRead<ulong>(e, "SpawnedByLogicSystem", out var logic) && logic != 0,
+                Parent = info is { Parent.IsNone: false } && Spawn.Exists(info.Parent),
+            });
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException)
         {
             return $"ControlUnavailable: the creature cannot be read ({x.Message})";
         }
+    }
+
+    /// <summary>What ties a creature to something that takes it away again.</summary>
+    internal readonly record struct CreatureTies
+    {
+        /// <summary>The tag a mod or a Kiln service spawned it with; null: the game made it.</summary>
+        public string? Tag { get; init; }
+        public bool LifeTime { get; init; }
+        public bool DespawnLink { get; init; }
+        public bool ConditionalDespawn { get; init; }
+        /// <summary>One of the game's logic systems made it (a boss arena, a wave, a quest).</summary>
+        public bool LogicSpawner { get; init; }
+        /// <summary>It belongs to an entity that is in the world.</summary>
+        public bool Parent { get; init; }
+    }
+
+    internal static string? WhoRemoves(in CreatureTies c)
+    {
+        // the game ends these two whoever spawned it
+        if (c.LifeTime) return "CreatureLinked: the game removes this creature by itself (its life time)";
+        if (c.DespawnLink) return "CreatureLinked: the game removes this creature with the one it belongs to";
+        if (c.Tag is { } tag)
+        {
+            // Kiln's own: the creatures of a quest's step ("quest:<mod>:<quest>.<step>"; a one-off spawn action's
+            // "quest:<mod>" stay), and a creature block's summons, which go with their summoner or their time
+            if (tag.StartsWith("quest:", StringComparison.Ordinal) && tag.IndexOf(':', 6) > 0)
+                return "CreatureLinked: a quest made this creature and removes it with its step";
+            if (tag.StartsWith("blocks:", StringComparison.Ordinal) && tag.EndsWith(":summon", StringComparison.Ordinal))
+                return "CreatureLinked: another creature summoned this one and it goes with its summoner";
+            return null;   // a mod's own: nothing of the game's holds it
+        }
+        return c.ConditionalDespawn || c.LogicSpawner || c.Parent ? "CreatureLinked: the game's spawner made this creature and removes it" : null;
     }
 
     public PetBodyPoll PollHeld(PetHeld held, double since, out string? reason)
