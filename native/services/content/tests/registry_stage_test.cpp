@@ -37,6 +37,8 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
 // 0.2.0-dev.32.2 (client-looks): the client's UI bundle's difficulty options (the game's member names) and their steps
 extern const char* const kUiOptions[29];
 std::vector<float> ui_steps(size_t i);
+void marker_types();  // keen::MapMarkerRegistryResource in the game's layout
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 }  // namespace kc
 
@@ -946,6 +948,136 @@ void map_marker_looks_stage(const std::string& dir) {
             kinds.push_back({{"markerId", id}, {"isFastTravelDestination", fast}, {"canBeFiltered", true}});
         v.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", kinds}}}});
     });
+}
+
+// Raw game paths of a registry whose fields are read at the start (the Advanced tier): the stage plans them on the entry's
+// resource and the boot back-end writes them beside the registry's own fields; what cannot be written is refused by name.
+void raw_paths_at_start(const std::string& dir) {
+    kc::rbtest::marker_types();
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}};
+    const char* kType = "keen::MapMarkerRegistryResource";
+    const std::string kEntry = "game:marker_a17072be";
+    const size_t at = 0x40 + 80 * 2;  // marker_bytes' element of that kind
+    struct Start {
+        json report;
+        std::vector<uint8_t> markers;  // the marker resource as the boot back-end left it
+        size_t planned = 0;            // the raw paths the stage planned
+    };
+    // each mod's edits (alter), in load order
+    auto run = [&](const std::string& side, const std::vector<json>& mods) {
+        TreeView view = world();
+        json values = json::array();
+        for (size_t i = 0; i < kinds.size(); ++i)
+            values.push_back({{"markerId", {{"value", kinds[i].first}}}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
+                              {"iconDisplaySize", 48.0 + static_cast<double>(i)}});
+        view.add(kType, "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", values}}}});
+        Files files;
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.schema = generated_schema();
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = side;
+            return ok;
+        };
+        e.data = [mods](const Schema& schema) {
+            std::vector<stage::Env::DataFile> out;
+            for (size_t i = 0; i < mods.size(); ++i) {
+                auto one = stage::read_sections("m" + std::to_string(i), "1", {{"content/a.json", json{{"registry", {{"alter", mods[i]}}}}.dump()}}, schema);
+                out.insert(out.end(), one.begin(), one.end());
+            }
+            return out;
+        };
+        stage::Runner runner(std::move(e));
+        json order = json::array();
+        for (size_t i = 0; i < mods.size(); ++i) order.push_back({{"mod", "m" + std::to_string(i)}, {"version", "1"}, {"side", "both"}, {"registry", true}});
+        runner.set_order(order.dump());
+        const auto boot = runner.run({});
+        Start s;
+        s.markers = kc::rbtest::marker_bytes(kinds);
+        std::vector<stage::BootOutcome> outcomes;
+        std::vector<std::string> notes;
+        for (const auto& r : boot) {
+            for (const auto& f : r.fields) s.planned += is_raw_field(f.field.field);
+            if (r.type == kType) {
+                boothook::write(r.key, r.type, &s.markers, r, &outcomes, &notes);
+                continue;
+            }
+            for (const auto& f : r.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        }
+        runner.finish(outcomes);
+        s.report = json::parse(files.report);
+        return s;
+    };
+    auto raw = [&](const std::string& id, const char* path, const json& op, const char* registry = "mapMarkerLooks") {
+        return json{{"registry", registry}, {"select", id}, {"raw", {{path, op}}}};
+    };
+    auto size_of = [&](const std::vector<uint8_t>& b) {
+        float v = 0;
+        std::memcpy(&v, b.data() + at + 0x3c, 4);
+        return v;
+    };
+    auto row_of = [](const json& report, const char* list, const std::string& field) -> json {
+        for (const json& r : report.value(list, json::array()))
+            if (r.value("field", "") == field) return r;
+        return json();
+    };
+    const std::vector<uint8_t> game = kc::rbtest::marker_bytes(kinds);
+
+    // one raw path beside one of the registry's own fields
+    const Start one = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28),
+                                                  json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})});
+    check(one.planned == 1, "the raw path is planned on the entry's resource: " + std::to_string(one.planned));
+    std::vector<uint8_t> want = game;
+    const float small = 28.0f;
+    std::memcpy(want.data() + at + 0x3c, &small, 4);
+    want[at + 0x18] = 0;
+    check(one.markers == want, "that entry's size and flag, and nothing else: " + std::to_string(size_of(one.markers)));
+    const json row = row_of(one.report, "fields", "iconDisplaySize");
+    check(one.report["counts"]["refused"] == 0 && row.is_object() && row.value("raw", false) && row.value("applies", "") == "restart" &&
+              row["result"].get<double>() == 28.0 && row.value("winner", "") == "m0",
+          "registry.json says what the game holds: " + one.report["fields"].dump());
+
+    // two mods, in load order: a value, then a change of it
+    const Start two = run("client", {json::array({raw(kEntry, "iconDisplaySize", 30)}), json::array({raw(kEntry, "iconDisplaySize", {{"mul", 2}})})});
+    check(size_of(two.markers) == 60.0f && two.report["counts"]["refused"] == 0, "x2 over 30: " + std::to_string(size_of(two.markers)));
+
+    // a value the member cannot hold: refused by name, with what to use instead, and not reported as in effect
+    const Start bad = run("client", {json::array({raw(kEntry, "markerId.value", -1)})});
+    const json no = row_of(bad.report, "refused", "markerId.value");
+    const std::string why = no.is_object() ? no.value("reason", "") : std::string();
+    check(bad.markers == game && no.is_object() && no.value("registry", "") == "mapMarkerLooks" && no.value("id", "") == kEntry &&
+              no.value("raw", false) && why.find("mapMarkerLooks[" + kEntry + "]: raw path \"markerId.value\"") == 0 &&
+              why.find("resource patch") != std::string::npos,
+          "a path that cannot be written: refused by registry, entry and path: " + bad.report["refused"].dump());
+    check(row_of(bad.report, "fields", "markerId.value").is_null(), "and no field row claims it: " + bad.report["fields"].dump());
+
+    // the player's own game's registry: a dedicated server skips the path and says so
+    const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});
+    check(away.planned == 0 && away.report["counts"]["refused"] == 0 && away.report["counts"].value("skipped", 0) == 1,
+          "a server leaves the client's registry alone: " + away.report.dump().substr(0, 600));
+
+    // a registry of the game's code (hooks) takes no raw paths: refused by name
+    const Start hooks = run("server", {json::array({raw("game:limits", "anything", 1, "limits")})});
+    check(hooks.planned == 0 && hooks.report["counts"]["refused"] == 1 &&
+              hooks.report["refused"][0].value("reason", "").find("limits") != std::string::npos &&
+              hooks.report["refused"][0].value("reason", "").find("anything") != std::string::npos,
+          "limits: refused: " + hooks.report["refused"].dump());
+
+    // the join: a shared registry's raw value is compared like its fields, a player's own registry's is not
+    auto shared = [&](const json& seed, const json& size) {
+        return std::vector<json>{json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                              raw("game:balance", "genericWeaponSeed", seed, "balance"), raw(kEntry, "iconDisplaySize", size)})};
+    };
+    const json a = run("client", shared(12, 28)).report, b = run("client", shared(14, 28)).report, c = run("client", shared(12, 29)).report;
+    check(a.contains("bootSync") && a["bootSync"].is_object() && a["bootSync"]["fields"].contains("balance.raw") &&
+              !a["bootSync"]["fields"].contains("mapMarkerLooks.raw"),
+          "a join compares balance's raw value, never the map looks': " + a.value("bootSync", json()).dump());
+    check(a["bootSync"]["values"] != b["bootSync"]["values"] && a["bootSync"]["fields"]["balance.raw"] != b["bootSync"]["fields"]["balance.raw"],
+          "another raw value of a shared registry is a difference");
+    check(a["bootSync"] == c["bootSync"], "the player's own registry's raw value changes nothing of the join");
 }
 
 // EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
@@ -5371,6 +5503,7 @@ int main(int argc, char** argv) {
         {"archive_journal_shared_resources", [&] { archive_journal_shared_resources(dir); }},
         {"effect_replay", [&] { effect_replay(dir); }},
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
+        {"raw_paths_at_start", [&] { raw_paths_at_start(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},

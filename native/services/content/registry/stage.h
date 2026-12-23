@@ -169,6 +169,7 @@ struct BootField {
     bool family = false;  // an expanded balance reward family: atomic as a group, before per-entry overrides
     FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
     std::optional<uint32_t> reward_id;  // verify a knowledge entry still occupies its planned slot
+    std::shared_ptr<const map::Row> own_row;  // a raw path's: the row the stage made for it (row points at it)
 };
 struct BootResource {
     KilnAssetKey key{};

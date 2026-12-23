@@ -5145,15 +5145,19 @@ void late_check() {
 }
 
 // Replaying GameStart can select a new fog field after a pack reload or repeat a failed boot write.
-// Only the typed rows the boot writer kept can be the base of a live layer. Raw paths are independent.
-void discard_unwritten_fog(registry::Result& stage) {
+// Only the typed rows the boot writer kept can be the base of a live layer. A raw path read at the start is what the boot
+// writer wrote, or nothing; any other raw path is independent.
+void discard_unwritten_boot(registry::Result& stage) {
+    std::erase_if(stage.fields, [](const auto& kv) {
+        return registry::is_raw_field(kv.first.field) && restart_field(kv.first, kv.second) && !g.in->boot_fields.contains(kv.first);
+    });
     for (auto it = stage.fields.lower_bound({"fog", "game:fog", ""}); it != stage.fields.end() && it->first.registry == "fog";) {
         if (registry::is_raw_field(it->first.field) || g.in->boot_fields.contains(it->first)) ++it;
         else it = stage.fields.erase(it);
     }
 }
 void snapshot_stage() {
-    discard_unwritten_fog(g.in->result);
+    discard_unwritten_boot(g.in->result);
     g.stage_result = std::make_shared<const registry::Result>(g.in->result);
 }
 
@@ -5182,7 +5186,7 @@ void rebuild_entry_stage() {
     auto result = registry::compose(*g.in->schema, g.in->base, g.in->old, mods);
     result.refused.insert(result.refused.end(), world_refused.begin(), world_refused.end());
     result.refused.insert(result.refused.begin(), g.in->pre_refused.begin(), g.in->pre_refused.end());
-    discard_unwritten_fog(result);
+    discard_unwritten_boot(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
     g.prepared.reset();  // built again at its first need (prepared_base)
@@ -5797,11 +5801,8 @@ void recompose(const std::vector<RegistrySection>& sections) {
     };
     std::set<registry::FieldRef> restart_refs;
     for (const auto* fields : {&next.fields, &g.in->result.fields})
-        for (const auto& [fr, fo] : *fields) {
-            const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
-            const FieldSpec* sp = rs ? rs->field(fr.field) : nullptr;
-            if (sp && sp->applies == registry::Applies::Restart) restart_refs.insert(fr);
-        }
+        for (const auto& [fr, fo] : *fields)
+            if (restart_field(fr, fo)) restart_refs.insert(fr);
     for (const registry::FieldRef& fr : restart_refs) {
         const auto now = next.fields.find(fr);
         const auto& prior = fr.registry == "fog" ? g.in->boot_fields : g.in->result.fields;
@@ -5816,8 +5817,10 @@ void recompose(const std::vector<RegistrySection>& sections) {
         if (!by) continue;                     // not a reloaded section's (an old path's); kiln.log has it
         registry::Refusal r;
         r.mod = by->mod, r.source = by->source, r.stage = by->stage, r.n = by->n;
-        r.registry = fr.registry, r.id = fr.id, r.field = fr.field, r.raw = registry::is_raw_field(fr.field);
-        r.reason = "RestartRequired: " + fr.text() + " is read at game start; the reloaded value applies at the next start";
+        // a raw path is named as the mod wrote it
+        r.registry = fr.registry, r.id = fr.id, r.raw = registry::is_raw_field(fr.field), r.field = r.raw ? by->raw : fr.field;
+        r.reason = "RestartRequired: " + (r.raw ? fr.registry + "[" + fr.id + "]: raw path \"" + by->raw + "\"" : fr.text()) +
+                   " is read at game start; the reloaded value applies at the next start";
         if (std::none_of(again.begin(), again.end(), [&](const auto& x) { return x.mod == r.mod && x.source == r.source && x.n == r.n && x.reason == r.reason; }))
             again.push_back(std::move(r));
     }
@@ -5828,11 +5831,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
     for (const auto& row : again)
         if (std::none_of(kept.begin(), kept.end(), [&](const auto& old) { return old.mod == row.mod && old.source == row.source && old.n == row.n && old.reason == row.reason; })) kept.push_back(row);
     next.refused.insert(next.refused.begin(), kept.begin(), kept.end());
-    std::erase_if(next.fields, [&](const auto& kv) {
-        const registry::RegistrySpec* rs = g.in->schema->registry(kv.first.registry);
-        const FieldSpec* sp = rs ? rs->field(kv.first.field) : nullptr;
-        return sp && sp->applies == registry::Applies::Restart;
-    });
+    std::erase_if(next.fields, [&](const auto& kv) { return restart_field(kv.first, kv.second); });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
@@ -5861,8 +5860,8 @@ void install_live_base(registry::stage::LiveData&& data) {
     // A deferred full base composes the original inputs again, before the boot writer's decisions.
     g.in->result = std::move(data.result);
     const auto& boot = g.in->boot_fields;
-    for (auto it = boot.lower_bound({"fog", "game:fog", ""}); it != boot.end() && it->first.registry == "fog"; ++it)
-        g.in->result.fields[it->first] = it->second;
+    for (const auto& [ref, fo] : boot)  // what the boot writer left: fog's rows and the raw paths
+        if (ref.registry == "fog" || registry::is_raw_field(ref.field)) g.in->result.fields[ref] = fo;
     snapshot_stage();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);

@@ -214,6 +214,32 @@ std::string plan_hash_of(json plan) {
 bool has_registry_row(const FieldOutcome& fo) {
     return std::any_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == WriterKind::Registry; });
 }
+// A chain's spec: a raw path's is its member's own (FieldOutcome::raw_spec), any other place's the schema's field.
+const FieldSpec* place_spec(const Schema& schema, const FieldRef& ref, const FieldOutcome& fo) {
+    if (is_raw_field(ref.field)) return fo.raw_spec.get();
+    const RegistrySpec* rs = schema.registry(ref.registry);
+    return rs ? rs->field(ref.field) : nullptr;
+}
+// A raw path the start-time writer writes: its member's registry is read at the start (model.cpp Model::raw), where neither
+// the live back-end nor a row of the registry would write it.
+bool raw_at_start(const FieldRef& ref, const FieldOutcome& fo) {
+    return is_raw_field(ref.field) && fo.raw_spec && fo.raw_spec->applies == Applies::Restart;
+}
+// The row the boot back-end writes a raw path with: the member itself, converted as its own type reflects it.
+std::shared_ptr<const map::Row> raw_row(const FieldRef& ref, const FieldSpec& spec) {
+    auto row = std::make_shared<map::Row>();
+    row->field = ref.field;
+    row->paths = {ref.field.substr(4)};
+    row->backend = map::Backend::Boot;
+    row->conv = spec.type == FieldType::Bool ? "bool" : spec.type == FieldType::Int ? "int" : spec.type == FieldType::Float ? "float" : "enum";
+    for (const std::string& name : spec.enum_values) row->values[name] = name;
+    return row;
+}
+// A raw path the start-time writer could not write, naming the registry, the entry and the path as the mod wrote it.
+std::string raw_refusal(const FieldRef& ref, const ChainRow& c, const std::string& why) {
+    return ref.registry + "[" + ref.id + "]: raw path \"" + c.raw + "\": " + why + "; this edit was not applied. Use one of " + ref.registry +
+           "'s Kiln fields, or a resource patch for a member no field covers";
+}
 // "items[game:plank].maxStack" (FieldRef::text) back into its parts. false: not that shape.
 bool field_ref_of(const std::string& text, FieldRef* out) {
     const size_t open = text.find('['), close = text.find("].");
@@ -2940,9 +2966,16 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         const auto it = elements.find(ref.registry + "|" + ref.id);
         return it == elements.end() ? -1 : it->second;
     };
+    std::vector<FieldRef> unplaced;  // raw paths no boot write can reach: refused below, never dropped
     for (const auto& [ref, fo] : r.fields) {
         const auto reg = d.rm.registries.find(ref.registry);
-        if (reg == d.rm.registries.end() || is_raw_field(ref.field)) continue;
+        if (reg == d.rm.registries.end()) continue;
+        if (is_raw_field(ref.field)) {  // the Advanced tier: written here as the registry's own fields are
+            if (!raw_at_start(ref, fo) || !has_registry_row(fo) || !side_available(reg->second.entries.side, d.env.side)) continue;
+            if (place_of(ref)) boot_refs.insert(ref);
+            else unplaced.push_back(ref);
+            continue;
+        }
         const auto row = reg->second.rows.find(ref.field);
         // a hooks registry's restart fields go the same way: one "resource" of type kHooksType, which kiln.content hands to its
         // hooks (limits.h) instead of a resource copy
@@ -2965,6 +2998,15 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (w.front && (front_kept.count(w.who) || !front_fields.count(w.who))) w.front = false;
     std::vector<FieldRef> refused_families;
     std::vector<Refusal> family_refusals;
+    for (const FieldRef& ref : unplaced) {
+        const FieldOutcome& fo = r.fields.at(ref);
+        refused_families.push_back(ref);
+        for (const ChainRow& c : fo.chain)
+            if (c.kind == WriterKind::Registry)
+                family_refusals.push_back({c.mod, c.source, c.stage, c.n,
+                                           raw_refusal(ref, c, "its entry has no game data the start-time writer can reach"), "",
+                                           ref.registry, ref.id, c.raw, true});
+    }
     for (const auto& [ref, fo] : r.fields) {
         if (!boot_refs.count(ref)) continue;
         const auto reg = d.rm.registries.find(ref.registry);
@@ -2977,6 +3019,23 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 if (c.front) carries.insert(c.who);
             }
         if (rows.empty()) continue;
+        auto resource_of = [&](const std::pair<KilnAssetKey, std::string>& at) {
+            auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &at.first, sizeof b.key) == 0; });
+            if (it == boot.end()) {
+                boot.push_back({at.first, at.second, {}, {}});
+                it = boot.end() - 1;
+                it->side = d.env.side;
+            }
+            return it;
+        };
+        if (is_raw_field(ref.field)) {
+            const auto it = resource_of(*place_of(ref));
+            BootField entry{ref, &reg->second, nullptr, *fo.raw_spec, std::move(rows), element_of(ref)};
+            entry.own_row = raw_row(ref, *fo.raw_spec);
+            entry.row = entry.own_row.get();
+            it->fields.push_back(std::move(entry));
+            continue;
+        }
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs->field(ref.field);
         if (row->second.conv == "knowledgeRewards") {
@@ -3037,13 +3096,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             resource->fields.insert(resource->fields.end(), std::make_move_iterator(family_fields.begin()), std::make_move_iterator(family_fields.end()));
             continue;
         }
-        const auto& [ekey, etype] = *place_of(ref);
-        auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &ekey, sizeof b.key) == 0; });
-        if (it == boot.end()) {
-            boot.push_back({ekey, etype, {}, {}});
-            it = boot.end() - 1;
-            it->side = d.env.side;
-        }
+        const auto it = resource_of(*place_of(ref));
         BootField entry{ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)};
         if (ref.registry == "knowledge" && ref.field == "skillPoints")
             if (const auto id = d.nums.find(ref.registry + "|" + ref.id); id != d.nums.end()) entry.reward_id = id->second;
@@ -3459,13 +3512,18 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             if (local) return false;
             auto reg = d.rm.registries.find(registry);
             if (reg == d.rm.registries.end()) return false;
+            const RegistrySpec* rs = d.schema.registry(registry);
+            auto compared = [&](const std::string& name, const map::Row& r) {
+                const FieldSpec* f = rs ? rs->field(name) : nullptr;
+                return f && f->joined_client != "localOnly" && (r.backend == map::Backend::Boot || r.backend == map::Backend::Hook) && r.client_needs;
+            };
+            // a raw path has no row: it is compared when any of its registry's fields is
+            if (is_raw_field(field))
+                return std::any_of(reg->second.rows.begin(), reg->second.rows.end(), [&](const auto& x) { return compared(x.first, x.second); });
             std::string g = generic_path(field);
             auto row = reg->second.rows.find(g);
             if (row == reg->second.rows.end() && g.size() > 2 && g.ends_with("[]")) row = reg->second.rows.find(g.substr(0, g.size() - 2));
-            const RegistrySpec* rs = d.schema.registry(registry);
-            const FieldSpec* f = rs ? rs->field(field) : nullptr;
-            return f && f->joined_client != "localOnly" && row != reg->second.rows.end() &&
-                   (row->second.backend == map::Backend::Boot || row->second.backend == map::Backend::Hook) && row->second.client_needs;
+            return row != reg->second.rows.end() && compared(field, row->second);
         };
         auto row_field = [](const FieldRef& ref, const ChainRow& c) {
             return c.element.on && !c.element.leaf.empty() ? c.element.list + "[]." + c.element.leaf : ref.field;
@@ -3522,8 +3580,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                     // A personal leaf's failed write must not become a refusal of its shared parent at the join.
                     const std::string path = row_field(o.field, c);
                     const std::string field = joins(o.field.registry, o.field.field) && !joins(o.field.registry, path) ? path : o.field.field;
-                    const Refusal x{c.mod, c.source, c.stage, c.n, o.why == CLIENT_ONLY_SKIP_REASON ? o.why : o.field.registry + " " + o.field.id + ": " + o.field.field + ": " + o.why + "; this edit was not applied", "",
-                                    o.field.registry, o.field.id, field};
+                    Refusal x{c.mod, c.source, c.stage, c.n, o.why == CLIENT_ONLY_SKIP_REASON ? o.why : o.field.registry + " " + o.field.id + ": " + o.field.field + ": " + o.why + "; this edit was not applied", "",
+                              o.field.registry, o.field.id, field};
+                    if (is_raw_field(o.field.field)) {
+                        if (o.why != CLIENT_ONLY_SKIP_REASON) x.reason = raw_refusal(o.field, c, o.why);
+                        x.field = c.raw, x.raw = true;
+                    }
                     res.refused.push_back(x);
                     d.outside.push_back(x);
                 }
@@ -3532,8 +3594,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         d.counts.refused = static_cast<uint32_t>(refusal_count(res.refused));
         d.boot_fields.clear();
         for (const auto& [ref, fo] : res.fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             if (f && f->applies == Applies::Restart) d.boot_fields[ref] = fo;
         }
         // A separate additive fingerprint: never change kiln.boot for old peers. Use only successful boot writes,
@@ -3582,7 +3643,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             const bool local = personal(x.mod, std::string(), x.source);
             if (x.registry.empty()) {
                 if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
-            } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
+            } else if (!x.field.empty() && joins(x.registry, x.raw ? raw_field(x.field) : x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
             // 0.2.0-dev.33.3 F: a shared stock entry text joins as <registry>.game_texts (below). A refusal of it here
             // can be this side's alone (a client's text hooks or language selector, a peer's build proof): the other peer keeps the row.
@@ -3637,7 +3698,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             Value joined = fo.result;
             std::vector<Value> after(fo.chain.size());
             if (std::any_of(fo.chain.begin(), fo.chain.end(), personal_row)) {
-                const FieldSpec& spec = *d.schema.registry(ref.registry)->field(ref.field);  // joins() found it
+                const FieldSpec& spec = *place_spec(d.schema, ref, fo);  // joins() found it
                 Value v = fo.base, game = fo.base;  // game: compose.cpp game_value, the base and the rows below every edit
                 std::optional<Value> below_packs;  // compose.cpp: every old pack/code op uses the value before the first pack
                 bool below = true;
@@ -3680,7 +3741,8 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                     for (const FieldRef& target : family->second) value.push_back({target.id, d.reward_values.at(target).to_json()});
                 }
                 values.push_back({ref.registry, ref.id, ref.field, value});
-                json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
+                // a join names a registry's raw paths together: the names it carries are Kiln's (letters, digits and dots)
+                json& rows = by_field[is_raw_field(ref.field) ? ref.registry + ".raw" : field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();
                 rows.push_back({ref.id, ref.field, value});
             }
@@ -3749,8 +3811,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
         json livej = json::array();
         for (const auto& [ref, fo] : res.fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             if (f && f->applies == Applies::Restart) continue;
             livej.push_back({{"field", ref.text()}, {"applies", f ? applies_word(f->applies) : "now"}, {"result", fo.result.to_json()}});
         }
@@ -3899,8 +3960,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     else {
         bool any = false;
         for (const auto& [ref, fo] : start_result->fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             any = any || !f || f->applies != Applies::Restart;
         }
         if (any) d.log(1, "registry: this build of kiln.content has no live back-end: now and worldLoad fields are composed and reported, not applied");
