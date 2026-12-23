@@ -142,7 +142,7 @@ public sealed class ProtocolTests
         Assert.True(Last(rig).Ok);
         Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
         rig.Advance(1000);
-        rig.Submit(TransportOp.Update, lease: 1000, revision: 2, request: Requests.Closer() with { Distance = 20 });
+        rig.Submit(TransportOp.UpdateRestart, lease: 1000, revision: 2, request: Requests.Closer() with { Distance = 20 });
         rig.Tick();
         Assert.True(Last(rig).Ok);
         Assert.True((want with { Distance = 20 }).SameAs(rig.Endpoint.Started[^1].Request));
