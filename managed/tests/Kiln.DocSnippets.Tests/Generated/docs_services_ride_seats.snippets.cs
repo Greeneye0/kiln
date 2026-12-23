@@ -135,3 +135,67 @@ private bool KeepLeaping(RideSessionId ride, float seconds)
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_ride_seats_5
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 297 "docs/kiln/services/ride-seats.md"
+
+
+private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from the creature's feet: right, up, ahead
+
+// One server step of a roll on the way `way`. Call it from 0 to 360 degrees: a body that is left halfway is levelled about
+// its feet.
+private void RollOn(RideSessionId ride, Vector3 way, float degrees)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return;
+    if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return;
+    var attitude = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(way.X, way.Z), 0, degrees * MathF.PI / 180);
+    _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way) { Attitude = attitude, Pivot = Middle });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_ride_seats_6
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 326 "docs/kiln/services/ride-seats.md"
+
+
+// Up from the left stirrup in a small arc. Call it every 0.1 seconds with the time since the start, until it returns true.
+private bool ClimbOn(RideSessionId ride, AttachmentOffset stirrup, AttachmentOffset saddle, double seconds)
+{
+    const double all = 0.8;
+    if (RideSeats.Inspect(ride).Status != RideStatus.Active) return false;
+    var then = Math.Min(seconds + 0.15, all);  // aim a little ahead, but never past the end
+    var part = (float)(then / all);
+    var place = Vector3.Lerp(stirrup.Position, saddle.Position, part) + Vector3.UnitY * (0.3f * MathF.Sin(MathF.PI * part));
+    var turn = Quaternion.Slerp(stirrup.Orientation, saddle.Orientation, part);
+    var move = RideSeats.Move(ride, new AttachmentOffset(place, turn), TimeSpan.FromSeconds(Math.Max(0, then - seconds)));
+    return move.Status == RideMoveStatus.There;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_ride_seats_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 456 "docs/kiln/services/ride-seats.md"
+// The rider's way down has ended at `ground`, a place beside the creature the mod has checked. True once they are off.
+private bool StepOff(RideSessionId ride, AttachmentOffset ground)
+{
+    var move = RideSeats.Move(ride, ground);
+    if (move.Status == RideMoveStatus.Moving) return false;  // the last step is on its way
+    if (move.Status == RideMoveStatus.There) _ = RideSeats.EndAs(ride, RideExit.LetGo);
+    return RideSeats.Inspect(ride).Status is RideStatus.Exiting or RideStatus.Ended;
+}
+#line default
+    }
+}
