@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// MapPinSize (GitHub issue 330): what a mod's size sends to kiln.markers.map v4, whose handle drops it, the bad numbers,
+// the answers where it is off, a late call and a table older than v4. Which of several mods' sizes is in force, and the
+// draw itself, are kiln-markers' (pin_size.cpp).
+using System.Runtime.InteropServices;
+using Kiln;
+using Kiln.TestKit;
+using Xunit;
+
+#pragma warning disable KILNX002  // MapPinSize is experimental
+
+namespace MapTests;
+
+public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
+{
+    private readonly List<(ulong Owner, double Scale)> _sent = new();
+    private readonly List<ModContext> _mods = new();
+    private int _rc = MapNative.Ok;
+    private double _inForce = 1;
+
+    public MapPinSizeTests()
+    {
+        MapPinSizeCalls.ResetForTests();
+        MapPinSizeCalls.CapOverride = () => (true, "");
+        MapPinSizeCalls.SetOverride = (owner, scale) => { _sent.Add((owner, scale)); return _rc; };
+        MapPinSizeCalls.ScaleOverride = () => _inForce;
+    }
+
+    public new void Dispose()
+    {
+        foreach (var m in _mods) m.Retire();
+        MapPinSizeCalls.ResetForTests();
+        base.Dispose();
+    }
+
+    private ModContext Mod(string id, ulong owner)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
+        _mods.Add(mod);
+        return mod;
+    }
+
+    private static IDisposable As(ModContext mod, double scale)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { return MapPinSize.SetScale(scale); }
+        finally { ModContext.CurrentMod = previous; }
+    }
+
+    [Fact]
+    public void Only_a_mods_newest_handle_drops_its_size()
+    {
+        var mod = Mod("pins.small", 91);
+        var first = As(mod, 0.5);
+        var second = As(mod, 0.7);
+        first.Dispose();  // replaced: does nothing
+        Assert.Equal(new[] { (91ul, 0.5), (91ul, 0.7) }, _sent);
+        second.Dispose();
+        second.Dispose();
+        Assert.Equal(new[] { (91ul, 0.5), (91ul, 0.7), (91ul, 0d) }, _sent);
+    }
+
+    [Fact]
+    public void Each_mod_sets_and_drops_its_own()
+    {
+        var a = As(Mod("pins.a", 91), 0.5);
+        var b = As(Mod("pins.b", 92), 2);
+        a.Dispose();
+        b.Dispose();
+        Assert.Equal(new[] { (91ul, 0.5), (92ul, 2d), (91ul, 0d), (92ul, 0d) }, _sent);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-0.5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(1e39)]
+    [InlineData(1e-50)]
+    public void A_bad_scale_is_an_argument_error_and_sets_nothing(double scale)
+    {
+        Assert.Throws<ArgumentException>(() => MapPinSize.SetScale(scale));
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public void The_scale_in_force_is_read()
+    {
+        Assert.True(MapPinSize.Available);
+        Assert.Equal("", MapPinSize.UnavailableReason);
+        Assert.Equal(1, MapPinSize.Scale);
+        _inForce = 0.25;
+        Assert.Equal(0.25, MapPinSize.Scale);
+    }
+
+    [Fact]
+    public void Where_it_is_off_it_says_why_and_reads_the_games_size()
+    {
+        _inForce = 0.5;
+        MapPinSizeCalls.CapOverride = () => (false, "markers.map_pin_size is off");
+        Assert.False(MapPinSize.Available);
+        Assert.Equal("markers.map_pin_size is off", MapPinSize.UnavailableReason);
+        Assert.Equal(1, MapPinSize.Scale);
+        Assert.Equal("markers.map_pin_size", Assert.Throws<KilnUnavailableException>(() => MapPinSize.SetScale(0.5)).Capability);
+        Assert.Empty(_sent);
+        MapPinSizeCalls.CapOverride = null;  // MapTestBase's game is no client
+        Assert.False(MapPinSize.Available);
+        Assert.Contains("client", MapPinSize.UnavailableReason);
+    }
+
+    [Fact]
+    public void Kiln_markers_refusals_are_the_documented_errors()
+    {
+        var mod = Mod("pins.refused", 91);
+        _rc = MapNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => As(mod, 0.5));
+        _rc = MapNative.Unavailable;
+        Assert.Equal("markers.map_pin_size", Assert.Throws<KilnUnavailableException>(() => As(mod, 0.5)).Capability);
+        _rc = MapNative.Revoked;
+        Assert.Throws<KilnUnavailableException>(() => As(mod, 0.5));
+    }
+
+    [Fact]
+    public void A_late_call_sets_nothing()
+    {
+        LateCalls.LateCall(Mod("pins.late", 93), () => MapPinSize.SetScale(0.5), () => $"sent={_sent.Count}",
+            refused: LateCalls.IsUnloadingRefusal);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int Set(ulong owner, double scale) => MapNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int Get(double* scale) => MapNative.Ok;
+
+    [Fact]
+    public void A_table_older_than_v4_has_no_pin_size()
+    {
+        Assert.Equal(56, sizeof(MapNative.MarkersTable));
+        Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.MarkersTable>(nameof(MapNative.MarkersTable.SetPinScale)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<MapNative.MarkersTable>(nameof(MapNative.MarkersTable.PinScale)));
+        MapNative.MarkersTable table = default;
+        table.Header.Version = 4;
+        table.Header.Size = 56;
+        table.SetPinScale = &Set;
+        table.PinScale = &Get;
+        Assert.True(MapNative.V4(&table) == &table);
+        table.Header.Version = 3;  // kiln-markers up to 33.x
+        table.Header.Size = (uint)MapNative.MarkersV3Size;
+        Assert.True(MapNative.V4(&table) == null);
+        Assert.True(MapNative.V4(null) == null);
+    }
+}

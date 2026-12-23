@@ -4,7 +4,7 @@
 // reports them); Kiln.Map reports its own rows: map.clicks (the press listener), map.menu (the popup: needs the overlay
 // and the clicks) and map.actions (kiln:map: needs kiln.net). A missing table lowers the features it serves. Reported at
 // the first service tick (MapStartup) and again every 300 steps. MapGameMarkers' rows (markers.game_rows,
-// markers.game_hidden) are kiln-markers'.
+// markers.game_hidden) and MapPinSize's (markers.map_pin_size) are kiln-markers'.
 namespace Kiln;
 
 internal static class MapCaps
