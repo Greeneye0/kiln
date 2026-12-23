@@ -26,6 +26,7 @@
 #include "game_functions/rules.g.h"
 #include "game_functions/world.g.h"
 #include "ground_jump.h"
+#include "ground_pivot.h"
 #include "internal.h"
 #include "services/kiln_attachments.h"
 #include "services/kiln_caps.h"
@@ -2643,6 +2644,13 @@ void test_running_take_off() {
     CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
     CHECK(h.emitted.size() == 1);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    // A pivot is within 16 m of the feet, as a flight's. A caller from before it sends the shorter command.
+    for (const float pivot : {16.5f, -16.5f, std::nanf("")}) {
+        command.pivot = pivot;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    command.size = offsetof(KilnGroundDriveCommand, pivot);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
 }
 
 // The seat orders the creature to stand in every step in which the mod steers. In the step of the take-off that is no
@@ -2777,6 +2785,112 @@ void test_running_take_off_is_no_jump() {
         CHECK(jumped == (takes_off ? 0 : 1));
         ground_jump_pre(0, nullptr);
     }
+}
+
+// A command with a pivot is refused as a whole where the stages aren't there; otherwise its pivot goes with the input it wrote.
+void test_ground_pivot_command() {
+    static KilnWorldApi turns{};
+    static KilnWrapStageFn stages[3]{};
+    static void* users[3]{};
+    static int wraps = 0;
+    static std::array<uint8_t, 56> transform{};
+    constexpr KilnEntity id = 3066;
+    wraps = 0;
+    Harness h;
+    auto& body = h.add_entity(id);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    const auto lease = h.grant_lease(id, KILN_CONTROL_ROLE_RIDDEN);
+    with_ground_program(h);
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    auto command = gallop(lease);
+    uint32_t result = KILN_GROUND_UNAVAILABLE;
+    command.pivot = -0.8f;
+    forget_input(body);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_PIVOT_UNAVAILABLE);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 0);  // nothing of it
+
+    turns = h.world_api;
+    turns.game_program_find = [](uint32_t, KilnStr name) { return Harness::is_str(name, "actor_rotation") ? 5 : 9; };
+    turns.game_program_list = [](uint32_t, int32_t index, int32_t list, KilnStr* names, uint32_t) {
+        const bool places = index == 5 || list == KILN_GAME_LIST_READ;
+        names[0] = places ? KilnStr{"CurrentTransform", 16} : KilnStr{"MovementVector", 14};
+        names[1] = places ? KilnStr{"LastTransform", 13} : KilnStr{"NetworkMovementVelocity", 23};
+        return 2;
+    };
+    turns.game_program_wrap = [](KilnOwner, uint32_t, int32_t, int32_t, int32_t, KilnWrapStageFn fn, void* user, KilnHandle* out) -> KilnResult {
+        stages[wraps] = fn, users[wraps] = user;
+        *out = 40 + ++wraps;
+        return KILN_OK;
+    };
+    turns.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    turns.game_wrap_info = [](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = KILN_WRAP_ACTIVE;
+        return KILN_OK;
+    };
+    turns.game_slice_iterate = [](KilnGameSlice*, KilnSliceEntityFn each, void* user) -> KilnResult {
+        uint64_t iter = id;
+        each(&iter, 0, id, user);
+        return KILN_OK;
+    };
+    turns.game_slice_slot = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t, uint32_t* size, uint8_t* writable) -> void* {
+        *size = 56, *writable = 1;
+        return transform.data();
+    };
+    turns.game_slice_mark = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t) -> KilnResult { return KILN_OK; };
+    KilnTickInfo tick{};
+    tick.clock_delta = 2;
+    ground_pivot_init(&turns, true);
+    ground_pivot_pre(h.epoch, &tick);
+    // A quarter turn in the step after the command; by how much the body moved, in metres.
+    const auto moved = [&] {
+        const auto set = [](float y, float w) {
+            const float q[] = {0, y, 0, w};
+            transform.fill(0);
+            std::memcpy(transform.data() + 24, q, sizeof q);
+        };
+        ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        h.tick();
+        CHECK(body.read_input_world_move().x == 1);
+        tick.step = h.step + 1;
+        ground_pivot_pre(h.epoch, &tick);
+        uint32_t ids[] = {static_cast<uint32_t>(id), 0, 0, 0};
+        KilnGameSlice slice{};
+        slice.world_kind = KILN_WORLD_SERVER;
+        slice.count = 1;
+        slice.entity_ids = ids;
+        slice.entity_stride = 16;
+        slice.step = tick.step;
+        set(0, 1);
+        if (wraps) stages[0](&slice, users[0]);
+        const float half = std::sqrt(0.5f);
+        set(half, half);
+        if (wraps) stages[1](&slice, users[1]);
+        int64_t at[3];
+        std::memcpy(at, transform.data(), sizeof at);
+        return std::array<double, 2>{static_cast<double>(at[0]) / 4294967296.0, static_cast<double>(at[2]) / 4294967296.0};
+    };
+    command.pivot = 0;
+    CHECK((moved() == std::array<double, 2>{0, 0}) && wraps == 0);  // nobody asks: nothing of the game is wrapped
+    command.pivot = -0.8f;
+    const auto by = moved();
+    CHECK(wraps == 3 && std::abs(by[0] - 0.8) < 1e-5 && std::abs(by[1] + 0.8) < 1e-5);
+    command.size = offsetof(KilnGroundDriveCommand, pivot);  // a mod built before there was a pivot
+    CHECK((moved() == std::array<double, 2>{0, 0}));
+    command.size = sizeof command;
+    for (const float wrong : {std::nanf(""), INFINITY, -100.5f}) {
+        command.pivot = wrong;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    command.pivot = 1, command.reserved2 = 1;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    command.reserved2 = 0, --command.size;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    command.size = offsetof(KilnGroundDriveCommand, pivot) - 1;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    ground_pivot_reset_for_test();
+    ground_program_update(0, 0, 0);
 }
 
 void test_running_needs_its_event() {
@@ -5682,6 +5796,7 @@ int main() {
     test_running_take_off();
     test_running_take_off_keeps_its_run();
     test_running_take_off_is_no_jump();
+    test_ground_pivot_command();
     test_running_needs_its_event();
     test_landing_checks();
     test_landing_exclusions();

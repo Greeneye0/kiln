@@ -16,6 +16,7 @@
 #include "services/kiln_labbot.h"
 #include "../combat/gate_note.h"
 #include "flight_gate.h"
+#include "ground_pivot.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -223,6 +224,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
     ground_program_update(epoch, broker_id, tick ? tick->step : 0);
     ground_jump_pre(ground_ready(epoch) ? epoch : 0, tick);
+    ground_pivot_pre(ground_ready(epoch) ? epoch : 0, tick);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;
     std::vector<Op> ops;
@@ -521,6 +523,7 @@ void KILN_CALL on_ready(void*) {
         jump_report(KILN_CAP_REASON_FAULTED, why);
     } else {
         ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
+        ground_pivot_init(W, guard.pivot_ok);
         constexpr char jump_row[] = "creature_control.ground.jump";
         if (kiln_caps_held(g_caps, KilnStr{jump_row, sizeof jump_row - 1})) {
             jump_report(KILN_CAP_REASON_POLICY, "ground jump is held by capability policy");

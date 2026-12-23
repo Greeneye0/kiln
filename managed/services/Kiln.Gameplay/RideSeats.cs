@@ -9,7 +9,7 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line));
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell);
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -93,7 +93,7 @@ public static class RideSeats
     {
         if (seat.Target.Kind == AttachmentTarget.Root.Kind)
             return seat.InheritScale ? RideReason.None : RideReason.InvalidSeat;
-        if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale)
+        if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale || seat.Slot is not null)
             return RideReason.InvalidSeat;
 
         // An animated seat needs an admitted rider (a real player or a lab bot). The native provider separately admits
@@ -275,6 +275,63 @@ public static class RideSeats
     public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
         LiveCaller("RideSeats.Move", out _) is { } owner
             ? Seats.Move(ride, owner.Owner, to) : new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+
+    /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
+    /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks>
+    /// <para>The newest call wins and goes on from where the rider is now. For a curve, call again before the last piece is
+    /// over and aim that far ahead: every 0.1 seconds to the place 0.15 seconds from now. Waiting for
+    /// <see cref="RideMoveStatus.There"/> between two pieces makes the rider stand still each time.</para>
+    /// <para>On the server the rider follows the same line in steps, so range, hits and a fall go by the way too.
+    /// <see cref="RideSnapshot.MovingTo"/> and <see cref="RideSnapshot.MoveLeft"/> tell what is left of it.
+    /// <see cref="End"/> waits for the end of the way; <see cref="RideExit.SafeFall"/> and <see cref="RideExit.LetGo"/> don't.
+    /// <see cref="Move(RideSessionId, AttachmentOffset)"/> breaks it off and puts the rider there at once, and so does a
+    /// duration of zero.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to, TimeSpan over)
+    {
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+        ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
+    }
+
+    /// <summary>Lets the rider go with a slot of the creature's body, or with its root again (null). Players with this Kiln see
+    /// the rider where the slot is in every frame: in a lean, a bow, a beat of the wings, on the ground and in the air. Since
+    /// 0.2.0-dev.33.28.</summary>
+    /// <remarks>
+    /// <para>The rider's own place stays what it is: <see cref="RideSnapshot.Offset"/> and <c>RideSeats.Move</c> mean the
+    /// creature at rest, and the slot's movement comes on top. On the server the rider follows the slot in steps, so range, hits
+    /// and a fall go by it too; <see cref="RideSnapshot.Placed"/> says where they are.</para>
+    /// <para>Without <see cref="RideSlot.Rest"/> the offset is one in the slot's own frame. Move the rider there in the same
+    /// step, or use it from the start in <see cref="RideSeat.Slot"/>.</para>
+    /// <para>The answer keeps the old slot and has a reason when the new one can't be used:
+    /// <see cref="RideReason.InvalidSeat"/> for a name the game doesn't know, an unsound place or a seat on a point,
+    /// <see cref="RideReason.Unavailable"/> for a slot this body hasn't.</para>
+    /// </remarks>
+    /// <param name="ride">The ride.</param>
+    /// <param name="slot">The slot, or null.</param>
+    /// <param name="over">How long the change takes. Zero: at once.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
+    public static RideSnapshot SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default)
+    {
+        if (LiveCaller("RideSeats.SetSlot", out var gone) is not { } owner) return Late(gone, default);
+        ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        return Seats.SetSlot(ride, owner.Owner, slot, over.TotalSeconds);
+    }
+
+    /// <summary>Where a slot of a creature's body is on its root now: metres, with the body's scale in them, and the joint's
+    /// turn. Read it while the creature stands at rest for <see cref="RideSlot.Rest"/>. Null: the body has no such slot, its
+    /// animation hasn't placed it yet, or the creature is gone. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="body">The creature.</param>
+    /// <param name="slot">The game's name of the slot, as in <see cref="RideSlot.Name"/>.</param>
+    public static AttachmentOffset? SlotPlace(AttachmentEntity body, string slot)
+    {
+        if (LiveCaller("RideSeats.SlotPlace", out _, cleanup: true) is null) return null;
+        return BodySlots.Number(slot) is { } number && Attachments.Capture(EntityRef.Of(body.Id)) is { } live && live.Equals(body)
+            ? BodySlots.Place(body.Id, number) : null;
+    }
 
     /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 0.2.0-dev.33.28.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideDrive"/>.</exception>
@@ -677,6 +734,8 @@ public static class RideSeats
         public RideCandidate Candidate { get; }
         public bool IsFlight => _seat.Flight is not null;
         public AttachmentOffset Offset => _seat.Offset;
+        public RideSlot? Slot => _seat.Slot;
+        public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;
         public FlightPhase Phase => _phase;
         public RideDrive DriveMode
         {
@@ -783,9 +842,11 @@ public static class RideSeats
             catch (KilnUnavailableException) { return null; }
         }
 
-        public IRideAttachment? Attach(out RideReason reason)
+        public IRideAttachment? Attach(out RideReason reason) => Attach(_seat.Offset, out reason);
+
+        public IRideAttachment? Attach(AttachmentOffset at, out RideReason reason)
         {
-            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, _seat.Offset, _seat.InheritScale)));
+            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, at, _seat.InheritScale)));
             reason = RideSeatCoordinator.ReasonFromAttachment(start.Snapshot.Reason);
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }

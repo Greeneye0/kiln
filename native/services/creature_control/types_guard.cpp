@@ -109,6 +109,7 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     GuardResult r;
     r.total = static_cast<uint32_t>(sizeof kGuardPaths / sizeof kGuardPaths[0]);
     bool broker = true, footprint = true, ground = true, jump = true, flight = true, landing = true, flight_profile = true, entry = true, run = true, attitude = true, flight_body = true, contact = true, water = true;
+    bool pivot = true;
     const bool usable = types && types->header.size >= sizeof(KilnTypesApi) && types->type_by_name && types->type_info &&
                         types->type_field && types->type_enum;
     for (const GuardPath& p : kGuardPaths) {
@@ -138,6 +139,8 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
             } else if (p.use == GuardUse::Ground) {
                 if (ground) r.ground_why = item;
                 ground = false;
+            } else if (p.use == GuardUse::GroundPivot) {
+                pivot = false;
             } else if (p.use == GuardUse::GroundJump) {
                 if (jump) r.jump_why = item;
                 jump = false;
@@ -168,6 +171,7 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     r.broker_ok = broker;
     r.ground_ok = ground;
     r.jump_ok = jump;
+    r.pivot_ok = pivot;
     r.flight_ok = flight;
     r.landing_ok = landing && footprint && flight;
     r.flight_profile_ok = flight_profile;
