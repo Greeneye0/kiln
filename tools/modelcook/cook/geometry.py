@@ -23,13 +23,16 @@ def _norm(v, fallback=(0.0, 1.0, 0.0)):
 def compute_normals(P, I):
     """Area-weighted vertex normals for counter-clockwise (right-handed, glTF) triangles."""
     acc = [[0.0, 0.0, 0.0] for _ in P]
-    for t in range(0, len(I) - 2, 3):
-        a, b, c = I[t], I[t + 1], I[t + 2]
-        fn = _cross(_sub(P[b], P[a]), _sub(P[c], P[a]))
+    for a, b, c in zip(I[0::3], I[1::3], I[2::3]):
+        ax, ay, az = P[a][:3]
+        ux, uy, uz = P[b][0] - ax, P[b][1] - ay, P[b][2] - az
+        vx, vy, vz = P[c][0] - ax, P[c][1] - ay, P[c][2] - az
+        fx, fy, fz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
         for i in (a, b, c):
-            acc[i][0] += fn[0]
-            acc[i][1] += fn[1]
-            acc[i][2] += fn[2]
+            v = acc[i]
+            v[0] += fx
+            v[1] += fy
+            v[2] += fz
     return [_norm(tuple(v)) for v in acc]
 
 
@@ -37,44 +40,56 @@ def compute_tangents(P, N, UV, I):
     """Per-vertex tangents (xyz + handedness w) from UV derivatives, Gram-Schmidt against the normal (glTF space)."""
     tan = [[0.0, 0.0, 0.0] for _ in P]
     bit = [[0.0, 0.0, 0.0] for _ in P]
-    for t in range(0, len(I) - 2, 3):
-        a, b, c = I[t], I[t + 1], I[t + 2]
-        e1, e2 = _sub(P[b], P[a]), _sub(P[c], P[a])
-        du1, dv1 = UV[b][0] - UV[a][0], UV[b][1] - UV[a][1]
-        du2, dv2 = UV[c][0] - UV[a][0], UV[c][1] - UV[a][1]
+    for a, b, c in zip(I[0::3], I[1::3], I[2::3]):  # written out: every operation as ever, so every bit is
+        pa, pb, pc = P[a], P[b], P[c]
+        ax, ay, az = pa[0], pa[1], pa[2]
+        e1x, e1y, e1z = pb[0] - ax, pb[1] - ay, pb[2] - az
+        e2x, e2y, e2z = pc[0] - ax, pc[1] - ay, pc[2] - az
+        ua, ub, uc = UV[a], UV[b], UV[c]
+        du1, dv1 = ub[0] - ua[0], ub[1] - ua[1]
+        du2, dv2 = uc[0] - ua[0], uc[1] - ua[1]
         r = du1 * dv2 - du2 * dv1
         if abs(r) < 1e-20:
             continue
         r = 1.0 / r
-        sd = tuple((e1[k] * dv2 - e2[k] * dv1) * r for k in range(3))
-        td = tuple((e2[k] * du1 - e1[k] * du2) * r for k in range(3))
+        sx, sy, sz = (e1x * dv2 - e2x * dv1) * r, (e1y * dv2 - e2y * dv1) * r, (e1z * dv2 - e2z * dv1) * r
+        tx, ty, tz = (e2x * du1 - e1x * du2) * r, (e2y * du1 - e1y * du2) * r, (e2z * du1 - e1z * du2) * r
         for i in (a, b, c):
-            for k in range(3):
-                tan[i][k] += sd[k]
-                bit[i][k] += td[k]
+            s = tan[i]
+            s[0] += sx
+            s[1] += sy
+            s[2] += sz
+            t = bit[i]
+            t[0] += tx
+            t[1] += ty
+            t[2] += tz
     out = []
     for i, n in enumerate(N):
-        t = tuple(tan[i])
-        t = _sub(t, tuple(n[k] * _dot(n, t) for k in range(3)))
-        if _dot(t, t) < 1e-20:  # no UV gradient: any vector perpendicular to n
-            t = _cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
-        t = _norm(t, (1.0, 0.0, 0.0))
-        w = -1.0 if _dot(_cross(n, t), tuple(bit[i])) < 0 else 1.0
-        out.append(t + (w,))
+        nx, ny, nz = n[0], n[1], n[2]
+        x, y, z = tan[i]
+        d = nx * x + ny * y + nz * z
+        x, y, z = x - nx * d, y - ny * d, z - nz * d
+        if x * x + y * y + z * z < 1e-20:  # no UV gradient: any vector perpendicular to n
+            x, y, z = _cross(n, (0.0, 0.0, 1.0) if abs(nz) < 0.9 else (1.0, 0.0, 0.0))
+        ln = math.sqrt(x * x + y * y + z * z)
+        x, y, z = (x / ln, y / ln, z / ln) if ln > 1e-12 else (1.0, 0.0, 0.0)
+        b = bit[i]
+        w = -1.0 if (ny * z - nz * y) * b[0] + (nz * x - nx * z) * b[1] + (nx * y - ny * x) * b[2] < 0 else 1.0
+        out.append((x, y, z, w))
     return out
 
 
 def bounds(P):
-    mn = tuple(min(p[i] for p in P) for i in range(3))
-    mx = tuple(max(p[i] for p in P) for i in range(3))
-    return mn, mx
+    xs, ys, zs = [p[0] for p in P], [p[1] for p in P], [p[2] for p in P]
+    return (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
 
 
 def bounding_sphere(P):
     """Centre of the box, radius to the farthest vertex (conservative)."""
     mn, mx = bounds(P)
     c = tuple((mn[i] + mx[i]) / 2 for i in range(3))
-    r = max(math.sqrt(_dot(_sub(p, c), _sub(p, c))) for p in P)
+    cx, cy, cz = c
+    r = max([math.sqrt((p[0] - cx) * (p[0] - cx) + (p[1] - cy) * (p[1] - cy) + (p[2] - cz) * (p[2] - cz)) for p in P])
     return c, r
 
 
