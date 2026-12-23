@@ -333,7 +333,8 @@ end: leave the key out there (by the rule above, not measured).
 #### A blend inside a blend
 
 A value of `clips` may be `{ "blend": { ... } }` with an input of its own, so one picture follows two numbers: how sharp
-a creature turns and how fast it goes. In a recipe and in [`blocks/animations.json`](npc-blocks.md) alike:
+a creature turns and how fast it goes. In a recipe, and in [`blocks/animations.json`](npc-blocks.md) without `"engine"`
+(there the key `run` says it):
 
 ```json
 "run": { "engine": "Run", "blend": { "input": "turn", "circular": false, "clips": {
@@ -360,7 +361,9 @@ Additive layers need a `reference` clip. `bones` limits a layer to exactly those
 `{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it. In `blocks/*.json` a
 layer's clip plays once and holds its last picture unless it says `"loop": true`, so a layer that always plays wants it (a
 recipe's layer loops as its clip was cooked). Since 0.2.0-dev.33.28 a mod with `mode` or `loop` in a layer of its blocks
-loads; before, the cook took both and the game refused the block.
+loads; before, the cook took both and the game refused the block. Keep the `fadeIn` of a replacing layer with an `overlay`
+short (0.05 seconds without the key): when the overlay fires again while the layer fades out, the game skips that time and
+shows the layer in full at once.
 
 A movement of your own on top of the gait, such as a tail swish or heavy breathing, with a strength of your own, is such
 a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
@@ -395,7 +398,8 @@ a creature glides and tuck while it dives, and in every other state the legs tha
   name them where the layer should play in them.
 - **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
   (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
-  it was; after a state the layer does not name, it begins at its first picture.
+  it was. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
+  its clip as the body is through its own; an adding layer stands at its first picture until it is in, then plays.
 - **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
   `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
   A state of a `then` chain is entered
