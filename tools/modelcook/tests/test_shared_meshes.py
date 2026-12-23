@@ -111,6 +111,24 @@ class SharedMeshes(unittest.TestCase):
         self.assertEqual((smod / "assets/assets.json").read_bytes(), (mod / "assets/assets.json").read_bytes())
         self.assertEqual(on_disk(smod), [])
 
+    def test_a_transparent_look_shares_with_transparent_looks_only(self):
+        """Its vertices have another format. A server makes none of them, and still writes what the client does."""
+        def plain(n, stem, material):
+            return {"op": "model", "gltf": SWORD, "guid": f"0e0e0e0e-0000-4000-8000-{n:012x}", "mode": "new", "stem": stem, "material": material}
+
+        steps = [plain(1, "a", "steel"), plain(2, "b", "veil"), plain(3, "c", "brass"), plain(4, "d", "pane")]
+        clear = {"kind": "transparent", "shader": "shaders/veil.spv"}
+        got = []
+        for name, game in (("clear", self.client), ("clear-server", self.server)):
+            r, mod = self.mod(name, steps)
+            (mod / "blocks").mkdir()
+            (mod / "blocks/m.json").write_text(json.dumps({"materials": {"steel": {}, "brass": {}, "veil": clear, "pane": clear}}))
+            self.cook(r, game)
+            got.append((mod / "assets/assets.json").read_text())
+            self.assertEqual(blobs(mod), (["cooked/a.blob", "cooked/b.blob"], {"cooked/a.bin": "cooked/a.blob", "cooked/b.bin": "cooked/b.blob",
+                                                                              "cooked/c.bin": "cooked/a.blob", "cooked/d.bin": "cooked/b.blob"}))
+        self.assertEqual(got[0], got[1])
+
     def test_a_mod_that_has_its_own_copies_is_left_as_it_is(self):
         """As every cook before 0.2.0-dev.33.28 wrote it: a player's cook may not change the file, the mod would differ from the server's."""
         r, mod = self.mod("own")

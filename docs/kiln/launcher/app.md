@@ -441,7 +441,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`):
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
-  else the game's data file), when its last cook failed, or when a file its last cook made is gone or is not the bytes
+  else the game's data file), when its last cook failed, when its manifest asks for a newer Kiln than the one whose cook
+  tools made it (0.2.0-dev.33.28: `"kiln": ">=…"` in `dependencies`; the launcher cooks with its own tools, so the record
+  names their version, not the game's Kiln; a cook recorded without one is an older Kiln's), or when a file its last cook
+  made is gone or is not the bytes
   that cook made (its receipt in `kiln/state/cook-receipts` says). That rule is one function, `cook::needs_cook`; the
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).

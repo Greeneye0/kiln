@@ -18,10 +18,12 @@ The cook needs no installed game unless a step names an input: new resources are
 assets/cooked folder or a folder in it; another place is refused: out_dir); next to each resource a JSON sidecar says what it holds
 (`<name>.skeleton.json`, `<name>.graph.json`, `clips.json`). The report is written there too.
 """
+import functools
 import hashlib
 import json
 from pathlib import Path
 
+from cook import pool  # tools/modelcook
 from kfc import anim
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
@@ -57,6 +59,25 @@ def sha256(b):
 
 def tool_of(doc, st):
     return st.get("tool", doc.get("tool", "modelcook"))
+
+
+def made_source(name, raw, sk, rm, sequences):
+    """A clip this recipe made, as the source of a later "from" and for the poses of a lid or a door (furniture.py). Its bytes are all that is kept until
+    then: hundreds of decoded clips take a gigabyte."""
+    return CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=sequences)
+
+
+def helpers_end(step):
+    """For the clips step: whatever ends it, an error or Ctrl+C too, also ends the helper processes it started (self.farm)."""
+    def run(self, st):
+        self.farm = None
+        try:
+            return step(self, st)
+        finally:
+            if self.farm:
+                self.farm.close()
+
+    return run
 
 
 def own_steps(doc):
@@ -266,6 +287,7 @@ class Run:
             raise RecipeError(f"skeleton {ref!r} is not made by an earlier step (has {', '.join(self.skeletons) or 'none'})")
         return self.skeletons[ref]
 
+    @helpers_end
     def clips_step(self, st):
         sk = self.skeleton_ref(st["skeleton"])
         authored = any("from" not in c for c in st["clips"].values())
@@ -282,7 +304,12 @@ class Run:
         sources = self.__dict__.setdefault("clip_sources", {})  # clips this recipe made, as sources of a later "from"
         results = []
         ok = True
+        farm, at = self.side_by_side(st, doc, sk, rt)
+        total = sum(len(s["clips"]) for _, s in own_steps(self.doc) if s["op"] == "clips")
         for name, c in st["clips"].items():
+            if total > 1:
+                self.said = getattr(self, "said", 0) + 1
+                print(f"animcook: clip {self.said} of {total}", flush=True)
             rm_cfg = c.get("rootMotion")
             if rm_cfg is True:
                 rm_cfg = {}
@@ -291,12 +318,9 @@ class Run:
             try:
                 if "from" in c:
                     raw, info, rm, lv, seqs = self.reworked_clip(name, c, sk, tol, rm_cfg)
-                elif rt is None:
-                    raw, info, rm, lv = C.cook_clip(doc, c.get("animation", name), sk, loop=c.get("loop"), tolerance=tol, root_motion=rm_cfg)
                 else:
-                    src_frames, n = C.sample_animation(doc, c.get("animation", name), rt.src)
-                    raw, info, rm, lv = C.finish_clip([rt.frame(f) for f in src_frames], n, sk, c.get("animation", name), loop=c.get("loop"),
-                                                      tolerance=tol, root_motion=rm_cfg)
+                    made = farm.result(at[name]) if farm else None
+                    raw, info, rm, lv = made or C.make_clip(doc, c.get("animation", name), sk, rt, c.get("loop"), tol, rm_cfg)
             except (C.ClipError, RT.RetargetError, CO.OpError) as e:
                 raise RecipeError(f"clip {name}: {e}") from e
             ref = c.get("guid")
@@ -340,12 +364,44 @@ class Run:
             self.side["clips"][name] = dict(self.clips[name], frames=info["frames"], bytes=info["bytes"])
             if any("ground" in e for e in events):
                 self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
-            sources[name] = CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=seq_values)
+            sources[name] = functools.partial(made_source, name, raw, sk, rm, seq_values)  # decoded if something reads it (made_clip)
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
         if rt is not None:
             out["retarget"] = rt.report()
         return out
+
+    def side_by_side(self, st, doc, sk, rt):
+        """The step's clips that come from its glTF don't know of each other: helpers may make them (modelcook's cook/pool.py; KILN_COOK_JOBS). A clip
+        "from" another is made here, in its turn, when that one is there. -> (the pool.Farm or None, {clip name: its job})."""
+        try:
+            wanted = pool.setting()
+        except ValueError as e:
+            raise RecipeError(str(e)) from e
+        jobs, at = [], {}
+        if doc is None or wanted == 1:
+            return None, at
+        try:
+            for name, c in st["clips"].items():
+                if "from" not in c:
+                    rm_cfg = c.get("rootMotion")
+                    jobs.append((c.get("animation", name), c.get("loop"), dict(st.get("tolerance") or {}, **(c.get("tolerance") or {})),
+                                 {} if rm_cfg is True else rm_cfg))
+                    at[name] = len(jobs) - 1
+        except (TypeError, ValueError, AttributeError):
+            return None, {}  # a clip that is not written as one: said in its turn
+        if not wanted and len(jobs) < 8:  # a few clips are made sooner than helpers start
+            return None, {}
+        size = sum(map(len, doc.buffers))
+        self.farm = pool.start(C.helper_clips, (str(self.dir / st["gltf"]), sk, rt), jobs, wanted, size, tool=TOOL, each=pool.PER_HELPER + size)
+        return self.farm, at
+
+    def made_clip(self, name):
+        """A clip this recipe made, decoded: once, when the first "from" or lid or door asks for it."""
+        src = self.clip_sources[name]
+        if callable(src):
+            src = self.clip_sources[name] = src()
+        return src
 
     def clip_source(self, ref, sk):
         """A clip a "from" or a blend's "with" names: "@input" (one of the game's clips, with its root motion and events) or a clip this
@@ -357,7 +413,7 @@ class Run:
             if ref not in sources:
                 raise RecipeError(f"no clip {ref!r}: name an input \"@...\" of type {JOINT_ANIM} or a clip an earlier entry or step made "
                                   f"(made so far: {', '.join(sources) or 'none'})")
-            return sources[ref]
+            return self.made_clip(ref)
         if ref in sources:
             return sources[ref]
         guid = self.input_guid(ref, JOINT_ANIM)
@@ -460,7 +516,7 @@ class Run:
             masks = []
         else:
             clips = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
-            comp = (F.Compiler(self.mod, name, st, sk, clips, self.__dict__.get("clip_sources", {})) if "furniture" in st
+            comp = (F.Compiler(self.mod, name, st, sk, clips, self.made_clip) if "furniture" in st
                     else G.Compiler(self.mod, name, st, sk, clips, feet=feet, make_legs=st["skeleton"] in self.legs_made))
             if st.get("flightRoles") is not None:
                 try:

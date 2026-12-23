@@ -17,6 +17,7 @@ import unittest
 import uuid
 import zlib
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -237,6 +238,30 @@ class Transparent(Base):
                 self.assertEqual(ms["vertexFormat"] == "P", ms["materialIndex"] == veil)
         self.assertTrue(all(r["steps"][0]["checks"].values()), r["steps"][0]["checks"])
 
+    def test_looks_of_one_mesh_with_other_transparent_parts_have_their_own_vertices(self):
+        """The looks of one mesh are built once (cook/reuse.py), but a transparent part's vertices have another format: as cooked alone, also by helpers."""
+        blocks = {"veil": self.VEIL, "pane": dict(self.VEIL, tint="#ff0000"), "steel": {"kind": "metal"}, "brass": {}}
+        parts = [("steel", "brass"), ("veil", "steel"), ("steel", "veil"), ("pane", "brass"), ("veil", "pane"), ("brass", "steel"), ("steel", "pane")]
+        looks = [dict(self.STEP, guid=f"44444444-0000-4000-8000-{i:012x}", stem=f"l{i}", materialMap={"blade": a, "grip": b}) for i, (a, b) in enumerate(parts, 16)]
+
+        def made(name, steps_, jobs):
+            p = self.mod(name, steps_, blocks)
+            with mock.patch.object(steps.RM, "build", wraps=steps.RM.build) as build:
+                r = recipe.run(p, self.kfc, TYPES, update_manifest=True, jobs=jobs)
+            self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:2000])
+            return {f.name: f.read_bytes() for f in (p.parent / "cooked").glob("*.b*")}, [{k: v for k, v in s.items() if k not in ("step", "sharedBlob")} for s in r["steps"]], build
+
+        together, said, build = made("looks", looks, 1)
+        self.assertEqual(build.call_count, 4)  # neither part transparent, the blade, the grip, both
+        self.assertEqual(sorted(f for f in together if f.endswith(".blob")), ["l16.blob", "l17.blob", "l18.blob", "l20.blob"])
+        files, others, build = made("looks-helpers", looks, 3)
+        self.assertEqual((files, others, build.call_count), (together, said, 0))
+        for i, look in enumerate(looks):
+            files, alone, _ = made(f"looks-{i}", [look], 1)
+            self.assertEqual(alone, [said[i]])
+            blob = next(s for s in said if s["content_hash"] == said[i]["content_hash"])["blob"].rpartition("/")[2]
+            self.assertEqual(files, {f"{look['stem']}.bin": together[f"{look['stem']}.bin"], f"{look['stem']}.blob": together[blob]})
+
     def test_a_model_of_only_transparent_surfaces(self):
         _, r, d, _ = self.cooked("c", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
         self.assertEqual({m["vertexFormat"] for m in d["meshes"]}, {"P"})
@@ -349,6 +374,23 @@ class Transparent(Base):
         blob = (p.parent / "cooked/s.blob").read_bytes()
         self.assertEqual(struct.unpack_from("<e", blob, mesh["vertexDataByteOffset"])[0], -1.5)
         self.assertFalse(recipe.needs_cook(p))
+
+    def test_the_buffer_of_a_mesh_read_once_or_by_a_helper_is_still_a_source(self):
+        looks = [dict(self.STEP, guid=f"44444444-0000-4000-8000-{i:012x}", stem=f"l{i}", gltf="src/low.gltf", material=m) for i, m in ((1, "steel"), (2, "brass"), (3, "veil"))]
+        for jobs in (1, 3):
+            p = self.mod(f"buffer-{jobs}", looks, {"veil": self.VEIL, "steel": {}, "brass": {}})
+            doc = doc_for({"name": "blade"})
+            buf = p.parent / "src/low.bin"
+            buf.write_bytes(base64.b64decode(doc["buffers"][0]["uri"].split(",")[1]))
+            doc["buffers"][0]["uri"] = buf.name
+            (buf.parent / "low.gltf").write_text(json.dumps(doc))
+            with self.subTest(jobs=jobs), mock.patch.object(steps, "model", **({"wraps": steps.model} if jobs == 1 else {"side_effect": AssertionError("made by the cook")})):
+                r = recipe.run(p, self.kfc, TYPES, update_manifest=True, jobs=jobs)
+                self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:2000])
+                self.assertIn("src/low.bin", r["sources"])
+                self.assertFalse(recipe.needs_cook(p))
+                buf.write_bytes(struct.pack("<f", 1.5) + buf.read_bytes()[4:])
+                self.assertTrue(recipe.needs_cook(p))
 
     def test_an_added_grid_definition_invalidates_a_cached_pbr_mesh(self):
         p = self.mod("new-grid", [dict(self.STEP, material="veil")], {"veil": {}})
