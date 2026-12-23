@@ -345,6 +345,15 @@ class Graphs(Base):
         self.assertEqual((info, refused), ({"room": 16}, False))
         self.assertIn("a node of the kind RotateBone", said)
 
+    def test_a_state_that_begins_in_step(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "trot": {"clip": "b", "sync": True},
+                  "jump": {"clip": "a", "then": "air", "sync": True}, "air": {"clip": "b", "sync": True}, "rear": {"clip": "b"}}
+        v, _, _ = self.compile(states)
+        synced = sorted(n["debugName"] for n in self.node(v, "StateMachineState") if n["syncStartTime"])
+        self.assertEqual(synced, ["air", "jump", "jump", "trot"])  # the chain's own state too, which the machine above changes to
+        plain = {k: {x: y for x, y in st.items() if x != "sync"} for k, st in states.items()}
+        self.assertFalse(any(n["syncStartTime"] for n in self.node(self.compile(plain)[0], "StateMachineState")))
+
     def test_flat_states(self):
         v, info, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "slam": {"clip": "b", "blendIn": 0.1}}, {"slots": {"HandR": "hand_r"}})
         self.assertEqual(info["states"]["idle"]["id"], "0x1490bed7")

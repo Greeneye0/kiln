@@ -194,7 +194,7 @@ class Compiler:
         pose = self.n.pose(f"pose.{name}", src)
         cond = self.n.id_equals(f"cond.{name}", STATE_INPUT, value)
         return {"name": name, "pose": pose, "cond": cond, "value": value, "blend": float(st.get("blendIn", DEFAULT_BLEND)),
-                "curve": curve, "restart": bool(st.get("restart", True)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
+                "curve": curve, "restart": bool(st.get("restart", True)), "sync": bool(st.get("sync", False)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
                 "duration": dur}
 
     def chains(self, leaves):
@@ -236,7 +236,7 @@ class Compiler:
     def chain_machine(self, chain, parent_state):
         n = self.n
         mname = f"sm.chain.{chain[0]['name']}"
-        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"]) for lf in chain}
+        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"], sync=lf["sync"]) for lf in chain}
         curves = {lf["name"]: lf["curve"] for lf in chain}  # a fade into a state goes by that state's curve, a `then` too
         trans = [n.transition(f"then.{lf['name']}", ids[lf["name"]], ids[lf["then"]], lf["thenBlend"], auto=True, curve=curves[lf["then"]])
                  for lf in chain if lf["then"]]
@@ -253,12 +253,12 @@ class Compiler:
                 outer = f"chain.{it[0]['name']}"
                 inner = self.chain_machine(it, n.nid(outer))
                 pose = n.pose(f"pose.{outer}", inner)
-                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True)
+                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True, sync=it[0]["sync"])
                 cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in it])
                 gt.append((s, it[0]["blend"], cond, it[0]["curve"]))
                 names = [lf["name"] for lf in it]
             else:
-                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"])
+                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"], sync=it["sync"])
                 gt.append((s, it["blend"], it["cond"], it["curve"]))
                 names = [it["name"]]
             states.append(s)

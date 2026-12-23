@@ -203,10 +203,10 @@ class Nodes:
     def pose(self, name, input_id):
         return self._add("PoseResult", name, input={"value": input_id})
 
-    def state(self, name, debug_name, pose_id, machine_name, retrigger=0.2, restart=True, random_start=False):
+    def state(self, name, debug_name, pose_id, machine_name, retrigger=0.2, restart=True, random_start=False, sync=False):
         return self._add("StateMachineState", name, debugName=debug_name, poseResult={"value": pose_id}, idReference={"value": 0},
                          parentStateMachineId={"value": self.nid(machine_name)}, retriggerBlendDuration=float(retrigger),
-                         restartOnRetrigger=restart, syncStartTime=False, startAtRandomTime=random_start, restState=False,
+                         restartOnRetrigger=restart, syncStartTime=sync, startAtRandomTime=random_start, restState=False,
                          preventFromRest=False, alwaysSendEvents=False)
 
     def id_equals(self, name, input_hash, value):

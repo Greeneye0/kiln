@@ -294,6 +294,18 @@ The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep
 `SineIn`, `SineOut`, `CubicIn`, `CubicOut`, `QuinticIn`, `QuinticOut`, `ExponentialIn`, `ExponentialOut`. The fade of a
 `then` into a state goes by that state's curve too. What each looks like in the game has not been compared yet.
 
+#### A state that begins in the stride
+
+Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it begins as far through its
+clip as the state before it was: a walk that changes into a trot four tenths of the way through keeps the legs going.
+
+```json
+"trot": { "clip": "trot", "loop": true, "sync": true }
+```
+
+Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
+same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+
 #### A blend inside a blend
 
 A value of `clips` may be `{ "blend": { ... } }` with an input of its own, so one picture follows two numbers: how sharp

@@ -460,6 +460,7 @@
                     "id": { "type": "string", "description": "A given state id: a GUID or 0x<hash>. Default: follows from the mod and the state's name." },
                     "blendIn": { "type": "number", "minimum": 0, "default": 0.2 },
                     "blendCurve": { "enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "default": "Linear", "description": "How the weight of the fade into this state goes over blendIn." },
+                    "sync": { "type": "boolean", "default": false, "description": "Begins as far through its clip as the state before it was." },
                     "restart": { "type": "boolean", "default": true },
                     "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends." },
                     "thenBlend": { "type": "number", "minimum": 0 },

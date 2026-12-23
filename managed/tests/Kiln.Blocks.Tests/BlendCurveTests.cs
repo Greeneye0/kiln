@@ -19,6 +19,15 @@ public class BlendCurveTests
     }
 
     [Fact]
+    public void Sync_reads_and_writes_back_and_a_state_without_it_writes_none()
+    {
+        var clip = JsonSerializer.Deserialize<Clip>("""{ "clip": "Trot", "sync": true }""", BlockJson.SharedOptions)!;
+        Assert.True(clip.Sync);
+        Assert.True((bool?)JsonSerializer.SerializeToNode(clip, BlockJson.SharedOptions)!["sync"]);
+        Assert.False(JsonSerializer.SerializeToNode(new Clip("Trot"), BlockJson.SharedOptions)!.AsObject().ContainsKey("sync"));
+    }
+
+    [Fact]
     public void A_name_the_engine_has_no_curve_for_is_refused_at_its_place()
     {
         var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("curve-test", 1), "horse", new AnimationBlock

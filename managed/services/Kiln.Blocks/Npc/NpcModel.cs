@@ -131,6 +131,9 @@ public sealed record Clip
     /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
     /// Since 0.2.0-dev.33.28.</summary>
     public string? BlendCurve { get; init; }
+    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
+    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    public bool? Sync { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: the animation whose pose it is relative to, so it adds to whatever plays. Without one it replaces it.</summary>
     public string? Reference { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: only these joints.</summary>
