@@ -64,8 +64,9 @@ public static unsafe class Gate
         return ModContext.TryCallerOrRetired(api, calling, out var mod) ? mod?.Owner ?? 0 : 0;
     }
 
-    // a later call through a hold or a transaction: the mod on this thread, else the mod that made it
-    internal static ulong OwnerOr(ulong maker) => TestOwner ?? (Services.CallerOwner is var here and not 0 ? here : maker);
+    // a later call through a hold or a transaction: the mod that made it, whichever mod's code this thread is in (a library's
+    // hold ends inside the mod that calls the library). The Gate knows both by their maker alone
+    internal static ulong MakerOr(ulong maker) => maker != 0 ? maker : Owner;
 
     private static string Unavailable => "gate:no_binder: kiln.gate is not in this Kiln (a core without the Gate)";
 
@@ -234,10 +235,10 @@ public static unsafe class Gate
     }
 
     internal static bool ReleaseHold(ulong maker, ulong handle, GateRemoval removal) =>
-        Backend?.Release(OwnerOr(maker), handle, (uint)removal) == GateNative.Ok;
+        Backend?.Release(MakerOr(maker), handle, (uint)removal) == GateNative.Ok;
 
-    // KILN_ERR_NOT_FOUND: the Gate holds it no more (a later answer, an unload's REVOKED, say, does not count as that)
-    internal static bool HoldOver(ulong maker, ulong handle) => Backend?.HoldStatus(maker, handle) == 2;
+    // KILN_ERR_NOT_FOUND: the Gate holds it no more; KILN_ERR_REVOKED: its mod is gone, and the hold goes with it
+    internal static bool HoldOver(ulong maker, ulong handle) => Backend?.HoldStatus(maker, handle) is 2 or 6;
 
     /// <summary>An action at the Gate's next turn: a call into the game's own code (give, take, damage, spawn, teleport, ...).</summary>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]

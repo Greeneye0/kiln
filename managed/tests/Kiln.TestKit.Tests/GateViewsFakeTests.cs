@@ -102,6 +102,23 @@ public sealed class GateViewsFakeTests
         Assert.Empty(kiln.Gate.Holds);
     }
 
+    // a field the test never set reads as before the hold when it ends: unavailable, no value of the kit's own
+    [Fact]
+    public void A_hold_on_a_field_the_test_never_set_leaves_no_value_behind()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<GateMod>(new ModManifest("gate-kit-unset"));
+        kiln.Step();
+        var wolf = GateKey.Of(new EntityId(4713));
+        var hold = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Pin, 5));
+        kiln.Step();
+        Assert.Equal(5, kiln.Gate.Get(Health, wolf));
+        kiln.As(mod, () => hold.Release());
+        kiln.Step();
+        Assert.Null(kiln.Gate.Get(Health, wolf));
+        Assert.Throws<KilnUnavailableException>(() => kiln.As(mod, () => Gate.Read(Health, wolf)));
+    }
+
     // review of INT3a: the kit's holds answer as kiln.gate's do: a hold's ticket is Applied at its first step (it stayed Queued
     // for good), and a mod's second hold of the same field and key replaces its first (one hold per mod per field and key: the
     // kit kept both, so the first one's max still capped the field)

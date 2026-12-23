@@ -152,7 +152,7 @@ internal interface IGateBackend
     int Write(ulong owner, in GateWriteArgs w, out ulong ticket);
     int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket);
     int Release(ulong owner, ulong handle, uint removal);
-    int HoldStatus(ulong owner, ulong handle);  // 0: held; 2 (KILN_ERR_NOT_FOUND): over
+    int HoldStatus(ulong owner, ulong handle);  // 0: held; 2 (KILN_ERR_NOT_FOUND) or 6 (KILN_ERR_REVOKED): over
     int Result(ulong ticket, out GateResult? result);
     int TxnBegin(ulong owner, out ulong txn);
     int TxnCommit(ulong owner, ulong txn, out ulong ticket);

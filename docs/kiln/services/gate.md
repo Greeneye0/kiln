@@ -140,12 +140,15 @@ has one hold per (field, key): a second hold replaces the first. Bounds are 1,02
 application.
 
 `hold_status(owner, handle)` (since 1.0, any thread) answers `KILN_OK` while the Gate holds it, also while its key is away, and
-`KILN_ERR_NOT_FOUND` once it is over: released, replaced, its creature or item gone, the world stopped. In C#, `GateHold.Ok` asks
-it, so it turns false when the Gate drops a hold, and `GateHold.Reason` says so.
+`KILN_ERR_NOT_FOUND` once it is over: released, replaced, its creature or item gone, the world stopped (`KILN_ERR_REVOKED`: its
+owner is gone). In C#, `GateHold.Ok` asks it, so it turns false when the Gate drops a hold or the mod unloads (a Task of the mod
+that still runs sees it end), and `GateHold.Reason` says so. It costs two lookups and allocates nothing: ask it each step, on any
+thread. The Gate drops holds in its turn, at the start of the world's step, so another thread can read true for the rest of it.
 
 `Gate.Write`, `Hold`, `Act` and `Begin`, `GateActions.Act` and `GateRaw` are called from the mod's callbacks or from the mod's
 own threads, Tasks and timers (since 1.0): off a callback the owner is the mod whose code calls. A `GateHold` and a
-`GateTransaction` keep the mod that made them for their later calls.
+`GateTransaction` stay the mod's that made them, whoever's code calls them later: a library's hold can be released inside the
+mod that uses the library. A Task that outlives its mod gets `Ok` false and `gate:revoked` from its next call; nothing is written.
 
 Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
 default they are):

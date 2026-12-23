@@ -135,8 +135,10 @@ internal sealed class KitGate : IGateBackend
                 var slot = SlotOf(gone);
                 if (!_beneath.TryGetValue(slot, out var under)) continue;
                 if (removal == (uint)GateRemoval.Keep) _beneath[slot] = under = _values.GetValueOrDefault(slot);
-                _values[slot] = Held(gone.Field, gone.Key, under);
-                if (!_holds.Any(h => SlotOf(h) == slot)) _beneath.Remove(slot);
+                var held = _holds.Any(h => SlotOf(h) == slot);
+                if (held || under.Type != GateNative.CvNone) _values[slot] = Held(gone.Field, gone.Key, under);
+                else _values.Remove(slot);  // the test never set it: unavailable again
+                if (!held) _beneath.Remove(slot);
             }
             _gone.Clear();
             // the holds asked since the last step, in order: each replaces the same mod's hold of its field and key (kiln.gate's

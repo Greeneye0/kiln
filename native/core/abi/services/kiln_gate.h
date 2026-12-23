@@ -331,7 +331,7 @@ typedef struct KilnGateApi {
     KilnResult(KILN_CALL* bind_foreign)(KilnOwner host, KilnStr loader, KilnStr package, KilnOwner* out);
     /* since 1.0: KILN_OK while the Gate holds this hold of the owner's (from hold() on, also while its key is away);
      * KILN_ERR_NOT_FOUND once it is over: released, replaced by a newer hold of the field, its thing gone, the world
-     * stopped. Any thread */
+     * stopped; KILN_ERR_REVOKED when the owner is gone. Any thread, cheap enough to ask each step */
     KilnResult(KILN_CALL* hold_status)(KilnOwner owner, KilnHandle hold);
 } KilnGateApi;
 

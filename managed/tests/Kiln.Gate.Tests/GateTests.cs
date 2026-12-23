@@ -96,10 +96,13 @@ internal sealed unsafe class FakeGate : IGateBackend
     }
 
     public readonly HashSet<ulong> Dropped = [];  // holds the Gate has ended itself (its thing gone, replaced, ...)
+    public readonly HashSet<ulong> Gone = [];     // owners whose mod unloaded
+    public Action? OnStatus;                      // what another thread does while the question is on its way
     public int HoldStatus(ulong owner, ulong handle)
     {
         LastOwner = owner;
-        return Dropped.Contains(handle) ? 2 : 0;
+        OnStatus?.Invoke();
+        return Gone.Contains(owner) ? 6 : Dropped.Contains(handle) ? 2 : 0;
     }
 
     public int Result(ulong ticket, out GateResult? result)
@@ -422,6 +425,51 @@ public sealed class GateTests : IDisposable
         Assert.True(mine.Release());
         Assert.False(mine.Ok);
         Assert.Null(mine.Reason);
+    }
+
+    // a Task that outlives its mod asks its hold in a loop: the Gate answers KILN_ERR_REVOKED, and the hold is over
+    [Fact]
+    public void AHoldOfAModThatUnloadedIsNotOk()
+    {
+        var hold = Gate.Hold(Health, GateKey.Of(new EntityId(4711)), GateHoldKind.Min, 5);
+        Assert.True(hold.Ok, hold.Reason);
+        _fake.Gone.Add(0x501);
+        Assert.False(hold.Ok);
+        Assert.Contains("unloaded", hold.Reason);
+        Assert.False(hold.Release());
+    }
+
+    // a library's hold ends inside the mod that calls the library: the Gate knows it by the mod that made it
+    [Fact]
+    public void AHoldAndATransactionStayTheirMakersInsideAnotherModsCode()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        using var txn = Gate.Begin();
+        Gate.TestOwner = 0x502;
+        Assert.True(txn.Write(Health, key, 2).Ok);
+        Assert.Equal(0x501ul, _fake.LastOwner);
+        Assert.True(txn.Commit().Ok);
+        Assert.Equal(0x501ul, _fake.LastOwner);
+        Assert.True(hold.Release());
+        Assert.Equal(0x501ul, _fake.LastOwner);
+    }
+
+    // the mod releases on one thread while another asks: its own release is no drop
+    [Fact]
+    public void AReleaseWhileAnotherThreadAsksIsNoDrop()
+    {
+        var hold = Gate.Hold(Health, GateKey.Of(new EntityId(4711)), GateHoldKind.Min, 5);
+        _fake.OnStatus = () =>
+        {
+            _fake.OnStatus = null;
+            Assert.True(hold.Release());
+            _fake.Dropped.Add(_fake.Released[^1].Handle);
+        };
+        Assert.False(hold.Ok);
+        Assert.Null(hold.Reason);
+        Assert.False(hold.Release());
+        Assert.Single(_fake.Released);
     }
 
     // 1.0: a hold says what it holds, so a mod needs no list of its own
