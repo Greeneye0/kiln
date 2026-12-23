@@ -101,7 +101,7 @@ What each field does on a model particle:
   `mesh`, `material`, `shader`, `blend`, `lit`, `faceCamera`, `align`, `stretch`, `depthFade` and `emissive`.
 
 **Axes.** Everything is in the effect's own space: y is the effect's up, and the whole effect turns with the rotation it is
-played with. A positive spin or orbit speed turns right-handed: counter-clockwise when you look down the axis from its tip. The
+played with. A positive spin or orbit speed turns clockwise when you look down the axis from its tip. The
 model turns about its own centre first, then moves on its orbit. The orbit moves the model but never turns it, so a sword
 that doesn't spin keeps facing the same way all the way round. An orbit's 0 degrees is the effect's x axis, flattened onto the orbit's plane, or the z axis
 when the orbit's axis is x.

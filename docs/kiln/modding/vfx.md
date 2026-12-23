@@ -79,7 +79,7 @@ in the effect's space (y is up):
 
 C#: `new ParticleBlock { Burst = 1, Lifetime = 8f, Size = 3f, Texture = "vfx/runes.png", Mesh = ParticleMesh.QuadXz, Spin = 45f, SpinAxis = Vector3.UnitY }`.
 
-A positive `spin` turns counter-clockwise seen from above. Without `spinAxis` a flat quad turns as it did before. A quad that faces the camera
+A positive `spin` turns clockwise seen from above. Without `spinAxis` a flat quad turns as it did before. A quad that faces the camera
 refuses `spinAxis`. It also works for a model particle ([model-presentation.md](model-presentation.md)), where the default is already up.
 
 ### Flat on the ground, or across a direction
@@ -106,7 +106,7 @@ new ParticleBlock { Rate = 4, Lifetime = 0.5f, Speed = 0f, Align = ParticleAlign
 new ParticleBlock { Burst = 1, Lifetime = 0.6f, Speed = 0f, Align = ParticleAlign.Ground, Size = Curve.Linear(1f, 7f), Texture = "vfx/ring.png" };
 ```
 
-Both show from either side. `spin` and `roll` turn the quad in its own plane (on the ground, a positive one turns counter-clockwise seen from
+Both show from either side. `spin` and `roll` turn the quad in its own plane (on the ground, a positive one turns clockwise seen from
 above). "Ground" is level: it doesn't follow a slope, so put it a few centimetres up and give it `depthFade` where it would cut into the
 terrain. Don't give these a `mesh`, `faceCamera` or `spinAxis`.
 
@@ -123,6 +123,8 @@ Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
 Vfx.Set(handle, "number0", 0.8f);      // your own: the particle code sees it at once
 ```
+All of these but `color` are floats, so write `2f` in C#: `Set("number0", 2)` sends a whole number, which is another type, and it is ignored.
+
 A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
 live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. Without a `maxCount` of its own a particle

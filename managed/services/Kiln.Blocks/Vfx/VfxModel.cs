@@ -144,7 +144,7 @@ public sealed record ParticleBlock
     /// <c>vfx.model_particle_motion</c>.</summary>
     public ParticleOrbit? Orbit { get; init; }
     /// <summary>The axis that <see cref="Spin"/> and <see cref="Roll"/> turn the particle about, in the effect's space (y is the effect's up). Any
-    /// length but zero. A positive angle turns right-handed: counter-clockwise, seen from the tip of the axis.
+    /// length but zero. A positive angle turns clockwise, seen from the tip of the axis.
     /// <para>With a <see cref="Model"/>: default up, (0, 1, 0). The model turns about its own centre first, then moves on its <see cref="Orbit"/>.
     /// Capability <c>vfx.model_particle_motion</c>.</para>
     /// <para>Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (<see cref="ParticleMesh.QuadXz"/>, or <see cref="FaceCamera"/>
@@ -159,7 +159,7 @@ public sealed record ParticleBlock
 
 /// <summary>A circle that a model particle moves around (since 0.2.0-dev.33.3): <see cref="ParticleBlock.Orbit"/>. The circle is centred on
 /// the particle's simulated path, so speed, gravity and drag still move it. The circle lies in the effect's space and turns with the effect.</summary>
-/// <param name="Axis">The circle's axis, in the effect's space. Any length but zero. A positive rate goes round right-handed: counter-clockwise,
+/// <param name="Axis">The circle's axis, in the effect's space. Any length but zero. A positive rate goes round clockwise,
 /// seen from the tip of the axis.</param>
 /// <param name="Radius">Metres from the path, 0 or more. Scales with the effect.</param>
 /// <param name="DegreesPerSecond">How fast the model goes round: a number, or <c>(min, max)</c> picked for each particle. A negative rate goes the
@@ -303,7 +303,7 @@ public enum ParticleAlign
     /// <summary>Its up points the way it moves on screen; <see cref="ParticleBlock.Stretch"/> lengthens it with speed.</summary>
     Velocity,
     /// <summary>Flat in the world, seen from above and below alike, whatever the camera and the effect's tilt. The picture's top points where the
-    /// effect does; <see cref="ParticleBlock.Spin"/> turns it counter-clockwise seen from above. Since 0.2.0-dev.33.28.</summary>
+    /// effect does; <see cref="ParticleBlock.Spin"/> turns it clockwise seen from above. Since 0.2.0-dev.33.28.</summary>
     Ground,
     /// <summary>Across a direction: <see cref="ParticleBlock.AlignAxis"/>, or the way the particle moves. Seen from both sides; the picture's top
     /// points up. A ring around a flier in a dive. Since 0.2.0-dev.33.28.</summary>
