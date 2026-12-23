@@ -44,7 +44,8 @@ internal static class PlayerSettingsSync
 
     // client role (main thread)
     private static volatile bool _dirty = true;
-    private static uint _sent;  // the hash of what went to this server; 0: nothing went
+    private static uint _sent;  // the hash of what went to this server (or could not: said once); 0: nothing went
+    private const int SendEvery = 12;  // steps, under half a second: a slider that is being dragged is a few messages, not one a step
 
     // server role (tick thread), by peer id
     private sealed class From(NetPeer peer, Dictionary<string, JsonElement> values)
@@ -96,7 +97,7 @@ internal static class PlayerSettingsSync
     {
         if (tick.Step % 25 == 0) ServerTick();
         // every ~10 s as well: values changed in code without Save() still go out
-        if (_dirty || tick.Step % 250 == 0) ClientTick();
+        if ((_dirty && tick.Step % SendEvery == 0) || tick.Step % 250 == 0) ClientTick();
     }
 
     // ------------------------------------------------------------------------------------------------- client ----
@@ -116,14 +117,20 @@ internal static class PlayerSettingsSync
         }
         catch (ArgumentException e)
         {
+            _sent = hash;  // too large for this connection: tried again when the values change, not every 10 s
             Log(LogLevel.Warn, $"player settings: cannot send to the server: {e.Message}");
             return;
         }
         _sent = hash;
         Log(LogLevel.Info, items.Count == 0
             ? "player settings: none to send to the server now"
-            : $"player settings sent to the server (their mods marked them for it): {string.Join("; ", items.Select(i => $"{i.Id} {i.Values}"))}");
+            : $"player settings sent to the server (their mods marked them for it): {Names(Config.All, items)}");
     }
+
+    /// <summary>For the player's own log: which entries went, never what is in them (players post their logs, and a text
+    /// entry holds what they typed).</summary>
+    internal static string Names(IReadOnlyList<ConfigFile> files, IEnumerable<Item> items) =>
+        string.Join("; ", items.Select(i => $"{i.Id}: {string.Join(", ", files.First(f => f.Id == i.Id).ServerReadPaths)}"));
 
     /// <summary>What goes to a server that has <paramref name="serverMods"/>: per config of one of those mods, the running
     /// values of its marked entries and nothing else.</summary>

@@ -37,11 +37,11 @@
       "writes": [
         {
           "what": "an NPC commanded (go home, reset, follow)",
-          "at": "native/services/creatures/creatures.cpp:127-133"
+          "at": "native/services/creatures/creatures.cpp:128-134"
         }
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:127-133"
+        "native/services/creatures/creatures.cpp:128-134"
       ],
       "confidence": "guess",
       "note": "NPC commands issued through the game's command functions"

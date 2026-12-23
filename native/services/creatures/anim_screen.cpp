@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (one screen's own graph numbers: written in kiln.world's Before stage on client_update_animation_graph_2, a client's animation only)
 // kiln.creatures: this screen's own creature graphs (graph_input_show / _hide / graph_screen_get, since 0.2.0-dev.33.28).
 //
 // A game client plays every creature's graph itself, by ClientAnimationGraphInput: the server's numbers and state, filled

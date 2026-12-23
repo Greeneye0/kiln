@@ -71,6 +71,7 @@ class Compiler:
         c = self.clips.get(ref)
         if c is None:
             raise self.err(f"{where}: no clip {ref!r} (this recipe has {', '.join(sorted(self.clips)) or 'none'})")
+        self.ground.update(c.get("groundSlots") or ())
         return c
 
     def float_input(self, name, where):
@@ -385,6 +386,7 @@ class Compiler:
         spec = self.spec
         self.warnings = []
         self.overlays = {}
+        self.ground = set()  # the slots the used clips' ground events look from
         states = spec.get("states") or {}
         if not states:
             raise self.err("no states")
@@ -408,6 +410,12 @@ class Compiler:
             if joint not in self.skeleton.index:
                 raise self.err(f"slot {slot}: joint {joint!r} is not in the skeleton")
             slots[SLOTS.index(slot)] = self.skeleton.index[joint]
+        # the game reads the first joint as "not set", and a ground event from a slot that is not set plays nothing (a graph
+        # without slots says nothing: a block's plain graph has none, its bodies' graphs have theirs)
+        for slot in sorted(self.ground, key=str) if slots else ():
+            if not (slot in SLOTS and slots.get(SLOTS.index(slot))):
+                self.warnings.append(f"a clip's \"ground\" event looks from slot {slot}, which this graph's \"slots\" do not set "
+                                     f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
         value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats, used=used)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},

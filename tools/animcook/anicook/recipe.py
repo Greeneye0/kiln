@@ -309,6 +309,8 @@ class Run:
             self.clips[name] = {"guid": guid, "duration": info["duration"], "loop": info["loop"], "rootMotion": rm is not None,
                                 "rootRotation": rot, "events": bool(seq_values), "skeleton": sk.guid}
             self.side["clips"][name] = dict(self.clips[name], frames=info["frames"], bytes=info["bytes"])
+            if any("ground" in e for e in events):
+                self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
             sources[name] = CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=seq_values)
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}

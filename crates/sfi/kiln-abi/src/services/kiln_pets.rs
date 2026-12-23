@@ -7,6 +7,7 @@ pub const KILN_PETS_MAX_HOSTILE_PAIRS: u32 = 256;
 pub const KILN_PETS_MAX_ROWS: u32 = 256;
 pub const KILN_PETS_SERVICE: &[u8] = b"kiln.pets\0";
 pub const KILN_PETS_VERSION: u32 = 1;
+pub const KILN_PET_BIND_LOOSE: i32 = 2;
 pub const KILN_PET_BIND_STAGING: i32 = 1;
 pub const KILN_PET_CLASS_ENEMY_AI: i32 = 2;
 pub const KILN_PET_CLASS_KNOWN: i32 = 128;

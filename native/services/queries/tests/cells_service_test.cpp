@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 
 static int g_checks = 0;
 #define CHECK(x)                                                              \
@@ -43,12 +44,14 @@ struct FakeWorld {
     int reads = 0;
 } server_world, client_world;
 float base_size = 0.5f;
-bool far_side_unloaded = false;
+bool far_side_unloaded = false, reader_broken = false;
+int heard_faults = 0;
 
 bool fake_read(const kq::ReadRequest* r, void* wrapper) {
     FakeWorld& w = wrapper == server_world.wrapper ? server_world : client_world;
     CHECK(wrapper == w.wrapper && r->level == 0 && r->count == 512 && r->dims[0] == 8 && r->dims[1] == 8 && r->dims[2] == 8);
     ++w.reads;
+    if (reader_broken) throw 1;  // the host's fault
     for (int z = 0; z < 8; ++z)
         for (int y = 0; y < 8; ++y)
             for (int x = 0; x < 8; ++x) {
@@ -149,6 +152,18 @@ void start_service() {
     caps.header = {sizeof caps, KILN_CAPS_VERSION};
     caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
         rows[std::string(name.ptr, name.len)] = {state, reason};
+        if (reason == KILN_CAP_REASON_FAULTED) {
+            ++heard_faults;
+            // who listens may ask about either world: no world's lock is held (asked from another thread, as a held lock answers it)
+            bool free = true;
+            std::thread([&] {
+                for (kq::Bound* b : {&kq::g_server, &kq::g_client}) {
+                    if (b->mutex.try_lock()) b->mutex.unlock();
+                    else free = false;
+                }
+            }).join();
+            CHECK(free);
+        }
         return KILN_OK;
     };
     world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
@@ -305,6 +320,17 @@ int main() {
     start_service();
     CHECK(table && !client_pre && rows.at("queries.cells").first == KILN_CAP_AVAILABLE);
     CHECK(ground(ground_request(KILN_WORLD_SERVER, 10, 9, 10)).ok == 1);
+
+    // the game's reader faults: both calls are off for good, it is said once, and the reader is not asked again
+    reader_broken = true;
+    kq::cells_world_closed(KILN_WORLD_SERVER);  // what was read is forgotten
+    ground(ground_request(KILN_WORLD_SERVER, 10, 9, 10), KILN_ERR_UNAVAILABLE);
+    CHECK(heard_faults == 1 && rows.at("queries.cells").first == KILN_CAP_UNAVAILABLE && rows.at("queries.cells").second == KILN_CAP_REASON_FAULTED);
+    reader_broken = false;
+    const int asked = server_world.reads;
+    ground(ground_request(KILN_WORLD_SERVER, 10, 9, 10), KILN_ERR_UNAVAILABLE);
+    cast(ball_request(KILN_WORLD_SERVER, 0.5, {8, 10, 10}, {14, 10, 10}), KILN_ERR_UNAVAILABLE);
+    CHECK(heard_faults == 1 && server_world.reads == asked);
 
     // a build without the voxel reader: no table, the row says why
     have_symbols = false;

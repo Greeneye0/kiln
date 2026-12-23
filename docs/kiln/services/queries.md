@@ -543,9 +543,11 @@ ground under a hoof (`Name`: `TerrainStone`, `WoodRough`) and `Queries.WaterDept
 exactly on the clip, give the clip a [`ground` event](../modding/animations.md#events-by-the-ground).
 
 The surface between cells is the camera's (`CameraCollisionPolicy.Closer` reads the same cells the same way): a cell's
-fill, smoothly between cell middles. It has not been compared with the drawn ground in the game. A ball's and a box's
-surface is sampled every 0.45 m or closer and stepped 0.25 m or less, so no half-metre block slips through; the cost
-grows with the shape and the length (a ball of 0.5 m over 6 m is about two thousand cell reads of the kept blocks).
+fill, smoothly between cell middles. It has not been compared with the drawn ground in the game. A building's block is
+solid right up to its faces, also one that stands alone. A ball's and a box's surface is sampled every 0.45 m or closer
+and stepped 0.25 m or less, so no building's block slips through; a spike of terrain one cell wide can. The cost grows
+with the shape and the length (a ball of 0.5 m over 6 m asks about two and a half thousand places of the kept blocks; a
+ball of 4 m over 64 m half a million, which is no question for every frame).
 
 **How.** Native table `kiln.queries.cells` v1 (`services/kiln_queries.h`), a second table of kiln.queries: it reads
 through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own

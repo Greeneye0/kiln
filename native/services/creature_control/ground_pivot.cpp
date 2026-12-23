@@ -150,7 +150,8 @@ uint32_t KILN_CALL moved_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     return 0;
 }
 
-void KILN_CALL stage(KilnGameSlice* slice, void* each) {
+template <KilnSliceEntityFn Each>
+void KILN_CALL stage(KilnGameSlice* slice, void*) {
     if (!has_turns.load(std::memory_order_acquire) || slice->world_kind != KILN_WORLD_SERVER || !slice->count ||
         !slice->entity_ids || slice->entity_stride < sizeof(KilnEntity) || slice->step != step || world_stopping(epoch))
         return;
@@ -165,7 +166,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void* each) {
         }
         if (i == slice->count) return;
     }
-    world->game_slice_iterate(slice, reinterpret_cast<KilnSliceEntityFn>(each), slice);
+    world->game_slice_iterate(slice, Each, slice);
 }
 
 int32_t find_slot(int32_t program, int32_t list, std::string_view name) {
@@ -240,12 +241,14 @@ bool ground_pivot_ready() {
     if (transform_slot < 0 || place_slot < 0 || last_slot < 0 || vector_slot < 0 || network_slot < 0)
         return refuse("the game's turning or moving step doesn't declare what Kiln needs");
     const struct {
-        int32_t program, stage;
-        KilnSliceEntityFn each;
-    } stages[] = {{turning, KILN_WRAP_BEFORE, &before_one}, {turning, KILN_WRAP_AFTER, &after_one}, {moved, KILN_WRAP_AFTER, &moved_one}};
+        int32_t program, when;
+        KilnWrapStageFn run;
+    } stages[] = {{turning, KILN_WRAP_BEFORE, &stage<&before_one>},
+                  {turning, KILN_WRAP_AFTER, &stage<&after_one>},
+                  {moved, KILN_WRAP_AFTER, &stage<&moved_one>}};
     for (size_t i = 0; i < std::size(stages); ++i)
-        if (world->game_program_wrap(g_owner, KILN_WORLD_SERVER, stages[i].program, stages[i].stage, 0, &stage,
-                                     reinterpret_cast<void*>(stages[i].each), &wraps[i]) != KILN_OK) {
+        if (world->game_program_wrap(g_owner, KILN_WORLD_SERVER, stages[i].program, stages[i].when, 0, stages[i].run, nullptr,
+                                     &wraps[i]) != KILN_OK) {
             wraps[i] = 0;
             return refuse("a stage on the game's turning or moving step was refused");
         }

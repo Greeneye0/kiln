@@ -68,7 +68,7 @@
         "Queries.GroundBelow"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:62",
         "managed/services/Kiln.Queries/Queries.cs:39-43",
         "native/services/queries/queries.cpp:102"
       ],
@@ -97,7 +97,7 @@
         "NpcPerception"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:56",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:63",
         "managed/services/Kiln.Queries/Queries.cs:58-92",
         "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
       ],
@@ -135,7 +135,7 @@
         "CropStageEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:59-65",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:66-72",
         "managed/services/Kiln.Queries/CropWorld.cs:55-70",
         "managed/services/Kiln.Queries/CropWorld.cs:102-114",
         "managed/services/Kiln.Queries/CropReads.cs:127-151",
@@ -176,7 +176,7 @@
         "VoxelSightOptions.SeeDoors"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:58-63",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:65-70",
         "managed/services/Kiln.Queries/Doors.cs:125-138",
         "managed/services/Kiln.Queries/Doors.cs:161-181",
         "managed/services/Kiln.Queries/DoorSight.cs:71-184",
