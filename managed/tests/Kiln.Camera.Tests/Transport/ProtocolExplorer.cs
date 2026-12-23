@@ -394,6 +394,9 @@ internal sealed class ProtocolExplorer
         "_tombstones", "_tombOrder",
         "Op", "Owner", "Lease", "Revision", "Request", "Done", "Serial", "RequestId", "Bytes", "FirstSentAt", "LastSentAt", "ParkedAt", "Retries",
         "EndBeforeAck", "Header", "ReceivedAt", "EstablishedBySerial", "DurationMs", "T0", "Authority", "AimToo",
+        // A push (Camera.Kick) has its own count and its own tokens, and no request, lease or heartbeat reads them. Nobody
+        // pushes here, so they stay as they began and are not in Key.
+        "_kickTokens", "_kickTokensAt", "_kicks", "_lastKick",
     ];
 
     static ProtocolExplorer()

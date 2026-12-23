@@ -44,6 +44,9 @@ public sealed unsafe class FindSequenceTests
         *(nint*)&table->Locomotion = never;
         *(nint*)&table->SequenceFrame = never;
         *(nint*)&table->SequenceChange = never;
+        *(nint*)&table->PoseInfo = never;
+        *(nint*)&table->PoseNumbers = never;
+        *(nint*)&table->Clock = never;
         return new AnimationTableScope(kiln, (nint)table);
     }
 

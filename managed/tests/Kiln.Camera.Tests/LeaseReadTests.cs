@@ -4,6 +4,7 @@
 // lease that is gone (ended, its mod unloaded) reads null at once, also for the unloaded mod's own late code. A late call
 // (ModContext.TryReader's rule, batch 6b) reads nothing, also of another mod's live lease.
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.CameraTransport;
 using Kiln.TestKit;
@@ -330,7 +331,8 @@ public sealed unsafe class LeaseReadTests
         // a kiln.camera older than 1.0 (an 88-byte table) has no read: null and empty, never a throw
         var header = (uint*)CameraNative.T;
         var size = header[0];
-        header[0] = (uint)sizeof(CameraNative.Table);
+        header[0] = (uint)Marshal.OffsetOf<CameraNative.Table>(nameof(CameraNative.Table.LeaseInfo));
+        Assert.Equal(88u, header[0]);
         try
         {
             Assert.Null(Camera.InfoOf(held.Result.Lease));

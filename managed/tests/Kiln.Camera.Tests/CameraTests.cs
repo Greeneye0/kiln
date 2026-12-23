@@ -357,7 +357,8 @@ public sealed class CameraTests
         kiln.Capabilities.Override("camera.local_aim", false, "switched off by the test");
         Assert.Equal("camera.local_aim",
             Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(Lens() with { InputPolicy = CameraInputPolicy.AimToo }))).Capability);
-        Assert.Equal(CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake | CameraCapability.LocalCloser,
+        Assert.Equal(CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake |
+            CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalKick | CameraCapability.LocalTilt,
             kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
         var plain = kiln.As(mod, () => Camera.SetLocal(Lens()));
         kiln.Step();
