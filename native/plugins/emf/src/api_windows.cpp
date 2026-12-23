@@ -425,7 +425,7 @@ bool KILN_CALL on_key(const KilnUiKey* k, void*) {
     std::vector<Pending> now;
     {
         std::lock_guard lock(g_win_mutex);
-        if (!g_win) return false;
+        if (!g_win || sync_consumer_locked()) return false;  // Kiln.Ui owns Esc and close_key while its screen draws the window
         if (k->vk != 0x1B && (!g_win->close_vk || k->vk != g_win->close_vk)) return false;
         close_locked(EMF_UI_BY_PLAYER, &now);
         set_open(false);
@@ -549,8 +549,11 @@ const emf::lua::WindowLookApi g_look_api{sizeof(emf::lua::WindowLookApi), 1, &lo
 uint32_t KILN_CALL service_generation() { return g_generation.load(std::memory_order_acquire); }
 
 void KILN_CALL service_claim(uint32_t on) {
-    g_consumer_until.store(on ? now_ms() + KILN_EMF_WINDOW_CLAIM_MS : 0, std::memory_order_release);
-    if (!on) g_generation.fetch_add(1, std::memory_order_release);  // the snapshot's `open` goes with it
+    const uint64_t now = now_ms();
+    const uint64_t next = on ? now + KILN_EMF_WINDOW_CLAIM_MS : 0;
+    const uint64_t prev = g_consumer_until.exchange(next, std::memory_order_acq_rel);
+    const bool was_on = prev != 0 && now <= prev;
+    if ((on != 0) != was_on) g_generation.fetch_add(1, std::memory_order_release);  // the snapshot's `open` moves with the claim
 }
 
 KilnResult KILN_CALL service_snapshot(KilnEmfWindowSnapshot* io) {

@@ -1005,12 +1005,39 @@ TEST_CASE("kiln.emf.window: without a claim, and when it runs out, the same wind
     CHECK(g_begins == 0);
     CHECK(g_capture == 0u);
     CHECK(Shot().s.open == 1u);
-    g_now += KILN_EMF_WINDOW_CLAIM_MS + 1;  // and goes away without a word
+    // while Kiln.Ui holds the claim, kiln-emf does not steal Esc or close_key (Kiln.Ui owns keyboard routing)
+    c.def.close_key = 'B';
+    REQUIRE(look_api()->update(&c.def, &c.more));
+    auto press = [](uint32_t vk) {
+        KilnUiKey k{};
+        k.vk = vk;
+        k.down = 1;
+        return g_key_fn(&k, nullptr);
+    };
+    CHECK_FALSE(press(0x1B));
+    CHECK_FALSE(press('B'));
+    CHECK(Shot().s.open == 1u);
+    // renewing an active claim does not bump generation; reclaiming after expiry does
+    const uint32_t gen_active = svc->generation();
+    g_now += 1000;
+    svc->claim(1);
+    CHECK(svc->generation() == gen_active);
+    g_now += KILN_EMF_WINDOW_CLAIM_MS + 1;  // claim runs out without a word
     frame();
     CHECK(g_begins == 1);
     CHECK(g_capture == 1u);
     CHECK(Shot().s.open == 0u);
-    CHECK(f.table.window_close("test.stable"));
+    const uint32_t gen_expired = svc->generation();
+    svc->claim(1);
+    CHECK(svc->generation() != gen_expired);
+    CHECK(Shot().s.open == 1u);
+    svc->claim(0);
+    // once unclaimed, kiln-emf's plain window handles close_key again
+    CHECK(press('B'));
+    f.step();
+    REQUIRE(g_seen.size() == 2u);
+    CHECK(g_seen[1].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[1].reason == EMF_UI_BY_PLAYER);
 }
 
 TEST_CASE("kiln.emf.window: a plain window is never the consumer's; a bad look definition is refused") {
