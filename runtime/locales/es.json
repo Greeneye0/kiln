@@ -874,7 +874,7 @@
     "apply": "Aplicar ({count})",
     "undo": "Deshacer",
     "saved_later": "(se guarda cuando hay un mundo en marcha)",
-    "all_defaults": "Todo a predeterminado",
+    "all_defaults": "Restablecer todo",
     "applied": {
       "one": "{count} cambio aplicado (se guarda cuando hay un mundo en marcha)",
       "other": "{count} cambios aplicados (se guardan cuando hay un mundo en marcha)"
@@ -1391,7 +1391,7 @@
     "status_up": "La lista crece hacia arriba",
     "status_note": "Los efectos positivos y negativos empiezan a la altura del borde inferior de los iconos de comida y crecen hacia arriba.",
     "reset_bar": "Restablecer barra",
-    "reset_all": "Restablecer barras",
+    "reset_all": "Restablecer todas",
     "apply": "Aplicar",
     "discard": "Descartar",
     "unavailable": "Aquí no se pueden cambiar las barras: {why}",
@@ -1432,7 +1432,7 @@
     },
     "inner": "Dentro de {outer}: se mueve y cambia de tamaño con él.",
     "bar_note": "Una barra se mueve en unidades enteras de la interfaz y conserva su tamaño. Ocultarla, ordenarla y cambiar sus colores se hace en la página HUD.",
-    "lost": "El editor del HUD se cerró: otro editor tomó la disposición.",
+    "lost": "El editor del HUD se cerró: otro editor tomó el control.",
     "apply_failed": "No se pudo aplicar la disposición del HUD.",
     "refused": {
       "busy": "Hay otro editor del HUD abierto.",
@@ -1803,7 +1803,7 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mapa entero",
-      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa completo: todo, una vez). Es una opción propia, guardada para este mundo y este personaje: vuelve cada vez que cargas aquí, con el modo creativo activado o no. Lo descubierto sigue descubierto para este personaje.",
+      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa entero: todo, una vez). Es una opción propia, guardada para este mundo y este personaje: vuelve cada vez que cargas aquí, con el modo creativo activado o no. Lo descubierto sigue descubierto para este personaje.",
       "needs_permission": "Revelar el mapa necesita el permiso creativo en este mundo (un administrador o el anfitrión) o el modo creativo activado.",
       "held_permission": "Revelar el mapa ({choice}) está guardado para este mundo, pero no se usa: ya no tienes el permiso creativo aquí.",
       "held_warning": "Confirma el aviso para usar la revelación del mapa guardada.",
@@ -2299,7 +2299,7 @@
       "toggle_keyboard": "Vuelo sí o no, teclado (despegue con tecla de vuelo)",
       "up": "Volar hacia arriba (con el vuelo activado por la tecla)",
       "down": "Volar hacia abajo (con el vuelo activado por la tecla)",
-      "sink": "Bajar volando con una herramienta de construcción en la mano (sin ella, desciende con la tecla de sigilo de tu juego)",
+      "sink": "Bajar volando con una herramienta de construcción en la mano (sin ella, lo hace la tecla de sigilo de tu juego)",
       "fast": "Volar más rápido con una herramienta de construcción en la mano (sin ella, lo hace la tecla de correr de tu juego)"
     },
     "toast": {
@@ -2329,7 +2329,7 @@
   "settingspage": {
     "hud": {
       "caption": "HUD",
-      "about": "Mueve, cambia de tamaño y oculta el HUD del juego y los paneles de tus mods en la página HUD.",
+      "about": "Mueve, redimensiona y oculta el HUD del juego y los paneles de tus mods en la página HUD.",
       "button": "Organizar el HUD"
     },
     "title": "Configuración",
