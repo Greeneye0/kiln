@@ -13,11 +13,11 @@
       "writes": [
         {
           "what": "item volume hooks (typed hooks)",
-          "at": "sigdb/symbols/server.d/items.json:1714"
+          "at": "sigdb/symbols/server.d/items.json:1722"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:1714"
+        "sigdb/symbols/server.d/items.json:1722"
       ],
       "confidence": "guess",
       "note": "typed hook sites for item volumes (dev28 06b); no Kiln code names the row"
