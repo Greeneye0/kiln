@@ -83,7 +83,7 @@ from pathlib import Path
 
 from kfc.archive import ResourceKey
 
-from . import cookpaths as CP, features as FT, material as MB, physics as PH, reuse as RU, shared as SH, steps as S, worn as W
+from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
@@ -461,24 +461,48 @@ def _json_list(file, key):
         return []
 
 
-def _make_models(k, t, plan):
+def _source_bytes(jobs):
+    """The size of the glTF files the model steps read, each once: what says whether helpers are worth starting."""
+    total = 0
+    for f in {f for args, _, _ in jobs for f in args[0]}:
+        try:
+            total += os.path.getsize(f)
+        except OSError:
+            pass  # the step that reads it says so
+    return total
+
+
+def _make_models(k, t, plan, jobs, say):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
-    Model steps of one mesh share it (cook/reuse.py)."""
-    shared = RU.Shared(x["model"][2] for x in plan if "model" in x)
-    for step in plan:
-        if "model" in step:
-            args, kwargs, mesh = step["model"]
-            made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
-            shared.used(mesh)
-            yield step, made
-        elif "visual" in step:
-            args, kwargs = step["visual"]
-            yield step, S.visual(k, t, *args, **kwargs)
-        else:
-            yield step, None
+    Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result."""
+    models = [x["model"] for x in plan if "model" in x]
+    shared = RU.Shared(mesh for _, _, mesh in models)
+    farm = pool.start(k, t, models, jobs, _source_bytes(models)) if models else None
+    n = 0
+    try:
+        for step in plan:
+            if "model" in step:
+                args, kwargs, mesh = step["model"]
+                if say and len(models) > 1:
+                    say(f"modelcook: model {n + 1} of {len(models)}")
+                made = farm.result(n) if farm else None
+                if made is None:
+                    made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                shared.used(mesh)
+                n += 1
+                yield step, made
+            elif "visual" in step:
+                args, kwargs = step["visual"]
+                yield step, S.visual(k, t, *args, **kwargs)
+            else:
+                yield step, None
+    finally:
+        if farm:
+            farm.close()
 
 
-def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
+def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None):
+    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress."""
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
@@ -600,7 +624,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     except Exception as e:
         unreadable = e
 
-    for step, made in _make_models(k, t, plan):
+    for step, made in _make_models(k, t, plan, jobs, say):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model step on a dedicated server
             generated, said = step["skipped"]
