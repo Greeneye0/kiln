@@ -26,6 +26,7 @@
 #include "kiln_game_enum.hpp"
 #include "mesh_glow.h"
 #include "mesh_glow_core.h"
+#include "model_colors.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_render.h"
 #include "services/kiln_world.h"
@@ -77,6 +78,8 @@ kiln::gate::functions::Subscription& upload_sub() {
     return *s;
 }
 std::atomic<bool> g_tap_installed{false};
+std::mutex g_tap_mu;  // the tap's installation (ensure_upload_tap)
+std::string g_tap_failed;
 
 // Lock-free cross-thread tables.
 LinkTable<kLinkCap> g_links;
@@ -184,8 +187,13 @@ bool call_mark_dirty(uintptr_t renderer, void* inst) {
 
 // ---- Render thread mid-hook: RenderInstanceData packer upload tap ----
 void on_instance_upload(const kiln::gate::functions::render::instanceUpload::tap_upload::Event& ev) {
-    if (g_uploads.empty_fast()) return;
+    const bool coloured = !kui::mcolor::instances_empty();
+    if (g_uploads.empty_fast() && !coloured) return;
     if (!ev.renderer || !ev.instanceData) return;
+    // model colours first: they write fields of the game's own, and need no patched shader
+    if (coloured)
+        kui::mcolor::on_upload(reinterpret_cast<uintptr_t>(ev.renderer), ev.index, static_cast<uint8_t*>(ev.instanceData));
+    if (g_uploads.empty_fast()) return;
     uint32_t off3 = 0, off4 = 0;
     if (!mesh_glow_shader_offsets(&off3, &off4)) return;
     const PackedGlow glow = g_uploads.lookup(reinterpret_cast<uintptr_t>(ev.renderer), ev.index);
@@ -418,27 +426,10 @@ bool ensure_types() {
 }
 
 bool ensure_tap() {
-    if (g_tap_installed.load(std::memory_order_acquire)) return true;
-    const KilnGateFunctionsApi* gf = gf_api();
-    namespace rgf = kiln::gate::functions::render;
-    if (!gf || !rgf::instanceUpload::tap_upload::is_resolved(gf) || !rgf::outlineInstance::is_resolved(gf) ||
-        !rgf::outlineMarkDirty::is_resolved(gf)) {
-        fail("kiln.gate.functions lacks render.instanceUpload / outlineInstance / outlineMarkDirty on this build");
-        return false;
-    }
-    auto sub = rgf::instanceUpload::tap_upload::observe<&on_instance_upload>(
-        gf, g_owner, /*priority=*/0, KILN_GF_SUB_CHECKED | KILN_GF_SUB_NO_CALLER, "ui/mesh_glow.InstanceUpload");
-    if (!sub) {
-        // A thread inside the 5 bytes (the render thread uploading) refuses one checked install try (matches outline.cpp).
-        if (++g_tap_tries >= 20) {
-            fail("installing the RenderInstanceData upload tap failed (" + std::to_string(static_cast<int>(sub.status())) + ")");
-        }
-        return false;
-    }
-    g_tap_tries = 0;
-    upload_sub() = std::move(sub);
-    g_tap_installed.store(true, std::memory_order_release);
-    return true;
+    std::string why;
+    if (kui::mglow::ensure_upload_tap(&why)) return true;
+    if (!why.empty()) fail(why);
+    return false;
 }
 
 bool wrap_one(const char* name, KilnWrapStageFn fn, KilnHandle* out) {
@@ -581,6 +572,39 @@ bool compute_available(std::string* why_out = nullptr) {
 }
 
 }  // namespace
+
+bool upload_tap_installed() { return g_tap_installed.load(std::memory_order_acquire); }
+
+bool ensure_upload_tap(std::string* why) {
+    why->clear();
+    if (g_tap_installed.load(std::memory_order_acquire)) return true;
+    std::lock_guard lk(g_tap_mu);
+    if (g_tap_installed.load(std::memory_order_acquire)) return true;
+    if (!g_tap_failed.empty()) {
+        *why = g_tap_failed;
+        return false;
+    }
+    const KilnGateFunctionsApi* gf = gf_api();
+    namespace rgf = kiln::gate::functions::render;
+    if (!gf || !rgf::instanceUpload::tap_upload::is_resolved(gf) || !rgf::outlineInstance::is_resolved(gf) ||
+        !rgf::outlineMarkDirty::is_resolved(gf)) {
+        *why = g_tap_failed = "kiln.gate.functions lacks render.instanceUpload / outlineInstance / outlineMarkDirty on this build";
+        return false;
+    }
+    auto sub = rgf::instanceUpload::tap_upload::observe<&on_instance_upload>(
+        gf, g_owner, /*priority=*/0, KILN_GF_SUB_CHECKED | KILN_GF_SUB_NO_CALLER, "ui/mesh_glow.InstanceUpload");
+    if (!sub) {
+        // A thread inside the 5 bytes (the render thread uploading) refuses one checked install try (matches outline.cpp).
+        if (++g_tap_tries >= 20)
+            *why = g_tap_failed =
+                "installing the RenderInstanceData upload tap failed (" + std::to_string(static_cast<int>(sub.status())) + ")";
+        return false;
+    }
+    g_tap_tries = 0;
+    upload_sub() = std::move(sub);
+    g_tap_installed.store(true, std::memory_order_release);
+    return true;
+}
 
 bool init() {
     if (g_api->side() != KILN_SIDE_CLIENT) return false;

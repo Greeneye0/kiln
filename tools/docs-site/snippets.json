@@ -381,7 +381,8 @@
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
       "5": { "wrap": "file" },
       "6": { "wrap": "method", "stubs": ["EntityId player"] },
-      "7": { "wrap": "members" }
+      "7": { "wrap": "members" },
+      "8": { "wrap": "members" }
     } },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
