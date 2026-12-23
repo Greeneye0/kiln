@@ -1132,108 +1132,113 @@ pub fn run_with_budget(
                         let _place = place.take();
                         let _peer = peer;
 
-                        // In background mode, each worker holds its own thread-local give_way::Background so that:
-                        // - locks taken by this worker do not ask itself off;
-                        // - asking for `data_root` or `install.path` stops every worker;
-                        // - asking for `job.folder` stops only this worker.
-                        let bg = if let Some(data_root) = data_root_opt {
-                            let mut held = match give_way::background(&[data_root, &install.path]) {
-                                Ok(Some(h)) => h,
-                                Ok(None) => {
-                                    w_stop.store(true, Ordering::SeqCst);
-                                    guard.finish(WorkerResult::AskedAll);
-                                    return;
-                                }
-                                Err(e) => {
-                                    w_stop.store(true, Ordering::SeqCst);
-                                    guard.finish(WorkerResult::Failed(e.into()));
-                                    return;
-                                }
-                            };
-                            match held.add(&job.folder) {
-                                Ok(true) => Some(held),
-                                Ok(false) => {
-                                    guard.finish(WorkerResult::AskedMod);
-                                    return;
-                                }
-                                Err(e) => {
-                                    w_stop.store(true, Ordering::SeqCst);
-                                    guard.finish(WorkerResult::Failed(e.into()));
-                                    return;
-                                }
-                            }
-                        } else {
-                            None
-                        };
-
-                        let asked_all = Cell::new(false);
-                        let asked_mod = Cell::new(false);
-                        let shared_used = Cell::new(false);
-                        let asked_at = Cell::new(None::<Instant>);
-                        let shared_at = Cell::new(Instant::now());
-
-                        let halt = || -> bool {
-                            if w_stop.load(Ordering::Relaxed) {
-                                return true;
-                            }
-                            if let Some(bg) = &bg
-                                && !asked_all.get()
-                                && !asked_mod.get()
-                                && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50))
-                            {
-                                asked_at.set(Some(Instant::now()));
-                                if let Some(which) = bg.wanted_place() {
-                                    if which == job.folder.as_path() {
-                                        asked_mod.set(true);
-                                    } else {
-                                        asked_all.set(true);
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> WorkerResult {
+                            // In background mode, each worker holds its own thread-local give_way::Background so that:
+                            // - locks taken by this worker do not ask itself off;
+                            // - asking for `data_root` or `install.path` stops every worker;
+                            // - asking for `job.folder` stops only this worker.
+                            let bg = if let Some(data_root) = data_root_opt {
+                                let mut held = match give_way::background(&[data_root, &install.path]) {
+                                    Ok(Some(h)) => h,
+                                    Ok(None) => {
                                         w_stop.store(true, Ordering::SeqCst);
+                                        return WorkerResult::AskedAll;
+                                    }
+                                    Err(e) => {
+                                        w_stop.store(true, Ordering::SeqCst);
+                                        return WorkerResult::Failed(e.into());
+                                    }
+                                };
+                                match held.add(&job.folder) {
+                                    Ok(true) => Some(held),
+                                    Ok(false) => {
+                                        return WorkerResult::AskedMod;
+                                    }
+                                    Err(e) => {
+                                        w_stop.store(true, Ordering::SeqCst);
+                                        return WorkerResult::Failed(e.into());
                                     }
                                 }
-                            }
-                            if asked_all.get() || asked_mod.get() {
-                                return true;
-                            }
-                            if gave_way && !shared_used.get() && shared_at.get().elapsed() >= Duration::from_secs(1) {
-                                shared_at.set(Instant::now());
-                                if refuse(job).is_some() {
-                                    shared_used.set(true);
-                                }
-                            }
-                            shared_used.get()
-                        };
+                            } else {
+                                None
+                            };
 
-                        let res = cook::cook_one_mod(
-                            install,
-                            job,
-                            w_build,
-                            w_installed,
-                            Ok(tools_version),
-                            refuse,
-                            &mut |j, line| cook_fn(j, w_low, line, &halt),
-                            &mut |line| {
-                                let _ = w_tx.send(WorkerMsg::Line(plan_idx, line.to_owned()));
-                            },
-                            &halt,
-                            gave_way,
-                        );
-                        match res {
-                            Ok(mod_cook) => guard.finish(WorkerResult::Cooked(mod_cook)),
-                            Err(e) if e.code == ErrorCode::Canceled => {
-                                if gave_way {
-                                    cook::clear_stub(job);
+                            let asked_all = Cell::new(false);
+                            let asked_mod = Cell::new(false);
+                            let shared_used = Cell::new(false);
+                            let asked_at = Cell::new(None::<Instant>);
+                            let shared_at = Cell::new(Instant::now());
+
+                            let halt = || -> bool {
+                                if w_stop.load(Ordering::Relaxed) {
+                                    return true;
                                 }
-                                if asked_all.get() {
-                                    guard.finish(WorkerResult::AskedAll);
-                                } else if asked_mod.get() || (gave_way && (shared_used.get() || !job.there())) {
-                                    guard.finish(WorkerResult::AskedMod);
-                                } else {
-                                    guard.finish(WorkerResult::Canceled);
+                                if let Some(bg) = &bg
+                                    && !asked_all.get()
+                                    && !asked_mod.get()
+                                    && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50))
+                                {
+                                    asked_at.set(Some(Instant::now()));
+                                    if let Some(which) = bg.wanted_place() {
+                                        if which == job.folder.as_path() {
+                                            asked_mod.set(true);
+                                        } else {
+                                            asked_all.set(true);
+                                            w_stop.store(true, Ordering::SeqCst);
+                                        }
+                                    }
+                                }
+                                if asked_all.get() || asked_mod.get() {
+                                    return true;
+                                }
+                                if gave_way && !shared_used.get() && shared_at.get().elapsed() >= Duration::from_secs(1) {
+                                    shared_at.set(Instant::now());
+                                    if refuse(job).is_some() {
+                                        shared_used.set(true);
+                                    }
+                                }
+                                shared_used.get()
+                            };
+
+                            let res = cook::cook_one_mod(
+                                install,
+                                job,
+                                w_build,
+                                w_installed,
+                                Ok(tools_version),
+                                refuse,
+                                &mut |j, line| cook_fn(j, w_low, line, &halt),
+                                &mut |line| {
+                                    let _ = w_tx.send(WorkerMsg::Line(plan_idx, line.to_owned()));
+                                },
+                                &halt,
+                                gave_way,
+                            );
+                            match res {
+                                Ok(mod_cook) => WorkerResult::Cooked(mod_cook),
+                                Err(e) if e.code == ErrorCode::Canceled => {
+                                    if gave_way {
+                                        cook::clear_stub(job);
+                                    }
+                                    if asked_all.get() {
+                                        WorkerResult::AskedAll
+                                    } else if asked_mod.get() || (gave_way && (shared_used.get() || !job.there())) {
+                                        WorkerResult::AskedMod
+                                    } else {
+                                        WorkerResult::Canceled
+                                    }
+                                }
+                                Err(e) => {
+                                    w_stop.store(true, Ordering::SeqCst);
+                                    WorkerResult::RecordFailed(e)
                                 }
                             }
-                            Err(e) => {
+                        }));
+                        match outcome {
+                            Ok(res) => guard.finish(res),
+                            Err(_) => {
                                 w_stop.store(true, Ordering::SeqCst);
-                                guard.finish(WorkerResult::RecordFailed(e));
+                                guard.finish(WorkerResult::Failed(Error::new(ErrorCode::Internal, "a cook worker panicked")));
                             }
                         }
                     });
