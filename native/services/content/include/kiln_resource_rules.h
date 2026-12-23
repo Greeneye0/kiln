@@ -43,8 +43,8 @@ extern "C" {
 
 /* One field edit: `size` bytes at `offset` of the bytes read() gave. `id` is the edit's own number (Overrides' claim
  * sequence): an edit keeps the place it took when it was first put, under the rules (put while no world runs) or over them
- * (put while one runs), for as long as its number is put again; every edit counts as made before the next world once a world
- * ends. */
+ * (put while one runs), for as long as its number is put again, a remove with KILN_RESOURCE_RULES_FORGET between included; every
+ * edit counts as made before the next world once a world ends. */
 typedef struct KilnResourceEdit { /* 24 bytes, align 8 */
     uint64_t id;
     uint32_t offset;
@@ -72,12 +72,13 @@ typedef struct KilnResourceRulesApi {
      *   KILN_OK: the game gets the edited bytes.
      *   KILN_ERR_NOT_FOUND: the resource is not served. KILN_ERR_UNAVAILABLE: as for read, or the process exits.
      *   KILN_ERR_INVALID_ARGUMENT: refused, nothing changed: an edit lies in a list a data rule replaced, a rule's list can't be
-     *   read (`why` names the list), or the game is served another block than the one the edits lie in.
+     *   read (`why` names the list), or an edit is new and the game is served another block than the one the edits lie in.
      *   KILN_ERR_INTERNAL: the game's memory did not take a write (the block is as it was), or kiln.assets did not take the
      *   override or serves another owner's bytes (`why` says). */
     KilnResult(KILN_CALL* put)(KilnOwner owner, const KilnAssetKey* key, const void* original, size_t len, const KilnResourceEdit* edits,
                                size_t count, char* why, size_t why_cap);
-    /* remove: `owner` holds no edit of `key` any more. In place: each edited byte gets the rule's value back, or the game's.
+    /* remove: `owner` holds no edit of `key` any more. In place: each edited byte gets the rule's value back, or the game's, also
+     *   under another mod's override that came while the world runs (the game's registries still hold the block under it).
      *   Served as an override: while a world runs and the rules lie on one of these puts, the resource is served without edits
      *   and with the rules until that world ends, then the override goes; else it goes now. FORGET: now in any case. */
     KilnResult(KILN_CALL* remove)(KilnOwner owner, const KilnAssetKey* key, uint32_t flags);

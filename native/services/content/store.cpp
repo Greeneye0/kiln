@@ -36,6 +36,7 @@ std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
+std::atomic<bool> g_packs_stale{false};            // a data pack's value was counted on an edit that is not there any more (store_packs_stale)
 std::atomic<StoreFlushFollower> g_follower{nullptr};  // resource_rules.cpp while an edited resource follows the rules (store_follow_flushes)
 std::atomic<uint64_t> g_fold_scope_seq{0};  // monotonic StoreFoldCacheScope id so cached folds never leak across scopes
 thread_local int t_fold_cache = 0;          // StoreFoldCacheScope nesting depth
@@ -977,6 +978,7 @@ std::vector<KilnOwner> store_owners() {
 uint32_t store_reset(bool revert, std::string* error) {
     std::lock_guard lock(g_mu);
     store_edits_settle();  // a field edit made in this world lies under the next one's rules
+    g_packs_stale.store(false, std::memory_order_release);
     ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     uint32_t n = 0;
@@ -1315,6 +1317,9 @@ bool store_edit(const std::vector<EditRange>& ranges, uintptr_t* failed, bool* d
                 if (const uintptr_t a = it->first + i; a >= r.addr && a < r.addr + r.n) covered |= 1u << (a - r.addr), under[i] = r.under[a - r.addr];
             if (std::memcmp(under, s.original, s.n) != 0) {
                 set_original(it->first, s, under);
+                // a data pack's "mul" or "add" was counted once, on what lay here when it went on (an evaluated layer counts itself again)
+                for (const Layer& l : s.layers)
+                    if (!l.eval && l.seq < kRegistrySeq && !is_standin_seq(l.seq)) g_packs_stale.store(true, std::memory_order_release);
                 if (const auto ev = g_evals.find({s.kind, s.id}); ev != g_evals.end())
                     for (uintptr_t other : ev->second)
                         if (other != it->first && dependent) *dependent = true;
@@ -1439,6 +1444,10 @@ void store_revert_range(uintptr_t addr, size_t size) {
 EditWork store_edit_work() {
     std::lock_guard lock(g_mu);
     return g_edit_work;
+}
+
+bool store_packs_stale(bool clear) {
+    return clear ? g_packs_stale.exchange(false, std::memory_order_acq_rel) : g_packs_stale.load(std::memory_order_acquire);
 }
 
 void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, const uint8_t* game) {

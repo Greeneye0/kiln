@@ -250,6 +250,7 @@ void apply_packs(bool reload) {
     PhaseTimer pt(PH_APPLY_PACKS);
     const auto t0 = std::chrono::steady_clock::now();
     g_apply_epoch.fetch_add(1);
+    store_packs_stale(true);
     std::vector<PackFile> files = discover_packs(&g_pack_sig);
     std::vector<std::string> skipped;
     {
@@ -600,7 +601,8 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
         reloaded.swap(g_reloaded);
     }
     const bool set_changed = g_filter_changed.exchange(false);
-    bool reapply = set_changed;
+    const bool stale = store_packs_stale();  // a field edit under a pack's value went: its "mul" or "add" is counted again
+    bool reapply = set_changed || stale;
     if (!reloaded.empty()) {
         // a mod's packs follow its load: a mod loaded again re-applies when it has packs now or had them in the last application
         std::string sig;
@@ -623,6 +625,7 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
     laps.lap(g_part_reload);
     if (reapply) {
         if (set_changed) LOGI("the set of loaded mods changed: re-applying data packs");
+        else if (stale) LOGI("a mod's change of a field that data packs change too went or changed: re-applying data packs");
         apply_packs(true);
     } else if (pack_scan_changed()) {
         LOGI("data pack files changed: re-applying");

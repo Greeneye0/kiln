@@ -466,6 +466,7 @@ void fresh() {
     g_refused.clear();
     g_api = nullptr;                    // no service: kiln.assets does not say which override came late, so edits are served as copies
     rr::g_late = &rr::late_by_assets;   // (the cases up to "edits in place"; in_place() switches)
+    rr::g_block = &rr::block_by_assets;
     store_settle_due(false);
 }
 size_t logged(const std::string& part) {
@@ -1135,13 +1136,24 @@ void a_put_holds_the_store_lock_briefly() {
 // ============================================================================================= edits in place ====
 // The game asks for a resource once per world and keeps the pointer, so these cases read through the pointer it got (g, the game's
 // block) and not through what is served later. On RR_TODAY's or the served copy's path (RR_COPY=1 in the environment) they fail:
-// that is the red run. Which overrides were put while the world runs is known here from the fake kiln.assets (Put.run).
+// that is the red run. Which overrides were put while the world runs, and whose a block is, is known here from the fake kiln.assets
+// (store.cpp store_resource_late, store_resource_block).
 bool late_here(const KilnAssetKey& k, bool next) {
     const auto it = g_res.find(keyb(k));
-    return !next && g_run && it != g_res.end() && !it->second.empty() && it->second.back().run == g_run;
+    if (next || !g_run || it == g_res.end() || it->second.empty()) return false;
+    return it->second.front().owner == kGame && it->second.back().run == g_run;  // a resource a mod made is never late
+}
+uint32_t block_here(const KilnAssetKey& k, uintptr_t p, size_t n) {
+    const auto it = g_res.find(keyb(k));
+    if (it == g_res.end() || it->second.empty()) return KILN_ASSETS_BLOCK_NONE;
+    const auto is = [&](const Put& x) { return reinterpret_cast<uintptr_t>(x.p) == p && x.n == n; };
+    if (it->second.back().owner != kGame && is(it->second.back())) return KILN_ASSETS_BLOCK_KILN;
+    for (const Put& x : it->second)
+        if (x.owner == kGame && is(x)) return KILN_ASSETS_BLOCK_GAME;
+    return KILN_ASSETS_BLOCK_NONE;
 }
 void in_place() {
-    if (!std::getenv("RR_COPY")) rr::g_late = &late_here;
+    if (!std::getenv("RR_COPY")) rr::g_late = &late_here, rr::g_block = &block_here;
 }
 std::vector<uint8_t> bytes_at(const uint8_t* p, size_t n = 64) { return std::vector<uint8_t>(p, p + n); }
 uintptr_t at(const uint8_t* p, size_t offset) { return reinterpret_cast<uintptr_t>(p) + offset; }
@@ -1426,10 +1438,26 @@ void overrides_early_and_late() {
     sees(view(o2), 99.f, 2, 150, "and holds the edit");
     world_start([&] { rule_scale(kRuleX, served(k2), 0, 2.f); });
     sees(view(o2), 198.f, 2, 150, "the next world reads theirs: x2 once, the edit");
+    world_stop();
+
+    // An override with the resource's own bytes over an edit made before it: the edit goes along, and out of the block it lay in.
+    const KilnAssetKey k3 = key_of(56);
+    const uint8_t* g3 = game(k3);
+    Edits e3(k3);
+    const uint64_t hp = edit(e3, 24, int32_t{150});
+    check(hp != 0, "edit: " + e3.why);
+    const std::vector<uint8_t> own = creature_bytes();
+    check(a_put(kOther, &k3, own.data(), own.size(), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "an override with the same bytes");
+    const uint8_t* o3 = served(k3);
+    world_start();
+    sees(view(o3), 10.f, 2, 150, "the world reads theirs: the edit is in");
+    check(bytes_at(g3) == games, "the game's own block has its bytes back");
+    give_back(e3, hp);
+    check(bytes_at(o3) == own, "given back: theirs, every byte");
 }
 
-// The block moved. At a world's start: the edits lie in the one served now. In the middle of a world: nothing is written to either,
-// one warning; what was given back meanwhile goes when the first one is served again.
+// The block moved: the game has the resource elsewhere, and the memory it lay in may be anything by now. At a world's start the edits
+// lie in the one served now. In the middle of a world a new edit is refused, with one warning, and what is given back is written nowhere.
 uint8_t* move_block(const KilnAssetKey& k) {
     uint8_t* p = alloc(64);
     const std::vector<uint8_t> b = creature_bytes();
@@ -1453,41 +1481,135 @@ void the_block_moved() {
     sees(view(second), 20.f, 2, 150, "at a world's start: laid in the block served now");
     check(bytes_at(g) == first_left, "nothing is written where it was");
 
-    Put& own = g_res[keyb(k)].front();
     const uint8_t* third = move_block(k);
+    const std::vector<uint8_t> second_left = bytes_at(second);
     const size_t writes = g_writes;
     check(edit(e, 4, 9.f) == 0, "while the world runs: a new edit is refused");
     check(e.why.find("another place") != std::string::npos, "and says why: " + e.why);
     give_back(e, hp);
     check(g_writes == writes && bytes_at(third) == games, "nothing is written to either block");
-    check(logged("nothing is written to either") == 1, "one warning");
-    own.p = const_cast<uint8_t*>(second);
-    const uint64_t speed = edit(e, 4, 9.f);
-    check(speed != 0, "the first block is served again: " + e.why);
-    View v = view(second);
-    sees(v, 20.f, 2, 100, "what was given back meanwhile is the game's again");
-    eq(v.speed, 9.f, "and the new edit is in");
+    check(logged("so none is put into either") == 1, "one warning");
+    std::vector<uint8_t> b = second_left;
+    store_pristine(at(second, 0), b.size(), b.data());
+    check(get<int32_t>(b.data(), 24) == 150, "and nothing is kept for memory that is not the resource's");
+    check(edit(e, 4, 9.f) != 0, "no edit is left in the old block: a new one goes where the game has it: " + e.why);
+    eq(view(third).speed, 9.f, "there");
+    check(bytes_at(second) == second_left, "not where it was");
 }
 
-// Another mod's override comes over the edits while the world runs, and goes: refused meanwhile, and the edits go on afterwards.
+// Another mod's override comes over the edits while the world runs, and goes. The game's registries hold the block under it all the
+// time: a new edit is refused meanwhile, one given back goes out of that block at once, and the others go on afterwards.
 void covered_for_a_while() {
     in_place();
     const KilnAssetKey k = key_of(51);
     const uint8_t* g = game(k);
     world_start([&] { rule_scale(kRuleX, g, 0, 2.f); });
+    const std::vector<uint8_t> games = creature_bytes();
     Edits e(k);
-    check(edit(e, 24, int32_t{150}) != 0, "edit: " + e.why);
+    const uint64_t damage = edit(e, 0, 7.f);
+    check(damage && edit(e, 24, int32_t{150}), "two edits: " + e.why);
     const std::vector<uint8_t> theirs = creature_bytes();
     check(a_put(kOther, &k, theirs.data(), theirs.size(), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "their override");
     const uint8_t* o = served(k);
     check(edit(e, 4, 9.f) == 0, "an edit while theirs takes precedence is refused");
-    check(bytes_at(o) == theirs, "their block is untouched");
+    give_back(e, damage);
+    sees(view(g), 20.f, 2, 150, "one given back goes out of the block the game holds: the rule's value");
     unload(kRuleX);
-    sees(view(g), 10.f, 2, 150, "a rule still goes from the block the game holds");
+    sees(view(g), 10.f, 2, 150, "a rule still goes from it");
     a_remove(kOther, &k);
+    check(bytes_at(o) == theirs, "their block was never touched");
     check(edit(e, 4, 9.f) != 0, "theirs gone: " + e.why);
     eq(view(g).speed, 9.f, "the edit is in the block the game holds");
-    eq(view(g).hp, 150, "and so is the first");
+    eq(view(g).hp, 150, "and so is the one from before");
+
+    check(a_put(kOther, &k, theirs.data(), theirs.size(), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "their override again");
+    while (!e.claims.empty()) give_back(e, e.claims.begin()->first);  // the mod unloads under it
+    check(bytes_at(g) == games, "the mod unloaded: the block the game holds is the game's, every byte");
+    check(rr::stats().records == 0 && g_pins.empty() && g_edit_game.empty() && g_slots.empty(), "and no bookkeeping");
+}
+
+// A data pack's "mul" is counted once, over what lies under the packs when they go on (gamedata_packs.cpp parse_leaf): when an edit made
+// before the world goes from there, the packs have to go on again (store_packs_stale; content.cpp's Pre does it).
+void a_pack_counts_again() {
+    in_place();
+    const KilnAssetKey k = key_of(57);
+    const uint8_t* g = game(k);
+    const auto packs = [&] {
+        store_packs_stale(true);
+        store_drop_owner(kRuleX);
+        for (const size_t offset : {size_t{0}, size_t{4}}) {
+            float below = get<float>(g, offset);
+            store_original(at(g, offset), 4, reinterpret_cast<uint8_t*>(&below));
+            rule_set(kRuleX, g, offset, below * 2.f);
+        }
+        flush();
+    };
+    Edits e(k);
+    const uint64_t damage = edit(e, 0, 7.f), value = edit(e, 36, 0.75f);
+    check(damage && value, "two edits before the world: " + e.why);
+    world_start([&] {
+        packs();
+        rule_scale(kRuleSpeed, g, 36, 2.f);  // as a registry's layer: evaluated, so it counts itself again
+    });
+    eq(view(g).damage, 14.f, "x2 of the edit");
+    eq(view(g).configs[0].second, 1.5f, "the evaluated x2 too");
+    const uint64_t speed = edit(e, 4, 9.f);
+    check(speed != 0 && !store_packs_stale(), "an edit over the packs asks for nothing: " + e.why);
+    give_back(e, speed);
+    check(!store_packs_stale(), "nor does it when it goes");
+    eq(view(g).speed, 3.f, "the pack's value is right as it stands");
+    give_back(e, value);
+    eq(view(g).configs[0].second, 1.f, "an evaluated layer is counted on the game's value at once");
+    check(!store_packs_stale(), "and asks for nothing");
+    give_back(e, damage);
+    check(store_packs_stale(), "one under them goes: they have to go on again");
+    packs();  // the next Pre
+    eq(view(g).damage, 20.f, "x2 of the game's value");
+    check(!store_packs_stale(), "once");
+}
+
+// The mod that made a resource registers it again (a hot reload: Overrides.Rebase drops the record and puts the same edits, with the
+// same numbers): each edit keeps its place under or over the rules, and the block a running world holds keeps them.
+void registered_again() {
+    in_place();
+    const KilnAssetKey k = key_of(58);
+    const std::vector<uint8_t> first = creature_bytes();
+    check(a_put(kOther, &k, first.data(), first.size(), KILN_ASSET_PUT_NEW) == KILN_OK, "a resource a mod made");
+    const uint8_t* was = served(k);
+    Edits e(k);
+    check(edit(e, 0, 7.f) != 0, "damage before the world: " + e.why);
+    world_start([&] {
+        rule_scale(kRuleX, was, 0, 2.f);
+        rule_scale(kRuleSpeed, was, 4, 2.f);
+    });
+    check(edit(e, 4, 9.f) != 0, "speed while it runs: " + e.why);
+    const auto again = [&] {
+        rr::table()->remove(kOverrides, &k, KILN_RESOURCE_RULES_FORGET);
+        check(first_read(e) == KILN_OK && serve(e) == KILN_OK, "put again: " + e.why);
+    };
+    again();  // another mod was loaded again: this one's bytes are the same
+    eq(view(was).damage, 14.f, "the edit made before the world is still what x2 works on");
+    eq(view(was).speed, 9.f, "and the other still lies over its rule");
+
+    std::vector<uint8_t> second = creature_bytes();
+    set<int32_t>(second.data(), 24, 300);
+    check(a_put(kOther, &k, second.data(), second.size(), KILN_ASSET_PUT_NEW) == KILN_OK, "registered with other bytes");
+    const uint8_t* now = served(k);
+    again();
+    sees(view(now), 7.f, 2, 300, "the edits lie in what it registers now");
+    eq(view(now).speed, 9.f, "both");
+    eq(view(was).damage, 14.f, "the world that runs holds the earlier block, with the edit under its rule");
+    eq(view(was).speed, 9.f, "and the one over it");
+    world_stop();
+
+    a_remove(kOther, &k);  // that mod unloads: Overrides tells "not served" from a refusal (its indexer does not throw then)
+    const uint64_t third = ++g_claim_seq;
+    e.claims[third] = {24, std::vector<uint8_t>(4)};
+    check(serve(e) == KILN_ERR_NOT_FOUND, "a new edit of a resource no mod registers now: not served");
+    e.claims.erase(third);
+    check(serve(e) == KILN_OK, "the earlier ones are held on: " + e.why);
+    while (!e.claims.empty()) give_back(e, e.claims.begin()->first);
+    check(bytes_at(now) == second, "given back: what it registered");
 }
 
 // A list of the resource that a rule replaced: an edit of an element is refused by the list's name, and one made before the rule is
@@ -1703,6 +1825,8 @@ const Case kCases[] = {
     {"in place: overrides early and late", overrides_early_and_late, true},
     {"in place: the block moved", the_block_moved, true},
     {"in place: covered for a while", covered_for_a_while, true},
+    {"in place: a pack counts again", a_pack_counts_again, true},
+    {"in place: registered again", registered_again, true},
     {"in place: lists", lists_in_place, true},
     {"in place: nothing left behind", nothing_left_behind, true},
     {"in place: a write that does not land", a_write_that_does_not_land, true},

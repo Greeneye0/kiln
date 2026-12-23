@@ -510,6 +510,10 @@ struct EditWork {  // what store_edit did since the start (tests count it)
     uint64_t ranges = 0, slots = 0, writes = 0;
 };
 EditWork store_edit_work();
+// An edit that lay under a data pack's value changed or went while the world runs. A pack's "mul" or "add" is counted once, when the
+// packs go on (packs.cpp, gamedata_packs.cpp parse_leaf), so it still holds the old edit: content.cpp applies the packs again at the
+// next Pre. clear: they go on now. Any thread.
+bool store_packs_stale(bool clear = false);
 // Kiln's code guards for an item's edited maxStackSize or itemLevelRange.maxLevel, as for a rule's (a raise given back later would cut
 // saved stacks or levels). offset: in the keen::ItemInfo; value and game: the edit's bytes and the game's.
 void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, const uint8_t* game);
