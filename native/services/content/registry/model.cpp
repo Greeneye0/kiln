@@ -36,13 +36,44 @@ std::string lc(std::string s) {
     return s;
 }
 
-std::string key_hex(const KilnAssetKey& k) {
-    uint8_t raw[24];
-    std::memcpy(raw, k.guid, 16);
-    for (int i = 0; i < 4; ++i) raw[16 + i] = static_cast<uint8_t>(k.type >> (8 * i));
-    for (int i = 0; i < 4; ++i) raw[20 + i] = static_cast<uint8_t>(k.part >> (8 * i));
-    return kiln::boot_view::hex_bytes(raw, sizeof raw);
+struct AssetKey {
+    uint8_t guid[16];
+    uint32_t type;
+    uint32_t part;
+    bool operator==(const AssetKey& o) const {
+        return type == o.type && part == o.part && std::memcmp(guid, o.guid, 16) == 0;
+    }
+};
+AssetKey asset_key(const KilnAssetKey& k) {
+    AssetKey a;
+    std::memcpy(a.guid, k.guid, 16);
+    a.type = k.type;
+    a.part = k.part;
+    return a;
 }
+struct AssetKeyHash {
+    size_t operator()(const AssetKey& a) const noexcept {
+        uint64_t h0 = 0, h1 = 0;
+        std::memcpy(&h0, a.guid, 8);
+        std::memcpy(&h1, a.guid + 8, 8);
+        uint64_t h = h0 ^ (h1 * 0x9e3779b97f4a7c15ull) ^ (static_cast<uint64_t>(a.type) << 32) ^ a.part;
+        h ^= h >> 30;
+        h *= 0xbf58476d1ce4e5b9ull;
+        h ^= h >> 27;
+        h *= 0x94d049bb133111ebull;
+        return static_cast<size_t>(h ^ (h >> 31));
+    }
+};
+struct ArrayKey {
+    AssetKey key;
+    std::string array;
+    bool operator==(const ArrayKey& o) const { return key == o.key && array == o.array; }
+};
+struct ArrayKeyHash {
+    size_t operator()(const ArrayKey& a) const noexcept {
+        return AssetKeyHash{}(a.key) ^ (std::hash<std::string>{}(a.array) * 0x9e3779b97f4a7c15ull);
+    }
+};
 
 const json* member_ci(const json& o, const std::string& name) {
     if (!o.is_object()) return nullptr;
@@ -147,6 +178,80 @@ bool jwalk(const json& root, const std::string& path, bool tmpl, json* out, std:
     return true;
 }
 
+// Non-copying variant of jwalk for paths without a "#*]" filter: returns a pointer into root, or nullptr + *why.
+const json* jwalk_ptr(const json& root, const std::string& path, bool tmpl, std::string* why) {
+    const json* cur = &root;
+    size_t i = 0;
+    bool first = true;
+    while (i < path.size()) {
+        if (path[i] == '.') {
+            ++i;
+            continue;
+        }
+        if (path[i] == '[') {
+            const size_t e = path.find(']', i);
+            if (e == std::string::npos) return *why = "\"[\" without \"]\" in " + path, nullptr;
+            const std::string in = path.substr(i + 1, e - i - 1);
+            if (!cur->is_array()) return *why = path.substr(0, i) + " is not a list", nullptr;
+            if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0])) && in.size() > 2 && in.compare(in.size() - 2, 2, "#*") == 0)
+                return nullptr;  // caller uses jwalk for filtered lists
+            if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0]))) {
+                const size_t h = in.find('#');
+                std::string want = in.substr(0, h);
+                if (const size_t ns = want.rfind("::"); ns != std::string::npos) want = want.substr(ns + 2);
+                char* nend = nullptr;
+                const unsigned long nth = h == std::string::npos ? 0 : std::strtoul(in.c_str() + h + 1, &nend, 10);
+                if (h != std::string::npos && (h + 1 == in.size() || !nend || *nend)) return *why = "\"[" + in + "]\": <Type>#<index>", nullptr;
+                const json* found = nullptr;
+                unsigned long seen = 0;
+                for (const auto& el : *cur) {
+                    if (!el.is_object() || !el.contains("$type") || !el["$type"].is_string()) continue;
+                    std::string t = el["$type"].get<std::string>();
+                    if (const size_t ns = t.rfind("::"); ns != std::string::npos) t = t.substr(ns + 2);
+                    if (lc(t) != lc(want) || seen++ != nth) continue;
+                    found = &el;
+                    break;
+                }
+                if (!found) return *why = path.substr(0, i) + " has no " + in, nullptr;
+                cur = found;
+                i = e + 1;
+                first = false;
+                continue;
+            }
+            char* end = nullptr;
+            const unsigned long n = std::strtoul(in.c_str(), &end, 10);
+            if (in.empty() || !end || *end) return *why = "\"[" + in + "]\": an index", nullptr;
+            if (n >= cur->size()) return *why = path.substr(0, i) + " has " + std::to_string(cur->size()) + " element(s), not " + in, nullptr;
+            cur = &(*cur)[n];
+            i = e + 1;
+            first = false;
+            continue;
+        }
+        size_t e = i;
+        while (e < path.size() && path[e] != '.' && path[e] != '[') ++e;
+        const std::string name = path.substr(i, e - i);
+        const json* next = member_ci(*cur, name);
+        if (!next && first && tmpl && cur->is_object()) {
+            const size_t h = name.find('#');
+            const std::string want = lc(name.substr(0, h));
+            const unsigned long nth = h == std::string::npos ? 0 : std::strtoul(name.c_str() + h + 1, nullptr, 10);
+            const json* comps = member_ci(*cur, "components");
+            unsigned long seen = 0;
+            if (comps && comps->is_array())
+                for (const auto& c : *comps)
+                    if (c.is_object() && c.contains("$type") && c["$type"].is_string() && lc(c["$type"].get<std::string>()) == want && seen++ == nth) {
+                        next = &c;
+                        break;
+                    }
+        }
+        if (!next) return *why = (path.substr(0, i).empty() ? std::string("the entry") : path.substr(0, i)) + " has no member " + name, nullptr;
+        cur = next;
+        i = e;
+        first = false;
+    }
+    return cur;
+}
+
 // A component kind's name compared the way the template view derives it (its type's last name in lower camel case over letters
 // and digits): letters and digits only, without case ("InventoryCraftingStock", "inventoryCraftingStock" -> "inventorycraftingstock").
 std::string kind_key(const std::string& name) {
@@ -214,26 +319,48 @@ class LiveSource final : public Source {
     }
     bool member(const Place& p, const std::string& path, json* out, std::string* why) override {
         rbytes::Node root;
-        const std::vector<rbytes::Node>* els = nullptr;
-        if (!root_of(p, &root, &els, why)) return false;
-        if (p.element >= 0) {
-            if (!els || static_cast<size_t>(p.element) >= els->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
-            root = (*els)[static_cast<size_t>(p.element)];
-        }
+        if (!place_node(p, &root, why)) return false;
         if (std::string m; raw_path(path, &m)) {
             const std::string* b = nullptr;
             return load(p.key, p.type, &b, why) && raw_member(b->data(), b->size(), root, m, out, why);
         }
-        // dev.32.2: "<list>[<Type>#*]" (every event of a kind): the list read typed (each variant {"$type": <qualified>, members...}),
-        // then jwalk's selector over it, so an element's rows read its members as a tree's do
+        // dev.32.2: "<list>[<Type>#*]" (every event of a kind): match variant headers first so non-matching events are never decoded
+        // to JSON; fall back to member_typed + jwalk only for non-variant lists
         if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
             const size_t open = path.rfind('[');
+            if (open == std::string::npos) return *why = path + ": missing [", false;
+            const std::string list_path = path.substr(0, open);
+            const std::string type_sel = path.substr(open + 1, path.size() - open - 4);
+            const int rc = rbytes::member_variants(root, list_path, type_sel, out, why);
+            if (rc == 1) return true;
+            if (rc == 0) return false;
             json list;
-            if (open == std::string::npos || !rbytes::member_typed(root, path.substr(0, open), &list, why)) return false;
-            if (!list.is_array()) return *why = path.substr(0, open) + " is not a list here", false;
+            if (!rbytes::member_typed(root, list_path, &list, why)) return false;
+            if (!list.is_array()) return *why = list_path + " is not a list here", false;
             return jwalk(list, path.substr(open), false, out, why);
         }
         return rbytes::member(root, path, out, why);
+    }
+    bool has_member(const Place& p, const std::string& path, std::string* why) override {
+        if ((path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) ||
+            (path.size() > std::strlen(kRawBytes) && path.compare(path.size() - std::strlen(kRawBytes), std::strlen(kRawBytes), kRawBytes) == 0)) {
+            json j;
+            return member(p, path, &j, why);
+        }
+        rbytes::Node root;
+        if (!place_node(p, &root, why)) return false;
+        return rbytes::has(root, path, why);
+    }
+    bool list_size(const Place& p, const std::string& path, size_t* n, std::string* why) override {
+        if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
+            json j;
+            if (!member(p, path, &j, why) || !j.is_array()) return false;
+            *n = j.size();
+            return true;
+        }
+        rbytes::Node root;
+        if (!place_node(p, &root, why)) return false;
+        return rbytes::list_size(root, path, n, why);
     }
     std::string digest() override { return released_ ? digest_ : view_.digest(); }
     void release() override {
@@ -241,7 +368,11 @@ class LiveSource final : public Source {
         digest_ = view_.digest();
         released_ = true;
         view_.release();
+        last_bytes_ = nullptr;
+        last_type_ = nullptr;
+        last_arr_ = nullptr;
         arrays_.clear();
+        types_.clear();
         bytes_.clear();
     }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read_; }
@@ -251,31 +382,70 @@ class LiveSource final : public Source {
     }
 
    private:
+    struct CachedType {
+        const void* ptr = nullptr;
+        size_t size = 0;
+        bool tmpl = false;
+    };
     bool load(const KilnAssetKey& key, const std::string& type, const std::string** b, std::string* why) {
         if (released_) return *why = "the model's reads are over", false;
-        const std::string k = key_hex(key);
-        if (const auto it = bytes_.find(k); it != bytes_.end()) return *b = &it->second, true;
+        const AssetKey k = asset_key(key);
+        if (last_bytes_ && k == last_key_) return *b = last_bytes_, true;
+        if (const auto it = bytes_.find(k); it != bytes_.end()) {
+            last_key_ = k, last_bytes_ = &it->second;
+            return *b = last_bytes_, true;
+        }
         std::string data, w;
         const KilnResult rc = view_.bytes(key, kMaxResource, &data, &w);
         if (rc != KILN_OK) return *why = w.empty() ? "the resource cannot be read" : w, false;
-        *b = &bytes_.emplace(k, std::move(data)).first->second;
+        auto& stored = bytes_.emplace(k, std::move(data)).first->second;
         read_.emplace_back(key, type);
-        return true;
+        last_key_ = k, last_bytes_ = &stored;
+        return *b = last_bytes_, true;
+    }
+    const CachedType* type_of(const std::string& type, std::string* why) {
+        if (last_type_ && type == last_type_name_) return last_type_;
+        if (const auto it = types_.find(type); it != types_.end()) {
+            last_type_name_ = type, last_type_ = &it->second;
+            return last_type_;
+        }
+        const void* ptr = nullptr;
+        size_t sz = 0;
+        if (!rbytes::root_type(type, &ptr, &sz, why)) return nullptr;
+        auto& stored = types_.emplace(type, CachedType{ptr, sz, type == "keen::ecs::TemplateResource"}).first->second;
+        last_type_name_ = type, last_type_ = &stored;
+        return last_type_;
     }
     bool root_of(const Place& p, rbytes::Node* root, const std::vector<rbytes::Node>** els, std::string* why) {
         const std::string* b = nullptr;
         if (!load(p.key, p.type, &b, why)) return false;
-        if (!rbytes::root(b->data(), b->size(), p.type, root, why)) return false;
+        const CachedType* ct = type_of(p.type, why);
+        if (!ct || !rbytes::root_with_type(b->data(), b->size(), ct->ptr, ct->size, ct->tmpl, p.type, root, why)) return false;
         *els = nullptr;
         if (p.array.empty()) return true;
-        const std::string ak = key_hex(p.key) + "|" + p.array;
-        auto it = arrays_.find(ak);
+        const AssetKey ak = asset_key(p.key);
+        if (last_arr_ && ak == last_arr_key_ && p.array == last_arr_name_) {
+            *els = last_arr_;
+            return true;
+        }
+        const ArrayKey full{ak, p.array};
+        auto it = arrays_.find(full);
         if (it == arrays_.end()) {
             std::vector<rbytes::Node> nodes;
             if (!rbytes::elements(*root, p.array, &nodes, why)) return false;
-            it = arrays_.emplace(ak, std::move(nodes)).first;
+            it = arrays_.emplace(full, std::move(nodes)).first;
         }
-        *els = &it->second;
+        last_arr_key_ = ak, last_arr_name_ = p.array, last_arr_ = &it->second;
+        *els = last_arr_;
+        return true;
+    }
+    bool place_node(const Place& p, rbytes::Node* root, std::string* why) {
+        const std::vector<rbytes::Node>* els = nullptr;
+        if (!root_of(p, root, &els, why)) return false;
+        if (p.element >= 0) {
+            if (!els || static_cast<size_t>(p.element) >= els->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
+            *root = (*els)[static_cast<size_t>(p.element)];
+        }
         return true;
     }
 
@@ -283,9 +453,17 @@ class LiveSource final : public Source {
     Lister list_;
     bool released_ = false;
     std::string digest_;
-    std::map<std::string, std::string> bytes_;                 // key -> the bytes (stable: never changed after insert)
-    std::map<std::string, std::vector<rbytes::Node>> arrays_;  // key|array -> its elements
-    std::vector<std::pair<KilnAssetKey, std::string>> read_;   // every key read, in order, with its type
+    std::unordered_map<AssetKey, std::string, AssetKeyHash> bytes_;             // key -> the bytes (pointer-stable)
+    std::unordered_map<std::string, CachedType> types_;                         // type name -> resolved gd::TType
+    std::unordered_map<ArrayKey, std::vector<rbytes::Node>, ArrayKeyHash> arrays_;  // (key, array) -> its elements
+    AssetKey last_key_{};
+    const std::string* last_bytes_ = nullptr;
+    std::string last_type_name_;
+    const CachedType* last_type_ = nullptr;
+    AssetKey last_arr_key_{};
+    std::string last_arr_name_;
+    const std::vector<rbytes::Node>* last_arr_ = nullptr;
+    std::vector<std::pair<KilnAssetKey, std::string>> read_;  // every key read, in order, with its type
 };
 
 // ---- decoded trees ----
@@ -321,12 +499,53 @@ class TreeSource final : public Source {
         if (path.empty()) return *out = *v, true;
         return jwalk(*v, path, tmpl, out, why);
     }
+    bool has_member(const Place& p, const std::string& path, std::string* why) override {
+        if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
+            json j;
+            return member(p, path, &j, why);
+        }
+        const json* v = nullptr;
+        if (!value_of(p, &v, why)) return false;
+        bool tmpl = p.type == "keen::ecs::TemplateResource";
+        json held;
+        if (p.element >= 0) {
+            const json* a = array_at(*v, p.array, &held);
+            if (!a || !a->is_array() || static_cast<size_t>(p.element) >= a->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
+            v = &(*a)[static_cast<size_t>(p.element)];
+            tmpl = false;
+        }
+        if (path.empty()) return true;
+        return jwalk_ptr(*v, path, tmpl, why) != nullptr;
+    }
+    bool list_size(const Place& p, const std::string& path, size_t* n, std::string* why) override {
+        if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
+            json j;
+            if (!member(p, path, &j, why) || !j.is_array()) return false;
+            *n = j.size();
+            return true;
+        }
+        const json* v = nullptr;
+        if (!value_of(p, &v, why)) return false;
+        bool tmpl = p.type == "keen::ecs::TemplateResource";
+        json held;
+        if (p.element >= 0) {
+            const json* a = array_at(*v, p.array, &held);
+            if (!a || !a->is_array() || static_cast<size_t>(p.element) >= a->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
+            v = &(*a)[static_cast<size_t>(p.element)];
+            tmpl = false;
+        }
+        const json* target = path.empty() ? v : jwalk_ptr(*v, path, tmpl, why);
+        if (!target || !target->is_array()) return false;
+        *n = target->size();
+        return true;
+    }
     std::string digest() override { return released_ ? digest_ : view_.digest(); }
     void release() override {
         if (released_) return;
         digest_ = view_.digest();
         released_ = true;
         view_.release();
+        last_val_ = nullptr;
         values_.clear();
     }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read_; }
@@ -340,12 +559,17 @@ class TreeSource final : public Source {
     static const json* array_at(const json& v, const std::string& array, json* held) {
         if (array.find('.') == std::string::npos) return member_ci(v, array);
         std::string why;
+        if (const json* p = jwalk_ptr(v, array, false, &why)) return p;
         return jwalk(v, array, false, held, &why) ? held : nullptr;
     }
     bool value_of(const Place& p, const json** v, std::string* why) {
         if (released_) return *why = "the model's reads are over", false;
-        const std::string k = key_hex(p.key);
-        if (const auto it = values_.find(k); it != values_.end()) return *v = &it->second, true;
+        const AssetKey k = asset_key(p.key);
+        if (last_val_ && k == last_key_) return *v = last_val_, true;
+        if (const auto it = values_.find(k); it != values_.end()) {
+            last_key_ = k, last_val_ = &it->second;
+            return *v = last_val_, true;
+        }
         const std::string q = bootview_query(p.key);
         std::string text, w;
         size_t cap = 1u << 16;
@@ -360,9 +584,10 @@ class TreeSource final : public Source {
             if (rc != KILN_OK) return *why = w.empty() ? "the view cannot read it" : w, false;
             json j = json::parse(text, nullptr, false);
             if (!j.is_object() || !j.contains("value")) return *why = "the view's answer holds no value", false;
-            *v = &values_.emplace(k, std::move(j["value"])).first->second;
+            auto& stored = values_.emplace(k, std::move(j["value"])).first->second;
             read_.emplace_back(p.key, p.type);
-            return true;
+            last_key_ = k, last_val_ = &stored;
+            return *v = last_val_, true;
         }
         return *why = "the resource's value kept growing while it was read", false;
     }
@@ -376,7 +601,9 @@ class TreeSource final : public Source {
     TreeLister list_;
     bool released_ = false;
     std::string digest_;
-    std::map<std::string, json> values_;
+    std::unordered_map<AssetKey, json, AssetKeyHash> values_;
+    AssetKey last_key_{};
+    const json* last_val_ = nullptr;
     std::vector<std::pair<KilnAssetKey, std::string>> read_;
 };
 
@@ -874,6 +1101,12 @@ void set_hook_values(HookValueFn fn) {
 struct Model::Impl {
     const map::RegMap& rm;
     const Schema& schema;
+    struct FieldCache {
+        bool decoded_marked = false;
+        std::vector<uint8_t> state;  // 0 = unread, 1 = value, 2 = failed
+        std::vector<std::optional<Value>> vals;
+        std::unordered_map<size_t, std::string> failed;
+    };
     struct Reg {
         bool built = false, failed = false, unavailable = false;
         std::string why;
@@ -883,6 +1116,7 @@ struct Model::Impl {
         std::unordered_map<std::string, size_t>* by_id = nullptr;  // the registry's ids in raws->ids (entries() sets it first)
         std::map<std::string, size_t> by_guid;
         std::map<uint32_t, size_t> by_num;
+        std::unordered_map<std::string, FieldCache> field_cache;
     };
     std::map<std::string, Reg> regs;
     bool reward_names_ready = false;
@@ -1022,9 +1256,8 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
             // creatures: only the templates that hold one of the source's components (an enemy's, an animal's behaviour)
             bool holds = s.with_component.empty();
             for (size_t c = 0; !holds && c < s.with_component.size(); ++c) {
-                json j;
                 std::string w;
-                holds = src_.member(p, s.with_component[c], &j, &w);
+                holds = src_.has_member(p, s.with_component[c], &w);
             }
             if (holds) places.push_back(p);
         }
@@ -1120,7 +1353,7 @@ const Entry* Model::find(const std::string& registry, const std::string& kiln_id
     return it == R.by_id->end() ? nullptr : &R.entries[it->second];
 }
 
-std::map<std::string, double> Model::balance_constants() {
+const std::map<std::string, double>& Model::balance_constants_ref() {
     if (d_->constants) return *d_->constants;
     d_->constants.emplace();
     std::string why;
@@ -1131,6 +1364,8 @@ std::map<std::string, double> Model::balance_constants() {
     return *d_->constants;
 }
 
+std::map<std::string, double> Model::balance_constants() { return balance_constants_ref(); }
+
 std::optional<Value> Model::value(const std::string& registry, size_t i, const std::string& field, std::string* why) {
     const RegistrySpec* rs = d_->schema.registry(registry);
     const FieldSpec* f = rs ? rs->field(field) : nullptr;
@@ -1138,19 +1373,42 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         *why = f->side + "-only: not on this side";
         return std::nullopt;  // not decoded, not a failed read, and no value cached on the opposite side
     }
-    const auto key = std::make_tuple(registry, i, field);
-    if (const auto it = d_->values.find(key); it != d_->values.end()) {
-        if (!it->second) *why = d_->failed[key];
-        return it->second;
+    auto& R = d_->regs[registry];
+    if (R.built && !R.failed && i < R.entries.size()) {
+        if (const auto fc = R.field_cache.find(field); fc != R.field_cache.end() && i < fc->second.state.size() && fc->second.state[i] != 0) {
+            if (fc->second.state[i] == 2) *why = fc->second.failed[i];
+            return fc->second.vals[i];
+        }
+    } else if (R.built) {
+        const auto key = std::make_tuple(registry, i, field);
+        if (const auto it = d_->values.find(key); it != d_->values.end()) {
+            if (!it->second) *why = d_->failed[key];
+            return it->second;
+        }
     }
+    const std::vector<Entry>* es = entries(registry, why);
     auto done = [&](std::optional<Value> v, const std::string& w) {
+        if (es && i < es->size()) {
+            auto& fc = R.field_cache[field];
+            if (!fc.decoded_marked) {
+                fc.decoded_marked = true;
+                d_->decoded.insert(registry + "." + field);
+            }
+            if (fc.state.size() < es->size()) {
+                fc.state.resize(es->size(), 0);
+                fc.vals.resize(es->size());
+            }
+            if (!v) fc.failed[i] = w, *why = w;
+            fc.state[i] = v ? 1 : 2;
+            fc.vals[i] = std::move(v);
+            return fc.vals[i];
+        }
+        const auto key = std::make_tuple(registry, i, field);
         if (!v) d_->failed[key] = w, *why = w;
         d_->decoded.insert(registry + "." + field);
         return d_->values.emplace(key, std::move(v)).first->second;
     };
-    const std::vector<Entry>* es = entries(registry, why);
     if (!es || i >= es->size()) return done(std::nullopt, es ? "no such entry" : *why);
-    const auto& R = d_->regs[registry];
     if (!f || !R.map) return done(std::nullopt, registry + "." + field + " is not in the schema");
     const auto row = R.map->rows.find(field);
     if (row == R.map->rows.end()) return done(std::nullopt, registry + "." + field + " has no regmap row");
@@ -1248,8 +1506,9 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         for (size_t o : L[i]) ids.push_back(Value::text((*es)[o].id));
         return done(Value::of_list(std::move(ids)), "");
     }
+    const bool is_hooks = R.src && R.src->kind == map::EntryKind::Hooks;
     MemberFn get = [&](const std::string& path, json* out, std::string* w) { return src_.member(place, path, out, w); };
-    if (R.src && R.src->kind == map::EntryKind::Hooks)
+    if (is_hooks)
         get = [](const std::string& path, json* out, std::string* w) {
             std::lock_guard lk(g_hooks_mu);
             if (!g_hooks) return *w = "Kiln's hooks of the game's code are not here", false;
@@ -1261,39 +1520,43 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     // by the entry's program in its own read below (as this check, it read "<configs>.program": every buff null)
     if (R.src && R.src->kind == map::EntryKind::Array && row->second.conv == "impactConfig" && !row->second.config.empty() &&
         row->second.config != kShownConfig && row->second.config != kProgramConfig && !row->second.paths.empty()) {
-        json j;
         std::string w;
-        if (!get(row->second.paths[0] + "." + config_path(row->second.config), &j, &w)) return done(Value{}, "");
+        if (!src_.has_member(place, row->second.paths[0] + "." + config_path(row->second.config), &w)) return done(Value{}, "");
     }
     // A creature without the component a field lives in has no value of it: null, never an error or a note (most creatures
     // have no size of their own, only enemies have an arsenal); a live edit of it is refused for that entry.
     if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && row->second.conv != "hasComponent" &&
         !row->second.paths.empty()) {
         const std::string& p0 = row->second.paths[0];
-        json j;
         std::string w;
-        if (!get(p0.substr(0, p0.find_first_of(".[")), &j, &w)) return done(Value{}, "");
+        if (!src_.has_member(place, p0.substr(0, p0.find_first_of(".[")), &w)) return done(Value{}, "");
         // dev.32 J1c (impacts.radius): a list that holds no element of the variant the path selects (an impact shaped as a box
         // has no sphere) has none of the value either; a list that is not there stays an error
         if (const size_t sel = p0.rfind('#'); sel != std::string::npos)
-            if (const size_t open = p0.rfind('[', sel); open != std::string::npos && open > 0 && !get(p0, &j, &w) &&
-                                                          get(p0.substr(0, open), &j, &w) && j.is_array())
-                return done(Value{}, "");
+            if (const size_t open = p0.rfind('[', sel); open != std::string::npos && open > 0) {
+                size_t len = 0;
+                if (!src_.has_member(place, p0, &w) && src_.list_size(place, p0.substr(0, open), &len, &w))
+                    return done(Value{}, "");
+            }
     }
     // spells-registry-builder (32.37, items.ability): a row into one element of a list ("sequences[0].sequence") of an entry whose
     // list is shorter (an item that plays no sequence) has none of the value: null, never a note per entry; a list that is not
-    // there stays an error
+    // there stays an error. Checking list_size directly avoids both decoding p0 twice and decoding the entire list to JSON.
     if (R.src && !row->second.paths.empty()) {
         const std::string& p0 = row->second.paths[0];
         const size_t open = p0.find('['), close = open == std::string::npos ? open : p0.find(']', open);
         if (open != std::string::npos && open > 0 && close != std::string::npos && close > open + 1 &&
             std::all_of(p0.begin() + static_cast<std::ptrdiff_t>(open) + 1, p0.begin() + static_cast<std::ptrdiff_t>(close),
                         [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; })) {
-            json j;
+            const unsigned long idx = std::stoul(p0.substr(open + 1, close - open - 1));
             std::string w;
-            if (!get(p0, &j, &w) && get(p0.substr(0, open), &j, &w) && j.is_array() &&
-                j.size() <= std::stoul(p0.substr(open + 1, close - open - 1)))
-                return done(Value{}, "");
+            size_t len = 0;
+            if (!is_hooks) {
+                if (src_.list_size(place, p0.substr(0, open), &len, &w) && len <= idx) return done(Value{}, "");
+            } else {
+                json j;
+                if (!get(p0, &j, &w) && get(p0.substr(0, open), &j, &w) && j.is_array() && j.size() <= idx) return done(Value{}, "");
+            }
         }
     }
     RefFn refs = [this](const std::string& reg, const std::string& guid, uint32_t num) -> std::optional<std::string> {
@@ -1310,7 +1573,22 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         d_->note(reg + ": a reference names no entry (" + (guid.empty() ? std::to_string(num) : guid) + "): read as none");
         return std::nullopt;
     };
-    const auto constants = registry == "balance" && field.rfind("gear.", 0) == 0 ? std::map<std::string, double>() : balance_constants();
+    static const std::map<std::string, double> kNoConstants;
+    const std::map<std::string, double>& constants = registry == "balance" && field.rfind("gear.", 0) == 0 ? kNoConstants : balance_constants_ref();
+    if (!is_hooks && row->second.conv == "hasComponent") {
+        if (row->second.paths.empty()) return done(std::nullopt, registry + "." + field + " of " + (*es)[i].id + ": the row has no path");
+        std::string w;
+        return done(Value::boolean(src_.has_member(place, row->second.paths[0], &w)), "");
+    }
+    if (!is_hooks && row->second.conv == "component") {
+        for (const std::string& p : row->second.paths) {
+            std::string w;
+            if (!src_.has_member(place, p, &w)) continue;
+            for (const auto& [k, v] : row->second.values)
+                if (v == p) return done(Value::text(k), "");
+        }
+        return done(std::nullopt, registry + "." + field + " of " + (*es)[i].id + ": the entry holds none of the row's components");
+    }
     std::string w;
     auto v = decode(*R.map, row->second, *f, get, refs, constants, &w, d_->rm.side);
     if (!v) *why = registry + "." + field + " of " + (*es)[i].id + ": " + w;
@@ -1452,19 +1730,34 @@ void Model::fill(const Need& requested, BaseModel* out) {
         // fields an entry has no value of (an item without a cost or an armor value): one note per field with the count and the
         // first entry's reason, never one per entry (31.18 logged 34,207 such lines at a start with registry content); out of
         // the entries the field was read for: every entry for `fields`, else only the entries read whole
+        std::vector<std::string> active_fields;
+        active_fields.reserve(fields.size());
+        for (const std::string& fn : fields) {
+            const FieldSpec* fs = rs->field(fn);
+            if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
+                active_fields.push_back(fn);
+        }
+        std::vector<std::string> all_active_fields;
+        if (whole != need.whole.end() && !whole->second.empty()) {
+            std::set<std::string> all_set = fields;
+            for (const auto& [fn, f] : rs->fields)
+                if (fn.find("[]") == std::string::npos) all_set.insert(fn);
+            for (const std::string& fn : all_set) {
+                const FieldSpec* fs = rs->field(fn);
+                if (fs && fs->name.find("[]") == std::string::npos && side_available(fs->side, d_->rm.side))
+                    all_active_fields.push_back(fn);
+            }
+        }
         std::map<std::string, std::pair<size_t, std::string>> missing;
         size_t read_whole = 0;
+        dst.reserve(es->size());
         for (size_t i = 0; i < es->size(); ++i) {
             BaseModel::Entry e;
             e.id = (*es)[i].id;
-            std::set<std::string> want = fields;
-            if (whole != need.whole.end() && whole->second.count(e.id)) {
-                ++read_whole;
-                for (const auto& [fn, f] : rs->fields)
-                    if (fn.find("[]") == std::string::npos) want.insert(fn);
-            }
+            const bool is_whole = whole != need.whole.end() && whole->second.count(e.id);
+            if (is_whole) ++read_whole;
+            const std::vector<std::string>& want = is_whole ? all_active_fields : active_fields;
             for (const std::string& fn : want) {
-                if (!rs->field(fn) || rs->field(fn)->name.find("[]") != std::string::npos || !side_available(rs->field(fn)->side, d_->rm.side)) continue;
                 std::string w;
                 if (auto v = value(reg, i, fn, &w)) {
                     e.fields[fn] = std::move(*v);
@@ -1548,8 +1841,7 @@ void Model::fill(const Need& requested, BaseModel* out) {
                 if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
                     for (const auto& [trait, comps] : rit->second.entries.trait_components)
                         for (const std::string& c : comps) {
-                            json j;
-                            if (src_.member((*es)[i].place, c, &j, &w)) {
+                            if (src_.has_member((*es)[i].place, c, &w)) {
                                 e.traits.insert(trait);
                                 break;
                             }

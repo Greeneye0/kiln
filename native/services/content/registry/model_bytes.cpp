@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <string_view>
 
 #include "../gamedata.h"
 #include "../resource_read.h"
@@ -102,6 +103,221 @@ bool contains(const Node& root, uintptr_t address, size_t count) {
 }
 nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed = false, Budget* b = nullptr);
 
+bool same_ci(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
+        if (x != y) return false;
+    }
+    return true;
+}
+
+const gd::TField* field_sv(const gd::TType* t, std::string_view name) {
+    for (const gd::TField& f : t->fields)
+        if (f.name == name) return &f;
+    for (const gd::TField& f : t->fields)
+        if (same_ci(f.name, name)) return &f;
+    return nullptr;
+}
+
+bool parse_hex_u32(std::string_view s, uint32_t* out) {
+    if (s.size() < 3 || s[0] != '0' || (s[1] != 'x' && s[1] != 'X')) return false;
+    uint64_t v = 0;
+    for (size_t i = 2; i < s.size(); ++i) {
+        const char c = s[i];
+        uint32_t d = 0;
+        if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
+        else return false;
+        v = (v << 4) | d;
+        if (v > 0xFFFFFFFFull) return false;
+    }
+    *out = static_cast<uint32_t>(v);
+    return true;
+}
+
+gd::Node deref_fast(gd::Node n) {
+    for (int i = 0; i < 6 && n.t; ++i) {
+        if (n.t->kind == gd::K_TYPEDEF) {
+            n.t = n.t->resolved();
+            continue;
+        }
+        if (n.t->kind == gd::K_BLOBVAR) {
+            uint32_t h = 0, sz = 0;
+            uintptr_t d = 0;
+            if (!gd::blob_variant(n.addr, &h, &d, &sz) || !h) return gd::Node{};
+            const gd::TType* vt = gd::type_hash(h);
+            n = gd::Node{vt ? vt->resolved() : nullptr, d};
+            continue;
+        }
+        if (n.t->kind == gd::K_BLOBOPT) {
+            int32_t rel = 0;
+            if (!gd::read_resource_bytes(n.addr, &rel, 4) || !rel) return gd::Node{};
+            const gd::TType* in = n.t->inner();
+            n = gd::Node{in ? in->resolved() : nullptr, n.addr + static_cast<intptr_t>(rel)};
+            continue;
+        }
+        break;
+    }
+    return n;
+}
+
+// Fast path for a plain dotted path (no '[', no '#'): walks reflected structs, template components and 0x configs without
+// allocating path tokens, resolve states or vectors. Returns 1 = resolved (*out set; out->t == nullptr for an absent 0x config,
+// matching gd::resolve's add_configs), 0 = absent, -1 = caller should fall back to gd::resolve.
+int resolve_simple(const Node& at, const std::string& path, gd::Node* out) {
+    if (path.empty() || path.find('[') != std::string::npos || path.find('#') != std::string::npos) return -1;
+    gd::Node cur = node_of(at);
+    bool in_config = false;
+    uintptr_t config_addr = 0;
+    bool first = true;
+    size_t pos = 0;
+    while (pos < path.size()) {
+        if (path[pos] == '.') {
+            ++pos;
+            continue;
+        }
+        size_t end = path.find('.', pos);
+        if (end == std::string::npos) end = path.size();
+        const std::string_view seg(path.data() + pos, end - pos);
+        pos = end;
+
+        const gd::Node n = deref_fast(cur);
+        if (!n.t) return 0;
+        if (first && at.tmpl && !field_sv(n.t, seg)) {
+            const gd::TField* comps = field_sv(n.t, "components");
+            if (!comps) return -1;
+            const gd::TType* ct = comps->type() ? comps->type()->resolved() : nullptr;
+            if (!ct || ct->kind != gd::K_BLOBARRAY) return -1;
+            const gd::TType* el = ct->inner() ? ct->inner()->resolved() : nullptr;
+            if (!el || el->kind != gd::K_BLOBVAR) return -1;
+            uintptr_t d = 0;
+            uint32_t c = 0;
+            if (!gd::blob_array(n.addr + comps->offset, &d, &c)) return 0;
+            const uint32_t es = el->size ? el->size : 12;
+            const uint32_t lim = std::min(c, 100000u);
+            if (c && !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)) return 0;
+            bool found = false;
+            for (uint32_t i = 0; i < lim; ++i) {
+                const uintptr_t ea = d + static_cast<uintptr_t>(i) * es;
+                uint32_t h = 0, sz = 0;
+                uintptr_t vd = 0;
+                if (!gd::blob_variant(ea, &h, &vd, &sz) || !h) continue;
+                const gd::TType* vt = gd::type_hash(h);
+                if (vt && same_ci(vt->brief, seg)) {
+                    cur = gd::Node{el, ea};
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return 0;
+            first = false;
+            continue;
+        }
+        if (n.t->name == "keen::impact::Configurations" && !field_sv(n.t, seg)) {
+            uint32_t want_id = 0;
+            if (!parse_hex_u32(seg, &want_id)) return -1;
+            gd::Node last{};
+            bool found = false;
+            for (const char* arr : {"simple", "scaled"}) {
+                const gd::TField* af = field_sv(n.t, arr);
+                if (!af) continue;
+                const gd::TType* art = af->type() ? af->type()->resolved() : nullptr;
+                if (!art || art->kind != gd::K_BLOBARRAY) continue;
+                const gd::TType* el = art->inner() ? art->inner()->resolved() : nullptr;
+                if (!el) continue;
+                uintptr_t d = 0;
+                uint32_t c = 0;
+                if (!gd::blob_array(n.addr + af->offset, &d, &c)) continue;
+                const uint32_t es = el->size ? el->size : 12;
+                const uint32_t lim = std::min(c, 100000u);
+                if (c && !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)) continue;
+                for (uint32_t i = 0; i < lim; ++i) {
+                    const gd::Node cn = deref_fast(gd::Node{el, d + static_cast<uintptr_t>(i) * es});
+                    if (!cn.t) continue;
+                    const gd::TField* idf = field_sv(cn.t, "configId");
+                    uint32_t id = 0;
+                    if (idf) gd::read_resource_bytes(cn.addr + idf->offset, &id, 4);
+                    if (id == want_id) last = cn, found = true;
+                }
+            }
+            if (!found) {
+                *out = gd::Node{};
+                return 1;  // absent 0x config: gd::resolve returns an add_configs entry with node.t == nullptr (json null)
+            }
+            cur = last;
+            in_config = true;
+            config_addr = last.addr;
+            first = false;
+            continue;
+        }
+        if (n.t->kind != gd::K_STRUCT) return 0;
+        const gd::TField* f = field_sv(n.t, seg);
+        if (!f) return 0;
+        cur = gd::Node{f->type(), n.addr + f->offset};
+        first = false;
+    }
+    if (first) return -1;
+    gd::Node n = deref_fast(cur);
+    if (!n.t) return 0;
+    if (in_config && n.t->kind == gd::K_STRUCT && config_addr == n.addr) {
+        if (const gd::TField* v = field_sv(n.t, "value")) n = gd::Node{v->type(), n.addr + v->offset};
+    }
+    *out = n;
+    return 1;
+}
+
+// Direct leaf decode to nlohmann::json (avoiding the intermediate gjson/ordered_json + plain() copy on every scalar).
+nlohmann::json leaf_plain(const Field& f, const uint8_t* b, Budget* budget) {
+    const KilnContentValue v = decode(f, b);
+    switch (f.vt) {
+        case KILN_CV_BOOL: {
+            const bool val = v.i != 0;
+            return take(budget, val ? 4 : 5) ? nlohmann::json(val) : nlohmann::json(nullptr);
+        }
+        case KILN_CV_INT:
+            if (f.enum_kind == KILN_CONTENT_ENUM && f.en) {
+                for (const auto& [name, x] : f.en->values)
+                    if (x == v.i) return take(budget, name.size() + 2) ? nlohmann::json(name) : nlohmann::json(nullptr);
+            }
+            if (f.enum_kind == KILN_CONTENT_FLAGS && f.en) {
+                nlohmann::json a = nlohmann::json::array();
+                uint64_t rest = static_cast<uint64_t>(v.i);
+                for (const auto& [name, x] : f.en->values)
+                    if (x >= 0 && x < 64 && ((rest >> x) & 1)) {
+                        a.push_back(name);
+                        rest &= ~(1ull << x);
+                    }
+                if (rest) a.push_back(rest);
+                if (!take(budget, brackets(a.size()))) return nullptr;
+                for (const auto& x : a)
+                    if (!take(budget, scalar_text(x))) return nullptr;
+                return a;
+            }
+            if (!f.is_signed && f.bytes == 8) {
+                nlohmann::json j = static_cast<uint64_t>(v.i);
+                return take(budget, scalar_text(j)) ? j : nlohmann::json(nullptr);
+            }
+            {
+                nlohmann::json j = v.i;
+                return take(budget, scalar_text(j)) ? j : nlohmann::json(nullptr);
+            }
+        case KILN_CV_FLOAT:
+        case KILN_CV_TIME: {
+            nlohmann::json j = v.f;
+            return take(budget, scalar_text(j)) ? j : nlohmann::json(nullptr);
+        }
+        case KILN_CV_GUID: {
+            std::string s = ref_text(v.guid);
+            return take(budget, s.size() + 2) ? nlohmann::json(std::move(s)) : nlohmann::json(nullptr);
+        }
+        default: return null_of(budget);
+    }
+}
+
 // json_of's list t at n (Codex R4-02: elements hands each element over as it is made instead of a list of them): after begin(count),
 // each element in order as json_of makes it inside the list (a byte list's bytes as numbers), to each. None: json_of makes no list of
 // it (*none what it gives instead: nullptr, or a null where the depth is used up); Stopped: begin, each or the budget stopped it.
@@ -173,7 +389,15 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool type
     }
     // a leaf first, as gd::node_json does: one-scalar structs (keen::ItemId, keen::HashKey32), GUIDs, enums read as values
     Field leaf;
-    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return plain(gd::node_json(n, depth), b);
+    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) {
+        uint8_t bytes[16] = {};
+        if (!gd::read_resource_bytes(n.addr + leaf.offset, bytes, leaf.bytes)) return null_of(b);
+        return leaf_plain(leaf, bytes, b);
+    }
+    if (t->kind == gd::K_BLOBSTRING && depth > 0) {
+        std::string s = gd::blob_string(n.addr);
+        return take(b, s.size() + 2) ? nlohmann::json(std::move(s)) : nlohmann::json(nullptr);
+    }
     if (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) {
         nlohmann::json a = nlohmann::json::array(), none;
         const List r = list_of(
@@ -234,13 +458,28 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool type
 }
 }  // namespace
 
-bool root(const void* data, size_t len, const std::string& type, Node* out, std::string* why) {
+bool root_type(const std::string& type, const void** type_out, size_t* size_out, std::string* why) {
     const gd::TType* t = gd::type_named(type);
     const gd::TType* r = t ? t->resolved() : nullptr;
     if (!r || r->kind != gd::K_STRUCT) return *why = "this game build has no struct type " + type, false;
-    if (len < r->size) return *why = "the resource is " + std::to_string(len) + " bytes, which is not a " + type, false;
-    *out = Node{r, reinterpret_cast<uintptr_t>(data), reinterpret_cast<uintptr_t>(data), len, type == "keen::ecs::TemplateResource"};
+    *type_out = r;
+    *size_out = r->size;
     return true;
+}
+
+bool root_with_type(const void* data, size_t len, const void* type, size_t type_size, bool tmpl, const std::string& type_name,
+                    Node* out, std::string* why) {
+    if (!type) return *why = "this game build has no struct type " + type_name, false;
+    if (len < type_size) return *why = "the resource is " + std::to_string(len) + " bytes, which is not a " + type_name, false;
+    *out = Node{type, reinterpret_cast<uintptr_t>(data), reinterpret_cast<uintptr_t>(data), len, tmpl};
+    return true;
+}
+
+bool root(const void* data, size_t len, const std::string& type, Node* out, std::string* why) {
+    const void* r = nullptr;
+    size_t sz = 0;
+    if (!root_type(type, &r, &sz, why)) return false;
+    return root_with_type(data, len, r, sz, type == "keen::ecs::TemplateResource", type, out, why);
 }
 
 bool elements(const Node& at, const std::string& path, std::vector<Node>* out, std::string* why) {
@@ -252,6 +491,107 @@ bool elements(const Node& at, const std::string& path, std::vector<Node>* out, s
     return true;
 }
 
+bool has(const Node& at, const std::string& path, std::string* why) {
+    if (path.empty()) return true;
+    gd::Node fast;
+    const int rc = resolve_simple(at, path, &fast);
+    if (rc == 1) return true;
+    if (rc == 0) {
+        if (why) *why = path + ": nothing there";
+        return false;
+    }
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.empty()) {
+        if (why) *why = err.empty() ? path + ": nothing there" : err;
+        return false;
+    }
+    return true;
+}
+
+bool list_size(const Node& at, const std::string& path, size_t* count_out, std::string* why) {
+    gd::Node n{};
+    size_t resolved_count = 0;
+    if (path.empty()) {
+        n = node_of(at);
+        resolved_count = 1;
+    } else {
+        const int rc = resolve_simple(at, path, &n);
+        if (rc == 1) {
+            resolved_count = 1;
+        } else {
+            std::vector<gd::Resolved> rs;
+            std::string err;
+            if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.empty()) {
+                if (why) *why = err.empty() ? path + ": nothing there" : err;
+                return false;
+            }
+            resolved_count = rs.size();
+            n = rs[0].node;
+        }
+    }
+    if (resolved_count > 1) {
+        *count_out = resolved_count;
+        return true;
+    }
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || !contains(at, n.addr, t->size)) return false;
+    Field leaf;
+    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return false;
+    if (t->kind != gd::K_ARRAY && t->kind != gd::K_BLOBARRAY) return false;
+    const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+    if (!el || !el->size) return false;
+    uintptr_t data = n.addr;
+    uint32_t count = t->count;
+    if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return false;
+    if (count > 65536 || (count && (!data || count > SIZE_MAX / el->size || !contains(at, data, static_cast<size_t>(count) * el->size))))
+        return false;
+    *count_out = count;
+    return true;
+}
+
+int member_variants(const Node& at, const std::string& list_path, const std::string& type_sel, nlohmann::json* out, std::string* why) {
+    if (list_path.empty()) return -1;
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), list_path, &rs, &err) || rs.empty())
+        return *why = err.empty() ? list_path + ": nothing there" : err, 0;
+    if (rs.size() != 1) return -1;
+    const gd::Node n = rs[0].node;
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || !contains(at, n.addr, t->size)) return -1;
+    Field leaf;
+    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return -1;
+    if (t->kind != gd::K_ARRAY && t->kind != gd::K_BLOBARRAY) return -1;
+    const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+    if (!el || !el->size || el->kind != gd::K_BLOBVAR) return -1;
+    uintptr_t data = n.addr;
+    uint32_t count = t->count;
+    if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return -1;
+    if (count > 65536 || (count && (!data || count > SIZE_MAX / el->size || !contains(at, data, static_cast<size_t>(count) * el->size))))
+        return -1;
+    const bool want_qual = type_sel.find("::") != std::string::npos;
+    const size_t want_ns = type_sel.rfind("::");
+    const std::string_view want_last = want_ns == std::string::npos ? std::string_view(type_sel) : std::string_view(type_sel).substr(want_ns + 2);
+    nlohmann::json all = nlohmann::json::array();
+    for (uint32_t i = 0; i < count; ++i) {
+        const uintptr_t ea = data + static_cast<size_t>(i) * el->size;
+        uint32_t hash = 0, size = 0;
+        uintptr_t vd = 0;
+        if (!gd::blob_variant(ea, &hash, &vd, &size) || !hash || !vd) continue;
+        const gd::TType* vt = gd::type_hash(hash);
+        const gd::TType* vr = vt ? vt->resolved() : nullptr;
+        if (!vr || vr->kind != gd::K_STRUCT || !contains(at, vd, vr->size)) continue;
+        const size_t t_ns = vr->name.rfind("::");
+        const bool both = want_qual && t_ns != std::string::npos;
+        const std::string_view t_last = t_ns == std::string::npos ? std::string_view(vr->name) : std::string_view(vr->name).substr(t_ns + 2);
+        if (both ? same_ci(vr->name, type_sel) : same_ci(t_last, want_last))
+            all.push_back(typed_object(gd::Node{vr, vd}, kDepth - 2, at, nullptr));
+    }
+    *out = std::move(all);
+    return 1;
+}
+
 namespace {
 // member's and member_typed's walk: the node at path, or several (a "[*]" path: a list of them), each made by one(node); Codex R3-03:
 // over the budget, false and nothing kept
@@ -261,6 +601,13 @@ bool member_of(const Node& at, const std::string& path, nlohmann::json* out, std
         nlohmann::json v = one(node_of(at));
         if (spent(b)) return over("the resource", why);
         return *out = std::move(v), true;
+    }
+    gd::Node fast;
+    if (resolve_simple(at, path, &fast) == 1) {
+        nlohmann::json v = one(fast);
+        if (spent(b)) return over(path, why);
+        *out = std::move(v);
+        return true;
     }
     std::vector<gd::Resolved> rs;
     std::string err;

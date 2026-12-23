@@ -16,6 +16,7 @@
 #include <stdexcept>
 
 #include "../registry/model.h"
+#include "../registry/model_bytes.h"
 #include "../registry/schema_ir.h"
 
 namespace kc {  // registry_model_fakes.cpp (content.h cannot share a unit with the registry's headers)
@@ -25,6 +26,10 @@ namespace rbtest {
 void byte_blob_type(uintptr_t unreadable);
 void wrapped_id_type();
 void item_type();  // keen::ItemInfo {itemId u32 +0, objectId Guid +4, maxStackSize u16 +0x14, debugName BlobString +0x18}, 40 bytes
+void balance_type();
+void knowledge_type();
+void template_types();
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);
 void sequence_types();  // keen::actor::ActorSequenceResource with sub-sequences whose events are variants
 void config_types();    // test::Buffish {impactValues Configurations}: Sint32, Time and an enum config (variants 0x1001..0x1003)
 // 0.2.0-dev.32.2 (client-looks): the client's UI bundle (keen::FbUiBundle, the game's member names) and its bytes
@@ -1594,6 +1599,351 @@ void balance_knowledge_families(const std::string& dir) {
     check(need.fields.at("knowledge").count("kind") && need.fields.at("knowledge").count("skillPoints"), "a data-only balance pack prepares knowledge classification and per-entry bases too");
 }
 
+// Single-thread decode speedup parity: compare the entire decoded base (every registry, entry, field, trait, raw_cover, same_as,
+// id table, decoded set, notes, details and digest) between the new fast paths (has_member, list_size, member_variants, root_type,
+// resolve_simple, FieldCache) and the old member()-only / member_typed()+filter paths on both TreeSource and LiveSource.
+void whole_base_fast_vs_slow_parity(const std::string& dir) {
+    auto value_out = [](auto& self, const Value& v) -> json {
+        switch (v.kind) {
+            case Value::Int: return {{"i", v.i}};
+            case Value::Num: return {{"d", v.d}};
+            case Value::Bool: return {{"b", v.b}};
+            case Value::Text: return {{"t", v.t}};
+            case Value::List: {
+                json a = json::array();
+                for (const Value& x : v.list) a.push_back(self(self, x));
+                return {{"l", a}};
+            }
+            case Value::Struct: {
+                json a = json::array();
+                for (const Value& x : v.list) a.push_back(self(self, x));
+                return {{"k", v.keys}, {"s", a}};
+            }
+            default: return nullptr;
+        }
+    };
+    auto dump_all = [&](model::Model& m, const BaseModel& b) -> std::string {
+        json regs = json::object();
+        for (const auto& [reg, es] : b.registries) {
+            json a = json::array();
+            for (const BaseModel::Entry& e : es) {
+                json f = json::object();
+                for (const auto& [k, v] : e.fields) f[k] = value_out(value_out, v);
+                json row = {{"id", e.id}, {"fields", f}};
+                if (!e.traits.empty()) row["traits"] = e.traits;
+                if (!e.removed_in.empty()) row["removedIn"] = e.removed_in;
+                if (!e.drop_groups.empty()) row["dropGroups"] = e.drop_groups;
+                if (!e.covers.empty()) row["covers"] = e.covers;
+                a.push_back(std::move(row));
+            }
+            regs[reg] = std::move(a);
+        }
+        json cover = json::object();
+        for (const auto& [reg, cm] : b.raw_cover)
+            for (const auto& [k, c] : cm) cover[reg][k] = {{"field", c.field}, {"converted", c.converted}};
+        std::map<std::string, std::string> ids;
+        std::map<std::string, uint32_t> nums;
+        m.id_table(&ids, &nums);
+        json doc = {{"digest", m.digest()}, {"registries", regs}, {"rawCover", cover}, {"retired", b.retired}, {"sameAs", b.same_as},
+                    {"ids", ids}, {"nums", nums}, {"decoded", m.decoded()}, {"notes", m.take_notes()}, {"details", m.take_details()}};
+        return doc.dump();
+    };
+
+    // Part A: whole-base TreeSource parity across all registries of world()
+    struct CountingForward final : model::Source {
+        model::Source& in;
+        bool forward_fast;
+        size_t member_calls = 0, has_calls = 0, lsize_calls = 0;
+        CountingForward(model::Source& s, bool ff) : in(s), forward_fast(ff) {}
+        const char* name() const override { return in.name(); }
+        bool list(const std::string& type, std::vector<KilnAssetKey>* out, std::string* why) override { return in.list(type, out, why); }
+        bool count(const model::Place& p, size_t* n, std::string* why) override { return in.count(p, n, why); }
+        bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override {
+            ++member_calls;
+            return in.member(p, path, out, why);
+        }
+        bool has_member(const model::Place& p, const std::string& path, std::string* why) override {
+            ++has_calls;
+            if (forward_fast) return in.has_member(p, path, why);
+            json j;
+            return member(p, path, &j, why);
+        }
+        bool list_size(const model::Place& p, const std::string& path, size_t* n, std::string* why) override {
+            ++lsize_calls;
+            if (forward_fast) return in.list_size(p, path, n, why);
+            json j;
+            if (!member(p, path, &j, why) || !j.is_array()) return false;
+            *n = j.size();
+            return true;
+        }
+        std::string digest() override { return in.digest(); }
+        std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in.keys_read(); }
+        bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in.touch(key, type, why); }
+        void release() override { in.release(); }
+    };
+
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    check(map::load_dir(dir, "server", std::string(64, '0'), &rm, &errs), "parity: regmap loads");
+    const Schema schema = generated_schema();
+    model::Need all;
+    all.all = true;
+
+    auto run_tree = [&](bool fast, size_t* mcalls, size_t* hcalls, size_t* lcalls) {
+        TreeView v = world();
+        auto src = model::tree_source(v, [&v](const std::string& type, std::vector<KilnAssetKey>* out, std::string*) {
+            for (const std::string& id : v.types[type]) out->push_back(key_of(id, type));
+            return true;
+        });
+        CountingForward wrap(*src, fast);
+        model::Model m(wrap, rm, schema);
+        BaseModel base;
+        m.fill(all, &base);
+        *mcalls = wrap.member_calls, *hcalls = wrap.has_calls, *lcalls = wrap.lsize_calls;
+        check(base.registries.size() >= 15, "parity tree: decoded whole base");
+        return dump_all(m, base);
+    };
+    size_t fast_tm = 0, fast_th = 0, fast_tl = 0, slow_tm = 0, slow_th = 0, slow_tl = 0;
+    const std::string tree_fast = run_tree(true, &fast_tm, &fast_th, &fast_tl);
+    const std::string tree_slow = run_tree(false, &slow_tm, &slow_th, &slow_tl);
+    check(tree_fast == tree_slow, "parity tree: whole decoded base fast vs slow is byte-identical");
+    check(fast_th > 0 && fast_tl > 0 && slow_tm > fast_tm, "parity tree: fast path actually skips redundant member() calls");
+
+    // Part B: whole-base LiveSource parity over real binary-encoded items, sequences (present, empty subSequences, zero events,
+    // multi-namespace SpawnEntityEvent), templates (present/absent/empty components), balance and knowledge resources
+    kc::rbtest::item_type();
+    kc::rbtest::sequence_types();
+    kc::rbtest::template_types();
+    kc::rbtest::balance_type();
+    kc::rbtest::knowledge_type();
+
+    BytesView bv;
+    std::map<uint32_t, std::vector<KilnAssetKey>> by_type;
+    auto add_bin = [&](const std::string& type, const std::string& guid, std::string bytes) {
+        bv.res[guid] = std::move(bytes);
+        by_type[kiln::boot_gd::fnv1a32(type)].push_back(key_of(guid, type));
+    };
+    auto add_item = [&](int n, uint16_t stack, const std::string& name) {
+        std::string b(40 + name.size(), '\0');
+        const uint32_t id = 1000 + n;
+        std::memcpy(&b[0], &id, 4);
+        kc::guid_parse(g(n), reinterpret_cast<uint8_t*>(&b[4]));
+        std::memcpy(&b[0x14], &stack, 2);
+        const int32_t rel = 40 - 0x18;
+        const uint32_t len = static_cast<uint32_t>(name.size());
+        std::memcpy(&b[0x18], &rel, 4), std::memcpy(&b[0x1c], &len, 4);
+        std::memcpy(&b[40], name.data(), name.size());
+        add_bin("keen::ItemInfo", g(n), std::move(b));
+    };
+    add_item(1, 50, "Parity_Logs");
+    add_item(2, 1, "Parity_Blade");
+
+    // Sequence 1: 4 events across 3 types (including same-brief keen::ds::actor::SpawnEntityEvent)
+    {
+        std::string b(0xc0, '\0');
+        auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+        auto put64 = [&](size_t at, int64_t v) { std::memcpy(&b[at], &v, 8); };
+        kc::guid_parse(g(701), reinterpret_cast<uint8_t*>(&b[0]));
+        put32(0x10, 0x20 - 0x10), put32(0x14, 1);
+        put32(0x20, 0x40 - 0x20), put32(0x24, 4);
+        put64(0x28, 2500000000);
+        put32(0x34, 0xb0 - 0x34), put32(0x38, 9);
+        const uint32_t hashes[4] = {0x4e5c0937u, 0xc089f628u, 0x51e20bf3u, 0x51e20bf3u};
+        const int64_t times[4] = {400000000, 500000000, 650000000, 900000000};
+        for (size_t i = 0; i < 4; ++i) {
+            const size_t v = 0x40 + i * 12, data = 0x70 + i * 0x10;
+            put32(v, hashes[i]), put32(v + 4, static_cast<uint32_t>(data - (v + 4))), put32(v + 8, 16);
+            put64(data, times[i]);
+        }
+        std::memcpy(&b[0xb0], "Fire_Cast", 9);
+        add_bin("keen::actor::ActorSequenceResource", g(701), std::move(b));
+    }
+    // Sequence 2: 0 subSequences (exercises list_size == 0 -> null)
+    {
+        std::string b(24, '\0');
+        kc::guid_parse(g(702), reinterpret_cast<uint8_t*>(&b[0]));
+        add_bin("keen::actor::ActorSequenceResource", g(702), std::move(b));
+    }
+    // Sequence 3: 1 subSequence with 0 events
+    {
+        std::string b(0x48, '\0');
+        auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+        auto put64 = [&](size_t at, int64_t v) { std::memcpy(&b[at], &v, 8); };
+        kc::guid_parse(g(703), reinterpret_cast<uint8_t*>(&b[0]));
+        put32(0x10, 0x20 - 0x10), put32(0x14, 1);
+        put64(0x28, 1000000000);
+        put32(0x34, 0x40 - 0x34), put32(0x38, 4);
+        std::memcpy(&b[0x40], "Idle", 4);
+        add_bin("keen::actor::ActorSequenceResource", g(703), std::move(b));
+    }
+    // Templates: storage chest with InventorySetup + InventoryCraftingStock, plain entity with Health only, empty template
+    auto add_tmpl = [&](int n, const std::string& name, const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps) {
+        std::vector<uint8_t> raw = kc::rbtest::template_bytes(comps);
+        const size_t name_at = raw.size();
+        raw.insert(raw.end(), name.begin(), name.end());
+        const int32_t rel = static_cast<int32_t>(name_at);
+        const uint32_t len = static_cast<uint32_t>(name.size());
+        std::memcpy(raw.data(), &rel, 4), std::memcpy(raw.data() + 4, &len, 4);
+        add_bin("keen::ecs::TemplateResource", g(n), std::string(raw.begin(), raw.end()));
+    };
+    add_tmpl(801, "Chest_Oak", {{0xc24df82au, 4, 24}, {0xe41a0d1fu, 1, 1}, {0x48ea1d2fu, 4, 100}});
+    add_tmpl(802, "Crate_Small", {{0xc24df82au, 4, 8}});
+    add_tmpl(803, "Empty_Prop", {});
+    // Balance table + Knowledge resource
+    {
+        std::string b(8, '\0');
+        const uint32_t cap = 35, sp = 2;
+        std::memcpy(&b[0], &cap, 4), std::memcpy(&b[4], &sp, 4);
+        add_bin("keen::BalancingTable", kBalance, std::move(b));
+    }
+    {
+        std::string b(24, '\0');
+        const int32_t rel = 8;
+        const uint32_t cnt = 2, k1 = 11, k2 = 22;
+        std::memcpy(&b[0], &rel, 4), std::memcpy(&b[4], &cnt, 4);
+        std::memcpy(&b[8], &k1, 4), b[12] = 1;
+        std::memcpy(&b[16], &k2, 4), b[20] = 3;
+        add_bin("keen::GameKnowledgeResource", g(850), std::move(b));
+    }
+
+    // Old-path live reference: uses rbytes::root + rbytes::member + rbytes::member_typed + filter, no has/list_size/member_variants
+    struct OldLiveSource final : model::Source {
+        BytesView& view;
+        const std::map<uint32_t, std::vector<KilnAssetKey>>& types;
+        std::map<std::string, std::string> bytes;
+        std::map<std::string, std::vector<kc::rbytes::Node>> arrays;
+        std::vector<std::pair<KilnAssetKey, std::string>> read;
+        size_t member_calls = 0;
+        OldLiveSource(BytesView& v, const std::map<uint32_t, std::vector<KilnAssetKey>>& t) : view(v), types(t) {}
+        const char* name() const override { return view.source(); }
+        bool list(const std::string& type, std::vector<KilnAssetKey>* out, std::string*) override {
+            out->clear();
+            const auto it = types.find(kiln::boot_gd::fnv1a32(type));
+            if (it != types.end()) *out = it->second;
+            return true;
+        }
+        bool load(const KilnAssetKey& key, const std::string& type, const std::string** b, std::string* why) {
+            const std::string k = kc::guid_text(key.guid) + "/" + std::to_string(key.type) + "/" + std::to_string(key.part);
+            if (const auto it = bytes.find(k); it != bytes.end()) return *b = &it->second, true;
+            std::string data;
+            if (view.bytes(key, 64u << 20, &data, why) != KILN_OK) return false;
+            *b = &bytes.emplace(k, std::move(data)).first->second;
+            read.emplace_back(key, type);
+            return true;
+        }
+        bool root_of(const model::Place& p, kc::rbytes::Node* root, const std::vector<kc::rbytes::Node>** els, std::string* why) {
+            const std::string* b = nullptr;
+            if (!load(p.key, p.type, &b, why)) return false;
+            if (!kc::rbytes::root(b->data(), b->size(), p.type, root, why)) return false;
+            *els = nullptr;
+            if (p.array.empty()) return true;
+            const std::string ak = kc::guid_text(p.key.guid) + "|" + p.array;
+            auto it = arrays.find(ak);
+            if (it == arrays.end()) {
+                std::vector<kc::rbytes::Node> nodes;
+                if (!kc::rbytes::elements(*root, p.array, &nodes, why)) return false;
+                it = arrays.emplace(ak, std::move(nodes)).first;
+            }
+            *els = &it->second;
+            return true;
+        }
+        bool count(const model::Place& p, size_t* n, std::string* why) override {
+            kc::rbytes::Node root;
+            const std::vector<kc::rbytes::Node>* els = nullptr;
+            if (!root_of(p, &root, &els, why)) return false;
+            *n = els ? els->size() : 0;
+            return true;
+        }
+        static std::string lc(std::string s) {
+            for (char& c : s)
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            return s;
+        }
+        bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override {
+            ++member_calls;
+            kc::rbytes::Node root;
+            const std::vector<kc::rbytes::Node>* els = nullptr;
+            if (!root_of(p, &root, &els, why)) return false;
+            if (p.element >= 0) {
+                if (!els || static_cast<size_t>(p.element) >= els->size()) return *why = "oob", false;
+                root = (*els)[static_cast<size_t>(p.element)];
+            }
+            if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
+                const size_t open = path.rfind('[');
+                json lst;
+                if (open == std::string::npos || !kc::rbytes::member_typed(root, path.substr(0, open), &lst, why) || !lst.is_array()) return false;
+                const std::string want = lc(path.substr(open + 1, path.size() - open - 4));
+                const std::string want_last = want.rfind("::") == std::string::npos ? want : want.substr(want.rfind("::") + 2);
+                json filtered = json::array();
+                for (const auto& el : lst) {
+                    if (!el.is_object() || !el.contains("$type") || !el["$type"].is_string()) continue;
+                    const std::string t = lc(el["$type"].get<std::string>());
+                    const bool both = t.find("::") != std::string::npos && want.find("::") != std::string::npos;
+                    const std::string t_last = t.rfind("::") == std::string::npos ? t : t.substr(t.rfind("::") + 2);
+                    if (both ? t == want : t_last == want_last) filtered.push_back(el);
+                }
+                *out = std::move(filtered);
+                return true;
+            }
+            return kc::rbytes::member(root, path, out, why);
+        }
+        std::string digest() override { return view.digest(); }
+        std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read; }
+        bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override {
+            const std::string* b = nullptr;
+            return load(key, type, &b, why);
+        }
+        void release() override { view.release(), arrays.clear(), bytes.clear(); }
+    };
+
+    auto live_src = model::live_source(bv, [&by_type](uint32_t type, std::vector<KilnAssetKey>* out) {
+        const auto it = by_type.find(type);
+        if (it != by_type.end()) *out = it->second;
+        return true;
+    });
+    CountingForward live_fast_wrap(*live_src, true);
+    model::Model m_fast(live_fast_wrap, rm, schema);
+    BaseModel b_fast;
+    m_fast.fill(all, &b_fast);
+    const std::string live_fast_dump = dump_all(m_fast, b_fast);
+
+    OldLiveSource old_live(bv, by_type);
+    model::Model m_slow(old_live, rm, schema);
+    BaseModel b_slow;
+    m_slow.fill(all, &b_slow);
+    const std::string live_slow_dump = dump_all(m_slow, b_slow);
+
+    check(live_fast_dump == live_slow_dump, "parity live: whole decoded base fast vs slow is byte-identical");
+    check(live_fast_wrap.has_calls > 0 && live_fast_wrap.lsize_calls > 0 && old_live.member_calls > live_fast_wrap.member_calls,
+          "parity live: fast path uses has_member and list_size instead of redundant member() calls");
+
+    // Part C: direct rbytes fast-path edge cases (present/duplicate/absent 0x configs, list_size, has)
+    kc::rbtest::config_types();
+    std::string cb(0x80, '\0');
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&cb[at], &v, 4); };
+    auto put64 = [&](size_t at, int64_t v) { std::memcpy(&cb[at], &v, 8); };
+    put32(0x00, 0x10), put32(0x04, 2);
+    put32(0x10, 0x1001), put32(0x14, 0x40 - 0x14), put32(0x18, 8);
+    put32(0x1c, 0x1002), put32(0x20, 0x50 - 0x20), put32(0x24, 16);
+    put32(0x40, 0xfe2ff8bc), put32(0x44, 7);
+    put32(0x50, 0xfe2ff8bc), put64(0x58, 1250000000);  // duplicate id: last copy wins
+    kc::rbytes::Node cn;
+    std::string why;
+    check(kc::rbytes::root(cb.data(), cb.size(), "test::Buffish", &cn, &why), "parity config: root: " + why);
+    json j;
+    check(kc::rbytes::member(cn, "impactValues.0xfe2ff8bc", &j, &why) && j.is_number() && std::abs(j.get<double>() - 1.25) < 1e-9,
+          "parity config: duplicate 0x id resolves to last copy");
+    check(kc::rbytes::member(cn, "impactValues.0xdeadbeef", &j, &why) && j.is_null(),
+          "parity config: absent 0x id resolves to null (matching gd::resolve add_configs)");
+    check(kc::rbytes::has(cn, "impactValues.0xfe2ff8bc", &why) && kc::rbytes::has(cn, "impactValues.0xdeadbeef", &why),
+          "parity config: has() matches member() on present and absent 0x ids");
+    check(!kc::rbytes::has(cn, "noSuchField", &why) && !kc::rbytes::member(cn, "noSuchField", &j, &why),
+          "parity config: absent field fails consistently");
+    size_t sz = 999;
+    check(kc::rbytes::list_size(cn, "impactValues.simple", &sz, &why) && sz == 2, "parity config: list_size reads simple count");
+    check(!kc::rbytes::list_size(cn, "impactValues", &sz, &why), "parity config: non-array returns false for list_size");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
@@ -1606,7 +1956,8 @@ int main(int argc, char** argv) {
         {"item_weapon_fields_model", item_weapon_fields_model},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
         {"storage_registry", storage_registry}, {"storage_loot_registry", storage_loot_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields}, {"ember_selectors", ember_selectors},
-        {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
+        {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value},
+        {"whole_base_fast_vs_slow_parity", whole_base_fast_vs_slow_parity}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);
