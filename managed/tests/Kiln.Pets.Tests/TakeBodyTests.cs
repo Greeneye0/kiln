@@ -110,7 +110,7 @@ public sealed class TakeBodyTests : IDisposable
     {
         var pet = Owned();
         Creature(5001, template: Other);
-        Creature(5002, health: 0);
+        World.Sources[5002] = new PetSourceReading(false, false, false, Wolf, 0, 60);
         World.Sources[5003] = new PetSourceReading(true, false, true, Wolf, 30, 60);
         World.Sources[7] = new PetSourceReading(true, true, false, Guid.Empty, 0, 0);
         Creature();
