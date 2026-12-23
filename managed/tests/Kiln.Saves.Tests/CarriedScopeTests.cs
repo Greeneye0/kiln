@@ -90,6 +90,81 @@ public sealed unsafe class CarriedScopeTests : IDisposable
         Assert.True(TestMods.As(next, () => item.Remove(kills)));  // removing it is the mod's explicit choice
     }
 
+    /// <summary>What Kiln 33.x makes of a saved generation: it reads the members of a record it knows and writes those again. The
+    /// record's "carried" list is new in 1.0.0, so it is gone; everything in "keys" is kept, of any mod and any name.</summary>
+    private void SaveAsAnOlderKiln(uint revision, string scope, Action<JsonObject>? change = null)
+    {
+        Written();
+        var file = Directory.EnumerateFiles(Path.Combine(_h.Root, "manifests"), $"{revision:D10}*.json").Single();
+        var manifest = JsonNode.Parse(File.ReadAllText(file))!;
+        var doc = _h.Bundle(revision, scope)!;
+        foreach (var holder in doc["holders"]!.AsArray())
+            foreach (var record in holder!["records"]!.AsArray())
+            {
+                record!.AsObject().Remove("carried");
+                change?.Invoke(record.AsObject());
+            }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString());
+        var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        Directory.CreateDirectory(Path.GetDirectoryName(Store.BlobPath(sha))!);
+        File.WriteAllBytes(Store.BlobPath(sha), bytes);
+        var entry = manifest["bundles"]![scope]!.AsObject();
+        entry["sha256"] = sha;
+        if (entry.ContainsKey("bytes")) entry["bytes"] = bytes.Length;
+        if (entry.ContainsKey("size")) entry["size"] = bytes.Length;
+        File.WriteAllText(file, manifest.ToJsonString());
+    }
+
+    [Fact]
+    public void ACarriedValueIsStillCarriedAfterAnOlderKilnSavedTheWorld()
+    {
+        InstanceData.CarriedOpen = true;
+        var travels = DeclareCarried();
+        var w = _h.World;
+        var item = w.Give(w.Chest(ChestTemplate, A), 1, Rec.Of(Rec.Sword));
+        _h.Tag(item, 5);
+        _h.Get(item, travels).Count = 8;
+        _h.Save(1);
+        SaveAsAnOlderKiln(1, InstanceStore.WorldPrefix + "sword-mod");
+
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        item = w.At(w.HolderAt(ChestTemplate, A), 1);
+        Assert.Equal(8, _h.Get(item, travels).Count);
+        Assert.Equal(5, _h.Count(item));
+        var values = Store.Instances.LiveOf(item)!.Values.ByMod["sword-mod"];
+        Assert.Equal(["kills", "travels"], values.Keys);  // what tells the two apart is no value of the mod
+        Assert.Equal((false, true), (values["kills"].Carried, values["travels"].Carried));
+
+        _h.Save(2);
+        var record = _h.Bundle(2, InstanceStore.WorldPrefix + "sword-mod")!["holders"]![0]!["records"]![0]!;
+        Assert.Equal(["travels"], record["carried"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void ANameThatKilnUsesItselfIsNoKeyOfAMod() =>
+        Assert.Throws<ArgumentException>(() => TestMods.As(_h.Mod, () => InstanceData.Key<Kills>(InstanceStore.CarriedMark + "travels")));
+
+    [Fact]
+    public void AnItemWhoseValuesAnOlderKilnRemovedHasNothingLeft()
+    {
+        InstanceData.CarriedOpen = true;
+        var travels = DeclareCarried();
+        var w = _h.World;
+        var item = w.Give(w.Chest(ChestTemplate, A), 1, Rec.Of(Rec.Sword));
+        _h.Get(item, travels).Count = 8;
+        _h.Save(1);
+        SaveAsAnOlderKiln(1, InstanceStore.WorldPrefix + "sword-mod", r => r["keys"]!.AsObject().Remove("travels"));  // by a mod that ran there
+
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        item = w.At(w.HolderAt(ChestTemplate, A), 1);
+        Assert.Null(Store.Instances.LiveOf(item));
+        Assert.Empty(TestMods.As(_h.Mod, () => InstanceData.Parked(travels)));
+        Assert.Empty(_h.Of<InstanceDataParkedEvent>());
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+    }
+
     [Fact]
     public void BuildsJournalKeepsTheScope()
     {
