@@ -37,6 +37,7 @@
 #include "faces.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
+#include "model_colors.h"
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "load_hook.h"
@@ -1062,6 +1063,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
+    mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
         game_ready();
         preview_ready(g_api, g_owner);

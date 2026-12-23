@@ -123,6 +123,33 @@
           "offset": 23
         }
       ]
+    },
+    "@outline/InstanceData.data": {
+      "comment": "0.2.0-dev.33.28: where the packer builds the 128-byte RenderInstanceData on its stack (the outline/InstanceUpload pattern with its lea captured): data.sp. With data.tint_sp and data.glow_sp it gives the offsets of the two fields Visuals.SetModelColors multiplies",
+      "find": [
+        {
+          "pattern": "44 0F B6 85 ?? ?? ?? ?? 4C 8D 4C 24 {outline/data.sp:d8} 49 8B 8F ?? ?? ?? ?? 41 8B D4 E8 ?? ?? ?? ?? 84 C0 74 ?? 0F B6 86 ?? ?? ?? ?? 49 8D BF ?? ?? ?? ?? 24 FC",
+          "offset": 0
+        }
+      ]
+    },
+    "@outline/InstanceData.tint": {
+      "comment": "0.2.0-dev.33.28: the packer gives every instance the tint colour white (RGBA8, data + 0x20): the shader multiplies albedo by it and ambient occlusion by its alpha, and skips both while it is 0xFFFFFFFF. Written on every path to the upload (no branch in the packer jumps past it on 27410447)",
+      "find": [
+        {
+          "pattern": "F3 0F 11 45 ?? C7 44 24 {outline/data.tint_sp:d8} FF FF FF FF F3 48 0F 2C C1",
+          "offset": 0
+        }
+      ]
+    },
+    "@outline/InstanceData.glow": {
+      "comment": "0.2.0-dev.33.28: the packer writes the instance's emissive factor (inst + 0x74, white unless the game's extinguish program set it) shifted into bits 8..31 of data + 0x2c; the shader multiplies the material's emissive by it. Bits 0..7 are not the factor (kiln.ui's mesh glow uses 1..7)",
+      "find": [
+        {
+          "pattern": "8B 46 ?? C1 E0 08 83 BE ?? ?? ?? ?? 00 89 44 24 {outline/data.glow_sp:d8}",
+          "offset": 0
+        }
+      ]
     }
   },
   "constants": {
@@ -142,6 +169,18 @@
       "comment": "0.2.0-dev.32.37: a render instance's dissolve edge brightness (float, default 1.0); captured in outline/SetDissolve and outline/SetDissolveEdge"
     },
     "outline/scene.renderer": {},
+    "outline/data.sp": {
+      "value": 80,
+      "comment": "0.2.0-dev.33.28: the RenderInstanceData's place on the packer's stack"
+    },
+    "outline/data.tint_sp": {
+      "value": 112,
+      "comment": "0.2.0-dev.33.28: its tint colour's place on the same stack (data + 32)"
+    },
+    "outline/data.glow_sp": {
+      "value": 124,
+      "comment": "0.2.0-dev.33.28: its emissive factor's place on the same stack (data + 44)"
+    },
     "outline/pal.group1": {
       "value": 88
     },
@@ -213,6 +252,23 @@
       ],
       "constants": [
         "outline/scene.renderer"
+      ]
+    },
+    "ui.model_colors": {
+      "symbols": [
+        "outline/Instance",
+        "outline/MarkDirty",
+        "outline/InstanceUpload",
+        "outline/SceneForward",
+        "@outline/InstanceData.data",
+        "@outline/InstanceData.tint",
+        "@outline/InstanceData.glow"
+      ],
+      "constants": [
+        "outline/scene.renderer",
+        "outline/data.sp",
+        "outline/data.tint_sp",
+        "outline/data.glow_sp"
       ]
     }
   }

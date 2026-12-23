@@ -389,8 +389,9 @@ struct Harness {
         out.width = used[0], out.height = used[1];
         alignas(16) uint8_t sweep_frame[0x1c60]{};
         alignas(16) float shape[12]{};
-        shape[4] = used[0] - 0.005f, shape[5] = std::max(used[1] - 0.005f - used[2], 0.25f);
-        shape[1] = used[2] + shape[5] / 2 - 0.005f;
+        shape[6] = std::max(used[2], 0.1f);  // where it begins above the feet, as the game's builder says it
+        shape[4] = used[0] - 0.005f, shape[5] = std::max(used[1] - 0.005f - shape[6], 0.25f);
+        shape[1] = shape[6] + shape[5] / 2 - 0.005f;
         out.radius = shape[4] / 2, out.axis = shape[5] - shape[4];
         const float foot[3]{0, shape[1] - shape[5] / 2 + out.radius, 0};
         const auto put = [&](int at, const auto& value) { std::memcpy(sweep_frame + at, &value, sizeof value); };

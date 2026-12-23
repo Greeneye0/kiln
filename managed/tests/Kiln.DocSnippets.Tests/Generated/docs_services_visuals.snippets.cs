@@ -215,3 +215,41 @@ private async Task Offer(EntityId player, ItemId treat)
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_visuals_8
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 411 "docs/kiln/services/visuals.md"
+// Plates that swell and fall about once a second, together on every player's screen. Set once: nothing is sent while
+// they beat.
+private void Armoured(EntityId horse)
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    Visuals.SetModelColors(horse, new ModelColors
+    {
+        Glow = new Color(255, 140, 50),
+        Pulse = new ModelPulse(Low: 0.35f, Seconds: 1f),
+    });
+}
+
+// A glow that follows how fast it goes: dark standing, full at a gallop. Four calls a second are enough.
+private void Speed(EntityId horse, float share)   // 0 standing .. 1 at full speed, the mod's own number
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    var full = Math.Clamp(share, 0f, 1f);
+    Visuals.SetModelColors(horse, new ModelColors
+    {
+        Glow = new Color((byte)(255 * full), (byte)(150 * full), 0),
+        FadeSeconds = 0.25f,
+    });
+}
+
+private void Calm(EntityId horse)
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    Visuals.ClearModelColors(horse, fadeSeconds: 1f);
+}
+#line default
+    }
+}
