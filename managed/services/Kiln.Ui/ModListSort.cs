@@ -22,6 +22,7 @@ internal sealed class ModListSort(ModsSort initial)
 
     private int _generation = int.MinValue;
     private string[] _labels = [];
+    private float _scale = 1;  // pixels per UI unit, as Width was last asked with
     private long _catalog = long.MinValue, _about = long.MinValue;
     private double _lastCheck = double.NegativeInfinity;
     private readonly Dictionary<string, (int Index, string Author, DateTimeOffset? Added)> _facts = new(StringComparer.Ordinal);
@@ -58,6 +59,7 @@ internal sealed class ModListSort(ModsSort initial)
     internal float Width(UiDraw ui, float scale, float available)
     {
         Words();
+        _scale = scale;
         var width = PageMods.SelectMinW * scale;
         foreach (var label in _labels)
             width = Math.Max(width, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width + PageMods.SelectChrome * scale);
@@ -73,7 +75,12 @@ internal sealed class ModListSort(ModsSort initial)
         var index = (int)Mode;
         if (ctx.WantsFocus(focus)) ui.FocusKeyboardHere();
         ui.PlaceNextWidget(left, top, right, bottom);
-        ui.Dropdown(id, ref index, _labels);
+        // the choice's words are smaller where the selector may not be as wide as they are (Width), not cut
+        var t = KilnShell.TokensNow;
+        var wide = ui.MeasureStyledText(_labels[index], GameTextStyle.UiControl).Width;
+        var size = TextFit.SizeFor(wide, right - left - PageMods.SelectChrome * _scale, t.TypeOf(GameTextStyle.UiControl).Size, 14);
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, size)))
+            ui.Dropdown(id, ref index, _labels);
         var st = ui.LastWidget;
         Open = st.Active;
         if (st.Focused) ctx.Focused(focus);
