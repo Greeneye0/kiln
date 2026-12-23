@@ -218,6 +218,35 @@ public sealed unsafe class CreatureControlTests
         Assert.True(release.IsCompletedSuccessfully);
     }
 
+    // A brain that started and stopped in a loop had every one of the 2048 places for ten minutes, and nobody got a lease: an ended lease makes
+    // room now. Whoever still holds it reads that it is over, and never the lease that came after it.
+    [Fact]
+    public void AnEndedLeaseMakesRoomAndItsHandleAnswersForNoOther()
+    {
+        var (kiln, body) = Start();
+        using var _k = kiln;
+        var first = Acquire(kiln, body);
+        var last = first;
+        for (var i = 0; i < 2100; i++)
+        {
+            last = Acquire(kiln, body, i % 2 == 0 ? ControlRole.PetStay : ControlRole.PetFollow);
+            Assert.True(last.Ok, last.Reason);
+            if (i % 500 == 499) kiln.Step(1);
+        }
+        kiln.Step(3);
+        Assert.True(kiln.Run(() => CreatureControl.Inspect(last.Lease))!.CanDrive);
+        Assert.Null(kiln.Run(() => CreatureControl.Inspect(first.Lease)));
+        foreach (var answer in new[] { kiln.Run(() => CreatureControl.Release(first.Lease)), kiln.Run(() => CreatureControl.WaitActive(first.Lease)) })
+        {
+            Assert.True(answer.IsCompletedSuccessfully);
+            Assert.False(answer.Result.Ok);
+            Assert.Null(answer.Result.State);
+            Assert.StartsWith("ExpiredHandle", answer.Result.Reason);
+            Assert.Contains("it ended", answer.Result.Reason);
+        }
+        Assert.True(kiln.Run(() => CreatureControl.Inspect(last.Lease))!.CanDrive);  // the one that is there now kept its lease
+    }
+
     [Fact]
     public void BadArgumentsThrowAndRefusalsAreResults()
     {

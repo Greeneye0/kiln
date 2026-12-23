@@ -23,7 +23,8 @@ public sealed partial class KilnHarness
 /// and after 5 s of simulation time (125 steps) it fails with Quiescence. A release ends drive permission at once; the
 /// lease is Released four steps later (three steps of zeroed input and the restore's check), including a Pending lease
 /// whose removal was queued; when no removal ran, cancellation ends at the next step. A body destroyed in the fake world fails its leases BodyGone at the next step. Terminal
-/// leases stay queryable for 10 minutes of simulation time. Switching the row <c>creature_control</c> off
+/// leases stay queryable for 10 minutes of simulation time, less when a new lease needs their place (2048 open and ended
+/// ones). Switching the row <c>creature_control</c> off
 /// (<c>Capabilities.Override</c>) makes new binds and admissions refuse as the native service does.</para>
 /// <para>Bindings keep their baseline kind. Request ids refuse exhaustion; body, lease, request and retired-root
 /// capacities refuse new work before allocation. Dropped notices set needs_resync.</para>

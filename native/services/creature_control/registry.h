@@ -26,15 +26,18 @@ namespace kcc {
 
 constexpr uint32_t kNone = UINT32_MAX;
 constexpr uint32_t kLeaseSlotBits = 11;
-constexpr uint32_t kLeaseSlots = 1u << kLeaseSlotBits;  // 1024 nonterminal leases at most; the rest hold terminal ones
+constexpr uint32_t kLeaseSlots = 1u << kLeaseSlotBits;  // 1024 nonterminal leases at most; the rest hold terminal ones, which make
+                                                        // room when a new lease needs their slot (alloc_lease)
 constexpr uint64_t kSecond = 1000000000ull;
 constexpr uint64_t kQuiescenceNs = 5 * kSecond;       // the body's current action must end within this
 // KilnControlRequest.flags, Kiln's own services only (Kiln.Pets), a base role: while nobody is near the body (it is not
 // ready for gameplay) the entry waits however long, instead of failing after kQuiescenceNs. The body is held meanwhile, and
-// no terminal lease is left behind every 5 s: 17 such bodies asked again and again would fill every slot for 10 minutes.
+// no terminal lease is left behind every 5 s: 17 such bodies asked again and again would fill every slot, and take the
+// answers of the owner's other ended leases away early.
 constexpr uint32_t kWaitForReady = 1;
 constexpr uint64_t kTransitionNs = kSecond / 2;       // a component removal / restore must verify within this
-constexpr uint64_t kRetainNs = 600 * kSecond;         // terminal leases stay queryable this long (simulation time)
+constexpr uint64_t kRetainNs = 600 * kSecond;         // terminal leases stay queryable this long at most (simulation time)
+constexpr uint64_t kHoldersNs = 60 * kSecond;         // who holds the leases is logged at most this often (log_holders)
 constexpr int kZeroSteps = 3;                         // input zeroed for this many steps before a restore
 constexpr KilnEntity kFirstBodyId = 1024, kLastBodyId = 0x7fffffffu;  // the engine's counter range (no players)
 
@@ -77,6 +80,8 @@ public:
     // The engine's entity id counter (the next id createEntity hands out); false when it cannot be read.
     virtual bool entity_counter(uint32_t* out) = 0;
     virtual void log(int32_t level, const std::string& text) = 0;
+    // The mod or service an owner is, for the log.
+    virtual std::string owner_name(KilnOwner owner) { return "owner " + std::to_string(owner); }
 };
 
 // Work for the broker's world program in the step that follows a Pre (program.cpp executes it).
@@ -286,6 +291,7 @@ private:
     void publish_body(uint32_t b, bool notify);
     void notify(OwnerRec& o, const KilnControlState& s);
     void expire_terminal();
+    void log_holders(const char* full);
     void log(int32_t level, const char* fmt, ...);
     static const char* state_name(uint32_t s);
     static const char* role_name(uint32_t r);
@@ -322,6 +328,8 @@ private:
     SteeringLayout layout_{};
     uint64_t now_ = 0;
     uint64_t pre_count_ = 0;
+    bool holders_told_ = false;  // log_holders spoke, at holders_ns_
+    uint64_t holders_ns_ = 0;
 
     std::array<Body, KILN_CONTROL_MAX_BODIES> bodies_{};
     mutable std::array<BodyPublished, KILN_CONTROL_MAX_BODIES> bodies_pub_{};

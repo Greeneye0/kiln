@@ -162,6 +162,7 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
     }
     if (body_count_.load(std::memory_order_relaxed) >= KILN_CONTROL_MAX_BODIES) {
         log(KILN_LOG_WARN, "bind %u refused: Capacity: %u bodies are bound", entity, KILN_CONTROL_MAX_BODIES);
+        log_holders("256 bodies are bound");
         return KILN_ERR_BUFFER_TOO_SMALL;
     }
     if (tomb_reserved_ >= KILN_CONTROL_MAX_TOMBSTONES) {
@@ -302,10 +303,35 @@ KilnResult Broker::notices(KilnOwner owner, KilnControlState* out, uint32_t capa
 
 // ---------------------------------------------------------------------------------------------------------- leases --
 
+namespace {
+
+bool has_ended(uint32_t state) { return state == KILN_CONTROL_RELEASED || state == KILN_CONTROL_FAILED; }
+
+}  // namespace
+
 uint32_t Broker::alloc_lease() {
-    // Terminal handles and request replays are promised for ten simulation minutes. Refuse admission when the
-    // bounded storage is full; only expire_terminal may reclaim retained slots.
-    if (free_slots_.empty()) return kNone;
+    // An ended lease keeps its slot for kRetainNs, so that its owner can read how it ended. When every slot is taken one of
+    // them makes room: the oldest ended one of the owner that has the most. An owner that starts and stops in a loop loses
+    // its own old answers and no other's, and nobody is refused for it. A live lease is never touched. The handle that made
+    // room reads ExpiredHandle, never the lease that has the slot now (its serial), and its request id ExpiredRequest.
+    if (free_slots_.empty()) {
+        std::unordered_map<KilnOwner, uint32_t> ended;
+        for (const Lease& l : leases_)
+            if (l.used && has_ended(l.state)) ++ended[l.owner];
+        uint32_t oldest = kNone;
+        for (uint32_t i = 0; i < kLeaseSlots; ++i) {
+            const Lease& l = leases_[i];
+            if (!l.used || !has_ended(l.state)) continue;
+            if (oldest != kNone) {
+                const Lease& o = leases_[oldest];
+                const uint32_t mine = ended[l.owner], best = ended[o.owner];
+                if (mine != best ? mine < best : std::pair(l.terminal_ns, l.order) > std::pair(o.terminal_ns, o.order)) continue;
+            }
+            oldest = i;
+        }
+        if (oldest == kNone) return kNone;
+        free_lease(oldest);
+    }
     const uint32_t slot = free_slots_.back();
     free_slots_.pop_back();
     return slot;
@@ -450,7 +476,8 @@ KilnResult Broker::query(KilnHandle handle, KilnControlState* out) const {
     s.lease_state = KILN_CONTROL_FAILED;
     s.result = KILN_CONTROL_RESULT_EXPIRED_HANDLE;
     s.lease = handle;
-    set_reason(&s, "ExpiredHandle: no such lease (unknown, or terminal for more than 10 minutes)");
+    set_reason(&s, "ExpiredHandle: no such lease: it ended (its answer is kept for 10 minutes, less when a new lease needs its place), "
+                   "or it never was one");
     *out = s;
     return KILN_OK;
 }
@@ -550,10 +577,29 @@ bool Broker::take_ground_written(uint32_t b) {
 void Broker::expire_terminal() {
     for (uint32_t i = 0; i < kLeaseSlots; ++i) {
         const Lease& l = leases_[i];
-        if (l.used && (l.state == KILN_CONTROL_RELEASED || l.state == KILN_CONTROL_FAILED) && now_ >= l.terminal_ns &&
-            now_ - l.terminal_ns >= kRetainNs)
-            free_lease(i);
+        if (l.used && has_ended(l.state) && now_ >= l.terminal_ns && now_ - l.terminal_ns >= kRetainNs) free_lease(i);
     }
+}
+
+// A lease or a body was refused because one of the ceilings is reached (`full`): the refusal goes to the mod that asked, and
+// this line says who has them.
+void Broker::log_holders(const char* full) {
+    if (!game_ || (holders_told_ && now_ >= holders_ns_ && now_ - holders_ns_ < kHoldersNs)) return;
+    holders_told_ = true;
+    holders_ns_ = now_;
+    std::unordered_map<KilnOwner, uint32_t> live;
+    for (const Lease& l : leases_)
+        if (l.used && !has_ended(l.state)) ++live[l.owner];
+    std::vector<std::pair<KilnOwner, uint32_t>> most(live.begin(), live.end());
+    std::sort(most.begin(), most.end(), [](const auto& a, const auto& b) {
+        return a.second != b.second ? a.second > b.second : a.first < b.first;
+    });
+    constexpr size_t kNamed = 10;
+    std::string who;
+    for (size_t i = 0; i < most.size() && i < kNamed; ++i)
+        who += (i ? ", " : "") + game_->owner_name(most[i].first) + " " + std::to_string(most[i].second);
+    if (most.size() > kNamed) who += ", and " + std::to_string(most.size() - kNamed) + " more";
+    game_->log(KILN_LOG_WARN, std::string("Capacity: ") + full + ". Open leases by holder: " + (who.empty() ? "none" : who));
 }
 
 }  // namespace kcc

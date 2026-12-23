@@ -311,7 +311,7 @@ public static unsafe partial class CreatureControl
         var t = Table("CreatureControl.WaitActive");
         if (ModContext.LateCall("CreatureControl.WaitActive", mod)) return Task.FromResult(LateLease);  // the unloading instance's own call
         var now = Query(t, lease.Value);
-        if (now is null) return Task.FromResult(new ControlLeaseResult(false, "ExpiredHandle: no such lease", null));
+        if (now is null) return Task.FromResult(new ControlLeaseResult(false, NoLeaseReason, null));
         if (now.CanDrive) return Task.FromResult(new ControlLeaseResult(true, null, now));
         if (now.IsTerminal) return Task.FromResult(new ControlLeaseResult(false, now.Reason, now));
         var wait = new Waiter(WaitKind.Active, mod, SimSeconds + timeoutSimSeconds);
@@ -325,8 +325,8 @@ public static unsafe partial class CreatureControl
         return wait.Source.Task;
     }
 
-    /// <summary>The lease as the broker has it now; null when it has no such lease (unknown, or ended more than 10
-    /// minutes of simulation time ago). Any lease, also one a native service holds.</summary>
+    /// <summary>The lease as the broker has it now; null when it has no such lease: unknown, or ended and no longer kept (10
+    /// minutes of simulation time, less when a new lease needs its place). Any lease, also one a native service holds.</summary>
     /// <exception cref="ArgumentException">Lease 0.</exception>
     /// <exception cref="KilnUnavailableException"><c>kiln.creature_control</c> is not loaded.</exception>
     [AnyThread]
@@ -363,10 +363,10 @@ public static unsafe partial class CreatureControl
         var now = Query(t, lease.Value);
         if (rc == CreatureControlNative.NotFound)
             return Task.FromResult(now is null
-                ? new ControlLeaseResult(false, "ExpiredHandle: no such lease", null)
+                ? new ControlLeaseResult(false, NoLeaseReason, null)
                 : new ControlLeaseResult(false, "the lease belongs to another owner", now));
         Check(rc, "CreatureControl.Release");
-        if (now is null) return Task.FromResult(new ControlLeaseResult(false, "ExpiredHandle: no such lease", null));
+        if (now is null) return Task.FromResult(new ControlLeaseResult(false, NoLeaseReason, null));
         if (now.IsTerminal) return Task.FromResult(Ended(now));
         var wait = new Waiter(WaitKind.Released, mod, double.PositiveInfinity);
         lock (Gate)
@@ -638,6 +638,9 @@ public static unsafe partial class CreatureControl
     // A late call's answers (code of a mod that already unloaded: its thread, a timer, an await): the refusal the broker
     // gives a retired owner.
     private const string LateReason = "the mod owner was retired";
+    // as the broker says it (kiln.creature_control query_control)
+    private const string NoLeaseReason =
+        "ExpiredHandle: no such lease: it ended (its answer is kept for 10 minutes, less when a new lease needs its place), or it never was one";
     private static ControlLeaseResult LateLease => new(false, LateReason, null);
 
     private static bool StillThere(EntityRef body)
@@ -669,7 +672,7 @@ public static unsafe partial class CreatureControl
     }
 
     private static ControlLeaseSnapshot Expired(ControlLeaseSnapshot last) =>
-        last with { State = ControlLeaseState.Failed, Result = ControlResultCode.ExpiredHandle, WinningLease = default, Reason = "ExpiredHandle: no such lease" };
+        last with { State = ControlLeaseState.Failed, Result = ControlResultCode.ExpiredHandle, WinningLease = default, Reason = NoLeaseReason };
 
     private static bool Same(ControlLeaseSnapshot? a, ControlLeaseSnapshot b) =>
         a is not null && a.State == b.State && a.Result == b.Result && a.EffectiveRole == b.EffectiveRole &&

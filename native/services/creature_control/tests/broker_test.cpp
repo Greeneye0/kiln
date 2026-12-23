@@ -740,20 +740,104 @@ void test_owner_retirement() {
     CHECK(lost.broker.bodies() == 0);
 }
 
-void test_terminal_pressure_keeps_retained_leases() {
+uint32_t slot_of(KilnHandle lease) { return static_cast<uint32_t>(lease & (kLeaseSlots - 1)); }
+
+// More leases in ten minutes than there are slots (a brain that started and stopped four times a second took them all, and
+// nobody had a lease for ten minutes): the ended leases of whoever ended the most make room, the oldest first.
+void test_ended_leases_make_room() {
     World w;
     w.add(2000);
-    const auto key = w.bind(2000);
-    const auto first = w.acquire(key);
-    for (uint32_t i = 1; i < kLeaseSlots; ++i) {
-        CHECK(w.acquire(key, i % 2 ? KILN_CONTROL_ROLE_PET_STAY : KILN_CONTROL_ROLE_PET_FOLLOW).lease != 0);
-        if (i % 500 == 0) w.step();
+    w.add(2001);
+    w.add(2002);
+    const auto key = w.bind(2000), quiet = w.bind(2001, kOther), once = w.bind(2002, kOther);
+    const auto lives = w.acquire(quiet, KILN_CONTROL_ROLE_PET_FOLLOW, kOther);  // all along
+    const auto was = w.acquire(once, KILN_CONTROL_ROLE_PET_FOLLOW, kOther);     // ended before all the others
+    w.step(2);
+    CHECK(w.broker.release(kOther, was.lease) == KILN_OK);
+    w.step(6);
+    CHECK(w.query(was.lease).lease_state == KILN_CONTROL_RELEASED);
+
+    std::vector<KilnControlState> mine;
+    uint32_t refused = 0;
+    for (uint32_t i = 0; i < 3 * kLeaseSlots; ++i) {
+        mine.push_back(w.acquire(key, i % 2 ? KILN_CONTROL_ROLE_PET_STAY : KILN_CONTROL_ROLE_PET_FOLLOW));
+        if (!mine.back().lease) ++refused;
+        if (i % 500 == 499) w.step();
     }
-    const auto refused = w.acquire(key, KILN_CONTROL_ROLE_PET_FOLLOW);
-    CHECK(refused.lease == 0 && std::strncmp(refused.reason, "Capacity", 8) == 0);
-    CHECK(w.query(first.lease).lease_state == KILN_CONTROL_RELEASED);
-    const auto replay = w.acquire(key, KILN_CONTROL_ROLE_PET_FOLLOW, kOwner, nullptr, first.request_id);
-    CHECK(replay.lease == first.lease);
+    CHECK(refused == 0);
+    w.step(2);
+    const auto now = w.query(mine.back().lease);
+    CHECK(now.lease_state == KILN_CONTROL_ACTIVE && now.winning_lease == now.lease);
+
+    // the newest are kept, as many as there is room for beside the other owner's two, and the oldest made room
+    const size_t kept = mine.size() - (kLeaseSlots - 2);
+    CHECK(w.query(mine[kept].lease).lease_state == KILN_CONTROL_RELEASED);
+    CHECK(w.query(mine[kept - 1].lease).result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+    // another owner's: the live one still drives, and the ended one still says how it ended, though it is the oldest of all
+    const auto still = w.query(lives.lease);
+    CHECK(still.lease_state == KILN_CONTROL_ACTIVE && w.broker.can_drive(kOther, lives.lease, quiet, still.transition_sequence) == 1);
+    CHECK(w.query(was.lease).lease_state == KILN_CONTROL_RELEASED && w.query(was.lease).request_id == was.request_id);
+
+    // Whoever still holds a lease that made room reads that it is over, and why: never the lease that has the slot now
+    const auto before = std::find_if(mine.begin(), mine.end(), [&](const auto& s) { return slot_of(s.lease) == slot_of(now.lease); });
+    CHECK(before != mine.end() && before->lease != now.lease);
+    const auto gone = w.query(before->lease);
+    CHECK(gone.lease_state == KILN_CONTROL_FAILED && gone.result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+    CHECK(gone.lease == before->lease && gone.request_id == 0 && gone.winning_lease == 0 && gone.transition_sequence == 0);
+    CHECK(std::strstr(gone.reason, "it ended") && std::strstr(gone.reason, "needs its place"));
+    CHECK(w.broker.can_drive(kOwner, before->lease, key, now.transition_sequence) == 0);
+    CHECK(w.broker.release(kOwner, before->lease) == KILN_ERR_NOT_FOUND);
+    CHECK(w.query(now.lease).lease_state == KILN_CONTROL_ACTIVE);  // the one in its slot was not released for it
+    CHECK(w.broker.can_drive(kOwner, now.lease, key, now.transition_sequence) == 1);
+    // its request asked again: over too, and no new lease; one that is kept answers as before
+    const auto again = w.acquire(key, before->requested_role, kOwner, nullptr, before->request_id);
+    CHECK(again.lease == 0 && std::strncmp(again.reason, "ExpiredRequest", 14) == 0);
+    const auto replay = w.acquire(key, mine[kept].requested_role, kOwner, nullptr, mine[kept].request_id);
+    CHECK(replay.lease == mine[kept].lease && replay.lease_state == KILN_CONTROL_RELEASED);
+
+    for (const auto& line : w.game.lines) CHECK(line.find("Open leases by holder") == std::string::npos);  // nothing was refused
+}
+
+// Every lease that can be open is: the refusal stays, nobody's live lease is taken, and the log says who has them.
+void test_a_full_table_names_its_holders() {
+    World w;
+    constexpr uint32_t roles[] = {KILN_CONTROL_ROLE_PET_FOLLOW, KILN_CONTROL_ROLE_PET_COMBAT, KILN_CONTROL_ROLE_RIDDEN,
+                                  KILN_CONTROL_ROLE_VEHICLE};
+    static_assert(KILN_CONTROL_MAX_BODIES * std::size(roles) == KILN_CONTROL_MAX_LEASES);
+    std::vector<KilnControlState> all;
+    std::vector<KilnControlBodyKey> keys;
+    for (uint32_t i = 0; i < KILN_CONTROL_MAX_BODIES; ++i) {
+        const KilnOwner owner = i < 200 ? kOwner : kOther;
+        w.add(10000 + i);
+        keys.push_back(w.bind(10000 + i, owner));
+        for (uint32_t role : roles) all.push_back(w.acquire(keys.back(), role, owner));
+        if (i % 100 == 99) w.step();
+    }
+    w.step();
+    CHECK(w.broker.live_leases() == KILN_CONTROL_MAX_LEASES);
+    const auto told = [&] {
+        std::vector<std::string> out;
+        for (const auto& line : w.game.lines)
+            if (line.find("Open leases by holder") != std::string::npos) out.push_back(line);
+        return out;
+    };
+    CHECK(told().empty());
+    // a lease that is being given back is open until its body is restored: a new one beside it is one too many
+    CHECK(w.broker.release(kOwner, all[0].lease) == KILN_OK);
+    std::vector<uint32_t> states;
+    for (const auto& s : all) states.push_back(w.query(s.lease).lease_state);
+    const auto refused = w.acquire(keys[0]);
+    CHECK(refused.lease == 0 && refused.result == KILN_CONTROL_RESULT_BUSY && std::strncmp(refused.reason, "Capacity", 8) == 0);
+    for (size_t i = 0; i < all.size(); ++i) CHECK(w.query(all[i].lease).lease_state == states[i]);
+    CHECK(told() == std::vector<std::string>{"Capacity: 1024 leases are open. Open leases by holder: owner 7 800, owner 9 224"});
+    // the same holds of the bodies; asked again and again it is said once a minute
+    w.add(20000);
+    KilnControlBodyKey k{};
+    for (int i = 0; i < 50; ++i) CHECK(w.broker.bind(kOwner, 20000, KILN_CONTROL_BASELINE_ENEMY, 1, &k) == KILN_ERR_BUFFER_TOO_SMALL);
+    CHECK(told().size() == 1);
+    w.step(25 * 61);
+    CHECK(w.broker.bind(kOwner, 20000, KILN_CONTROL_BASELINE_ENEMY, 1, &k) == KILN_ERR_BUFFER_TOO_SMALL);
+    CHECK(told().size() == 2 && told()[1].rfind("Capacity: 256 bodies are bound. Open leases by holder: owner 7 ", 0) == 0);
 }
 
 void test_quarantine_during_body_slot_reuse() {
@@ -1711,7 +1795,8 @@ int main() {
     test_active_external_steering_conflict();
     test_snapshot_failure_is_bounded();
     test_owner_retirement();
-    test_terminal_pressure_keeps_retained_leases();
+    test_ended_leases_make_room();
+    test_a_full_table_names_its_holders();
     test_quarantine_during_body_slot_reuse();
     test_one_lease_and_takeover();
     test_explicit_no_ai();
