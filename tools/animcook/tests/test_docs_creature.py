@@ -1,4 +1,5 @@
-"""The examples of docs/kiln/modding/make-a-creature.md and creature-turns.md cook, with stand-in figures for the reader's files.
+"""The examples of docs/kiln/modding/make-a-creature.md, creature-turns.md and the layer with states of animations.md cook, with
+stand-in figures for the reader's files.
 No game: skeletons, clips and graphs; a model needs the game and is left out (--no-dispatch)."""
 import json
 import re
@@ -19,6 +20,12 @@ DOCS = ROOT / "docs" / "kiln" / "modding"
 
 def examples(page):
     return [json.loads(m) for m in re.findall(r"^```json\n(.*?)^```", (DOCS / page).read_text(encoding="utf-8"), re.M | re.S)]
+
+
+def example(page, heading):
+    """The first ```json block below a heading (other blocks of the page are fragments)."""
+    text = (DOCS / page).read_text(encoding="utf-8").split(f"\n{heading}\n", 1)[1]
+    return json.loads(re.search(r"^```json\n(.*?)^```", text, re.M | re.S).group(1))
 
 
 def names(v, out):
@@ -63,7 +70,7 @@ class DocsExamples(unittest.TestCase):
         (root / "kiln.mod.json").write_text('{ "id": "elk-mod", "version": "1.0.0" }')
         (root / "blocks" / "elk.json").write_text(json.dumps(blocks))
         (root / "assets" / "cook.json").write_text(json.dumps(recipe or {"format": 1, "tool": "animcook", "out": "cooked", "steps": []}))
-        for body in blocks["bodies"].values():
+        for body in blocks.get("bodies", {}).values():
             glb(root / body["model"])
         for a in blocks["animations"].values():
             clips = set()
@@ -71,6 +78,11 @@ class DocsExamples(unittest.TestCase):
                 if field == "states":
                     for state in v.values():
                         names(state, clips)
+                elif field == "layers":
+                    for ly in v:
+                        names({k: ly[k] for k in ("clip", "blend") if k in ly}, clips)
+                        for entry in [ly.get("reference"), *ly.get("states", {}).values()]:
+                            names(entry, clips)
                 elif field != "clips":
                     names(v, clips)
             glb(root / a["clips"], clips)
@@ -88,6 +100,13 @@ class DocsExamples(unittest.TestCase):
         blocks, recipe = examples("make-a-creature.md")
         root, said = self.cook(blocks, recipe)
         self.assertTrue((root / "assets" / "cooked" / "clip_elk.walk.events.bin").exists(), said)
+
+    def test_the_layer_with_states_of_its_own_cooks(self):
+        blocks = example("animations.md", "#### A layer with states of its own")
+        root, said = self.cook(blocks)
+        side = json.loads((root / "assets" / "cooked" / "drake-moves.graph.json").read_text())
+        self.assertTrue((root / "assets" / "cooked" / "graph_drake-moves.bin").exists(), said)
+        self.assertEqual(len(side["floatInputs"]), 1, "the layer's bank; the states here read no number")
 
     def test_the_creature_that_turns_cooks(self):
         (blocks,) = examples("creature-turns.md")

@@ -20,12 +20,24 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | The game's own coefficient (no unit claimed). Default `5`. min 0 max 1000000 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. At most 4 per chain: the game reads no capsule for a chain and skips every collider of a chain with more. Since 0.2.0-dev.33.28. max items 4 |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | The mass of one moving joint, not of the chain. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres, stored in millimetres. Default `0`. min 0 max 1 |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. A name of the glTF's skeleton. min length 1 |
 | `stiffness` | number |  | The game's own coefficient (no unit claimed). Default `10000`. min 1 max 1000000 |
 | `tipJoint` | string | yes | The last joint, below the root along one branch: 2 to 8 joints from root to tip. min length 1 |
+
+## chainSphere
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The skeleton joint it follows (all its weight). min length 1 |
+| `radius` | number | yes | Metres. max 8 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `z` | number | yes |  |
 
 ## cloth
 

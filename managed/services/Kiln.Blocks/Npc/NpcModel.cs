@@ -188,7 +188,8 @@ public static class Blends
     internal static string Number(double d) => d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(System.Globalization.CultureInfo.InvariantCulture) : d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>An animation played over the states: always, or each time an overlay fires (the engine fires <c>hit</c> on a hit reaction).</summary>
+/// <summary>An animation played over the states: always, each time an overlay fires (the engine fires <c>hit</c> on a hit reaction), or one of its own
+/// per state (<see cref="States"/>).</summary>
 public sealed record LayerBlock
 {
     /// <summary>A name for the layer.</summary>
@@ -212,6 +213,28 @@ public sealed record LayerBlock
     public double? FadeIn { get; init; }
     /// <summary>Seconds it fades out over.</summary>
     public double? FadeOut { get; init; }
+    /// <summary><c>override</c>: it replaces what plays; <c>additive</c>: it adds to it, and needs <see cref="Reference"/>. Without one: additive
+    /// with a reference, else override. Since 0.2.0-dev.33.28.</summary>
+    public string? Mode { get; init; }
+    /// <summary>Plays again from the start when its animation ends. Without one it plays once. With <see cref="States"/> each entry says it
+    /// itself. Since 0.2.0-dev.33.28.</summary>
+    public bool? Loop { get; init; }
+    /// <summary>An animation or blend of its own for states of this animation, in place of <see cref="Clip"/>, <see cref="Blend"/> and
+    /// <see cref="Overlay"/>. A state that is not named shows what plays below the layer. The layer changes over when the body does, over that
+    /// state's <see cref="Kiln.Clip.BlendIn"/> and <see cref="Kiln.Clip.BlendCurve"/>, or the entry's own where it says one. Since 0.2.0-dev.33.28.
+    /// <code>new LayerBlock
+    /// {
+    ///     Name = "tail", Bones = ["tail_1", "tail_2"],
+    ///     States = new Dictionary&lt;AnimState, Clip&gt;
+    ///     {
+    ///         [AnimState.Idle] = new Clip("tail_flick") { Loop = true },
+    ///         ["slam"] = "tail_up",
+    ///     },
+    /// }</code></summary>
+    public IDictionary<AnimState, Clip>? States { get; init; }
+    // "events" of the layer's clip: the cook writes them into the clip, the game has no use for them here (as on a state's clip)
+    [JsonInclude, JsonPropertyName("events")]
+    internal System.Text.Json.JsonElement? Events { get; init; }
 }
 
 // -------------------------------------------------------------------------------------------------- animation -----

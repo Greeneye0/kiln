@@ -62,7 +62,18 @@ def grouped_by_fade():
     return {"states": states, "entry": "idle"}
 
 
-SHAPES = {"horse": horse, "edge": edge, "grouped_alike": grouped_alike, "grouped_by_fade": grouped_by_fade}
+def layered():
+    """Every kind of layer a graph without "states" in a layer has: always, on an overlay, replacing and adding."""
+    states = {"idle": {"engine": "Idle", "clip": "idle"}, "walk": {"engine": "Walk", "clip": "walk0"}, "jump": {"clip": "jump", "then": "jump_air"},
+              "jump_air": {"clip": "fall"}}
+    layers = [{"name": "tail", "mode": "override", "bones": ["spine"], "weight": 0.5, "loop": True,
+               "blend": _blend({"-1": "lean_left", "1": "lean_right"}, "leanYaw", circular=False)},
+              {"name": "flinch", "overlay": "hit", "mode": "override", "clip": "hit", "bones": ["arm_r"], "fadeIn": 0.1, "fadeOut": 0.2},
+              {"name": "lean", "mode": "additive", "reference": "idle", "clip": "lean_left"}]
+    return {"states": states, "layers": layers}
+
+
+SHAPES = {"horse": horse, "edge": edge, "grouped_alike": grouped_alike, "grouped_by_fade": grouped_by_fade, "layered": layered}
 
 
 def clips_of(G, spec):

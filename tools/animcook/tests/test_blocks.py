@@ -2,10 +2,12 @@
 """The cook steps a mod's blocks/*.json asks for (anicook/blocks.py), with no game files: the sample golem in a temp mod, its animation and body as
 blocks, the steps the recipe gains and the graph they cook to. `python3 -m unittest discover -s tools/animcook/tests -v`."""
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -14,11 +16,14 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
 import make_golem  # noqa: E402
-from anicook import blocks as B, graphgen as G, posestack as PS, recipe as R  # noqa: E402
+from anicook import blocks as B, graphgen as G, posestack as PS, recipe as R, skeleton as K  # noqa: E402
 from kfc.animgraph import fnv_guid  # noqa: E402
+from kfc.blob import Decoder  # noqa: E402
+from kfc.util import fnv1a32  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
+GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
 
 ANIM = {"clips": "models/golem.glb", "idle": "Idle", "walk": {"blend": {"input": "moveDirection", "clips": {"0": "WalkF", "-180": "WalkB"}}},
         "run": "Run", "dead": {"clip": "Fall"}, "hit": {"clip": "Flinch", "reference": "Ref", "bones": ["spine", "head"]},
@@ -206,6 +211,211 @@ class Blocks(unittest.TestCase):
         side = json.loads((cooked / "a.graph.json").read_text())
         self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'watchYaw')):08x}", side["floatInputs"])
         self.assertTrue((cooked / "mask_a.look.bin").exists(), "the layer moves only the joints it names")
+
+    # ------------------------------------------------------------------------------------ a layer's "loop" and "states"
+
+    def layered(self, *layers, **anim):
+        """The animation "a" with these layers -> (its graph step, the clips step's entries)."""
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=list(layers), **anim)}})
+        steps = B.steps_from_blocks(self.mod, self.mod / "assets")
+        return next(s for s in steps if s["op"] == "graph"), next(s for s in steps if s["op"] == "clips")["clips"]
+
+    def cooked(self, name="a"):
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        cooked = self.mod / "assets" / "cooked"
+        graph = Decoder(TYPES, max_array=1 << 20).decode(TYPES.get(GRAPH), (cooked / f"graph_{name}.bin").read_bytes())
+        return {n["value"]["id"]["value"]: n["value"] for n in graph["nodeDefinitions"]}, json.loads((cooked / f"{name}.graph.json").read_text())
+
+    def test_a_layer_that_loops(self):
+        # without "loop" a layer's clip plays once, as before: one that always plays wants it
+        graph, clips = self.layered({"name": "tail", "clip": "Step", "loop": True}, {"name": "head", "clip": "Slam"})
+        self.assertEqual([(x["clip"], x.get("loop")) for x in graph["layers"][1:]], [("golem.Step", True), ("golem.Slam.once", None)])
+        self.assertTrue(clips["golem.Step"]["loop"] and not clips["golem.Slam.once"]["loop"])
+        nodes, _ = self.cooked()
+        tail = next(c for c in nodes.values() if c["type"] == "SampleAnimationClip" and c["animation"] == G.derive("golem-mod", "clip", "golem.Step")
+                    and c["id"]["value"] == fnv1a32(b"golem-mod.a.clip.layer.tail"))
+        self.assertTrue(tail["loop"])
+
+    def test_a_layer_with_states_of_its_own(self):
+        turn = {"input": "turn", "circular": False, "clips": {"-1": "WalkF", "1": "WalkB"}}
+        hind = {"name": "hind", "mode": "override", "bones": ["spine"], "states": {
+            "idle": "Step", "walk": {"blend": turn}, "slam": {"clip": "Slam", "blendIn": 1.2}, "Stagger": "Flinch", "run": {"clip": "Step", "loop": False}}}
+        graph, clips = self.layered(hind)
+        lay = graph["layers"][1]  # after the hit's
+        self.assertEqual(sorted(lay["states"]), ["Idle", "Run", "Stagger", "Walk", "slam"], "the engine's states in any case, as the graph names them")
+        self.assertEqual(set(lay), {"name", "mode", "bones", "states"})
+        # each entry loops as the graph's state does, unless it says so itself
+        self.assertEqual(lay["states"]["Idle"], {"clip": "golem.Step"})
+        self.assertEqual(lay["states"]["Walk"]["blend"]["clips"], {"-1": "golem.WalkF", "1": "golem.WalkB"})
+        self.assertTrue(all(clips[f"golem.{n}"]["loop"] for n in ("Step", "WalkF", "WalkB")))
+        self.assertEqual(lay["states"]["slam"], {"clip": "golem.Slam.once", "blendIn": 1.2})
+        self.assertEqual(lay["states"]["Stagger"], {"clip": "golem.Flinch.once"})
+        self.assertEqual(lay["states"]["Run"], {"clip": "golem.Step.once", "loop": False})
+        nodes, side = self.cooked()
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'turn')):08x}", side["floatInputs"])
+        self.assertEqual(sorted(n["debugName"] for n in nodes.values() if n["type"] == "StateMachineState"
+                                and n["parentStateMachineId"]["value"] == fnv1a32(b"golem-mod.a.layer.hind.sm")),
+                         ["Idle", "Run", "Stagger", "Walk", "rest", "slam"])
+
+    def test_what_a_layer_with_states_refuses_in_a_block(self):
+        for states, words in [({"flew": "Slam"}, ["layers[0].states", "flew", "slam", "Idle"]), ({"stagger": "Slam"}, ["stagger", "Stagger"]),
+                              ({"idle": "Slam", "Idle": "Step"}, ["layers[0].states", "same state"]), ([], ["layers[0].states"]), ({}, ["layers[0].states"])]:
+            with self.subTest(states=states):
+                with self.assertRaises(B.BlocksError) as e:
+                    self.layered({"name": "h", "states": states})
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+        for extra, word in [({"clip": "Slam"}, "states and clip"), ({"overlay": "hit"}, "states and overlay"), ({"loop": True}, "loop")]:
+            with self.subTest(extra=extra):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[dict({"name": "h", "states": {"idle": "Slam"}}, **extra)])}})
+                with self.assertRaisesRegex(G.GraphError, word):
+                    graph = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")
+                    sk = K.from_gltf(self.mod / "models" / "golem.glb")
+                    sk.guid = "00000000-0000-0000-0000-00000000000a"
+                    names = [c for st in graph["states"].values() for c in ([st["clip"]] if "clip" in st else st["blend"]["clips"].values())]
+                    names += [c for x in graph["layers"] for c in [x.get("clip"), x.get("reference")] + [e["clip"] for e in x.get("states", {}).values()] if c]
+                    G.Compiler("golem-mod", "a", graph, sk, {n: {"guid": G.derive("golem-mod", "clip", n), "duration": 1.0, "loop": True,
+                                                              "rootMotion": False, "events": False} for n in names}).compile()
+
+    # ------------------------------------------------------------------------------------ a clip's events belong to the clip
+
+    STEPS = [{"at": 0.1, "foot": "left"}, {"at": 0.6, "foot": "right"}]
+
+    def test_events_said_once_go_for_every_place_that_plays_the_clip(self):
+        with_events = {"clip": "WalkF", "events": self.STEPS}
+        for what, anim in {
+            "a blend after it": {"walk": with_events, "run": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "Run"}}}},
+            "a blend before it": {"walk": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "WalkB"}}}, "run": with_events},
+            "a state without them after it": {"walk": with_events, "run": "WalkF"},
+            "a state without them before it": {"walk": "WalkF", "run": with_events},
+            "a layer": {"walk": with_events, "layers": [{"name": "legs", "bones": ["spine"], "states": {"walk": "WalkF", "run": "WalkF"}}]},
+            "said in the layer": {"walk": "WalkF", "layers": [{"name": "legs", "bones": ["spine"], "states": {"walk": with_events}}]}}.items():
+            with self.subTest(what):
+                _, clips = self.layered(*anim.get("layers", []), **{k: v for k, v in anim.items() if k != "layers"})
+                self.assertEqual(clips["golem.WalkF"].get("events"), self.STEPS)
+        # a reference is the same clip played once
+        slam = {"clip": "Slam", "events": [{"at": 0.2, "noise": 8}]}
+        for states, layer in [({"slam": slam}, {"name": "l", "clip": "Step", "reference": "Slam"}), ({"slam": "Slam"}, dict(slam, name="l", reference="Slam"))]:
+            _, clips = self.layered(layer, states=states)
+            self.assertEqual(clips["golem.Slam.once"].get("events"), slam["events"])
+        _, clips = self.layered(states={"slam": slam}, hit={"clip": "Flinch", "reference": "Slam"})
+        self.assertEqual(clips["golem.Slam.once"].get("events"), slam["events"])
+
+    def test_a_hit_clip_with_events_needs_no_stagger(self):
+        hit = {"clip": "Flinch", "events": [{"at": 0.1, "noise": 4}]}
+        graph, clips = self.layered(hit=hit)
+        self.assertEqual(graph["states"]["Stagger"]["clip"], "golem.Flinch.once")
+        self.assertEqual(clips["golem.Flinch.once"]["events"], hit["events"])
+
+    def test_two_lists_of_events_for_one_clip_are_refused_with_both_places(self):
+        other = [{"at": 0.3, "noise": 1}]
+        for anim, places in [
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "run": {"clip": "WalkF", "events": other}}, ("walk", "run")),
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "run": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "Run"}}, "events": other}}, ("walk", "run")),
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "layers": [{"name": "l", "clip": "WalkF", "loop": True, "events": other}]}, ("walk", "layers[0]"))]:
+            with self.subTest(places=places), self.assertRaises(B.BlocksError) as e:
+                self.layered(*anim.get("layers", []), **{k: v for k, v in anim.items() if k != "layers"})
+            for word in ("animation a", "clip WalkF", "different events", *places):
+                self.assertIn(word, str(e.exception))
+
+    def test_a_layer_that_is_no_object(self):
+        for layers, words in [([None], ["layers[0]"]), (["Slam"], ["layers[0]", "Slam"]), ([{"name": "x", "clip": "Slam"}, 3], ["layers[1]"]), ({"name": "x", "clip": "Slam"}, ["layers", "list"])]:
+            with self.subTest(layers=layers):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=layers)}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                for word in ("animation a", *words):
+                    self.assertIn(word, str(e.exception))
+
+    def test_two_layers_of_one_name(self):
+        for layers in ([{"name": "x", "clip": "Slam"}, {"name": "x", "clip": "Step"}], [{"name": "hit", "clip": "Slam"}]):
+            with self.subTest(layers=layers):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=layers)}})
+                with self.assertRaisesRegex(R.RecipeError, f"two layers.*{layers[0]['name']}"):
+                    R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+
+    # ------------------------------------------------------------------------------------ words a block does not know
+
+    STRANGE = [
+        (dict(ANIM, weigth=1), ["animation a", "weigth", "layers"]),
+        (dict(ANIM, walk={"clip": "WalkF", "lop": True}), ["walk", "lop", "loop"]),
+        (dict(ANIM, states={"slam": {"clip": "Slam", "reverse": True}}), ["states.slam", "reverse", "events"]),
+        (dict(ANIM, run={"blend": {"input": "t", "clips": {"0": "Run", "1": {"blend": {"input": "u", "clips": {"0": "Run", "1": "Step"}, "circle": True}}}}}),
+         ["run", "circle", "circular"]),
+        (dict(ANIM, layers=[{"name": "x", "clip": "Slam", "weigth": 1}]), ["layers[0]", "weigth", "weight"]),
+        (dict(ANIM, layers=[{"name": "x", "states": {"idle": {"clip": "Slam", "then": "walk"}}}]), ["layers[0].states.idle", "then", "speed"]),
+        (dict(ANIM, retarget={"byname": True}, skeleton="golem"), ["retarget", "byname", "byName"]),
+        (dict(ANIM, gaits=[{"state": "Walk", "enterAt": 0, "leaveBelow": 0, "speed": 2}]), ["gaits[0]", "speed", "enterAt"]),
+        (dict(ANIM, flightRoles={"grounded": "Idle", "land": "Walk"}), ["flightRoles", "land", "touchdown"])]
+
+    def test_a_word_the_game_does_not_know_is_an_error_in_the_authors_project(self):
+        for anim, words in self.STRANGE:
+            with self.subTest(word=words[1]):
+                self.write({"format": 1, "animations": {"a": anim}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+        self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, weigth=1)}}})
+        with self.assertRaisesRegex(R.RecipeError, "golem.animation: .*weigth"):
+            R.load(self.mod / "assets" / "cook.json")
+
+    def test_a_word_the_game_does_not_know_is_said_and_the_cook_goes_on_in_an_installed_copy(self):
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[{"name": "x", "clip": "Slam", "weigth": 1}], wieght=2)}})
+        with mock.patch.dict(os.environ, {"KILN_COOK_REPLACED": "1"}), warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            doc = R.load(self.mod / "assets" / "cook.json")
+        self.assertTrue(any(s["op"] == "graph" for s in doc["steps"]))
+        text = " ".join(str(w.message) for w in said)
+        for word in ("weigth", "wieght", "layers[0]"):
+            self.assertIn(word, text)
+
+    def test_a_server_s_copy_only_warns_by_where_it_lies(self):
+        self.write({"format": 1, "animations": {"a": dict(ANIM, wieght=2)}})
+        env = {k: v for k, v in os.environ.items() if k != "KILN_COOK_REPLACED"}
+        with tempfile.TemporaryDirectory() as game, mock.patch.dict(os.environ, env, clear=True):
+            copy = Path(game) / "kiln" / "mods" / "golem-mod"
+            shutil.copytree(self.mod, copy)
+            with self.assertRaisesRegex(R.RecipeError, "wieght"):
+                R.load(copy / "assets" / "cook.json")  # a folder named kiln, no game beside it
+            (Path(game) / "enshrouded_server.exe").write_bytes(b"")
+            with warnings.catch_warnings(record=True) as said:
+                warnings.simplefilter("always")
+                R.load(copy / "assets" / "cook.json")
+        self.assertIn("wieght", " ".join(str(w.message) for w in said))
+
+    def test_key_is_a_word_the_game_reads(self):
+        """AnimationBlock.Key is a premade's name; the game's reader takes it from a block as well, so the cook does not stop there."""
+        self.write({"format": 1, "animations": {"a": dict(ANIM, key="mine")}})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            R.load(self.mod / "assets" / "cook.json")
+        for word in ("comment", "$schema", "$comment", "Walk"):  # LayerStatesTests.cs: the reader refuses these
+            with self.subTest(word=word), self.assertRaises(R.RecipeError) as e:
+                self.write({"format": 1, "animations": {"a": dict(ANIM, **{word: "x"})}})
+                R.load(self.mod / "assets" / "cook.json")
+            self.assertIn(f'"{word}" is not a word here', str(e.exception))
+        self.write({"format": 1, "animations": {"a": dict(ANIM, walk={"clip": "WalkF", "key": "mine"})}})
+        with self.assertRaisesRegex(R.RecipeError, "walk: \"key\""):
+            R.load(self.mod / "assets" / "cook.json")
+
+    def test_the_words_are_the_schema_s(self):
+        defs = json.loads((ROOT.parents[1] / "schema" / "kiln-blocks.schema.json").read_text())["$defs"]
+
+        def props(d):
+            out = set(d.get("properties", {}))
+            for k in ("oneOf", "anyOf", "allOf"):
+                for x in d.get(k, []):
+                    out |= props(x)
+            return out
+
+        anim = defs["animation"]["properties"]
+        schema = {"animation": set(anim), "clip": props(defs["animClip"]), "blend": props(defs["animBlend"]), "blendItem": props(defs["animBlendItem"]),
+                  "layer": props(defs["animLayer"]), "layerState": props(defs["animLayerState"]), "retarget": set(anim["retarget"]["properties"]),
+                  "retargetPose": set(anim["retarget"]["properties"]["reference"]["properties"]), "gait": props(defs["animationGait"]),
+                  "flightRoles": set(anim["flightRoles"]["properties"])}
+        self.assertEqual({k: set(v) for k, v in B.WORDS.items()}, schema)
 
     def write_rig(self):
         """The golem's animations on a rig of other joint names (models/rig.gltf), as an animation pack from another tool would be."""

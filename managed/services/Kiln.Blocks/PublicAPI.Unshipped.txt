@@ -91,3 +91,9 @@ Kiln.ModelChainBlock.Colliders.init -> void
 Kiln.BodyPointEffects
 static Kiln.BodyPointEffects.PlayOn(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.VfxId vfx, Kiln.EntityId body, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.BodyPointEffects.ScreenSlotOf(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.EntityId body, out Kiln.ScreenSlotState state) -> Kiln.ScreenSlot?
+Kiln.LayerBlock.Loop.get -> bool?
+Kiln.LayerBlock.Loop.init -> void
+Kiln.LayerBlock.Mode.get -> string?
+Kiln.LayerBlock.Mode.init -> void
+Kiln.LayerBlock.States.get -> System.Collections.Generic.IDictionary<Kiln.AnimState!, Kiln.Clip!>?
+Kiln.LayerBlock.States.init -> void

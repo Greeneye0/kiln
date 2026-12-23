@@ -485,10 +485,11 @@
               },
               "layers": {
                 "type": "array",
-                "description": "Applied in order over the states: playing always, or when an overlay fires.",
+                "description": "Applied in order over the states: playing always, when an overlay fires, or with a clip or blend of its own per state (states).",
                 "items": {
                   "required": ["name"],
-                  "allOf": [ { "$ref": "#/$defs/animSource" } ],
+                  "allOf": [ { "$ref": "#/$defs/animSource" },
+                    { "if": { "required": ["states"] }, "then": { "not": { "anyOf": [ { "required": ["clip"] }, { "required": ["blend"] }, { "required": ["overlay"] }, { "required": ["loop"] }, { "required": ["speed"] }, { "required": ["fadeIn"] }, { "required": ["fadeOut"] } ] }, "x-kiln-message": "a layer has states, or a clip or blend (with or without an overlay); beside states no clip, blend, overlay, loop, speed, fadeIn or fadeOut (loop and speed go in a state's entry)" } } ],
                   "properties": {
                     "comment": {},
                     "name": { "type": "string" },
@@ -499,6 +500,8 @@
                     "overlay": { "type": "string", "description": "hit (the game's hit flinch), any other name for this mod's own, or 0x<hash>." },
                     "fadeIn": { "type": "number", "minimum": 0 },
                     "fadeOut": { "type": "number", "minimum": 0 },
+                    "states": { "type": "object", "minProperties": 1, "description": "State name of this graph -> what the layer plays in it. A state not named shows what is below; the layer changes over when the body does.",
+                      "additionalProperties": { "allOf": [ { "$ref": "#/$defs/animSource" } ], "properties": { "comment": {}, "clip": {}, "blend": {}, "loop": {}, "speed": {}, "sync": { "type": "boolean", "default": false, "description": "Begins as far through its clip as the layer's clip before it was." }, "blendIn": { "type": "number", "minimum": 0, "description": "Seconds the layer takes into this state. Default: the state's blendIn." }, "blendCurve": { "enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight goes over that time. Default: the state's blendCurve." } }, "additionalProperties": false } },
                     "clip": {}, "blend": {}, "loop": {}, "speed": {}
                   },
                   "additionalProperties": false
