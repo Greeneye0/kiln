@@ -1,0 +1,10 @@
+{
+  "id": "template-room-test",
+  "name": "kiln.gamedata lab test: the template room (600 or 5,000 template clones)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "TemplateRoomTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab servers only: defines template clones (config Clones, 600) so a world needs more places than the game's 13,000, spawns two witnesses whose templates sit past place 13,000 and looks for them after a restart. Logs 'template-room-test: ...' PASS / FAIL lines and 'template-room-test done: N PASS, M FAIL'."
+}
