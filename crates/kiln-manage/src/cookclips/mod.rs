@@ -59,7 +59,7 @@ fn is_deleted_linux_path(p: &Path) -> bool {
 
 /// Whether `path` looks like a runnable helper executable on disk right now.
 pub fn is_usable_helper_path(path: &Path) -> bool {
-    !is_deleted_linux_path(path) && crate::util::is_executable(path)
+    path.is_absolute() && !is_deleted_linux_path(path) && crate::util::is_executable(path)
 }
 
 /// The registered helper path only if it currently exists, is executable, and (for non-AppImage Linux

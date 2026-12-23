@@ -206,6 +206,7 @@ class Native:
         self.warn = warn or _say
         self.cond = threading.Condition()
         self.done = {}
+        self.want = 0
         self.alive = True
         self.closed = False
         self.warned = False
@@ -234,12 +235,18 @@ class Native:
             if magic != RESP_MAGIC:
                 raise ValueError(f"unexpected header {magic!r}")
             for i in range(self.count):
+                with self.cond:
+                    while len(self.done) >= 32 and i > self.want and not self.closed:
+                        self.cond.wait(0.5)
+                    if self.closed:
+                        break
                 made = _read_one(self.proc.stdout)
                 with self.cond:
                     self.done[i] = made
                     self.cond.notify_all()
             with self.cond:
-                self.completed = True
+                if not self.closed:
+                    self.completed = True
         except Exception as e:
             with self.cond:
                 say = not (self.closed or self.warned)
@@ -267,6 +274,9 @@ class Native:
     def result(self, n):
         """Return `(raw, info, None, None)` for job `n`, or `None` so Python cooks it."""
         with self.cond:
+            if n > self.want:
+                self.want = n
+                self.cond.notify_all()
             waited = 0.0
             while n not in self.done:
                 if not self.alive or self.closed:
@@ -287,7 +297,9 @@ class Native:
                     else:
                         self.warn(msg)
                 return None
-            return self.done.pop(n)
+            made = self.done.pop(n)
+            self.cond.notify_all()
+            return made
 
     def close(self):
         """End the helper immediately if it has not finished, close its pipes, and return promptly."""
