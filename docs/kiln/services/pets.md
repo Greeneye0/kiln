@@ -234,7 +234,7 @@ makes a body ready for gameplay only while a player is near it, and the broker g
 - **What ends the wait:** the next order, somebody near the body, and everything that ends the body (dismiss, release, logout,
   the mod's unload, the world's end, a death), all at once. A waiting attack ends on follow when its target is gone, and when
   the target is protected by the time the pet could start. Nothing waits across a save: a summoned pet follows.
-- **What a mod sees:** `PetSnapshot.OrderState` (since 1.0, [below](#what-the-order-is-doing)). The leases tell the same:
+- **What a mod sees:** `PetSnapshot.OrderState` (since 0.2.0-dev.33.28, [below](#what-the-order-is-doing)). The leases tell the same:
   `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`, `PetCombat`)
   says that the lease is granted. While it waits, a base lease is at most reported Pending once, never Failed.
   `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says before an order is given whether the body is ready.
@@ -246,7 +246,7 @@ dismiss, release or logout retirement reads the wounds again: a down latched in 
 
 ### What the order is doing
 
-`PetSnapshot.OrderState` (server) and `PetViewEntry.OrderState` (the owner's game), since 1.0, never saved:
+`PetSnapshot.OrderState` (server) and `PetViewEntry.OrderState` (the owner's game), since 0.2.0-dev.33.28, never saved:
 
 | `PetOrderState` | When |
 | --- | --- |
@@ -255,7 +255,7 @@ dismiss, release or logout retirement reads the wounds again: a down latched in 
 | `Starting` | Taken, not done yet: the body is changing hands (a few steps, up to about 5 s while its current action ends), or Kiln asks again for what was refused just now (a full queue, the order back to follow after a fight). |
 | `WaitingForBody` | No player is near the body: an order that takes another lease waits, and a Follow or an Attack already under way moves nothing. A Stay that holds the pet is `CarriedOut`. |
 | `WaitingUnderRide` | A rider holds the body; the order comes after the ride. |
-| `Unknown` | Only a client's view from a server before 1.0, which does not say. |
+| `Unknown` | Only a client's view from a server before 0.2.0-dev.33.28, which does not say. |
 
 For mod authors: **treat a value you don't know as waiting** (the enum may grow). `Pets.Command` answers with the state
 in `PetResult.Pet`; `PetOrderStateChangedEvent` tells every later change on a live pet (a summon, a dismiss or a down is
@@ -660,8 +660,8 @@ then anchors), the pet's `DisplayName`, health, Ready/Waiting (its order waits f
 main thread). Disabling the bar changes nothing in the game. A vanilla client receives nothing (none is built for a game
 without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures.
 
-What each pet's order is doing (`PetViewEntry.OrderState`, since 1.0) comes as message 4 of the channel, just before the
-view it belongs to (same session and sequence; 17 bytes a pet). It is a message of its own so that a game before 1.0,
+What each pet's order is doing (`PetViewEntry.OrderState`, since 0.2.0-dev.33.28) comes as message 4 of the channel, just before the
+view it belongs to (same session and sequence; 17 bytes a pet). It is a message of its own so that a game before 0.2.0-dev.33.28,
 which refuses a longer view entry, ignores it and reads the view as before; an entry without it says `Unknown`.
 
 ## Commands from the owner's game
