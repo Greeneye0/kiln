@@ -1763,6 +1763,8 @@ fn retained_set_cleanup_warns_that_kiln_can_still_run_it_without_a_standalone_lo
         profile::activate(&dirs, &p.id, &gi).unwrap();
         let dst = game.join("shrouded_engine_tweaks/mods/set-player");
         put(&dst, "init.lua", b"player code");
+        // a folder the player put in place of Kiln's copy (no marker): it stays
+        std::fs::remove_file(dst.join(kiln_manage::engine_mods::MARKER)).unwrap();
         let empty = profile::create(&dirs, "Empty", None).unwrap();
         let activation = profile::activate(&dirs, &empty.id, &gi).unwrap();
         let retained = activation.retained.iter().find(|r| r.path == dst).unwrap();

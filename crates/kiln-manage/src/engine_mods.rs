@@ -2121,21 +2121,25 @@ fn keep_sf_values(dirs: &DataDirs, game: &Path, receipts: &mut Vec<Placement>, r
 /// `now` and `listed` are file inventories (relative path to content hash; `<rel>/` with "" for folders).
 pub(crate) fn player_entries_of(now: std::collections::BTreeMap<String, String>, listed: &std::collections::BTreeMap<String, String>,
                                 kind: ModKind) -> Option<Vec<String>> {
-    player_entries_with(now, listed, |rel| is_settings_file(kind, rel))
-}
-
-/// [`player_entries_of`], with `setting` saying which listed files may differ (the player's settings).
-fn player_entries_with(now: std::collections::BTreeMap<String, String>, listed: &std::collections::BTreeMap<String, String>,
-                       setting: impl Fn(&str) -> bool) -> Option<Vec<String>> {
     for (rel, hash) in listed {
-        if now.get(rel) != Some(hash) && !setting(rel) {
+        if now.get(rel) != Some(hash) && !is_settings_file(kind, rel) {
             return None;
         }
     }
     Some(now.into_iter().filter(|(rel, hash)| listed.get(rel) != Some(hash)).map(|(rel, _)| rel).collect())
 }
 
-fn player_entries(dst: &Path, kind: ModKind, receipt: &Placement) -> Result<Option<Vec<String>>> {
+/// How a placed copy differs from its receipt ([`deviations`]), in path order (a folder before what is in it).
+struct Deviations {
+    /// The files and folders the mod or the player added (`<rel>`, `<rel>/`), and the settings files that changed.
+    player: Vec<String>,
+    /// Files the receipt lists that hold other bytes now, settings files excepted.
+    changed: Vec<String>,
+    /// Files and folders the receipt lists that are not there, settings files excepted.
+    missing: Vec<String>,
+}
+
+fn deviations(dst: &Path, kind: ModKind, receipt: &Placement) -> Result<Deviations> {
     const EXT: &str = "extended.mod.json";
     let mut now = placement_files(dst, kind)?;
     // ShroudForge's own menu wrote the file and added its default `targets`: still the file Kiln placed
@@ -2145,22 +2149,41 @@ fn player_entries(dst: &Path, kind: ModKind, receipt: &Placement) -> Result<Opti
     {
         now.insert(EXT.into(), listed.clone());
     }
-    if kind != ModKind::ShroudForge { return Ok(player_entries_of(now, &receipt.files, kind)); }
-    // A ShroudForge mod that is an XHL-Core plugin too (Building Tools for ShroudForge). Its ini set aside while the mod
-    // is off ([`park_plugin_ini`]) is the copy's ini, under its own name, while no other ini is there.
-    let parked: Vec<String> = now.keys().filter(|k| !k.contains('/') && parked_ini_name(k).is_some()).cloned().collect();
-    let mut ini_at = None;
-    if let [one] = parked.as_slice() && !now.keys().any(|k| k.eq_ignore_ascii_case(XHL_PLUGIN_INI)) {
-        let hash = now.remove(one).expect("listed");
-        now.insert(parked_ini_name(one).expect("a set-aside ini").to_string(), hash);
-        ini_at = Some(one.clone());
+    let mut ini_setting = None;
+    if kind == ModKind::ShroudForge {
+        // A ShroudForge mod that is an XHL-Core plugin too (Building Tools for ShroudForge). Its ini set aside while the
+        // mod is off ([`park_plugin_ini`]) is the copy's ini, under its own name, while no other ini is there.
+        let parked: Vec<String> = now.keys().filter(|k| !k.contains('/') && parked_ini_name(k).is_some()).cloned().collect();
+        let mut ini_at = None;
+        if let [one] = parked.as_slice() && !now.keys().any(|k| k.eq_ignore_ascii_case(XHL_PLUGIN_INI)) {
+            let hash = now.remove(one).expect("listed");
+            now.insert(parked_ini_name(one).expect("a set-aside ini").to_string(), hash);
+            ini_at = Some(one.clone());
+        }
+        // That ini changed since Kiln placed it is the plugin's settings file (the XHL plugins keep their settings in it)
+        // while it still names a DLL Kiln placed there, unchanged, as for a game-folder copy ([`plugin_ini_is_setting`]).
+        ini_setting = receipt.files.keys().find(|rel| rel.eq_ignore_ascii_case(XHL_PLUGIN_INI)
+            && now.get(*rel).is_some_and(|h| Some(h) != receipt.files.get(*rel))
+            && plugin_ini_names_placed_dll(&dst.join(ini_at.as_deref().unwrap_or(rel.as_str())), receipt, &now)).cloned();
     }
-    // That ini changed since Kiln placed it is the plugin's settings file (the XHL plugins keep their settings in it)
-    // while it still names a DLL Kiln placed there, unchanged, as for a game-folder copy ([`plugin_ini_is_setting`]).
-    let ini_setting = receipt.files.keys().find(|rel| rel.eq_ignore_ascii_case(XHL_PLUGIN_INI)
-        && now.get(*rel).is_some_and(|h| Some(h) != receipt.files.get(*rel))
-        && plugin_ini_names_placed_dll(&dst.join(ini_at.as_deref().unwrap_or(rel.as_str())), receipt, &now)).cloned();
-    Ok(player_entries_with(now, &receipt.files, |rel| is_settings_file(kind, rel) || ini_setting.as_deref() == Some(rel)))
+    let (mut changed, mut missing) = (Vec::new(), Vec::new());
+    for (rel, hash) in &receipt.files {
+        if is_settings_file(kind, rel) || ini_setting.as_deref() == Some(rel.as_str()) { continue; }
+        match now.get(rel) {
+            None => missing.push(rel.clone()),
+            Some(have) if have != hash => changed.push(rel.clone()),
+            Some(_) => {}
+        }
+    }
+    let player = now.into_iter().filter(|(rel, hash)| receipt.files.get(rel) != Some(hash)).map(|(rel, _)| rel).collect();
+    Ok(Deviations { player, changed, missing })
+}
+
+/// What a copy holds beyond its receipt while every file the receipt lists is there and unchanged ([`player_entries_of`]):
+/// what recovery reads before it takes a published copy for Kiln's ([`holds_receipt`]).
+fn player_entries(dst: &Path, kind: ModKind, receipt: &Placement) -> Result<Option<Vec<String>>> {
+    let d = deviations(dst, kind, receipt)?;
+    Ok((d.changed.is_empty() && d.missing.is_empty()).then_some(d.player))
 }
 
 /// A copy [`place`] made, as its receipt says, with what the mod wrote into it since ([`player_entries`]).
@@ -2170,20 +2193,173 @@ struct Owned {
     player: Vec<String>,
 }
 
-/// `game` is the managed root `dst` lies under. A copy is Kiln's when its receipt and marker match and every library
-/// file is unchanged (settings files excepted); what the mod added is the player's and does not change that.
+/// `game` is the managed root `dst` lies under. A copy is Kiln's when its receipt and marker match and no file the
+/// receipt lists holds other bytes (settings files excepted); what the mod added is the player's and does not change
+/// that, and neither does a file that is gone (nobody's change to keep: [`put_back_missing`] brings it back).
 fn owned(game: &Path, entries: &[Placement], dst: &Path, kind: ModKind, id: &str) -> Result<Option<Owned>> {
+    match owned_with_changes(game, entries, dst, kind, id)? {
+        Some((copy, changed)) if changed.is_empty() => Ok(Some(copy)),
+        Some((_, changed)) => Err(Error::new(ErrorCode::Refused, format!(
+            "{}: managed copy changed ({}); Kiln leaves your changes in place", dst.display(), some_names(&changed)))),
+        None => Ok(None),
+    }
+}
+
+/// [`owned`], telling which of Kiln's files the player changed instead of refusing for them: (the copy, with `player`
+/// free of those, the changed files). A copy whose marker is not the receipt's is refused: it is not Kiln's any more.
+fn owned_with_changes(game: &Path, entries: &[Placement], dst: &Path, kind: ModKind, id: &str) -> Result<Option<(Owned, Vec<String>)>> {
     refuse_symlink_path(game, dst)?;
     if !dst.exists() { return Ok(None); }
     let Some(receipt) = entries.iter().find(|r| same_folder(&r.path, &dst) && r.marker.kind == kind && r.marker.id == id) else { return Ok(None) };
     let receipt = &current_receipt(dst, receipt);
     let valid = receipt.marker.format == 1 && crate::manifest::is_mod_id(&receipt.marker.id)
         && marker(dst).as_ref() == Some(&receipt.marker);
-    let player = if valid { player_entries(dst, kind, receipt)? } else { None };
-    let Some(player) = player else {
-        return Err(Error::new(ErrorCode::Refused, format!("{}: managed copy changed; refusing to replace or remove player files", dst.display())));
-    };
-    Ok(Some(Owned { receipt: receipt.clone(), player }))
+    if !valid {
+        return Err(Error::new(ErrorCode::Refused, format!("{}: managed copy changed ({MARKER} is gone or is not the one Kiln \
+            wrote, so this is not the copy Kiln placed); Kiln leaves the folder as it is", dst.display())));
+    }
+    let d = deviations(dst, kind, receipt)?;
+    let player = d.player.into_iter().filter(|p| !d.changed.contains(p)).collect();
+    Ok(Some((Owned { receipt: receipt.clone(), player }, d.changed)))
+}
+
+/// [`owned`] for a copy that is about to be replaced or removed: the files of Kiln's the player changed are kept first
+/// ([`park_changed`]), so a change never holds an update or a removal back (KR-8NA2) and is never lost.
+fn owned_to_replace(game: &Path, entries: &[Placement], dst: &Path, kind: ModKind, id: &str, said: &mut Vec<String>) -> Result<Option<Owned>> {
+    let Some((copy, changed)) = owned_with_changes(game, entries, dst, kind, id)? else { return Ok(None) };
+    said.extend(park_changed(game, dst, kind, id, &changed)?);
+    Ok(Some(copy))
+}
+
+/// Keeps the player's changed `files` of the copy `dst` as `<file>.kept-N` under [`kept_dir`] of `kind`/`key`, durably,
+/// before Kiln replaces or removes the folder. A `.kept-N` file is a recovery copy: placement never carries it back. The
+/// newest one of a file is taken again when it holds the same bytes, so a later run keeps no second one. The sentence for
+/// [`PlaceReport::kept_files`], if any. An error: nothing may be replaced.
+fn park_changed(game: &Path, dst: &Path, kind: ModKind, key: &str, files: &[String]) -> Result<Option<String>> {
+    let (mut names, mut kept) = (Vec::new(), Vec::new());
+    for rel in files.iter().filter(|rel| !rel.ends_with('/')) {
+        crate::bundle::safe_rel_path(rel)?;
+        let from = dst.join(rel);
+        refuse_symlink_path(game, &from)?;
+        let bytes = std::fs::read(&from).map_err(io_at(&from, "keeping"))?;
+        let (dir, name) = match rel.rsplit_once('/') {
+            Some((sub, name)) => (kept_dir(game, kind, key).join(sub), name),
+            None => (kept_dir(game, kind, key), rel.as_str()),
+        };
+        refuse_symlink_path(game, &dir)?;
+        let newest = kept_copies(&dir, name).pop().map(|(_, p)| p);
+        let same = newest.as_ref().is_some_and(|p| std::fs::read(p).is_ok_and(|b| b == bytes));
+        let at = match newest.filter(|_| same) {
+            Some(p) => p,
+            None => keep_recovery(game, &dir, name, &bytes)?,
+        };
+        let shown = at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        names.push(rel.clone());
+        kept.push(match rel.rsplit_once('/') { Some((sub, _)) => format!("{sub}/{shown}"), None => shown });
+    }
+    if names.is_empty() { return Ok(None); }
+    let kind = kind.as_str();
+    Ok(Some(format!("{kind}:{key}: you changed {} in Kiln's copy. Your version is kept in {KEPT_MOD_FILES}/{kind}/{key} ({}), \
+        and Kiln goes on with its own", some_names(&names), some_names(&kept))))
+}
+
+/// Where the bytes of a file in the copy `r` came from: its add-ons' Library folders (the last first, as they went over
+/// the mod), then the mod's Library entry.
+fn placed_sources(dirs: &DataDirs, r: &Placement) -> Vec<PathBuf> {
+    let m = &r.marker;
+    let path_of = |id: &str, version: &str, hash: &str| crate::library::path_of(dirs, &crate::library::LibraryRef {
+        kind: m.kind, id: id.into(), version: version.into(), hash: hash.into() }).ok();
+    let mut out: Vec<PathBuf> = r.addons.iter().rev().filter_map(|a| path_of(&a.id, &a.version, &a.hash)).collect();
+    if let Some(package) = path_of(&m.id, &m.version, &m.hash) {
+        // a native mod's settings folder is a subtree of its package ([`copy_in_many_with`])
+        let sub = (r.game_folder && m.kind == ModKind::Native).then(|| {
+            let name = r.path.file_name()?.to_str()?;
+            crate::library::native_settings_dirs(&package).into_iter()
+                .find(|d| d.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)))
+        }).flatten();
+        out.push(sub.unwrap_or(package));
+    }
+    out
+}
+
+/// What the receipt `r` lists and the copy `dst` does not hold as placed: (changed files, missing files and folders).
+/// Settings files the player or the mod may delete or change are in neither.
+fn differs_from_receipt(dst: &Path, r: &Placement) -> Result<(Vec<String>, Vec<String>)> {
+    if !r.game_folder {
+        let d = deviations(dst, r.marker.kind, r)?;
+        return Ok((d.changed, d.missing));
+    }
+    let (_, _, code) = game_folder_changes(dst, r)?;
+    let now = placement_files(dst, r.marker.kind)?;
+    let changed = code.into_iter().filter(|rel| now.contains_key(rel) && r.files.contains_key(rel)).collect();
+    let missing = r.files.keys().filter(|rel| !now.contains_key(*rel) && !(!rel.ends_with('/') && is_game_settings_file(rel))).cloned().collect();
+    Ok((changed, missing))
+}
+
+/// Writes the missing `rel` of the copy `r` back with the bytes Kiln placed, proven by the receipt's hash.
+fn put_back(dirs: &DataDirs, game: &Path, r: &Placement, rel: &str) -> Result<()> {
+    const EXT: &str = "extended.mod.json";
+    let to = r.path.join(rel.trim_end_matches('/'));
+    refuse_symlink_path(game, &to)?;
+    if rel.ends_with('/') { return std::fs::create_dir_all(&to).map_err(io_at(&to, "creating")); }
+    crate::bundle::safe_rel_path(rel)?;
+    let want = r.files.get(rel).ok_or_else(|| Error::invalid("not a file of the copy"))?;
+    if let Some(parent) = to.parent() { std::fs::create_dir_all(parent).map_err(io_at(parent, "creating"))?; }
+    // ShroudForge's file of a copy is the one Kiln wrote for it, which the receipt keeps (its hash leaves the switch out)
+    if rel == EXT && let Some(text) = &r.extension {
+        crate::util::write_atomic_exclusive(&to, text.as_bytes())?;
+        if extension_hash(&r.path, &to, r.marker.kind)? == *want { return Ok(()); }
+        std::fs::remove_file(&to).map_err(io_at(&to, "removing"))?;
+    }
+    for source in placed_sources(dirs, r) {
+        let from = source.join(rel);
+        if refuse_symlink_path(&dirs.root, &from).is_err() || !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) { continue; }
+        let bytes = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+        if crate::hash::sha256_hex(&bytes) != *want { continue; }
+        return crate::util::write_atomic_exclusive(&to, &bytes);
+    }
+    Err(Error::new(ErrorCode::NotFound, "the Library no longer holds the file Kiln placed"))
+}
+
+/// A copy of Kiln's that lost files gets them back, byte for byte what Kiln placed: nobody made a change to keep by
+/// losing a file (KR-8NA2, 12-20: a THIRD-PARTY-NOTICES.txt gone from Travel Portals' folder held every later profile
+/// change). A marker that alone is gone is written again. Only into a folder that is still Kiln's copy (its marker is the
+/// receipt's, or gone with nothing else differing): nothing of Kiln's goes into a folder the player replaced. XHL-Core's
+/// copies write their own ([`place_xhl_core_copy`]). What went back is said in `said`, what could not in `failed`.
+fn put_back_missing(dirs: &DataDirs, game: &Path, receipts: &[Placement], route: &Route, said: &mut Vec<String>, failed: &mut Vec<String>) {
+    for r in receipts {
+        let dst = &r.path;
+        if is_xhl_core_copy(game, r) || (check_placement_path(game, r, route).is_err() && !other_route_folder(game, r, route))
+            || refuse_symlink_path(game, dst).is_err() || !dst.is_dir() { continue; }
+        let r = current_receipt(dst, r);
+        let marked = marker(dst).as_ref() == Some(&r.marker);
+        if !marked && std::fs::symlink_metadata(dst.join(MARKER)).is_ok() { continue; }
+        // a folder that cannot be read is reported where it is used
+        let Ok((changed, missing)) = differs_from_receipt(dst, &r) else { continue };
+        let tag = format!("{}:{}", r.marker.kind.as_str(), r.marker.id);
+        if !marked {
+            if changed.is_empty() && missing.is_empty() && !r.files.is_empty() && crate::util::write_json_atomic(&dst.join(MARKER), &r.marker).is_ok() {
+                said.push(format!("{tag}: wrote {MARKER} again in {}, which had gone missing", dst.display()));
+            }
+            continue;
+        }
+        let (mut back, mut lost, mut why) = (Vec::new(), Vec::new(), None);
+        for rel in &missing {
+            match put_back(dirs, game, &r, rel) {
+                Ok(()) if !rel.ends_with('/') => back.push(rel.clone()),
+                Ok(()) => {}
+                Err(e) => { lost.push(rel.clone()); why = Some(e.message); }
+            }
+        }
+        if !back.is_empty() {
+            said.push(format!("{tag}: put back {} that had gone missing from {} ({})",
+                if back.len() == 1 { "1 file" } else { "the files" }, dst.display(), some_names(&back)));
+        }
+        if let Some(why) = why {
+            failed.push(format!("{tag}: {} is missing from {}, and Kiln could not put it back ({why}). Add the mod again to get a complete copy.",
+                some_names(&lost), dst.display()));
+        }
+    }
 }
 
 /// `<game>/kiln/kept-mod-files/<kind>/<id>`.
@@ -2729,11 +2905,14 @@ pub fn unplace(dirs: &DataDirs, game_dir: &Path) -> Result<PlacementCleanup> {
     // a first placement stopped before its receipt: only what it staged to take out
     if !receipted { return Ok(PlacementCleanup { kept_files: notes, ..PlacementCleanup::default() }); }
     let mut report = PlacementCleanup { kept_files: notes, ..PlacementCleanup::default() };
+    let mut lost = Vec::new();
+    put_back_missing(dirs, game_dir, &receipts, &route, &mut report.kept_files, &mut lost);
+    report.kept_files.extend(lost);
     for receipt in receipts.clone() {
         let dst = &receipt.path;
         let kind = receipt.marker.kind;
         if is_xhl_core_copy(game_dir, &receipt) {
-            match remove_xhl_core_copy(game_dir, &mut receipts, &receipt) {
+            match remove_xhl_core_copy(game_dir, &mut receipts, &receipt, None) {
                 Ok(changed) if changed.is_empty() => report.removed.push(dst.clone()),
                 Ok(changed) => report.retained.push(xhl_core_kept(dst, &changed)),
                 Err(e) => report.retained.push(RetainedPlacement { path: dst.clone(), reason: reason_at(dst, e.message), may_run: false, off: false }),
@@ -3427,6 +3606,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
     // (a route change: Kiln's copies of ShroudForge-format mods leave the other route's folder)
     #[cfg(feature = "sfi-scan")]
     sweep_other_route(dirs, profile, game_dir, &mut receipts, &mut rep, route)?;
+    put_back_missing(dirs, game_dir, &receipts, route, &mut rep.kept_files, &mut rep.warnings);
     let roots = Roots { data: &dirs.root, game: game_dir, route };
     // whether the game has XHL-Core ([`xhl_host`]): asked once, only for a folder XHL-Core would load
     let mut xhl_core: Option<bool> = None;
@@ -3444,9 +3624,12 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })?;
             let dst = root.join(&m.id);
             let want = Marker { format: 1, kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-            // A copy Kiln placed but may not touch now (the player edited its code) stays as it is and is reported. It
-            // never stops the other mods, its own removal from the profile, or Play.
-            let have = match owned(game_dir, &receipts, &dst, kind, &m.id) {
+            // A copy Kiln placed but may not touch now (the player edited its code, and nothing replaces or removes it)
+            // stays as it is and is reported. It never stops the other mods or Play. One that is replaced or removed keeps
+            // the player's changes aside first ([`owned_to_replace`]).
+            let replacing = marker_at(&receipts, &dst) != Some(&want) || (kind == ModKind::Set && !m.enabled);
+            let have = match if replacing { owned_to_replace(game_dir, &receipts, &dst, kind, &m.id, &mut rep.kept_files) }
+                else { owned(game_dir, &receipts, &dst, kind, &m.id) } {
                 Ok(h) => h,
                 Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, m.enabled, marker_at(&receipts, &dst), Some(&want))); continue; }
             };
@@ -3582,7 +3765,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 }
                 continue;
             }
-            let have = match owned(game_dir, &receipts, dst, kind, &receipt.marker.id) {
+            let have = match if kind == ModKind::Set { owned_to_replace(game_dir, &receipts, dst, kind, &receipt.marker.id, &mut rep.kept_files) }
+                else { owned(game_dir, &receipts, dst, kind, &receipt.marker.id) } {
                 Ok(h) => h,
                 Err(e) => { retain_runs(&mut rep, tag(&receipt.marker.id), dst, e.message, still_runs(kind, false, None, None)); continue; }
             };
@@ -3746,7 +3930,9 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 };
                 let kept_at = kept_dir(game_dir, kind, &key);
                 let mut from_stash = false;
-                let (settings, carry) = match settings_changed(game_dir, &receipts, &dst, kind, &m.id) {
+                let replacing = marker_at(&receipts, &dst) != Some(&want);
+                let (settings, carry) = match if replacing { settings_changed_to_replace(game_dir, &receipts, &dst, kind, &m.id, &mut rep.kept_files) }
+                    else { settings_changed(game_dir, &receipts, &dst, kind, &m.id) } {
                     // nothing there to keep (a link in the way): the mod is not placed, and the result says why
                     Err(e) if std::fs::symlink_metadata(&dst).is_err() => {
                         rep.warnings.push(format!("{}: not placed in {}: {}", tag(&m.id), dst.display(), e.message));
@@ -3845,8 +4031,11 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 rep.placed.push(tag(&m.id));
                 continue;
             }
-            // A copy whose library files the player edited is not Kiln's to replace (files the mod added are fine).
-            let have = match owned(game_dir, &receipts, &dst, kind, &m.id) {
+            // A copy whose library files the player edited is replaced with the changes kept aside; one that stays is
+            // left as it is (files the mod added are fine either way).
+            let replacing = marker_at(&receipts, &dst) != Some(&want);
+            let have = match if replacing { owned_to_replace(game_dir, &receipts, &dst, kind, &m.id, &mut rep.kept_files) }
+                else { owned(game_dir, &receipts, &dst, kind, &m.id) } {
                 Ok(h) => h,
                 Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, true, marker_at(&receipts, &dst), Some(&want))); continue; }
             };
@@ -3912,7 +4101,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 // XHL-Core loads an EML package that is its plugin too whatever ShroudForge's switch says: its folder goes
                 // even with the player's ShroudForge values in it, and its extended.mod.json waits with its settings
                 let xhl = kind == ModKind::Eml && has_xhl_plugin_ini(dst);
-                match settings_changed(game_dir, &receipts, dst, kind, id) {
+                match settings_changed_to_replace(game_dir, &receipts, dst, kind, id, &mut rep.kept_files) {
                     Ok(Mine::Yes(..)) if kind == ModKind::Eml && !xhl && keep_sf_values(dirs, game_dir, &mut receipts, &mut rep, tag(id), dst).is_some() => continue,
                     Ok(Mine::Yes(_, mut changed, added)) => {
                         if xhl && !changed.iter().any(|c| c == "extended.mod.json")
@@ -3941,7 +4130,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                     Err(e) => { retain_runs(&mut rep, tag(id), dst, e.message, still_runs(kind, false, None, None)); continue; }
                 }
             } else {
-                let have = match owned(game_dir, &receipts, dst, kind, id) {
+                let have = match owned_to_replace(game_dir, &receipts, dst, kind, id, &mut rep.kept_files) {
                     Ok(Some(h)) => h,
                     Ok(None) => { retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified", still_runs(kind, false, None, None)); continue; }
                     Err(e) => { retain_runs(&mut rep, tag(id), dst, e.message, still_runs(kind, false, None, None)); continue; }
@@ -4087,8 +4276,12 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
     let src = crate::library::path_of(dirs, &crate::library::LibraryRef {
         kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })?;
     let want = Marker { format: 1, kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-    // a copy whose library files the player edited is not Kiln's to replace (files the mod added are fine)
-    let have = match owned(game_dir, receipts, dst, kind, &m.id) {
+    // a copy whose library files the player edited is replaced with the changes kept aside; one that stays is left as
+    // it is (files the mod added are fine either way)
+    let replacing = receipts.iter().find(|r| same_folder(&r.path, &dst))
+        .is_some_and(|r| r.marker != want || !r.addons.iter().eq(addons.iter().map(|(a, _)| a)));
+    let have = match if replacing { owned_to_replace(game_dir, receipts, dst, kind, &m.id, &mut rep.kept_files) }
+        else { owned(game_dir, receipts, dst, kind, &m.id) } {
         Ok(h) => h,
         Err(e) if e.code == ErrorCode::Refused => {
             retain(rep, tag, dst, e.message);
@@ -4223,7 +4416,7 @@ fn remove_run_folder_copy(game_dir: &Path, receipts: &mut Vec<Placement>, rep: &
         *receipts = next;
         return Ok(());
     }
-    let have = match owned(game_dir, receipts, dst, kind, &receipt.marker.id) {
+    let have = match owned_to_replace(game_dir, receipts, dst, kind, &receipt.marker.id, &mut rep.kept_files) {
         Ok(Some(h)) => h,
         Ok(None) => return Err(Error::new(ErrorCode::Refused, "placement ownership could not be verified")),
         Err(e) if e.code == ErrorCode::Refused => {
@@ -4624,6 +4817,21 @@ fn settings_changed(game: &Path, receipts: &[Placement], dst: &Path, kind: ModKi
     let (settings, added, code) = game_folder_changes(dst, receipt)?;
     if !code.is_empty() { return Ok(Mine::Changed(code)); }
     Ok(Mine::Yes(receipt.clone(), settings, added))
+}
+
+/// [`settings_changed`] for a copy activation replaces or removes: files of Kiln's that the player changed are kept aside
+/// first ([`park_changed`]), and the copy is Kiln's again. Code the player added stays with its folder (Mine::Changed, as
+/// ever): it is none of Kiln's files, and would stop running without the folder.
+fn settings_changed_to_replace(game: &Path, receipts: &[Placement], dst: &Path, kind: ModKind, id: &str, said: &mut Vec<String>) -> Result<Mine> {
+    let mine = settings_changed(game, receipts, dst, kind, id)?;
+    let Mine::Changed(code) = mine else { return Ok(mine) };
+    let Some(receipt) = receipts.iter().find(|r| same_folder(&r.path, &dst) && r.marker.kind == kind && r.marker.id == id) else { return Ok(Mine::No) };
+    let receipt = current_receipt(dst, receipt);
+    if code.iter().any(|rel| !receipt.files.contains_key(rel)) { return Ok(Mine::Changed(code)); }
+    let there: Vec<String> = code.into_iter().filter(|rel| dst.join(rel).is_file()).collect();
+    said.extend(park_changed(game, dst, kind, &settings_key(kind, id, dst), &there)?);
+    let (settings, added, _) = game_folder_changes(dst, &receipt)?;
+    Ok(Mine::Yes(receipt, settings, added))
 }
 
 /// What changed in the game-folder copy `dst` since Kiln placed it as `receipt` (as [`current_receipt`] reads it), by
@@ -5518,19 +5726,23 @@ fn config_diff(live: Option<&[u8]>, default: Option<&[u8]>) -> (bool, bool, Vec<
     (!changed.is_empty(), true, changed)
 }
 
-/// The copies of the player's `name` kept in `kiln/kept-mod-files/<kind>/<id>/` (`<name>.kept-N`, the name in any
-/// case), by N.
-fn kept_configs(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Vec<(u64, PathBuf)>> {
-    let dir = kept_dir(game, kind, id);
-    refuse_symlink_path(game, &dir)?;
-    let mut out: Vec<(u64, PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|e| {
+/// The copies of the player's `name` kept in `dir` (`<name>.kept-N`, the name in any case), by N.
+fn kept_copies(dir: &Path, name: &str) -> Vec<(u64, PathBuf)> {
+    let mut out: Vec<(u64, PathBuf)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
         let n = e.file_name().to_str()?.to_string();
         let (base, num) = n.rsplit_once(".kept-")?;
         (base.eq_ignore_ascii_case(name) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && e.path().is_file())
             .then(|| num.parse().ok().map(|k| (k, e.path())))?
     }).collect();
     out.sort();
-    Ok(out)
+    out
+}
+
+/// The copies of the player's `name` kept in `kiln/kept-mod-files/<kind>/<id>/`, by N.
+fn kept_configs(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Vec<(u64, PathBuf)>> {
+    let dir = kept_dir(game, kind, id);
+    refuse_symlink_path(game, &dir)?;
+    Ok(kept_copies(&dir, name))
 }
 
 fn newest_kept(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Option<PathBuf>> {
@@ -5541,15 +5753,19 @@ fn newest_kept(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Optio
 /// there, so the newest has the highest number). Such a file is a recovery copy: placement never carries it into a copy
 /// ([`kept_carry`]) and never removes it. Returns its path. Refused, with nothing kept, past the largest number.
 fn keep_config(game: &Path, kind: ModKind, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    keep_recovery(game, &kept_dir(game, kind, id), name, bytes)
+}
+
+/// [`keep_config`] for any folder `dir` of the kept files.
+fn keep_recovery(game: &Path, dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     use std::io::Write;
     let full = || Error::new(ErrorCode::Refused, "too many kept copies of this file; nothing was changed");
-    let dir = kept_dir(game, kind, id);
-    refuse_symlink_path(game, &dir)?;
-    let next = match kept_configs(game, kind, id, name)?.last() {
+    refuse_symlink_path(game, dir)?;
+    let next = match kept_copies(dir, name).last() {
         Some((n, _)) => n.checked_add(1).ok_or_else(full)?,
         None => 1,
     };
-    crate::durable::ensure_dir(&dir)?;
+    crate::durable::ensure_dir(dir)?;
     for n in next..=next.saturating_add(999) {
         let path = dir.join(format!("{name}.kept-{n}"));
         refuse_symlink_path(game, &path)?;
@@ -5559,7 +5775,7 @@ fn keep_config(game: &Path, kind: ModKind, id: &str, name: &str, bytes: &[u8]) -
             Err(e) => return Err(io_at(&path, "keeping")(e)),
         };
         f.write_all(bytes).and_then(|_| f.sync_all()).map_err(io_at(&path, "keeping"))?;
-        crate::durable::flush_dir(&dir)?;
+        crate::durable::flush_dir(dir)?;
         return Ok(path);
     }
     Err(full())
@@ -5796,16 +6012,20 @@ fn file_sha(path: &Path) -> Result<Option<String>> {
 /// Places one copy for [`place_xhl_core_copies`]: true when it wrote, false when it was current. Ownership goes file by
 /// file: Kiln writes a file of the copy only where there is none or where the file still holds the bytes its receipt
 /// lists, and leaves every other file there as it is (XHL-Core's log). A file of the copy that holds other bytes
-/// (changed since Kiln wrote it, or put there by hand) is refused, and the copy is left as it is.
+/// (changed since Kiln wrote it, or put there by hand) is refused, and the copy is left as it is, unless the copy is
+/// being updated: then it is kept first ([`park_changed`], the sentence in `said`) and the new version goes in.
+#[allow(clippy::too_many_arguments)]
 fn place_xhl_core_copy(dirs: &DataDirs, game: &Path, src: &Path, dlls: &[(String, String)], dst: &Path, want: Marker,
-                       receipts: &mut Vec<Placement>) -> Result<bool> {
+                       receipts: &mut Vec<Placement>, said: &mut Vec<String>) -> Result<bool> {
     refuse_symlink_path(&dirs.root, src)?;
     refuse_symlink_path(game, dst)?;
     let files = xhl_core_copy_files(src, &want.hash, dlls)?;
     let listed: std::collections::BTreeMap<String, String> = files.iter().map(|(rel, b)| (rel.clone(), crate::hash::sha256_hex(b))).collect();
     let earlier = receipts.iter().find(|r| same_folder(&r.path, &dst) && is_xhl_core_copy(game, r)).cloned();
     let ours = |rel: &str, have: &str| earlier.as_ref().and_then(|r| r.files.get(rel)).is_some_and(|h| h == have);
+    let updating = earlier.as_ref().is_some_and(|r| r.marker != want);
     let mut write = Vec::new();
+    let mut changed = Vec::new();
     for (rel, bytes) in &files {
         let path = dst.join(rel);
         refuse_symlink_path(game, &path)?;
@@ -5813,6 +6033,7 @@ fn place_xhl_core_copy(dirs: &DataDirs, game: &Path, src: &Path, dlls: &[(String
             None => write.push((path, bytes)),
             Some(have) if have == listed[rel] => {}
             Some(have) if ours(rel, &have) => write.push((path, bytes)),
+            Some(_) if updating => { changed.push(rel.clone()); write.push((path, bytes)); }
             Some(_) => return Err(Error::new(ErrorCode::Refused, format!(
                 "{}: not the file Kiln placed (changed since, or put there by hand); Kiln leaves the copy as it is", path.display()))),
         }
@@ -5823,8 +6044,13 @@ fn place_xhl_core_copy(dirs: &DataDirs, game: &Path, src: &Path, dlls: &[(String
         crate::bundle::safe_rel_path(rel)?;
         let path = dst.join(rel);
         refuse_symlink_path(game, &path)?;
-        if file_sha(&path)?.as_ref() == Some(sha) { gone.push(path); }
+        match file_sha(&path)? {
+            Some(have) if have == *sha => gone.push(path),
+            Some(_) if updating => { changed.push(rel.clone()); gone.push(path); }
+            _ => {}
+        }
     }
+    said.extend(park_changed(game, dst, ModKind::Native, &want.id, &changed)?);
     if write.is_empty() && gone.is_empty() && earlier.as_ref().is_some_and(|r| r.marker == want && r.files == listed) {
         return Ok(false);
     }
@@ -5839,9 +6065,10 @@ fn place_xhl_core_copy(dirs: &DataDirs, game: &Path, src: &Path, dlls: &[(String
 }
 
 /// Removes an XHL-Core copy Kiln placed: its files that still hold the bytes of Kiln's receipt, then the receipt.
-/// Returns the files that changed since: then nothing is removed and the receipt stays. Folders left empty go; anything
-/// else in the copy (XHL-Core's log) stays where it is.
-fn remove_xhl_core_copy(game: &Path, receipts: &mut Vec<Placement>, r: &Placement) -> Result<Vec<String>> {
+/// Returns the files that changed since: then nothing is removed and the receipt stays. With `set_aside` (the profile no
+/// longer runs the copy) they are kept first ([`park_changed`], the sentence in it) and go too. Folders left empty go;
+/// anything else in the copy (XHL-Core's log) stays where it is.
+fn remove_xhl_core_copy(game: &Path, receipts: &mut Vec<Placement>, r: &Placement, set_aside: Option<&mut Vec<String>>) -> Result<Vec<String>> {
     let mut remove = Vec::new();
     let mut changed = Vec::new();
     for (rel, sha) in &r.files {
@@ -5854,7 +6081,11 @@ fn remove_xhl_core_copy(game: &Path, receipts: &mut Vec<Placement>, r: &Placemen
             _ => changed.push(rel.clone()),
         }
     }
-    if !changed.is_empty() { return Ok(changed); }
+    if !changed.is_empty() {
+        let Some(said) = set_aside else { return Ok(changed) };
+        said.extend(park_changed(game, &r.path, r.marker.kind, &r.marker.id, &changed)?);
+        remove.extend(changed.iter().map(|rel| r.path.join(rel)));
+    }
     for path in &remove {
         std::fs::remove_file(path).map_err(io_at(path, "removing"))?;
     }
@@ -5896,7 +6127,7 @@ fn place_xhl_core_copies(dirs: &DataDirs, profile: &crate::profile::Profile, gam
             return Err(Error::new(ErrorCode::Unsupported, format!("{tag}: XHL-Core runs from Kiln's copy in {}, which holds the active \
                 profile's version; activate this profile to change it before playing (play-once keeps the active selection)", dst.display())));
         }
-        match place_xhl_core_copy(dirs, game, &src, &dlls, &dst, want, receipts) {
+        match place_xhl_core_copy(dirs, game, &src, &dlls, &dst, want, receipts, &mut rep.kept_files) {
             Ok(true) => rep.placed.push(tag),
             Ok(false) => rep.kept.push(tag),
             Err(e) if !prune => return Err(e),
@@ -5908,7 +6139,7 @@ fn place_xhl_core_copies(dirs: &DataDirs, profile: &crate::profile::Profile, gam
     let stale: Vec<Placement> = receipts.iter().filter(|r| is_xhl_core_copy(game, r) && !wanted.iter().any(|path| same_folder(path, &r.path))).cloned().collect();
     for r in stale {
         let tag = format!("native:{}", r.marker.id);
-        match remove_xhl_core_copy(game, receipts, &r) {
+        match remove_xhl_core_copy(game, receipts, &r, Some(&mut rep.kept_files)) {
             Ok(changed) if changed.is_empty() => rep.removed.push(tag),
             Ok(changed) => { rep.changed.push(tag); rep.retained.push(xhl_core_kept(&r.path, &changed)); }
             Err(e) => {
@@ -7590,7 +7821,8 @@ mod tests {
     /// is not Kiln's to replace as it is. A first copy whose placement stopped after it was published and before its
     /// receipt (a marker and no receipt: the player's, as markers never grant ownership), and Kiln's copy that stays
     /// because the player edited it, are what the profile runs: naming the Library entry, which EMF's lua mod never
-    /// finds, ran nothing while the result said the folder is used or may still run.
+    /// finds, ran nothing while the result said the folder is used or may still run. A profile that moves to another
+    /// version keeps the edit aside and places it (KR-8NA2: a changed copy never holds the profile back).
     #[test]
     fn the_emf_lua_mod_folder_activation_leaves_is_the_one_the_profile_runs() {
         let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "emf-lua-left").unwrap();
@@ -7617,18 +7849,26 @@ mod tests {
         assert_eq!((marker(&copy).map(|m| m.version), std::fs::read_to_string(copy.join("main.lua")).unwrap()),
             (Some("2.0.0".to_string()), "-- 2.0.0\n".to_string()));
         assert_eq!(game_path_of(&dirs, ModKind::Emf, &p.mods.emf[0], &game), Some(copy.clone()));
-        // ... edited by the player, while the profile moves to another version: it stays, and runs
+        // ... edited by the player, the profile unchanged: it stays as it is, and runs
         std::fs::write(copy.join("main.lua"), "-- mine\n").unwrap();
-        p.mods.emf = vec![emf_lua_mod(&dirs, tmp.path(), "3.0.0")];
         let rep = place(&dirs, &p, &game).unwrap();
         assert!(rep.retained.iter().any(|r| r.path == copy) && rep.placed.is_empty(), "{rep:?}");
         assert_eq!(std::fs::read_to_string(copy.join("main.lua")).unwrap(), "-- mine\n");
         assert_eq!(game_path_of(&dirs, ModKind::Emf, &p.mods.emf[0], &game), Some(copy.clone()));
-        // switched off: none, and the edited copy stays as it is
+        // ... and the profile moves to another version: the edit is kept aside, the new version goes in
+        p.mods.emf = vec![emf_lua_mod(&dirs, tmp.path(), "3.0.0")];
+        let rep = place(&dirs, &p, &game).unwrap();
+        assert!(rep.placed == ["emf:beastmaster"] && rep.retained.is_empty(), "{rep:?}");
+        let kept = game.join("kiln/kept-mod-files/emf/beastmaster");
+        assert_eq!(std::fs::read_to_string(kept.join("main.lua.kept-1")).unwrap(), "-- mine\n");
+        assert_eq!(std::fs::read_to_string(copy.join("main.lua")).unwrap(), "-- 3.0.0\n");
+        // switched off: none; an edited copy goes too, its edit kept aside
+        std::fs::write(copy.join("main.lua"), "-- mine again\n").unwrap();
         p.mods.emf[0].enabled = false;
         place(&dirs, &p, &game).unwrap();
         assert_eq!(game_path_of(&dirs, ModKind::Emf, &p.mods.emf[0], &game), None);
-        assert!(copy.join("main.lua").is_file());
+        assert!(!copy.join("main.lua").exists());
+        assert_eq!(std::fs::read_to_string(kept.join("main.lua.kept-2")).unwrap(), "-- mine again\n");
     }
 
     /// inbox 61 review: Deactivate and uninstall (unplace) take Kiln's copy of an EMF Lua mod out of emf/mods also when
