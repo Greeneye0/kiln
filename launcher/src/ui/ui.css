@@ -139,6 +139,7 @@
 .k-kv dt { color: var(--k-text-2); white-space: nowrap; }
 .k-kv dd { margin: 0; color: var(--k-text-0); min-width: 0; overflow-wrap: anywhere; }
 .k-kv dd .k-mono { font-size: 15px; }
+.k-kv dd .k-badge { white-space: normal; }
 
 /* ---------------------------------------------------------------- state words (no pills, no chips) */
 .k-pill, .k-badge {
