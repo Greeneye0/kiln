@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.46, stable
+- Version: 0.1.47, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -606,7 +606,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
-| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide |
+| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide, creatureModel |
+| `visuals.acquireModel` | Acquire Model | client | clientMain | internal | call | `-` | `visuals/AcquireModel` | - |
+| `visuals.releaseModel` | Release Model | client | clientMain | internal | call | `-` | `visuals/ReleaseModel` | - |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
 | `items.getItemVolume` | Get Item Volume | both | any | advanced | call, observe, before, after, cancel, override | `items.volume` | `items/GetItemVolume` | - |
 | `weather.sampleAt` | Weather Sample At | both | serverTick | advanced | call, observe, before, after, cancel, override | `weather.sample` | `weather/SampleAt` | - |
@@ -7191,7 +7193,7 @@ Client terrain brush picker frame around call to tools/BrushQuery (client.d/tool
 
 ### `visuals.dynamicRenderModel`
 
-Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.
+Draws each dynamic model from the client world's current program slice. Kiln can hide a single independent attachment or draw a creature with another model here without editing components.
 
 - Stable id: `0x00360262`
 - Symbol: `visuals/DynamicRenderModel` (client, clientMain, win64)
@@ -7202,6 +7204,27 @@ Draws each dynamic model from the client world's current program slice. The visi
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `attachmentHide` | `visuals/AttachmentHideCall` | modify | yes | `visuals.attachment_draw` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), hide:opaquePtr (rcx) | hide:opaquePtr (rcx) |
+| `creatureModel` | `visuals/CreatureModelDraw` | modify | yes | `visuals.creature_model` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), stackPtr:opaquePtr (rsp), frameBase:opaquePtr (rbp) | modelLo:u64 (rbx), modelHi:u64 (rdi), nextIp:opaquePtr (rip) |
+
+### `visuals.acquireModel`
+
+Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.
+
+- Stable id: `0x00360295`
+- Symbol: `visuals/AcquireModel` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: models: opaquePtr (rcx), guid: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `visuals.releaseModel`
+
+Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.
+
+- Stable id: `0x0036029e`
+- Symbol: `visuals/ReleaseModel` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: models: opaquePtr (rcx), model: opaquePtr (rdx)
+- Returns: `void`
 
 ### `visuals.resolveSpawnEntity`
 
