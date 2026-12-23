@@ -330,5 +330,11 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
 - The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
   two inputs.
 - The place in the clip is exact to 8 ms while the server is up for 36 hours, to 31 ms for 6 days.
+- `RequestPoseFrom(player, name, start)` begins it elsewhere: `AnimationStart.Ago(TimeSpan.FromSeconds(2))` is two seconds in,
+  `AnimationStart.In(TimeSpan.FromSeconds(0.15))` begins in a moment, with the clip's first picture until then.
+  `ActorAnimations.SetStart(lease, start)` moves a pose that plays, on, back, or once more from the start
+  (`AnimationStart.Now`), and `ActorAnimations.StartOf(lease)` reads it back.
+- Every screen hears of a pose a little late and joins in there: a clip that begins at once can lose its first pictures on
+  the way. For a beginning that all should see, start it `In` 0.1 to 0.2 seconds.
 - Where `anim.pose_numbers` is unavailable, a pose that plays once shows its last frame from the start, and a timed one
   loops from some place in its clip.

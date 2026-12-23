@@ -198,6 +198,9 @@ typedef struct KilnPlayerAnimApi {
      * Every client draws them; the player's own from its prediction. KILN_ERR_UNAVAILABLE: this build has no place for them (capability
      * anim.pose_numbers says why); the pose then plays with each at 0. */
     KilnResult(KILN_CALL* pose_numbers)(const KilnPaTarget* target, const KilnPaSequence* sequence, const KilnPaNumber* numbers, uint32_t count);
+    /* Server tick outside programs. The server world's clock in this step, in nanoseconds: what KilnPaSequence.time counts.
+     * KILN_ERR_UNAVAILABLE when it cannot be read. */
+    KilnResult(KILN_CALL* clock)(int64_t* now);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

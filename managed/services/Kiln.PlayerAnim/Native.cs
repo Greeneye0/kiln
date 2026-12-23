@@ -97,6 +97,7 @@ internal static unsafe class PlayerAnimNative
         // appended in 0.2.0-dev.33.28, a pose's own numbers: an older table stops before these (HasPoses)
         public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, PoseInfo*, int> PoseInfo;
         public delegate* unmanaged[Cdecl]<Target*, Ticket*, Number*, uint, int> PoseNumbers;
+        public delegate* unmanaged[Cdecl]<long*, int> Clock;
     }
 
     /// <summary>The table up to status_json: what every v1 table has.</summary>
@@ -119,7 +120,7 @@ internal static unsafe class PlayerAnimNative
         t->Capture != null && t->Locomotion != null && t->SequenceAsset != null &&
         t->SequenceFrame != null && t->SequenceChange != null;
 
-    /// <summary>Whether the table has pose_info and pose_numbers (0.2.0-dev.33.28).</summary>
-    public static bool HasPoses(Table* t) => t != null && t->Header.Size >= FirstSize + 12 * (uint)sizeof(nint) &&
-        t->PoseInfo != null && t->PoseNumbers != null;
+    /// <summary>Whether the table has pose_info, pose_numbers and clock (0.2.0-dev.33.28).</summary>
+    public static bool HasPoses(Table* t) => t != null && t->Header.Size >= FirstSize + 13 * (uint)sizeof(nint) &&
+        t->PoseInfo != null && t->PoseNumbers != null && t->Clock != null;
 }

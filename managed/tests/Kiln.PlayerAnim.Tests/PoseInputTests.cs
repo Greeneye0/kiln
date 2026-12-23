@@ -174,7 +174,7 @@ public sealed unsafe class PoseInputTests
         kiln.Step(2);
         Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Lease!.Status));
         Assert.Throws<ArgumentException>(() => kiln.As(mod, () => PlayerAnimStates.SetPoseInput(pose.Lease!, "side", 1)));
-    }, size: (uint)sizeof(Native.Table) - 2 * (uint)sizeof(nint));
+    }, size: (uint)sizeof(Native.Table) - 3 * (uint)sizeof(nint));
 
     [Fact]
     public void A_pose_that_plays_once_keeps_its_start_when_it_comes_back() => Run((kiln, mod) =>
@@ -229,6 +229,86 @@ public sealed unsafe class PoseInputTests
         Assert.Equal(2, Sent.Count);
     });
 
+    private static void LastStart(float seconds) => Assert.Equal((Native.StartNumber, seconds), Assert.Single(Sent[^1].Numbers));
+
+    [Fact]
+    public void A_pose_begins_where_the_mod_says() => Run((kiln, mod) =>
+    {
+        _clock = 10_000_000_000;
+        var pose = kiln.As(mod, () =>
+        {
+            Assert.Equal(TimeSpan.FromSeconds(10), AnimationStart.Now.At);
+            var request = PlayerAnimStates.RequestPoseFrom(Rider, "fall", AnimationStart.Ago(TimeSpan.FromSeconds(1.5)));
+            Assert.True(request.Ok, request.Reason);
+            Assert.Equal(TimeSpan.FromSeconds(8.5), ActorAnimations.StartOf(request.Lease!)!.Value.At);
+            return request.Lease!;
+        });
+        _clock = 11_000_000_000; // the pose is only played now, and still began at 8.5
+        kiln.Step(2);
+        Assert.Single(Sent);
+        LastStart(8.5f);
+        (_playing, _active) = (false, default);
+        kiln.Step(2);
+        Assert.Equal(2, Sent.Count);
+        LastStart(8.5f);
+
+        kiln.As(mod, () =>
+        {
+            Assert.True(ActorAnimations.SetStart(pose, AnimationStart.In(TimeSpan.FromSeconds(0.25))));
+            LastStart(11.25f);
+            Assert.True(ActorAnimations.SetStart(pose, default)); // now
+            LastStart(11f);
+            Assert.Equal(new AnimationStart { At = TimeSpan.FromSeconds(11) }, ActorAnimations.StartOf(pose));
+            Assert.Equal(4, Sent.Count);
+        });
+        Assert.Equal(2u, _calls);
+        kiln.As(mod, () => ActorAnimations.Release(pose));
+        Assert.Null(kiln.As(mod, () => ActorAnimations.StartOf(pose)));
+        Assert.False(kiln.As(mod, () => ActorAnimations.SetStart(pose, default)));
+    });
+
+    [Fact]
+    public void Without_a_start_it_is_known_once_the_pose_plays() => Run((kiln, mod) =>
+    {
+        _clock = 4_000_000_000;
+        var (none, given) = kiln.As(mod, () => (PlayerAnimStates.RequestPose(Rider, "fall").Lease!, PlayerAnimStates.RequestPoseFrom(Rider, "swing", default).Lease!));
+        Assert.Equal(default(AnimationStart), kiln.As(mod, () => ActorAnimations.StartOf(none)));
+        kiln.Step(2);
+        Assert.Equal(TimeSpan.FromSeconds(4), kiln.As(mod, () => ActorAnimations.StartOf(none))!.Value.At);
+        Assert.Null(kiln.As(mod, () => ActorAnimations.StartOf(given))!.Value.At); // still waits
+        kiln.As(mod, () => ActorAnimations.Release(none));
+        _clock = 6_000_000_000;
+        kiln.Step(3);
+        Assert.Equal((Native.StartNumber, 6f), Sent[^1].Numbers[0]);
+    });
+
+    [Fact]
+    public void A_pose_without_the_clock_takes_no_start() => Run((kiln, mod) =>
+    {
+        kiln.As(mod, () =>
+        {
+            var request = PlayerAnimStates.RequestPoseFrom(Rider, "sway", AnimationStart.Now);
+            Assert.False(request.Ok);
+            Assert.Contains("Timed", request.Reason);
+            var plain = PlayerAnimStates.RequestPose(Rider, "sway").Lease!;
+            Assert.Null(ActorAnimations.StartOf(plain));
+            Assert.Contains("Timed", Assert.Throws<ArgumentException>(() => ActorAnimations.SetStart(plain, default)).Message);
+        });
+        _clock = 0; // the core cannot say
+        Assert.Equal(default, kiln.As(mod, () => AnimationStart.In(TimeSpan.FromSeconds(1))));
+        Assert.Throws<InvalidOperationException>(() => AnimationStart.Now);
+    });
+
+    [Fact]
+    public void A_start_that_cannot_be_shown_says_so() => Run((kiln, mod) =>
+    {
+        _numbersRc = 3;
+        var pose = kiln.As(mod, () => PlayerAnimStates.RequestPoseFrom(Rider, "fall", AnimationStart.Now).Lease!);
+        kiln.Step(2);
+        Assert.False(kiln.As(mod, () => ActorAnimations.SetStart(pose, default)));
+        Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
+    });
+
     private static readonly PlayerAnimPose Sway = new("sway")
     {
         BlendIn = 0.5f,
@@ -268,7 +348,7 @@ public sealed unsafe class PoseInputTests
         Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("seat") { Clip = "sit" }).Status);
         foreach (var pose in new[] { new PlayerAnimPose("seat") { Clip = "sit", Loop = false }, new PlayerAnimPose("seat") { Clip = "sit", Timed = true } })
             Assert.Equal((PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable"), (Declare(kiln, mod, pose).Status, Declare(kiln, mod, pose).Reason));
-    }, size: (uint)sizeof(Native.Table) - 2 * (uint)sizeof(nint));
+    }, size: (uint)sizeof(Native.Table) - 3 * (uint)sizeof(nint));
 
     [Fact]
     public void A_declaration_that_is_refused_says_why() => Run((kiln, mod) =>
@@ -334,6 +414,7 @@ public sealed unsafe class PoseInputTests
         table.SequenceFrame = &SequenceFrame;
         table.SequenceChange = &SequenceChange;
         table.PoseNumbers = &PoseNumbers;
+        table.Clock = &Clock;
         using var scope = new AnimationTableScope(kiln, (nint)(&table));
         body(kiln, mod);
     }
@@ -386,6 +467,13 @@ public sealed unsafe class PoseInputTests
         for (var i = 0; i < count; i++) values[i] = (numbers[i].Id, numbers[i].Value);
         Sent.Add((*ticket, values));
         return _numbersRc;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Clock(long* now)
+    {
+        *now = _clock;
+        return _clock > 0 ? 0 : 3;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

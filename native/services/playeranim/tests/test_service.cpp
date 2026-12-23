@@ -728,6 +728,23 @@ bool playback_tests() {
         playback::sequence_frame(&target, &frame) == KILN_OK && !frame.pending.id,
         "playback: an in-place ticket cancels its own pending trigger");
 
+    fake.api.tick_info = [](KilnTickInfo* out) -> KilnResult {
+        if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        out->clock = 600;
+        out->clock_period = 16'666'667;
+        return KILN_OK;
+    };
+    int64_t now = -1;
+    say(playback::clock_now(&now) == KILN_OK && now == 600 * int64_t{16'666'667} && playback::clock_now(nullptr) == KILN_ERR_INVALID_ARGUMENT,
+        "playback: the server's clock is its tick times the tick's length");
+    fake.world.in_program = []() -> uint32_t { return 1; };
+    const bool wrong_place = playback::clock_now(&now) == KILN_ERR_WRONG_THREAD;
+    fake.world.in_program = []() -> uint32_t { return 0; };
+    fake.api.tick_info = nullptr;
+    say(wrong_place && playback::clock_now(&now) == KILN_ERR_UNAVAILABLE, "playback: no clock inside a program, nor on a core that has none");
+    say(playback::start_number(p1) == start_id(fnv_guid(anim_state)) && playback::start_number(12345) == 0,
+        "playback: a served sequence knows the start number of the state it enters");
+
     // Simulate pose1 active on Actor, input cleared
     std::memset(fake.input_buf, 0, sizeof fake.input_buf);
     fake.actor_buf[8] = 1;  // playbackContext.state = IsActive

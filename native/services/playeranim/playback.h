@@ -20,6 +20,7 @@ KilnResult still(const KilnPaTarget* target);
 // The sequence an Actor's bytes play; false when none. For a stage: reads only those bytes.
 // The server world's clock in this step, in nanoseconds; what a sequence's ticket has as its time. 0 when it cannot be read.
 int64_t clock();
+KilnResult KILN_CALL clock_now(int64_t* now);  // the same, for the table
 // The id of the number that says when the state of a served sequence began (playerstates.start_id); 0 for a sequence that is not served.
 uint32_t start_number(uint32_t sequence);
 bool active_sequence(const uint8_t* actor, size_t size, KilnPaSequence* out);

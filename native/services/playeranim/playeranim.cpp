@@ -1391,6 +1391,7 @@ const KilnPlayerAnimApi kTable = {
     &playback::sequence_change,
     &t_pose_info,
     &numbers::pose_numbers,
+    &playback::clock_now,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

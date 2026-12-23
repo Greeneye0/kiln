@@ -251,6 +251,13 @@ int64_t clock() {
     return api && api->tick_info && api->tick_info(&info) == KILN_OK && info.clock_period > 0 ? info.clock_period * static_cast<int64_t>(info.clock) : 0;
 }
 
+KilnResult KILN_CALL clock_now(int64_t* now) {
+    if (!now) return KILN_ERR_INVALID_ARGUMENT;
+    if (const auto rc = phase(); rc != KILN_OK) return rc;
+    *now = clock();
+    return *now > 0 ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
 uint32_t start_number(uint32_t sequence) {
     const auto it = sequences.find(sequence);
     return it == sequences.end() ? 0 : start_id(it->second.state);
