@@ -35,14 +35,14 @@ internal sealed class LibraryProtocol
         Commitment = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fields)));
     }
 
-    internal bool Check(ReadOnlySpan<byte> frame, out Guid client, out Wire.Hello hello)
+    internal bool Check(ReadOnlySpan<byte> frame, out Guid client, out Wire.Hello hello, bool whole = false)
     {
         hello = null!;
         client = default;
         if (!Wire.TryHeader(frame, out var type) || type != Wire.Type.Hello) return false;
         try
         {
-            hello = Wire.DecodeHello(frame, strict: true);
+            hello = Wire.DecodeHello(frame, strict: true, whole);
             return Compatible(hello, out client);
         }
         catch (NetFormatException) { return false; }

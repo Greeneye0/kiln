@@ -164,7 +164,9 @@ internal sealed unsafe class FakePlayerAnim : IKilnBackend, IDisposable
     }
 
     public string Version => "test";
-    public bool IsTickThread => true;
+    /// <summary>Which thread counts as the tick's (null: every one).</summary>
+    public Thread? Tick;
+    public bool IsTickThread => Tick is null || Thread.CurrentThread == Tick;
     public bool HasFeature(string name) => false;
     public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add($"[{level}] {text}"); }
     public nint Service(string name, uint minVersion) => name == "kiln.playeranim" ? (nint)_table : 0;

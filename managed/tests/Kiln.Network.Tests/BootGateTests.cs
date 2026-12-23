@@ -1129,6 +1129,7 @@ public sealed class BootGateTests : IDisposable
         Dictionary<string, string> Props(int n, bool selected)
         {
             var p = new Dictionary<string, string>(plain.Properties) { [key] = new string('x', n) };
+            p.Remove(HandshakeParts.Mark);  // it goes only where it fits: the confirmation is compared without it
             if (selected) p[BootGate.SharedKey] = BootGate.Selected;
             return p;
         }

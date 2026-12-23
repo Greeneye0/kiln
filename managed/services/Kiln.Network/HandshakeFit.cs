@@ -23,12 +23,12 @@ internal static class HandshakeFit
 
     /// <summary>One warning per process and <paramref name="subject"/>: a HELLO goes out again with every channel change, a WELCOME to
     /// every player.</summary>
-    public static void Warn(string subject, string text)
+    public static void Warn(string subject, string text) => HandshakeNotes.Say(() =>
     {
         lock (Said)
             if (!Said.Add(subject)) return;
         NetEngine.Log(LogLevel.Warn, text);
-    }
+    });
 
     /// <summary>Takes out of <paramref name="properties"/> every one the other side's reader refuses, with one warning each.</summary>
     public static Dictionary<string, string> Sendable(Dictionary<string, string> properties)
@@ -119,6 +119,9 @@ internal static class HandshakeFit
         var fitted = reject with { Reason = Wire.Cut(reject.Reason, Wire.MaxTextBytes), Details = Lines(all) };
         for (var keep = fitted.Details.Count / 2; keep > 0 && Wire.EncodeReject(fitted).Length > max; keep /= 2)
             fitted = fitted with { Details = Lines(all, keep) };
+        // and the reason itself, in a frame smaller than it: a refusal always arrives
+        for (var bytes = Encoding.UTF8.GetByteCount(fitted.Reason) / 2; bytes >= 64 && Wire.EncodeReject(fitted).Length > max; bytes /= 2)
+            fitted = fitted with { Reason = Wire.Cut(reject.Reason, bytes) };
         return fitted;
     }
 

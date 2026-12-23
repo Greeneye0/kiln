@@ -45,15 +45,21 @@ internal static class NpcBodyGate
 
     internal static Dictionary<string, string> Properties(IReadOnlyList<string> lines, IReadOnlyList<string> late)
     {
-        var d = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [KeyHash] = Hash(lines),
-            [KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture),
-        };
-        if (lines.Count > 0) d[KeyList] = Within(lines);
+        var forms = new HandshakeForms();
+        Add(forms, lines, late);
+        return forms.Framed;
+    }
+
+    public static void Add(HandshakeForms forms) => Add(forms, Lines(NpcBodyRows.All), NpcBodyRows.Late);
+
+    private static void Add(HandshakeForms forms, IReadOnlyList<string> lines, IReadOnlyList<string> late)
+    {
+        forms[KeyHash] = Hash(lines);
+        forms[KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture);
+        if (lines.Count > 0) forms.Set(KeyList, PlayerGraphGate.Join(lines, int.MaxValue, int.MaxValue), Within(lines));
         // never empty: a body waiting for a restart decides a join, so one too long for the list is cut, not left out
-        if (late.Count > 0) d[KeyPending] = Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]);
-        return d;
+        if (late.Count > 0)
+            forms.Set(KeyPending, PlayerGraphGate.Join(late, int.MaxValue, int.MaxValue), Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]));
     }
 
     /// <summary>The first lines that fit <paramref name="max"/> bytes (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.

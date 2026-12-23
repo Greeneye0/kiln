@@ -349,6 +349,9 @@ internal static class Wire
         Bye = 8,        // string reason
         Channels = 9,   // server -> client: channel table update (after a mod (un)loaded)
         Knock = 10,     // client -> server, no body: this client has Kiln (kiln.net sends and swallows it; kiln_net.h)
+        Offer = 11,     // either way: a HELLO, WELCOME or channel table is offered whole (HandshakeParts)
+        Pull = 12,      // either way: send it from this offset; offset = its length: it is in
+        Part = 13,      // either way: the bytes of an offered whole at an offset
     }
 
     public static NetWriter Begin(Type t, int capacity = 64)
@@ -396,17 +399,23 @@ internal static class Wire
 
     public const int MaxListItems = 4096;
 
+    // A whole handshake (HandshakeParts) is bounded by its own length (HandshakeParts.MaxWhole), so its lists and properties count as far as
+    // the 16 bits of a channel id do, and a property's name and value as far as its bytes reach. Every other frame keeps the limits above,
+    // which are the limits of every released Kiln.
+    private const int MaxWholeItems = ushort.MaxValue;
+
     private static void WriteMods(NetWriter w, IReadOnlyList<ModEntry> mods)
     {
         w.VarUInt((ulong)mods.Count);
         foreach (var m in mods) w.String(m.Id).String(m.Version).Byte((byte)m.Side);
     }
 
-    private static List<ModEntry> ReadMods(ref NetReader r, bool strict = false)
+    private static List<ModEntry> ReadMods(ref NetReader r, bool strict = false, bool whole = false)
     {
-        var n = (int)Math.Min(r.VarUInt(), MaxListItems + 1UL);
-        if (n > MaxListItems) throw new NetFormatException("too many mods");
-        var list = new List<ModEntry>(n);
+        var max = whole ? MaxWholeItems : MaxListItems;
+        var n = (int)Math.Min(r.VarUInt(), (ulong)max + 1);
+        if (n > max) throw new NetFormatException("too many mods");
+        var list = new List<ModEntry>(Math.Min(n, r.Remaining / 3 + 1));
         for (var i = 0; i < n; i++)
         {
             // an older Kiln sends a long version whole: cut as this side cuts its own (strict: refused)
@@ -426,11 +435,12 @@ internal static class Wire
 
     /// <summary>A channel table. A channel whose name or version is over the limit (only an older Kiln can have opened one) is
     /// left out: cut, it would be another channel's name (strict: refused).</summary>
-    public static List<ChannelEntry> ReadChannels(ref NetReader r, bool strict = false)
+    public static List<ChannelEntry> ReadChannels(ref NetReader r, bool strict = false, bool whole = false)
     {
-        var n = (int)Math.Min(r.VarUInt(), MaxListItems + 1UL);
-        if (n > MaxListItems) throw new NetFormatException("too many channels");
-        var list = new List<ChannelEntry>(n);
+        var max = whole ? MaxWholeItems : MaxListItems;
+        var n = (int)Math.Min(r.VarUInt(), (ulong)max + 1);
+        if (n > max) throw new NetFormatException("too many channels");
+        var list = new List<ChannelEntry>(Math.Min(n, r.Remaining / 5 + 1));
         for (var i = 0; i < n; i++)
         {
             var id = r.UInt16();
@@ -452,24 +462,26 @@ internal static class Wire
 
     // A key or value over its limit leaves that one property out (its length still has to lie within the frame), so the peer
     // reads as one that never sent it: every check's decision stays its hash's. strict refuses the frame instead.
-    private static Dictionary<string, string> ReadProps(ref NetReader r, out List<LeftOutProperty> leftOut, bool strict = false)
+    private static Dictionary<string, string> ReadProps(ref NetReader r, out List<LeftOutProperty> leftOut, bool strict = false, bool whole = false)
     {
-        var n = (int)Math.Min(r.VarUInt(), (ulong)MaxProperties + 1);
-        if (n > MaxProperties) throw new NetFormatException("too many properties");
-        var d = new Dictionary<string, string>(n, StringComparer.Ordinal);
+        var max = whole ? MaxWholeItems : MaxProperties;
+        var (maxKey, maxValue) = whole ? (int.MaxValue, int.MaxValue) : (MaxPropertyKeyBytes, MaxPropertyValueBytes);
+        var n = (int)Math.Min(r.VarUInt(), (ulong)max + 1);
+        if (n > max) throw new NetFormatException("too many properties");
+        var d = new Dictionary<string, string>(Math.Min(n, r.Remaining / 2 + 1), StringComparer.Ordinal);
         leftOut = [];
         for (var i = 0; i < n; i++)
         {
             var keyBytes = r.StringBytes();
             var value = r.StringBytes();
-            var over = keyBytes.Length > MaxPropertyKeyBytes ? keyBytes.Length : value.Length > MaxPropertyValueBytes ? value.Length : 0;
+            var over = keyBytes.Length > maxKey ? keyBytes.Length : value.Length > maxValue ? value.Length : 0;
             if (strict && over > 0) throw new NetFormatException($"handshake property of {over} bytes over its limit");
-            var key = Cut(keyBytes, MaxPropertyKeyBytes);
+            var key = Cut(keyBytes, maxKey);
             if (strict && d.ContainsKey(key)) throw new NetFormatException("duplicate handshake property");
             if (over == 0) d[key] = Encoding.UTF8.GetString(value);
             else
             {
-                if (keyBytes.Length <= MaxPropertyKeyBytes) d.Remove(key);  // of a key sent twice the last one counts
+                if (keyBytes.Length <= maxKey) d.Remove(key);  // of a key sent twice the last one counts
                 leftOut.Add(new LeftOutProperty(key, over));
             }
         }
@@ -486,16 +498,17 @@ internal static class Wire
         return w.ToArray();
     }
 
-    public static Hello DecodeHello(ReadOnlySpan<byte> frame, bool strict = false)
+    /// <summary><paramref name="whole"/>: the frame came in parts, so the whole limits apply.</summary>
+    public static Hello DecodeHello(ReadOnlySpan<byte> frame, bool strict = false, bool whole = false)
     {
         var r = new NetReader(frame[HeaderSize..]);
         var proto = r.UInt16();
         var ver = r.String(64);
         var nonce = r.UInt32();
-        var mods = ReadMods(ref r, strict);
-        var chans = ReadChannels(ref r, strict);
+        var mods = ReadMods(ref r, strict, whole);
+        var chans = ReadChannels(ref r, strict, whole);
         List<LeftOutProperty> leftOut = [];
-        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut, strict);
+        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut, strict, whole);
         if (strict && (chans.DistinctBy(c => c.Name, StringComparer.Ordinal).Count() != chans.Count ||
             r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0))
             throw new NetFormatException("ambiguous channel table or trailing handshake data");
@@ -514,7 +527,8 @@ internal static class Wire
         return w.ToArray();
     }
 
-    public static Welcome DecodeWelcome(ReadOnlySpan<byte> frame)
+    /// <summary><paramref name="whole"/>: as for <see cref="DecodeHello"/>.</summary>
+    public static Welcome DecodeWelcome(ReadOnlySpan<byte> frame, bool whole = false)
     {
         var r = new NetReader(frame[HeaderSize..]);
         var proto = r.UInt16();
@@ -522,11 +536,11 @@ internal static class Wire
         var nonce = r.UInt32();
         var policy = r.String(32);
         var max = r.UInt32();
-        var mods = ReadMods(ref r);
-        var chans = ReadChannels(ref r);
+        var mods = ReadMods(ref r, whole: whole);
+        var chans = ReadChannels(ref r, whole: whole);
         var warns = ReadLines(ref r);
         List<LeftOutProperty> leftOut = [];
-        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut);
+        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut, whole: whole);
         return new Welcome(proto, ver, nonce, policy, max, mods, chans, warns, props) { LeftOut = leftOut };
     }
 
