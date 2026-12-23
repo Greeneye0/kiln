@@ -57,6 +57,23 @@ fn a_bundle_of_another_format_is_refused() {
 }
 
 #[test]
+fn two_types_of_one_name_keep_their_own_data() {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("api-index/Ui.md".into(), b"# Ui (Kiln.Ui)\n\n## MarkerShape `0.2.1` \xe2\x80\x94 Shapes drawn on the screen.\nenum: Diamond, Cross\n".to_vec());
+    files.insert("api-index/Markers.md".into(), b"# Markers (Kiln.Markers)\n\n## MarkerShape `0.2.47` \xe2\x80\x94 The world-label glyph.\nenum: Diamond, Flag\n".to_vec());
+    let mut history = String::from_utf8(files["api-history.tsv"].clone()).unwrap();
+    history.push_str("managed\tKiln.Markers\tKiln.MarkerShape\t0.2.0-dev.32.23\t0.2.47\nmanaged\tKiln.Ui\tKiln.MarkerShape\t0.2.0-dev.26\t0.2.1\n");
+    files.insert("api-history.tsv".into(), history.into_bytes());
+    let b = Bundle::from_files(&files).expect("the bundle loads");
+    for (tool, args) in [("kiln_api", json!({"name": "MarkerShape"})), ("kiln_api_list", json!({"of": "MarkerShape"}))] {
+        let t = knowledge_call(&b, tool, &args).unwrap();
+        assert!(t.contains("Diamond, Cross") && t.contains("Diamond, Flag"), "{tool}: {t}");
+    }
+    let t = knowledge_call(&b, "kiln_api", &json!({"name": "MarkerShape"})).unwrap();
+    assert!(t.contains("(Kiln 0.2.0-dev.26)") && t.contains("(Kiln 0.2.0-dev.32.23)"), "{t}");
+}
+
+#[test]
 fn search_ranks_and_links() {
     let t = ok("kiln_search", json!({"query": "hot reload a mod"}));
     let first = t.lines().find(|l| l.starts_with("1. ")).unwrap();

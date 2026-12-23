@@ -96,8 +96,10 @@ pub fn search(b: &Bundle, a: &Value) -> Out {
 // --------------------------------------------------------------------------------------------------- api ----
 
 /// The release and mod API that added a type (`Type`) or member (`Type.Member`), from api-history.tsv.
-pub fn since(b: &Bundle, key: &str) -> Option<(String, String)> {
-    b.since.get(key).cloned()
+pub fn since(b: &Bundle, t: &ApiType, key: &str) -> Option<(String, String)> {
+    // two services can have a type of the same name (MarkerShape): each has its own record
+    let twin = b.types.iter().any(|o| o.name == t.name && o.assembly != t.assembly);
+    twin.then(|| b.since.get(&format!("{}/{key}", t.assembly))).flatten().or_else(|| b.since.get(key)).cloned()
 }
 
 fn api_ref(asm: &str) -> String {
@@ -154,7 +156,7 @@ fn describe_type(b: &Bundle, t: &ApiType, out: &mut String) {
     if !t.summary.is_empty() {
         let _ = writeln!(out, "{}", t.summary);
     }
-    let since = since(b, &t.name);
+    let since = since(b, t, &t.name);
     let _ = writeln!(out, "- Mod API: {}{}", t.api.as_deref().unwrap_or("0.2.1 or older"), since.map(|(r, _)| format!(" (Kiln {r})")).unwrap_or_default());
     match experimental_of(b, &t.name) {
         Some(x) => { let _ = writeln!(out, "- Experimental: yes ({x}): a lab or test API, not for released mods"); }
@@ -188,7 +190,7 @@ fn describe_member(b: &Bundle, t: &ApiType, m: &ApiMember, out: &mut String) {
         let _ = writeln!(out, "{}", m.summary);
     }
     let api = m.api.clone().or(t.api.clone()).unwrap_or_else(|| "0.2.1 or older".into());
-    let since = since(b, &key);
+    let since = since(b, t, &key);
     let _ = writeln!(out, "- Mod API: {api}{}", since.map(|(r, _)| format!(" (Kiln {r})")).unwrap_or_default());
     match experimental_of(b, &key).or_else(|| experimental_of(b, &t.name)) {
         Some(x) => { let _ = writeln!(out, "- Experimental: yes ({x})"); }
@@ -315,21 +317,29 @@ pub fn api_list(b: &Bundle, a: &Value) -> Out {
             let _ = writeln!(out, "... {} more: offset {}", types.len() - offset - limit, offset + limit);
         }
         let _ = write!(out, "API reference: {}; kiln_api <Type> for one type.", api_ref(&asm.name));
-    } else if let Some(t) = b.types.iter().find(|t| t.name == qn).or_else(|| b.types.iter().find(|t| t.name.eq_ignore_ascii_case(qn))) {
-        let ms: Vec<&ApiMember> = t.members.iter().filter(|m| filter.as_ref().is_none_or(|f| m.signature.to_ascii_lowercase().contains(f) || m.summary.to_ascii_lowercase().contains(f))).collect();
-        let _ = writeln!(out, "{} ({}): {}. {} member(s).", t.name, t.assembly, cut(&t.summary, 200), ms.len());
-        if let Some(e) = &t.enum_values {
-            let _ = writeln!(out, "enum: {}", cut(e, 1500));
-        }
-        for m in ms.iter().skip(offset).take(limit) {
-            let _ = writeln!(out, "- `{}`{} — {}", m.signature, m.api.as_deref().map(|v| format!(" `{v}`")).unwrap_or_default(), cut(&m.summary, 160));
-        }
-        if ms.len() > offset + limit {
-            let _ = writeln!(out, "... {} more: offset {}", ms.len() - offset - limit, offset + limit);
-        }
     } else {
-        let names: Vec<String> = b.assemblies.iter().map(|x| x.name.trim_start_matches("Kiln.").to_string()).collect();
-        return Err(format!("\"{q}\" is no service, assembly or type. Services: {}. A type: kiln_api_list with its name (ActionSpeed).", names.join(", ")));
+        // every type of the name: two services can each have one
+        let mut same: Vec<&ApiType> = b.types.iter().filter(|t| t.name == qn).collect();
+        if same.is_empty() {
+            same.extend(b.types.iter().find(|t| t.name.eq_ignore_ascii_case(qn)));
+        }
+        if same.is_empty() {
+            let names: Vec<String> = b.assemblies.iter().map(|x| x.name.trim_start_matches("Kiln.").to_string()).collect();
+            return Err(format!("\"{q}\" is no service, assembly or type. Services: {}. A type: kiln_api_list with its name (ActionSpeed).", names.join(", ")));
+        }
+        for t in same {
+            let ms: Vec<&ApiMember> = t.members.iter().filter(|m| filter.as_ref().is_none_or(|f| m.signature.to_ascii_lowercase().contains(f) || m.summary.to_ascii_lowercase().contains(f))).collect();
+            let _ = writeln!(out, "{} ({}): {}. {} member(s).", t.name, t.assembly, cut(&t.summary, 200), ms.len());
+            if let Some(e) = &t.enum_values {
+                let _ = writeln!(out, "enum: {}", cut(e, 1500));
+            }
+            for m in ms.iter().skip(offset).take(limit) {
+                let _ = writeln!(out, "- `{}`{} — {}", m.signature, m.api.as_deref().map(|v| format!(" `{v}`")).unwrap_or_default(), cut(&m.summary, 160));
+            }
+            if ms.len() > offset + limit {
+                let _ = writeln!(out, "... {} more: offset {}", ms.len() - offset - limit, offset + limit);
+            }
+        }
     }
     finish(&mut out, b);
     Ok(out)

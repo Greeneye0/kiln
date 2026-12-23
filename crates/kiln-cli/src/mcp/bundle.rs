@@ -186,7 +186,8 @@ pub struct Bundle {
     pub types: Vec<ApiType>,
     /// api-history.tsv: the entry as written there -> (release, mod API).
     pub history: Vec<(String, String, String)>,
-    /// `Type` / `Type.Member` -> (release, mod API) that added it (the earliest overload).
+    /// `Type` / `Type.Member`, and `Assembly/Type` / `Assembly/Type.Member` -> (release, mod API) that added it (the
+    /// earliest overload).
     pub since: HashMap<String, (String, String)>,
     /// capability-members.tsv / member-attrs: `Type.Member` -> attributes (`capability:x`, `experimental:KILNX031`).
     pub attrs: HashMap<String, Vec<String>>,
@@ -280,10 +281,13 @@ impl Bundle {
                 let c: Vec<&str> = line.split('\t').collect();
                 if c.len() >= 5 {
                     b.history.push((c[2].to_string(), c[3].to_string(), c[4].to_string()));
+                    if let Some(k) = history_key(c[2]) {
+                        since_put(&mut b.since, format!("{}/{k}", c[1]), c[3], c[4]);
+                        since_put(&mut b.since, k, c[3], c[4]);
+                    }
                 }
             }
         }
-        b.since = since_index(&b.history);
         if let Some(t) = files.get("member-attrs.tsv") {
             for line in utf8(t).lines() {
                 if let Some((m, a)) = line.split_once('\t') {
@@ -733,18 +737,11 @@ fn older(a: &str, b: &str) -> bool {
     }
 }
 
-fn since_index(history: &[(String, String, String)]) -> HashMap<String, (String, String)> {
-    let mut m: HashMap<String, (String, String)> = HashMap::new();
-    for (e, rel, api) in history {
-        let Some(k) = history_key(e) else { continue };
-        match m.get(&k) {
-            Some((r, _)) if !older(rel, r) => {}
-            _ => {
-                m.insert(k, (rel.clone(), api.clone()));
-            }
-        }
+/// Keeps the earliest release of a key.
+fn since_put(m: &mut HashMap<String, (String, String)>, key: String, rel: &str, api: &str) {
+    if m.get(&key).is_none_or(|(r, _)| older(rel, r)) {
+        m.insert(key, (rel.to_string(), api.to_string()));
     }
-    m
 }
 
 // ------------------------------------------------------------------------------------------ capabilities ----
@@ -952,8 +949,10 @@ pub fn write_zip(files: &Files, out: &Path) -> Result<u64> {
 
 /// `Type.Member\tcapability:<row>` and `Type.Member\texperimental:<id>` (a type alone: `Type`), from the
 /// `[RequiresCapability(...)]` and `[Experimental("KILNX...")]` attributes of managed/'s public sources (tests and
-/// spikes left out). A capability given as a constant is resolved by the constant's name when a `const string` of
-/// that name is found; otherwise it is written as it stands.
+/// spikes left out). A capability given as a constant is resolved as C# reads it: the `const string` of the type the
+/// member is in, then of the types around it, by the qualifier written (many services have a `Caps.Service`). One
+/// that no enclosing type holds is taken when every constant of that name says the same; otherwise it is written as
+/// it stands.
 pub fn member_attrs(managed: &Path) -> String {
     let mut sources = vec![];
     let mut stack = vec![managed.to_path_buf()];
@@ -977,27 +976,19 @@ pub fn member_attrs(managed: &Path) -> String {
 }
 
 pub fn member_attrs_of(sources: &[String]) -> String {
-    // constants: NAME -> "value"
-    let mut consts: HashMap<String, String> = HashMap::new();
+    let mut consts = Consts::new();
+    // (Type.Member, the type path the attribute is read in, the attribute): resolved once every constant is known
+    let mut found: Vec<(String, Vec<String>, String)> = vec![];
     for s in sources {
-        for line in s.lines() {
-            let l = line.trim();
-            if let Some(i) = l.find("const string ") {
-                let rest = &l[i + "const string ".len()..];
-                if let Some((n, v)) = rest.split_once('=')
-                    && let Some(val) = v.trim().strip_prefix('"').and_then(|v| v.split('"').next())
-                {
-                    consts.entry(n.trim().to_string()).or_insert_with(|| val.to_string());
-                }
-            }
-        }
-    }
-    let mut out = std::collections::BTreeSet::new();
-    for s in sources {
+        // the public types around a line (they name the members of the table), and every type (constants live in
+        // `internal static class Caps` too): name, depth of its body, whether the body has opened
         let mut stack: Vec<(String, i64, bool)> = vec![];
+        let mut types: Vec<(String, i64, bool)> = vec![];
         let mut depth: i64 = 0;
         let mut pending: Vec<String> = vec![];
         let mut in_comment = false;
+        // a `const string` statement not yet at its `;`, and the type path that declares it
+        let mut open_const: Option<(Vec<String>, String)> = None;
         for raw in s.lines() {
             let line = raw.trim();
             if in_comment {
@@ -1014,17 +1005,27 @@ pub fn member_attrs_of(sources: &[String]) -> String {
                 continue;
             }
             let code = strip_strings(line);
-            if line.starts_with('[') {
-                for a in attrs_in(line) {
-                    let a = match a.split_once(':') {
-                        Some(("capability", v)) => {
-                            let key = v.rsplit('.').next().unwrap_or(v);
-                            format!("capability:{}", consts.get(key).cloned().unwrap_or_else(|| v.to_string()))
-                        }
-                        _ => a,
-                    };
-                    pending.push(a);
+            let any_type = type_name(&code);
+            if let Some((_, text)) = &mut open_const {
+                text.push('\n');
+                text.push_str(line);
+            } else if code.contains("const string ")
+                && let Some(i) = line.find("const string ")
+            {
+                // (`class Caps { const string ... }` on one line: the constant is that class's)
+                let path = types.iter().map(|(n, _, _)| n.clone()).chain(any_type.clone()).collect();
+                open_const = Some((path, line[i + "const string ".len()..].to_string()));
+            }
+            if let Some((path, text)) = &open_const
+                && let Some(constants) = const_statements(text)
+            {
+                for (name, value) in constants {
+                    consts.entry(name).or_default().insert((path.clone(), value));
                 }
+                open_const = None;
+            }
+            if line.starts_with('[') {
+                pending.extend(attrs_in(line));
                 // an attribute line may hold the declaration after it: `[Experimental("X")] public void M()`
                 if let Some(close) = code.rfind(']')
                     && code[close + 1..].trim().is_empty()
@@ -1043,7 +1044,11 @@ pub fn member_attrs_of(sources: &[String]) -> String {
                 };
                 for a in pending.drain(..) {
                     if !owner.is_empty() || *kind == "type" {
-                        out.insert(format!("{full}\t{a}"));
+                        let mut scope: Vec<String> = types.iter().map(|(n, _, _)| n.clone()).collect();
+                        if *kind == "type" {
+                            scope.push(name.clone());
+                        }
+                        found.push((full.clone(), scope, a));
                     }
                 }
                 if *kind == "type" {
@@ -1053,25 +1058,152 @@ pub fn member_attrs_of(sources: &[String]) -> String {
             } else if !line.starts_with('[') {
                 pending.clear();
             }
+            if let Some(name) = &any_type {
+                types.push((name.clone(), depth + 1, false));
+            }
             depth += brace_delta(&code);
-            if let Some(top) = stack.last_mut()
-                && depth >= top.1
-            {
-                top.2 = true;
+            // a type with no body ends at the `;` of its declaration, on this line or a later one (`record X(...);`),
+            // or has both its braces here
+            let ends = code.trim_end().ends_with(';') || (any_type.is_some() && code.contains('{') && brace_delta(&code) == 0);
+            close_types(&mut stack, depth, ends);
+            close_types(&mut types, depth, ends);
+        }
+    }
+    let out: std::collections::BTreeSet<String> = found
+        .into_iter()
+        .map(|(full, scope, a)| match a.strip_prefix("capability:") {
+            Some(v) => format!("{full}\tcapability:{}\n", constant(&consts, &scope, v, 8).unwrap_or_else(|| v.to_string())),
+            None => format!("{full}\t{a}\n"),
+        })
+        .collect();
+    out.into_iter().collect()
+}
+
+/// Every `const string` by name: the type path that declares it and its value as written, a `"literal"` or the name of
+/// another constant.
+type Consts = HashMap<String, std::collections::BTreeSet<(Vec<String>, String)>>;
+
+/// The constants of the `const string` statements in `text` (it begins after the first of those two words), or None
+/// while the `;` of one is not in it yet.
+fn const_statements(mut text: &str) -> Option<Vec<(String, String)>> {
+    let mut all = vec![];
+    loop {
+        let (parts, rest) = const_parts(text)?;
+        all.extend(parts);
+        match rest.find("const string ") {
+            Some(i) if strip_strings(rest).contains("const string ") => text = &rest[i + "const string ".len()..],
+            _ => return Some(all),
+        }
+    }
+}
+
+/// The `NAME = value` parts of one `const string` statement and the text after its `;`, or None while that is missing.
+/// Commas and `;` inside a string do not divide; a `//` comment outside one ends its line.
+fn const_parts(text: &str) -> Option<(Vec<(String, String)>, &str)> {
+    let (mut parts, mut part, mut in_s, mut prev) = (vec![], String::new(), false, ' ');
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if in_s {
+            in_s = c != '"' || prev == '\\';
+            // `\\"` ends a string: the second backslash does not escape the quote
+            prev = if prev == '\\' { ' ' } else { c };
+            part.push(c);
+            continue;
+        }
+        match c {
+            '"' => {
+                in_s = true;
+                part.push(c);
             }
-            while stack.last().is_some_and(|(_, d, opened)| *opened && depth < *d) {
-                stack.pop();
+            '/' if chars.peek().is_some_and(|(_, c)| *c == '/') => {
+                for (_, c) in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
             }
-            // a type declared with `;` (record X(...);) has no body
-            if let Some(("type", _)) = decl.as_ref().map(|(k, n)| (*k, n.as_str()))
-                && code.trim_end().ends_with(';')
-                && !code.contains('{')
-            {
-                stack.pop();
+            ',' | ';' => {
+                if let Some((n, v)) = part.split_once('=') {
+                    parts.push((n.trim().to_string(), v.trim().to_string()));
+                }
+                if c == ';' {
+                    return Some((parts, &text[at + 1..]));
+                }
+                part.clear();
+            }
+            _ => part.push(c),
+        }
+        prev = c;
+    }
+    None
+}
+
+/// The text of the constant `written` (`Caps.Service`, `Capability` or a `"literal"`) as C# reads it inside the types
+/// `scope`; None when it cannot be told.
+fn constant(consts: &Consts, scope: &[String], written: &str, depth: u8) -> Option<String> {
+    if let Some(v) = written.strip_prefix('"') {
+        return v.split('"').next().map(str::to_string);
+    }
+    let depth = depth.checked_sub(1)?;
+    let mut qualifier: Vec<&str> = written.trim_start_matches("global::").split('.').map(str::trim).collect();
+    let named = consts.get(qualifier.pop()?)?;
+    let only = |hits: Vec<&(Vec<String>, String)>| -> Option<String> {
+        let mut values: Vec<Option<String>> = hits.iter().map(|(p, v)| constant(consts, p, v, depth)).collect();
+        values.dedup();
+        match values.as_slice() {
+            [one] => one.clone(),
+            _ => None,
+        }
+    };
+    // the qualifier as written, then without its leading parts (a namespace is not part of a type path)
+    let tails: Vec<&[&str]> = (0..qualifier.len().max(1)).map(|i| &qualifier[i.min(qualifier.len())..]).collect();
+    for tail in &tails {
+        for outer in (0..=scope.len()).rev() {
+            let hits: Vec<_> = named.iter().filter(|(p, _)| p.len() == outer + tail.len() && p[..outer] == scope[..outer] && p[outer..] == **tail).collect();
+            if !hits.is_empty() {
+                return only(hits);
             }
         }
     }
-    out.into_iter().map(|l| l + "\n").collect()
+    // inherited or imported: every constant of that name under that qualifier has to say the same
+    tails.iter().map(|tail| named.iter().filter(|(p, _)| p.len() >= tail.len() && p[p.len() - tail.len()..] == **tail).collect::<Vec<_>>()).find(|hits| !hits.is_empty()).and_then(only)
+}
+
+/// Marks the innermost type's body as open and drops the types whose body has closed at `depth`; `ends`: a type whose
+/// body has not opened is over.
+fn close_types(stack: &mut Vec<(String, i64, bool)>, depth: i64, ends: bool) {
+    if let Some(top) = stack.last_mut()
+        && depth >= top.1
+    {
+        top.2 = true;
+    }
+    while stack.last().is_some_and(|(_, d, opened)| *opened && depth < *d) {
+        stack.pop();
+    }
+    if ends && stack.last().is_some_and(|(_, d, opened)| !*opened && depth < *d) {
+        stack.pop();
+    }
+}
+
+/// The type a line declares, whatever its access.
+fn type_name(code: &str) -> Option<String> {
+    let c = if code.starts_with('[') { code.split(']').next_back().unwrap_or(code) } else { code };
+    let mut words = c.split_whitespace();
+    while let Some(w) = words.next() {
+        match w {
+            "public" | "internal" | "private" | "protected" | "file" | "static" | "sealed" | "abstract" | "partial" | "readonly" | "ref" | "unsafe" | "new" => {}
+            "class" | "struct" | "interface" | "enum" | "record" => {
+                let mut n = words.next()?;
+                if matches!(n, "struct" | "class") {
+                    n = words.next()?;
+                }
+                let name: String = n.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+                return (!name.is_empty()).then_some(name);
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn strip_strings(line: &str) -> String {
@@ -1109,7 +1241,8 @@ fn attrs_in(line: &str) -> Vec<String> {
         while let Some(i) = rest.find(key) {
             let after = &rest[i + key.len()..];
             let arg = after.split(')').next().unwrap_or("").trim();
-            let arg = arg.trim_matches('"');
+            // a capability keeps its quotes: `"mods.boot"` is the row itself, `Caps.Service` names a constant
+            let arg = if tag == "capability" { arg } else { arg.trim_matches('"') };
             if !arg.is_empty() {
                 v.push(format!("{tag}:{arg}"));
             }
@@ -1191,6 +1324,70 @@ public static class Other
         assert!(t.contains("LabThing\texperimental:KILNX031\n"), "{t}");
         assert!(t.contains("Other.Boot\tcapability:mods.boot\n"), "{t}");
         assert!(!t.contains("Plain"), "{t}");
+    }
+
+    #[test]
+    fn a_constant_is_the_one_of_the_enclosing_type() {
+        // the first file holds constants of the same names as the later ones, as the services do
+        let first = r#"
+public readonly record struct ChatStatus(bool Hooked,
+    int Players);
+public static partial class Chat
+{
+    internal static class Caps { internal const string Service = "kiln.chat"; }
+    public const string ReadCapability = "chat.read";
+    [RequiresCapability(Caps.Service)]
+    public static void Say() { }
+    [RequiresCapability(ReadCapability)]
+    public static void Read() { }
+}
+"#;
+        let second = r#"
+public static partial class Items
+{
+    public const string ReadCapability = "items.read", MoveCapability = "items.move",
+        NamedCapability = "a,b;c"; // not ReadCapability = "no", really
+    public const string SameCapability = Elsewhere.TransformCapability;
+    [RequiresCapability(Caps.Service)]
+    public static void Count() { }
+    [RequiresCapability(MoveCapability)]
+    public static void Move() { }
+    [RequiresCapability(NamedCapability)]
+    public static void Name() { }
+    [RequiresCapability(SameCapability)]
+    public static void Turn() { }
+    [RequiresCapability(Kiln.Chat.ReadCapability)]
+    public static void Other() { }
+    [RequiresCapability(Inherited)]
+    public static void Base() { }
+    [RequiresCapability(Twice)]
+    public static void Unknown() { }
+    internal static class Caps
+    {
+        internal const string Service =
+            "kiln.items";
+    }
+}
+"#;
+        let third = r#"
+public static class Elsewhere { public const string TransformCapability = "world.transform"; }
+public class A { protected const string Inherited = "base.row"; protected const string Twice = "one"; }
+public class B { protected const string Twice = "two"; }
+"#;
+        let t = member_attrs_of(&[first.to_string(), second.to_string(), third.to_string()]);
+        for want in [
+            "Chat.Say\tcapability:kiln.chat",
+            "Chat.Read\tcapability:chat.read",
+            "Items.Count\tcapability:kiln.items",
+            "Items.Move\tcapability:items.move",
+            "Items.Name\tcapability:a,b;c",
+            "Items.Turn\tcapability:world.transform",
+            "Items.Other\tcapability:chat.read",
+            "Items.Base\tcapability:base.row",
+            "Items.Unknown\tcapability:Twice",
+        ] {
+            assert!(t.lines().any(|l| l == want), "{want} in {t}");
+        }
     }
 
     #[test]
