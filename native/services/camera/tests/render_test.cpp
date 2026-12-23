@@ -1042,7 +1042,7 @@ void test_drawn_then_ended_before_pre() {
         g.pre();
         CHECK(r2.seen && r2.r.ok);
     }
-    // End's blend out goes from the last shown view to the game's own: it reads no sample, so it runs to its end on the
+    // End's blend out goes from the last shown view to the game's own: it needs no sample, so it runs to its end on the
     // clock even with no Pre (a path, and a follow camera whose target's copy goes stale during it)
     for (int variant = 0; variant < 2; ++variant) {
         Rig g(kAllLocal);
@@ -1292,14 +1292,16 @@ void test_render_refresh_follow_target() {
     g.pre();
     CHECK(rs.seen && !rs.r.ok && rs.r.reason_code == KILN_CAMERA_REASON_BOUNDS);
 
-    // During End blend-out (release_ns != 0), no sample is needed -> refresh is not called.
+    // During End's blend out the target is read on (the view it leaves moves along with it), and no longer once it is over.
     Result e;
     CHECK(g.core.end(30, lease, &on_done, &e, kOnClient) == KILN_OK);
     const uint64_t before_release = spy.calls;
     g.frame(4);
     g.frame(100);
     g.frame(100);
-    CHECK(spy.calls == before_release && g.pose_is_stock());
+    CHECK(spy.calls == before_release + 3 && spy.last_targets.size() == 1 && spy.last_targets[0] == 5 && g.pose_is_stock());
+    g.frame(4);
+    CHECK(spy.calls == before_release + 3);
     g.pre();
     CHECK(e.seen && e.r.ok);
 
@@ -1467,6 +1469,118 @@ void test_follow_rejoin_blend() {
     CHECK(near(g.position(), {20, 0, -4}, 1e-6));
 }
 
+// A blend keeps up with the target it follows (War Horse, 12-22-2026): the view it starts from moves along with that
+// target, so the camera's distance changes only by what the two requests ask for. Before, it started from a place fixed
+// in the world and fell behind by up to 0.26 * speed * blend (7.8 m at 30 m/s and 1 s).
+void test_follow_blend_keeps_up() {
+    constexpr double kSpeed = 30, kStep = 16;  // m/s, ms
+    for (const bool refresh : {false, true}) {
+        Rig g(kAllLocal);
+        double x = 100;
+        const auto stock_at = [&] { g.set_stock(x - 2, 1, 0); };  // the game's own view moves along too
+        const auto put = [&] { g.source.put(5, x, 0, 0), g.source.put(6, x, 0.5, 0), g.source.put(1, x, 1, 0), stock_at(); };
+        // with a refresh every other frame has no client Pre, as in the game: the render path samples the target itself
+        if (refresh)
+            g.backend.set_refresh(
+                [](uint32_t epoch, bool want_player, const uint32_t* t, uint32_t n, SampleSet* out, void* user) {
+                    Rig* rig = static_cast<Rig*>(user);
+                    rig->sampler.sample_into(epoch, rig->step, want_player ? rig->world.local_player() : 0, t, n, out);
+                    return true;
+                },
+                &g);
+        int n = 0;
+        const auto drive = [&](double ms) {
+            x += kSpeed * ms / 1000;
+            put();
+            if (refresh && ++n % 2) g.frame(ms);
+            else g.later(ms);
+        };
+        const auto back = [&] { return Vec3{x, 0, 0} - g.position(); };  // from the camera to the target
+        put();
+        KilnCameraRequest q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FIXED_WORLD, yaw_q(kPi / 2)), 60000);
+        Result r;
+        const KilnCameraLease lease = g.apply(30, q, &r);
+        g.pre();
+        g.frame(0);
+        for (int i = 0; i < 5; ++i) drive(kStep);
+        CHECK(r.seen && r.r.ok && near(back(), {4, 0, 0}, 1e-6));
+
+        // the same profile again with a blend of 1 s: nothing to see, in any frame of it
+        q.blend_in_ms = 1000;
+        Result same;
+        CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &same, kOnClient) == KILN_OK);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {4, 0, 0}, 1e-6));
+        }
+        CHECK(same.seen && same.r.ok);
+
+        // twice as far away: the distance grows along the blend's curve and never past the new one
+        q.profile.distance = 8;
+        Result wider;
+        CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &wider, kOnClient) == KILN_OK);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {4 + 4 * smoothstep(i * kStep / 1000), 0, 0}, 1e-6));
+        }
+        CHECK(wider.r.ok);
+
+        // another lease with another target that moves the same way (from the rider to the horse): no step of a frame's way
+        KilnCameraRequest other = q;
+        other.priority = 5;
+        other.profile.follow_entity = 6;
+        Result over;
+        const KilnCameraLease second = g.apply(31, other, &over);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {8, -0.5 * smoothstep(i * kStep / 1000), 0}, 1e-6));
+        }
+        CHECK(over.r.ok);
+
+        // End with a blend out: from there to the game's own view, which moves along
+        other.blend_out_ms = 1000;
+        other.blend_in_ms = 0;
+        Result out, done;
+        CHECK(g.core.update(31, second, KILN_CAMERA_PRESERVE_TIMELINE, &other, &on_done, &out, kOnClient) == KILN_OK);
+        for (int i = 0; i < 4; ++i) drive(kStep);
+        CHECK(out.r.ok && near(back(), {8, -0.5, 0}, 1e-6));
+        CHECK(g.core.end(31, second, &on_done, &done, kOnClient) == KILN_OK);
+        for (int i = 0; i * kStep < 1000; ++i) {
+            drive(kStep);
+            CHECK(near(back(), lerp(Vec3{8, -0.5, 0}, Vec3{2, -1, 0}, smoothstep(i * kStep / 1000)), 1e-6));
+        }
+        for (int i = 0; i < 4; ++i) drive(kStep);
+        CHECK(done.seen && done.r.ok && g.pose_is_stock());
+
+        // a fresh apply from the game's own view, which moves along
+        other.blend_in_ms = 1000, other.blend_out_ms = 1000;
+        Result again, gone;
+        const KilnCameraLease third = g.apply(31, other, &again);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), lerp(Vec3{2, -1, 0}, Vec3{8, -0.5, 0}, smoothstep(i * kStep / 1000)), 1e-6));
+        }
+        CHECK(again.r.ok);
+        // the target goes while the view is on its way out: the view it leaves stays where it was last, without a jump
+        CHECK(g.core.end(31, third, &on_done, &gone, kOnClient) == KILN_OK);
+        for (int i = 0; i < 30; ++i) drive(kStep);
+        const Vec3 before = g.position();
+        x += kSpeed * kStep / 1000;
+        put();
+        g.source.at.erase(6);
+        g.later(kStep);
+        CHECK(length(g.position() - before) < kSpeed * kStep / 1000 + 0.2 && g.position().x - before.x > 0);
+        CHECK(near(g.position().x, x - (2 + (6 + kSpeed * kStep / 1000) * (1 - smoothstep(30 * kStep / 1000))), 1e-6));
+        for (int i = 0; i < 40; ++i) {
+            x += kSpeed * kStep / 1000;
+            put();
+            g.source.at.erase(6);
+            g.later(kStep);
+        }
+        CHECK(gone.seen && gone.r.ok && g.pose_is_stock());
+    }
+}
+
 void test_follow_pre_teardown() {
     Rig g(kAllLocal);
     g.source.put(5, 10, 0, 0);
@@ -1479,9 +1593,10 @@ void test_follow_pre_teardown() {
     CHECK(first.r.ok);
     CHECK(g.core.end(30, lease, &on_done, &ended, kOnClient) == KILN_OK);
     uint32_t targets[kSampleSlots];
-    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 1 && targets[0] == 5);  // the view it leaves moves along with it
     g.later(0);
     g.later(100);
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);  // done: nothing reads it any more
     g.pre();
     CHECK(ended.r.ok && g.pose_is_stock());
     Result second;
@@ -1601,17 +1716,18 @@ void test_follow_transitions_late_join_and_teardown() {
     g.pre();
     CHECK(u_restart.seen && u_restart.r.ok && u_restart.r.revision == 3);
 
-    // 3. End with blend_out_ms > 0 while target despawns mid-blend-out: smooth return to stock, zero refresh calls, Released.
+    // 3. End with blend_out_ms > 0 while target despawns mid-blend-out: smooth return to stock, one last refresh that
+    //    finds it gone, Released.
     Result end_r;
     CHECK(g.core.end(30, lease, &on_done, &end_r, kOnClient) == KILN_OK);
     g.source.at.erase(6);  // target disappears before blend-out even starts
     const uint64_t calls_before_end = spy.calls;
     g.frame(1);  // release starts from (21, 2, -4)
-    CHECK(spy.calls == calls_before_end && near(g.position(), {21, 2, -4}, 1e-6));
+    CHECK(spy.calls == calls_before_end + 1 && near(g.position(), {21, 2, -4}, 1e-6));
     g.frame(100);  // halfway from (21, 2, -4) to stock (0, 1.7, 0) -> (10.5, 1.85, -2)
-    CHECK(spy.calls == calls_before_end && near(g.position(), {10.5, 1.85, -2}, 1e-5));
+    CHECK(spy.calls == calls_before_end + 1 && near(g.position(), {10.5, 1.85, -2}, 1e-5));
     g.frame(100);  // blend-out complete -> stock view
-    CHECK(spy.calls == calls_before_end && g.pose_is_stock());
+    CHECK(spy.calls == calls_before_end + 1 && g.pose_is_stock());
     g.pre();
     CHECK(end_r.seen && end_r.r.ok && g.core.live_leases() == 0 &&
           g.env.lines.back().rfind("ended lease=" + std::to_string(lease) + " rev=3 end=1", 0) == 0);
@@ -1672,6 +1788,7 @@ int main(int argc, char** argv) {
                  {"outcome_overrun", test_outcome_ring_overrun},
                  {"render_refresh", test_render_refresh_follow_target},
                  {"rejoin_blend", test_follow_rejoin_blend},
+                 {"blend_keeps_up", test_follow_blend_keeps_up},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};

@@ -21,7 +21,8 @@
 // Timeline (4.3): T0 is the first committed frame (a Preserve update keeps it, a Restart restarts it), the clock is
 // QueryPerformanceCounter (integer nanoseconds subtracted first), the lease expires at T0 + duration and then nothing
 // is written. Blend in from the view shown before (the natural one on a fresh apply), blend out over the duration's
-// last part toward the fresh natural view, End blends the last shown view out to the natural one.
+// last part toward the fresh natural view, End blends the last shown view out to the natural one. With a follow profile
+// the view a blend starts from moves along with the target (follow_hold.h); it stays where it is once End's target is gone.
 //
 // Threads. Backend methods: the core's lock is held, the client world's thread (world_stopped: any thread, atomics
 // only). step(): the client Pre, outside the core's lock; it reports to the core after letting its own lock go.
@@ -37,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "follow_hold.h"
 #include "profile.h"
 #include "sampler.h"
 #include "shake.h"
@@ -88,6 +90,7 @@ struct Plan {
     std::atomic<uint32_t> end_reason{0};       // after it was shown: why it ended (KILN_CAMERA_END_*)
     std::atomic<uint32_t> end_code{0};         //   and the reason code with it
     std::atomic<bool> released{false};         // End's blend out has reached the natural view
+    std::atomic<bool> adrift{false};           // End: the target is gone, the view it leaves stays put (nothing reads it again)
     // ---- set by the client Pre, read by the render path ----
     std::atomic<bool> stop{false};             // write nothing for it from now on (bypasses the mailbox)
     std::atomic<int64_t> release_ns{0};        // End: blend out from this time
@@ -103,8 +106,9 @@ struct Plan {
         const int64_t start = first ? first : t0_ns;
         return start && now - start >= static_cast<int64_t>(request.req.duration_ms) * 1'000'000;
     }
+    // The target to copy now. End's blend out reads it too (the view it leaves moves along), until the target is gone.
     uint32_t sample_target(uint32_t live_epoch, int64_t now) const {
-        return usable(live_epoch) && !release_ns.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
+        return usable(live_epoch) && !adrift.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
     }
 };
 
@@ -181,13 +185,16 @@ private:
         HeadingMemory heading;
         int64_t commit_ns = 0;  // its first frame
         View from;              // blend-in origin
+        Hold from_hold;         //   and the target it moves along with
         bool releasing = false;
         int64_t release_start_ns = 0;
         View release_from;
+        Hold release_hold;
     };
     struct Output {
         View view;
         bool pose = false, fov = false;  // which channels are written
+        Hold hold;                       // the target of this frame's view
     };
     struct Report {
         enum Kind { Committed, Rejected, Ended, Released } kind = Committed;
@@ -240,6 +247,7 @@ private:
     Run run_active_, run_staged_;
     uint32_t last_epoch_ = 0;
     View last_out_;
+    Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
     bool last_overridden_ = false;  // last frame's view was ours
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};

@@ -31,6 +31,11 @@ void fill_invalid_poses(SampleSet& fresh, const SampleBoard& board, uint32_t epo
     }
 }
 
+// The copy a view may follow in this frame: of this world, and never older than 250 ms. Null: none.
+const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
+    return t && t->state == kSamplePresent && t->epoch == epoch && now >= t->ns && now - t->ns <= kSampleValidNs ? t : nullptr;
+}
+
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
 constexpr uint32_t kGraveyardMax = 64;
 
@@ -363,6 +368,13 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
                                           Output* out, uint32_t* code, uint32_t* end_reason) {
     const KilnCameraRequest& q = p.request.req;
     const bool shown = p.first_ns.load(std::memory_order_acquire) != 0;
+    // the view of the last frame, moved on to this one with the target it was drawn for
+    const auto last_view = [&] {
+        View v = last_out_;
+        Hold h = last_hold_;
+        carry(&v, &h, usable_sample(h.entity ? samples.find(h.entity) : nullptr, p.epoch, now));
+        return v;
+    };
     Run r = run;
     if (r.gen != p.gen) {
         // its first frame: blend in from what was on screen (the natural view on a fresh apply)
@@ -372,7 +384,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.follow = p.follow();
         r.mode = q.profile.rotation_mode;
         r.commit_ns = now;
-        r.from = natural_had_override ? last_out_ : natural;
+        r.from = !natural_had_override ? natural : r.follow ? last_view() : last_out_;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
         if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) r.heading = run_active_.heading;
     }
@@ -382,6 +394,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
 
     out->pose = p.pose();
     out->fov = p.lens();
+    out->hold = {};
     const int64_t release = p.release_ns.load(std::memory_order_acquire);
     // an expired lease is skipped before anything else: the stock view wins and the client Pre reports it
     if (!release && elapsed >= q.duration_ms) return Eval::Nothing;
@@ -390,7 +403,14 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         if (!r.releasing) {
             r.releasing = true;
             r.release_start_ns = now;
-            r.release_from = natural_had_override ? last_out_ : natural;
+            r.release_from = natural_had_override ? last_view() : natural;
+        }
+        if (r.follow && !p.adrift.load(std::memory_order_acquire)) {
+            const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
+            if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
+            carry(&r.release_from, &r.release_hold, t);
+            if (t) out->hold = r.release_hold;
+            else p.adrift.store(true, std::memory_order_release);  // gone: the view it leaves stays where it is
         }
         const double w = q.blend_out_ms ? smoothstep(static_cast<double>(now - r.release_start_ns) / 1e6 / q.blend_out_ms) : 1.0;
         if (w >= 1.0) {
@@ -411,20 +431,22 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             // the target's copy from the newest client Pre or render-path refresh, never older than 250 ms (the one
             // position that depends on a sample: a stale copy would freeze the view on a target that moves on)
             const Sample* t = samples.find(q.profile.follow_entity);
-            const bool usable = t && t->state == kSamplePresent && t->epoch == p.epoch && now >= t->ns && now - t->ns <= kSampleValidNs;
-            if (!usable) {
+            if (!usable_sample(t, p.epoch, now)) {
                 if (!shown) return Eval::Nothing;  // not yet: the client Pre refuses a target that is not there
                 const bool gone = t && t->state == kSampleAbsent && t->epoch == p.epoch;
                 *end_reason = gone ? KILN_CAMERA_END_TARGET_LOST : KILN_CAMERA_END_SAFETY_REJECTED;
                 *code = gone ? KILN_CAMERA_REASON_TARGET_UNAVAILABLE : KILN_CAMERA_REASON_NONE;
                 return Eval::Ended;
             }
-            const Vec3 pt{t->position[0], t->position[1], t->position[2]};
+            const Vec3 pt = sample_position(*t);
             const Quat qt{t->rotation[0], t->rotation[1], t->rotation[2], t->rotation[3]};
             if (profile_view(q.profile, pt, qt, natural.rotation, &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
                 *code = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;  // straight up or down, and no heading yet
                 return Eval::Refused;
             }
+            if (!r.from_hold.entity) r.from_hold = hold_on(*t);
+            carry(&r.from, &r.from_hold, t);
+            out->hold = r.from_hold;
         }
         if (q.parts & KILN_CAMERA_SHAKE) {
             // after the path, the profile or the game's pose; Q stays
@@ -646,6 +668,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     }
     frames_->expect(selection, ex);
     last_out_ = out.view;
+    last_hold_ = out.hold;
     last_overridden_ = true;
 }
 
