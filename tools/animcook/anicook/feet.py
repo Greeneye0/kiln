@@ -21,6 +21,8 @@ from kfc.util import fnv1a32
 SETTINGS_TYPE = "keen::anim_graph::tool_graph::FeetIKSettings"
 WORDS = ("legs", "along", "off", "strength", "settings", "solver")
 ALONG_X = 1e-3  # how far, in metres, a leg's next joint may lie beside the x axis of the one above it
+# The game copies the joints of all legs into a list of this size when it makes a creature's graph, and stops itself when they don't fit.
+MOST_JOINTS = 256
 
 # The numbers a solver has unless the mod says others: a four-legged creature's (the War Horse mod's, tried in the game). The keys are the game's
 # own; updateRate is a count, everything else a float.
@@ -85,6 +87,10 @@ def read(spec):
             (below if k else top)[j] = i
     if len(legs) > 255:
         raise FeetError(f"feet.legs: {len(legs)} legs, the game counts them in a byte")
+    total = sum(map(len, legs))
+    if total > MOST_JOINTS:
+        raise FeetError(f"feet.legs: the legs have {total} joints together, a joint at the top of several counted for each: the game has room for "
+                        f"{MOST_JOINTS} and stops with more")
     in_leg = dict(top, **below)
     along = spec.get("along", {})
     if not isinstance(along, dict):
@@ -183,8 +189,19 @@ def legs_of(feet, sk):
 
 
 def check_bones(feet, sk):
-    """The solver turns a leg's joints by building them anew, x axis along the bone."""
-    for leg in feet["legs"]:
+    """The solver turns a leg's joints by building them anew, x axis along the bone, as far from each other as they are. A scale it does not know."""
+    from .skeleton import ROOT_PARENT
+
+    for i, leg in enumerate(feet["legs"]):
+        line = [sk.index[j] for j in leg]
+        while sk.parents[line[0]] != ROOT_PARENT:
+            line.insert(0, sk.parents[line[0]])
+        for j in line:  # from the skeleton's root down to the foot
+            scale = sk.rest[j][2]
+            if max(abs(x - 1) for x in scale) > 1e-4:
+                raise FeetError(f"feet.legs[{i}]: {sk.names[j]!r}, {'of' if sk.names[j] in leg else 'above'} this leg, has a scale of its own "
+                                f"({tuple(round(x, 4) for x in scale)}). The foot solver does not know of it and puts the foot where no ground is. "
+                                "Apply the scale in the model")
         for above, under_ in zip(leg, leg[1:]):
             x, y, z = sk.rest[sk.index[under_]][0]
             if not (x > 0 and math.hypot(y, z) < ALONG_X):

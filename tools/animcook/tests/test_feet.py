@@ -322,6 +322,30 @@ class Refusals(Base):
         for feet, said in cases:
             self.assertIn(said, self.refused(graph_step(feet)), feet)
 
+    def test_the_legs_together_have_no_more_joints_than_the_game_holds(self):
+        # legs may share their top, so a small skeleton is enough: 85 legs of three and one of two are 257, and the game stops itself over 256
+        legs = [["body", f"a{i}", f"b{i}"] for i in range(85)]
+        said = self.refused(graph_step({"legs": legs + [["body", "c"]]}))
+        for part in ("feet.legs", "257", "256"):
+            self.assertIn(part, said)
+        self.assertIn("the skeleton has no joint", self.refused(graph_step({"legs": legs})), "255 are none too many")
+
+    def test_a_scale_in_a_leg_is_refused_also_where_the_legs_hang_in_the_model(self):
+        # the solver does not know of a scale: with 1.3 in one joint, also in the foot or above the leg, the foot goes up twice as far as the ground
+        # does and more, and with 1.1 or 0.01 above the leg it leaves level ground
+        def scaled(joint):
+            def write(root):
+                path = root / "models" / "horse.gltf"
+                doc = json.loads(path.read_text())
+                next(n for n in doc["nodes"] if n["name"] == joint)["scale"] = [1.3, 1.3, 1.3]
+                path.write_text(json.dumps(doc))
+            return write
+        for joint in ["root", *LEGS[0]]:
+            said = self.refused(graph_step({"legs": LEGS}), hung=True, before=scaled(joint))
+            self.assertIn(joint, said)
+            self.assertIn("scale", said)
+        self.cook(graph_step({"legs": LEGS}), hung=True, before=scaled("fl_hoof"))  # below the foot the solver changes nothing
+
     def test_a_skeleton_that_is_neither_way_is_refused(self):
         # one leg hung, the rest on the root
         table = joints()
