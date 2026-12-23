@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 # The rented machine's side of a release build (tools/release/remote-build.sh, which runs this through tools/run there;
 # docs/kiln/launcher/releasing.md, "Building on a rented machine"). Never run it on the PC.
-#   remote-vm.sh prepare PCHOME               the toolchain in the PC's versions, once per machine; every download is
+#   remote-vm.sh prepare USER                 the toolchain in the PC's versions, once per machine; every download is
 #                                             checked against the sum below. Prints what the PC still has to send.
-#   remote-vm.sh build PCHOME NAME -- ARGS    release.sh ARGS with the PC's environment: HOME is PCHOME (made here), --work
-#                                             and KILN_GLIBC_DIR are the PC's paths, so every path a build writes into a
-#                                             file is the PC's. No key is here: signatures come from the PC (sign-relay.sh).
+#   remote-vm.sh build USER NAME              release.sh with the PC's environment (/srv/kiln-release/NAME/in/env, args: sent
+#                                             by the PC): HOME is /home/USER as on the PC (made here), --work and
+#                                             KILN_GLIBC_DIR are the PC's paths, so every path a build writes into a file is
+#                                             the PC's. No key is here: signatures come from the PC (sign-relay.sh).
 set -euo pipefail
 base=/srv/kiln-release sdk=/srv/kiln-release/sdk
 # the PC's versions (remote-build.sh compares them with the PC before it starts anything)
@@ -17,8 +18,8 @@ NINJA=1.13.2 NINJA_SHA=5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e
 # what `cargo` and `rustc` are on the PC, whatever RUSTUP_TOOLCHAIN says (mise's shims put its own version first): the Windows
 # files of a release are built with it. The Linux files are built in the container, with the Dockerfile's RUST_VERSION.
 RUST_WINDOWS=1.100.1
-cmd=${1:-} home=${2:-}
-[[ $home == /home/* && ($cmd == prepare || $cmd == build) ]] || { echo "usage: $0 prepare PCHOME | build PCHOME NAME -- ARGS" >&2; exit 2; }
+cmd=${1:-} home=/home/${2:-}
+[[ ${2:-} =~ ^[a-z][a-z0-9_-]*$ && ($cmd == prepare || $cmd == build) ]] || { echo "usage: $0 prepare USER | build USER NAME" >&2; exit 2; }
 if [[ ${3:-} == --versions ]]; then echo "$LLVM $DOTNET $CMAKE $RUST_WINDOWS"; exit 0; fi
 say() { printf 'remote-vm: %s\n' "$*"; }
 die() { printf 'remote-vm: %s\n' "$*" >&2; exit 3; }
@@ -91,8 +92,10 @@ if [[ $cmd == prepare ]]; then
 fi
 
 name=${3:-}
-[[ $name =~ ^[0-9A-Za-z.+-]+$ && ${4:-} == -- ]] || die "build PCHOME NAME -- ARGS"
-shift 4
+[[ $name =~ ^[0-9A-Za-z.+-]+$ && -f $base/$name/in/env && -f $base/$name/in/args ]] || die "build USER NAME, after the PC sent $base/NAME/in"
+mapfile -t args <"$base/$name/in/args"
+mapfile -t pass <"$base/$name/in/env"   # NAME=value lines
+for v in "${pass[@]}"; do case ${v%%=*} in KILN_VM_WORK|KILN_GLIBC_DIR|CARGO_BUILD_BUILD_DIR) declare "${v%%=*}=${v#*=}" ;; esac; done
 for d in "llvm-$LLVM" "dotnet-$DOTNET" "cmake-$CMAKE"; do [[ -f $sdk/$d/ok ]] || die "$d is missing: remote-vm.sh prepare first"; done
 ensure_docker || die "docker does not answer"
 work=${KILN_VM_WORK:?} glibc=${KILN_GLIBC_DIR:?} build_dir=${CARGO_BUILD_BUILD_DIR:-}
@@ -113,18 +116,13 @@ git submodule update --init --recursive -q third_party/shroudforge || die "canno
 relay=$base/$name/relay
 rm -rf -- "$relay" && mkdir -p "$relay"/{req,resp}
 [[ -d $base/$name/in/tauri ]] && mkdir -p "$glibc/home/.cache/tauri" && rsync -a "$base/$name/in/tauri/" "$glibc/home/.cache/tauri/"
-# Only what is named here: nothing of the job's own settings (targets, package folders, job counts) reaches the release.
-pass=()
-for v in KILN_GLIBC_DIR KILN_API_BASELINE KILN_SITE_DIR KILN_NEXUS_ENABLED KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI \
-    KILN_FEED_URL KILN_DOCS_STRICT KILN_SIGN_RELAY_AUTHENTICODE KILN_SIGN_RELAY_IDENTITY CARGO_BUILD_BUILD_DIR TZ LANG; do
-  [[ -v $v ]] && pass+=("$v=${!v}")
-done
-say "release.sh $* ($(nproc) CPUs)"
+# Only what is named here and in in/env: nothing of the job's own settings (targets, package folders, job counts) gets in.
+say "release.sh ${args[*]} ($(nproc) CPUs)"
 rc=0
 env -i HOME="$home" USER="$(id -un)" LOGNAME="$(id -un)" TERM=dumb RUSTUP_HOME="$runner_home/.rustup" \
   PATH="$bin:$sdk/llvm-$LLVM/bin:$sdk/dotnet-$DOTNET:$sdk/cmake-$CMAKE/bin:$home/.local/bin:$py:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
   DOTNET_ROOT="$sdk/dotnet-$DOTNET" MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false \
   KILN_SIGN_RELAY="$relay" "${pass[@]}" \
-  bash tools/release/release.sh "$@" --work "$work" --out "$base/$name/out" --no-nexus || rc=$?
+  bash tools/release/release.sh "${args[@]}" --work "$work" --out "$base/$name/out" --no-nexus || rc=$?
 say "release.sh exit $rc after $SECONDS s"
 exit "$rc"
