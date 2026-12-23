@@ -104,29 +104,3 @@ private async Task GiveBack(EntityId player, PaidChangeResult r)
 #line default
     }
 }
-
-namespace DocSnippets.docs_modding_item_costs_4
-{
-    using static DocSnippets.docs_modding_item_costs_4.Stubs;
-    internal static class Stubs
-    {
-        public static void Forget(Guid owed) { }
-    }
-    public sealed partial class Snippet : Mod
-    {
-#line 198 "docs/kiln/modding/item-costs.md"
-// you saved (player's character, owed) before this; Forget removes it
-private async Task HandOver(Player player, ItemId barding, Guid owed)
-{
-    if (!ItemCosts.StacksAvailable) return;
-    var who = EntityRef.Of(player.Entity);
-    if (ItemCosts.Arrival(who, owed) != ItemArrival.Arrived)
-    {
-        var got = await ItemCosts.Give(who, barding, 1, owed);
-        if (!got.Committed) return;   // no room, or not now: ask again later with the same number
-    }
-    Forget(owed);                     // it is in their bag
-}
-#line default
-    }
-}
