@@ -25,7 +25,7 @@ internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled
 /// <param name="Alt">A player's record: its slot (-1: not in the inventory then) at every other state the client may bring
 /// back as its character file (the join of that visit and the saves after it). A client brings back the file of the last
 /// save it received, which need not be the last save Kiln read. A state with no witness is one whose list a save could not
-/// read: its slot when the save read the item there, <see cref="InstanceMatcher.NothingLikeItSlot"/> when it read the player's
+/// read: its slot when the save read the item there and no look-alike, <see cref="InstanceMatcher.NothingLikeItSlot"/> when it read the player's
 /// own inventory whole and nothing like the item was in it, else <see cref="InstanceMatcher.NotReadSlot"/>
 /// (<see cref="InstanceMatcher.LegacyNotReadSlot"/> as a Kiln before 0.2.0-dev.32.18 wrote it).</param>
 /// <param name="Retry">Set aside by Kiln before 0.2.0-dev.32.18 only because a state had not been read
@@ -1024,13 +1024,19 @@ internal static class InstanceMatcher
         return possible.Count > 0 ? possible : all;
     }
 
-    /// <summary>Whether any saved state of the holder has two items of the record's kind, or one where the record's own
-    /// item was not there.</summary>
+    /// <summary>How many items of this kind a saved state had beside the record's own item, which stood in
+    /// <paramref name="slot"/> (below 0: not there). The own item may have been of another kind then (its level, perks, gem
+    /// or dye changed after that save); the one look-alike counts all the same.</summary>
+    private static int LookAlikesBeside(int slot, Witness state, StableFingerprint kind) =>
+        state.Entries.Count(e => e.Slot != slot && e.Fields.Stable == kind);
+
+    /// <summary>Whether any saved state of the holder has two items of the record's kind, or one beside the record's own
+    /// item or without it.</summary>
     private static bool LookAlikeSeen(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses)
     {
         var stable = r.Stable;
         return witnesses.Values.Any(w => w.Entries.Count(e => e.Fields.Stable == stable) > 1) ||
-               r.Observations.Any(o => o.Slot < 0 && witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => e.Fields.Stable == stable));
+               r.Observations.Any(o => witnesses.TryGetValue(o.Seen, out var w) && LookAlikesBeside(o.Slot, w, stable) > 0);
     }
 
     /// <summary>Decides every record of one holder. Pure: nothing is read or changed.</summary>
@@ -1205,12 +1211,12 @@ internal static class InstanceMatcher
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
                 var possible = PossibleFiles(records[r], witnesses, items, fpAsMade, world, activeStorageGroups).ToList();
                 var doubt = possible
-                    .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
-                    .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
-                if (doubt.Twins > 0)
+                    .Select(o => (o.Slot, Others: LookAlikesBeside(o.Slot, witnesses[o.Seen], fp)))
+                    .FirstOrDefault(o => o.Others > 0);
+                if (doubt.Others > 0)
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, doubt.Slot >= 0
-                        ? $"at a save the holder had {doubt.Twins} items {fp}; now it has one, and which one is gone is not known"
+                        ? $"at a save the holder had {doubt.Others + 1} items that are or became {fp}; now it has one, and which one is gone is not known"
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
                     continue;
                 }
@@ -1268,12 +1274,12 @@ internal static class InstanceMatcher
                 continue;
             }
             var doubt = records[r].Observations.Where(o => witnesses.ContainsKey(o.Seen))
-                .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
-                .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
-            if (doubt.Twins > 0)
+                .Select(o => (o.Slot, Others: LookAlikesBeside(o.Slot, witnesses[o.Seen], fp)))
+                .FirstOrDefault(o => o.Others > 0);
+            if (doubt.Others > 0)
             {
                 outcome[r] = NotCertain(r, doubt.Slot >= 0
-                    ? $"at a save the holder had {doubt.Twins} items {fp}"
+                    ? $"at a save the holder had {doubt.Others + 1} items that are or became {fp}"
                     : $"at a saved state without this item the holder had a look-alike {fp}");
                 continue;
             }

@@ -562,9 +562,10 @@ record with such a state was set aside, and the state was written as `-2`.
 **A save before the player's extra storage is restored** is such a state too: the storage comes back up to 15 seconds after
 the join, and a new character's only after its first world save. Since 0.2.0-dev.33.29 that save still counts what is in the
 player's own inventory: an item it read there keeps its slot, and for an item the player got later it notes that nothing
-like it was there (`-4`), so the value stays on the item. Set aside are twins, a look-alike in that inventory, and items in
-the extra storage. In 0.2.0-dev.33.26 to 33.28 every value on the player's items was set aside when they left within about
-five saves (returning players since 0.2.0-dev.33.11).
+like it was there (`-4`), so the value stays on the item. Set aside are twins, a look-alike in that inventory (also one of
+what the item became later, by a new level, gem or dye), and items in the extra storage. In 0.2.0-dev.33.26 to 33.28
+every value on the player's items was set aside when they left within about five saves (returning players since
+0.2.0-dev.33.11).
 
 **A save after the player entity is gone is no state** (since 0.2.0-dev.32.18). Nothing is sent to a client whose player
 entity was destroyed. kiln.players' list is a step old, so a save in the step of the teardown still finds the player
