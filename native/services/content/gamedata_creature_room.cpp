@@ -273,7 +273,7 @@ void creature_room_tick(uint64_t step) {
     if (!w) return;
     uintptr_t array = 0;
     uint64_t templates = 0, cap = 0;
-    if (!room::template_count(&read_memory, w, g_layout, &array, &templates, &cap)) return;
+    if (!room::template_count(&read_memory, w, g_layout, &array, &templates, &cap) || !templates) return;  // none yet: the world is loading
     bool look_for_map = false;
     {
         std::lock_guard lock(g_room_mu);
