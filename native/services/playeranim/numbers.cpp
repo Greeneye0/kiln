@@ -345,8 +345,11 @@ Loss loss(const Part& part) {
     return part.kind == KILN_WORLD_SERVER ? kNumbers : kPrediction;
 }
 std::string lost_why[kLosses];  // the first reason of each
-std::mutex why_mu;              // for status, which any thread asks; each is written in its world's Pre
-bool is_off() { return !lost_why[kNumbers].empty(); }
+std::mutex why_mu;              // status asks from any thread, and in a hosted game the server's Pre and the client's both write
+bool is_off() {
+    std::lock_guard lock(why_mu);
+    return !lost_why[kNumbers].empty();
+}
 
 bool wanted(const Part& part) {
     if (part.only_timed && ids.timed.empty()) return false;
@@ -386,10 +389,10 @@ void fail(Part& part, const std::string& why) {
     part.failed = true;
     part.on = false;
     const std::string text = std::string(part.stage == KILN_WRAP_BEFORE ? "the stage before " : "the stage after ") + part.program + ": " + why;
-    std::string& first = lost_why[loss(part)];
-    if (!first.empty()) return;
     {
         std::lock_guard lock(why_mu);
+        std::string& first = lost_why[loss(part)];
+        if (!first.empty()) return;
         first = text;
     }
     switch (loss(part)) {
@@ -820,9 +823,10 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
 }
 
 Status status() {
+    const bool off = is_off();
     std::lock_guard lock(why_mu);
     Status s{"unused", {}, ids.own.size() + ids.creature.size(), held.load(), creatures.load(), dropped.load(std::memory_order_relaxed)};
-    if (!layout_why.empty() || is_off()) s.state = "off", s.reason = layout_why.empty() ? lost_why[kNumbers] : layout_why;
+    if (!layout_why.empty() || off) s.state = "off", s.reason = layout_why.empty() ? lost_why[kNumbers] : layout_why;
     else if (!ids.own.empty() || !ids.creature.empty()) {
         const auto on = [](uint32_t kind) {
             const auto of = [&](const Part& p) { return p.kind == kind && wanted(p); };
