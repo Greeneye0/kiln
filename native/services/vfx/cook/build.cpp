@@ -114,7 +114,7 @@ Bytes sprite_block(const ParticleDef& p) {
         for (int c = 0; c < 3; ++c) put_f(d, KS_SPIN_AXIS + c * 4, p.spin_axis[c]);
     }
     put_u(d, KS_FLAGS, (p.face_camera ? KS_FLAG_FACE_CAMERA : 0u) | (p.align_velocity ? KS_FLAG_ALIGN_VELOCITY : 0u) |
-                           (own_axis ? KS_FLAG_SPIN_AXIS : 0u));
+                           (own_axis ? KS_FLAG_SPIN_AXIS : 0u) | (p.align_ground ? KS_FLAG_ALIGN_GROUND : 0u) | (p.align_across ? KS_FLAG_ALIGN_ACROSS : 0u));
     // KS_IMAGE, KS_SAMPLER, KS_MESH stay 0: the game writes them through the patch points
     put_f(d, KS_LIFE_MIN, p.life.min);
     put_f(d, KS_LIFE_MAX, p.life.max);

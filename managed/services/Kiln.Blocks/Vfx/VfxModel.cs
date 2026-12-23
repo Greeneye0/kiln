@@ -71,8 +71,12 @@ public sealed record ParticleBlock
     /// <summary>Where particles start, in the effect's space: <see cref="SpawnShape.Sphere"/>, <see cref="SpawnShape.Shell"/>, <see cref="SpawnShape.Hemisphere"/>, <see cref="SpawnShape.Box(Vector3)"/>,
     /// <see cref="SpawnShape.Disc"/>, <see cref="SpawnShape.Ring"/>, <see cref="SpawnShape.Line"/>. Default: the effect's position. With <see cref="Shape.Outward"/> they fly away from its centre.</summary>
     public SpawnShape? Shape { get; init; }
-    /// <summary><see cref="ParticleAlign.Velocity"/>: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Default <see cref="ParticleAlign.Camera"/>.</summary>
+    /// <summary><see cref="ParticleAlign.Velocity"/>: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Since 0.2.0-dev.33.28,
+    /// <see cref="ParticleAlign.Ground"/> lays the quad flat and <see cref="ParticleAlign.Across"/> stands it across a direction. Default <see cref="ParticleAlign.Camera"/>.</summary>
     public ParticleAlign? Align { get; init; }
+    /// <summary>With <see cref="ParticleAlign.Across"/>: the direction the quad stands across, in the effect's space. Without it, the way the particle moves
+    /// (the effect's forward while it doesn't move). Since 0.2.0-dev.33.28.</summary>
+    public Vector3? AlignAxis { get; init; }
     /// <summary>With <see cref="ParticleAlign.Velocity"/>: extra length in metres per metre per second of speed, 0 to 100.</summary>
     public float? Stretch { get; init; }
     /// <summary>Advanced: this mod's own particle hooks, a hook module built from HLSL with <c>kiln-vfxcook shader build</c> and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be
@@ -291,13 +295,19 @@ public sealed record SpawnShape
     public static SpawnShape Line(float length) => new() { Kind = "line", A = length };
 }
 
-/// <summary>Which way a camera-facing quad turns.</summary>
+/// <summary>Which way a quad turns.</summary>
 public enum ParticleAlign
 {
     /// <summary>Upright to the camera, turned by <see cref="ParticleBlock.Roll"/> and <see cref="ParticleBlock.Spin"/>.</summary>
     Camera,
     /// <summary>Its up points the way it moves on screen; <see cref="ParticleBlock.Stretch"/> lengthens it with speed.</summary>
     Velocity,
+    /// <summary>Flat in the world, seen from above and below alike, whatever the camera and the effect's tilt. The picture's top points where the
+    /// effect does; <see cref="ParticleBlock.Spin"/> turns it counter-clockwise seen from above. Since 0.2.0-dev.33.28.</summary>
+    Ground,
+    /// <summary>Across a direction: <see cref="ParticleBlock.AlignAxis"/>, or the way the particle moves. Seen from both sides; the picture's top
+    /// points up. A ring around a flier in a dive. Since 0.2.0-dev.33.28.</summary>
+    Across,
 }
 
 /// <summary>Advanced: a mod's own particle hooks (a hook module). <c>"shaders/build/swirl.spv"</c>, or with <see cref="Constants"/> that the hooks read as <c>c.user0</c> and <c>c.user1</c>.</summary>

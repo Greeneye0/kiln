@@ -267,6 +267,7 @@ struct ParticleDef {
     uint32_t shape = 0;                 // KS_SHAPE_*; "spawnRadius" is a sphere
     float shape_size[3] = {0, 0, 0};    // KS_SHAPE_A, B, C
     bool align_velocity = false;        // "align": "velocity"
+    bool align_ground = false, align_across = false;   // "align": "ground", "across" (its "alignAxis" goes into spin_axis)
     float stretch = 0;                  // metres per m/s
     float user[8] = {};                 // KS_USER: "shader".constants
     std::string shader;                 // a mod's own sprite module: a .spv in the mod folder (docs/kiln/modding/shaders.md); empty: Kiln's

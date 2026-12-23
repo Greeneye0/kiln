@@ -171,6 +171,25 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
+    public void Ground_and_across_lay_a_quad_of_their_own()
+    {
+        var ground = Burst with { Align = ParticleAlign.Ground, Spin = 90f };
+        var across = Burst with { Align = ParticleAlign.Across, AlignAxis = Vector3.UnitZ };
+        var json = Json(new VfxBlock { Particles = [ground, across] }).GetProperty("particles");
+        Assert.Equal("ground", json[0].GetProperty("align").GetString());
+        Assert.Equal("across", json[1].GetProperty("align").GetString());
+        Assert.Equal("[0,0,1]", json[1].GetProperty("alignAxis").GetRawText());
+        Lower(new VfxBlock { Particles = [ground, across, Burst with { Align = ParticleAlign.Across }] });
+        Refused(ground with { Mesh = ParticleMesh.QuadXz }, "particles[0].mesh");
+        Refused(ground with { FaceCamera = true }, "particles[0].faceCamera");
+        Refused(ground with { SpinAxis = Vector3.UnitY }, "particles[0].spinAxis");
+        Refused(ground with { AlignAxis = Vector3.UnitY }, "particles[0].alignAxis");
+        Refused(ground with { Stretch = 1f }, "particles[0].stretch");
+        Refused(across with { AlignAxis = Vector3.Zero }, "particles[0].alignAxis");
+        Refused(Burst with { Model = Lantern, AlignAxis = Vector3.UnitY }, "particles[0].alignAxis");
+    }
+
+    [Fact]
     public void Axes_need_a_direction_and_the_orbit_sane_numbers()
     {
         var m = Burst with { Model = Lantern };

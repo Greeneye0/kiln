@@ -21,3 +21,7 @@
 [KILNX038]override Kiln.FlightBlock.ToString() -> string!
 [KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 [KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.ParticleAlign.Ground = 2 -> Kiln.ParticleAlign
+Kiln.ParticleAlign.Across = 3 -> Kiln.ParticleAlign
+Kiln.ParticleBlock.AlignAxis.get -> System.Numerics.Vector3?
+Kiln.ParticleBlock.AlignAxis.init -> void

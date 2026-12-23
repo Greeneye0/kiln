@@ -64,7 +64,8 @@
             { "type": "object", "properties": { "line": { "type": "number", "minimum": 0, "description": "On a line this long along the effect's x, centred." }, "comment": {} }, "required": ["line"], "additionalProperties": false }
           ]
         },
-        "align": { "enum": ["camera", "velocity"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Default camera." },
+        "align": { "enum": ["camera", "velocity", "ground", "across"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). ground (since 0.2.0-dev.33.28): the quad lies flat, whatever the camera and the effect's tilt, its picture's top where the effect points. across (since 0.2.0-dev.33.28): the quad stands across alignAxis, or across the way the particle moves. ground and across take no mesh, faceCamera or spinAxis; spin turns them about their own direction. Default camera." },
+        "alignAxis": { "$ref": "#/$defs/vec3", "description": "With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28." },
         "stretch": { "type": "number", "minimum": 0, "maximum": 100, "description": "With align velocity: extra length in metres per metre per second of speed." },
         "shader": {
           "description": "Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle.",

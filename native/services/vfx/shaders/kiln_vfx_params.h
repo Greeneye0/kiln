@@ -84,7 +84,10 @@
 
 #define KS_FLAG_FACE_CAMERA    1   // rotation = camera * roll. Otherwise instance orientation * roll
 #define KS_FLAG_ALIGN_VELOCITY 2   // a camera-facing quad turns so its +y follows the velocity on screen, and stretches by KS_STRETCH
-#define KS_FLAG_SPIN_AXIS      4   // roll turns about KS_SPIN_AXIS instead of the quad's own z. Not with KS_FLAG_FACE_CAMERA
+#define KS_FLAG_SPIN_AXIS      4   // the block names a direction at KS_SPIN_AXIS: roll turns about it instead of the quad's own z (not with
+                                    // KS_FLAG_FACE_CAMERA); with KS_FLAG_ALIGN_ACROSS it is the direction the quad stands across
+#define KS_FLAG_ALIGN_GROUND   8   // the quad lies flat in the world, whatever the camera and the effect's tilt (33.28)
+#define KS_FLAG_ALIGN_ACROSS  16   // the quad stands across a direction: KS_SPIN_AXIS when KS_FLAG_SPIN_AXIS, else the velocity (33.28)
 
 #define KS_SHAPE_POINT      0   // at the instance's position
 #define KS_SHAPE_SPHERE     1   // inside a sphere, outside the inner radius

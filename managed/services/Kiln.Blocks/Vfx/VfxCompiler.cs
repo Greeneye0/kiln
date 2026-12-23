@@ -256,6 +256,13 @@ internal static partial class Compiler
             Between($"{at}.stretch", p.Stretch, 0, 100);
             if (p.Align == ParticleAlign.Velocity && (p.FaceCamera == false || (p.Mesh == ParticleMesh.QuadXz && p.FaceCamera != true)))
                 Fail($"{at}.align", "\"velocity\" turns a camera-facing quad: it needs faceCamera (a \"quad\" mesh faces the camera unless it says otherwise)");
+            if (p.Align is ParticleAlign.Ground or ParticleAlign.Across)
+            {
+                if (p.Mesh is { } mesh && mesh != ParticleMesh.Quad) Fail($"{at}.mesh", "\"align\" places a quad of its own: leave \"mesh\" out");
+                if (p.FaceCamera == true) Fail($"{at}.faceCamera", "\"ground\" and \"across\" don't face the camera: leave \"faceCamera\" out");
+                if (p.SpinAxis != null) Fail($"{at}.spinAxis", "\"align\" says what spin turns about here: leave \"spinAxis\" out");
+            }
+            if (p.AlignAxis != null && p.Align != ParticleAlign.Across) Fail($"{at}.alignAxis", "the direction an \"across\" particle stands across: it needs \"align\": \"across\"");
             if (p.Shader is { } shader)
             {
                 if (!shader.File.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) Fail($"{at}.shader", $"\"{shader.File}\" is not a compiled .spv in your mod (build it with kiln-vfxcook shader build)");
@@ -316,9 +323,10 @@ internal static partial class Compiler
             else if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 fail($"{at}.fallbackTexture", "expected a PNG in your mod");
         }
+        if (p.AlignAxis is { } alignAxis) Axis($"{at}.alignAxis", alignAxis);
         if (p.SpinAxis is { } spinAxis)
         {
-            if (!isModel && (p.FaceCamera ?? p.Mesh != ParticleMesh.QuadXz))
+            if (!isModel && p.Align is not (ParticleAlign.Ground or ParticleAlign.Across) && (p.FaceCamera ?? p.Mesh != ParticleMesh.QuadXz))
                 fail($"{at}.spinAxis", "a quad that faces the camera rolls around the view axis: \"spinAxis\" turns a model, or a quad that doesn't face the camera (\"mesh\": \"quad-xz\", or \"faceCamera\": false)");
             Axis($"{at}.spinAxis", spinAxis);
         }
@@ -338,7 +346,7 @@ internal static partial class Compiler
         [
             ("texture", p.Texture != null), ("sampler", p.Sampler != null), ("flipbook", p.Flipbook != null), ("mesh", p.Mesh != null),
             ("material", p.Material != null), ("shader", p.Shader != null), ("blend", p.Blend != null), ("lit", p.Lit != null),
-            ("faceCamera", p.FaceCamera != null), ("align", p.Align != null), ("stretch", p.Stretch != null), ("depthFade", p.DepthFade != null),
+            ("faceCamera", p.FaceCamera != null), ("align", p.Align != null), ("alignAxis", p.AlignAxis != null), ("stretch", p.Stretch != null), ("depthFade", p.DepthFade != null),
             ("emissive", p.Emissive != null),
         ];
         foreach (var (field, said) in look)

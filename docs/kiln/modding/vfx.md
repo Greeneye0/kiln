@@ -82,6 +82,34 @@ C#: `new ParticleBlock { Burst = 1, Lifetime = 8f, Size = 3f, Texture = "vfx/run
 A positive `spin` turns counter-clockwise seen from above. Without `spinAxis` a flat quad turns as it did before. A quad that faces the camera
 refuses `spinAxis`. It also works for a model particle ([model-presentation.md](model-presentation.md)), where the default is already up.
 
+### Flat on the ground, or across a direction
+A quad looks at the camera unless `align` says otherwise. Since 0.2.0-dev.33.28:
+
+| `align` | The quad |
+|---|---|
+| `"ground"` | lies flat, whatever the camera does and however the effect is tilted. The picture's top points where the effect does |
+| `"across"` | stands across `alignAxis`, a direction in the effect's space. Without `alignAxis`, across the way the particle moves (across the effect's forward while it stands still) |
+
+Pressure rings for a flier: around it in a dive, and under a strong wing beat.
+```jsonc
+"vfx": { "dive_rings": { "particles": [
+           { "rate": 4, "duration": 2, "loop": true, "lifetime": 0.5, "speed": 0, "align": "across", "alignAxis": [0, 0, 1],
+             "size": [2, 6], "alpha": [0.5, 0], "texture": "vfx/ring.png", "blend": "additive" } ] },
+         "wing_beat": { "particles": [
+           { "burst": 1, "lifetime": 0.6, "speed": 0, "align": "ground", "size": [1, 7], "alpha": [0.7, 0], "texture": "vfx/ring.png", "blend": "additive" } ] } }
+```
+Play `dive_rings` on the flier: `alignAxis [0, 0, 1]` is its forward, so each ring stands around it, and rings already born stay where they were
+(they fall behind as it flies on). Without `alignAxis` a ring stands across the way it moves: with `"speed": 8` and `"spread": "up"`, rings shot
+along the effect's up, each square to its path. In C#:
+```csharp
+new ParticleBlock { Rate = 4, Lifetime = 0.5f, Speed = 0f, Align = ParticleAlign.Across, AlignAxis = Vector3.UnitZ, Size = Curve.Linear(2f, 6f), Texture = "vfx/ring.png" };
+new ParticleBlock { Burst = 1, Lifetime = 0.6f, Speed = 0f, Align = ParticleAlign.Ground, Size = Curve.Linear(1f, 7f), Texture = "vfx/ring.png" };
+```
+
+Both show from either side. `spin` and `roll` turn the quad in its own plane (on the ground, a positive one turns counter-clockwise seen from
+above). "Ground" is level: it doesn't follow a slope, so put it a few centimetres up and give it `depthFade` where it would cut into the
+terrain. Don't give these a `mesh`, `faceCamera` or `spinAxis`.
+
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block

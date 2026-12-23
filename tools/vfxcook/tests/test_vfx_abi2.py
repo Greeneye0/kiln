@@ -81,10 +81,16 @@ class Shapes(Base):
             "unknown": sprite(shape={"cube": 1}),
             "stretch": sprite(stretch=1),
             "flat": sprite(align="velocity", mesh="quad-xz"),
+            "lies": sprite(align="ground", mesh="quad-xz"),
+            "faces": sprite(align="across", faceCamera=True),
+            "spins": sprite(align="ground", spinAxis=[0, 1, 0]),
+            "axis": sprite(align="ground", alignAxis=[0, 1, 0]),
+            "nowhere": sprite(align="across", alignAxis=[0, 0, 0]),
         }
         c = cook(Mod(self.tmp, "bad", {k: {"particles": [v]} for k, v in bad.items()}), tmp=self.tmp, ok=(1,))
         text = "\n".join(c.report["errors"])
-        for name, field in (("both", "shape"), ("two", "shape"), ("inner", "shape.inner"), ("unknown", "shape"), ("stretch", "stretch"), ("flat", "align")):
+        for name, field in (("both", "shape"), ("two", "shape"), ("inner", "shape.inner"), ("unknown", "shape"), ("stretch", "stretch"), ("flat", "align"), ("lies", "mesh"),
+                            ("faces", "faceCamera"), ("spins", "spinAxis"), ("axis", "alignAxis"), ("nowhere", "alignAxis")):
             self.assertIn(f"vfx.{name}.particles[0].{field}", text)
         self.assertEqual(c.blocks(), {})
 
@@ -95,6 +101,24 @@ class Stretch(Base):
         _, b = block_words(c, "a")
         self.assertEqual(u32(b, "KS_FLAGS"), P["KS_FLAG_FACE_CAMERA"] | P["KS_FLAG_ALIGN_VELOCITY"])
         self.assertAlmostEqual(f32(b, "KS_STRETCH"), 0.2, 6)
+
+
+class Align(Base):
+    def test_ground_and_across(self):
+        c = cook(Mod(self.tmp, "al", {"ground": {"particles": [sprite(align="ground")]},
+                                      "across": {"particles": [sprite(align="across")]},
+                                      "axis": {"particles": [sprite(align="across", alignAxis=[0, 0, 4])]},
+                                      "plain": {"particles": [sprite()]}}), tmp=self.tmp)
+        words = {}
+        for name in ("ground", "across", "axis", "plain"):
+            _, b = block_words(c, name)
+            words[name] = (u32(b, "KS_FLAGS"), len(b), b)
+        self.assertEqual(words["ground"][0], P["KS_FLAG_ALIGN_GROUND"])
+        self.assertEqual(words["across"][0], P["KS_FLAG_ALIGN_ACROSS"])
+        self.assertEqual(words["axis"][0], P["KS_FLAG_ALIGN_ACROSS"] | P["KS_FLAG_SPIN_AXIS"])
+        self.assertEqual(words["plain"][0], P["KS_FLAG_FACE_CAMERA"])
+        self.assertAlmostEqual(struct.unpack_from("<f", words["axis"][2], P["KS_SPIN_AXIS"] + 8)[0], 1.0, 6)
+        self.assertEqual(words["axis"][1] - words["plain"][1], P["KS_SPIN_BLOCK_SIZE"] - P["KS_BLOCK_SIZE"])
 
 
 class Parameters(Base):
