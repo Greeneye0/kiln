@@ -90,7 +90,8 @@
     "docs/kiln/modding/item-costs.md": { "cover": "all", "fences": {
       "1": { "wrap": "file", "stubs": ["void GiveTheBlessing(EntityId player) { }"] },
       "2": { "wrap": "members", "stubs": ["EntityId ShardChest", "ItemId Shards"] },
-      "3": { "wrap": "members", "stubs": ["ItemId Shards"] }
+      "3": { "wrap": "members", "stubs": ["ItemId Shards"] },
+      "4": { "wrap": "members", "stubs": ["void Forget(Guid owed) { }"] }
     } },
     "docs/kiln/modding/terrain-tiles.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
