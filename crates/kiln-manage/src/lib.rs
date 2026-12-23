@@ -203,6 +203,8 @@ pub mod rented;
 #[cfg(feature = "cooktools")]
 pub mod cook;
 #[cfg(feature = "cooktools")]
+pub mod cookclips;
+#[cfg(feature = "cooktools")]
 pub mod cooktools;
 #[cfg(feature = "cooktools")]
 pub mod boot_snapshot;
