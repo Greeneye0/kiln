@@ -437,6 +437,10 @@ public static LayerBlock Legs { get; } = new()
 its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the
 hierarchy hash); a blend or layer's unknown clip or bone (with its place: `state run: blend -1: blend 9`).
 
+**Words.** A word an animation block does not know (`weigth`) stops the cook, which says the place and the words there are: the
+game would refuse the whole block and the mod would not load. In an installed copy it is a warning and the cook goes on. Since
+0.2.0-dev.33.28.
+
 **Poses while it blends** (since 0.2.0-dev.33.28). The game gives each animated creature 131,072 bytes to stack poses
 in, whatever its skeleton, and does not check the end: with 92 joints 29 poses fit, with 164 joints 16, with 255 joints 10.
 A clip costs one pose (two if it is additive). A blend by a number works out its two neighbouring items one after the

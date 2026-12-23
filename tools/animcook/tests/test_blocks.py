@@ -2,10 +2,12 @@
 """The cook steps a mod's blocks/*.json asks for (anicook/blocks.py), with no game files: the sample golem in a temp mod, its animation and body as
 blocks, the steps the recipe gains and the graph they cook to. `python3 -m unittest discover -s tools/animcook/tests -v`."""
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -275,6 +277,59 @@ class Blocks(unittest.TestCase):
                     names += [c for x in graph["layers"] for c in [x.get("clip"), x.get("reference")] + [e["clip"] for e in x.get("states", {}).values()] if c]
                     G.Compiler("golem-mod", "a", graph, sk, {n: {"guid": G.derive("golem-mod", "clip", n), "duration": 1.0, "loop": True,
                                                               "rootMotion": False, "events": False} for n in names}).compile()
+
+    # ------------------------------------------------------------------------------------ words a block does not know
+
+    STRANGE = [
+        (dict(ANIM, weigth=1), ["animation a", "weigth", "layers"]),
+        (dict(ANIM, walk={"clip": "WalkF", "lop": True}), ["walk", "lop", "loop"]),
+        (dict(ANIM, states={"slam": {"clip": "Slam", "reverse": True}}), ["states.slam", "reverse", "events"]),
+        (dict(ANIM, run={"blend": {"input": "t", "clips": {"0": "Run", "1": {"blend": {"input": "u", "clips": {"0": "Run", "1": "Step"}, "circle": True}}}}}),
+         ["run", "circle", "circular"]),
+        (dict(ANIM, layers=[{"name": "x", "clip": "Slam", "weigth": 1}]), ["layers[0]", "weigth", "weight"]),
+        (dict(ANIM, layers=[{"name": "x", "states": {"idle": {"clip": "Slam", "then": "walk"}}}]), ["layers[0].states.idle", "then", "speed"]),
+        (dict(ANIM, retarget={"byname": True}, skeleton="golem"), ["retarget", "byname", "byName"]),
+        (dict(ANIM, gaits=[{"state": "Walk", "enterAt": 0, "leaveBelow": 0, "speed": 2}]), ["gaits[0]", "speed", "enterAt"]),
+        (dict(ANIM, flightRoles={"grounded": "Idle", "land": "Walk"}), ["flightRoles", "land", "touchdown"])]
+
+    def test_a_word_the_game_does_not_know_is_an_error_in_the_authors_project(self):
+        for anim, words in self.STRANGE:
+            with self.subTest(word=words[1]):
+                self.write({"format": 1, "animations": {"a": anim}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+        self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, weigth=1)}}})
+        with self.assertRaisesRegex(R.RecipeError, "golem.animation: .*weigth"):
+            R.load(self.mod / "assets" / "cook.json")
+
+    def test_a_word_the_game_does_not_know_is_said_and_the_cook_goes_on_in_an_installed_copy(self):
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[{"name": "x", "clip": "Slam", "weigth": 1}], wieght=2)}})
+        with mock.patch.dict(os.environ, {"KILN_COOK_REPLACED": "1"}), warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            doc = R.load(self.mod / "assets" / "cook.json")
+        self.assertTrue(any(s["op"] == "graph" for s in doc["steps"]))
+        text = " ".join(str(w.message) for w in said)
+        for word in ("weigth", "wieght", "layers[0]"):
+            self.assertIn(word, text)
+
+    def test_the_words_are_the_schema_s(self):
+        defs = json.loads((ROOT.parents[1] / "schema" / "kiln-blocks.schema.json").read_text())["$defs"]
+
+        def props(d):
+            out = set(d.get("properties", {}))
+            for k in ("oneOf", "anyOf", "allOf"):
+                for x in d.get(k, []):
+                    out |= props(x)
+            return out
+
+        anim = defs["animation"]["properties"]
+        schema = {"animation": set(anim), "clip": props(defs["animClip"]), "blend": props(defs["animBlend"]), "blendItem": props(defs["animBlendItem"]),
+                  "layer": props(defs["animLayer"]), "layerState": props(defs["animLayerState"]), "retarget": set(anim["retarget"]["properties"]),
+                  "retargetPose": set(anim["retarget"]["properties"]["reference"]["properties"]), "gait": props(defs["animationGait"]),
+                  "flightRoles": set(anim["flightRoles"]["properties"])}
+        self.assertEqual({k: set(v) for k, v in B.WORDS.items()}, schema)
 
     def write_rig(self):
         """The golem's animations on a rig of other joint names (models/rig.gltf), as an animation pack from another tool would be."""

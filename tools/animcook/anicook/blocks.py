@@ -47,8 +47,73 @@ BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)
 INLINE = ("creatures", "npcs")
 
 
+# What an animation block may say: the properties of schema/kiln-blocks.schema.json, which are those of Kiln.Blocks' records (test_blocks.py
+# compares the schema with this). The game's reader refuses any other word and the mod does not load, so the cook says it first.
+WORDS = {
+    "animation": ("like", "clips", "skeleton", "retarget", "template", *ENGINE_FIELDS, "hit", "stagger", "states", "gaits", "flightRoles", "layers"),
+    "clip": ("clip", "blend", "speed", "loop", "then", "rootMotion", "blendIn", "blendCurve", "sync", "timed", "reference", "bones", "events"),
+    "blend": ("input", "clips", "circular", "smoothing"),
+    "blendItem": ("blend",),
+    "layer": ("name", "mode", "clip", "blend", "states", "overlay", "loop", "speed", "events", "reference", "bones", "weight", "fadeIn", "fadeOut"),
+    "layerState": ("clip", "blend", "speed", "loop", "sync", "blendIn", "blendCurve", "events"),
+    "retarget": ("map", "byName", "translate", "scale", "reference"),
+    "retargetPose": ("animation", "at"),
+    "gait": ("state", "enterAt", "leaveBelow"),
+    "flightRoles": ("looks", "grounded", "takeoff", "hover", "forward", "touchdown"),
+}
+
+
 class BlocksError(Exception):
     pass
+
+
+def unknown_words(block):
+    """(place inside an animation block, word, kind of the object it stands in) for every word the game's reader does not know."""
+    out = []
+
+    def of(v, kind, at):
+        if not isinstance(v, dict):
+            return {}
+        out.extend((at, k, kind) for k in v if k not in WORDS[kind])
+        return v
+
+    def entries(v):
+        return v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()
+
+    def blend(v, at):
+        for value, item in entries(of(v, "blend", at).get("clips")):
+            if isinstance(item, dict) and "blend" in item:  # anything else there, blend_of refuses in its own words
+                blend(of(item, "blendItem", f"{at}.clips.{value}").get("blend"), f"{at}.clips.{value}.blend")
+
+    def clip(v, kind, at):
+        blend(of(v, kind, at).get("blend"), f"{at}.blend")
+
+    b = of(block, "animation", "")
+    for field in (*ENGINE_FIELDS, "hit", "stagger"):
+        clip(b.get(field), "clip", field)
+    for name, v in entries(b.get("states")):
+        clip(v, "clip", f"states.{name}")
+    for i, ly in entries(b.get("layers")):
+        clip(ly, "layer", f"layers[{i}]")
+        for name, v in entries(ly.get("states") if isinstance(ly, dict) else None):
+            clip(v, "layerState", f"layers[{i}].states.{name}")
+    of(of(b.get("retarget"), "retarget", "retarget").get("reference"), "retargetPose", "retarget.reference")
+    for i, gait in entries(b.get("gaits")):
+        of(gait, "gait", f"gaits[{i}]")
+    of(b.get("flightRoles"), "flightRoles", "flightRoles")
+    return out
+
+
+def _check_words(blocks, installed):
+    """An unknown word in an animation: an error in the author's project; in an installed copy (cookpaths.installed) a warning, and the cook goes on."""
+    said = [f"blocks/{fname}: animation {name}{', ' + at if at else ''}: \"{word}\" is not a word here (the words here: {', '.join(sorted(WORDS[kind]))})"
+            for fname, name, what, b in blocks if what == "animation" for at, word, kind in unknown_words(b)]
+    if not said:
+        return
+    text = "; ".join(said) + ". The game refuses a block with a word it does not know, and the mod does not load"
+    if not installed:
+        raise BlocksError(text)
+    warnings.warn(text, stacklevel=3)
 
 
 def stem(path):
@@ -202,12 +267,13 @@ def check_flight_roles(roles, states, clips, where):
             raise BlocksError(f"{path}: a looping flight role cannot use root motion")
 
 
-def plan(mod_dir):
+def plan(mod_dir, installed=False):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
     Paths are the mod's. Raises BlocksError for what can't be cooked as written."""
     npc_bodies(mod_dir)  # refuse malformed authored motion specs before either cook writes outputs
     blocks = read(mod_dir)
+    _check_words(blocks, installed)
     skeletons, clips, graphs, models = {}, {}, [], []
     physics, physics_of = [], {}
     retargets, wanted = {}, []
@@ -453,9 +519,9 @@ def plan(mod_dir):
             "physics": physics, "pointSlots": point_slots, "gaitStates": gait_states}
 
 
-def _plan(mod_dir):
+def _plan(mod_dir, installed=False):
     try:
-        return plan(mod_dir)
+        return plan(mod_dir, installed)
     except BlocksError as e:
         raise BlocksError(f"blocks: {e}") from e
 
@@ -498,7 +564,8 @@ def add_to(doc, recipe_path):
     have = {(st.get("op"), st.get("name")) for st in doc.get("steps", [])}
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
-    p = _plan(mod)
+    from . import cookpaths as CP
+    p = _plan(mod, CP.installed(recipe_path))
     flight_graphs = {g["name"]: g for g in p["graphs"] if "flightRoles" in g}
     overrides = set()
     for st in doc.get("steps", []):
