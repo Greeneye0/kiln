@@ -53,9 +53,13 @@ pub(super) fn check(game: &Path) -> Option<DoctorFinding> {
 const AGAIN: &str = "Steam's check takes Tweaks and Creations out of these files. If you install them again in the toolkit, this \
      message can come back.";
 
+/// The values [`note_game_data`] adds to the finding.
+pub(super) const NOTE_ARGS: [&str; 4] = ["toolkit", "toolkitFile", "toolkitSign", "toolkitWriter"];
+
 /// Adds to the game-data finding that the toolkit's Tweaks and Creations change these files. "The likely cause" only
 /// while Kiln knows of no other writer; Kiln has no proof who wrote them. Before Play (`deadline`) every file is read
-/// within the check's time, and when that runs out nothing is added: no statement rather than a guessed one.
+/// within the check's time, and when that runs out nothing is added: no statement rather than a guessed one. The
+/// finding's fingerprint is the same with and without the note ([`quick::fingerprint`]).
 pub(super) fn note_game_data(game: &Path, hash: bool, f: &mut DoctorFinding, deadline: Option<Instant>) {
     let reason = f.args.get("reason").map(String::as_str);
     // Steam's own files and Kiln's output, proven by their digests: nothing of the toolkit's is in them
