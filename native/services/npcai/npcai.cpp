@@ -123,6 +123,7 @@ std::shared_ptr<Life> life_of(KilnEntity e) {
     return life;
 }
 
+npcai_sight::Published g_seen;  // what the tap reads
 // Entry observer (a before subscriber that changes nothing): the destroyed creature's relations are invalid before the
 // game's DestroyEntity runs, so before memory can be recycled, including a destroy followed by a create in the same
 // step and a job thread asking about the component's address while the destroy runs. An observe subscriber would run
@@ -159,7 +160,6 @@ std::map<PairKey, Pair> g_pairs;
 
 // From how much of its sight a foe sees one entity (sight.h).
 npcai_sight::Settings<std::shared_ptr<Life>> g_sight;
-npcai_sight::Published g_seen;  // what the tap reads
 
 // ------------------------------------------------------------------------------------- published map (job read) ----
 // Open addressing on the Faction component's address. A row slot points at its 256 relations; pairs hash both
