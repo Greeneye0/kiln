@@ -97,6 +97,7 @@ Author guides (pages in the repository's `docs/kiln/`; use these when a wiki sum
 | CLI, lint, catalogs and editor setup | `modding/cli.md`, `modding/lint.md`, `modding/catalogs.md`, `modding/vscode.md` |
 | Blocks, including windows, HUD lines and key bindings | `modding/blocks.md`, `modding/ui-blocks.md` |
 | Quests and dialogue | `modding/quests.md` |
+| A creature of your own from Blender to the package; one that turns and takes hills (dev.33.28) | `modding/make-a-creature.md`, `modding/creature-turns.md` |
 | Models, cosmetics, surfaces and material tweaks | `modding/models.md`, `modding/cosmetics.md`, `modding/materials.md` |
 | Textures, texts, sounds, particle shaders and screen effects | `modding/textures.md`, `modding/texts.md`, `modding/sounds.md`, `modding/shaders.md`, `modding/screen-effects.md` |
 | Typed fields over the game's data (Advanced tier; prefer registry fields where available) | `modding/typed-fields.md` |

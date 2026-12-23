@@ -39,6 +39,8 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [world-blocks.md](world-blocks.md) | Props, crafting props, stations, containers with default loot and lids, doors, colliders and building materials |
 | [offers.md](offers.md) | Interaction offers from C#: the "E" prompt on any entity at run time, with a handler when a player accepts it (`Kiln.Offers`) |
 | [npc-blocks.md](npc-blocks.md) | Creature bodies, animation, AI, behaviour, drops, friendly NPCs and vendors |
+| [make-a-creature.md](make-a-creature.md) | Make a creature, from the Blender export to the package (since 0.2.0-dev.33.28): the files, the blocks, sounds and footfalls, `kiln cook`, `kiln pack` |
+| [creature-turns.md](creature-turns.md) | A creature that turns and takes hills (since 0.2.0-dev.33.28): blends in blends by a number of your own |
 | [npc-ai.md](npc-ai.md) | Creature AI and behaviour: who a creature fights, how it notices, chases, wanders and runs, and the rules on top of the game's combat |
 | [ranged-villagers.md](ranged-villagers.md) | Ranged and caster villagers (since 0.2.0-dev.33.3): the distance they keep, what each attack is, a bow shot with their own bow and arrows, who pays |
 | [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a player or a point, and choosing the world's preferred respawn altar (since 0.2.0-dev.33.3) |

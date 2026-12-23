@@ -241,7 +241,7 @@ def cmd_player_graph(a):
         print(f"player states: warning: {warning}")
     data, rep = PG.merge(raw, t, mods, clips)
     rep["errors"] = sorted(errors)
-    rep["graphSource"], rep["types"] = src, tinfo.get("source")
+    rep["graphSource"], rep["types"] = Path(src).name if getattr(a, "graph", None) else src, tinfo.get("source")
     for e in rep["errors"]:
         print(f"player states: {e}")
     for e in rep["states"]:

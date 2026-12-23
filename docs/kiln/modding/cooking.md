@@ -14,7 +14,10 @@ A mod has something to cook when it has a recipe (`<mod>/assets/cook.json`, `<mo
 into the mod's `assets/cooked` folder and nowhere else: the tools refuse a recipe whose `out` points elsewhere, a step
 name that would lead out of it, and a link anywhere on the way. Outside it a cook writes only `assets/assets.json` (the
 manifest, which the mod ships: the author's cook writes it, a player's cook finds it as shipped) and
-`blocks/<name>.materials.json` (made from a glTF's materials, the same bytes everywhere).
+`blocks/<name>.materials.json` (made from a glTF's materials, the same bytes everywhere). In the author's project it also
+writes `assets/cook.json` when the blocks ask for one: the steps of sound blocks, and since 0.2.0-dev.33.28 the recipe of a
+body or an animation no recipe cooks. Ship that file: a cook on a player's PC or a server does not add a creature's recipe
+to a mod that came without one, and says so.
 
 `assets/cooked` is not part of the mod: its identity (the hash the Library, a modpack and a server know it by,
 [../launcher/contracts.md](../launcher/contracts.md) 5.11) leaves that folder out, so a mod cooked on a server and in a

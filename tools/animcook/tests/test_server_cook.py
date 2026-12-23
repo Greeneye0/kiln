@@ -54,7 +54,7 @@ class AnimcookOnAServer(unittest.TestCase):
         p, assets = self._cook("client")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("skipped", p.stdout)
-        for f in ("cooked/a.bin", "cooked/b.blob", "cooked/clip_idle.bin", "cooked/v.bin"):
+        for f in ("cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/clip_idle.bin", "cooked/v.bin"):  # b draws a's mesh
             self.assertTrue((assets / f).exists(), f)
 
     def test_both_sides_leave_the_same_mod(self):
