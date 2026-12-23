@@ -536,4 +536,29 @@ internal static partial class Compiler
         if (i.Toggle != null || i.Verb != null || i.Prompt != null || i.Plays != null || i.Upgrade != null || i.Requires is { Item: not null } or { Time: not null })
             Components(p, "InteractionOfferRuntime", "ClientInteractionOffer", "CheckPlayerInRange");
     }
+
+    private const string OfferDistanceField = "CheckPlayerInRange.distanceInMeter";
+    private const int GameOfferDistance = 32;       // what the game's chests, doors and stations have
+
+    /// <summary>A placed template's own <see cref="OfferDistanceField"/>, below every rule; null: no such template or component. Tests replace it.</summary>
+    internal static Func<string, long?> PlacedOfferDistance = static template =>
+    {
+        try { return Content.Templates.Get(template)?.Original(OfferDistanceField).Integer; }
+        catch (KeyNotFoundException) { return null; }
+    };
+
+    // A look with no interaction of its own (a banner, a vase) has no CheckPlayerInRange, and an added one starts at 0: the game then offers it only
+    // to a player in the same metre, and with four or more players to nobody (docs/re/gameplay.md, "Who sets PlayerInRange"). The game never has
+    // 0 there, so a 0 is one Kiln added: here, or on the block this one looks like. Any other distance is the look's own and stays.
+    private static void OfferDistance(BlockContext ctx, Lowered low, Placed p, PropBlock b)
+    {
+        if (b.TweakPlaced.ContainsKey(OfferDistanceField)) return;
+        if (!p.Add.Contains("CheckPlayerInRange") && p.Starter.StartsWith("item:", StringComparison.Ordinal)) return;
+        var (template, mod) = (p.Template, ctx.Mod);
+        low.AfterCommit(() => BlockRuntime.AddReady(mod, _ =>
+        {
+            if (PlacedOfferDistance(template) == 0)
+                BlockRuntime.AddRules(mod, "templates", template, new JsonObject { [OfferDistanceField] = GameOfferDistance });
+        }));
+    }
 }
