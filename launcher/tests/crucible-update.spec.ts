@@ -64,6 +64,27 @@ test("the banner on Play, the update screen with a conflict, Update without the 
   expect(upd?.args).toEqual({ gameId: "client-steam", request: { profile: "ashen-frontier", versionId: "pv_ashen2", consent: true, resolve: { "kiln-auto-loot.json#range": "mine", "kiln-auto-loot.json#smash": "pack" } } });
 });
 
+test("an update that needs a newer Kiln: the banner, the profile's line and the update screen say so, and nothing changes", async ({ page }) => {
+  await open(page, "/?mock=1&crucible=instance#/");
+  const setKiln = (range: string | null) => page.evaluate((r) => (window as unknown as { __kilnCrucibleMock: { setKiln: (slug: string, range: string | null) => void } }).__kilnCrucibleMock.setKiln("ashen-frontier", r), range);
+  await setKiln(">=1.1.0");
+  // (each page asks again when it opens)
+  await page.evaluate(() => { location.hash = "#/settings/mods"; });
+  await expect(page.getByTestId("crucible-pack-line").first()).toContainText("Needs Kiln 1.1.0 or newer.");
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(page.getByTestId("crucible-update-banner")).toContainText("1 removed. Needs Kiln 1.1.0 or newer.");
+  await page.getByTestId("crucible-see-changes").click();
+  await expect(page.getByTestId("crucible-kiln-old")).toContainText("Needs Kiln 1.1.0 or newer.");
+  await expect(page.getByTestId("crucible-diff")).toContainText("Busy Hands 0.2.8");
+  await page.getByTestId("crucible-keep-mine").check();
+  await expect(page.getByTestId("crucible-update-go")).toBeDisabled();
+  await shot(page, "desktop-update-kiln-old");
+  await page.getByTestId("crucible-kiln-old").getByRole("button", { name: "Update Kiln" }).click();
+  await expect(page).toHaveURL(/#\/settings#updates$/);
+  await expect(page.getByTestId("crucible-update")).toHaveCount(0);
+  expect((await requests(page)).some((r) => r.cmd === "crucible_update")).toBe(false);
+});
+
 test("Update while the game runs: it downloads and waits, the next Play applies it first", async ({ page }) => {
   await open(page, "/?mock=1&crucible=instance#/");
   await page.evaluate(() => (window as unknown as Mock).__kilnMock.startOutside(5));

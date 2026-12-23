@@ -685,6 +685,8 @@ button, **Update**, never "Update and play". It opens on the plan without downlo
 `pack_update_plan`; `Download <size>` is what Update fetches). Update runs `crucible_update` / `pack_update`, which
 never start the game, and waits while a start of the game is under way and the game does not run yet ("The game is
 starting."; the cook and the profile write of that start read the profile):
+- a version that needs a newer Kiln than the launcher brings says so on Play's banner, in Settings > Profiles and on the
+  screen, whose Update stays off and whose **Update Kiln** opens the launcher's own updates; the pack stays as it is;
 - while it runs: the steps as a list (Download what changed, Check the files, Add new mods to your Library, Apply it to
   your profile, Get the game folder ready; from `Task.stage`) with the bar and the task's line;
 - then one result line: "Ready: Play starts the game right away. Took 3 s." (the profile was written into the game),

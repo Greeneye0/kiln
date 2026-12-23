@@ -4540,7 +4540,7 @@ export interface CruciblePreview {
   /** A yellow note when !fits. */
   game: { builds: number[]; current: number | null; fits: boolean };
   /** Red, blocks the install, when !ok. */
-  kiln: { needs: string | null; ok: boolean };
+  kiln: PackKilnFit;
   /** The player ticked "Always trust packs from <owner>" before. */
   trusted: boolean;
   /** The player made this pack here (absent otherwise). */
@@ -4561,6 +4561,8 @@ export interface CrucibleInstallResult {
   /** Bytes downloaded. */
   downloaded: number;
 }
+/** kiln_manage::crucible::KilnFit: the Kiln versions a pack asks for, and whether this launcher's is one of them. */
+export interface PackKilnFit { needs: string | null; ok: boolean }
 export interface CrucibleUpdate {
   profile: string; pack: string; name: string; from: { version: string; number: number | null };
   to: { versionId: string; version: string; number: number };
@@ -4568,8 +4570,11 @@ export interface CrucibleUpdate {
    *  "3 -> 4 by Emberfox: 1 added, 2 updated, 1 removed" without a download. Absent: the banner says less. */
   by?: string | null;
   counts?: { added: number; updated: number; removed: number };
+  /** Whether the new version runs on this launcher's Kiln; absent: it could not be read. */
+  kiln?: PackKilnFit;
 }
-export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan }
+/** `kiln` not ok: the version needs a newer Kiln, and Update is refused. */
+export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan; kiln: PackKilnFit }
 export type PackChoice = "pack" | "mine";
 export interface CrucibleUpdateRequest {
   profile: string; versionId: string; consent: boolean; optional?: Record<string, boolean>;

@@ -788,6 +788,14 @@ fn kiln_fit(ix: &PackIndex) -> KilnFit {
     KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
 }
 
+/// Refuses a pack version whose `kiln` range this Kiln is not in: an install and every update say it in these words.
+fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
+    match kiln_fit(ix) {
+        KilnFit { ok: true, .. } => Ok(()),
+        KilnFit { needs, .. } => Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", needs.unwrap_or_default()))),
+    }
+}
+
 /// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
 fn kiln_takes(range: &str, kiln: &str) -> bool {
     match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
@@ -968,10 +976,15 @@ pub struct Thin {
 /// Library lacks (downloaded, [`PARALLEL_DOWNLOADS`] at once). A mod the Library has as imported is left out (no copy of
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
+/// With `mods`, a version that needs a newer Kiln is refused before anything is downloaded; the plan names it instead
+/// ([`CrucibleUpdatePlan::kiln`]).
 pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
     progress.stage("download");
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(version_id)?;
+    if mods {
+        needs_this_kiln(&ix)?;
+    }
     let lacking = pack::lacking_cheap(dirs, &ix, &pack::client_skips)?;
     let layer_id = ix.layer.as_ref().map(|l| l.id.clone());
     let is_layer = |id: &str| layer_id.as_deref() == Some(id);
@@ -1161,9 +1174,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
     }
     let previous = game.and_then(|g| crate::profile::active(dirs, g).ok().flatten()).map(|a| a.profile_id);
     let (ix, done, downloaded) = fetch(dirs, c, &req.target, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
-    if !kiln_fit(&ix).ok {
-        return Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", ix.kiln.clone().unwrap_or_default())));
-    }
+    needs_this_kiln(&ix)?;
     let r = pack::install(
         dirs,
         game,
@@ -1203,6 +1214,7 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
     if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
         return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
     }
+    needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
 }
 
@@ -1260,6 +1272,9 @@ pub struct UpdateAvailable {
     pub by: Option<String>,
     /// What the new version changes in mods (from the signed indexes, nothing downloaded): the banner's counts.
     pub counts: Option<UpdateCounts>,
+    /// Whether the new version runs on this Kiln (None: its index could not be read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<KilnFit>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1299,7 +1314,9 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
         let Some(v) = head.version else { continue };
         if v.id != vid {
             let base: Option<PackIndex> = crate::util::read_json(&dirs.profile(&pid).join(pack::INSTANCE_DIR).join("base").join(crate::modpack::MANIFEST)).ok().flatten();
-            let counts = base.zip(c.index(&v.id).ok()).map(|(old, (new, _))| {
+            let new = c.index(&v.id).ok().map(|(new, _)| new);
+            let kiln = new.as_ref().map(kiln_fit);
+            let counts = base.zip(new).map(|(old, new)| {
                 let d = pack::diff(&old, &new);
                 UpdateCounts { added: d.added.len(), updated: d.updated.len(), removed: d.removed.len() }
             });
@@ -1313,6 +1330,7 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
                 to: UpdateTo { version_id: v.id, version: v.version, number: v.number },
                 by,
                 counts,
+                kiln,
             });
         }
     }
@@ -1325,6 +1343,8 @@ pub struct CrucibleUpdatePlan {
     pub version_id: String,
     pub download: u64,
     pub plan: pack::UpdatePlan,
+    /// Whether that version runs on this Kiln: when not, [`update_now`] refuses it.
+    pub kiln: KilnFit,
 }
 
 /// The newest version of an instance's pack, downloaded and planned (nothing written to the profile).
@@ -1338,7 +1358,7 @@ pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn 
     let planned = same_crucible_pack(&inst, &thin.index)
         .and_then(|_| pack::plan_update_with(dirs, pid, &thin.file.file, Some(&thin.file.sha256), &BTreeMap::new(), &|_| true));
     let _ = std::fs::remove_file(&thin.file.file);
-    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, plan: planned? })
+    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, kiln: kiln_fit(&thin.index), plan: planned? })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -12,6 +12,7 @@ import type { CrucibleServerPreview } from "../../api/commands";
 import { useT } from "../../i18n";
 import { Banner, Button, Modal, TextInput, runTask } from "../../ui";
 import { checksLine, codeInput, crucibleTarget } from "../../crucible/code";
+import { kilnOld } from "../../crucible/KilnOld";
 import { clipboardPrefill } from "../../crucible/prefill";
 import { crucibleError, readClipboard, useCrucibleOn } from "../../crucible/state";
 import { PackPlanPreview, putPack } from "./serverPackPut";
@@ -75,12 +76,12 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
     : line.kind === "problems" ? t("crucible.checks.lineProblems", { count: line.count }) : line.kind === "pending" ? t("crucible.checks.pending") : t("crucible.checks.lineFailed");
   const owner = pv?.pack.owner?.name || null;
   // (review) a pack that needs a newer Kiln than this one waits, as Got a code?'s Install does (crucible/Preview.tsx installBlock)
-  const kilnOld = pv && !pv.kiln.ok ? t("crucible.preview.kilnOld", { version: (pv.kiln.needs ?? "").replace(/^[\s>=~^v]+/, "") }) : null;
+  const old = kilnOld(pv?.kiln);
   return (
     <Modal open onClose={onClose} title={pv ? t("servers.crucibleCode.titlePack", { pack: pv.pack.title, server: name }) : t("servers.crucibleCode.title", { server: name })}
       footer={<>
         <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
-        {pv ? <Button variant="primary" loading={busy} disabled={!trust || problems || !!kilnOld} onClick={() => void go()} data-testid="server-crucible-put">{t("studio.serverPack.go")}</Button>
+        {pv ? <Button variant="primary" loading={busy} disabled={!trust || problems || !!old} onClick={() => void go()} data-testid="server-crucible-put">{t("studio.serverPack.go")}</Button>
           : <Button variant="primary" loading={busy} disabled={!value.trim()} onClick={() => void open()} data-testid="server-crucible-open">{t("common.open")}</Button>}
       </>}>
       {!pv && (
@@ -102,7 +103,7 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
             <span className="kst-dim">{t("crucible.preview.versionN", { version: pv.version.version, number: pv.version.number })}</span>
           </p>
           {checksText && <p className={"k-hint" + (problems ? " k-tone-err" : "")} data-testid="server-crucible-checks">{checksText}</p>}
-          {kilnOld && <p className="k-hint k-tone-err" role="alert" data-testid="server-crucible-kiln-old">{kilnOld}</p>}
+          {old && <p className="k-hint k-tone-err" role="alert" data-testid="server-crucible-kiln-old">{old}</p>}
           <p className="kst-p">{t("servers.crucibleCode.what")}</p>
           <PackPlanPreview plan={preview.plan} testid="server-crucible" />
           {(preview.settings.length > 0 || preview.gameSettings) && (
