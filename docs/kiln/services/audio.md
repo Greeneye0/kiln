@@ -272,6 +272,43 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
 `PadRumble.GameRumble` reads the switch. Turning it off releases Kiln's handler and clears its repeat history.
 Older builds of the native audio service supply only the clip identity. With those builds, the delay applies per clip.
 
+## The sounds the game starts (`Audio.OnGameSound`, since 0.2.0-dev.33.28)
+`Audio.OnGameSound(handler)` calls a mod for every sound the game itself is about to start on this client, before it
+starts: footsteps and hooves, hits, what an animation plays, the interface, music. Kiln's and mods' own `Sound.Play`
+calls are not in it. The handler reads which cue, whose sound it is and where, and may change `Volume` for that one
+sound:
+
+```csharp
+// client code: the hooves of one creature at a third of their volume, its other sounds as they are
+var listening = Audio.OnGameSound(e =>
+{
+    if (e.Entity == horse && hooves.Contains(e.Sound)) e.Volume *= 0.3f;   // 0 silences it
+});
+```
+
+| `GameSoundEvent` | |
+|---|---|
+| `Sound` | the cue (SoundContainerResource). `DisplayName` is its GUID as text |
+| `Entity` | whose sound it is (client-world id, as `Sound.PlayOn` takes it): the entity the game names as its source, else the one the sound is attached to; `None` when it names none |
+| `AttachedTo` | the entity the sound moves with; `None` for a sound played at a place |
+| `FromAnimation` | it comes from an animation's notifier event (a clip's or an action's) |
+| `Scene`, `Position` | the game's sound scene; where it starts, in metres (null for a sound with no place) |
+| `Volume` | in and out, 0..1: never louder than 1 or than the game asked; NaN is ignored |
+
+- **To find a creature's sounds**, log `e.Sound`, `e.Entity` and `e.FromAnimation` while it moves, then match those cues.
+- **Stopping a sound** here is `Volume = 0`: the game still counts it as started (a start that fails is tried again every
+  frame, so Kiln never makes it fail). A loop silenced this way stays silent until it ends.
+- **Who hears the change.** Each client starts its own sounds, so every player who should hear the difference needs the
+  mod, and needs to know which entity it is.
+- **The handler** runs on the thread the game starts the sound on, inside its call: decide at once, from values you
+  already hold (no waiting, no game calls). It ends with `Dispose` or with the mod. kiln.audio hooks the game only while
+  some handler is there.
+- **Where.** `Audio.GameSoundsAvailable` is true on a game client whose Kiln and game build have it (feature
+  `audio.game_sounds`). On a dedicated server nothing is reported.
+- **No entity.** Sounds that a VFX's own particles make, and voice-over lines, are reported without one.
+- **Limit.** If
+  the game changes the volume of a sound's whole group while it plays, the sound goes back to the game's volume.
+
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
 `set_volume`, `set_position`, `state`, `info` (`KilnSoundInfo`), `stop_owner`, `voiceover_play(owner, vo, speaker,
@@ -279,6 +316,11 @@ pos)`, `voiceover_stop`, `narrate(owner, vo, name_loca, desc_loca)`, `status_jso
 0.2.0-dev.33.28 (check `header.size`) `volume`, `set_pitch(sound, pitch, fade_ns)` and `pitch(sound, &out)` (0: none
 set). Any thread. The service cannot see
 `owner_revoke`: call `stop_owner` yourself.
+
+The sounds the game starts (0.2.0-dev.33.28, appended): `subscribe_game_sound(owner, fn, user, &handle)` and
+`unsubscribe_game_sound(handle)`, with the same rules as the vibration slots below (NULL, NULL only asks).
+`fn(KilnAudioGameSound*, user)` (64 bytes): `flags` (`KILN_AUDIO_GAME_SOUND_POSITIONAL`, `ANIMATION`), `cue[16]`, `scene`
+(`KILN_AUDIO_SCENE_*` or `KILN_AUDIO_NO_SCENE`), `entity`, `attached`, `volume` (the one member to write), `position`.
 
 The game's vibration sounds (0.2.0-dev.32.37, mod API 0.2.56; appended slots, check `header.size` against the end of each):
 `subscribe_vibration(owner, fn, user, &handle)` calls `fn(const KilnAudioVibration*, user)` for every sound the game sends
@@ -300,6 +342,7 @@ means a call in flight has ended. kiln.audio hooks the game only while someone l
 | capture | `SoundScenesInit` `0x845e10(table, SoundSystem*, reverb)`, once at start-up | post-hook: SoundSystem*, scene ids [7], listener ids [7]; log `audio: sound system 0x…, scenes music=… ui=… game=…` |
 | play | `SoundStart` `0x106ee50(sys, 0, scene, &guid, &PlayParams)` → instance (0 = failed) | called from the drain past the probe (`call_downstream` below priority 0), so Kiln's own calls are not counted |
 | probe | the same, a kiln.hooks raw link (`audio/SoundStart`) | counts the game's own calls per thread for 30 s from the game's first sound, then unsubscribes (no per-sound cost after); `KILN_AUDIO_PROBE=0` turns it off, any other value keeps it all session; first call per thread and a 30 s summary in kiln.log |
+| game sounds (only while subscribed) | the FX sound functions `0x2a3000` (at a place) and `0x2a3240` (on an entity), the update `handle_notifier_events` `0x310730`, `vfx/FxStart`, `SoundStart` (client 27410447) | entity noted at the FX sound functions, kept per FX entry for a retried start; record built and volume written back at `SoundStart`; `status_json` `gameSounds` counts heard, named, from animations |
 | stop / volume / position / alive | `0x106fc50`, `0x1069c10`, `0x1069ba0`, `0x105e8e0` (= the instance lookup `0x105b580` is non-null) | per handle in the drain |
 | follow | core `GetEntityTransform(clientWorld, id)` in the client-world Pre | `SoundSetPosition` when it moved |
 | dialogue voice-over | `VoiceoverUpdate` `0x1233520(mgr)` (every frame in game, main thread); `VoiceoverRequest` `0x1232500`, `VoiceoverSetPosition` `0x1233420` | requests run in a pre-hook with the manager the game passes (no stored pointer); the post-hook reads +pending/+playing/+instance |

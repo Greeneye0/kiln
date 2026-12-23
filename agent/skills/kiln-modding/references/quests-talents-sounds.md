@@ -239,6 +239,8 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
 - `Sound.SetPitch(h, pitch, fade)` / `PitchOf(h)` (0.2.0-dev.33.28+): playback speed, 1 = as recorded (replaces the cue's
   own). `Sound.PlayLoopOn(cue, entity, volume, radius)` (same version, server code): a loop on a creature that clients who
   come near later hear too; it ends on `Stop`, when the entity is gone and with the mod.
+- `Audio.OnGameSound(e => ...)` (0.2.0-dev.33.28+, client only): every sound the game is about to start, with `e.Entity`
+  (whose), `e.Sound` (cue), `e.FromAnimation`; set `e.Volume` (0 silences). Decide at once, no game calls.
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
 - The game's vibration sounds (dev.32.37+, mod API 0.2.56, client only): Enshrouded vibrates a pad by sending some sounds
   (412 of 7,019 containers) to a "gamepad vibration" output PC never creates. `Audio.OnGamepadVibration(e => PadRumble.Play(
