@@ -215,6 +215,8 @@ internal static class NpcCompiler
     {
         if (layer.Mode is { } mode && mode is not ("override" or "additive"))
             throw new BlockError(ctx.Block, $"{path}.mode", $"\"{mode}\" is not a mode: override or additive");
+        if (layer.Mode == "additive" && string.IsNullOrEmpty(layer.Reference))
+            throw new BlockError(ctx.Block, $"{path}.reference", "an additive layer needs the animation whose pose it is relative to");
         if (layer.States is not { } states) return;
         if (layer.Clip != null || layer.Blend != null || layer.Overlay != null)
             throw new BlockError(ctx.Block, $"{path}.states", "a layer has states, or a clip or blend (with or without an overlay): not both");

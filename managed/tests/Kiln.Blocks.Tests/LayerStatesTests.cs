@@ -115,6 +115,8 @@ public sealed class LayerStatesTests : IDisposable
     [InlineData("""{ "name": "h", "fadeIn": 0.1, "states": { "glide": "g" } }""", "layers[0].fadeIn")]
     [InlineData("""{ "name": "h", "events": [], "states": { "glide": "g" } }""", "layers[0].events")]
     [InlineData("""{ "name": "h", "mode": "mix", "clip": "a" }""", "layers[0].mode")]
+    [InlineData("""{ "name": "h", "mode": "additive", "clip": "a" }""", "layers[0].reference")]
+    [InlineData("""{ "name": "h", "mode": "additive", "states": { "glide": "g" } }""", "layers[0].reference")]
     [InlineData("""{ "name": "h", "weigth": 1, "clip": "a" }""", "weigth")]
     public void What_the_reader_refuses_names_its_place(string layer, string said)
     {
