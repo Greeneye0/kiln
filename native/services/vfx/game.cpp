@@ -47,6 +47,7 @@ struct Layout {
             sim_cap = -1, sim_live = -1;
     // the watch's reads of the effects' data store (feature vfx.data_use, data_store.h)
     int64_t data_store = -1, idle_count = -1, pending = -1, pending_bits = -1;
+    int64_t pending_count = -1;  // where the bitset's own bit count sits; pending_bits is the game's stock number
 } L;
 // Why the registry cannot be read on this build (nullptr: it can). Set once, in real_game.
 const char* g_reg_missing = "kiln.vfx's signatures are not resolved";
@@ -484,16 +485,9 @@ public:
         datastore::Plan plan = datastore::current_plan();
         if (plan.need.mods.empty()) return false;
         const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
-        uint32_t store[6] = {};  // from +8 of the allocator: size, its blocks, free bytes, used bytes, effects, most so far
-        uintptr_t pending = 0;
+        const auto reader = [](uintptr_t at, void* to, size_t n) { return seh_read(at, to, n); };
         datastore::Use use;
-        if (!sys || !seh_read(sys + L.data_store + 8, store, sizeof store) || !seh_read(sys + L.idle_count, &use.idle, sizeof use.idle) ||
-            !seh_read(sys + L.pending, &pending, sizeof pending) || !pending ||
-            !seh_read(pending, use.pending, std::min<size_t>(sizeof use.pending, static_cast<size_t>(L.pending_bits) / 8)))
-            return false;
-        use.size = store[0], use.free = store[2], use.used = store[3], use.effects = store[4], use.most = store[5];
-        // a layout that is not the expected one answers nothing rather than nonsense
-        if (use.size < datastore::kGameSize || use.size > datastore::kMaxSize || use.used > use.size || use.free > use.size) return false;
+        if (!datastore::read_use(reader, sys, {L.data_store, L.idle_count, L.pending, L.pending_count, L.pending_bits}, &use)) return false;
         use.mods = std::move(plan.need.mods);
         *out = std::move(use);
         return true;
@@ -680,6 +674,7 @@ Game* real_game(const KilnApi* api, KilnOwner owner) {
     // without it the store still grows; only the lines "ready", "in use" and "not ready" are missing (data_store_hook.cpp says so)
     g_data_use = feat("vfx.data_use") && cst("vfx/sys.data_store", &L.data_store) && cst("vfx/sys.idle_count", &L.idle_count) &&
                  cst("caps/vfx.pending", &L.pending) && cst("caps/vfx.pending_bits", &L.pending_bits) && L.pending_bits > 0;
+    if (!cst("caps/vfx.pending_count", &L.pending_count) || L.pending_count > 0x100000) L.pending_count = -1;  // then the stock number
     g_has_transform = gf::world::getEntityTransform::is_resolved();
     if (!g_has_transform) KV_W("vfx: GetEntityTransform missing: effects on an entity won't start");
     auto start_sub = gf::vfx::fxStart::before(owner, &on_fx_start_before, 0, 0, "vfx/FxStart");

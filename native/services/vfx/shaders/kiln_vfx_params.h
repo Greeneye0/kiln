@@ -206,6 +206,9 @@
 #define KD_YAW_MAX         72   // f32
 #define KD_SEED            76   // u32 a hash of the block and the decal's index: with the place, it picks the yaw
 #define KD_BLOCK_SIZE      80
+// The grass module's block (kiln_decal_grass, a decal that flattens scattered grass): the block above, then
+#define KD_FLATTEN         80   // f32 0..1: how far the grass under the painted part of the image goes down
+#define KD_GRASS_BLOCK_SIZE 84
 
 // State of a kiln_decal entry (stateSizeInBytes = KD_STATE_SIZE).
 #define KD_S_AGE           20   // f32

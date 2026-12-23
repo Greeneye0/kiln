@@ -138,7 +138,7 @@ block with `"dissolve": true` in a model step's `materialMap` ([materials.md](ma
 `alphaMode: MASK` cuts its edges out, `doubleSided` shows both faces. How each looks on a model particle hasn't been looked at in a real client.
 
 **What it costs.** Nothing of the effects' 20 KB of mesh memory. The prop is one item and one template; each of its materials takes one of the
-693 material places all mods share, and its textures count among the 2,453 texture places ([materials.md](materials.md#limits)). Every live
+625 material places all mods share, and its textures count among the 2,214 texture places ([materials.md](materials.md#limits)). Every live
 particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
 2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
 

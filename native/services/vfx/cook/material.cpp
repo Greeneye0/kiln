@@ -474,6 +474,8 @@ Bytes write_render_decal(const std::vector<MaterialImage>& images, uint32_t laye
     w.put32(0x08, kDecalSignature);
     const size_t data = w.reserve(kDecalBlockSize, 1);
     w.put32(data + kDecalLayerMask, layer_mask);
+    for (const MaterialImage& i : images)
+        if (i.data_offset == kDecalScatterMap) w.put32(data + kDecalScatterScale, 0x3f800000u);   // 1.0: black gone, white as it is
     w.array(0x0c, data, kDecalBlockSize);
     // one patch per texture (type 0), then the feedback's (type 1): the loader writes handles to these slots
     const uint32_t n = static_cast<uint32_t>(images.size());
@@ -501,6 +503,31 @@ Bytes write_render_decal(const std::vector<MaterialImage>& images, uint32_t laye
     return std::move(w.b);
 }
 
+namespace {
+// A decal's scatter map (the game's DecalMaterialData.scatterScaleMap): each texel 255 x (1 - min(1, 2 x the mean alpha of its pixels)),
+// so what is at least half painted clears the grass and what is not painted leaves it, as the game's boss decals do. Each side at most
+// kDecalScatterSide; both sides are powers of two, so every texel covers the same whole number of pixels.
+RawImage scatter_image(const RawImage& img) {
+    RawImage out;
+    out.w = std::min(img.w, kDecalScatterSide);
+    out.h = std::min(img.h, kDecalScatterSide);
+    const uint32_t sx = img.w / out.w, sy = img.h / out.h;
+    out.px.resize(size_t(out.w) * out.h * 4);
+    const uint64_t full = 255ull * sx * sy;   // a texel whose every pixel is opaque
+    for (uint32_t y = 0; y < out.h; ++y)
+        for (uint32_t x = 0; x < out.w; ++x) {
+            uint64_t sum = 0;
+            for (uint32_t j = 0; j < sy; ++j)
+                for (uint32_t k = 0; k < sx; ++k) sum += img.px[(size_t(y * sy + j) * img.w + x * sx + k) * 4 + 3];
+            const uint8_t v = static_cast<uint8_t>(((full - std::min(full, 2 * sum)) * 255 + full / 2) / full);
+            uint8_t* p = &out.px[(size_t(y) * out.w + x) * 4];
+            p[0] = p[1] = p[2] = v;
+            p[3] = 255;
+        }
+    return out;
+}
+}  // namespace
+
 bool decal_maps(const DecalDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
     auto read = [&](const std::string& rel, const char* name, RawImage* img) {
         if (load(rel, img, why)) return true;
@@ -508,9 +535,11 @@ bool decal_maps(const DecalDef& d, const ImageLoader& load, const TextureCache& 
         *why = rel + ": " + *why;
         return false;
     };
+    RawImage scatter;
     {
         RawImage img;
         if (!read(d.texture, "texture", &img)) return false;
+        if (d.flatten_grass > 0) scatter = scatter_image(img);
         // The game adds this colour over what the alpha leaves of the surface, so it must fall with the alpha, in linear light.
         premultiply_srgb(&img);
         out->push_back({kDecalAlbedoMap, "albedo", encode_chain(img, kFormatBc7Srgb, cache)});
@@ -535,6 +564,7 @@ bool decal_maps(const DecalDef& d, const ImageLoader& load, const TextureCache& 
     };
     if (d.roughness != kDecalRoughness) constant(kDecalRoughnessMap, "roughness", d.roughness);
     if (d.metallic != 0) constant(kDecalMetallicMap, "metallic", d.metallic);
+    if (d.flatten_grass > 0) out->push_back({kDecalScatterMap, "scatter", encode_chain(scatter, kFormatBc4Unorm, cache)});
     return true;
 }
 

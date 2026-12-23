@@ -388,6 +388,140 @@ public sealed class InstanceHostedQuitTests : IDisposable
         Assert.Empty(_h.Parked());
     }
 
+    // An item the player gets after such a save: that save read their own inventory whole, and nothing like the item was in it.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void AValueOnAnItemGotAfterASaveBeforeTheStorageIsRestoredStays(int saves)
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        w.Give(p, 11, Ring);
+        uint revision = 0;
+        for (var i = 0; i < saves; i++) SaveAndSend(++revision, p);
+        ready = true;
+        _h.Tick();
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        SaveAndSend(++revision, p);
+        w.Leave(p);
+        _h.Tick();
+        var back = w.Join(Hero);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(back, 10)));
+        Assert.Empty(_h.Parked());
+    }
+
+    // A look-alike was there at that save: the player may be back with that file, so the one item now may be the look-alike.
+    [Fact]
+    public void AValueOnAnItemGotAfterSuchASaveIsSetAsideWhenALookAlikeWasThere()
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var old = w.Give(p, 10, Sword);
+        SaveAndSend(1, p);
+        ready = true;
+        _h.Tick();
+        w.Move(old, w.Chest(ChestTemplate, A), 0);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        _h.Save(2);                                                 // this file never reached the client
+        w.Crash(p);
+        _h.Tick();
+        var back = w.Join(Hero);
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(back, 10)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+    }
+
+    // The item was of another kind at that save (a lower level), and a look-alike of what it is now stood beside it: the file of
+    // that save holds the look-alike.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AValueOnAnItemThatChangedAfterSuchASaveNeverGoesToALookAlikeThatWasThere(bool taggedBefore)
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var item = w.Give(p, 10, Sword with { Level = 4 });
+        var other = w.Give(p, 11, Sword);
+        if (taggedBefore) _h.Tag(item, 7);
+        _h.Tick();
+        SaveAndSend(1, p);
+        ready = true;
+        _h.Tick();
+        w.Move(other, w.Chest(ChestTemplate, A), 0);
+        w.SetFields(item, Sword);
+        if (!taggedBefore) _h.Tag(item, 7);
+        _h.Tick();
+        _h.Save(2);                                                 // this file never reached the client
+        w.Crash(p);
+        _h.Tick();
+        var back = w.Join(Hero);
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(back, 10)));
+        Assert.Null(_h.Count(w.At(back, 11)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+    }
+
+    // Twins at that save, and the one with the value is dropped at the next join before the storage, and with it the values,
+    // are back: the other one is not it.
+    [Fact]
+    public void AValueNeverGoesToATwinWhenItsItemIsDroppedBeforeTheStorageIsRestored()
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        w.Give(p, 11, Sword);
+        _h.Tick();
+        SaveAndSend(1, p);
+        w.Leave(p);
+        _h.Tick();
+        p = w.Join(Hero);
+        _h.Tick();
+        w.Destroy(w.At(p, 10));
+        ready = true;
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(p, 11)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+    }
+
+    // They leave before their storage is restored at all: the values wait for the next join.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AReturningCharacterThatLeavesBeforeTheStorageIsRestoredKeepsItsValues(int saves)
+    {
+        var ready = true;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        uint revision = 1;
+        SaveAndSend(revision, p);
+        w.Leave(p);
+        _h.Tick();
+        ready = false;
+        p = w.Join(Hero);
+        for (var i = 0; i < saves; i++) SaveAndSend(++revision, p);
+        w.Leave(p);
+        _h.Tick();
+        ready = true;
+        p = w.Join(Hero);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(p, 10)));
+        Assert.Empty(_h.Parked());
+    }
+
     // The other direction: a save that could not read the item either. The character may come back with a file Kiln never saw,
     // so the value goes on no item by itself, at no later join either; the mod can claim it.
     [Fact]

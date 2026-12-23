@@ -246,7 +246,7 @@ content is ready and wins). The game's creature stays as it is, so no resource p
 
 ```json
 "creatures": {
-  "war-horse": {
+  "horse": {
     "body": "horse-body",
     "animation": "horse-moves",
     "addComponents": ["SlopeAlignment"],

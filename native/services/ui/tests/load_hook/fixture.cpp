@@ -1,12 +1,28 @@
 // SPDX-License-Identifier: MIT
-// The libraries ui-load-hook-test.exe loads (harness.cpp), one source, three builds:
+// The libraries ui-load-hook-test.exe loads (harness.cpp), one source, five builds:
 //   ui-load-hook-plain.dll    nothing
 //   ui-load-hook-blocker.dll  its DllMain says it runs, then waits for the test (5 s at most), the loader lock held;
 //                             the two events are the run's own (KILN_LOAD_HOOK_RUN names them)
 //   ui-load-hook-nested.dll   its DllMain loads the plain library (a load from inside a load)
+//   ui-load-hook-code.dll     a winevulkan.dll whose resolver does not hand out the exported function
+//   ui-load-hook-forwarder.dll  the vulkan-1.dll to it: forwards both exports, imports nothing, so only a lookup of one
+//                             of them loads the code (vk_resolvers.h look_up)
 #include <windows.h>
 
+#include <cstring>
 #include <cwchar>
+
+#ifdef FIXTURE_CODE
+static int behind_the_export() { return 2; }
+extern "C" __declspec(dllexport) int vkCreateInstance() { return 1; }
+extern "C" __declspec(dllexport) void* WINAPI vkGetInstanceProcAddr(void*, const char* name) {
+    return std::strcmp(name, "vkCreateInstance") == 0 ? reinterpret_cast<void*>(&behind_the_export) : nullptr;
+}
+#endif
+#ifdef FIXTURE_FORWARDER
+#pragma comment(linker, "/export:vkCreateInstance=ui-load-hook-code.vkCreateInstance")
+#pragma comment(linker, "/export:vkGetInstanceProcAddr=ui-load-hook-code.vkGetInstanceProcAddr")
+#endif
 
 #ifdef FIXTURE_NESTED
 static HMODULE g_inner = nullptr;

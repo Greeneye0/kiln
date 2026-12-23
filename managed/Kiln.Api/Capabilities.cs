@@ -305,10 +305,18 @@ public static unsafe class Capabilities
 
     /// <summary>One sentence about <paramref name="name"/> a mod can log: the name, the state, the reason in words, the
     /// reason code and who said so, e.g. <c>items.fuel is unavailable: symbol items/FuelTick: find[0]: 0 matches
-    /// (symbol-missing, from sigdb).</c> or <c>items.fuel is available.</c> Any thread.</summary>
+    /// (symbol-missing, from sigdb).</c> or <c>items.fuel is available.</c> For a name nobody has reported, it also says
+    /// that a managed service reports its rows only at its first use. Any thread.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     [AnyThread]
-    public static string Why(string name) => Sentence(Get(name));
+    public static string Why(string name)
+    {
+        var row = Get(name);
+        // as the manifest check's hint (Kiln.Host Resolver.FeatureProblems): kiln.<service> rows are there from the start
+        var early = row.Reason == CapabilityReason.Unknown && row.ReasonText == NoRowText &&
+                    !name.StartsWith("kiln.", StringComparison.Ordinal) && name.IndexOf('.') is > 0;
+        return early ? Sentence(row) + " If one of Kiln's managed services has it, it is reported at that service's first use: ask again then." : Sentence(row);
+    }
 
     /// <summary>Every row, sorted by name (ordinal). A snapshot: it does not change after it was read. Any thread.</summary>
     [AnyThread]

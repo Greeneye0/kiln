@@ -652,19 +652,21 @@ blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on th
 ```
 
 ### KL320 vfx-budget
-Error. More than the game's VFX system holds, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
+Error: more than the game's VFX system can hold, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
+Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.29 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).
 Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, nor is what other mods define unless they are checked too.
 
 | What | Limit | The game uses | Left for all mods |
 |---|---|---|---|
-| VFX | 2,048 | 1,611 (from the catalog when there is one) | 437 |
+| VFX | 4,096 (the game's own table: 2,048) | 1,611 (from the catalog when there is one) | 2,485 (437) |
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and 16 KB is kept free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 
 The game's numbers are client 27410447's; `lint` doesn't read your game's mesh memory. A block can only name the built-in `quad` and `quad-xz` meshes today, 140 B each and shared by all mods, so the mesh limits don't come into play yet.
 ```text
-blocks/many.json:4:5: error KL320: This mod asks for 438 new VFX, and the game has room for 437 (2048 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load
+blocks/many.json:4:5: info KL320: This mod asks for 438 new VFX, more than the 437 the game's own table has room for: that needs Kiln 0.2.0-dev.33.29 or newer, which makes the table for 4096 ("kiln": ">=0.2.0-dev.33.29" in "dependencies")
+blocks/many.json:4:5: error KL320: This mod asks for 2486 new VFX, and the game has room for 2485 (4096 less its 1611): past a limit the game aborts, so Kiln refuses the mod that reaches it and none of its VFX load
 ```
 Fix: share effects between blocks, or split the mod so that a player chooses.
 

@@ -14,6 +14,11 @@
       "date": "2026-12-15",
       "evidence": "Client 27410447 vs 26430625 and server 27410843. TerrainCarveKernel (671 insns), TerrainCarveDispatch (519 insns) and RemoveBuildingVoxels (205 insns vs server 27410843) match apart from relocations; same guarded prologues, carve.report 0x80/0x18, TerraformImpact entry/ABI/call reachability, payment and history contracts. No client run."
     },
+    "caps.vfx.expansion_sites": {
+      "level": "static",
+      "date": "2026-12-22",
+      "evidence": "Client 27410447: the five values that size the VFX resource table are all in VfxSystemCreate (0x19a8a0): map request at 0x19b886, record bytes 0x19b8ad, init loop 0x19b8ce, record capacity 0x19b8d9, pending bits 0x19b9fc. No sixth in a sweep of all of .text (4,627,208 instructions) for accesses to the map, table, alias, pending bits and release list. 274 of the VFX module's 280 functions are identical to client 26430625 with call targets masked, the constructor among them. The definition index is 32 bits in every reader (13 functions). No client run above 2,048."
+    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-15",
@@ -84,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 2578,
+    "symbols": 2579,
     "constants": 2838,
     "features": 557
   },
@@ -1174,6 +1179,7 @@
     "items/SelectEquipment": "0x418190",
     "items/SetString": "0xe8fa80",
     "items/SlotTransfer": "0x419df0",
+    "items/SlotTransferAmount": "0x41a1f0",
     "items/SortLinksResize": "0x4070a0",
     "items/SortPut": "0x403ca1",
     "items/SortStacksResize": "0x4077e0",
@@ -8340,6 +8346,7 @@
         "items/SelectEquipment": "static",
         "items/SetString": "static",
         "items/SlotTransfer": "static",
+        "items/SlotTransferAmount": "static",
         "items/SortLinksResize": "static",
         "items/SortPut": "static",
         "items/SortStacksResize": "static",

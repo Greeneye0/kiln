@@ -144,6 +144,8 @@ Kiln's clip and four the game's map draw clips its own parts to: a rectangle can
   `MapCanvasStatus.DrawLimit`), and `reason` says the frame's draw limit is reached. A canvas that finds the list
   full when its turn comes, or part way, answers the same. Before 1.0 `why` was `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` and
   only `reason` told the two apart. kiln.log says it once.
+  Should a map draw ever take more than the five counted, a canvas that was to fit can be drawn in part: `why` is the
+  draw limit too, `reason` says it stopped part way, and kiln.log says once how many rectangles it took.
 
 On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
 rectangles, all mods together.

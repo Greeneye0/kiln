@@ -1180,8 +1180,8 @@ public sealed class StorageInstanceWorldTests
         var blindState = Assert.Single(entry2.States, st => st.Id == 2);
         Assert.Equal(visit2, blindState.Visit);
         Assert.NotNull(blindState.Known);
-        Assert.Equal(10, blindState.Known![sword2.Entity.Id.Value]);
-        Assert.Equal(14, blindState.Known![bow2.Entity.Id.Value]);
+        Assert.Equal(10, blindState.Known![sword2.Entity.Id.Value].Slot);
+        Assert.Equal(14, blindState.Known![bow2.Entity.Id.Value].Slot);
 
         // Part C: Cross-visit Staging 1 (Visit 2) -> leave -> Visit 3 reuses p2 with Visit == 0 -> Staging 2 (gen 3):
         // unresolved Visit == 0 must not overwrite Visit 2's Witness[3] or wipe Visit 2's pending Seen == 3.

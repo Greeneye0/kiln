@@ -4813,6 +4813,49 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "items.slotTransferAmount",
+      "displayName": "Inventory Slot Transfer Amount",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/SlotTransferAmount",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "capability": "items.move",
+      "doc": "Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.",
+      "stackArgs": 1,
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "tx",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "dstSlot",
+          "type": "slotId",
+          "reg": "r8"
+        },
+        {
+          "name": "srcSlot",
+          "type": "slotId",
+          "reg": "r9"
+        },
+        {
+          "name": "amount",
+          "type": "u16",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "items.quickStack",
       "displayName": "Inventory Quick Stack",
       "side": "both",

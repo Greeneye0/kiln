@@ -818,9 +818,11 @@
             "budget": 8,
             "header": 0,
             "resource_put": 24,
-            "set_capacity": 16
+            "set_capacity": 16,
+            "set_live_capacity": 40,
+            "set_room_request": 32
           },
-          "size": 32
+          "size": 48
         },
         "KilnAssetsVfxBudget": {
           "align": 4,
@@ -833,7 +835,7 @@
           "size": 16
         }
       },
-      "sha256": "27b5407b4867bc0c306b093806960ed265bdc4f7acb8087e66e5d56b242d34a0"
+      "sha256": "ea7120a9f88ef2ff343ede34278d8f2d6bcf260e2bbac1edbf2af79532260cd4"
     },
     "native/core/abi/services/kiln_attachments.h": {
       "function_macros": [],
@@ -4878,9 +4880,10 @@
             "set": 56,
             "set_json": 64,
             "status": 8,
-            "unregister_section": 112
+            "unregister_section": 112,
+            "waiting": 168
           },
-          "size": 168
+          "size": 176
         },
         "KilnGdEntry": {
           "align": 8,
@@ -4896,7 +4899,7 @@
           "size": 56
         }
       },
-      "sha256": "5268add894329e1b2f961a404ec04dc448852403231a5e18decdb91695a6054e"
+      "sha256": "7b0f83126385945f8f5f83fd1c4d27ef149ceb6c68b2e9581816bb432108876b"
     },
     "native/core/abi/services/kiln_gameplay.h": {
       "function_macros": [],
@@ -14047,7 +14050,7 @@
           "size": 24
         }
       },
-      "sha256": "7a13ab29b1b18baac4c41e75678492bb15073ffe9229cca08208593b94b20043"
+      "sha256": "a7e9a6bd5a5214ff428fa9720f5563d61829f77618991f5167faef8a280544ba"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -16200,7 +16203,7 @@
           "size": 40
         }
       },
-      "sha256": "3904c4e7f95f7fa888e163bde9d789f2440f5f764fdec64c6a6444d0143ebf6c"
+      "sha256": "39b35fe56d4a493a918ca308951618fe66960921ba8ff1d8d972c55b2d306df9"
     },
     "native/core/abi/services/kiln_villager_guard.h": {
       "function_macros": [],
@@ -17424,11 +17427,11 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "6cfadd783338fc3e0ed3b9e9e26c4a3d3fbaca6144aab500411f805dbad53c7e",
+    "src/layout.rs": "44fc8bc202baaf2c9a38bfeec534b76737250ab856bbf20c5c8c57a0831dee32",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
-    "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
+    "src/services/kiln_assets_vfx.rs": "0bc0b6bac3b56f79f0609293a0661050fdfc1deadffc111f030ac8be44946e26",
     "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
     "src/services/kiln_audio.rs": "beb367b8be755bda98392cee66b92bca88faff6b1c7c7711fe25a833733be64b",
@@ -17467,7 +17470,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
-    "src/services/kiln_gamedata.rs": "d7200972c1aab432ab7c7da0f471a0d29c36c6f67ba707326e01e505d18c1d16",
+    "src/services/kiln_gamedata.rs": "5e85fb61662d2f0fb1f0488940faaaff0c52ed1f4406e0daf799d1fcdd8b561c",
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
     "src/services/kiln_gameplay_protect.rs": "cf43aa4d732e3bdb496616dc5944bf4132e3b6f09f73bdbdb9c283089a3995c3",

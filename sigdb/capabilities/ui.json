@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1786"
+          "at": "native/core/abi/services/kiln_ui.h:1788"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1786"
+        "native/core/abi/services/kiln_ui.h:1788"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -1009,7 +1009,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1739"
+        "native/core/abi/services/kiln_ui.h:1741"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
@@ -2323,7 +2323,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/overlay_store.cpp:108-131"
+          "at": "native/services/ui/overlay_store.cpp:109-132"
         },
         {
           "what": "slots of the game's bindless texture table: ranges of 128 taken from the game's allocator for the device's life, and the overlay's images bound into them on the UI thread",
@@ -2331,7 +2331,7 @@
             "render/AllocateBindlessRange",
             "ui/BindImage"
           ],
-          "at": "native/services/ui/overlay_store.cpp:132-151"
+          "at": "native/services/ui/overlay_store.cpp:133-152"
         },
         {
           "what": "the unused top bytes of RenderInstanceData.albedoTintDefaultColors[0..2] (the table's bindless slot and the character's row) in the transient stack copy, right before UploadInstance, in the tap the held-weapon glow uses; instances whose reference changes are marked with outline/MarkDirty(flag 2); CPU RenderInstance is not written",
@@ -2347,12 +2347,12 @@
       ],
       "api": [],
       "evidence": [
-        "native/services/ui/overlay_store.cpp:263-287",
+        "native/services/ui/overlay_store.cpp:264-288",
         "native/services/ui/character_preview.cpp:1315-1334",
         "native/services/ui/game.cpp:817"
       ],
-      "confidence": "guess",
-      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Not run in a game yet"
+      "confidence": "checked",
+      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
     },
     "ui.popups": {
       "kind": "sigdb-feature",
@@ -2582,7 +2582,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:539",
+        "native/services/ui/render_texture.cpp:540",
         "managed/services/Kiln.Ui/UiCapabilities.cs:252"
       ],
       "confidence": "checked",
@@ -3510,7 +3510,7 @@
       "evidence": [
         "sigdb/symbols/client.d/scene-capture.json:32",
         "native/services/ui/faces_depth.cpp:433",
-        "native/services/ui/render_texture.cpp:1021",
+        "native/services/ui/render_texture.cpp:1020",
         "native/services/ui/tests/scene_capture_sigdb_test.py:104"
       ],
       "confidence": "checked",

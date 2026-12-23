@@ -198,10 +198,25 @@ internal sealed partial class SavedRecord
 
 /// <summary>A player's inventory as one state the client may bring back as its character file: the join of the current
 /// visit, or a save after it. Item entity -> flat slot; null for a save that could not read the inventory (blind: a record
-/// with such a state is never attached by its slot). <paramref name="Known"/>: in a blind state, the items with data the
-/// save did read in this inventory (item entity -> flat slot), so that state's file holds them; the rest of its list is not
-/// known. Session memory: entity ids belong to this visit.</summary>
-internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf, Dictionary<uint, int>? Known = null, ulong Visit = 0, bool PreInit = false);
+/// with such a state is never attached by its slot). <paramref name="Known"/>: in a blind state, the items the save did read
+/// in this inventory (item entity -> flat slot and what kind of item it was), so that state's file holds them; the rest of
+/// its list is not known. <paramref name="OwnWhole"/>: they are the player's own inventory whole, and only their extra
+/// storage is not known. Session memory: entity ids belong to this visit.</summary>
+internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf,
+    Dictionary<uint, (int Slot, StableFingerprint Kind)>? Known = null, ulong Visit = 0, bool PreInit = false, bool OwnWhole = false)
+{
+    /// <summary>The slot a record of this item is written with for this state (-1: not in the inventory then).
+    /// <paramref name="kind"/>: what the item is now. A blind state gives a slot, or "nothing like it was there", only when
+    /// no other item it read is of that kind (the one item of the kind at the next join could be that other one), and when
+    /// the item was already of that kind or the inventory was read whole (a look-alike could have stood there unread).</summary>
+    public int SlotFor(uint item, StableFingerprint kind)
+    {
+        if (SlotOf is not null) return SlotOf.GetValueOrDefault(item, -1);
+        if (Known is null || Known.Any(k => k.Key != item && k.Value.Kind == kind)) return InstanceMatcher.NotReadSlot;
+        if (Known.TryGetValue(item, out var read) && (OwnWhole || read.Kind == kind)) return read.Slot;
+        return OwnWhole ? InstanceMatcher.NothingLikeItSlot : InstanceMatcher.NotReadSlot;
+    }
+}
 
 /// <summary>Who a holder is across sessions: a world holder's template and position, or a player's character.</summary>
 internal readonly record struct HolderKey(HolderKind Kind, Guid Template, WorldPosition Position, bool Mobile, CharacterKey Character)
@@ -1466,14 +1481,17 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>A save read a player's inventory (or could not: <paramref name="items"/> null, with the items it did read
-    /// there in <paramref name="known"/>): one more state the client may bring back.</summary>
-    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items, Dictionary<uint, int>? known = null, ulong visit = 0, bool preInit = false)
+    /// there in <paramref name="known"/>; <paramref name="ownWhole"/> when that is the player's own inventory whole, only
+    /// their extra storage missing): one more state the client may bring back.</summary>
+    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items, IEnumerable<InstanceItem>? known = null, ulong visit = 0, bool preInit = false,
+        bool ownWhole = false)
     {
         // the second staging of a save replaces the first; a blind second staging keeps a first that read, and a pre-init
         // second staging never downgrades a real blind first staging
         if (items is null && e.States.Any(st => st.Id == id && (st.SlotOf is not null || (preInit && !st.PreInit)))) return;
         e.States.RemoveAll(st => st.Id == id);
-        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), items is null ? known : null, visit, items is null && preInit));
+        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot),
+            items is null ? known?.ToDictionary(i => i.Ref.Entity.Id.Value, i => (i.Place.FlatSlot, i.Fields.Stable)) : null, visit, items is null && preInit, items is null && ownWhole));
         Trim(e);
     }
 
@@ -1481,7 +1499,8 @@ internal sealed partial class InstanceStore
     /// seen from one read; none when no save read it here), and for a player its slot at every other state of the visit
     /// the client may bring back: -1 not there, <see cref="InstanceMatcher.NotReadSlot"/> not known (a save that read
     /// neither the inventory nor the item there; a Kiln before 0.2.0-dev.32.18 wrote <see cref="InstanceMatcher.LegacyNotReadSlot"/>).
-    /// A state whose list was not read but which read the item there gives its slot, with no witness.</summary>
+    /// A state whose list was not read but which read the item there, and no look-alike, gives its slot, with no witness; one
+    /// that read the player's own inventory whole and nothing like the item in it, <see cref="InstanceMatcher.NothingLikeItSlot"/>.</summary>
     private static (uint Seen, int Slot, List<(uint Seen, int Slot)> Alt) Observe(LiveItem live, HolderEntry e)
     {
         var seen = ReferenceEquals(live.SeenEntry, e) ? live.Seen : 0;
@@ -1492,9 +1511,7 @@ internal sealed partial class InstanceStore
                 if (st.Entity == live.Place.Holder &&
                     st.Visit == live.Holder.Visit &&
                     st.Id != seen)
-                    alt.Add((st.Id, st.SlotOf is null
-                        ? st.Known is { } known && known.TryGetValue(live.Ref.Entity.Id.Value, out var read) ? read : InstanceMatcher.NotReadSlot
-                        : st.SlotOf.TryGetValue(live.Ref.Entity.Id.Value, out var at) ? at : -1));
+                    alt.Add((st.Id, st.SlotFor(live.Ref.Entity.Id.Value, live.Fields.Stable)));
         return (seen, slot, alt);
     }
 
@@ -2529,7 +2546,7 @@ internal sealed partial class InstanceStore
                 : EntryForWrite(holder, key, identity.Name, 0);
             uint obs = 0;
             var blind = !reads;  // the reads could not answer: this save may have sent a file Kiln could not read
-            Dictionary<uint, int>? known = null;
+            InstanceItem[]? known = null;
             if (reads && hasFresh && !retiredPlayer)
             {
                 try
@@ -2570,7 +2587,7 @@ internal sealed partial class InstanceStore
                     obs = 0;
                     blind = true;
                     // the list could not be read, but these items were read in this inventory now: that file holds them
-                    known = items.Where(i => i.Fresh && i.Place.Holder == holder).ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot);
+                    known = items.Where(i => i.Fresh && i.Place.Holder == holder).Select(i => new InstanceItem(i.Ref, i.Place, i.Fields)).ToArray();
                 }
             }
             if (key.Kind == HolderKind.Player && visit == 0 && obs == 0 && blind)
@@ -2613,7 +2630,7 @@ internal sealed partial class InstanceStore
                 if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit))) continue;
                 var entry = EntryOfCharacter(character, create: true)!;
                 IReadOnlyList<InstanceItem>? list = null;
-                Dictionary<uint, int>? known = null;
+                IReadOnlyList<InstanceItem>? own = null;
                 var preInit = false;
                 if (reads)
                 {
@@ -2636,8 +2653,8 @@ internal sealed partial class InstanceStore
                             var ownInitialized = false;
                             if (w is StorageInstanceWorld stw)
                             {
-                                var own = stw.ReadPhysical(entity, out ownInitialized);
-                                if (ownInitialized) known = own.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot);
+                                own = stw.ReadPhysical(entity, out ownInitialized);
+                                if (!ownInitialized) own = null;
                             }
                             var hadVisitState = (entry.IsBound && entry.Bound == entity && (visit == 0 || entry.BoundVisit == visit) && entry.Matched) ||
                                                 entry.States.Any(st => st.Entity == entity && (visit == 0 || st.Visit == visit) && !st.PreInit);
@@ -2659,7 +2676,7 @@ internal sealed partial class InstanceStore
                     if (betweenSteps) entry.NoteRead(gen, w.Step);
                 }
                 else if (!preInit) WaitedUnread(entry, entity, visit);
-                AddState(entry, gen, entity, list, known, visit: visit, preInit: preInit);
+                AddState(entry, gen, entity, list, own, visit: visit, preInit: preInit, ownWhole: own is not null);
             }
         }
 

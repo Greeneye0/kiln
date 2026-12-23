@@ -75,7 +75,7 @@ rules! {
     RECIPE_SELF = "KL315", "recipe-self-reference", Error, "a block's own recipe that needs the block itself, which Kiln.Blocks refuses";
     LOOK_GROUND_ONLY = "KL316", "look-ground-only", Warning, "a look's own model on an item that keeps another held model, so it shows lying on the ground only";
     SUMMON_ITEM_TEXT = "KL313", "summon-item-text", Warning, "a roster NPC's summon tool with a name or description of its own: the game's Survivors list shows the tool's for the NPC, so the build replaces them with the NPC's";
-    VFX_BUDGET = "KL320", "vfx-budget", Error, "more VFX, meshes, mesh memory or sounds in VFX than the game has room for";
+    VFX_BUDGET = "KL320", "vfx-budget", Error, "more VFX, meshes, mesh memory or sounds in VFX than the game has room for (a note: more VFX than the game's own table holds, which needs a Kiln that makes it larger)";
     VFX_PARAMETER = "KL321", "vfx-parameter", Error, "a VFX parameter the VFX does not have, of the wrong type, or on a field that cannot set one";
     VFX_TEXTURE = "KL322", "vfx-texture", Error, "a VFX or material texture that is not a power of two, or outside the sizes it may have";
     VFX_REF = "KL323", "vfx-reference", Warning, "a game VFX the catalog does not have, or that only its GUID can find";
