@@ -2,7 +2,11 @@
 # Builds a complete Kiln release folder from a clean export of one commit, checks it, and stops: publishing is a
 # separate, manual step (tools/release/github-draft.sh, tools/release/publish.sh; docs/kiln/launcher/releasing.md).
 #   tools/release/release.sh VERSION [--beta N] [--commit REV] [--out DIR] [--work DIR] [--notes FILE] [--worktree]
-#                            [--launcher-only] [--resume] [--preflight-only]
+#                            [--to-publish] [--launcher-only] [--resume] [--preflight-only]
+# --to-publish: this folder is the one that goes to players. Only its launchers send the usage counts
+#   (launcher/src-tauri/src/usage_counts.rs); without it, and in every test build by hand, they send nothing, and
+#   README.txt says so (publish.sh warns). A trial run is a build of a commit too and cannot be told from the real one, so
+#   it is said here. Refused with --worktree and --host-build. Added later with --resume it builds the launchers again.
 # --launcher-only: a quick fix that ships only the launchers, the runtime, kilnctl and the server pack: no SDK
 #   packages, kiln CLI, VS Code extension, sample mods, modding site or NuGet feed (mod authors keep the previous
 #   release's SDK). The release checks need the SDK, so it implies --no-checks; the API record is not promoted.
@@ -142,10 +146,11 @@ source "$here/linux-build/paths.sh"
 
 cmdline="$*"
 version="" commit=HEAD out="" work="" notes="" worktree=0 skip_windows=0 checks=1 force=0 host_build=0 nexus=1 beta="" want_channel="" launcher_only=0
-resume=0 preflight_only=0
+resume=0 preflight_only=0 to_publish=0
 while (($#)); do
   case $1 in
     --resume) resume=1; shift ;;
+    --to-publish) to_publish=1; shift ;;
     --preflight-only) preflight_only=1; shift ;;
     --commit) commit=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
@@ -166,6 +171,10 @@ while (($#)); do
   esac
 done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
+if ((to_publish && (worktree || host_build))); then
+  echo "release: --to-publish is for the build that goes to players: never with --worktree or --host-build" >&2
+  exit 2
+fi
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
@@ -700,10 +709,10 @@ mkdir -p "$KILN_OUT"
 # the "tree this was built from" defaults of kilnctl and kiln
 unset RUSTFLAGS
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$work=/build/work"$'\x1f'"--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$src=/kiln" KILN_RELEASE_BUILD=1
-# Only a launcher that may be published sends the usage counts (launcher/src-tauri/src/usage_counts.rs): not a
-# working tree's test build, not a --host-build one. Never inherited.
+# Only a launcher that is built to be published sends the usage counts (launcher/src-tauri/src/usage_counts.rs):
+# --to-publish. Never inherited.
 unset KILN_LAUNCHER_RELEASED
-((worktree || host_build)) || export KILN_LAUNCHER_RELEASED=1
+if ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi
 # Public, Nexus-approved desktop registration, shared by the direct/Nexus Linux and Windows builds.
 # Launcher build.rs rejects official builds without valid values; approval/live-provider proof remains manual.
 export KILN_NEXUS_ENABLED KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI
@@ -843,7 +852,8 @@ if ((!launcher_only)) && [[ -d $mcp_site/src/content/kiln-wiki ]]; then
   fi
 fi
 feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
-stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
+# (--to-publish is baked into the launchers: they and what follows are built again when it changes)
+stage_keys=(--stage-key "launcher-linux:to_publish=$to_publish" --stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
             --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
@@ -1605,6 +1615,9 @@ not load the same way on the release; servers and players must run the same buil
 "
 [[ -n $beta_sdk ]] && ((!launcher_only)) && testbuild+="
 Mod authors: this test build's SDK is $sdk_version. A mod built with it says so; build it again with the release's SDK.
+"
+((to_publish)) || testbuild+="
+Built without --to-publish: the launchers of this folder send no usage counts.
 "
 fill "$here/templates/INSTALL-RUNTIME.txt" "$out/runtime/INSTALL-RUNTIME.txt"
 # the Nexus build's README (in its Nexus zips): no self-update; the files' SHA256 in it (the zips carry no SHA256SUMS)

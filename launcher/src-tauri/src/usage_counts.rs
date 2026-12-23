@@ -440,7 +440,7 @@ mod tests {
     fn release_sh_marks_only_a_build_that_may_be_published() {
         let sh = include_str!("../../../tools/release/release.sh");
         assert!(sh.contains("\nunset KILN_LAUNCHER_RELEASED\n"), "never inherited from the caller");
-        assert!(sh.contains("\n((worktree || host_build)) || export KILN_LAUNCHER_RELEASED=1\n"));
+        assert!(sh.contains("\nif ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi\n"), "only with --to-publish");
         assert!(sh.contains("--env KILN_LAUNCHER_RELEASED "), "the Linux build container gets it");
         assert_eq!(sh.matches("KILN_LAUNCHER_RELEASED=").count(), 1, "set in one place");
     }
