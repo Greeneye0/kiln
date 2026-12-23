@@ -383,6 +383,15 @@ private:
     uint64_t prev_id_;
 };
 void clones_boot();
+// The action sequence list (gamedata_clones.cpp "id map room"): how far Kiln makes this world's bigger when mods need more
+// (0: not at all, the game's own size stays) and whether it has. Takes the store and clone locks.
+struct SequenceRoom {
+    uint64_t grows_to = 0;
+    bool grown = false;
+};
+SequenceRoom clones_sequence_room(uintptr_t world);
+// The player's creature room switch ("expandedRoom" in kiln/config/content.json): off keeps the game's own list.
+void clones_sequence_room_switch(bool on);
 void clones_world_ready(uintptr_t world, uint32_t kind);
 void clones_world_reset();
 void clones_tick(uint64_t step);
@@ -428,6 +437,9 @@ struct CreatureDef {
 // The definitions of one section (KILN_GD_TEMPLATES or KILN_GD_SEQUENCES, the player animations' sequences with the latter) whose
 // resource Kiln made, by GUID. Takes the store and clone locks.
 std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section);
+// The template definitions Kiln holds, and in *built how many already have their resource (gamedata_template_room.cpp: what
+// a world will still be asked for). Takes the store and clone locks.
+size_t clones_template_defs(size_t* built);
 // The world's ActionSequenceRegistry map (0: not found). World thread.
 uintptr_t creature_sequence_map(uintptr_t world);
 // What this start's other loaders added, from their change journals: new templates and action sequences by GUID text ->
