@@ -1299,3 +1299,97 @@ fn quick_check_and_doctor_catch_shroudforge_185_installed_while_game_is_closed()
     let both_page: Vec<String> = scan(&fx.input()).findings.into_iter().map(|f| f.id).collect();
     assert!(both_page.iter().any(|id| id == "outside-loader-shroudforge") && both_page.iter().any(|id| id == "kiln-files"), "{both_page:?}");
 }
+
+/// KR-2QZ6 review (gap 1): when ShroudForge's Updater moved Kiln's `dinput8.dll` to its recycle bin — either through
+/// `migration.legacy-shroudforge-dlls` ("Removed legacy ShroudForge DLLs") or while removing obsolete managed paths
+/// during a system upgrade ("System update") — both the check before Play and Doctor name ShroudForge's Updater instead
+/// of blaming antivirus.
+#[test]
+fn quick_check_and_doctor_blame_shroudforge_updater_when_dinput8_was_recycled() {
+    let core_sha = crate::hash::sha256_hex(b"kiln file");
+    let proxy_sha = crate::hash::sha256_hex(b"kiln proxy");
+    for (tag, reason) in [("legacy", crate::install::SF_LEGACY_DLLS_REASON), ("sysupdate", crate::install::SF_SYSTEM_UPDATE_REASON)] {
+        let fx = Fx::new(&format!("sf-recycled-{tag}"));
+        fx.write("kiln/kiln-core.dll", b"kiln file");
+        let receipt = serde_json::json!({
+            "format": 1, "installId": "t", "installed": "2026-12-12T00:00:00Z",
+            "runtime": {"version": "0.2.0-dev.33.0"}, "side": "client",
+            "files": [
+                {"path": "dinput8.dll", "sha256": proxy_sha},
+                {"path": "kiln/kiln-core.dll", "sha256": core_sha},
+            ],
+        });
+        fx.write(crate::paths::game::RECEIPT, serde_json::to_string(&receipt).unwrap().as_bytes());
+        fx.write(
+            "shroudforge/recycle-bin/entry-1/manifest.json",
+            serde_json::json!({
+                "reason": reason,
+                "createdAt": 1797200000u64,
+                "files": [{"path": "dinput8.dll", "sha256": proxy_sha}]
+            })
+            .to_string()
+            .as_bytes(),
+        );
+        let q = fx.quick();
+        let qf = q.findings.iter().find(|f| f.id == "kiln-files").expect("quick check finds missing dinput8.dll");
+        assert!(qf.text.contains("ShroudForge's Updater moved dinput8.dll"), "{tag} quick: {}", qf.text);
+        let page = scan(&fx.input());
+        let pf = page.findings.iter().find(|f| f.id == "kiln-files").expect("Doctor finds missing dinput8.dll");
+        assert!(pf.text.contains("ShroudForge's Updater moved dinput8.dll"), "{tag} doctor: {}", pf.text);
+    }
+}
+
+/// KR-2QZ6 review (gap 2): when a pre-1.8.5 standalone ShroudForge install has both `dbghelp.dll` and `winmm.dll` next
+/// to the game, the check before Play names both files (matching Doctor's full scan).
+#[test]
+fn quick_check_names_both_dbghelp_and_winmm_from_pre_185_shroudforge() {
+    let fx = Fx::new("sf-both-dlls");
+    fx.kiln_installed(
+        &["dinput8.dll", "kiln/kiln-core.dll", "kiln/plugins/kiln-shroudforge.dll", "kiln/plugins/shroudforge/shroudforge-runtime.dll"],
+        &[],
+    );
+    fx.write(
+        crate::paths::game::PROFILE,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": false, "mods": {"shroudforge": [{"id": "sf-mod", "path": "lib/sf-mod", "enabled": true}]}}"#,
+    );
+    big_loader(&fx, "dbghelp.dll", &["MiniDumpWriteDump", "ShroudforgeStop"], b"", SF_LEN, None);
+    big_loader(&fx, "winmm.dll", &["timeGetTime"], SF_TEXT, SF_LEN, None);
+    let q = fx.quick();
+    let qf = q.findings.iter().find(|f| f.id == "outside-loader-shroudforge").expect("quick check finds SF loaders");
+    assert_eq!(qf.args["files"], "dbghelp.dll, winmm.dll", "{:?}", qf.args);
+}
+
+/// KR-2QZ6 review (gap 3): with `shroudforge.backend: "kiln"` (Kiln's interpreter `kiln-sfi.dll`, without
+/// `kiln-shroudforge.dll`) and ShroudForge drop-ins only, standalone ShroudForge's `dbghelp.dll` blocks the interpreter
+/// and must be caught both before Play and on the Doctor page when an enabled drop-in is in `<game>/mods`.
+#[cfg(feature = "sfi-scan")]
+#[test]
+fn quick_check_and_doctor_catch_dbghelp_for_interpreter_backend_with_dropins_only() {
+    let fx = Fx::new("sf-interp-dropins");
+    fx.kiln_installed(&["dinput8.dll", "kiln/kiln-core.dll", "kiln/plugins/kiln-sfi.dll"], &[]);
+    fx.write(
+        crate::paths::game::PROFILE,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["shroudforge"], "mods": {}}"#,
+    );
+    fx.write("kiln/kiln.json", br#"{"preview": ["kiln-sfi.interpreter"], "shroudforge": {"backend": "kiln"}}"#);
+    fx.write("mods/alpha/mod.json", br#"{"id":"alpha","name":"Alpha","version":"1.0.0"}"#);
+    fx.write("mods/alpha/extended.mod.json", br#"{"schemaVersion":1,"enabled":true}"#);
+    big_loader(
+        &fx,
+        "dbghelp.dll",
+        &["MiniDumpWriteDump", "ShroudforgeStop", "KfcRuntimeInitialize"],
+        b"",
+        SF_LEN,
+        None,
+    );
+    let q = fx.quick();
+    let qf = q.findings.iter().find(|f| f.id == "outside-loader-shroudforge").expect("quick check catches dbghelp.dll");
+    assert_eq!(qf.args["files"], "dbghelp.dll");
+    let page = scan(&fx.input());
+    assert!(page.findings.iter().any(|f| f.id == "outside-loader-shroudforge"), "Doctor catches dbghelp.dll");
+
+    // Disabled drop-in only: nothing for the interpreter to run, so dbghelp.dll is not flagged.
+    fx.write("mods/alpha/extended.mod.json", br#"{"schemaVersion":1,"enabled":false}"#);
+    assert!(!ids(&fx.quick()).contains(&"outside-loader-shroudforge"));
+    assert!(!scan(&fx.input()).findings.iter().any(|f| f.id == "outside-loader-shroudforge"));
+}
