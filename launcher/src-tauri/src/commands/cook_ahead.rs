@@ -289,6 +289,7 @@ impl Game {
         }
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
+        let ahead = self.ahead.clone();
         let (open, game) = (&mut self.open, &self.id);
         let round = self.ahead.pass(&dirs, &install, &locate, &mut |i, n, job, line| {
             if open.is_none() {
@@ -298,14 +299,23 @@ impl Game {
                 *open = Some(Open { task, cancel: flag, cooked: Vec::new(), joined: false });
             }
             let Some(o) = open.as_mut() else { return };
-            o.task.stage(&format!("{game}/{}", job.id));
-            let done = o.cooked.len() + i;
-            let n = o.cooked.len() + n;
-            let said = match line {
-                None => format!("Cooking {} ({} of {n})", job.name, done + 1),
-                Some(l) => format!("{}: {l}", job.name),
+            let (running, batch_done, batch_total) = ahead.progress();
+            let stage_mods = if running.is_empty() { job.id.clone() } else { running.join(",") };
+            o.task.stage(&format!("{game}/{stage_mods}"));
+            let done = o.cooked.len() + batch_done;
+            let total = (o.cooked.len() + batch_total.max(n)).max(done).max(i + 1);
+            let said = if running.len() > 1 {
+                match line {
+                    None => format!("{done} of {total} mods done"),
+                    Some(l) => format!("{done} of {total} mods done · {}: {l}", job.name),
+                }
+            } else {
+                match line {
+                    None => format!("Cooking {} ({} of {total})", job.name, done + 1),
+                    Some(l) => format!("{}: {l}", job.name),
+                }
             };
-            o.task.report(Some(done as f32 / n.max(1) as f32), &said);
+            o.task.report(Some(done as f32 / total.max(1) as f32), &said);
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
@@ -792,6 +802,44 @@ print('ok: 1 file(s)')
         drop(joined);
         eventually("the other mod is cooked", || w.blob("cow") == "cooked");
         assert_eq!(w.runs(), ["horse", "cow"], "nothing twice");
+    }
+
+    #[test]
+    fn several_mods_cooking_at_once_list_all_in_stage_and_report_done_count() {
+        let Some(w) = world("multi", &["horse", "cow"]) else { return };
+        ahead_of(&w.game.id).set_budget(Some(kiln_manage::cook_pool::Budget {
+            threads: 8,
+            free_memory: Some(16 << 30),
+            total_memory: Some(32 << 30),
+            steam_deck: false,
+            other_game_busy: Some(false),
+            places_dir: Some(w.root.path().join("places")),
+        }));
+        w.hold("horse");
+        w.hold("cow");
+        w.wake();
+        eventually("both mods start cooking side by side", || {
+            w.tasks.lock().unwrap().iter().any(|t| {
+                t.kind == TASK_KIND
+                    && t.state == TaskState::Running
+                    && t.stage.as_deref() == Some("cook-multi/horse,cow")
+                    && t.message.as_deref().is_some_and(|m| m.contains("0 of 2 mods done"))
+            })
+        });
+        w.release("cow");
+        eventually("stage drops finished mod while first keeps cooking", || {
+            w.blob("cow") == "cooked"
+                && w.tasks.lock().unwrap().last().is_some_and(|t| {
+                    t.state == TaskState::Running && t.stage.as_deref() == Some("cook-multi/horse")
+                })
+        });
+        w.release("horse");
+        let ended = w.ended(TaskState::Done);
+        assert_eq!(ended.kind, TASK_KIND);
+        let result = ended.result.unwrap();
+        assert_eq!(result["mods"][0]["id"], "horse");
+        assert_eq!(result["mods"][1]["id"], "cow");
+        assert_eq!((w.blob("horse").as_str(), w.blob("cow").as_str()), ("cooked", "cooked"));
     }
 
     #[test]

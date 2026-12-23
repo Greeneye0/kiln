@@ -1067,7 +1067,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
     // a mod's cook, and its companion's: under way in the background, or failed
     const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
-    const cookingNow = !!cookingAhead && cookIds.includes(cookingAhead);
+    const cookingNow = cookIds.some((id) => cookingAhead.has(id));
     const notCooked = cookingNow ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
     const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
       || cookingNow || notCooked);
