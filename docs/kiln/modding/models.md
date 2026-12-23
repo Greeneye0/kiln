@@ -190,6 +190,9 @@ updated, as the cooked clips do.
     `skeleton`, and left out with a warning elsewhere; sparse ones (Blender's shape keys) are read.
   - A mesh node named `reference_*` is left out: a body to model around.
   - Node transforms are applied.
+  - A model **without a skin** takes at most 12 materials and, since 0.2.0-dev.33.28, 64 meshes in all its LODs together (a mesh is
+    one primitive of one LOD). The game ends on a 65th, so the cook refuses it and says how many there are. A skinned model takes 32
+    materials ([Limits](#limits)) and its meshes are not counted.
 - **UVs.** Top-left origin, as glTF. With the base model's material, your UVs sample its textures. ModelSample maps
   its cubes onto the Bronze Sword's steel and leather.
 - **LODs.** One LOD is fine (346 vanilla models have one). For more, add coarser files in `lods` and thresholds in
@@ -280,7 +283,7 @@ The sample `tools/modelcook/samples/rigged_figure.py` writes such a creature wit
 | Vertices per primitive | 65,535 | u16 indices | error |
 | LODs | 8 | the most in any of the game's 10,470 models; the limit in the engine wasn't found | error |
 | `pixelSizes` | one per LOD, 0 first, rising | the game's data | error |
-| Materials | 12 | the most in any game model; the loader keeps a growing array | error |
+| Materials | 32 (since 0.2.0-dev.33.28; before: 12) | the cook's own number: the loader keeps a growing array. No game model has more than 12 and nobody has seen more drawn in the game | error |
 | Material's effect | `Pbr` | every skinned model of the game | error |
 
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.

@@ -435,8 +435,18 @@ class LimitTests(FigureBase):
     def test_material_rules(self):
         with self.assertRaisesRegex(S.SkinError, "no material"):
             S.check_limits([[{}]], None, [])
-        with self.assertRaisesRegex(S.SkinError, "13 materials"):
+        with self.assertRaisesRegex(S.SkinError, "13 materials: a model without a skin takes 12"):
             S.check_limits([[{}]], None, [MATERIAL] * 13)
+        S.check_limits([[{}]], None, [MATERIAL] * 32, skinned=True)
+        with self.assertRaisesRegex(S.SkinError, "33 materials: a model with a skin takes 32"):
+            S.check_limits([[{}]], None, [MATERIAL] * 33, skinned=True)
+
+    def test_more_meshes_than_the_static_path_holds(self):
+        four_lods = [[{}] * 17] * 4
+        with self.assertRaisesRegex(S.SkinError, "68 meshes in 4 LODs.*takes 64"):
+            S.check_limits(four_lods, None, [MATERIAL])
+        S.check_limits([[{}] * 16] * 4, None, [MATERIAL])
+        S.check_limits(four_lods, None, [MATERIAL], skinned=True)
 
     def test_more_joints_than_the_stream_addresses(self):
         p = RM.prepare({"positions": [(0.0, 0.0, 0.0)] * 300, "indices": [0, 1, 2], "normals": None, "tangents": None, "uvs": None, "colors": None,

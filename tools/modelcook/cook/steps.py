@@ -339,7 +339,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             p["material_slot"] = slot_for(prim)
             lod.append(p)
         lods.append(lod)
-    SK.check_limits(lods, pixel_sizes, materials)
+    SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None)
     name = name or Path(gltf_files[0]).stem
     morphs = []
     if target is not None:
