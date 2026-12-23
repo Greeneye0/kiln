@@ -576,6 +576,7 @@ int main(int argc, char** argv) {
         CHECK(!cells_asked && !cell_reads);  // nobody asked to stay clear of anything: the cells are not looked at
         fq.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
         fq.closer = KilnCameraCloser{0.3f, 1.5f, 0, 0};
+        pre();  // the first one's answer: an update of a lease that is still waiting for its frame would replace it
         CHECK(camera->update(kAuthor, held, KILN_CAMERA_PRESERVE_TIMELINE, &fq, &on_done, &closer) == KILN_OK);
         pre();
         frame();
