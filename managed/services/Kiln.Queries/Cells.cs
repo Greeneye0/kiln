@@ -201,13 +201,15 @@ public static unsafe partial class Queries
     }
 
     // the refusals a frame can meet again and again: no new string for them
-    private static string CellsReason(NativeStr reason) => reason.ToString() switch
+    private static string CellsReason(NativeStr reason)
     {
-        "NotLoaded" => "NotLoaded",
-        "WorldNotReady" => "WorldNotReady",
-        "OutOfGrid" => "OutOfGrid",
-        var other => other.Length > 0 ? other : "Refused",
-    };
+        if (reason.Ptr == null || reason.Len == 0) return "Refused";
+        var said = new ReadOnlySpan<byte>(reason.Ptr, checked((int)reason.Len));
+        return said.SequenceEqual("NotLoaded"u8) ? "NotLoaded"
+            : said.SequenceEqual("WorldNotReady"u8) ? "WorldNotReady"
+            : said.SequenceEqual("OutOfGrid"u8) ? "OutOfGrid"
+            : reason.ToString();
+    }
 }
 
 internal static unsafe partial class QueriesNative
