@@ -138,6 +138,8 @@ Kiln's clip and four the game's map draw clips its own parts to: a rectangle can
   made, resized or destroyed counts in the next frame.
 - **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` (the ABI
   has no value of its own for it yet), and `reason` says the frame's draw limit is reached. kiln.log says it once.
+  Should a map draw ever take more than the five counted, a canvas that was to fit can be drawn in part: its `reason`
+  says it stopped part way, and kiln.log says once how many rectangles it took.
 
 On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
 rectangles, all mods together.
