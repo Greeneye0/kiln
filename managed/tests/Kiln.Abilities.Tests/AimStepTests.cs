@@ -79,6 +79,108 @@ public sealed class AimStepTests
         Assert.Equal(new EntityId(100), Entry.Body!.Value.Entity);
     }
 
+    [Theory]
+    [InlineData(WorldNative.NotFound)]     // no Faction in this world yet: its first steps
+    [InlineData(WorldNative.Unavailable)]  // the find threw
+    public void A_look_that_found_nobody_is_made_again_at_the_next_step(int refusal)
+    {
+        using var w = World_(40);
+        AimStepWorld.Set(100, new WorldPosition(0, 0, 10));
+        AimStepWorld.FindRefuses = refusal;
+        w.Step();
+        Assert.Null(Entry.Body);
+        AimStepWorld.FindRefuses = 0;
+        w.Step();
+        Assert.Equal(new EntityId(100), Entry.Body!.Value.Entity);
+    }
+
+    [Fact]
+    public void Another_world_is_looked_at_in_its_first_step()
+    {
+        using var w = World_(40);
+        AimStepWorld.Set(100, new WorldPosition(0, 0, 10));
+        w.Step();
+        AimStepWorld.Remove(100);
+        AimStepWorld.Set(200, new WorldPosition(0, 0, 10));
+        AimStepWorld.Session = 2;
+        w.Step();
+        Assert.Equal(new EntityId(200), Entry.Body!.Value.Entity);
+    }
+
+    [Fact]
+    public void What_a_step_published_is_never_written_again()
+    {
+        using var w = World_(20, 40);
+        AimStepWorld.Set(100, new WorldPosition(0, 0, 30));
+        w.Step();
+        var (kept, ground) = (Entry, Entry.GroundAt.ToList());  // a job thread may still read these
+        Assert.NotEmpty(ground);
+        for (var i = 0; i < 40; i++)
+        {
+            AimStepWorld.Set(100, new WorldPosition(0, 0, 10 + i % 20));
+            w.Step();
+            Assert.NotSame(kept, Entry);
+            Assert.NotSame(kept.GroundAt, Entry.GroundAt);
+        }
+        Assert.Equal(new WorldPosition(0, 0, 30), kept.Body!.Value.Feet);
+        Assert.Equal(ground, kept.GroundAt.ToList());
+    }
+
+    [Fact]
+    public void A_mod_that_asks_for_an_aim_in_the_middle_of_a_step_changes_nothing_in_it()
+    {
+        using var w = World_(40);
+        for (uint i = 0; i < 8; i++) AimStepWorld.Set(100 + i, new WorldPosition(3, 0, 5 + i));  // near the view, beside it
+        AimStepWorld.Set(120, new WorldPosition(0, 0, 20));
+        var asked = 0;
+        AimBody? Asks(EntityId e)
+        {
+            // another view, with other creatures near it, through the same code
+            asked++;
+            AimEntities.BodyOf = null;
+            Assert.Equal(new EntityId(107), AimQueries.World.FirstBody(new EntityId(AimStepWorld.Caster), new WorldPosition(3, 1, 30), -Vector3.UnitZ, 40)!.Value.Entity);
+            AimEntities.BodyOf = Asks;
+            // beside the view: only the largest body looked for reaches it
+            return AimEntities.DefaultBody;
+        }
+        AimEntities.BodyOf = Asks;
+        w.Step();
+        Assert.True(asked > 1);
+        Assert.Equal(new EntityId(120), Entry.Body!.Value.Entity);
+    }
+
+    [Fact]
+    public void A_player_who_is_far_away_at_once_meets_the_creatures_there()
+    {
+        using var w = new AimStepWorld();
+        AimStepWorld.Set(100, new WorldPosition(0, 0, 10));
+        AimStepWorld.Set(101, new WorldPosition(900, 40, 910));
+        var scan = new AimScan(AimScan.CacheLookMs);
+        AimEntityHit? Met(WorldPosition from, long now, ulong step) => AimEntities.Along(new EntityId(AimStepWorld.Caster), from, Vector3.UnitZ, 40,
+            scan.Near(new EntityId(AimStepWorld.Caster), from, Vector3.UnitZ, 40, now, step));
+        Assert.Equal(new EntityId(100), Met(new WorldPosition(0, 1, 0), 0, 1)!.Value.Entity);
+        // the next step, no new look: the list is of the whole world, only the places near the view are read again
+        AimStepWorld.Set(101, new WorldPosition(900, 40, 912));
+        Assert.Equal(new WorldPosition(900, 40, 912), Met(new WorldPosition(900, 41, 900), 16, 2)!.Value.Feet);
+        Assert.Equal(1, scan.Looks);
+    }
+
+    [Fact]
+    public void The_cost_of_a_worlds_first_steps_is_said_once()
+    {
+        using var w = World_(20, 40);
+        AimStepWorld.Scatter(20, 100);
+        for (var i = 0; i < AimCost.Steps - 1; i++) w.Step();
+        Assert.Empty(AimStepWorld.Lines);
+        for (var i = 0; i < AimCost.Steps + 10; i++) w.Step();
+        var line = Assert.Single(AimStepWorld.Lines);
+        Assert.StartsWith("kiln.abilities: aim points: the first 3000 steps here took ", line);
+        Assert.Contains("(last: 21 creatures and players)", line);
+        AimStepWorld.Session = 2;
+        for (var i = 0; i < AimCost.Steps; i++) w.Step();
+        Assert.Equal(2, AimStepWorld.Lines.Count);
+    }
+
     [Fact]
     public void A_creature_that_is_gone_or_whose_id_went_elsewhere_stops_nothing()
     {

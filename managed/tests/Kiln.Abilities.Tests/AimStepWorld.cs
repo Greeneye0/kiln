@@ -21,7 +21,7 @@ internal sealed unsafe class AimStepWorld : IDisposable
         public bool IsTickThread => true;
         public bool OnServerWorldThread => true;
         public bool HasFeature(string name) => false;
-        public void Log(ulong owner, LogLevel level, string text) { }
+        public void Log(ulong owner, LogLevel level, string text) => Lines.Add(text);
         public nint Service(string name, uint minVersion) => name == WorldNative.Name ? world : 0;
     }
 
@@ -32,6 +32,11 @@ internal sealed unsafe class AimStepWorld : IDisposable
     private static uint _faction, _health;
     private static readonly WorldNative.Table* Table = Create();
     internal static int Finds, Places, Lookups;
+    /// <summary>What the world's find answers instead of its creatures (0: them).</summary>
+    internal static int FindRefuses;
+    internal static readonly List<string> Lines = [];
+    /// <summary>Which world of this process runs.</summary>
+    internal static long Session;
 
     private readonly IKilnBackend _saved = Backend.Current;
     private readonly bool _auto = AimCache.AutoStart;
@@ -58,6 +63,9 @@ internal sealed unsafe class AimStepWorld : IDisposable
         AimCache.Reset();
         AimCache.Clock = () => Now;
         Entities[Caster] = new WorldPosition(0, 0, 0);
+        FindRefuses = 0;
+        Session = 1;
+        Lines.Clear();
         ResetCounts();
     }
 
@@ -93,6 +101,7 @@ internal sealed unsafe class AimStepWorld : IDisposable
     /// <summary>One player standing at the origin; the view meets nothing, every range has ground below its end.</summary>
     internal static AimReads Reads { get; } = new(
         static () => true,
+        static () => Session,
         static () => People,
         static _ => Camera,
         static _ => new WorldPosition(0, 0, 0),
@@ -144,6 +153,7 @@ internal sealed unsafe class AimStepWorld : IDisposable
     private static int Find(uint hash, uint* into, uint capacity, uint* count)
     {
         Finds++;
+        if (FindRefuses != 0) return FindRefuses;
         if (hash != _faction) return WorldNative.NotFound;
         *count = (uint)Entities.Count;
         if (capacity < Entities.Count) return WorldNative.BufferTooSmall;

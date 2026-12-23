@@ -216,9 +216,13 @@ internal sealed class AimScan(long lookMs)
     private uint[] _ids = [];
     private WorldPosition[] _at = [];
     private int _count;
-    private bool _looked;
+    private bool _looked;  // a look that found someone: one that failed or found nobody is not kept
     private long _lookedMs;
     private ulong _lookedStep;
+
+    /// <summary>How many looks were made, and how many the last one found (what the aim cache says it costs).</summary>
+    internal int Looks { get; private set; }
+    internal int Seen => _count;
 
     /// <summary>The creatures that may meet the ray from <paramref name="start"/> along <paramref name="dir"/> (unit) within
     /// <paramref name="length"/>, but not <paramref name="self"/>, each where it stands now; one that is gone since the last
@@ -253,8 +257,9 @@ internal sealed class AimScan(long lookMs)
         }
         catch (Exception ex) when (ex is InvalidOperationException or KilnUnavailableException)
         {
-            _near.Clear();  // no world, not its thread: asked again at the next look
+            _near.Clear();  // no world, not its thread: asked again at the next call
             _count = 0;
+            _looked = false;
         }
         return _near;
     }
@@ -270,10 +275,12 @@ internal sealed class AimScan(long lookMs)
         return dx * dx + dy * dy + dz * dz <= Reach * Reach;
     }
 
-    // who has a Faction, and where each stands now
+    // who has a Faction, and where each stands now. Nobody at all is no answer to keep: whoever looks has a Faction too, so
+    // the world was not ready (its first steps), and until the next look every view would pass through its creatures
     private void Look(long now)
     {
-        _looked = true;
+        Looks++;
+        _looked = false;
         _lookedMs = now;
         _count = 0;
         if (!World.Available) return;
@@ -285,9 +292,10 @@ internal sealed class AimScan(long lookMs)
                 _ids[_count] = _ids[i];
                 _at[_count++] = p;
             }
+        _looked = _count > 0;
     }
 
-    /// <summary>Tests: forget what was seen.</summary>
+    /// <summary>Forget what was seen: another world, whose ids start again.</summary>
     internal void Forget()
     {
         _looked = false;

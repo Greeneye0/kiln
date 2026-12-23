@@ -24,6 +24,7 @@
 //  - a step allocates what the new entries need: its lists are kept from step to step.
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Numerics;
 
 namespace Kiln;
@@ -50,6 +51,7 @@ internal sealed record AimEntry(long Ticks, ulong Step, WorldPosition Chest, flo
 /// players, their cameras and places, and the voxel rays. A test runs a whole step over its own.</summary>
 internal sealed record AimReads(
     Func<bool> Available,
+    Func<long> Session,
     Func<IReadOnlyList<Player>> Players,
     Func<EntityId, PlayerAim?> Aim,
     Func<EntityId, WorldPosition?> Position,
@@ -59,6 +61,7 @@ internal sealed record AimReads(
 {
     internal static readonly AimReads Game = new(
         static () => Kiln.Players.Available,
+        static () => Lifecycle.ServerSession,
         static () => Kiln.Players.All,
         static who => PlayerStates.AimOf(who),
         static who => Kiln.Players.PositionOf(who),
@@ -401,6 +404,8 @@ internal static class AimCache
     private static readonly List<Player> HotPlayers = [], ColdPlayers = [];
     private static readonly HashSet<uint> Live = [], CastNow = [];
     private static readonly List<uint> Gone = [];
+    private static long _session = -1;  // the world the creatures were looked at in
+    private static readonly AimCost Cost = new();
 
     internal static void Refresh(ulong step, bool previousPreComplete, AimReads reads)
     {
@@ -413,6 +418,14 @@ internal static class AimCache
         }
         var now = Now;
         if (Ranges.IsEmpty && PlayerRanges.IsEmpty) return;
+        var session = reads.Session();
+        if (session != _session)
+        {
+            _session = session;
+            AimScan.Cache.Forget();
+            Cost.Start();
+        }
+        var began = Cost.Told ? 0 : Stopwatch.GetTimestamp();
         var next = new Dictionary<uint, AimEntry>(_entries);
         var rays = 0;
         // A surface needs at most one probe instead of a range endpoint. Only the checked ring
@@ -439,6 +452,7 @@ internal static class AimCache
             FirstBody = (who, start, direction, length) =>
                 AimEntities.Along(who, start, direction, length, AimScan.Cache.Near(who, start, direction, length, now, step)),
         };
+        if (!Cost.Told) queries = Cost.Timed(queries);
         for (var i = 0; i < turn; i++)
         {
             var who = HotPlayers[(first + i) % HotPlayers.Count];
@@ -448,7 +462,7 @@ internal static class AimCache
         _hot = after;
         for (var i = 0; i < ColdPerStep && ColdPlayers.Count > 0 && rays + 1 + MaxPlayerRanges + (zones ? 1 : 0) <= RaysPerStep; i++)
         {
-            var who = ColdPlayers[_cold++ % ColdPlayers.Count];
+            var who = ColdPlayers[(int)((uint)_cold++ % (uint)ColdPlayers.Count)];
             rays += Cast(who, RangesFor(who.Entity.Value), now, step, next, queries, zones, reads);
             CastNow.Add(who.Entity.Value);
             if (ColdPlayers.Count == 1) break;
@@ -472,6 +486,7 @@ internal static class AimCache
             if (now - kv.Value > 10 * HotMs) Hot.TryRemove(kv.Key, out _);
         _entries = next;
         if (zones) _zoneEntries = next;
+        if (!Cost.Told) Cost.Step(Stopwatch.GetTimestamp() - began);
     }
 
     // A player waiting for a turn keeps the previous sample only while it is still usable.
@@ -575,6 +590,7 @@ internal static class AimCache
         _demand = false;
         _off = false;
         _cold = _hot = 0;
+        _session = -1;
     }
 
     /// <summary>Tests: put an entry in.</summary>
