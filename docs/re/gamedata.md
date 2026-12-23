@@ -427,13 +427,21 @@ serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not
   map at that limit; Kiln writes its entries itself and grows it itself, between two steps of that world.
 - **When.** Only when a sequence does not fit: `ensure_seq` then asks for room for every definition and animation this
   world does not hold yet. Outside Kiln's `Pre` of that world the sequence is `waiting` (no failed try is counted) and the
-  next `Pre` tries it again, player animations included. The programs that read the map all run inside a step.
+  next `Pre` tries it again, player animations included.
+- **Who reads it** **[dis]** (server 27410843, client 27410447). The registry's find gives back the stored resource
+  pointer, never a place in the arrays. Every caller of it that is itself called ends in an ECS program (49 on the
+  server, 55 on the client), and each of those declares `ActionSequenceRegistry`: they run inside a step, and the step
+  waits for its tasks before it returns. No function on the way has its address taken in code (no callback). Client
+  prediction uses the client world's own registry object, by pointer. So nothing reads the map during `Pre`.
+- **Who writes it** **[dis]**. Only the registry's loader (the server's frame; on the client three app states and the
+  hosted game's server thread, as for the perk registry). It reads the map's header again for every insert, and that
+  insert grows the map at its limit with the header's own allocator, so it carries on from a map Kiln has grown.
 - **Checks before a growth,** on top of the perk room's: the singleton `ActionSequenceRegistry` + `seqreg.map` is the
   map Kiln found by its contents, its limit is half its slots, its three array allocators are the registry's. A failed
   check, create or copy leaves the game's map, is not tried again in that world, and the refusal says why. So does the
   player's `expandedRoom: false`.
-- **Teardown.** Nothing to put back: the new arrays come from the registry's own allocator, so the game frees them with
-  the world as it does its own.
+- **Teardown.** Nothing to put back: the new arrays come from the registry's own allocator, and the registry's destructor
+  hands registry+`seqreg.map` to the same destroy, which frees through the allocators in that header **[dis]**.
 - **An id held by another sequence** is refused in the grown map as in the game's own.
 - **Joining.** A player whose Kiln cannot grow the map meets the game's room: each definition past it fails in their
   game with that reason (their `kiln.log`), and the join is refused where a failed content state refuses one (a server

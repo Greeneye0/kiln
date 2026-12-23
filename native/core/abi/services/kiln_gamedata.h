@@ -163,9 +163,11 @@ typedef struct KilnGamedataApi {
     /* ---- the room left for creatures: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size ---- */
     /* One of the two tables a creature takes places in, in the running world. section KILN_GD_TEMPLATES: the template table
      * (one place per template definition). KILN_GD_SEQUENCES: the ids of the action sequences (the ActionSequenceRegistry's
-     * map; a creature with a body of its own takes several). capacity is the table's own room as this game build has it
-     * (13,000 templates so far; half the sequence map's slots), game_used the game's own, kiln_used what mods Kiln runs
-     * added, reserved what other loaders added (EML, ShroudForge); capacity minus the three is what is left. Process scope.
+     * map; a creature with a body of its own takes several). capacity is the room of the table this world has: 13,000 templates
+     * in the game's, 16,384 in Kiln's larger one; half the sequence map's slots, or what the map can grow to where Kiln grows
+     * it (both since 0.2.0-dev.33.29; KILN_CAPACITY_EXPANDED: this world has the larger table, or a map that has grown).
+     * game_used the game's own, kiln_used what mods Kiln runs added, reserved what other loaders added (EML, ShroudForge);
+     * capacity minus the three is what is left. Process scope.
      * readiness NOT_READY until a world's table was counted and between worlds;
      * UNKNOWN_EXTERNAL when another loader changed the game's data and kept no record, so the game's own cannot be told
      * apart (the four counts are 0 then: nothing is guessed). A snapshot, taken again when the table's count changes: never a
