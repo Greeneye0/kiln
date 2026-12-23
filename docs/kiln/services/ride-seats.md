@@ -113,13 +113,17 @@ a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the 
 that leaves its player stuck in the saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at
 the game's speed, the glider works, and there is no fall damage until they stand, swim or hang on something.
 
-**Obstacles.** A creature that hits a wall or a hillside keeps its order and may stay there. Compare `Velocity` with
-`CommandedVelocity` in the reading and steer away when they differ for a while.
+**Obstacles.** The game stops the creature at a wall, a hillside or a cave's roof and lets it slide along. It keeps its order
+and may stay there. `FlightReading.Contact` says what it hit, how fast, and which way the surface faces. Kiln does nothing
+with that: a bounce, a crash or damage is your mod's. See
+[what a flying creature collides with](creature-control.md#what-a-flying-creature-collides-with).
 
 **Ceilings.** The game moves only the creature's collider and doesn't check a seated rider against the world, on the ground
-neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. Kiln adds no check of its
-own. When it matters, make the collider as high as the rider's head: `MovementColliderConfig.height` of the creature, which
-is `size.height` of a body in a block. The creature then no longer fits under a low door on foot.
+neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. In the air, give the flight a
+body that holds the rider: `FlightTakeOff.Body`. It counts only while the creature flies, so on foot it still fits through
+its doors. To hold the rider on the ground too, make the collider itself as high as their head:
+`MovementColliderConfig.height` of the creature, which is `size.height` of a body in a block. The creature then no longer
+fits under a low door on foot.
 
 ```csharp
 using System.Numerics;
@@ -144,6 +148,32 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
 }
 
 private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
+```
+
+A flight whose body holds the rider, and a hit read from it:
+
+```csharp
+using System.Numerics;
+
+private const float HardHit = 12;   // m/s into the surface
+private ulong _lastHit;
+
+private static FlightTakeOff WithRoomForTheRider() => new()
+{
+    Mode = FlightMode.Momentum,
+    Style = TakeOffStyle.Running,
+    // From 1 to 3 m above the feet, half a metre thick all around, a little ahead of them. It turns with the creature.
+    Body = new FlightBody(new Vector3(0, 1.5f, 0.1f), new Vector3(0, 2.5f, 0.1f), 0.5f),
+};
+
+// Call it once a server step. What a hit means is up to the mod: this one asks only for hard ones.
+private bool HitHard(RideSessionId ride)
+{
+    if (!Capabilities.Is("creature_control.flight.ridden")) return false;
+    if (RideSeats.ReadFlight(ride).Contact is not { } hit || hit.Step == _lastHit) return false;
+    _lastHit = hit.Step;
+    return hit.ImpactSpeed >= HardHit && hit.Kind != FlightContactKind.Player;
+}
 ```
 
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by

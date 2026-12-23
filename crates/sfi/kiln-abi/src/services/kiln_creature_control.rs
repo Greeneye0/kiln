@@ -53,6 +53,13 @@ pub const KILN_CREATURE_CONTROL_SERVICE: &[u8] = b"kiln.creature_control\0";
 pub const KILN_CREATURE_CONTROL_VERSION: u32 = 1;
 pub const KILN_FLIGHT_ACCEPTED: i32 = 0;
 pub const KILN_FLIGHT_AIRBORNE: i32 = 2;
+pub const KILN_FLIGHT_CONTACT_BUILDING: i32 = 2;
+pub const KILN_FLIGHT_CONTACT_CREATURE: i32 = 4;
+pub const KILN_FLIGHT_CONTACT_PLAYER: i32 = 5;
+pub const KILN_FLIGHT_CONTACT_POSITION: i32 = 1;
+pub const KILN_FLIGHT_CONTACT_PROP: i32 = 3;
+pub const KILN_FLIGHT_CONTACT_TERRAIN: i32 = 1;
+pub const KILN_FLIGHT_CONTACT_UNKNOWN: i32 = 0;
 pub const KILN_FLIGHT_FALLING: i32 = 6;
 pub const KILN_FLIGHT_GROUNDED: i32 = 0;
 pub const KILN_FLIGHT_GROUND_FOUND: i32 = 1;
@@ -67,6 +74,8 @@ pub const KILN_FLIGHT_MOMENTUM_DEFAULTS: i32 = 2;
 pub const KILN_FLIGHT_NOT_READY: i32 = 4;
 pub const KILN_FLIGHT_NOT_STARTED: i32 = 5;
 pub const KILN_FLIGHT_NO_AUTHORITY: i32 = 2;
+pub const KILN_FLIGHT_READING_BODY: i32 = 4;
+pub const KILN_FLIGHT_READING_CONTACT: i32 = 8;
 pub const KILN_FLIGHT_READING_LOOK_ONLY: i32 = -2147483648;
 pub const KILN_FLIGHT_READING_PROFILE: i32 = 2;
 pub const KILN_FLIGHT_READING_VELOCITY_ORDER: i32 = 1;
@@ -99,6 +108,7 @@ pub const KILN_LANDING_WATER: i32 = 8;
 pub const KILN_LAND_AT_SITE: i32 = 1;
 pub const KILN_LAND_RUNNING: i32 = 1;
 pub const KILN_LAND_SETTLE: i32 = 0;
+pub const KILN_TAKE_OFF_BODY: i32 = 2;
 pub const KILN_TAKE_OFF_LIFT: i32 = 0;
 pub const KILN_TAKE_OFF_PROFILE: i32 = 1;
 pub const KILN_TAKE_OFF_RUNNING: i32 = 1;
@@ -219,12 +229,35 @@ pub struct KilnFlightState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnFlightBody {
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub radius: f32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightContact {
+    pub step: u64,
+    pub position: KilnVec3,
+    pub entity: KilnEntity,
+    pub kind: u32,
+    pub flags: u32,
+    pub normal: [f32; 3],
+    pub before: [f32; 3],
+    pub after: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnFlightTakeOff {
     pub size: u32,
     pub style: u32,
     pub flags: u32,
     pub reserved: u32,
     pub profile: KilnFlightProfile,
+    pub body: KilnFlightBody,
 }
 
 #[repr(C)]
@@ -283,6 +316,8 @@ pub struct KilnFlightReading {
     pub landing_broken: u32,
     pub reserved: u32,
     pub attitude: [f32; 4],
+    pub body: KilnFlightBody,
+    pub contact: KilnFlightContact,
 }
 
 #[repr(C)]

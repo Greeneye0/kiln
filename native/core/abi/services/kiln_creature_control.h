@@ -245,7 +245,10 @@ enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1 };
 
 /* What of an order counts beside its required fields: KilnFlightTakeOff.flags, KilnFlightVelocity.flags and
  * KilnFlightLanding.flags. */
-enum { KILN_TAKE_OFF_PROFILE = 1u << 0 };        /* profile's limits are set, else the defaults for its mode */
+enum {
+    KILN_TAKE_OFF_PROFILE = 1u << 0, /* profile's limits are set, else the defaults for its mode */
+    KILN_TAKE_OFF_BODY = 1u << 1,    /* body is set, else the creature flies with the shape it has on foot */
+};
 enum { KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0 }; /* attitude is set, else the body levels out */
 enum { KILN_LAND_AT_SITE = 1u << 0 };            /* site is set, else right below */
 
@@ -269,10 +272,49 @@ enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT
 enum {
     KILN_FLIGHT_READING_VELOCITY_ORDER = 1u << 0, /* the last order was a velocity */
     KILN_FLIGHT_READING_PROFILE = 1u << 1,        /* mode and profile are set: a flight is in force */
+    KILN_FLIGHT_READING_BODY = 1u << 2,           /* body is set: what this flight collides with in the air */
+    KILN_FLIGHT_READING_CONTACT = 1u << 3,        /* contact is set: it hit something since the take-off */
     /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. The flight
      * keeps the rules it has, no landing answer is prepared for it, and a body the engine flies isn't watched. */
     KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
 };
+
+/* What a creature collides with while it flies: one capsule, in metres from the creature's origin between its feet, in its
+ * own space (+X right, +Y up, +Z forward; not scaled with the creature). from and to are the ends of its axis, so it reaches
+ * `radius` beyond them. It turns with the creature, nose and roll included, about the origin. Every value finite, radius
+ * 0.05 to 8, each coordinate at most 16 from 0, else KILN_ERR_INVALID_ARGUMENT.
+ * It counts from the first step in the air to the last under this flight. On the ground, and after the flight's end, the
+ * creature has its usual shape again. Ground right below its feet holds a flying creature up whatever its body. */
+typedef struct KilnFlightBody {
+    float from[3], to[3];
+    float radius;
+    uint32_t reserved;
+} KilnFlightBody;
+
+/* KilnFlightContact.kind. UNKNOWN: the game does not say, or not on this build. A later Kiln may add numbers. */
+enum {
+    KILN_FLIGHT_CONTACT_UNKNOWN = 0,
+    KILN_FLIGHT_CONTACT_TERRAIN = 1,  /* ground and rock */
+    KILN_FLIGHT_CONTACT_BUILDING = 2, /* building blocks, a player's or the world's own */
+    KILN_FLIGHT_CONTACT_PROP = 3,     /* an entity that doesn't move by itself */
+    KILN_FLIGHT_CONTACT_CREATURE = 4,
+    KILN_FLIGHT_CONTACT_PLAYER = 5,
+};
+
+/* KilnFlightContact.flags */
+enum { KILN_FLIGHT_CONTACT_POSITION = 1u << 0 }; /* position is set */
+
+/* The last thing a flying creature hit. A contact is a step in which the game stopped or turned the creature's movement at
+ * something; a graze that costs less than a tenth of the step's way is none. Of several in one step the hardest counts. */
+typedef struct KilnFlightContact {
+    uint64_t step;     /* the server step it happened in */
+    KilnVec3 position; /* where they touched, with KILN_FLIGHT_CONTACT_POSITION */
+    KilnEntity entity; /* what it hit: 0 for terrain and building blocks, and with kind UNKNOWN */
+    uint32_t kind, flags;
+    float normal[3];   /* of the surface, away from it, length 1: y above 0 is a floor or slope, below 0 a ceiling */
+    float before[3];   /* m/s: the velocity it came with */
+    float after[3];    /* m/s: what the game left of it */
+} KilnFlightContact;
 
 typedef struct KilnFlightTakeOff {
     /* style KILN_TAKE_OFF_LIFT or _RUNNING; flags KILN_TAKE_OFF_PROFILE, without it the body's and the declared defaults
@@ -281,6 +323,9 @@ typedef struct KilnFlightTakeOff {
      * declared ones when both are 0. */
     uint32_t size, style, flags, reserved;
     KilnFlightProfile profile; /* mode always counts */
+    /* With KILN_TAKE_OFF_BODY. A flight in force keeps the body it has. Where a build can't take one
+     * (creature_control.flight.body), the flight goes on without. A size that ends before it is accepted. */
+    KilnFlightBody body;
 } KilnFlightTakeOff;
 
 typedef struct KilnFlightVelocity {
@@ -329,6 +374,11 @@ typedef struct KilnFlightReading {
     uint32_t landing_broken;
     uint32_t reserved;
     float attitude[4]; /* x, y, z, w: the body's whole rotation as measured; all zero when nothing was read */
+    /* A size that ends here is accepted. Then the two below stay out, with their flags. */
+    KilnFlightBody body;       /* with KILN_FLIGHT_READING_BODY */
+    /* With KILN_FLIGHT_READING_CONTACT: the last one since the take-off. The first read of a flight that isn't LOOK_ONLY
+     * starts the watch for it. */
+    KilnFlightContact contact;
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {
@@ -454,12 +504,16 @@ static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(K
               sizeof(KilnCreatureControlApi) == 200);
 static_assert(sizeof(KilnFlightAuthority) == 40 && offsetof(KilnFlightProfile, deceleration_mps2) == 24 && sizeof(KilnFlightProfile) == 32 &&
               sizeof(KilnFlightCommand) == 72 && sizeof(KilnFlightState) == 40);
-static_assert(sizeof(KilnFlightTakeOff) == 48 && offsetof(KilnFlightTakeOff, profile) == 16 && sizeof(KilnFlightVelocity) == 88 &&
+static_assert(sizeof(KilnFlightBody) == 32 && sizeof(KilnFlightContact) == 80 && offsetof(KilnFlightContact, position) == 8 &&
+              offsetof(KilnFlightContact, entity) == 32 && offsetof(KilnFlightContact, normal) == 44);
+static_assert(sizeof(KilnFlightTakeOff) == 80 && offsetof(KilnFlightTakeOff, profile) == 16 && offsetof(KilnFlightTakeOff, body) == 48 &&
+              sizeof(KilnFlightVelocity) == 88 &&
               offsetof(KilnFlightVelocity, authority) == 8 && offsetof(KilnFlightVelocity, velocity_x) == 48 &&
               offsetof(KilnFlightVelocity, attitude) == 72 && sizeof(KilnFlightLanding) == 40 && offsetof(KilnFlightLanding, site) == 16 &&
-              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 176 &&
+              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 288 &&
               offsetof(KilnFlightReading, step) == 16 && offsetof(KilnFlightReading, velocity) == 32 &&
               offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104 &&
-              offsetof(KilnFlightReading, landing_broken) == 152 && offsetof(KilnFlightReading, attitude) == 160);
+              offsetof(KilnFlightReading, landing_broken) == 152 && offsetof(KilnFlightReading, attitude) == 160 &&
+              offsetof(KilnFlightReading, body) == 176 && offsetof(KilnFlightReading, contact) == 208);
 #endif
 #endif
