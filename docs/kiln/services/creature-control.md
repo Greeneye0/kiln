@@ -321,6 +321,8 @@ lease taken through `CreatureControl` or a ride: the lease, the body, the phase 
 broken off. It is watch-only. `Falling` is a new phase: the creature is off the ground without flying (knocked out of
 the air, or a touchdown over an edge) and ends up `Grounded` or `Airborne`. Only `ReadFlight`, rides and the event report
 it; `InspectFlight` keeps saying `LostAuthority` there.
+A creature that swims or dives is `Grounded` too, also when it slides into the water after a landing at a run: it doesn't
+have to stand there first, and your ground orders count again at once.
 
 **A creature that isn't ready for gameplay keeps its flight.** The game takes that word back while the terrain or the scene
 around the creature isn't loaded, for example when the players near it are suddenly far away. It holds the creature in its

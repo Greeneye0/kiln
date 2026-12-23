@@ -159,6 +159,7 @@ int64_t storage_offset = -1;
 KilnHandle program = 0;
 int32_t input_slot = -1;
 uint32_t input_hash = 0, actor_hash = 0, velocity_hash = 0, flying_hash = 0, dynamic_hash = 0;
+uint32_t locomotion_hash = 0;  // 0: a body in the water can't be told from one that falls
 GroundLayout input_layout{};
 namespace flying = kiln::gate::functions::creatureFlight::flyingStep;
 using ActiveTap = flying::tap_activeVelocityStore;
@@ -265,9 +266,21 @@ bool actor_flags(KilnEntity entity, uint64_t* flags) {
     return true;
 }
 
+// The game's own word for a body that swims or dives. It never raises the grounded flag there: the water holds the body,
+// and a flight that ended in it is over as on the ground.
+bool in_water(KilnEntity entity) {
+    if (!locomotion_hash) return false;
+    uint32_t n = 0;
+    const auto* moves = static_cast<const uint8_t*>(world->component(entity, locomotion_hash, &n));
+    if (!moves || n <= g_layout.locomotion_state) return false;
+    const uint8_t state = moves[g_layout.locomotion_state];
+    return state == g_layout.swimming || state == g_layout.diving;
+}
+
+// On the ground or in the water.
 bool standing(KilnEntity entity) {
     uint64_t flags = 0;
-    return actor_flags(entity, &flags) && (flags & kGrounded) && !(flags & kFlying);
+    return actor_flags(entity, &flags) && !(flags & kFlying) && ((flags & kGrounded) || in_water(entity));
 }
 
 enum class Body : uint8_t { Gone, Dead, NotReady, Ready };
@@ -797,7 +810,7 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
             land.active = land.stop_sent = false;
             f.phase = FlightPhase::Grounded;
         } else if (sim_ns >= land.stop_sent_ns && sim_ns - land.stop_sent_ns >= 2 * kRunPatience) {
-            abandon_landing(f, KILN_LANDING_NO_GROUND);  // into water or down a shaft: that is a fall
+            abandon_landing(f, KILN_LANDING_NO_GROUND);  // down a shaft: that is a fall
             f.phase = FlightPhase::Falling;
         }
         return {};  // the ground gone after the stop: it falls on, still landing, until it touches
@@ -1139,10 +1152,9 @@ void note_in_air() {
     for (auto it = noted_in_air.begin(); it != noted_in_air.end();) {
         uint32_t incarnation = 0;
         const auto rc = ledger->current(it->first, &incarnation);
-        uint64_t flags = 0;
         if (rc == KILN_ERR_NOT_FOUND || (rc == KILN_OK && incarnation != it->second)) {
             it = noted_in_air.erase(it);
-        } else if (rc == KILN_OK && actor_flags(it->first, &flags) && (flags & kGrounded) && !(flags & kFlying)) {
+        } else if (rc == KILN_OK && standing(it->first)) {
             airborne->set(it->first, incarnation, 0);
             it = noted_in_air.erase(it);
         } else {
@@ -1342,7 +1354,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
 }  // namespace
 
 bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, bool entry_layout,
-                     bool run_layout, bool attitude_layout, std::string* why) {
+                     bool run_layout, bool attitude_layout, bool water_layout, std::string* why) {
     static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: kiln.types keen::ecs::StartFlyingEvent/StopFlyingEvent/EnterFlyingStateEvent size and targetId offset (types_guard.h rows checked before registration)
     if (registered) {
         *why = "flight already registered";
@@ -1392,6 +1404,7 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
     velocity_hash = world->component_hash(str("Velocity"));
     flying_hash = world->component_hash(str("Flying"));
     dynamic_hash = world->component_hash(str("DynamicFlying"));
+    locomotion_hash = water_layout ? world->component_hash(str("DynamicLocomotion")) : 0;
     collider_hash = world->component_hash(str("MovementCollider"));
     if (!input_hash || !actor_hash || !velocity_hash || !flying_hash || !dynamic_hash || !collider_hash) {
         *why = "flight needs actor, actor input, velocity, flying and movement collider components";
@@ -1614,12 +1627,14 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 continue;
             }
             const bool flying = (flags & kFlying) != 0, grounded = (flags & kGrounded) != 0;
+            // What ends a landing or a fall. A take-off asks for the ground itself.
+            const bool down = grounded || (f.newer && !flying && in_water(f.authority.body.entity));
             if (f.phase == FlightPhase::Falling) {
                 if (flying) {  // knocked down and up again: the engine flies it, the stores are witnessed anew
                     f.phase = FlightPhase::Airborne;
                     f.stores = {};
                 } else {
-                    if (grounded && !action) f.phase = FlightPhase::Grounded;
+                    if (down && !action) f.phase = FlightPhase::Grounded;
                     continue;
                 }
             }
@@ -1665,7 +1680,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             if (f.landing.active && f.waits) {
                 hold_landing(f.landing, passed);
             } else if (f.landing.active) {
-                const auto update = update_landing(f, sim_ns, flying, grounded, action, dt, actual);
+                const auto update = update_landing(f, sim_ns, flying, down, action, dt, actual);
                 if (controlled || f.landing.running) { move = update.move; stop = update.stop; }
             } else {
                 // A take-off at a run waits for no action: flying is flying.
@@ -2266,7 +2281,7 @@ void flight_reset_for_test() {
     storage_offset = -1;
     program = 0;
     input_slot = -1;
-    input_hash = actor_hash = velocity_hash = flying_hash = dynamic_hash = 0;
+    input_hash = actor_hash = velocity_hash = flying_hash = dynamic_hash = locomotion_hash = 0;
     movement_hash = collider_config_hash = collider_hash = transform_hash = slope_hash = 0;
     input_layout = {};
     registered = false;

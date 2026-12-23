@@ -34,7 +34,7 @@
         }
       ],
       "evidence": [
-        "native/services/creature_control/types_guard.h:40-70"
+        "native/services/creature_control/types_guard.h:41-71"
       ],
       "confidence": "guess",
       "note": "the skeleton found no code line naming this row; it may be a stale alias of kiln.creature_control"
@@ -84,7 +84,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_creature_control.h:1-12",
-        "native/services/creature_control/types_guard.h:40-70",
+        "native/services/creature_control/types_guard.h:41-71",
         "native/services/creature_control/control.cpp:315-345"
       ],
       "confidence": "checked",

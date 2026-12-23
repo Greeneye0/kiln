@@ -162,12 +162,14 @@ struct FakeEntity {
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
     bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
+    uint8_t moves = 0;                // DynamicLocomotion.state: 2 falling, 9 swimming, 10 diving
 
     std::vector<uint8_t> steering_bytes;
     std::array<uint8_t, 456> input_bytes{};
     std::array<uint8_t, 0xc00> actor_bytes{};
     std::array<uint8_t, 176> flying_bytes{};
     std::array<uint8_t, 32> dynamic_bytes{};
+    std::array<uint8_t, 456> locomotion_bytes{};
     std::array<uint8_t, 80> movement_bytes{};
     std::array<uint8_t, 96> collider_bytes{};
     std::array<uint8_t, 16> collider_config_bytes{};
@@ -183,6 +185,8 @@ struct FakeEntity {
         flying_bytes.fill(0);
         std::memcpy(flying_bytes.data(), &max_acceleration, sizeof max_acceleration);
         if (touchdown_sequence) flying_bytes[20] = 1;
+
+        locomotion_bytes[g_layout.locomotion_state] = moves;
 
         movement_bytes.fill(0);
         constexpr uint32_t kRunOffset = 8 + 4 * sizeof(float);
@@ -429,6 +433,7 @@ struct Harness {
         if (is_str(name, "CurrentTransform")) return 8;
         if (is_str(name, "ActorInput")) return 9;
         if (is_str(name, "SlopeConfig")) return 10;
+        if (is_str(name, "DynamicLocomotion")) return 11;
         return 0;
     }
     static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
@@ -451,6 +456,7 @@ struct Harness {
             case 9: return ent.input_size ? ret(ent.input_bytes.data(), ent.input_size) : nullptr;
             case 10:
                 return ent.sliding_angle >= 0 ? ret(ent.slope_bytes.data(), static_cast<uint32_t>(ent.slope_bytes.size())) : nullptr;
+            case 11: return ret(ent.locomotion_bytes.data(), static_cast<uint32_t>(ent.locomotion_bytes.size()));
             default: return nullptr;
         }
     }
@@ -830,9 +836,9 @@ struct Harness {
     }
 
     bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true, bool run_ok = true,
-                         bool attitude_ok = true) {
+                         bool attitude_ok = true, bool water_ok = true) {
         std::string why;
-        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, run_ok, attitude_ok, &why);
+        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, run_ok, attitude_ok, water_ok, &why);
     }
 
     FakeEntity& add_entity(KilnEntity e, uint32_t inc = 1) {
@@ -2793,7 +2799,8 @@ void test_ground_program_dependencies() {
     CHECK(!program_register(&world, &why) && !h.program_each);
     CHECK(!ground_program_register(&world, &why) && !h.program_each);
     h.fail_slot = false;
-    world.component_hash = &Harness::world_hash; // no DynamicLocomotion
+    world.component_hash = &Harness::world_hash;
+    h.missing_hash = "DynamicLocomotion";
     CHECK(!ground_program_register(&world, &why) && !h.program_each);
     world.component_hash = [](KilnStr) -> uint32_t { return 1; };
     world.in_program = nullptr;
@@ -4159,6 +4166,116 @@ void test_knocked_down_while_landing() {
     CHECK(s.phase == KILN_FLIGHT_GROUNDED && s.result == KILN_FLIGHT_ACCEPTED);
 }
 
+// A body in the water never stands: a flight that ends there is over as on the ground.
+void test_water_ends_a_flight() {
+    constexpr uint8_t kFalls = 2, kSwims = 9, kDives = 10;
+    const auto touched = [](Harness& h, KilnEntity id) {  // a landing at a run whose stop event is out
+        auto& body = h.add_entity(id);
+        body.position = {0, 0.4f, 0};
+        body.collider_ground_distance = 0;
+        const auto a = flying(h, id, h.hover_profile());
+        CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+        h.tick();
+        CHECK(h.stops() == 1 && h.read(a).phase == KILN_FLIGHT_LANDING);
+        body.actor_flags = kReadyBit;
+        body.moves = kFalls;
+        h.tick(3);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && flight_owns_body(id));
+        return a;
+    };
+    // It touches down at a run and slides into deep water.
+    for (const uint8_t water : {kSwims, kDives}) {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = touched(h, 3400);
+        h.entities.at(3400).moves = water;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3400));  // the ground drive has it again
+        CHECK(h.fly(a, {1, 0, 0}) == KILN_FLIGHT_NOT_STARTED);
+        CHECK(h.air.size() == 2 && h.air[1].in_air == 0);  // and it is no body in the air to a rider who gets off
+        h.tick(60, 10);
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+    }
+    // Knocked out of the air, it falls into water; a clip that still plays on it is waited for, as on the ground.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3401);
+        body.position = {0, 20, 0};
+        const auto a = armed(h, 3401);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        body.actor_flags = kReadyBit;
+        body.moves = kFalls;
+        body.action_active = true;
+        h.tick(5);
+        CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.air.size() == 1);
+        body.moves = kSwims;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_FALLING);
+        body.action_active = false;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && h.inspect(a).phase == KILN_FLIGHT_GROUNDED);
+        CHECK(h.air.size() == 2 && h.air[1].in_air == 0);
+    }
+    // A landing on one place: pushed into the water after the stop, and knocked into it on the way down.
+    for (const bool stopped : {true, false}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3402);
+        body.position = {0, stopped ? 0.2 : 5.0, 0};
+        body.collider_ground_distance = stopped ? 0.0f : 5.0f;
+        const auto a = flying(h, 3402, h.hover_profile());
+        CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+        steered(h, 3402, 8);
+        CHECK(h.land(a).refusal == KILN_LANDING_OK);
+        steered(h, 3402, stopped ? 12 : 1);
+        CHECK(h.stops() == (stopped ? 1u : 0u) && h.read(a).phase == KILN_FLIGHT_LANDING);
+        body.actor_flags = kReadyBit;
+        body.moves = kSwims;
+        h.tick(stopped ? 1 : 2);
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3402));
+    }
+    // A take-off asks for the ground itself: none is sent for a body that swims.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3403);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 0, 0};
+        const auto a = h.authority_of(h.grant_lease(3403));
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        body.actor_flags = kReadyBit;
+        body.moves = kSwims;
+        h.emitted.clear();
+        h.tick(5);
+        CHECK(h.emitted.empty() && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
+    }
+    // Where the game's layout doesn't match, and for a flight of the older calls, water is a fall as before.
+    {
+        Harness h;
+        CHECK(h.register_flight(true, true, true, true, true, false));
+        const auto a = touched(h, 3404);
+        h.entities.at(3404).moves = kSwims;
+        h.tick(30, 10);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        h.tick(40, 10);
+        CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.air.size() == 1);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3405);
+        body.position = {0, 20, 0};
+        const auto a = armed(h, 3405);
+        body.actor_flags = kReadyBit;
+        body.moves = kSwims;
+        h.tick(3);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+    }
+}
+
 // The lines about a flight since the last call.
 std::vector<std::string> flight_lines() {
     std::vector<std::string> out;
@@ -4842,6 +4959,7 @@ int main() {
     test_running_take_off_without_its_event();
     test_over_but_in_the_air();
     test_knocked_down_while_landing();
+    test_water_ends_a_flight();
     test_flight_waits_for_a_body_that_is_not_ready();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();

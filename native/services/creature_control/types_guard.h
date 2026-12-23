@@ -22,6 +22,7 @@ enum class GuardUse : uint8_t {
     FlightEntry = 7,    // the engine's enter event: only the take-off at a run
     FlightRun = 8,      // the body's touchdown sequence: only the landing at a run
     Attitude = 9,       // the body's rotation: only a flight's pitch and roll
+    Water = 10,         // how the body moves: only that a flight is over in the water
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
@@ -88,6 +89,9 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::MovementCollider", "isEnabled", 5, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_isSet", 80, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_value.groundDistance", 52, 4, GuardUse::Flight},
+    {"keen::ecs::DynamicLocomotion", "state", 0x59, 1, GuardUse::Water, "keen::ecs::LocomotionState"},
+    {"keen::ecs::LocomotionState", "::Swimming", 9, 0, GuardUse::Water},
+    {"keen::ecs::LocomotionState", "::Diving", 10, 0, GuardUse::Water},
     {"keen::ecs::MovementColliderConfig", "width", 0x0, 4, GuardUse::Footprint},
     {"keen::ecs::MovementColliderConfig", "height", 0x4, 4, GuardUse::Footprint},
     {"keen::ecs::PathWalker", "horizontalRadius", 0x38, 4, GuardUse::Footprint},
@@ -105,6 +109,7 @@ struct Layout {
     uint32_t collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
     uint32_t transform_scale = 40, orientation = 24;
     uint32_t step_voxels = 8, step_props = 12, sliding_angle = 4;  // MovementColliderConfig, SlopeConfig
+    uint32_t locomotion_state = 0x59, swimming = 9, diving = 10;   // DynamicLocomotion
 };
 
 struct GuardResult {
@@ -112,7 +117,7 @@ struct GuardResult {
     bool flight_ok = false;
     std::string flight_why;
     bool landing_ok = false, flight_profile_ok = false, flight_entry_ok = false, flight_run_ok = false;
-    bool attitude_ok = false;
+    bool attitude_ok = false, water_ok = false;
     bool jump_ok = false;
     std::string jump_why;
     bool ground_ok = false;     // every Ground path matched
