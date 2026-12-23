@@ -1101,6 +1101,7 @@ alignas(8) uint64_t sums_values[8];
 int32_t hidden_points = 0;  // a mod's own store, added by its hook on the sum: no byte Kiln can see
 uint32_t per_level_now = 2;
 bool spent_fails = false;
+uint8_t carried_amount = 0;  // reward 2's amount in the game's own copy: kiln.assets carries it over inside the sum (0: nothing to carry)
 std::vector<KilnSkillsShadowEntry> shadow_table;
 uint64_t cost_records = 0;
 decltype(G.ui_rebuild) plain_rebuild = nullptr;
@@ -1110,17 +1111,18 @@ void put(uint8_t* at, T v) { std::memcpy(at, &v, sizeof v); }
 uint8_t* tree_node(int i) { return sums_res + 8 + static_cast<size_t>(i) * kNodeSize; }
 // The game's player_skilltree in the step after a change.
 void game_step() {
-    if (sums_ui[kUi_Change] == plan_unlocked[kU_Change]) return;
+    if (sums_ui[kUi_Change] == plan_unlocked[kU_Change]) return;  // it looks at the counts alone
     std::memset(sums_ui, 0, sizeof sums_ui);
     plain_rebuild(sums_ui, plan_unlocked, nullptr);
     sums_ui[kUi_Change] = plan_unlocked[kU_Change];
 }
 void sums_fixture() {
+    session_end();  // nothing kept from an earlier test
     plan_fixture();
     character(0x40, 10);
     entity_1_here = true;
     for (auto& seen : g_seen) seen = SlotSeen{};
-    hidden_points = 0, per_level_now = 2, spent_fails = false, cost_records = 0;
+    hidden_points = 0, per_level_now = 2, spent_fails = false, cost_records = 0, carried_amount = 0;
     shadow_table.clear();
     std::memset(sums_ui, 0, sizeof sums_ui);
     std::memset(sums_tree, 0, sizeof sums_tree);
@@ -1163,6 +1165,7 @@ void sums_fixture() {
     g_balance.initialize({60, 2});
     G.points_total = +[](void* out, void*, void*, uint32_t level, uint32_t) -> void* {
         ++calls.total;
+        if (carried_amount) sums_rewards[0x54] = carried_amount;
         uint32_t total = per_level_now * (level - 1);
         const uint8_t* reward_table = sums_rewards + 0x48;
         for (int r = 0; r < 2; ++r)
@@ -1200,6 +1203,15 @@ void sums_fixture() {
         if (game < 0 || !fs.scope) return game;
         return game + 5 * static_cast<int32_t>(shadow_table.size()) - fs.recorded;  // kiln.skills' own hook on the sum
     };
+}
+void sums_done() {
+    session_end();
+    g_know.clear(), g_know_ok = false;
+    G.know_index = nullptr, F.know_index = false;
+    fake_skills.cost_seq = nullptr;
+    shadow_table.clear();
+    L = Layout{};
+    requests_done();
 }
 std::vector<KilnProgressionEvent> events_since(uint64_t seq) {
     std::vector<KilnProgressionEvent> v(16);
@@ -1297,25 +1309,26 @@ void the_games_sums_run_only_when_something_changed() {
     for (int i = 0; i < 400; ++i) sample(), asks += calls.spent, totals += calls.total;
     CHECK(asks == 10 && totals == 10);
 
-    // Progression.Get on the tick thread: a kept answer, but a change of this very step at once
-    KilnProgression got{};
-    sample();
-    calls = {};
-    CHECK(t_get(1, &got) == KILN_OK && got.points_spent == 18 && calls.none());
+    // a price written now: the sample tells it
     put(tree_node(0) + kN_Cost, uint16_t{1});
-    CHECK(t_get(1, &got) == KILN_OK && got.points_spent == 17 && calls.spent == 1 && calls.total == 0);
     sample();
-    CHECK(calls.none() && only(KILN_PROG_EVENT_SKILLS, 18, 17));  // the sample tells it from the answer kept since
+    CHECK(calls.spent == 1 && calls.total == 0 && only(KILN_PROG_EVENT_SKILLS, 18, 17));
 
-    // a sum that fails is not kept: asked again with every sample until it answers
+    // the nodes' running effects and the version of the client's last request move without a skill changing
+    plan_unlocked[0x404] ^= 1, plan_unlocked[kU_Version] ^= 1;
+    sample();
+    CHECK(calls.none() && quiet());
+
+    // a sum that fails: no answer, asked again after a change or with the slow re-read, not with every sample
     hidden_points = 0, put(tree_node(0) + kN_Cost, uint16_t{2}), spent_fails = true;
     sample();
     CHECK(calls.spent == 1 && quiet() && !(g_snap[1].flags & KILN_PROG_HAS_SKILLS));
     sample();
-    CHECK(calls.spent == 1 && quiet());
+    CHECK(calls.none() && quiet() && !(g_snap[1].flags & KILN_PROG_HAS_SKILLS));
     spent_fails = false;
-    sample();
-    CHECK(calls.spent == 1 && only(KILN_PROG_EVENT_SKILLS, 17, 8));
+    const uint64_t failed_at = step;
+    for (asks = 0; g_seq == seq && step < failed_at + 1000;) sample(), asks += calls.spent;
+    CHECK(step - failed_at <= 320 && asks == 1 && only(KILN_PROG_EVENT_SKILLS, 17, 8));
 
     // the next character on the entity never gets the last one's answers, even with the same bytes
     character(0x80, 99);
@@ -1323,14 +1336,130 @@ void the_games_sums_run_only_when_something_changed() {
     sample();
     CHECK(calls.spent == 1 && calls.total == 1 && quiet() && g_snap[1].points_spent == 11);
     hidden_points = 0;
+    // ... nor does the next world: the same character, the same bytes, and steps that begin again
+    sums_fixture();
+    step = 0;
+    sample();
+    CHECK(calls.spent == 1 && g_snap[1].points_spent == 0);
+    sums_fixture();
+    hidden_points = 7;
+    sample();
+    CHECK(calls.spent == 1 && calls.total == 1 && quiet() && g_snap[1].points_spent == 7);
+    sums_done();
+}
 
-    session_end();
-    g_know.clear(), g_know_ok = false;
-    G.know_index = nullptr, F.know_index = false;
-    fake_skills.cost_seq = nullptr;
-    shadow_table.clear();
-    L = Layout{};
-    requests_done();
+// What a mod reads back in the step in which it changed something is the game's answer now, whichever way it changed it, as
+// before the answers were kept. And only a list the game's masks do not follow is counted on a copy.
+void a_read_somebody_asks_for_is_the_games_answer_now() {
+    sums_fixture();
+    uint64_t step = 0, seq = 0;
+    const auto sample = [&] {
+        calls = {};
+        seq = g_seq;
+        pre(step += 8);
+    };
+    const auto only = [&](uint32_t was, uint32_t is) {
+        const auto ev = events_since(seq);
+        return ev.size() == 1 && ev[0].kind == KILN_PROG_EVENT_SKILLS && ev[0].old_value == was && ev[0].new_value == is;
+    };
+    KilnProgression got{};
+    const auto get = [&] {
+        calls = {};
+        return t_get(1, &got) == KILN_OK && (got.flags & KILN_PROG_HAS_POINTS) && (got.flags & KILN_PROG_HAS_SKILLS);
+    };
+    const uint32_t a = 0xa, b = 0xb;
+    std::memcpy(plan_unlocked + kU_Known, &a, 4), ++plan_unlocked[kU_Change];
+    game_step();
+    sample();
+    CHECK(get() && got.points_spent == 1 && got.points_total == 98 && calls.rebuilt == 0);
+    // points a mod adds in its own hook on the sum
+    hidden_points = 4;
+    CHECK(get() && got.points_spent == 5 && calls.rebuilt == 0);
+    sample();
+    CHECK(calls.none() && only(1, 5));  // and who reads makes the next sample tell it, not the slow re-read
+    // a reward amount another mod wrote into the game's own copy: carried over inside the sum
+    sums_keys[3] = 2, sums_values[3] = 1;
+    CHECK(get() && got.points_total == 101);
+    carried_amount = 9;
+    CHECK(get() && got.points_total == 107);
+    // points per level written into the game's table: Kiln's own copy follows with the next step
+    per_level_now = 3;
+    CHECK(get() && got.points_total == 156);
+    sample();
+    CHECK(g_snap[1].points_total == 156 && g_snap[1].points_per_level == 3);
+    // a price
+    put(tree_node(0) + kN_Cost, uint16_t{3});
+    CHECK(get() && got.points_spent == 7);
+    sample();
+    CHECK(only(5, 7));
+
+    // a node put into the list with its count left alone: the game keeps its old masks, Kiln counts the list
+    std::memcpy(plan_unlocked + kU_Known + 4, &b, 4), plan_unlocked[kU_Levels + 1] = 0x20;
+    game_step();
+    CHECK(sums_ui[0] == 1);
+    CHECK(get() && got.points_spent == 9 && got.nodes == 2 && calls.rebuilt == 1);
+    sample();
+    CHECK(calls.none() && only(7, 9));
+    // the game follows once the count moves: its own masks again
+    ++plan_unlocked[kU_Change];
+    game_step();
+    CHECK(get() && got.points_spent == 9 && got.nodes == 2 && calls.rebuilt == 0 && calls.spent == 1);
+    sample();
+    CHECK(calls.none() && g_seq == seq);
+    // the sample alone sees such an edit too
+    plan_unlocked[kU_Levels + 1] = 0x40;
+    sample();
+    CHECK(calls.spent == 1 && calls.rebuilt == 1 && only(9, 11));
+    plan_unlocked[kU_Levels + 1] = 0x20;  // taken back: list and masks agree again
+    sample();
+    CHECK(calls.spent == 1 && calls.rebuilt == 0 && only(11, 9));
+    // an unlearn taken back puts the node into another slot: the same list
+    std::memset(plan_unlocked + kU_Known + 4, 0, 4), plan_unlocked[kU_Levels + 1] = 0;
+    std::memcpy(plan_unlocked + kU_Known + 28, &b, 4), plan_unlocked[kU_Levels + 7] = 0x20;
+    sample();
+    CHECK(calls.none() && g_seq == seq);
+    // the game derives its masks after an action it did, whatever the count says (docs/re/progression.md section 3): current
+    plan_unlocked[kU_Levels + 7] = 0x40;
+    sums_ui[kUi_Change] = static_cast<uint8_t>(plan_unlocked[kU_Change] + 1);
+    game_step();
+    sample();
+    CHECK(calls.spent == 1 && calls.rebuilt == 0 && only(9, 11));
+
+    // a node the tree does not know: the rebuild says no, once, not with every sample
+    static bool unknown;
+    unknown = true;
+    G.ui_rebuild = +[](void* ui, const void* unlocked, void* tree) { return ++calls.rebuilt, !unknown && plain_rebuild(ui, unlocked, tree); };
+    ++plan_unlocked[kU_Change];
+    sample();
+    CHECK(calls.rebuilt == 1 && calls.spent == 0 && !(g_snap[1].flags & KILN_PROG_HAS_SKILLS) && (g_snap[1].flags & KILN_PROG_HAS_POINTS));
+    int copies = 0;
+    for (int i = 0; i < 80; ++i) sample(), copies += calls.rebuilt;
+    CHECK(copies == 2);  // 640 steps: the slow re-read only
+    unknown = false;
+    CHECK(get() && got.points_spent == 11);  // asked for: tried again at once
+
+    // the masks' component goes away under the player (another archetype), then the list too
+    static bool ui_here, list_here;
+    ui_here = false, list_here = true;
+    world_api.component = +[](KilnEntity e, uint32_t hash, uint32_t* n) -> const void* {
+        if (e != 1) return nullptr;
+        if (hash == H_LEVEL) return *n = kLevelSize, static_cast<const void*>(&level_block);
+        if (hash == H_EXPERIENCE) return *n = kExperienceSize, static_cast<const void*>(&exp_block);
+        if (hash == H_UNLOCKED && list_here) return *n = kUnlockedSize, static_cast<const void*>(plan_unlocked);
+        if (hash == H_UI && ui_here) return *n = kUiSize, static_cast<const void*>(sums_ui);
+        return nullptr;
+    };
+    sample();
+    CHECK(calls.rebuilt == 1 && g_snap[1].points_spent == 11);
+    list_here = false;
+    sample();
+    CHECK(calls.spent == 0 && calls.rebuilt == 0 && !(g_snap[1].flags & KILN_PROG_HAS_SKILLS));
+    // the player leaves: nothing of theirs is asked any more
+    entity_1_here = false;
+    sample();
+    CHECK(calls.none() && g_snap[1].size == 0);
+    entity_1_here = true;
+    sums_done();
 }
 }  // namespace
 // A2 C1: the level and skill paths are gated by players' own features, as on the base (players.progression with
@@ -1396,6 +1525,7 @@ int runtime_tests() {
     level_events_compare_one_character_with_itself();
     a_snapshot_is_its_characters();
     the_games_sums_run_only_when_something_changed();
+    a_read_somebody_asks_for_is_the_games_answer_now();
     g_knowledge_hook.reset();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;

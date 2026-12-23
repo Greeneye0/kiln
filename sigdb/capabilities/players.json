@@ -67,7 +67,7 @@
           "constants": [
             "players/attr.level"
           ],
-          "at": "native/services/players/progression.cpp:1201-1225"
+          "at": "native/services/players/progression.cpp:1246-1270"
         }
       ],
       "evidence": [
@@ -194,7 +194,7 @@
             "players/attr.level",
             "players/attr.xp"
           ],
-          "at": "native/services/players/progression.cpp:1201-1225"
+          "at": "native/services/players/progression.cpp:1246-1270"
         }
       ],
       "api": [
@@ -202,7 +202,7 @@
       ],
       "evidence": [
         "native/services/players/kiln_progression.h:41",
-        "native/services/players/progression.cpp:2034-2078"
+        "native/services/players/progression.cpp:2079-2123"
       ],
       "confidence": "checked"
     },
@@ -848,7 +848,7 @@
             "players/attr.pending",
             "players/attr.need"
           ],
-          "at": "native/services/players/progression.cpp:1201-1225"
+          "at": "native/services/players/progression.cpp:1246-1270"
         }
       ],
       "api": [
@@ -856,9 +856,9 @@
         "Progression.SetLevel"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2034-2038",
-        "native/services/players/progression.cpp:1201-1225",
-        "native/services/players/progression.cpp:910-955"
+        "native/services/players/progression.cpp:2079-2083",
+        "native/services/players/progression.cpp:1246-1270",
+        "native/services/players/progression.cpp:955-1000"
       ],
       "confidence": "checked"
     },
@@ -887,15 +887,15 @@
             "players/event.xp_gained",
             "players/event.xp_gained_size"
           ],
-          "at": "native/services/players/progression.cpp:297"
+          "at": "native/services/players/progression.cpp:298"
         }
       ],
       "api": [
         "Progression"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2057-2060",
-        "native/services/players/progression.cpp:297"
+        "native/services/players/progression.cpp:2102-2105",
+        "native/services/players/progression.cpp:298"
       ],
       "confidence": "checked"
     },
@@ -1017,15 +1017,15 @@
             "players/know.skill_points",
             "players/know.block_stride"
           ],
-          "at": "native/services/players/progression.cpp:288"
+          "at": "native/services/players/progression.cpp:289"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2044-2056",
-        "native/services/players/progression.cpp:288"
+        "native/services/players/progression.cpp:2089-2101",
+        "native/services/players/progression.cpp:289"
       ],
       "confidence": "checked"
     },
@@ -1051,15 +1051,15 @@
             "players/SkillNodeById",
             "players/SkillReachable"
           ],
-          "at": "native/services/players/progression.cpp:248"
+          "at": "native/services/players/progression.cpp:249"
         }
       ],
       "api": [
         "Progression.Skills"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2039-2043",
-        "native/services/players/progression.cpp:248"
+        "native/services/players/progression.cpp:2084-2088",
+        "native/services/players/progression.cpp:249"
       ],
       "confidence": "checked"
     },
@@ -1086,14 +1086,14 @@
         {
           "symbol": "players/KnowledgePoints",
           "mode": "steer",
-          "at": "native/services/players/progression.cpp:337"
+          "at": "native/services/players/progression.cpp:338"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:330-397",
+        "native/services/players/progression.cpp:331-398",
         "sigdb/symbols/server.d/progression.json:119"
       ],
       "confidence": "checked",
@@ -1123,8 +1123,8 @@
       "evidence": [
         "sigdb/symbols/server.d/progression.json:129-135",
         "sigdb/symbols/server.d/progression.json:300-308",
-        "native/services/players/progression.cpp:1503-1559",
-        "native/services/players/progression.cpp:2290-2293"
+        "native/services/players/progression.cpp:1548-1604",
+        "native/services/players/progression.cpp:2337-2340"
       ],
       "confidence": "checked",
       "note": "XPGainedEvent read by the host-only program kiln_players_xp_gained (kiln.world program_events); observe only"
