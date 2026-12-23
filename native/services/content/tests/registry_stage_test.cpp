@@ -318,12 +318,8 @@ void registry_caps(const std::string& dir, const std::string& repo) {
             if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never reads this list");
             else expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_WRONG_SIDE, "client only");
         }
-        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"}) {
-            const Row& row = rows.at(std::string("registry.abilities.costs.") + field);
-            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing &&
-                      row.detail.rfind(std::string("abilities.costs[].") + field + ": no lab round trip of it on this build yet; edits stay refused; ", 0) == 0,
-                  std::string(side) + " abilities.costs." + field + ": not shown to work: " + row.detail);
-        }
+        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"})
+            expect(rows, (std::string("registry.abilities.costs.") + field).c_str(), KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
         for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
     }
 
