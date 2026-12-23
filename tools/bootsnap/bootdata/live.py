@@ -15,6 +15,8 @@ import struct
 import json
 import time
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 # Kinds: the low byte of the reflection record's kind word (gamedata.h, refl.py).
 K_BOOL, K_U8, K_S8, K_U16, K_S16, K_U32, K_S32, K_U64, K_S64, K_F32, K_F64 = range(1, 12)
 K_ENUM, K_BM8, K_BM64, K_TYPEDEF, K_STRUCT, K_ARRAY = 0x0C, 0x0D, 0x10, 0x11, 0x12, 0x13

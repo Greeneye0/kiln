@@ -103,7 +103,8 @@ what it says.
   update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
   Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
-  The cook tools need Python 3.10 or newer. `--check` works without a zstd decoder, as do sound and animation steps
+  The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
+  system. `--check` works without a zstd decoder, as do sound and animation steps
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.

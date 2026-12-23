@@ -27,6 +27,7 @@ import re
 import struct
 from collections import Counter, OrderedDict
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
 from .archive import ContentHash
 from .blob import Decoder
 from .util import fnv1a32, guid_bytes, guid_text

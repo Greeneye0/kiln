@@ -45,6 +45,8 @@ import struct
 import sys
 from array import array
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
+
 BLOCK_EDGE = 8
 BLOCK_CELLS = 512
 MAX_BLOCK_BYTES = 1023          # 10-bit length

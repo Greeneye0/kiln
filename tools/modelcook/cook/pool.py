@@ -25,6 +25,8 @@ import time
 from collections import deque
 from pathlib import Path, PurePosixPath
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from . import places as P
 
 HELPER = Path(__file__).resolve().parent / "helper.py"

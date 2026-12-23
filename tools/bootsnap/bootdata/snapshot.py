@@ -23,6 +23,8 @@ import stat
 import time
 from pathlib import Path
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from .kinds import KINDS, KindError, RESOURCES_MAX, RESOURCE_NODES, VALUES_NOT_STORED, fnv1a32
 
 FORMAT = 1
