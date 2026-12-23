@@ -39,6 +39,7 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 | switch (the toggle control) | chave |
 | Light (a mod, Kiln's flame metaphor) | ativar (flame tooltips: acender / apagar) |
 | delete / remove | excluir / remover |
+| reset a count (the combat tally) | zerar |
 | refresh / update | recarregar / atualizar |
 | reset | redefinir |
 | roll back | voltar versão |
@@ -52,6 +53,11 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 | safe idle | modo seguro ocioso |
 | vanilla | original ("Iniciando o jogo original") |
 | crash | travamento |
+| raid / spawner | invasão / gerador |
+| saved place (spawners, raids, teleports) | lugar (waypoint: ponto de rota) |
+| team | equipe |
+| config (a mod's config file) | arquivo de configuração |
+| lock a setting for players / lock an object in a base | bloquear (bloqueado) / trancar (trancado, tranca) |
 | key binding | atalho |
 | overlay | overlay |
 | upscaler | upscaler |
@@ -59,36 +65,53 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 | graphics readout | painel de desempenho |
 | render scale / preset | escala de renderização / predefinição |
 | admin page | página de admin |
+| XP | EXP |
 | player / survivors | jogador / Sobreviventes |
 | spawn (page, action) | gerar; enemy spawn: surgimento |
-| waypoint | ponto de referência |
+| waypoint | ponto de rota |
 | stamina | vigor |
 | tombstone / grave | lápide / túmulo |
 | loot | saque |
 | respec | redistribuir |
 | Flame / Flame Altar | Chama / Altar da Chama |
-| Shroud | Névoa |
-| Embervale | Embervale |
+| Shroud / Shroud Root | Mortalha / Raiz de Mortalha |
+| Embervale (the place; product names with it stay) | Vale da Brasa |
+| Health | Saúde (an enemy's or boss's health points: pontos de vida) |
+| blueprint | modelo |
+| perk / buff | benefício / vantagem |
+| gem / Gem Forge | joia / Forja de Joias |
+| grappling hook | arpéu |
+| villagers | habitantes locais |
+| Legendary | Legendário |
+| world setting on / off | ligado / desligado |
+| Journal | Diário |
 | crafting station | estação de produção |
 | sign in / sign out | entrar / sair; state: conectado / desconectado |
 | confirm words | limpar, excluir, esquecer, restaurar, trocar, desinstalar |
 
 ## Please check (native speaker)
-- Official Enshrouded pt-BR game terms were not verified: Chama, Altar da Chama, Névoa (Shroud), Sobreviventes,
-  estação de produção, vigor, lápide, túmulo, Projetos (blueprints), Encaixe de gema, bancada, Jornada, mochila,
-  planar / planador (glider). Please swap in the game's own words where they differ.
+- Game words (things of the game, the world settings and their choices) are the ones of the game's own pt-BR texts. Not found
+  there, and so still a translator's choice: "respec" (redistribuir), "server characters" (personagens) and the Flame Altar's
+  abandon and reclaim (abandonar, retomar).
+- World settings carry the game's names even where the launcher's English says it another way: Random enemy spawns
+  "Quantidade de inimigos", Simultaneous attackers "Ataques simultâneos de inimigos", Threat bonus "Frequência de ataque de
+  inimigos", Starving debuff "Modo inanição", Hunger to starving "Tempo até estar faminto", On death "Inventário perdido ao
+  morrer", Resource drops "Quantidade de espólios", Perk cost "Custo de aprimoramento de arma", Perk recycling refund
+  "Rendimento da reciclagem de aprimoramento de equipamento", Curse strength "Chance de maldição", Startling a tame
+  "Repercussão do susto na domesticação". Which game name belongs to which setting was judged from what the setting does:
+  compare with the game's own server settings screen.
+- The glossary above is what the launcher's texts use. Kiln's in-game texts (`runtime/locales/pt-BR.json`) still have some
+  earlier words ("Névoa" for the Shroud, "Projetos" for blueprints, "gema", "Jornada").
 - "Runtime" (nav tab and the Kiln runtime) and "loader" are kept as English loanwords; "Saves", "Logs", "Mods",
-  "Backups", "modpack", "template", "perks", "cheats", "single-player", "co-op", "host" too. Say if a Portuguese word reads better.
+  "Backups", "modpack", "template", "cheats", "single-player", "co-op", "host" too. Say if a Portuguese word reads better.
 - "chave" for the on/off switch control: could be "interruptor" or just "botão".
 - "deu passagem" for "stepped aside" (another loader takes over): alternative "ficou de lado". "passagem de início"
   (ShroudForge's startup pass) sits close to it and is awkward.
 - "processar" for "cook" (Kiln makes a mod's models, animations and sounds from the game).
 - "modo seguro ocioso" for "safe idle".
 - "painel de desempenho" for the graphics readout (it shows frame times and the upscaler in use).
-- "Fog of war" is "névoa de guerra", near "Névoa" (Shroud); "a névoa da Névoa" in `admin.*flameLevelFogRemovalHint` is awkward.
 - Compass letters on the admin map are Brazilian: N, S, L (east), O (west), NE, NO, SE, SO.
 - "Gerar" for the server Spawn page; players may just say "spawn".
-- "ponto de referência" for waypoint is long; "waypoint" may suit players better.
 - Game `catalog.check.type`: `kind.*` values carry an article ("um número") to fit "{setting} aceita {type}, não {given}".
 - Game `sf.other_side` style texts assume `{sides}` is masculine ("só no cliente").
 - `admin.spawn.removeNone`: English has a double space (probably an empty `{n}`); written with one.
@@ -103,7 +126,7 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 - Nexus: Endorsements "Endossos", Most endorsed "Mais endossados".
 - Tester (Discord role) "Testador", Volunteer "Ser testador"; News "Novidades".
 - Keys: Unbind "Desatribuir" (maybe "Remover tecla"); Bindings "Atalhos"; profiling "Medir desempenho".
-- Talents: Buff "bônus", Refund "Reembolsar". Gem Forge "Forja de Gemas". Guided checks "Verificações guiadas"
+- Talents (in the game): Buff "bônus", Refund "Reembolsar". Gem Forge "Forja de Joias". Guided checks "Verificações guiadas"
   (PASSOU / FALHOU / PULADA); achievement guard "Proteção de conquistas".
 - Server list placeholder "Ember Isles" became "Ilhas de Brasa". Game look: "Visual clássico do Kiln (brasa)".
 - Network in/out: "recebidas/enviadas"; `clients.col_frames` "Quadros receb./env.".
@@ -113,7 +136,8 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 - English typos left out: `servers.head.stoppedKiln` / `head.stopped` have a space before a comma.
 
 ## Labels over about 130% of English
-- admin: "Salvar ponto de referência", "Pontos de referência", "Nível da Chama que remove a névoa".
+- admin: "Salvar ponto de rota", "Nível da Chama para remover a Mortalha", "Ocorrências climáticas severas", "Velocidade de produção da oficina",
+  "Rendimento da reciclagem de aprimoramento de equipamento", "Frequência de ataque de inimigos", "Inventário perdido ao morrer".
 - game: "Só o que já encontrei", "Mostrar o painel de desempenho", "O QUE ELE ESPERA", "CHAVE E CONFIGURAÇÕES" (about 120-140%).
 - launcher: "Estatísticas de tick" (Tick stats), "Configurações de mods" (server nav Configs, to tell it from Settings),
   "Ativar mostrados ({count})" / "Desativar mostrados ({count})" (Shown on/off), "Ordem de carregamento" (Load order),
