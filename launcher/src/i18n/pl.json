@@ -5485,6 +5485,7 @@
         "frameCap": "Limit klatek i ustawienia DLSS z Kiln ustępują; odczyt nadal działa.",
         "frameCapUpscaler": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują; odczyt nadal działa.",
         "overlay": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują, podobnie nakładka Kiln: odczyt widać tylko wtedy, gdy włączone jest „Mimo to rysuj nakładkę Kiln”.",
+        "overlayFrameGen": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują, podobnie nakładka Kiln: obok generowania klatek OptiScalera nie może rysować, więc odczytu nie widać, niezależnie od tego, czy „Mimo to rysuj nakładkę Kiln” jest włączone.",
         "dlss": "Ustawienia DLSS z Kiln ustępują; limit klatek i odczyt nadal działają.",
         "upscaler": "Obok gry są pliki innego narzędzia do skalowania ({file})",
         "upscalerOnly": "Wybór skalowania z Kiln ustępuje; limit klatek, ustawienia DLSS i odczyt nadal działają."
@@ -5492,7 +5493,8 @@
       "overlayAnyway": {
         "label": "Mimo to rysuj nakładkę Kiln (z generowaniem klatek może to spowodować awarię przy starcie)",
         "hint": "Od następnego uruchomienia gry okna, HUD-y i strona modów Kiln pojawiają się obok {tools}. Jeśli gra zamknie się wtedy przy starcie, wyłącz to: dopóki jest włączone, Kiln próbuje ponownie przy każdym uruchomieniu.",
-        "hintNoTool": "Nakładka Kiln jest rysowana przy każdym uruchomieniu gry, także po takim, które zamknęło się podczas jej uruchamiania. Wyłącz to, aby Kiln znów decydował sam."
+        "hintNoTool": "Nakładka Kiln jest rysowana przy każdym uruchomieniu gry, także po takim, które zamknęło się podczas jej uruchamiania. Wyłącz to, aby Kiln znów decydował sam.",
+        "hintFrameGen": "Obok generowania klatek OptiScalera to ustawienie nie narysuje nakładki Kiln: klatki gry są wyświetlane z własnej kolejki OptiScalera i rysowanie wyłącza się przy pierwszej klatce. Aby mieć nakładkę Kiln, ustaw FGInput i FGOutput w sekcji [FrameGen] w OptiScaler.ini na auto (jego skalowanie zostaje)."
       },
       "labels": {
         "fpsCap": "Limit klatek",
@@ -5548,6 +5550,7 @@
         "changedNow": "Od startu tamtej gry wybrałeś {upscaler}: zadziała, gdy gra następnym razem przygotuje FSR, albo od jej następnego uruchomienia.",
         "restartNow": "Uruchom grę ponownie, aby używać {upscaler}. Do tego czasu działa własne FSR 3 gry.",
         "detail": "Szczegóły: {detail}",
+        "asideFiles": "Pliki obok gry, przez które Kiln ustępuje: {files}.",
         "plan": {
           "amd": "Gdy w ustawieniach grafiki gry wybrane jest FSR 3, Kiln uruchamia w jego miejsce AMD FSR 3.1. FSR 4 jest dostępne jako wybór eksperymentalny.",
           "amdFsr3": "Gdy w ustawieniach grafiki gry wybrany jest FSR 3, Kiln uruchamia w jego miejsce AMD FSR 3.1.",
@@ -5597,6 +5600,8 @@
       "failedTitle": "Nie pobrano {name}",
       "size": "{size} z {host}.",
       "partial": "Dotarło już {done}: pobieranie będzie kontynuowane od tego miejsca.",
+      "files": "Pliki skalowania {vendor} ({package} {version})",
+      "filesVersion": "Pliki skalowania {vendor} (wersja {version})",
       "installed": "Wersja {version}, {size} na dysku.",
       "update": "Pobrano wersję {installed}. Wyszła wersja {version}: {size} z {host}.",
       "state": {
@@ -5757,7 +5762,7 @@
       "desktop": "Z ikoną Kiln na pasku zadań i w doku.",
       "folderNotes": "Każda uwaga pojawia się raz, gdy jest nowa.",
       "folderNotesMore": "O folderach, które Kiln zostawił bez zmian, zachowanych plikach modów i twoich własnych folderach. Wyłączone: tylko folder, który może nadal uruchamiać wyłączony przez ciebie mod. Wszystkie znajdziesz w uwagach nad listą modów.",
-      "dailyUpdates": "Czyta strony twoich modów. Nigdy niczego nie instaluje.",
+      "dailyUpdates": "Czyta strony twoich modów i zagląda do paczek Crucible. Nigdy niczego nie instaluje.",
       "typeToConfirm": "Wyłączone: usunięcie moda to jedno kliknięcie.",
       "keepVersions": "Dla każdego moda, do „Wróć do” w jego menu. 0 nie trzyma żadnej.",
       "keepVersionsMore": "Przy aktualizacji Kiln zachowuje wcześniejszą wersję moda i jej ustawienia.",
