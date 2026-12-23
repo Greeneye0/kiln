@@ -109,7 +109,9 @@ if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions")
   creature's edge may pass it. Weak spots and limb zones (child entities) count as their creature's body; a dead
   creature does not stop the aim. A mount the
   player rides (the ray starts inside it) is never the aim. This costs no ray: one pass over the world's creatures (the
-  entities with a `Faction`) a call, or a step for `kiln.AimPoint`'s cache, and at most 12 bodies looked at closely.
+  entities with a `Faction`) a call, and at most 12 bodies looked at closely. `kiln.AimPoint`'s cache makes that pass
+  five times a second and reads where the creatures near a view stand in every step it casts, so a creature that just
+  appeared can take up to 0.2 s to stop a view there.
 - `OnGround` is true for all but `Air`. `Distance` is metres from the chest, `From` is the chest, `Aim` is the camera,
   and `YawDegrees` is the heading from the player to the point. `DisplayName` says it in words ("Surface, 12.1 m away").
 - **Null** means not known now. Either the entity is no player in game, its client sent no camera yet, or the ray

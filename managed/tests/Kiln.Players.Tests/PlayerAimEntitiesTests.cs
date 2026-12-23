@@ -48,6 +48,21 @@ public sealed class PlayerAimEntitiesTests
     }
 
     [Fact]
+    public void A_body_wider_than_it_is_tall_is_a_ball_wherever_it_stands()
+    {
+        // its capsule's two ends are one point, and adding and taking away a radius must not put the lower above the upper
+        // (Math.Clamp threw, through the aim cache's refresh and Players.AimPoint)
+        var flat = new AimBody(2, 1.3);
+        for (var i = -2000; i <= 2000; i++)
+        {
+            var feet = new WorldPosition(0, i * 0.137, 10);
+            var t = AimEntities.Enter(new WorldPosition(0, feet.Y + 0.65, 0), PlusZ, 50, feet, flat);
+            Assert.Equal(9.35, t!.Value, 3);
+            Assert.True(AimEntities.Near(feet with { Y = feet.Y + 0.65 }, feet, flat));
+        }
+    }
+
+    [Fact]
     public void A_ray_that_starts_inside_a_body_never_stops_there()
     {
         // a mount under its rider: the chest is inside its capsule

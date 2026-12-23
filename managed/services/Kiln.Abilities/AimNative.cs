@@ -19,10 +19,12 @@
 //    range is the ring's, not the ray's (since 0.2.0-dev.32.37, ground-reticle).
 //  - creatures and other players stop the view (aim-entities, owner's live test: ground spells landed behind the creature under
 //    the reticle): the first body along the view ray before its surface (AimEntities, Kiln.Players) is the answer within its
-//    distance, its feet for a ground-aimed spell, else where the ray met it; a ring behind it gives way to it. No ray: one pass
-//    over the world's Faction entities a refresh, shared by every player cast in it.
+//    distance, its feet for a ground-aimed spell, else where the ray met it; a ring behind it gives way to it. No ray: who has a
+//    Faction is asked of the world every 200 ms (AimScan, Kiln.Players), and where those near a ray stand is read at the cast.
+//  - a step allocates what the new entries need: its lists are kept from step to step.
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Numerics;
 
 namespace Kiln;
@@ -43,6 +45,29 @@ internal sealed record AimEntry(long Ticks, ulong Step, WorldPosition Chest, flo
     public bool GroundSpell { get; init; }
     /// <summary>Stationary ground zones only, with the player and world whose aim was sampled.</summary>
     public ZoneGround? Zone { get; init; }
+}
+
+/// <summary>What a refresh of the aim cache reads of the game, apart from the creatures that stop a view (kiln.world): the
+/// players, their cameras and places, and the voxel rays. A test runs a whole step over its own.</summary>
+internal sealed record AimReads(
+    Func<bool> Available,
+    Func<long> Session,
+    Func<IReadOnlyList<Player>> Players,
+    Func<EntityId, PlayerAim?> Aim,
+    Func<EntityId, WorldPosition?> Position,
+    Func<EntityId, bool> HoldsGroundSpell,
+    Func<EntityId, WorldPosition?> Ring,
+    AimQueries Queries)
+{
+    internal static readonly AimReads Game = new(
+        static () => Kiln.Players.Available,
+        static () => Lifecycle.ServerSession,
+        static () => Kiln.Players.All,
+        static who => PlayerStates.AimOf(who),
+        static who => Kiln.Players.PositionOf(who),
+        static who => GroundCursor.Holds(who),
+        static who => GroundCursor.PointOf(who),
+        AimQueries.World);
 }
 
 internal static class AimCache
@@ -145,15 +170,36 @@ internal static class AimCache
     /// <see cref="MaxPlayerRanges"/>.</summary>
     internal static float[] RangesFor(uint player)
     {
-        var picked = new List<float>(MaxPlayerRanges);
-        if (PlayerRanges.TryGetValue(player, out var mine))
-            foreach (var kv in mine.OrderByDescending(kv => kv.Value))
-                if (picked.Count < MaxPlayerRanges) picked.Add(kv.Key);
-        foreach (var set in new[] { BlockRanges, Ranges })
-            foreach (var kv in set.OrderByDescending(kv => kv.Value))
-                if (picked.Count < MaxPlayerRanges && !picked.Contains(kv.Key)) picked.Add(kv.Key);
-        picked.Sort();
-        return picked.ToArray();
+        Span<float> picked = stackalloc float[MaxPlayerRanges];
+        var n = 0;
+        if (PlayerRanges.TryGetValue(player, out var mine)) Latest(mine, picked, ref n);
+        Latest(BlockRanges, picked, ref n);
+        Latest(Ranges, picked, ref n);
+        var ranges = picked[..n].ToArray();
+        Array.Sort(ranges);
+        return ranges;
+    }
+
+    // adds the ranges of set not yet picked while there is room, the ones asked for last first
+    private static void Latest(ConcurrentDictionary<float, long> set, Span<float> picked, ref int n)
+    {
+        var room = picked.Length - n;
+        if (room <= 0) return;
+        Span<float> keys = stackalloc float[MaxPlayerRanges];
+        Span<long> times = stackalloc long[MaxPlayerRanges];
+        var kept = 0;
+        foreach (var kv in set)
+        {
+            if (picked[..n].Contains(kv.Key)) continue;
+            var at = kept;
+            while (at > 0 && times[at - 1] < kv.Value) at--;
+            if (at >= room) continue;
+            if (kept < room) kept++;
+            for (var i = kept - 1; i > at; i--) (keys[i], times[i]) = (keys[i - 1], times[i - 1]);
+            (keys[at], times[at]) = (kv.Key, kv.Value);
+        }
+        keys[..kept].CopyTo(picked[n..]);
+        n += kept;
     }
 
     /// <summary>The end of <paramref name="player"/>'s view ray at <paramref name="range"/> when the aim there is the ground below
@@ -219,12 +265,19 @@ internal static class AimCache
     /// turn from <paramref name="start"/>, and where the next step starts (0 once all were reached). Pure.</summary>
     internal static (List<int> Picks, int Next) Turn(int count, int start, int room)
     {
-        var picks = new List<int>();
-        if (count <= 0) return (picks, 0);
+        var (first, n, next) = TurnOf(count, start, room);
+        var picks = new List<int>(n);
+        for (var i = 0; i < n; i++) picks.Add((first + i) % count);
+        return (picks, next);
+    }
+
+    // Turn without the list: n players from first, round the count
+    private static (int First, int Count, int Next) TurnOf(int count, int start, int room)
+    {
+        if (count <= 0) return (0, 0, 0);
         start = ((start % count) + count) % count;
         var n = Math.Clamp(room, 0, count);
-        for (var i = 0; i < n; i++) picks.Add((start + i) % count);
-        return (picks, n >= count ? 0 : (start + n) % count);
+        return (start, n, n >= count ? 0 : (start + n) % count);
     }
 
     /// <summary>Whether a player standing at <paramref name="stands"/> is further than <see cref="MaxDriftMetres"/> from
@@ -325,7 +378,7 @@ internal static class AimCache
         _zoneEntries = null;
         try
         {
-            Refresh(step, previousPreComplete);
+            Refresh(step, previousPreComplete, AimReads.Game);
         }
         catch (KilnUnavailableException e)
         {
@@ -347,10 +400,17 @@ internal static class AimCache
         }
     }
 
-    private static void Refresh(ulong step, bool previousPreComplete)
+    // Refresh's lists, kept from step to step (tick thread only)
+    private static readonly List<Player> HotPlayers = [], ColdPlayers = [];
+    private static readonly HashSet<uint> Live = [], CastNow = [];
+    private static readonly List<uint> Gone = [];
+    private static long _session = -1;  // the world the creatures were looked at in
+    private static readonly AimCost Cost = new();
+
+    internal static void Refresh(ulong step, bool previousPreComplete, AimReads reads)
     {
-        if (!Players.Available) return;
-        var players = Players.All;
+        if (!reads.Available()) return;
+        var players = reads.Players();
         if (players.Count == 0)
         {
             if (_entries.Count > 0) _entries = new Dictionary<uint, AimEntry>();
@@ -358,57 +418,75 @@ internal static class AimCache
         }
         var now = Now;
         if (Ranges.IsEmpty && PlayerRanges.IsEmpty) return;
+        var session = reads.Session();
+        if (session != _session)
+        {
+            _session = session;
+            AimScan.Cache.Forget();
+            Cost.Start();
+        }
+        var began = Cost.Told ? 0 : Stopwatch.GetTimestamp();
         var next = new Dictionary<uint, AimEntry>(_entries);
-        var live = new HashSet<uint>();
-        var cast = new HashSet<uint>();
         var rays = 0;
         // A surface needs at most one probe instead of a range endpoint. Only the checked ring
         // can take one further ray. Two players still fit in 16 when all six ranges are requested.
         var zones = !ZoneRanges.IsEmpty;
-        var hot = new List<Player>();
-        var cold = new List<Player>();
-        foreach (var p in players)
+        Live.Clear();
+        CastNow.Clear();
+        HotPlayers.Clear();
+        ColdPlayers.Clear();
+        for (var i = 0; i < players.Count; i++)
         {
+            var p = players[i];
             if (p.Entity.IsNone) continue;
-            live.Add(p.Entity.Value);
+            Live.Add(p.Entity.Value);
             if (next.TryGetValue(p.Entity.Value, out var entry) && entry.Zone is { } zone && !zone.Current(p, Lifecycle.ServerSession))
                 next[p.Entity.Value] = entry with { Zone = null };
-            (Hot.TryGetValue(p.Entity.Value, out var touched) && now - touched <= HotMs ? hot : cold).Add(p);
+            (Hot.TryGetValue(p.Entity.Value, out var touched) && now - touched <= HotMs ? HotPlayers : ColdPlayers).Add(p);
         }
         // hot players in turn from where the last step's budget ran out, so the same ones are not left out every step
-        var (turn, after) = Turn(hot.Count, _hot, HotRoom(RaysPerStep - rays, cold.Count, zones));
-        // the creatures that may stop a view: read once for every player cast this step, and only when one is
-        List<(EntityId, WorldPosition)>? bodies = null;
-        var queries = AimQueries.World with
+        var (first, turn, after) = TurnOf(HotPlayers.Count, _hot, HotRoom(RaysPerStep - rays, ColdPlayers.Count, zones));
+        // the creatures that may stop a view: only those near each ray are read (AimScan)
+        var queries = reads.Queries with
         {
             FirstBody = (who, start, direction, length) =>
-                AimEntities.Along(who, start, direction, length, bodies ??= AimEntities.Snapshot()),
+                AimEntities.Along(who, start, direction, length, AimScan.Cache.Near(who, start, direction, length, now, step)),
         };
-        foreach (var i in turn)
+        if (!Cost.Told) queries = Cost.Timed(queries);
+        for (var i = 0; i < turn; i++)
         {
-            rays += Cast(hot[i], RangesFor(hot[i].Entity.Value), now, step, next, queries, zones);
-            cast.Add(hot[i].Entity.Value);
+            var who = HotPlayers[(first + i) % HotPlayers.Count];
+            rays += Cast(who, RangesFor(who.Entity.Value), now, step, next, queries, zones, reads);
+            CastNow.Add(who.Entity.Value);
         }
         _hot = after;
-        for (var i = 0; i < ColdPerStep && cold.Count > 0 && rays + 1 + MaxPlayerRanges + (zones ? 1 : 0) <= RaysPerStep; i++)
+        for (var i = 0; i < ColdPerStep && ColdPlayers.Count > 0 && rays + 1 + MaxPlayerRanges + (zones ? 1 : 0) <= RaysPerStep; i++)
         {
-            var who = cold[_cold++ % cold.Count];
-            rays += Cast(who, RangesFor(who.Entity.Value), now, step, next, queries, zones);
-            cast.Add(who.Entity.Value);
-            if (cold.Count == 1) break;
+            var who = ColdPlayers[(int)((uint)_cold++ % (uint)ColdPlayers.Count)];
+            rays += Cast(who, RangesFor(who.Entity.Value), now, step, next, queries, zones, reads);
+            CastNow.Add(who.Entity.Value);
+            if (ColdPlayers.Count == 1) break;
         }
-        foreach (var gone in next.Keys.Where(k => !live.Contains(k)).ToList()) next.Remove(gone);
-        foreach (var gone in PlayerRanges.Keys.Where(k => !live.Contains(k)).ToList()) PlayerRanges.TryRemove(gone, out _);
+        Gone.Clear();
+        foreach (var kv in next)
+            if (!Live.Contains(kv.Key)) Gone.Add(kv.Key);
+        foreach (var gone in Gone) next.Remove(gone);
+        foreach (var kv in PlayerRanges)
+            if (!Live.Contains(kv.Key)) PlayerRanges.TryRemove(kv.Key, out _);
         // a player who moved far since their entry was cast (a teleport, a respawn): their old point is no answer
-        foreach (var kv in next.Where(kv => !cast.Contains(kv.Key)).ToList())
+        Gone.Clear();
+        foreach (var kv in next)
+            if (!CastNow.Contains(kv.Key)) Gone.Add(kv.Key);
+        foreach (var waiting in Gone)
         {
-            if (Retain(kv.Value, Players.PositionOf(new EntityId(kv.Key)), previousPreComplete) is { } kept) next[kv.Key] = kept;
-            else next.Remove(kv.Key);
+            if (Retain(next[waiting], reads.Position(new EntityId(waiting)), previousPreComplete) is { } kept) next[waiting] = kept;
+            else next.Remove(waiting);
         }
         foreach (var kv in Hot)
             if (now - kv.Value > 10 * HotMs) Hot.TryRemove(kv.Key, out _);
         _entries = next;
         if (zones) _zoneEntries = next;
+        if (!Cost.Told) Cost.Step(Stopwatch.GetTimestamp() - began);
     }
 
     // A player waiting for a turn keeps the previous sample only while it is still usable.
@@ -425,12 +503,12 @@ internal static class AimCache
     // One player's entry: the view ray at the longest range, the first creature before its surface, then the ground below the
     // ends the ray passes short of both. Rays cast (the creatures cost none).
     private static int Cast(Player player, float[] ranges, long now, ulong step, Dictionary<uint, AimEntry> into,
-        AimQueries queries, bool zones)
+        AimQueries queries, bool zones, AimReads reads)
     {
         var who = player.Entity;
-        var groundSpell = GroundCursor.Holds(who);
-        return Sample(player, ranges, now, step, into, queries, zones, PlayerStates.AimOf(who), Players.PositionOf(who),
-            groundSpell, groundSpell ? GroundCursor.PointOf(who) : null);
+        var groundSpell = reads.HoldsGroundSpell(who);
+        return Sample(player, ranges, now, step, into, queries, zones, reads.Aim(who), reads.Position(who),
+            groundSpell, groundSpell ? reads.Ring(who) : null);
     }
 
     internal static int Sample(Player player, float[] ranges, long now, ulong step, Dictionary<uint, AimEntry> into,
@@ -447,7 +525,7 @@ internal static class AimCache
         try { view = queries.Raycast(start, AimMath.Along(start, aim.Direction, max)); }
         catch (ArgumentException) when (zones) { view = new VoxelRayResult(false, null, null); }
         var rays = 1;
-        var probe = zones && ranges.Any(ZoneRanges.ContainsKey) ? new ZoneGround.Probe(view, queries.Below) : null;
+        var probe = zones && AnyZone(ranges) ? new ZoneGround.Probe(view, queries.Below) : null;
         ZoneGround? Floors()
         {
             if (probe is null) return null;
@@ -491,9 +569,17 @@ internal static class AimCache
         return rays;
     }
 
+    private static bool AnyZone(float[] ranges)
+    {
+        foreach (var range in ranges)
+            if (ZoneRanges.ContainsKey(range)) return true;
+        return false;
+    }
+
     /// <summary>Tests: forget everything.</summary>
     internal static void Reset()
     {
+        AimScan.Cache.Forget();
         Hot.Clear();
         Ranges.Clear();
         PlayerRanges.Clear();
@@ -504,6 +590,7 @@ internal static class AimCache
         _demand = false;
         _off = false;
         _cold = _hot = 0;
+        _session = -1;
     }
 
     /// <summary>Tests: put an entry in.</summary>
