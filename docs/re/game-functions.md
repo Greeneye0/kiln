@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.46, stable
+- Version: 0.1.47, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -370,6 +370,11 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `audio.voiceoverSetPosition` | Audio: Voiceover Set Position | client | clientMain | service | call | `audio.voiceover` | `audio/VoiceoverSetPosition` | - |
 | `audio.voiceoverUpdate` | Audio: Voiceover Update | client | clientMain | service | observe, before, after | `-` | `audio/VoiceoverUpdate` | - |
 | `audio.voiceoverLorePush` | Audio: Voiceover Lore Push | client | clientMain | service | call | `audio.narration` | `audio/VoiceoverLorePush` | - |
+| `audio.voiceSetPitch` | Audio: Voice Set Pitch | client | clientMain | service | call | `audio.pitch` | `audio/VoiceSetPitch` | - |
+| `audio.instanceLookup` | Audio: Instance Lookup | client | clientMain | service | call | `audio.play` | `audio/InstanceLookup` | - |
+| `audio.fxSoundAt` | Audio: FX Sound At A Place | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAt` | - |
+| `audio.fxSoundAttached` | Audio: FX Sound On An Entity | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAttached` | - |
+| `audio.clipEvents` | Audio: Animation Notifier Events | client | clientMain | service | before, after | `audio.game_sounds` | `audio/NotifierEvents` | - |
 | `audio.soundPlay` | Audio: Sound Play | client | clientMain | service | observe | `-` | `audio/SoundPlay` | vibration |
 | `chat.markSent` | Chat: Mark Sent | both | serverTick | service | call | `chat.send` | `chat/MarkSent` | - |
 | `gameplay.placeBlueprint` | Gameplay: Place Blueprint | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/PlaceBlueprint` | placeBlueprintMaterial |
@@ -4363,6 +4368,56 @@ Game function audio/VoiceoverLorePush.
 - Symbol: `audio/VoiceoverLorePush` (client, clientMain, win64)
 - Stability: service; capability: `audio.narration`
 - Parameters: voManager: opaquePtr (rcx), guid: opaquePtr (rdx), nameTag: u32 (r8d), descTag: u32 (r9d), version: u16 (stack0)
+- Returns: `void`
+
+### `audio.voiceSetPitch`
+
+Sets the playback speed of one playing voice (1 = as recorded).
+
+- Stable id: `0x00360298`
+- Symbol: `audio/VoiceSetPitch` (client, clientMain, win64)
+- Stability: service; capability: `audio.pitch`
+- Parameters: soundSystem: opaquePtr (rcx), voice: u32 (edx), pitch: f32 (xmm2)
+- Returns: `void`
+
+### `audio.instanceLookup`
+
+Finds a sound instance by its id (null when it has ended).
+
+- Stable id: `0x00360299`
+- Symbol: `audio/InstanceLookup` (client, clientMain, win64)
+- Stability: service; capability: `audio.play`
+- Parameters: soundSystem: opaquePtr (rcx), instance: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.fxSoundAt`
+
+Starts a game sound at a place (returns the FX handle). The first field of params is the entity whose sound it is.
+
+- Stable id: `0x0036029a`
+- Symbol: `audio/FxSoundAt` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: fxController: u64 (rcx), guid: opaquePtr (rdx), now: s64 (r8), position: opaquePtr (r9), params: opaquePtr (stack0), timing: opaquePtr (stack1)
+- Returns: `u32`
+
+### `audio.fxSoundAttached`
+
+Starts a game sound that moves with an entity (returns the FX handle). The first field of attach is that entity.
+
+- Stable id: `0x0036029b`
+- Symbol: `audio/FxSoundAttached` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: fxController: u64 (rcx), source: u32 (edx), guid: opaquePtr (r8), now: s64 (r9), attach: opaquePtr (stack0), params: opaquePtr (stack1), timing: opaquePtr (stack2)
+- Returns: `u32`
+
+### `audio.clipEvents`
+
+The update that plays what animation events ask for (sounds, effects): a sound started inside it is an animation's.
+
+- Stable id: `0x0036029c`
+- Symbol: `audio/NotifierEvents` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: context: opaquePtr (rcx)
 - Returns: `void`
 
 ### `audio.soundPlay`
