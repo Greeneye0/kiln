@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { flatten } from "../src/i18n/format";
-import { checkLocale, hasKey, pluralShapeProblems, readLocaleFile, sourceKeys, untranslated } from "./i18n-check";
+import { checkLocale, hasKey, pluralShapeProblems, readLocaleFile, sameAsEnglish, sameProblems, sourceKeys, untranslated, type SameList } from "./i18n-check";
 
 const i18n = join(import.meta.dir, "..", "src", "i18n");
 const en = flatten(JSON.parse(readFileSync(join(i18n, "en.json"), "utf8")));
@@ -71,4 +71,38 @@ test("every locale file beside en.json passes the check", () => {
     expect(error).toBeNull();
     expect(checkLocale(en, value).map((p) => `${f} ${p.key}: ${p.message}`)).toEqual([]);
   }
+});
+
+const found = (problems: ReturnType<typeof sameProblems>) => problems.map((p) => `${p.lang} ${p.key} ${p.kind}`);
+
+test("a text still the same as English fails unless the list names its language", () => {
+  const enT = flatten({ name: "Kiln", ok: "Save", n: { one: "{count} mod", other: "{count} mods" } });
+  const de = { name: "Kiln", ok: "Save", n: { one: "{count} Mod", other: "{count} mods" } };
+  expect(found(sameProblems(enT, { de }, {}, true))).toEqual(["de name same-as-english", "de ok same-as-english", "de n.other same-as-english"]);
+  expect(found(sameProblems(enT, { de }, { name: ["fr"] }, false))).toContain("de name same-as-english");
+  expect(sameProblems(enT, { de }, { "n.other": ["de"], name: ["de"], ok: ["de"] }, true)).toEqual([]);
+  expect(sameProblems(enT, { de }, {}, true)[0].message).toContain('add "de" to it in scripts/i18n-same.json');
+  // a plural form English lacks is a copy when it is any of English's forms; a language's own form at a key English
+  // has is compared with that key's text only (Italian's "{count} mod" for several is right)
+  expect(sameAsEnglish(enT, { n: { few: "{count} mods", many: "{count} модов", other: "{count} mod" } })).toEqual(["n.few"]);
+});
+
+test("an entry of the list that is no longer needed fails too, and so does a list out of order", () => {
+  const enT = flatten({ name: "Kiln", ok: "Save" });
+  const list: SameList = { name: ["de", "fr"], ok: ["de"] };
+  // fr has no file here, and de's "ok" has been translated
+  expect(found(sameProblems(enT, { de: { name: "Kiln", ok: "Speichern" } }, list, true))).toEqual(["fr name same-list", "de ok same-list"]);
+  // one file alone (a translation sent by mail) cannot judge the list
+  expect(sameProblems(enT, { de: { name: "Kiln", ok: "Speichern" } }, list, false)).toEqual([]);
+  const all = { de: { name: "Kiln", ok: "Save" }, fr: { name: "Kiln" } };
+  expect(sameProblems(enT, all, list, true)).toEqual([]);
+  expect(sameProblems(enT, all, { ok: ["de"], name: ["de", "fr"] }, true).map((p) => p.message)).toEqual(["scripts/i18n-same.json: keep the keys in order"]);
+  expect(found(sameProblems(enT, all, { name: ["fr", "de"], ok: ["de"] }, true))).toEqual([" name same-list"]);
+});
+
+test("the launcher's locale files and i18n-same.json agree", () => {
+  const list = JSON.parse(readFileSync(join(import.meta.dir, "i18n-same.json"), "utf8")) as SameList;
+  const files = Object.fromEntries(readdirSync(i18n).filter((x) => x.endsWith(".json") && x !== "en.json")
+    .map((f) => [f.slice(0, -".json".length), readLocaleFile(join(i18n, f)).value]));
+  expect(sameProblems(en, files, list, true).map((p) => `${p.lang} ${p.key}: ${p.message}`)).toEqual([]);
 });
