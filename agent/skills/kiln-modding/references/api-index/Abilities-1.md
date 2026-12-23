@@ -23,7 +23,7 @@
 - `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
 - `static HarvestSequenceOf(ItemId item) -> Guid?` `0.2.60` — The swing the game plays when a player chops a tree or mines with `item`, or null when the item is not such a tool.
 - `static HashOf(string name) -> uint` — FNV-1a of a name (native hashes: "ApplyDamage" 0xb04d0e7a, "mymod.Chill").
-- `static HeldPrograms { get; } -> IReadOnlyCollection<uint>` `upcoming` — The programs `Abilities.HoldPrograms` holds for `ImpactStartingEvent`: the union of every filter in force, every...
+- `static HeldPrograms { get; } -> IReadOnlyCollection<uint>` `1.0.0` — The programs `Abilities.HoldPrograms` holds for `ImpactStartingEvent`: the union of every filter in force, every...
 - `static HoldPrograms(params uint[] programIds) -> IDisposable` — Holds only instances of these programs for `ImpactStartingEvent` (the union over all callers; no filter = every new...
 - `static IdOf(Guid guid) -> uint` — FNV-1a of a GUID's bytes (program, sequence, skill ids).
 - `static ImmunitiesInForce() -> IReadOnlyList<BuffImmunity>` `0.2.56` — The immunities in force (every mod's).
@@ -317,6 +317,7 @@ enum: Key, Command, Server
 ## CombatPreview `0.2.34` — Read-only previews of combat: `CombatPreview.PreviewSpell` (GitHub issue 166).
 - `static Context(EntityId actor) -> CombatPreviewContext?` — The context of `actor` now: the revision of the worn gear (each item, its level, unlocked enhancements and gem), the...
 - `static PreviewSpell(EntityId actor, ItemInstanceRef staff, ItemId spell, int spellRank, SpellTargetProfile target, ulong expectedContextRevision) -> SpellCombatPreview` — What a cast of `spell` with the owned `staff` would deal, the staff substituted into the caster's context of...
+- `static PreviewSpellInstance(EntityId actor, ItemInstanceRef staff, ItemInstanceRef spell, SpellTargetProfile target, ulong expectedContextRevision) -> SpellCombatPreview` `1.0.0` — What a cast of the owned `spell` instance with the owned `staff` would deal, using the spell instance's exact level...
 
 ## CombatPreviewContext `0.2.34` — The caster's context a preview is evaluated against: one revision of the worn gear, the held item, the talents and the effects.
 - `CombatPreviewContext(EntityId Actor, ulong Revision, int WornItems, int Talents, int Effects)`
@@ -472,3 +473,14 @@ enum: NotFriends, Everyone
 - `ScaleFactor { get; init; } -> double?` — The level scaling of a scaled config; null for an unscaled one.
 - `Text { get; init; } -> string?` — The value as kiln.gamedata writes it when it is not a number: a GUID (a buff, a template), an enum name (`Big`)...
 - `Value { get; init; } -> double` — The base value; 0 when the value is not a number (see `GemConfigValue.Text`).
+
+## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
+- `GemCost()`
+- `GemCost(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many; 0 is nothing.
+- `static Free { get; } -> GemCost` — Nothing.
+- `IsFree { get; } -> bool` — True when this is nothing.
+- `Item { get; init; } -> ItemId` — The item.
+
+## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
+enum: Socket, Unsocket, Upgrade, Recycle

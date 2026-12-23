@@ -298,7 +298,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
-## GoToTask `upcoming` — Walk to a place and stay there for the window (capability `routines.anchors`).
+## GoToTask `1.0.0` — Walk to a place and stay there for the window (capability `routines.anchors`).
 - `DisplayName { get; } -> string` — "Go to market".
 - `Height { get; init; } -> double` — Metres up or down within which he has arrived (more than 0, at most 2147483.647; kept in whole millimetres).
 - `Place { get; init; } -> string` — The place's name, a local name (letters, digits, '-', '_', '.').
@@ -310,7 +310,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 
 ## InspectTask `0.2.17` — Find something nearby to look at or work on, walk to it and interact (the game's "inspect").
 
-## JobTask `upcoming` — Walk to a station's place and work there (capability `routines.jobs`).
+## JobTask `1.0.0` — Walk to a station's place and work there (capability `routines.jobs`).
 - `DisplayName { get; } -> string` — "Work at mill".
 - `Height { get; init; } -> double` — Metres up or down within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).
 - `Minutes { get; init; } -> int` — Game minutes of work before the job's effect (0 or more): the mod's own pace.
@@ -374,14 +374,14 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not on `NpcBlocksApi`.
 - `Blocks.Action(string name, Action<NpcView> run) -> void` — A rule action for data files: `{ "custom": "name" }`.
 - `Blocks.AttackPicker(string name, Func<NpcView, string?> pick) -> void` — An attack picker for data files: `"pickAttack": "name"`.
-- `Blocks.AttackPickers { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every attack picker `NpcBlocksApi.AttackPicker` keeps now, by name (ordinal), every mod's and Kiln's.
+- `Blocks.AttackPickers { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every attack picker `NpcBlocksApi.AttackPicker` keeps now, by name (ordinal), every mod's and Kiln's.
 - `Blocks.Brain(string name, Func<NpcBrain> make) -> void` — A brain for blocks in data files to name: `"brain": "name"`.
-- `Blocks.Brains { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every brain `NpcBlocksApi.Brain` keeps now, by name (ordinal): every mod's and Kiln's, `NamedCodeInfo.Mine` marking...
+- `Blocks.Brains { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every brain `NpcBlocksApi.Brain` keeps now, by name (ordinal): every mod's and Kiln's, `NamedCodeInfo.Mine` marking...
 - `Blocks.Condition(string name, Func<NpcView, bool> check, double every = 1) -> void` — A rule condition for data files: `{ "custom": "name" }`.
 - `Act.Effect(EffectRef effect, NpcEffectOn on = NpcEffectOn.Target) -> RuleAction` — Runs an effect block: on the creature's combat target (it did it), or on itself.
-- `Blocks.FindAttackPicker(string name) -> NamedCodeInfo?` `upcoming` — The attack picker `NpcBlocksApi.AttackPicker` keeps for `name`: whose it is, never the code.
-- `Blocks.FindBrain(string name) -> NamedCodeInfo?` `upcoming` — The brain `NpcBlocksApi.Brain` keeps for `name`, as data files name it: whose it is (`NamedCodeInfo.Mod`...
-- `Blocks.FindTarget(string name) -> NamedCodeInfo?` `upcoming` — The target picker `NpcBlocksApi.Target` keeps for `name`: whose it is, never the code.
+- `Blocks.FindAttackPicker(string name) -> NamedCodeInfo?` `1.0.0` — The attack picker `NpcBlocksApi.AttackPicker` keeps for `name`: whose it is, never the code.
+- `Blocks.FindBrain(string name) -> NamedCodeInfo?` `1.0.0` — The brain `NpcBlocksApi.Brain` keeps for `name`, as data files name it: whose it is (`NamedCodeInfo.Mod`...
+- `Blocks.FindTarget(string name) -> NamedCodeInfo?` `1.0.0` — The target picker `NpcBlocksApi.Target` keeps for `name`: whose it is, never the code.
 - `Blocks.Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns a creature block of this mod (or `"other-mod:name"`) with all its parts.
 - `Blocks.Target(string name, Func<NpcView, EntityId> pick) -> void` — A target picker for data files: `"pickTarget": "name"`.
-- `Blocks.Targets { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every target picker `NpcBlocksApi.Target` keeps now, by name (ordinal), every mod's and Kiln's.
+- `Blocks.Targets { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every target picker `NpcBlocksApi.Target` keeps now, by name (ordinal), every mod's and Kiln's.

@@ -43,7 +43,7 @@ enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 - `Pet { get; } -> PetSnapshot?` `0.2.33` — The pet this creature is, when its body is a pet's of a definition with `PetMovementMode.Brain` (Kiln.Pets): its...
 - `PetOwner { get; } -> EntityId` `0.2.33` — The player entity of the pet's owner while they are in game (`NpcControl.Pet`); none otherwise.
 - `Pose(AnimState state) -> void` — Holds a state of its animation while no sequence plays (the state input when nothing else sets one)...
-- `PoseState { get; } -> AnimState?` `upcoming` — The state the game holds in this creature's animation state input now (`ActorInput.defaultAnimationStateId`, what...
+- `PoseState { get; } -> AnimState?` `1.0.0` — The state the game holds in this creature's animation state input now (`ActorInput.defaultAnimationStateId`, what...
 - `Position { get; } -> WorldPosition?` — Where the creature is in metres, or null when it does not exist or has no transform.
 - `Seen { get; } -> IReadOnlyList<EntityId>` — Enemies within its sight, nearest first, looked for four times a second.
 - `Stop() -> void` — Stands still.
@@ -243,7 +243,7 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Was { get; init; } -> string?` — The block name this plan had before a rename: its identity stays `<mod>:<Was>`, so saved assignments still find it.
 - `Windows { get; init; } -> IReadOnlyList<RoutineWindow>` — The windows of the day, at most 64.
 
-## RoutineJob `upcoming` — One job of a station, as its `RoutineStation.Work` gets it.
+## RoutineJob `1.0.0` — One job of a station, as its `RoutineStation.Work` gets it.
 - `DisplayName { get; } -> string` — "Job at mill".
 - `Id { get; init; } -> Guid` — The job's id: the same for its replay after a restart.
 - `Invocation { get; init; } -> ulong` — The job task's invocation (`RoutineTaskChangedEvent.Invocation`); 0 on a replay (that task was the earlier session's).
@@ -252,10 +252,10 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Spot { get; init; } -> int` — The index in `RoutineStation.Spots` of the spot he worked at.
 - `Station { get; init; } -> string` — The station's name.
 
-## RoutineJobOutcome `upcoming` — How a job ends (`RoutineStation.Work`, `Routines.SettleJob`).
+## RoutineJobOutcome `1.0.0` — How a job ends (`RoutineStation.Work`, `Routines.SettleJob`).
 enum: Done, Failed, NoIngredients, NoOutputSpace
 
-## RoutinePlace `upcoming` — A place of a villager as `Routines.SetPlace` or `Routines.SetPlace` set it (`Routines.PlaceOf`): a point, or the entity it follows.
+## RoutinePlace `1.0.0` — A place of a villager as `Routines.SetPlace` or `Routines.SetPlace` set it (`Routines.PlaceOf`): a point, or the entity it follows.
 - `At { get; init; } -> WorldPosition?` — The point it was set to; null when it follows an entity.
 - `DisplayName { get; } -> string` — "Point (10.0, 0.0, 5.0)" or "Follows entity 42".
 - `Target { get; init; } -> EntityId` — The entity it follows, as SetPlace took it; `EntityId.None` for a point.
@@ -267,7 +267,7 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 - `Reason { get; init; } -> string?` — Why not: `OwnedBy:<mod>` (another mod's routine is on this villager), `WorldStopped`, `Revoked`, `QueueFull`.
 - `Revision { get; init; } -> ulong` — The assignment's revision after the change: it rises with every change of the assignment and never falls.
 
-## RoutineRoom `upcoming` — Empty slots a station's job reserves (`RoutineStation.Room`).
+## RoutineRoom `1.0.0` — Empty slots a station's job reserves (`RoutineStation.Room`).
 - `RoutineRoom()`
 - `RoutineRoom(EntityId Inventory, int Slots, InventoryCategory Category = InventoryCategory.Generic)`
 - `Category { get; init; } -> InventoryCategory` — Which of its inventories (the generic one by default).
@@ -277,19 +277,19 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 
 ## Routines `0.2.17` — Villager routines: bind a day plan (`RoutineBlock`, defined with `Blocks.Define` or in the `routines` section of blocks/*.json) to a villager.
 - `static Assign(Villager npc, BlockHandle<RoutineBlock> plan) -> Task<RoutineResult>` — Binds `plan` to `npc`, or replaces the calling mod's plan on it.
-- `static ClearPlace(Villager npc, string name) -> void` `upcoming` — Takes the place `name` of `npc` away: a task that names it is refused `PlaceMissing` until it is set again, and a...
-- `static DefineStation(string name, RoutineStation station) -> void` `upcoming` — Defines the calling mod's station `name` for its routines' `JobTask` windows that name it, or replaces it.
+- `static ClearPlace(Villager npc, string name) -> void` `1.0.0` — Takes the place `name` of `npc` away: a task that names it is refused `PlaceMissing` until it is set again, and a...
+- `static DefineStation(string name, RoutineStation station) -> void` `1.0.0` — Defines the calling mod's station `name` for its routines' `JobTask` windows that name it, or replaces it.
 - `static Inspect(Villager npc) -> RoutineSnapshot?` — The routine on `npc` now (any mod's), or null when it has none.
-- `static PlaceOf(Villager npc, string name) -> RoutinePlace?` `upcoming` — The place `name` of `npc` as the calling mod set it (`Routines.SetPlace` or `Routines.SetPlace`): its point, or the...
-- `static Places(Villager npc) -> IReadOnlyDictionary<string, RoutinePlace>` `upcoming` — Every place the calling mod set on `npc`, by name (as `Routines.PlaceOf` reads each).
+- `static PlaceOf(Villager npc, string name) -> RoutinePlace?` `1.0.0` — The place `name` of `npc` as the calling mod set it (`Routines.SetPlace` or `Routines.SetPlace`): its point, or the...
+- `static Places(Villager npc) -> IReadOnlyDictionary<string, RoutinePlace>` `1.0.0` — Every place the calling mod set on `npc`, by name (as `Routines.PlaceOf` reads each).
 - `static Remove(Villager npc) -> Task<RoutineResult>` — Takes the calling mod's routine off `npc`: the game chooses for it again.
-- `static RemoveStation(string name) -> bool` `upcoming` — Takes the calling mod's station `name` away: its villagers' jobs end without their effect (a job whose effect has...
+- `static RemoveStation(string name) -> bool` `1.0.0` — Takes the calling mod's station `name` away: its villagers' jobs end without their effect (a job whose effect has...
 - `static Resume(Villager npc) -> Task<RoutineResult>` — Ends the suspension a manual command put on `npc`'s routine: it decides again at the villager's next decision...
-- `static SetPlace(Villager npc, string name, EntityId target) -> void` `upcoming` — Sets the place `name` of `npc` to follow an entity: a player, a creature, another villager.
-- `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `upcoming` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their place...
-- `static SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome) -> bool` `upcoming` — Settles the job a villager of the calling mod's routine works at: the job task `invocation`...
-- `static Station(string name) -> RoutineStation?` `upcoming` — The calling mod's station `name` as `Routines.DefineStation` took it (the same spots, needs, room and...
-- `static Stations { get; } -> IReadOnlyDictionary<string, RoutineStation>` `upcoming` — Every station of the calling mod, by name (as `Routines.Station` reads each).
+- `static SetPlace(Villager npc, string name, EntityId target) -> void` `1.0.0` — Sets the place `name` of `npc` to follow an entity: a player, a creature, another villager.
+- `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `1.0.0` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their place...
+- `static SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome) -> bool` `1.0.0` — Settles the job a villager of the calling mod's routine works at: the job task `invocation`...
+- `static Station(string name) -> RoutineStation?` `1.0.0` — The calling mod's station `name` as `Routines.DefineStation` took it (the same spots, needs, room and...
+- `static Stations { get; } -> IReadOnlyDictionary<string, RoutineStation>` `1.0.0` — Every station of the calling mod, by name (as `Routines.Station` reads each).
 
 ## RoutineSnapshot `0.2.17` — A villager's routine at one moment.
 - `RoutineSnapshot(uint NpcId, string Owner, string Key, uint PlanVersion, ulong Revision, RoutineAssignmentState Assignment, int WindowIndex, ulong Invocation, RoutineTask? Task, RoutineTaskState TaskState, VillagerState NativeState, string? LastReason)`
@@ -306,14 +306,14 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 - `TaskState { get; init; } -> RoutineTaskState` — Where it stands.
 - `WindowIndex { get; init; } -> int` — The window of the current task; -1: the fallback, or no task.
 
-## RoutineStation `upcoming` — A station of a mod's routines (`Routines.DefineStation`): where its workers stand, what each job reserves, and the one effect of a job.
+## RoutineStation `1.0.0` — A station of a mod's routines (`Routines.DefineStation`): where its workers stand, what each job reserves, and the one effect of a job.
 - `DisplayName { get; } -> string` — "Station of 2 spots".
 - `Needs { get; init; } -> IReadOnlyList<RoutineStock>` — What each job reserves in an inventory before he walks there: a job waits (`NoIngredients`) while an inventory has...
 - `Room { get; init; } -> IReadOnlyList<RoutineRoom>` — The empty slots each job reserves in an inventory: a job waits (`NoOutputSpace`) while an inventory has fewer than...
 - `Spots { get; init; } -> IReadOnlyList<WorldPosition>` — Where workers stand, one worker per spot: as many workers work at once as there are spots.
 - `Work { get; init; } -> Func<RoutineJob, Task<RoutineJobOutcome>>` — The job's effect, called once per job on the tick thread when its work time is over (and once more with...
 
-## RoutineStock `upcoming` — Items a station's job reserves (`RoutineStation.Needs`).
+## RoutineStock `1.0.0` — Items a station's job reserves (`RoutineStation.Needs`).
 - `RoutineStock()`
 - `RoutineStock(EntityId Inventory, ItemId Item, int Count)`
 - `Count { get; init; } -> int` — How many, 1 or more.
@@ -337,7 +337,7 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 - `To { get; } -> RoutineTaskState` — The task's state after the change.
 
 ## RoutineTaskState `0.2.17` — Where one task of a routine stands.
-enum: None, Chosen, Started, Completed, Refused, Suspended, Working `upcoming`
+enum: None, Chosen, Started, Completed, Refused, Suspended, Working `1.0.0`
 
 ## RoutineWindow `0.2.17` — One window of a `RoutineBlock`: from `StartMinute` up to, not including, `EndMinute`, in minutes of the game day (0..1439; 0 is midnight).
 - `RoutineWindow(int StartMinute, int EndMinute, RoutineTask Task, int Priority = 0, bool AllDay = false)`

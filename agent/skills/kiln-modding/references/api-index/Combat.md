@@ -472,7 +472,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 enum: Pending, Applied, Dropped
 
 ## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
-enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded `upcoming`
+enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded `1.0.0`
 
 ## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's share of it (`Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`

@@ -2,12 +2,12 @@
 
 ## Camera `0.2.17` — Camera overrides.
 - `static Changed -> Action<CameraChange>?` — Every change of every camera lease: applied, updated, ended (with the reason).
-- `static CurrentOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraLeaseInfo?` `upcoming` — The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a Pending...
+- `static CurrentOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraLeaseInfo?` `1.0.0` — The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a Pending...
 - `static End(CameraLease lease) -> Task<CameraResult>` — Ends a lease of the calling mod.
 - `static GetCapabilities(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraCapability` — What the camera service can do for `endpoint`.
 - `static GetVisual() -> CameraVisualResult` — The camera the newest frame was drawn with.
-- `static InfoOf(CameraLease lease) -> CameraLeaseInfo?` `upcoming` — The lease as kiln.camera holds it now: its state, the request in force and whose it is.
-- `static LeasesOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> IReadOnlyList<CameraLeaseInfo>` `upcoming` — The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to replace it...
+- `static InfoOf(CameraLease lease) -> CameraLeaseInfo?` `1.0.0` — The lease as kiln.camera holds it now: its state, the request in force and whose it is.
+- `static LeasesOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> IReadOnlyList<CameraLeaseInfo>` `1.0.0` — The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to replace it...
 - `static Set(EntityId player, CameraOverride request) -> Task<CameraResult>` — A camera request of the server for `player`: a mode lock (see `Camera.SetMode`), or visual parts for a player whose...
 - `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A camera for this client's own player: a path, a follow profile, a lens, a shake.
 - `static SetMode(EntityId player, CameraMode mode, TimeSpan duration, CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0) -> Task<CameraResult>` — Locks `player`'s camera to one of the game's own modes for `duration`.
@@ -19,7 +19,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `upcoming`
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`
@@ -63,7 +63,7 @@ enum: VisualOnly, StockMode, AimToo
 - `SessionGeneration { get; init; } -> uint` — The world the lease belongs to: it ends when that world stops.
 - `Value { get; init; } -> ulong` — The lease's number; never reused while the game runs.
 
-## CameraLeaseInfo `upcoming` — One live camera lease as kiln.camera holds it now (`Camera.InfoOf`, `Camera.LeasesOf`, `Camera.CurrentOf`): its state, the request in force and whose it is.
+## CameraLeaseInfo `1.0.0` — One live camera lease as kiln.camera holds it now (`Camera.InfoOf`, `Camera.LeasesOf`, `Camera.CurrentOf`): its state, the request in force and whose it is.
 - `DisplayName { get; init; } -> string` — Whose lease and what it does, for a player or an admin: "\<holder>: \<parts>".
 - `Elapsed { get; init; } -> TimeSpan` — Time on the lease's clock as this process saw it, in whole milliseconds: from the step its first revision took...
 - `FromServer { get; init; } -> bool` — A server's `Camera.Set` as this client shows it (a joined client, or a hosting client's own player): a...
@@ -75,7 +75,7 @@ enum: VisualOnly, StockMode, AimToo
 - `State { get; init; } -> CameraLeaseState` — Pending, Active or Ending.
 - `UpdatePending { get; init; } -> bool` — An `Camera.Update` of it waits for its answer; `CameraLeaseInfo.Request` and `CameraLeaseInfo.Revision` are still...
 
-## CameraLeaseState `upcoming` — Where a live camera lease stands (`CameraLeaseInfo.State`).
+## CameraLeaseState `1.0.0` — Where a live camera lease stands (`CameraLeaseInfo.State`).
 enum: Pending, Active, Ending
 
 ## CameraLens `0.2.17` — A field of view, alone or next to a path, profile or shake.

@@ -205,7 +205,7 @@ enum: Voxels, Doors
 - `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
 - `static PlayableBounds() -> PlayableBoundsReading` `0.2.74` — The box the game keeps players inside, as it last set it in the server world.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
-- `static RayUsage() -> RayBudgetUsage?` `upcoming` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
+- `static RayUsage() -> RayBudgetUsage?` `1.0.0` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Repeats the checks with the supplied current request.
 - `static ShapeCast(WorldKind world, WorldPosition from, WorldPosition to, CastShape shape) -> ShapeCastReading` `0.2.74` — How far a ball or a box is free on the straight way from `from` to `to` (its middle), in the server's world or in...
@@ -276,7 +276,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `QueryReachabilityResult.Ok`.
 - `Status { get; init; } -> QueryPathStatus` — How the search that answered ended.
 
-## RayBudgetUsage `upcoming` — What the shared ray budget gave in one finished server step (`Queries.RayUsage`).
+## RayBudgetUsage `1.0.0` — What the shared ray budget gave in one finished server step (`Queries.RayUsage`).
 - `MaxRays { get; } -> int` — The rays a step may use: `maxRaysPerStep`.
 - `MaxTime { get; } -> TimeSpan` — The ray time a step may use: `maxRayMicrosecondsPerStep`.
 - `Rays { get; } -> int` — Rays the budget gave in it, of `RayBudgetUsage.MaxRays`.
@@ -285,7 +285,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Time { get; } -> TimeSpan` — The game's ray time in it, of `RayBudgetUsage.MaxTime`.
 - `Users { get; } -> IReadOnlyList<RayBudgetUser>` — Who asked in the step, given or refused, in the order each first asked.
 
-## RayBudgetUser `upcoming` — One user of the shared ray budget in a step (`Queries.RayUsage`).
+## RayBudgetUser `1.0.0` — One user of the shared ray budget in a step (`Queries.RayUsage`).
 - `DisplayName { get; } -> string` — Who, never null: the mod's name (also of a mod unloaded since), `Kiln` for Kiln's own rays (its native users, and...
 - `Mod { get; } -> string?` — The mod's id (`kiln.mod.json`'s `id`); null for Kiln's own rays and any other owner.
 - `Rays { get; } -> int` — Rays the budget gave it: the game was asked.

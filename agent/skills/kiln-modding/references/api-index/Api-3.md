@@ -159,6 +159,10 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 ## IResultEvent — An event with an `EventResult`; see `ResultEvent`.
 - `Result { get; set; } -> EventResult` — The decision so far; `EventResult.Default` until a handler sets one.
 
+## ItemIconAttribute `1.0.0` — Kiln's settings form shows this option of an enum config entry as a game item in an item slot (the game's icon, tinted by the item's rarity when Kiln knows it).
+- `ItemIconAttribute(string item)`
+- `Item { get; } -> string` — The item as given: a debug name or an id.
+
 ## ItemId — An item type: FNV-1a-32 of the item's 16 GUID bytes, as the game computes it (and the dashboard catalog uses).
 - `ItemId()`
 - `ItemId(uint Value)`
@@ -401,3 +405,43 @@ enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolati
 
 ## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
 enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
+
+## LibraryVote `0.2.64` — Response of one decision listener.
+enum: Pass, Allow, Deny
+
+## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
+- `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
+- `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
+- `static operator ==(LibraryWorld left, LibraryWorld right) -> bool` — Compare token identity without checking whether either token is still usable.
+- `Role { get; } -> LibraryRole` — The world role for which the token was issued.
+- `Status { get; } -> LibraryStatus` — Result of capturing the token.
+
+## Lifecycle — Current lifecycle state, for mods that load late (hot reload) and missed the events.
+- `static IsServerRunning { get; } -> bool` — True while the world is live (`ServerPhase.Running`).
+- `static ModsLoaded { get; } -> bool` — True once `ModsLoadedEvent` fired (all mods found at start-up are loaded).
+- `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
+- `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
+
+## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
+- `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.
+- `Error(Exception e, string message) -> void` — Writes an `LogLevel.Error` line: the message, then the exception (its type, message and stack).
+- `Error(string message) -> void` — Writes an `LogLevel.Error` line.
+- `Info(string message) -> void` — Writes an `LogLevel.Info` line.
+- `Warn(string message) -> void` — Writes a `LogLevel.Warn` line.
+- `Write(LogLevel level, string message) -> void` — Writes a line at `level`.
+
+## LogLevel — How severe a log line is: from `LogLevel.Error` (1, the most severe) to `LogLevel.Trace` (5, the finest detail).
+enum: Error, Warn, Info, Debug, Trace
+
+## LoopWait — A wait of the engine's event loop, about to happen (`Pacing.OnLoopWait`).
+- `LoopWait()`
+- `LoopWait(int Milliseconds, long LeftNanoseconds, LoopWaitKind Kind = LoopWaitKind.Handles)`
+- `Kind { get; init; } -> LoopWaitKind` — Which wait.
+- `LeftNanoseconds { get; init; } -> long` — The time left before the loop's deadline.
+- `Milliseconds { get; init; } -> int` — What the game will wait: the time left, truncated to whole milliseconds.
+
+## LoopWaitHandler — Runs on the thread that waits, just before the event loop waits.
+- `Invoke(in LoopWait wait) -> void`
+
+## LoopWaitKind — Which wait of the event loop.
+enum: Handles, Messages

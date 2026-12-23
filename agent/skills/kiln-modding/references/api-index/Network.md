@@ -52,7 +52,7 @@ enum: Once, Action
 ## GateRequestOp `0.2.33` — How a once write combines with the field's value.
 enum: Set, Add, Mul
 
-## HandshakePropertyInfo `upcoming` — One handshake property as this side keeps it (`Network.HandshakeProperty`): its key, whose it is and, for the mod that set it, the provider.
+## HandshakePropertyInfo `1.0.0` — One handshake property as this side keeps it (`Network.HandshakeProperty`): its key, whose it is and, for the mod that set it, the provider.
 - `DisplayName { get; init; } -> string` — Whose key and which, for a player or an admin: "\<holder>: \<key>", the holder being the mod's name (its id when the...
 - `Key { get; init; } -> string` — The key, as given to `Network.SetHandshakeProperty`.
 - `Mine { get; init; } -> bool` — The mod whose code reads it set it (the same mod load; a mod loaded again starts without the old load's keys).
@@ -119,7 +119,7 @@ enum: ToServer, ToClient, Both
 - `static Available { get; } -> bool` — True when holds work here (`NetEntityHolds.Capability`).
 - `const Capability = "net.entity_hold" -> string` — The capability: holds keep entities out of players' games here.
 - `static Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null) -> NetHoldResult` — Holds `entity` (and its child entities) back from every player's game except the host's and those of `seenBy`...
-- `static HoldOf(EntityId entity) -> IReadOnlyList<EntityId>?` `upcoming` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
+- `static HoldOf(EntityId entity) -> IReadOnlyList<EntityId>?` `1.0.0` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
 - `static IsHeld(EntityId entity) -> bool` — True when some mod holds `entity` back from some players.
 - `static Release(EntityId entity) -> bool` — Lets this mod's hold of `entity` go.
 
@@ -241,7 +241,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static Config { get; } -> NetworkConfig` — The settings in use (`kiln/config/network.json`).
 - `static ConfigError { get; } -> string?` — The last network.json load error (null when it loaded or is absent).
 - `static Disconnected -> Action<NetPeer>?` — Client: the connection to the server is gone.
-- `static HandshakeProperty(string key) -> HandshakePropertyInfo?` `upcoming` — The handshake property `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake sends for that...
+- `static HandshakeProperty(string key) -> HandshakePropertyInfo?` `1.0.0` — The handshake property `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake sends for that...
 - `static Kick(NetPeer peer, string reason) -> Task<KickResult>` `0.2.2` — Server side: refuses a connection, also one whose player the game has not made yet (from `NetClientHandshakeEvent`...
 - `static PeerOf(EntityId player) -> NetPeer?` — Server side: the peer of a player (null when not connected).
 - `static Peers { get; } -> IReadOnlyList<NetPeer>` — Server side: connected clients (Kiln or vanilla), a snapshot.
@@ -354,8 +354,8 @@ enum: None, Any, Listed
 
 ## SteamMessageLease `0.2.13` — A lease on an inclusive range of Steam message channels (`SteamMessages.Open`).
 - `Accept(ulong steamId) -> SteamAcceptResult` — Accepts a pending session request of `steamId` by hand (any lease may).
-- `AcceptedIds { get; } -> IReadOnlyList<ulong>` `upcoming` — The Steam ids this lease's `SteamAcceptMode.Listed` policy names, as the last `SteamMessageLease.SetAcceptPolicy`...
-- `AcceptMode { get; } -> SteamAcceptMode` `upcoming` — Whom this lease accepts when a Steam user asks for a session: the mode of the last...
+- `AcceptedIds { get; } -> IReadOnlyList<ulong>` `1.0.0` — The Steam ids this lease's `SteamAcceptMode.Listed` policy names, as the last `SteamMessageLease.SetAcceptPolicy`...
+- `AcceptMode { get; } -> SteamAcceptMode` `1.0.0` — Whom this lease accepts when a Steam user asks for a session: the mode of the last...
 - `AnswersSessions { get; } -> bool` — This lease answers Steam's session requests through its accept policy.
 - `Dispose() -> void` — Closes the lease.
 - `FirstChannel { get; } -> ushort` — The lease's first channel.

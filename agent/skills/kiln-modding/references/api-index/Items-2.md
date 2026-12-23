@@ -1,5 +1,19 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearResult `0.2.12` — The result of a gear write.
+- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
+- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
+- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
+- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
+- `Item { get; init; } -> ItemInstanceRef` — The item.
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
+- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
+- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
+- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
+- `Status { get; init; } -> GearStatus` — The outcome.
+- `Steps { get; init; } -> int` — Sim steps between the call and the write.
+
 ## GearState `0.2.12` — One item's rarity, enhancements, level and durability as the server's world has them now (`Items.GearOf`).
 - `GearState(ItemInstanceRef Item, ItemId Type, ItemRarity Rarity, ItemRarity TypeRarity, ItemRarity MaxRarity, int Level, int BaseLevel, int Enhancements, int Unlocked, int MaxLevel, bool HasSocket, int? Durability, int? DurabilityMax, IReadOnlyList<PerkSlot> Perks)`
 - `BaseLevel { get; init; } -> int` — `GearState.Level` without the unlocked enhancements: the level it was made at, inside the type's level range.
@@ -67,7 +81,7 @@ enum: Done, Stale, NotGear, NoSlot, OutOfRange, Equipped, Unavailable, Dropped, 
 - `Status { get; init; } -> GearValuesStatus` — The outcome.
 
 ## GearValuesStatus `0.2.12` — What `Items.SetPower` and `Items.SetArmor` did.
-enum: Done, Stale, Full, ModUnloaded `upcoming`
+enum: Done, Stale, Full, ModUnloaded `1.0.0`
 
 ## GearWriteOptions `0.2.12` — Options of `Items.SetRarity`, `Items.SetEnhancements` and `Items.SetLevel`.
 - `AllowEmptySlot { get; init; } -> bool` — Give a rarity whose enhancement slot the item's type has no perk for: the slot exists and can be unlocked (a level)...

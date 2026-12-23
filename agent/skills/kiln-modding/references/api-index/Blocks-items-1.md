@@ -6,7 +6,7 @@
 - `Power { get; init; } -> int?` — The power it adds to the bow's.
 
 ## AnimatedModel — A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of `assets/cook.json`...
-- `DisplayName { get; } -> string` `upcoming` — Its name for people, never null or empty: `AnimatedModel.Model` as written, else "Animated model".
+- `DisplayName { get; } -> string` `1.0.0` — Its name for people, never null or empty: `AnimatedModel.Model` as written, else "Animated model".
 - `Graph { get; init; } -> string?` — The graph that plays its clip: a GUID, or the name of its `graph` step.
 - `LeftGraph { get; init; } -> string?` — Daggers only: the left hand's graph.
 - `LeftModel { get; init; } -> string?` — Daggers only: the left hand's model.
@@ -268,6 +268,12 @@ enum: Head, UpperBody, Arms, LowerBody, Feet
 - `Whole { get; init; } -> bool` — True: whole points (or seconds, milliseconds), so the value must be a whole number.
 - `static readonly WoodChopping -> EquipBonus` `0.2.56` — Wood chopping strength, a share: 0.05 is 5%.
 
+## EquipBonusRegistry `1.0.0` — Gear bonuses on an entry of the items registry: `stage.Items["game:weapon_t5_2h_greataxe_02"].Bonus(EquipBonus.CritChanceMelee, 0.08)`.
+- `static AddBonus(this Registry.ItemEntry item, EquipBonus bonus, double amount) -> void` — Adds `amount` to the item's bonus: a relative edit (a data pack's `{"add": amount}`), so the adds of two mods stack.
+- `static Bonus(this Registry.ItemEntry item, EquipBonus bonus) -> double?` — The bonus the item carries, in the bonus's units, or null when it has none.
+- `static Bonus(this Registry.ItemEntry item, EquipBonus bonus, double value) -> void` — Sets the bonus on the item: the config `EquipBonus.Config` to `value` times `EquipBonus.Scale`, added where the item...
+- `static KeyOf(EquipBonus bonus) -> uint` — The `items.configs` key the bonus is in: the game's config id (`EquipBonus.ConfigId`), or for a mod's own attribute...
+
 ## FishingBlock — How a fishing rod fights a fish.
 - `Endurance { get; init; } -> double?` — How long it holds out: the tooltip's Endurance (30 and 45).
 - `Strength { get; init; } -> double?` — How hard it pulls: the tooltip's Strength (the game's simple rod: 1, the improved one: 2).
@@ -361,10 +367,3 @@ enum: None, Craft, Loot, Give
 - `StackMax { get; init; } -> int?` — The most in the stack a roll gives.
 - `StackMin { get; init; } -> int?` — The fewest in the stack a roll gives.
 - `Tables { get; init; } -> IReadOnlyList<DropPlace>?` — The game's own drop tables it goes into: what enemies and fixed chests hold.
-
-## LootEntry — One stack a `LootTableBlock` can give.
-- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
-- `CountMax { get; init; } -> int?` — How many, at most.
-- `CountMin { get; init; } -> int` — How many, at least.
-- `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
-- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.

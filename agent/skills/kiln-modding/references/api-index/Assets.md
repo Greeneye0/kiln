@@ -9,6 +9,27 @@
 - `Type { get; } -> uint` — The type hash: FNV-1a-32 of the qualified reflection type name (like `keen::ItemInfo`).
 - `const UiTextureType = 4192758167 -> uint` — The type hash of `keen::UiTextureResource` (an item or UI icon texture).
 
+## AssetLayer `1.0.0` — One layer of an asset in the asset registry: who serves bytes for it and how (`Assets.Registry`).
+- `AssetLayer(string Who, string? Mod, int Generation, string Via, string Origin, string Source, bool Served, string? State)`
+- `Generation { get; init; } -> int` — The owner's generation (0: a mod built before the Gate).
+- `Mod { get; init; } -> string?` — The mod the layer is for (a VFX block's, a manifest's), or null.
+- `Origin { get; init; } -> string` — Where from: manifest, managed (a Kiln.Assets blob call), api (any other call of the kiln.assets table), gate, kiln.
+- `Served { get; init; } -> bool` — True for the layer whose bytes the game gets (the last registration).
+- `Source { get; init; } -> string` — What gave the bytes: `file:<path>`, code, kiln, or the asset a Gate override names.
+- `State { get; init; } -> string?` — Null when served; beneath, pending (until the game's resources are up), skipped: ..., refused: ...
+- `Via { get; init; } -> string` — How it was registered: resource, blob, icon, texture, pin, gate, ref, or the assets.json kind.
+- `Who { get; init; } -> string` — The owner's label: a mod, a Kiln service (`kiln.vfx`), a hosted package (`emf:<mod>`).
+
+## AssetRegistryRow `1.0.0` — One asset of the asset registry: a reference to a game's or a mod's asset with every layer on it (DESIGN 6.1).
+- `AssetRegistryRow(string Id, string Kind, bool Game, string Source, string? Winner, IReadOnlyList<AssetLayer> Layers, IReadOnlyList<string> UsedBy)`
+- `Game { get; init; } -> bool` — True when the game has the asset (the layers override it).
+- `Id { get; init; } -> string` — The asset id (`game:texture/<id>`, `game:resource.<type>/<id>`, `<mod>:vfx/<block>`, `game:blob/<hash>`).
+- `Kind { get; init; } -> string` — model, texture, material, sound, vfx, animation, impactProgram, icon, uiImage, resource or blob.
+- `Layers { get; init; } -> IReadOnlyList<AssetLayer>` — Every layer, in the order kiln.assets keeps them (the last served one wins).
+- `Source { get; init; } -> string` — Where the served bytes come from: game, file, code or kiln.
+- `UsedBy { get; init; } -> IReadOnlyList<string>` — What Kiln knows references the asset (declared references, other assets' overrides).
+- `Winner { get; init; } -> string?` — The served layer's mod (or owner), or null when none is served yet.
+
 ## Assets — Mod resources, overrides, icons and retextures (`kiln.assets`).
 - `static AddBlob(byte[] bytes) -> ContentHash` — Add a new blob; the returned hash goes into a resource's content reference. kiln.assets records it as a managed...
 - `static Available { get; } -> bool` — True when kiln.assets is loaded and its hooks are on (a verified build or policy "any"; capability `kiln.assets`).
@@ -30,6 +51,9 @@
 - `static Register(AssetKey key, byte[] bytes, bool? mustBeNew = null) -> void` — Serve 'bytes' for 'key'. mode: null = either, true = must be new, false = must override a game resource.
 - `static RegisterIcon(Guid itemGuid, byte[] png) -> void` — Register a PNG as the inventory / crafting icon of the item with this GUID.
 - `static RegisterIcon(Guid itemGuid, string pngPath) -> void` — Register an icon from a PNG file (absolute, or relative to \<game>/kiln).
+- `static Registry() -> IReadOnlyList<AssetRegistryRow>` `1.0.0` — The asset registry's entries (`Assets.RegistryJson`, typed): every asset some mod or Kiln service layers, in id order.
+- `static RegistryEntry(string assetId) -> AssetRegistryRow?` `1.0.0` — One asset of the registry by its id (`game:texture/<id>`, `<mod>:vfx/<block>`), or null when nothing layers it.
+- `static RegistryJson() -> string` `1.0.0` — The asset registry as registry.json's `assets` member has it (docs/kiln/modding/registries/assets.md): every asset...
 - `static RemoveBlob(ContentHash hash) -> void` — Takes the calling mod's blob or override of `hash` off.
 - `static RemoveIcon(Guid itemGuid) -> void` — Remove this mod's icon for a GUID.
 - `static RemoveResource(AssetKey key) -> void` — Remove this mod's resource / override for a key.

@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.74): part 1 of 5
+# Native ABI rows (mod API 1.0.0): part 1 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -516,5 +516,5 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.game_item_text` @320 `0.2.63` — Stock text overrides.
 - kiln_content.h `KilnContentApi.export_game_texts` @328 `0.2.63` — Content sync.
 - kiln_content.h `KilnContentApi.replace_game_texts` @336 `0.2.63`
-- kiln_content.h `KilnContentApi.item_definition_version` @344 `upcoming` — item_definition_version: whether an item has a definition here, and how old a copy of it may be. item_id...
-- kiln_content.h `KilnContentApi.item_definitions` @352 `upcoming` — item_definitions: what item_definition_version tells of, for names and icons, with the same promise: it...
+- kiln_content.h `KilnContentApi.item_definition_version` @344 `1.0.0` — item_definition_version: whether an item has a definition here, and how old a copy of it may be. item_id...
+- kiln_content.h `KilnContentApi.item_definitions` @352 `1.0.0` — item_definitions: what item_definition_version tells of, for names and icons, with the same promise: it...

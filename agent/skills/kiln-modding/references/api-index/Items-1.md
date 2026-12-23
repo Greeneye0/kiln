@@ -370,6 +370,24 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Status { get; init; } -> ItemsStatus` — How it ended; see the type's summary.
 - `Steps { get; init; } -> int` — How many sim steps passed between the request and the write.
 
+## GameItemCatalog `1.0.0` — The items this game knows, from its own data: the game's items and mods' new items with their names in the player's language, categories and ids, on the host, in the...
+- `static All { get; } -> IReadOnlyList<GameItemEntry>` — Every item, sorted by category (the game's order; none last) and then by name in the player's language; empty until...
+- `static Get(ItemId id) -> GameItemEntry?` — The item with this id, or null (not an item of this game, or the list is not made yet).
+- `static Named { get; } -> IReadOnlyList<GameItemEntry>` — The items with a real name (`GameItemEntry.Named`): what a picker offers.
+- `static Ready { get; } -> bool` — The list is made (the game's data was read).
+- `static Revision { get; } -> long` — Counts up each time the list is made again (another text language, the texts read): a cached filter of yours is out...
+- `static Search(string? search, ItemCategory? category = null) -> IReadOnlyList<GameItemEntry>` — The named items (`GameItemCatalog.Named`) that match `search` (`GameItemEntry.Matches`), in the list's order...
+
+## GameItemEntry `1.0.0` — An item of `GameItemCatalog`: the game's own or a mod's new item, as this game knows it.
+- `GameItemEntry(ItemId Id, string DisplayName, string? EnglishName, ItemCategory? Category, string? DebugName, bool Named)`
+- `Category { get; init; } -> ItemCategory?` — Its category, or null when neither the world nor the shipped catalog has one (a mod's new item on a joined client).
+- `DebugName { get; init; } -> string?` — The game's debug name ("Material_T1_Wood_Logs") where Kiln knows it, or null.
+- `DisplayName { get; init; } -> string` — The item's name for players, never null or empty, including when initialized or copied with an empty name: in that...
+- `EnglishName { get; init; } -> string?` — The English name Kiln ships for it, or null (a mod's new item; an item the game has no text for).
+- `Id { get; init; } -> ItemId` — The item's id.
+- `Matches(string? search) -> bool` — Whether every word of `search` (split at spaces; case and accents ignored) is in the item's name, its English name...
+- `Named { get; init; } -> bool` — The name is a real one (the game's, Kiln's English, a mod's), not one made from the debug name: the items a player...
+
 ## Gear — Gear parameters for `Items.Give`.
 - `Gear()`
 - `Gear(int? Level = null, ItemRarity? Rarity = null)`
@@ -450,17 +468,3 @@ enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dro
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
-
-## GearResult `0.2.12` — The result of a gear write.
-- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
-- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
-- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
-- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
-- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
-- `Item { get; init; } -> ItemInstanceRef` — The item.
-- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
-- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
-- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
-- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
-- `Status { get; init; } -> GearStatus` — The outcome.
-- `Steps { get; init; } -> int` — Sim steps between the call and the write.

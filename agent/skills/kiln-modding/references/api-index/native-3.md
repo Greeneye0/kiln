@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.74): part 3 of 5
+# Native ABI rows (mod API 1.0.0): part 3 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -51,7 +51,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_storage.h `KilnItemsStorageApi.restore` @104 `0.2.16` — Restores the chosen document for join 'join' of slot 'slot' (once per join, at any time after the game...
 - kiln_items_storage.h `KilnItemsStorageApi.park` @112 `0.2.16` — Parks the player's storage 'key' in the next sim step: its holder's contents are frozen into a PARKED...
 - kiln_items_storage.h `KilnItemsStorageApi.unpark` @120 `0.2.16` — Puts the player's parked records of 'key' (any reason) back into its holder in the next sim step: each...
-- kiln_items_storage.h `KilnItemsStorageApi.carried_map` @128 `upcoming` — Carried pairs (items.storage.carried; the persistence owner only).
+- kiln_items_storage.h `KilnItemsStorageApi.carried_map` @128 `1.0.0` — Carried pairs (items.storage.carried; the persistence owner only).
 
 ## services/kiln_jump.h — service `kiln.jump`
 ### KilnJumpApi — 32 bytes
@@ -113,7 +113,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.pan_limit` @192 `0.2.61` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
 - kiln_map.h `KilnMapApi.pan_limit_remove` @200 `0.2.61` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
 - kiln_map.h `KilnMapApi.pan_info` @208 `0.2.61` — The limits in force.
-- kiln_map.h `KilnMapApi.pan_limit_info` @216 `upcoming` — One pan limit as kiln.map holds it now: its owner, bounds and flags.
+- kiln_map.h `KilnMapApi.pan_limit_info` @216 `1.0.0` — One pan limit as kiln.map holds it now: its owner, bounds and flags.
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
@@ -143,9 +143,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `0.2.47` — Optional tail: atomic appearance-bearing counterparts.
 - kiln_markers.h `KilnMarkersApi.send_ex` @152 `0.2.47`
-- kiln_markers.h `KilnMarkersApi.get_local` @160 `upcoming` — Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and...
-- kiln_markers.h `KilnMarkersApi.list_client` @168 `upcoming`
-- kiln_markers.h `KilnMarkersApi.list_sent` @176 `upcoming`
+- kiln_markers.h `KilnMarkersApi.get_local` @160 `1.0.0` — Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and...
+- kiln_markers.h `KilnMarkersApi.list_client` @168 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.list_sent` @176 `1.0.0`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -279,8 +279,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
-- kiln_pets.h `KilnPetsApi.state_take` @112 `upcoming` — petState's actions asked through the Gate (summon, dismiss, command, revive, release). kiln.pets checks...
-- kiln_pets.h `KilnPetsApi.state_answer` @120 `upcoming`
+- kiln_pets.h `KilnPetsApi.state_take` @112 `1.0.0` — petState's actions asked through the Gate (summon, dismiss, command, revive, release). kiln.pets checks...
+- kiln_pets.h `KilnPetsApi.state_answer` @120 `1.0.0`
 
 ## services/kiln_pins.h — service `kiln.pins`
 ### KilnPinsApi — 56 bytes
@@ -433,7 +433,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
-- kiln_queries.h `KilnQueriesApi.ray_usage` @216 `upcoming` — ray_usage: tick thread.
+- kiln_queries.h `KilnQueriesApi.ray_usage` @216 `1.0.0` — ray_usage: tick thread.
 ### KilnQueriesCellsApi — 24 bytes
 - kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
 - kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`

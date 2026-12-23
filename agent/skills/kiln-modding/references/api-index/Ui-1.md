@@ -1,4 +1,4 @@
-# Ui (Kiln.Ui): part 1 of 4
+# Ui (Kiln.Ui): part 1 of 5
 
 ## AmmoEntry `0.2.71` — One row of a `PlayerAmmo` list: the item at a place and the count the game shows next to it.
 - `AmmoEntry()`
@@ -244,7 +244,7 @@ enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 - `Target { get; init; } -> EntityId` — The entity it was about.
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
-enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `0.2.45`, ModUnloaded `upcoming`
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `0.2.45`, ModUnloaded `1.0.0`
 
 ## EntityScreenSession `0.2.44` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.
@@ -387,7 +387,7 @@ enum: After, Before
 - `ValueRows { get; } -> bool` — It takes value rows (`GameScreenRowKind.Value`).
 
 ## GameTextStyle `0.2.35` — Named game text appearances for `RenderDraw.GameText`.
-enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint
+enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint, UiScreenTitle `1.0.0`, UiWindowTitle `1.0.0`, UiSubsection `1.0.0`, UiListName `1.0.0`, UiBody `1.0.0`, UiControl `1.0.0`, UiSecondary `1.0.0`, UiCaption `1.0.0`, UiMark `1.0.0`, UiTab `1.0.0`, UiButton `1.0.0`, UiKeycap `1.0.0`, UiPlaceholder `1.0.0`
 
 ## GameUiState — keen::UiState: the game's top-level UI state.
 enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
@@ -460,10 +460,12 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
 - `Color { get; set; } -> Color` — The text colour.
 - `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
+- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
 - `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
 - `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
 - `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
 - `Text { get; set; } -> string` — Text shown (any thread).
+- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
 
 ## HudPanel `0.2.57` — A panel the registering mod draws itself.
 - `Available { get; } -> bool` — False for an inert, removed or retired handle.
@@ -577,9 +579,9 @@ enum: Backpack, Chest, All
 - `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
 - `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
 - `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
-- `Context { get; } -> KeyContext?` `upcoming` — The selector the last `KeyBinding.SetContext` restricted this action to (the same instance), or null: never...
-- `ContextLabel { get; set; } -> UiText?` `upcoming` — Optional short text that says when this shortcut works ("While gliding", "World map").
-- `ContextValue { get; } -> string?` `upcoming` — The value of `KeyBinding.Context` this action fires for (the `value` the last `KeyBinding.SetContext` took, as...
+- `Context { get; } -> KeyContext?` `1.0.0` — The selector the last `KeyBinding.SetContext` restricted this action to (the same instance), or null: never...
+- `ContextLabel { get; set; } -> UiText?` `1.0.0` — Optional short text that says when this shortcut works ("While gliding", "World map").
+- `ContextValue { get; } -> string?` `1.0.0` — The value of `KeyBinding.Context` this action fires for (the `value` the last `KeyBinding.SetContext` took, as...
 - `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
 - `Description { get; } -> string` — What the key does, as the Keys page shows it.
 - `Dispose() -> void` — Removes the binding.
@@ -596,16 +598,19 @@ enum: Backpack, Chest, All
 - `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
 - `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
 - `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
+- `WindowOnly { get; } -> bool` `1.0.0` — A window key (`KeyBindings.RegisterWindowKey`): it fires only while one of its mod's windows or screens has the...
 
 ## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
 - `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
 - `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
 - `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static HintKey(KeyBinding binding) -> string?` `1.0.0` — The keyboard legend of `binding`'s key for a `UiHint.Key` ("Ctrl+S": its caps), or null when it is unbound or on a...
 - `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
 - `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
 - `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
 - `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
 - `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
 - `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
+- `static RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `1.0.0` — Registers a window key: a shortcut of your mod's windows (`defaultKey` "R", "Ctrl+S") that the player sees and can...
 - `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
 - `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.
