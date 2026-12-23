@@ -26,7 +26,7 @@ def _keys(v, prefix=""):
     return out
 
 
-def _check_skin(d, blob, target, checks, problems, report, palette=None):
+def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_decoded=None):
     """The skin stream read back: the format's rules, and the bind pose the game would draw. A model with bone chains has its swinging joints'
     reserved slots after the sorted ones (skinningMap 0 there, cook/chains.py); palette: the skeleton joint of every slot, when the cook knows it."""
     groups = {}
@@ -52,13 +52,14 @@ def _check_skin(d, blob, target, checks, problems, report, palette=None):
     sums = descending = indexed = True
     used = set()
     empty_clean = True
-    for v in range(0, len(stream), 8):
-        idx, w = stream[v:v + 4], stream[v + 4:v + 8]
+    n_map = len(smap)
+    for row in set(stream[v:v + 8] for v in range(0, len(stream), 8)):  # equal vertices say the same about these rules
+        idx, w = row[:4], row[4:8]
         sums = sums and sum(w) == S.WEIGHT_SUM
         descending = descending and w[0] >= w[1] >= w[2] >= w[3]
         for i, x in zip(idx, w):
             if x:
-                indexed = indexed and i < len(smap)
+                indexed = indexed and i < n_map
                 used.add(i)
             else:
                 empty_clean = empty_clean and i == 0
@@ -74,7 +75,7 @@ def _check_skin(d, blob, target, checks, problems, report, palette=None):
     checks["skeleton_matches"] = target.guid == d["hierarchy"] and len(target) == d["hierarchyJointCount"]
     # Drawn at the skeleton's bind pose every joint's pose x inverse bind is the identity, so what the shader computes is the stored vertex. How far a vertex is from the joint that
     # moves it most tells a good binding from a scrambled one (docs/re/models.md 5). It is for reading: props and hair of the game's own have every vertex far from their one joint.
-    m = kmesh.RenderModel(guid="cooked", desc=d, data=blob)
+    m = kmesh.RenderModel(guid="cooked", desc=d, data=blob, groups=groups_decoded)
     influences = S.decode_stream(stream)
     dist = []
     for off in sorted(groups):
@@ -189,10 +190,131 @@ def _check_chains(d, checks, problems, report):
     report["chains"] = {"chains": n, "joints": nphys, "worst_rest_error_codes": worst}
 
 
-def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, own_materials=(), palette=None):
+# what differs between the looks of one mesh; everything else of a model has to be equal for one look's mesh checks to count for another
+LOOK_FIELDS = ("materials", "debugName")
+
+
+class Memo:
+    """What validate() found about a mesh, for the next look of the same mesh. It counts only while the render data, every field of the model
+    but its materials and name, the number of materials, the source documents, the skeleton and the palette are what they were."""
+
+    def __init__(self):
+        self.of = None  # (blob, model without its look's fields, number of materials, gltf_docs, target, palette, against)
+        self.found = {}
+
+    def fit(self, d, blob, gltf_docs, target, palette, against):
+        of = (blob, {k: v for k, v in d.items() if k not in LOOK_FIELDS}, len(d["materials"]), gltf_docs, target, list(palette) if palette else palette, against)
+        old = self.of
+        if old is None or not (old[0] is blob or old[0] == blob) or old[1] != of[1] or old[2] != of[2] or old[3] is not gltf_docs or old[4] is not target \
+                or old[5] != of[5] or old[6] != of[6]:
+            self.found = {}
+        self.of = of
+
+    def once(self, name, work):
+        got = self.found.get(name)
+        if got is None:
+            got = self.found[name] = work()
+        return got
+
+
+def _section(fn, *args):
+    """(checks, problems, report) of one check that writes into the three it is given."""
+    checks, problems, report = {}, [], {}
+    fn(*args, checks, problems, report)
+    return checks, problems, report
+
+
+def _indices(d, m):
+    problems = []
+    ok_idx = True
+    for i, ms in enumerate(d["meshes"]):
+        idx = kmesh.indices_of(m, ms)
+        if ms["indexCount"] % 3 or (idx and max(idx) >= ms["vertexCount"]):
+            ok_idx = False
+            problems.append(f"mesh {i}: bad indices")
+        if ms["materialIndex"] >= len(d["materials"]):
+            ok_idx = False
+            problems.append(f"mesh {i}: material index out of range")
+    return ok_idx, problems
+
+
+def _lod0(m):
+    tri = kmesh.triangles(m, 0)
+    return kmesh.winding_check(tri), tri.vertex_count, tri.triangle_count
+
+
+def _vanilla(kfc, types, against, th, dec):
+    vk = ResourceKey(against, th, 0)
+    vd = dec.decode(th, kfc.read(vk))
+    vm = kmesh.load_render_model(kfc, types, against)
+    return vk, vd, kmesh.triangles(vm, 0).vertex_count, kmesh.winding_check(kmesh.triangles(vm, 0))
+
+
+def _roundtrip(d, blob, m, gltf_docs, palette):
+    """The cooked render data against the glTF it was made from: ({check: ok}, problems, what the report says)."""
+    checks, problems = {}, []
+    sc = d["positionScale"]
+    step = max(sc["x"], sc["y"], sc["z"]) / ((1 << 21) - 1)
+    worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
+    known = {n.lower(): n for n in kmesh.BLEND_SHAPES}
+    for li, doc in enumerate(gltf_docs):
+        rh = kmesh.to_rh(kmesh.triangles(m, li))
+        if d["skinningData"]["count"]:
+            lod = d["lods"][li]
+            for got, ms in zip(rh.submeshes, d["meshes"][lod["meshOffset"]:lod["meshOffset"] + lod["meshCount"]]):
+                st = d["skinningData"]["start"] + 8 * ms["skinVertexOffset"]
+                got["raw_joints"] = [blob[st + 8 * v:st + 8 * v + 4] for v in range(ms["vertexCount"])]
+                got["raw_weights"] = [blob[st + 8 * v + 4:st + 8 * v + 8] for v in range(ms["vertexCount"])]
+        for src, got in zip(doc["primitives"], rh.submeshes):
+            for a, b in zip(src["positions"], got["positions"]):
+                x, y, z = abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])
+                x = y if y > x else x
+                x = z if z > x else x
+                if x > worst_p:
+                    worst_p = x
+            if src.get("normals"):
+                for a, b in zip(src["normals"], got["normals"]):
+                    x, y, z = b[0], b[1], b[2]
+                    ln = math.sqrt(sum((x * x, y * y, z * z))) or 1
+                    dot = sum((a[0] * x, a[1] * y, a[2] * z)) / ln
+                    if dot < worst_n:
+                        worst_n = dot
+            if src.get("uvs"):
+                for a, b in zip(src["uvs"], got["uvs"]):
+                    x, y = abs(a[0] - b[0]), abs(a[1] - b[1])
+                    if x > worst_uv:
+                        worst_uv = x
+                    if y > worst_uv:
+                        worst_uv = y
+            if src["indices"] != got["indices"]:
+                problems.append("indices differ from the glTF")
+            for name, deltas in (src.get("morphs") or {}).items():
+                back = got.get("morphs", {}).get(known.get(name.lower()))
+                if known.get(name.lower()) is None:
+                    continue
+                if back is None:
+                    problems.append(f"morph target {name} did not come back")
+                    continue
+                for a, b in zip(deltas, back):
+                    # a 16-bit float keeps about 1 part in 2048, and steps of 2^-24 near 0
+                    worst_m = max(worst_m, max(abs(a[i] - b[i]) - abs(a[i]) / 1024 for i in range(3)))
+            if "influences" in src:
+                pal = palette or d["skinningMap"]
+                if [list(map(tuple, inf)) for inf in src["influences"]] != [[(pal[j], w) for j, w in zip(js, ws) if w] for js, ws in zip(got["raw_joints"], got["raw_weights"])]:
+                    problems.append("the skin stream differs from the bound influences")
+    checks["positions_within_quantization"] = worst_p <= 1.01 * step
+    checks["normals_match"] = worst_n > 0.995
+    checks["uvs_match_f16"] = worst_uv < 2e-3
+    checks["morphs_match_f16"] = worst_m < 1e-6
+    report = {"max_position_error_m": worst_p, "quantization_step_m": step,
+              "min_normal_dot": worst_n, "max_uv_error": worst_uv, "max_morph_error_beyond_f16_m": worst_m}
+    return checks, problems, report
+
+
+def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, own_materials=(), palette=None, memo=None):
     """kfc may be None (no game files): the game-dependent checks (materials, vanilla comparison) are skipped.
     target: the skin.Target a skinned model was bound to, for the checks against its skeleton. own_materials: GUIDs the mod's MaterialBlocks make.
-    palette: the skeleton joint of each skin slot of a model with bone chains (cook/chains.py)."""
+    palette: the skeleton joint of each skin slot of a model with bone chains (cook/chains.py). memo: a Memo shared by the looks of one mesh."""
     checks = {}
     problems = []
     th = types.get("keen::RenderModel")["hash"]
@@ -206,40 +328,38 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
                   ("vertexData", "indexData", "meshletData", "skinningData", "blendShapeData"))
     checks["ranges_inside_blob"] = in_blob
     checks["has_lods_and_meshes"] = bool(d["lods"]) and bool(d["meshes"])
-    m = kmesh.RenderModel(guid="cooked", desc=d, data=blob)
-    ok_idx = True
-    for i, ms in enumerate(d["meshes"]):
-        idx = kmesh.indices_of(m, ms)
-        if ms["indexCount"] % 3 or (idx and max(idx) >= ms["vertexCount"]):
-            ok_idx = False
-            problems.append(f"mesh {i}: bad indices")
-        if ms["materialIndex"] >= len(d["materials"]):
-            ok_idx = False
-            problems.append(f"mesh {i}: material index out of range")
+    memo = memo or Memo()
+    memo.fit(d, blob, gltf_docs, target, palette, against)
+    m = kmesh.RenderModel(guid="cooked", desc=d, data=blob, groups=memo.once("groups", dict))
+    ok_idx, found = memo.once("indices", lambda: _indices(d, m))
+    problems += found
     checks["indices_valid"] = ok_idx
     if kfc is not None:
         mth = types.get("keen::RenderMaterialResource")["hash"]
         checks["materials_exist_in_game"] = all(x["material"] in own_materials or kfc.has(ResourceKey(x["material"], mth, 0)) for x in d["materials"])
-    tri0 = kmesh.triangles(m, 0)
-    w = kmesh.winding_check(tri0)
+    w, vertices, triangles = memo.once("lod0", lambda: _lod0(m))
     checks["winding_like_vanilla"] = w is not None and w < 0.05
     report = {"checks": checks, "problems": problems, "lods": len(d["lods"]), "meshes": len(d["meshes"]),
-              "vertices_lod0": tri0.vertex_count, "triangles_lod0": tri0.triangle_count,
+              "vertices_lod0": vertices, "triangles_lod0": triangles,
               "ccw_agree_game_space": w, "bounding_box": d["boundingBox"]}
+
+    def add(section):
+        more_checks, more_problems, more_report = section
+        checks.update(more_checks)
+        problems.extend(more_problems)
+        report.update(more_report)
     if d["skinningData"]["count"]:
-        _check_skin(d, blob, target, checks, problems, report, palette)
+        add(memo.once("skin", lambda: _section(lambda *out: _check_skin(d, blob, target, *out, palette=palette, groups_decoded=m.groups))))
     if d["chain"]:
-        _check_chains(d, checks, problems, report)
+        add(memo.once("chains", lambda: _section(_check_chains, d)))
     if d["blendShapes"]:
-        _check_morphs(d, blob, checks, report)
+        add(memo.once("morphs", lambda: _section(lambda checks_, _, report_: _check_morphs(d, blob, checks_, report_))))
     if d["cloth"]:
-        _check_cloth(d, checks, problems, report)
+        add(memo.once("cloth", lambda: _section(_check_cloth, d)))
     elif any(ms["clothMeshIndex"] for ms in d["meshes"]):
         checks["cloth_selectors_without_cloth"] = False
     if against and kfc is not None:
-        vk = ResourceKey(against, th, 0)
-        vd = dec.decode(th, kfc.read(vk))
-        vm = kmesh.load_render_model(kfc, types, against)
+        vk, vd, vanilla_vertices, vanilla_winding = memo.once("vanilla", lambda: _vanilla(kfc, types, against, th, dec))
         same_fields = all(x.startswith(LEFT_EMPTY) or x in ("meshes.[]", "lods.[]") for x in _keys(vd) - _keys(d))
         checks["same_fields_as_vanilla"] = same_fields
         checks["same_vertex_format_as_vanilla"] = {(x["vertexFormat"], x["vertexStride"], x["positionQuantization"])
@@ -247,53 +367,13 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
                                                                               for x in vd["meshes"]}
         checks["same_render_data_category"] = vd["renderData"]["category"] == d["renderData"]["category"]
         report["vanilla"] = {"guid": vk.guid, "name": vd["debugName"], "lods": len(vd["lods"]),
-                             "vertices_lod0": kmesh.triangles(vm, 0).vertex_count,
-                             "ccw_agree_game_space": kmesh.winding_check(kmesh.triangles(vm, 0)),
+                             "vertices_lod0": vanilla_vertices,
+                             "ccw_agree_game_space": vanilla_winding,
                              "bounding_box": vd["boundingBox"]}
     if gltf_docs:
-        sc = d["positionScale"]
-        step = max(sc["x"], sc["y"], sc["z"]) / ((1 << 21) - 1)
-        worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
-        known = {n.lower(): n for n in kmesh.BLEND_SHAPES}
-        for li, doc in enumerate(gltf_docs):
-            rh = kmesh.to_rh(kmesh.triangles(m, li))
-            if d["skinningData"]["count"]:
-                lod = d["lods"][li]
-                for got, ms in zip(rh.submeshes, d["meshes"][lod["meshOffset"]:lod["meshOffset"] + lod["meshCount"]]):
-                    st = d["skinningData"]["start"] + 8 * ms["skinVertexOffset"]
-                    got["raw_joints"] = [blob[st + 8 * v:st + 8 * v + 4] for v in range(ms["vertexCount"])]
-                    got["raw_weights"] = [blob[st + 8 * v + 4:st + 8 * v + 8] for v in range(ms["vertexCount"])]
-            for src, got in zip(doc["primitives"], rh.submeshes):
-                for a, b in zip(src["positions"], got["positions"]):
-                    worst_p = max(worst_p, max(abs(a[i] - b[i]) for i in range(3)))
-                if src.get("normals"):
-                    for a, b in zip(src["normals"], got["normals"]):
-                        ln = math.sqrt(sum(x * x for x in b[:3])) or 1
-                        worst_n = min(worst_n, sum(a[i] * b[i] for i in range(3)) / ln)
-                if src.get("uvs"):
-                    for a, b in zip(src["uvs"], got["uvs"]):
-                        worst_uv = max(worst_uv, abs(a[0] - b[0]), abs(a[1] - b[1]))
-                if src["indices"] != got["indices"]:
-                    problems.append("indices differ from the glTF")
-                for name, deltas in (src.get("morphs") or {}).items():
-                    back = got.get("morphs", {}).get(known.get(name.lower()))
-                    if known.get(name.lower()) is None:
-                        continue
-                    if back is None:
-                        problems.append(f"morph target {name} did not come back")
-                        continue
-                    for a, b in zip(deltas, back):
-                        # a 16-bit float keeps about 1 part in 2048, and steps of 2^-24 near 0
-                        worst_m = max(worst_m, max(abs(a[i] - b[i]) - abs(a[i]) / 1024 for i in range(3)))
-                if "influences" in src:
-                    pal = palette or d["skinningMap"]
-                    if [[(j, w) for j, w in inf] for inf in src["influences"]] != [[(pal[j], w) for j, w in zip(js, ws) if w] for js, ws in zip(got["raw_joints"], got["raw_weights"])]:
-                        problems.append("the skin stream differs from the bound influences")
-        checks["positions_within_quantization"] = worst_p <= 1.01 * step
-        checks["normals_match"] = worst_n > 0.995
-        checks["uvs_match_f16"] = worst_uv < 2e-3
-        checks["morphs_match_f16"] = worst_m < 1e-6
-        report["roundtrip"] = {"max_position_error_m": worst_p, "quantization_step_m": step,
-                               "min_normal_dot": worst_n, "max_uv_error": worst_uv, "max_morph_error_beyond_f16_m": worst_m}
+        more_checks, more_problems, said = memo.once("roundtrip", lambda: _roundtrip(d, blob, m, gltf_docs, palette))
+        checks.update(more_checks)
+        problems.extend(more_problems)
+        report["roundtrip"] = said
     report["ok"] = all(checks.values()) and not problems
     return report
