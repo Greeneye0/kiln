@@ -485,7 +485,7 @@ internal enum KeysButton
     Cancel,
     /// <summary>Unbind the column's key (the listening column's, or the selected cell's); both for a one-key action.</summary>
     Unbind,
-    /// <summary>"Add a second key" or "Add a second button" to the selected column.</summary>
+    /// <summary>"Add a second key" or "Add a second button" to the selected column, or to the listening one.</summary>
     AddKey,
     /// <summary>"Change F9 to K?": the old key stays.</summary>
     KeepKey,
@@ -511,15 +511,21 @@ internal static partial class KeysModel
     /// (<paramref name="confirming"/>) Keep and Reset; else, for the selected action and the column of its cell
     /// (<paramref name="column"/>), Reset when a key differs from its default (never on a second key's cell), Unbind when that
     /// column has a key (any column of a one-key action), "Add a second key" when the column has a free second slot, the owner's reset when
-    /// <paramref name="ownerCanReset"/>, and the raw ID. A second key's cell that listens before it has a key offers Cancel
-    /// only (nothing there to unbind).</summary>
+    /// <paramref name="ownerCanReset"/>, and the raw ID. While a column listens and has a free second slot, "Add a second key"
+    /// is offered too, over Cancel: a click on a cell listens at once, and a mouse would else need "Cancel rebind" first. A
+    /// second key's cell that listens before it has a key offers Cancel only (nothing there to unbind).</summary>
     public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
         bool ownerCanReset, int? index = null, bool asked = false)
     {
         if (listening is not null)
-            return listening.Menu || listening.Emf is not null || (index >= listening.Count(column) && listening.FreeSecond(column) is not null)
-                ? [KeysButton.Cancel]
+        {
+            if (listening.Menu || listening.Emf is not null || (index >= listening.Count(column) && listening.FreeSecond(column) is not null))
+                return [KeysButton.Cancel];
+            // over Cancel, not under Unbind: the buttons stand from the panel's foot up, so Cancel and Unbind stay where they were
+            return listening.Accepts(column) && listening.FreeSecond(column) is not null
+                ? [KeysButton.AddKey, KeysButton.Cancel, KeysButton.Unbind]
                 : [KeysButton.Cancel, KeysButton.Unbind];
+        }
         if (asked) return [KeysButton.KeepKey, KeysButton.ConfirmKey];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];

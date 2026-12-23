@@ -67,7 +67,7 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 - `static Available { get; } -> bool` — True when kiln.creature_control is loaded (row `kiln.creature_control`).
 - `static DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look) -> FlightResult` `0.2.58` — Submits world-space flight input for the caller's exact active transition.
 - `static DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command) -> GroundDriveResult` `0.2.58` — Queues one world update of ground input under the caller's exact winning lease transition.
-- `static Inspect(ControlLeaseId lease) -> ControlLeaseSnapshot?` — The lease as the broker has it now; null when it has no such lease (unknown, or ended more than 10 minutes of...
+- `static Inspect(ControlLeaseId lease) -> ControlLeaseSnapshot?` — The lease as the broker has it now; null when it has no such lease: unknown, or ended and no longer kept (10 minutes...
 - `static InspectFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Reads the flight phase for a transition owned by the caller.
 - `static LandFlight(ControlLeaseSnapshot authority, WorldPosition site) -> FlightState` `0.2.58` — Starts a controlled approach to the chosen loaded surface under an active scripted flight lease.
 - `static NewRequestId() -> ControlRequestId` — A new request id for the calling mod (unique, increasing).

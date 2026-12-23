@@ -1774,7 +1774,20 @@ void test_missing_thing_stand_in() {
     r = define_as(11, late);
     check(r.value("ok", false) && r.value("state", "") == "restored" && entry(full) &&
           component_briefs(*entry(full)) == std::vector<std::string>{"CurrentTransform"}, "so does the refused stand-in's own mod: " + r.dump());
+
+    // a table with no place at all refuses the mod's own, and the stand-in for it with it: the mod's definition stays, so the
+    // next place (a world loaded again has the larger table) is for that one
+    const char* waits = "80000000-0000-4000-8000-000000000008";
+    fake::tstorage.count = fake::tstorage.cap;
+    r = define_as(11, own(waits, "here.waits"));
+    check(!r.value("ok", true) && r.value("error", "").find("table is full") != std::string::npos, "setup: a full table refuses it: " + r.dump());
+    r = define_as(30, stand_in(waits, "here.waits"));
+    check(!r.value("ok", true) && r.value("error", "").find("kept for mods that are loaded") != std::string::npos,
+          "and the stand-in for it: " + r.dump());
     fake::tstorage.count = count;
+    r = define_as(11, own(waits, "here.waits"));
+    check(r.value("ok", false) && r.value("state", "") == "unchanged" && entry(waits) && component_briefs(*entry(waits)).size() == 2,
+          "the stand-in did not take the place of the mod's definition: " + r.dump());
 
     // a component the base has not got starts as zeros: a scale and a rotation of zeros would show nothing
     const char* scaled = "80000000-0000-4000-8000-000000000006";

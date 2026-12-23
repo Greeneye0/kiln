@@ -201,6 +201,7 @@ struct Served {
     uint32_t generation = 0;    // the put's layer generation (two stacks: a generation-1 put of a key is served over generation 0)
     KilnOwner owner = 0;        // VFX only, with mod: whose group of effects this is in the game's list (vfx_preflight.h): who made it
     const std::string* mod = nullptr;  // the cooker's mod id, process-lived; null or empty: none was named
+    uint32_t put_world = 0;     // the run of worlds it was put in (store_world); 0: put while none ran
 };
 struct ResourceRegistration {
     Key key;
@@ -215,6 +216,12 @@ struct ResourceOmission {
 };
 // Collector/test seam. Called with no store lock, ReadGuard, merged mutex or pending lock held.
 void report_resource_omission(const ResourceOmission& omission);
+// The game's registries ask for each resource once per world and keep the pointer they got (docs/re/content.md "Two loader shapes"):
+// what is put while a world runs reaches them in the next one. store_world: a world of `kind` (KILN_WORLD_*) started or is
+// stopping (carry.cpp's world events). store_resource_late: `key` serves an override put while the worlds that run now ran.
+void store_world(uint32_t kind, bool started);
+bool store_resource_late(const KilnAssetKey* key);
+uint32_t store_resource_block(const KilnAssetKey* key, const void* data, size_t len);  // KILN_ASSETS_BLOCK_* (kiln_assets_internal.h)
 // Hook/list candidates copied inside a ReadGuard. Resolves only still-live matching puts under the store
 // mutex, then reports outside it; an old enumeration cannot fault a replacement's mod.
 void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, const char* why);

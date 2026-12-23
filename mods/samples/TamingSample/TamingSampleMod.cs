@@ -31,7 +31,7 @@ public sealed class TamingSampleMod : Mod
         {
             // a definition needs no world (Kiln.Taming loaded is enough), but the items registry ids in its JSON resolve only
             // once the game's items are readable (a TamingBlock names items, the mod's own too, and needs no wait)
-            if (_defined || t.Step % 25 != 0 || !Items.Available) return;
+            if (_defined || t.Step % 25 != 0 || !Items.Available || Items.All.Count == 0) return;
             _defined = true;
             foreach (var r in Taming.DefineJson(Wolf)) Defined(r);
             Defined(Taming.Define(new TamingDefinition

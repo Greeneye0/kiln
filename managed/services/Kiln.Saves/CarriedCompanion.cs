@@ -275,6 +275,7 @@ internal static class CarriedCompanion
         if (!ok) SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} not written ({why}); " +
                                                  (job.Visit != Guid.Empty ? "not acknowledged: the world sends it again"
                                                      : deferred ? "the next save tries again" : "the player's copy stays as it is"));
+        if (deferred) SaveFailures.Failed();  // the disk refused every attempt (a copy of a newer format is no failure)
         if (job.Visit == Guid.Empty) Done.Enqueue((job.Id, job.SnapshotId, ok));
         else ClientDone.Enqueue((job.Id, job.Visit, job.SnapshotId, ok, why));
         return new DiskTime();

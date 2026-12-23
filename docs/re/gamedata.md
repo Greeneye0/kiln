@@ -115,14 +115,34 @@ templates.
 - The per-world template-info init `0x667c10` [0x9cbb80] lists every TemplateResource through ResourcesByType
   (`0x82a9a0`), resolves each (ByKey 0x829cd0, Data 0x829810) and calls **`RegisterTemplateInfo` 0x6671d0** [0x9cb140]
   `TemplateInfo* (holder = world + world.storage, const TemplateResource* data, const Guid*, bool force)` at 0x667dbd,
-  then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in its first ecs step (0x671910: `if (*R ==
-  1 && init(R)) *R = 2`), not at app start.
+  then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in the world's first frame (0x671910: `if (*R ==
+  1 && init(R)) *R = 2`), after the frame's registry loader step and before SimStep, so before Kiln's first Pre and a dedicated
+  server's `OnLoad`; not at app start. The table keeps pointers into the data it was given then (content.md "Two loader shapes").
 - RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, made for 13,000 without an allocator: it cannot grow), TemplateInfo array
   inline at `storage+0x280` `{data, count +8, cap +0x10 = 13000, grow callback +0x18}` (growing it would move the array:
   every TemplateInfo* would dangle), span arena `storage+0x2155e8` (`SmallDynamicArray<ComponentSpanEntry, 340000>`,
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
   TemplateInfo (0xA8 B, `gamedata/tinfo.size` since 0.2.0-dev.33.28): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
+- **Template room (since 0.2.0-dev.33.29)** **[dis]**, signatures checked on all 13 recorded builds (sigdb feature
+  `gamedata.template_table_layout`): 13,000 is in the storage constructor, the table's `SetCapacity` and world
+  creation (which sizes the GUID map and the name table). The constructor, `RegisterTemplateInfo`, `SetCapacity` and the
+  savegame's number-to-GUID reader use the table's memory, all through `data`; the reader computes
+  `data + (number - 1) * 0xA8`, so the table is one block. The GUID map at `storage+0x745810` has 32,768 slots,
+  `{limit, count}` at `+0x50` (one 8-byte word) and no allocator. `DestroyTemplateStorage` destroys that map, then
+  the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it zeroes three words, above it frees
+  through `alloc`, which is 0. So Kiln (`gamedata_template_room.{h,cpp}`) writes `data`, the map's limit and then
+  `cap` before a world's first template, only when the table is as the game made it, and puts `cap`, `count` and
+  `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs (the number is looked up as
+  the save's own GUID table is written, server 27410843 0x65f910; the loader checks every GUID of that table against the
+  world's map and blanks those it does not have, 0x7cc035; that table is made for 8,192 different templates in one save,
+  0x91eaf0, less than the game's own 13,000 places, so the larger table changes nothing there; what happens past 8,192
+  was not followed), and a replication message carries the template's GUID (0x601be7: an unknown one is logged and
+  skipped). The name table at `storage+0x745868` is made for 13,000 as well, but
+  with room for 16,384 and an allocator: it grows. The game destroys the storage in two places, a world's end (server
+  0x641ae0, client 0x9a8ce0) and the end of the object that holds it (server 0x5ed536, client 0x954c46), both through
+  `DestroyTemplateStorage`. Its loop does not look at what `RegisterTemplateInfo` returns, so leaving a template out with
+  0 is safe. Not tried in a running game yet.
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
   `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`
@@ -266,8 +286,9 @@ past the cap and the client's join was refused ("perks.add level-scaler-debug.he
   on the server and 182 on the client, so only the loader's call names the perk map's create (the body is byte-identical
   on every build in sigdb).
 - 372 game perks on Patch #2, both sides (lab logs): 1,024 slots, limit 512, **room for 140 mod perks**. Later loader
-  calls insert loaded Perk resources through the slot finder (S `0x961a50`, `slot < cap`) with no load check; **nothing in
-  the game grows or rebuilds the map** after the first load.
+  calls insert loaded Perk resources through the slot finder (S `0x961a50`, `slot < cap`) with no load check. The game
+  has an insert that grows such a map at its limit (read on 27410843 / 27410447: insert S `0x961c30` / C `0xeca030`,
+  grow S `0x973ee0` / C `0xedb690`), but Kiln writes its entries itself, so for Kiln's perks the limit is the room.
 - **Who writes it** **[dis]** (review 2026-12-14, S 27235125 / C 27234833). Only the loader: its pending loop (while
   byte registry+`0xe8` and u32 registry+`0xe0`; the pending set at registry+`0x40`) asks for each perk resource again
   and inserts it at S `0x97e6a6` (bit, count, key, value; the header is read again at each insert). The loader runs on
@@ -396,9 +417,48 @@ On a build where the layout does not verify the perk is refused:
   a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
   1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
-  workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (capped at 13,000 with 12,454 the
-  game's, cannot grow: growing moves the array, `gamedata/tmpl.array`); buffs are Kiln's own collection (4,096). Only
+  workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (13,000 with 12,454 the
+  game's; growing it would move the array, `gamedata/tmpl.array`, so Kiln swaps in 16,384 places before the first
+  template when mods need them, "Template room" above); buffs are Kiln's own collection (4,096). Only
   the perk map had the small room.
+
+### Sequence room (since 0.2.0-dev.33.29)
+
+The ActionSequenceRegistry's id map is the engine's same `HashMap<u32, T>` as the perk registry's, so "Perk room" above
+serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not tried in a running game yet.
+
+- **The same code** **[dis]**, signatures on all 13 recorded builds (sigdb feature `gamedata.sequence_map_layout`): the
+  loader's first-load branch creates the map at registry+`gamedata/seqreg.map` with the registry's allocator, the list's
+  count and halfLimit 1; that create and the destroy it calls are byte for byte the perk map's, with the same
+  `gamedata/perkmap.*` offsets. So Kiln grows this map with the perk map's two game functions
+  (`gamedata.perkMapCreate`, `gamedata.perkMapDestroy`); no new game function.
+- **Room.** 2,170 game sequences on Patch #2: 8,192 slots, limit 4,096, 1,926 for mods. The game's own insert grows the
+  map at that limit; Kiln writes its entries itself and grows it itself, between two steps of that world.
+- **When.** Only when a sequence does not fit: `ensure_seq` then asks for room for every definition and animation this
+  world does not hold yet. Outside Kiln's `Pre` of that world the sequence is `waiting` (no failed try is counted) and the
+  next `Pre` tries it again, player animations included.
+- **Who reads it** **[dis]** (server 27410843, client 27410447). The registry's find gives back the stored resource
+  pointer, never a place in the arrays. Every caller of it that is itself called ends in an ECS program (49 on the
+  server, 55 on the client), and each of those declares `ActionSequenceRegistry`: they run inside a step, and the step
+  waits for its tasks before it returns. No function on the way has its address taken in code (no callback). Client
+  prediction uses the client world's own registry object, by pointer. So nothing reads the map during `Pre`.
+- **Who writes it** **[dis]**. Only the registry's loader (the server's frame; on the client three app states and the
+  hosted game's server thread, as for the perk registry). It reads the map's header again for every insert, and that
+  insert grows the map at its limit with the header's own allocator, so it carries on from a map Kiln has grown.
+- **Checks before a growth,** on top of the perk room's: the singleton `ActionSequenceRegistry` + `seqreg.map` is the
+  map Kiln found by its contents, its limit is half its slots, its three array allocators are the registry's. A failed
+  check, create or copy leaves the game's map, is not tried again in that world, and the refusal says why. So does the
+  player's `expandedRoom: false`.
+- **Teardown.** Nothing to put back: the new arrays come from the registry's own allocator, and the registry's destructor
+  hands registry+`seqreg.map` to the same destroy, which frees through the allocators in that header **[dis]**.
+- **An id held by another sequence** is refused in the grown map as in the game's own.
+- **Joining.** A player whose Kiln cannot grow the map meets the game's room: each definition past it fails in their
+  game with that reason (their `kiln.log`), and the join is refused where a failed content state refuses one (a server
+  that adds buffs). A joining player whose list still has to grow registers the server's sequences at the next step; a
+  server-only routed weapon move checked in the same content state sees them as not registered yet and keeps the base
+  moves until that state is sent again.
+- **Creature room.** Where the map grows, the sequences are no part of the almost-full warning or of "run out first"
+  ([room for creatures](../kiln/services/gamedata.md#room-for-creatures)).
 
 ## 6. In a client **[rt]**
 - Hosted: the same registrations in the server world and, through the client world's own tick, in the hosted client

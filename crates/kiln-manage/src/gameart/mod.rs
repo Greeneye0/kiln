@@ -22,6 +22,7 @@ pub mod image;
 pub mod kfc;
 pub mod looks;
 pub mod map;
+mod mod_tree;
 pub mod modded;
 pub mod modded_looks;
 pub mod refl;

@@ -473,6 +473,7 @@ internal static unsafe partial class SavesRuntime
                 catch (Exception e)
                 {
                     Log(LogLevel.Error, $"Kiln.Saves: handling native event {ev.Seq} (kind {ev.Kind}) failed: {e}");
+                    if (MemoryWarning.IsOutOfMemory(e)) SaveFailures.Failed(e);  // a world save's staging runs from here
                 }
             }
         }

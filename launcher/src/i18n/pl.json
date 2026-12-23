@@ -417,7 +417,7 @@
       "alive": "Żywe",
       "active": "Gracz w pobliżu",
       "asleep": "Czeka na gracza",
-      "nextRespawn": "Następne odrodzenie",
+      "nextRespawn": "Odrodzenie",
       "soon": "lada chwila",
       "inDur": "za {dur}",
       "edit": "Edytuj",
@@ -706,7 +706,7 @@
       "radiusRange": "Promień: od 1 do 2000 m.",
       "pickDeny": "Wybierz, czego strefa zabrania: {actions}.",
       "ownersMax": "Najwyżej 64 właścicieli.",
-      "healRange": "Leczenie: od {min} do {max} % zdrowia gracza co 2 s.",
+      "healRange": "Leczenie: od {min} do {max} % zdrowia gracza co 2 s.",
       "centreFromMap": "Środek wzięty z mapy",
       "centreFromMapDetail": "Nazwij strefę i wybierz, czego zabrania.",
       "saved": "Zapisano {name}",
@@ -787,14 +787,14 @@
       "fx": {
         "title": "Dla graczy w środku",
         "heal": "Lecz graczy w środku",
-        "healHint": "{n} % ich zdrowia co 2 s",
+        "healHint": "{n} % ich zdrowia co 2 s",
         "healRate": "Zdrowie odzyskiwane co 2 s",
         "calm": "Wrogowie zostawiają graczy w spokoju",
         "calmHint": "Bossowie też. Wrogowie nadal się pojawiają.",
         "calmOff": "Wrogowie nie są tu teraz powstrzymywani.",
         "calmOffWhy": "Wrogowie nie są tu teraz powstrzymywani: {reason}",
         "heals": "leczy",
-        "healsRate": "leczy {n} %",
+        "healsRate": "leczy {n} %",
         "calms": "spokojna",
         "calmIdle": "spokojna (nie działa)",
         "followsBase": "podąża za bazą",
@@ -889,7 +889,7 @@
       "noItemSearch": "item_search jest niedostępne",
       "enterXyz": "Wpisz x, y i z.",
       "coordsRange": "Współrzędne poza zakresem.",
-      "yHeight": "y (wysokość)",
+      "yHeight": "y (wys.)",
       "steamIdFormat": "SteamID64 ma 17 cyfr (7656119…).",
       "nodeNoMinus": "Podaj węzeł bez '-'; zamiast tego wybierz Odmów.",
       "nodeFormat": "Węzły uprawnień to słowa z a-z 0-9 _ - : oddzielone kropkami (końcowe .* pasuje do wszystkiego poniżej)."
@@ -2263,7 +2263,7 @@
       "noFall": "Bez obrażeń od upadku",
       "noFallHint": "Upadki z dowolnej wysokości nic nie robią.",
       "aura": "Aura leczenia",
-      "auraHint": "Gracze w promieniu 12 m odzyskują 4 % zdrowia co 2 s.",
+      "auraHint": "Gracze w promieniu 12 m odzyskują 4 % zdrowia co 2 s.",
       "healNow": "Ulecz teraz",
       "healed": "Uleczono: {name}"
     },
@@ -2564,6 +2564,7 @@
       "selected": "Zaznaczono: {count}",
       "cooking": "Przygotowywanie",
       "cookAgain": "Przygotuj ponownie",
+      "notCooked": "Nieprzygotowany",
       "noProfile": "Nie wczytano żadnego profilu: mody z folderu gry wczytują się takie, jakie są.",
       "notReadable": "Nie można odczytać twoich modów: {error}",
       "reading": "Odczytuję twoje mody.",
@@ -2977,6 +2978,8 @@
       "settings": "Ustawienia",
       "configs": "Konfiguracje",
       "cookAgain": "Przygotuj ponownie",
+      "cooking": "Przygotowywanie",
+      "notCooked": "Nieprzygotowany",
       "useVersion": "Użyj {version}",
       "rollBack": "Wróć do {version}",
       "rollBackEarlier": "Wróć do {version} (wcześniejsza wersja)",
@@ -3738,6 +3741,7 @@
       "overSsh": "{host} przez SSH",
       "since": "od {time}",
       "updateWord": "Aktualizuj",
+      "updateKiln": "Aktualizuj Kiln",
       "updateTitle": "Jest już Kiln {version}",
       "perSecond": "{rate}/s",
       "healthTitle": "Kroki na sekundę: {rate} w ostatniej minucie",
@@ -4966,7 +4970,7 @@
       "fresh": "Profil „fresh” zachowuje wygląd, a każdy zaczyna od poziomu 1 z pustym osobistym dziennikiem, bez umiejętności i sprzętu. Nową postać trzeba przed dołączeniem raz zapisać lokalnie.",
       "default": "Domyślny profil",
       "mode": "Postępy",
-      "persist": "Zachowuj postępy między wizytami",
+      "persist": "Zachowuj między wizytami",
       "everyJoin": "Od nowa przy każdym dołączeniu",
       "recreate": "Każde dołączenie zastępuje postać serwerową i jej postępy profilem startowym.",
       "key": "Jeden zapis na",
@@ -5873,7 +5877,7 @@
         "fpsCap": "Gra rysuje najwyżej tyle klatek na sekundę (0: wyłączone; od 1 do 19 liczy się jako 20). Działa od razu. Gdy włączony jest też limit gry lub V-Sync, decyduje najniższy",
         "dlssPreset": "Preset renderowania DLSS, gdy gra skaluje przez DLSS (nie DLAA). default zostawia go grze i DLSS; J i K to modele transformer z DLSS 4, L i M nowsze z DLSS 4.5. Działa, gdy gra następnym razem ustawi DLSS (wczytanie świata albo zmiana trybu DLSS lub rozdzielczości w ustawieniach gry). Wymuszenie DLSS z aplikacji NVIDIA ma pierwszeństwo. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
         "dlssScale": "Rozmiar DLSS: game (własny DLSS dla trybu DLSS gry), perMode (cztery skale poniżej, po jednej na tryb DLSS) albo custom (skala renderowania poniżej dla wszystkich trybów). DLAA zawsze rysuje w pełnym rozmiarze. Działa, gdy gra następnym razem ustawi DLSS. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
-        "dlssRenderScale": "Przy DLSS „custom”: szerokość i wysokość renderu jako część wyjścia (0.67 = 67 %)",
+        "dlssRenderScale": "Przy DLSS „custom”: szerokość i wysokość renderu jako część wyjścia (0.67 = 67 %)",
         "dlssQualityScale": "Przy DLSS „perMode”: skala DLSS Jakość (domyślnie własna DLSS)",
         "dlssBalancedScale": "Przy DLSS „perMode”: skala DLSS Zrównoważony (domyślnie własna DLSS)",
         "dlssPerformanceScale": "Przy DLSS „perMode”: skala DLSS Wydajność (domyślnie własna DLSS)",
@@ -11104,7 +11108,7 @@
           "many": "{count} modów w folderze ShroudForge jest wyłączonych",
           "other": "{count} moda w folderze ShroudForge jest wyłączone"
         },
-        "shroudforgeOff": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Na stronie „Graj” nie ma dla nich przycisku Dodaj. Włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj mod przez „Dodaj mody”.",
+        "shroudforgeOff": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Na stronie „Graj” nie ma dla nich przycisku Dodaj. Włącz je w grze (MODY > Mody > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj mod przez „Dodaj mody”.",
         "shroudforgeOffServerTitle": {
           "one": "{count} mod w folderze ShroudForge jest wyłączony",
           "few": "{count} mody w folderze ShroudForge są wyłączone",
@@ -11112,7 +11116,7 @@
           "other": "{count} moda w folderze ShroudForge jest wyłączone"
         },
         "shroudforgeOffServer": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Serwer nie ma menu w grze: usuń ręcznie umieszczony folder z mods/ i dodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię.",
-        "mixedShroudforgeOff": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (na stronie „Graj” nie ma dla nich przycisku Dodaj): włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj przez „Dodaj mody”.",
+        "mixedShroudforgeOff": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (na stronie „Graj” nie ma dla nich przycisku Dodaj): włącz je w grze (MODY > Mody > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj przez „Dodaj mody”.",
         "mixedShroudforgeOffServer": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (serwer nie ma menu w grze): usuń folder z mods/ i dodaj przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię."
       },
       "kiln-update": {
@@ -11251,7 +11255,7 @@
         "unresolvedBinary": "Kiln pozostawił {files} bez zmian, ponieważ jego zawartość nie pasuje do żadnego rozpoznanego loadera.\nSprawdź przed usunięciem lub podmianą, który instalator go umieścił."
       },
       "unlisted-mods": {
-        "shroudforgeOff": "Uruchom grę i otwórz MODS > Mods > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
+        "shroudforgeOff": "Uruchom grę i otwórz MODY > Mody > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",

@@ -58,6 +58,8 @@ and committed with the world's other mod data). A random `PetId`, the definition
 - `WantsSummoned`: set by Summon, cleared by Dismiss, kept through logout (the next login brings the pet back; a downed
   one comes back as its anchor, never its health). One that a mod dismisses as its owner joins stays away. One whose place
   another summon took by then (`Capacity`) stays away too; its wish is kept for the next login.
+  One that finds no safe ground at once (the land around a player who just appeared may not be loaded yet), or whose
+  owner's level cannot be read yet, is tried again every 2 seconds while its owner is in the game; the log says why it waits.
 
 Saved: id, definition, life, wish, order (an attack order is saved as follow), level, health share, last maximum,
 the pet's own maximum when it has one, anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not

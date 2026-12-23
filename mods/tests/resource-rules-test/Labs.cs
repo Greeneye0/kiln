@@ -55,8 +55,13 @@ public sealed partial class ResourceRulesTestMod
             _dog.Arm("lab 2: Content.ReloadPacks with the x3 rule", 120);
             Content.ReloadPacks();
             _dog.Arm("lab 2", 600);
+            await Reloaded(v, scaleP);
         }
-        finally { File.WriteAllText(file, text); }
+        finally { File.WriteAllText(file, text); }   // only now: Kiln watches the file and applies the x2 again
+    }
+
+    private async Task Reloaded(ReflectedResource v, string scaleP)
+    {
         await Steps(15);
         var want3 = 3 * _baseSight;
         Check(Near(Num(v[P(v, Brain, Sight)]), want3),
@@ -197,16 +202,23 @@ public sealed partial class ResourceRulesTestMod
     }
 
     // Lab 7: a Gate override written during play sets asset A (the Vukah) to kiln.content's clone B, which has its own scale and
-    // its own viewRange doubled by its rule. A's next spawn has B's scale and B's x2 value (as on 33.22).
+    // the base's viewRange (18) x3 by its rule: a clone's originals are the base's values, so its rule wins over its own 7
+    // (gamedata.md, "Clones"). x3, because A's own rule gives x2. kiln.assets serves B's bytes for A at once, and says once that the
+    // game's registries hold the ones they read at the world's start: A's next spawn in this world is still the game's own Vukah. From
+    // the next world on it is B's.
     private async Task Lab7()
     {
         await WorldUp();
         var bRes = Template(CloneB);
         var bSight = Num(bRes[P(bRes, Brain, Sight)]);
         var bScale = Num(bRes[P(bRes, ScaleComp, Scale)]);
-        Check(Near(bSight, 14) && Near(bScale, 1.4f),
-            $"precondition: the clone {CloneB} serves its own viewRange 7 x 2 = {F(bSight)} (want 14) and its own uniformScale {F(bScale)} (want 1.4)");
+        Check(Near(bSight, 54) && Near(bScale, 1.4f),
+            $"precondition: the clone {CloneB} serves viewRange 3 x 18 = {F(bSight)} (want 54) and its own uniformScale {F(bScale)} (want 1.4)");
         var a = Template(Vukah);
+        var aSight = Num(a[P(a, Brain, Sight)]);
+        var aScale = Num(a[P(a, ScaleComp, Scale)]);
+        Check(!Near(aScale, bScale) && !Near(aSight, bSight), $"precondition: {Vukah}'s own values differ: viewRange {F(aSight)}, uniformScale {F(aScale)}");
+        var logAt = LogSize();
         var hash = GameTypes.Find(TemplateType)!.Hash;
         var key = $"game:resource.{hash:x8}/{a.Guid}";
         GateResult? result = null;
@@ -221,14 +233,18 @@ public sealed partial class ResourceRulesTestMod
         if (result is not { Ok: true }) return;
         await Steps(10);
         var aNow = Template(Vukah);
-        Note($"{Vukah} now serves viewRange {F(Num(aNow[P(aNow, Brain, Sight)]))}, uniformScale {F(Num(aNow[P(aNow, ScaleComp, Scale)]))}");
+        Check(Near(Num(aNow[P(aNow, ScaleComp, Scale)]), bScale) && Near(Num(aNow[P(aNow, Brain, Sight)]), bSight),
+            $"{Vukah} is served with B's values: viewRange {F(Num(aNow[P(aNow, Brain, Sight)]))}, uniformScale {F(Num(aNow[P(aNow, ScaleComp, Scale)]))}");
+        var said = LogSince(logAt).Count(l => l.Contains("replaced the whole resource", StringComparison.Ordinal) &&
+                                               l.Contains("from the next world on", StringComparison.Ordinal));
+        Check(said == 1, $"kiln.log says once that it counts from the next world on ({said})");
         var e = await SpawnOne(Vukah);
         try
         {
             var live = ReadLive(e, aNow);
             Note($"spawned {Vukah}: {live}");
-            Check(Near(live.Scale, bScale), $"{Vukah}'s next spawn has B's own scale: uniformScale {F(live.Scale)} (want {F(bScale)})");
-            Check(Near(live.Sight, bSight), $"{Vukah}'s next spawn has B's x2 value: viewRange {F(live.Sight)} (want {F(bSight)})");
+            Check(Near(live.Scale, aScale), $"{Vukah}'s next spawn in this world keeps its own scale: uniformScale {F(live.Scale)} (want {F(aScale)})");
+            Check(Near(live.Sight, aSight), $"{Vukah}'s next spawn in this world keeps its own viewRange: {F(live.Sight)} (want {F(aSight)})");
         }
         finally { Spawn.Destroy(e); }
     }
@@ -244,6 +260,7 @@ public sealed partial class ResourceRulesTestMod
     private string? _holder;
     private long _holderMs = -1;
     private const string Target12 = "resource-rules-test:lab12";
+    private const string Section12 = "resource-rules-test:lab12-section";
 
     private ContentSectionResult OnSection(ContentSectionCall call)
     {
@@ -262,7 +279,7 @@ public sealed partial class ResourceRulesTestMod
                 case 12:
                     _sectionEntered!.Set();
                     var sw = Stopwatch.StartNew();
-                    _holder = Overrides.HolderOf(Target12);
+                    _holder = Overrides.Claim(Section12, () => { }, () => { }).ToString();   // a claim waits for Overrides; a pure read (HolderOf) no longer does
                     _holderMs = sw.ElapsedMilliseconds;
                     break;
             }
@@ -399,7 +416,7 @@ public sealed partial class ResourceRulesTestMod
         Check(joined && setter.Error is null && setter.Applied > 0 && setter.Refused == 0, $"the background setter finished: {setter}");
         Overrides.Release(Lab10Target);
         await Steps(10);
-        var lines = LogSince(_lab10Log).Where(l =>
+        var lines = LogSince(_lab10Log).Where(l => !l.Contains(" 0 refused", StringComparison.Ordinal) &&  // the setter's own count
             (l.Contains("refused", StringComparison.OrdinalIgnoreCase) || l.Contains("was not changed", StringComparison.Ordinal) ||
              l.Contains("waits for Overrides", StringComparison.Ordinal)) &&
             (l.Contains("overrides", StringComparison.OrdinalIgnoreCase) || l.Contains("resource-rules-test", StringComparison.Ordinal) ||
@@ -526,7 +543,7 @@ public sealed partial class ResourceRulesTestMod
                     {
                         applyEntered.Set();
                         if (!_sectionEntered.Wait(20000)) waitError = "the section did not run while the apply held Overrides (20 s)";
-                        Thread.Sleep(500);   // the section's HolderOf now waits for Overrides, under kiln.content's store lock
+                        Thread.Sleep(500);   // the section's Claim now waits for Overrides, under kiln.content's store lock
                         nested = v.Set(scaleP, 1.3f);
                         restored = v.Restore(sightP);
                         restoredAll = v.RestoreAll();
@@ -554,8 +571,8 @@ public sealed partial class ResourceRulesTestMod
         _dog.Arm("lab 12", 600);
         Check(joined && bgError is null && waitError is null && claim is not null,
             $"the reload finished in {ms} ms and the background Claim ended: {claim?.ToString() ?? "no result"}{(bgError is null ? "" : $"; threw: {bgError}")}{(waitError is null ? "" : $"; {waitError}")}");
-        Check(_holder == "resource-rules-test" && _sectionError is null,
-            $"the section's Overrides.HolderOf returned {_holder ?? "null"} after {_holderMs} ms (want resource-rules-test){(_sectionError is null ? "" : $"; threw: {_sectionError}")}");
+        Check(Overrides.HolderOf(Section12) == "resource-rules-test" && _holderMs >= 100 && _sectionError is null,
+            $"the section's Overrides.Claim waited for the background one: {_holder ?? "null"} after {_holderMs} ms (want claimed, after some 500 ms){(_sectionError is null ? "" : $"; threw: {_sectionError}")}");
         Check(nested is { Status: OverrideStatus.Unavailable } && nested.Message.Contains("waits for Overrides", StringComparison.Ordinal),
             $"the nested Set returned Unavailable with the \"waits for Overrides\" message: {nested?.ToString() ?? "no result"}");
         Check(restored == false && restoredAll == 0, $"Restore and RestoreAll in the same apply gave nothing back: Restore {restored?.ToString() ?? "-"}, RestoreAll {restoredAll?.ToString() ?? "-"}");
@@ -573,6 +590,7 @@ public sealed partial class ResourceRulesTestMod
         Check(notGiven == 2, $"kiln.log has one line each for the refused Restore and RestoreAll naming {sightP} and {guid}: {notGiven} (want 2)");
         Check(lines.Count == 3, $"three refusals, three lines with \"waits for Overrides\": {lines.Count}");
         Overrides.Release(Target12);
+        Overrides.Release(Section12);
         v.RestoreAll();
     }
 }

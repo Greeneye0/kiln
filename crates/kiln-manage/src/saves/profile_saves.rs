@@ -10,7 +10,7 @@
 
 use super::archive::is_managed_save_file;
 use super::{
-    BackupReason, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
+    BackupReason, CHARACTER_ITEMS, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
     files_of, kiln_restore_folder, new_build_lock, prune_in, restore_path, rfc3339, with_kiln_world_dirs,
 };
 use crate::engine_mods::refuse_symlink_path;
@@ -102,6 +102,10 @@ pub struct SaveSetManifest {
     pub files: u32,
     pub bytes: u64,
     pub manifest_sha256: String,
+    /// (1.0.0) The set holds the item values that travel with its characters (`kiln-characters/items/`): none in it means
+    /// there are none. Without this mark an earlier Kiln made it, which left those files where they were.
+    #[serde(default)]
+    pub character_items: bool,
     pub entries: Vec<SaveSetEntry>,
 }
 
@@ -502,6 +506,7 @@ fn stash_live_saves(
         files: entries.len() as u32,
         bytes: entries.iter().map(|e| e.size).sum(),
         manifest_sha256: compute_set_sha256(&entries),
+        character_items: true,
         entries,
     };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
@@ -539,6 +544,7 @@ fn write_empty_stash(game_id: &str, owner: &SaveOwner, dst: &Path) -> Result<Sav
         files: 0,
         bytes: 0,
         manifest_sha256: compute_set_sha256(&[]),
+        character_items: true,
         entries: Vec::new(),
     };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
@@ -650,10 +656,13 @@ fn apply_set_to_live(
     }
 
     // Collect currently live managed files that are NOT overwritten by `plan` (they must be removed so the incoming
-    // profile doesn't see the outgoing profile's worlds/characters).
+    // profile doesn't see the outgoing profile's worlds/characters). The item values of characters stay where they are
+    // unless the incoming set says it holds its own: they may be the incoming characters', and nothing else reads them.
+    let has_items = to_manifest.is_some_and(|m| m.character_items);
     let live = collect_managed_files(install, saves)?;
     let to_remove: Vec<PathBuf> = live
         .into_iter()
+        .filter(|(label, rel, _)| has_items || label != "kiln-characters" || !rel.starts_with(CHARACTER_ITEMS))
         .map(|(_, _, abs)| abs)
         .filter(|abs| !target_keys.contains(&path_key(abs)))
         .collect();
@@ -1812,6 +1821,7 @@ mod tests {
             files: 1,
             bytes: 4,
             manifest_sha256: compute_set_sha256(std::slice::from_ref(&entry)),
+            character_items: false,
             entries: vec![entry],
         };
         std::fs::write(stash.join(SET_JSON), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();

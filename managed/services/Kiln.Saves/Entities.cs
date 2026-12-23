@@ -1478,6 +1478,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
                             catch (Exception e)
                             {
                                 SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: entity/{mod} key '{k}' could not be serialized ({e.Message})");
+                                SaveFailures.Failed(e);
                             }
                         }
                         if (s.Json == null) continue;

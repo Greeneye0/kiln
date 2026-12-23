@@ -13,7 +13,8 @@
  * Lease life: acquire_control is admission only (Pending). After the component transition is verified the lease is
  * Active and has a new transition_sequence; can_drive(lease, key, transition_sequence) is the only authority to write,
  * checked right before every write (a cached answer grants nothing). Release revokes at once (can_drive false), then
- * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time.
+ * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time, less when a new
+ * lease needs their place: when the table is full, the oldest terminal one of the owner that has the most goes.
  *
  * Body key: (world_epoch, body_generation, entity). world_epoch is the core's server-world session number
  * (KilnSessionInfo.sessions[KILN_WORLD_SERVER], zero-extended): a hosting client's own worlds never change it.
@@ -422,8 +423,9 @@ typedef struct KilnCreatureControlApi {
      * request_id 0, or RequestConflict (out says so). Tick thread. */
     KilnResult(KILN_CALL* acquire_control)(KilnOwner owner, const KilnControlRequest* request, KilnControlState* out);
     /* The complete state of a lease (any owner may read). A retained terminal lease returns its terminal state; an
-     * unknown or expired nonzero handle returns Failed/ExpiredHandle. KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or
-     * out->size too small. Any thread. */
+     * unknown nonzero handle, or a terminal one no longer retained, returns Failed/ExpiredHandle (a handle is never used
+     * again: it never answers for another lease). KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or out->size too small.
+     * Any thread. */
     KilnResult(KILN_CALL* query_control)(KilnOwner owner, KilnHandle lease, KilnControlState* out);
     /* *out = 1 only while `lease` is the body's Active winner, belongs to `owner`, and key and transition_sequence
      * match; 0 otherwise (also for an unknown handle). Any thread; check it right before every write. */

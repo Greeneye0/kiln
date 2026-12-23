@@ -605,7 +605,8 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
   that are placed objects are not reached.
 - **Kiln** writes it for a decal with `flattenGrass` above 0 (`kiln_decal_grass.spv`). `test_decal.py` runs that module on the CPU, and
   with `KILN_GAME` the game's own `ClusterCullingCullDetailScatterDecals` over its records: it marks the right cells. The shrinking itself is read from
-  the SPIR-V: no running client has shown it.
+  the SPIR-V, and a Windows client has shown it (2026-12-23, build 27410447): grass gone under the painted part within a second, back with the fade-out, no trail
+  behind a decal that follows a character. Tufts planted beside the cleared part still lean in over it, by up to about 0.5 m in tall meadow grass.
 
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**

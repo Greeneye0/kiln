@@ -269,6 +269,8 @@ internal sealed partial class PetRoster
         public PetAdoptOptions? Adopt;
         public int MaxHealth;    // Kind.MaxHealth: the pet's own maximum, 0 its creature's
         public PlacementSearch? Search;   // a look for the ground that goes on over steps
+        public double NotBefore;   // a login's summon that found no place yet: when it is tried again
+        public string? Waits;      // ... and the reason it logged
         public PetHeld? Held;    // a creature held to become the body (SummonInto, Adopt with KeepBody); Target names it
         public bool KeepHealth;  // SummonInto: the pet takes the creature's share of health
         public double Share = double.NaN;   // the share a taken body gets
@@ -351,6 +353,9 @@ internal sealed partial class PetRoster
         if (op.Source.Task.IsCompleted) return;
         op.DoneAt = _world.Now;
         if (p is not null && ReferenceEquals(p.Running, op)) p.Running = null;
+        // nobody waits for a login's summon: the log is where its answer can be read
+        if (!ok && op is { Internal: true, Payload: "login" } && p is { WantsSummoned: true, Life: not PetLife.Released } && _world.OnlineOwner(op.OwnerKey) is not null)
+            PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {op.Pet} did not come back to its owner at login ({reason})");
         op.Source.TrySetResult(new PetResult(ok, ok ? null : reason, p?.View(_epoch), op.OperationId, op.Costs.ToList()));
     }
 
@@ -621,6 +626,28 @@ internal sealed partial class PetRoster
         if (o is null) return;
         foreach (var p in o.Pets.Where(p => p.WantsSummoned && p.Life != PetLife.Released && (p.Body is null || p.Presence == PetPresence.Retiring)))
             _queue.Add(new Op { Kind = Kind.LoginSummon, OperationId = Guid.NewGuid(), OwnerKey = key, Pet = p.Id, Payload = "login" });
+    }
+
+    /// <summary>How long until a login's summon is tried again (seconds).</summary>
+    internal const double LoginRetrySeconds = 2;
+
+    /// <summary>A summon that found no place, could not read its owner's level or cannot make bodies yet. The login's own is
+    /// tried again while its owner is in the game and still wants the pet out: in the step a player appears, the ground around
+    /// them may not be loaded yet, and nobody would ask again. Every other request gets its answer.</summary>
+    private void NoPlaceYet(Op op, PetRecord p, string reason)
+    {
+        if (op is not { Internal: true, Payload: "login" })
+        {
+            Complete(op, false, reason, p);
+            return;
+        }
+        if (op.Waits is null)
+            PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} cannot come back to its owner yet ({reason}); tried again every {LoginRetrySeconds:0} s while they are in the game");
+        op.Waits = reason;
+        op.NotBefore = _world.Now + LoginRetrySeconds;
+        op.Search = null;   // from the start, near the owner as they stand then
+        p.Running = null;
+        _queue.Add(op);
     }
 
     internal OwnerState? EnsureLoaded(CharacterKey key)
@@ -1129,6 +1156,11 @@ internal sealed partial class PetRoster
 
     private void Start(Op op)
     {
+        if (op.NotBefore > _world.Now)
+        {
+            _queue.Add(op);
+            return;
+        }
         if (op.Kind == Kind.Grant)
         {
             Grant(op);
@@ -1429,13 +1461,13 @@ internal sealed partial class PetRoster
         if (BodyFor(op, p) is not var (def, creature)) return;
         if (LevelOf(def, creature, p, op.Owner) is not (> 0 and var level))
         {
-            Complete(op, false, "LevelUnavailable: the owner's level cannot be read", p);
+            NoPlaceYet(op, p, "LevelUnavailable: the owner's level cannot be read");
             return;
         }
         if (!Look(op.Search ??= new(), op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id, out var at, out var notLooked)) return;   // next step
         if (at is null)
         {
-            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground 2 to 4 m from the owner", p);
+            NoPlaceYet(op, p, notLooked ?? "NoSafeGround: no safe ground 2 to 4 m from the owner");
             return;
         }
         p.Snapshot = def;
@@ -1462,7 +1494,7 @@ internal sealed partial class PetRoster
     {
         if (!_world.CanMakeBodies(out var off))
         {
-            Complete(op, false, off, p);
+            NoPlaceYet(op, p, off);
             return null;
         }
         var def = PetsRuntime.Definition(p.Definition);
@@ -1620,7 +1652,7 @@ internal sealed partial class PetRoster
         if (!Look(op.Search ??= new(), op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
         if (spot is null)
         {
-            Complete(op, false, notLooked ?? "NoSafeGround: no safe ground within 3 m of the owner", p);
+            NoPlaceYet(op, p, notLooked ?? "NoSafeGround: no safe ground within 3 m of the owner");
             return;
         }
         var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRecoveryAnchorChangedEvent(c) };

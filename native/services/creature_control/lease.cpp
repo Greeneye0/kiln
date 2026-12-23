@@ -131,6 +131,7 @@ KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, K
         }
     }
     if (replace == kNone && live_leases_.load(std::memory_order_relaxed) >= KILN_CONTROL_MAX_LEASES) {
+        log_holders("1024 leases are open");
         refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Capacity: 1024 leases are open");
         return KILN_OK;
     }
@@ -140,6 +141,7 @@ KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, K
     }
     const uint32_t slot = alloc_lease();
     if (slot == kNone) {
+        log_holders("no lease slot is free");
         refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Capacity: no lease slot is free");
         return KILN_OK;
     }
@@ -217,6 +219,8 @@ void Broker::terminate(uint32_t slot, uint32_t state, uint32_t result, const std
     l.reason = reason;
     l.releasing = false;
     l.terminal_ns = now_;
+    l.ended = ++ended_;
+    owners_[l.owner].ended.push_back(slot);
     if (l.body != kNone && bodies_[l.body].used) {
         Body& b = bodies_[l.body];
         b.leases.erase(std::remove(b.leases.begin(), b.leases.end(), slot), b.leases.end());

@@ -72,7 +72,7 @@ function TeamList({ teams, error, onEdit }: { teams: Team[]; error?: string; onE
           { key: "n", header: t("admin.teams.name"), width: "minmax(160px, 1fr)", render: (x) => <span><span className="ka-swatch" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, backgroundColor: teamColor(x.color) ?? undefined, marginRight: 6 }} /><b>{x.name}</b>{x.createdBy ? <span className="k-hint"> {t("admin.teams.byPlayer", { name: nameOf(x.createdBy, teams) })}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
           { key: "m", header: t("admin.teams.members"), width: "minmax(90px, 1fr)", render: (x) => <span style={{ fontSize: 15 }}>{x.members.map((m) => nameOf(m, [x]) + (x.leaders.includes(m) ? " ★" : "")).join(", ") || <span className="k-muted">{t("admin.teams.nobody")}</span>}</span> },
           { key: "o", header: t("admin.teams.online"), width: "80px", align: "right", render: (x) => `${x.online?.length ?? 0} / ${x.members.length}` },
-          { key: "f", header: t("admin.teams.friendlyFire"), width: "110px", render: (x) => (x.friendlyFire ? <Badge tone="warn">{t("admin.teams.on")}</Badge> : <Badge>{t("admin.teams.off")}</Badge>) },
+          { key: "f", header: t("admin.teams.friendlyFire"), width: "130px", render: (x) => (x.friendlyFire ? <Badge tone="warn">{t("admin.teams.on")}</Badge> : <Badge>{t("admin.teams.off")}</Badge>) },
           ...(canSet || canRemove ? [{
             key: "x", header: <RowActionsSpace labels={[canSet && t("admin.teams.edit"), canRemove && t("common.remove")]} />, width: "max-content", render: (x: Team) => (
               <span className="ka-row-actions">

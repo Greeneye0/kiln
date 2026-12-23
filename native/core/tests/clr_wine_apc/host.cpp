@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../src/clr_apc.h"
+#include "../../src/clr_gc.h"
 
 void stress_report();  // stress.cpp
 
@@ -60,6 +61,7 @@ int wmain(int argc, wchar_t** argv) {
     wchar_t on[4]{};
     if (!GetEnvironmentVariableW(L"KILN_TEST_NO_APC_GUARD", on, 4)) g_guard.emplace();
     if (GetEnvironmentVariableW(L"KILN_TEST_KEEP_AVX512", on, 4)) SetEnvironmentVariableW(L"DOTNET_EnableAVX512", nullptr);
+    if (const auto range = kiln::clr::fit_gc_region_range()) std::printf("GC region range %llu MB\n", range >> 20);
     const int rc = run(static_cast<int>(args.size()), args.data(), self, dir.c_str(), app.c_str());
     stress_report();
     return rc;

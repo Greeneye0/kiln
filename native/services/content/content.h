@@ -11,6 +11,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
@@ -76,6 +77,40 @@ struct Write {
     uint8_t n;
     uint8_t bytes[16];
 };
+// Copies n bytes to dst in the largest single moves its address allows: an aligned value of 1, 2, 4 or 8 bytes is one move, so a game
+// thread that reads it meanwhile sees the old or the new one, never a mix. A GUID (16 bytes) is two moves, and a value at an address
+// not aligned to its size several.
+inline void copy_in_moves(uintptr_t dst, const void* src, size_t n) {
+#if defined(__GNUC__) || defined(__clang__)
+    typedef uint64_t __attribute__((may_alias)) u64;
+    typedef uint32_t __attribute__((may_alias)) u32;
+    typedef uint16_t __attribute__((may_alias)) u16;
+#else
+    typedef uint64_t u64;
+    typedef uint32_t u32;
+    typedef uint16_t u16;
+#endif
+    const auto* from = static_cast<const uint8_t*>(src);
+    while (n) {
+        size_t step = 1;
+        if (n >= 8 && dst % 8 == 0) {
+            u64 v;
+            std::memcpy(&v, from, step = 8);
+            *reinterpret_cast<volatile u64*>(dst) = v;
+        } else if (n >= 4 && dst % 4 == 0) {
+            u32 v;
+            std::memcpy(&v, from, step = 4);
+            *reinterpret_cast<volatile u32*>(dst) = v;
+        } else if (n >= 2 && dst % 2 == 0) {
+            u16 v;
+            std::memcpy(&v, from, step = 2);
+            *reinterpret_cast<volatile u16*>(dst) = v;
+        } else {
+            *reinterpret_cast<volatile uint8_t*>(dst) = *from;
+        }
+        dst += step, from += step, n -= step;
+    }
+}
 // Copies every write into game memory. Read-only private pages (the game's resource memory: item, recipe and loot
 // data) are made writable for the copy and set back. Image, mapped and no-access memory is refused. Returns how many
 // writes landed; *failed (optional) = the first failure's address.
@@ -265,6 +300,8 @@ struct Slot {
     uint64_t fold_scope = 0;  // StoreFoldCacheScope instance when `folded` was computed (0: invalid)
     uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
     uint8_t folded[kSlotBytes] = {};
+    uint16_t pins = 0;        // a bit per byte a field edit holds over every layer (store_edit): the slot's value has `pin` there
+    uint8_t pin[kSlotBytes] = {};
     std::vector<Layer> layers;
 };
 struct Conflict {
@@ -443,6 +480,44 @@ void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes);
 // The slots in [addr, addr + size) that hold a layer, with the bytes memory holds there (Slot.current): what data rules made of a
 // resource's bytes in place (resource_rules.cpp composes an edited copy from them). Under the store's lock.
 void store_layered(uintptr_t addr, size_t size, const std::function<void(uintptr_t addr, uint8_t n, const uint8_t* current)>& fn);
+// ---- a mod's field edits in place (resource_rules.cpp) ----
+// A field edit in code (Kiln.Api's Overrides) lies in the resource's own block, where the data rules lie. It is not a layer: it has no
+// entry or field name here, so no report, conflict or export lists one. Its bytes stand in one of two places:
+//   under every layer, as if the game's block had held them (an edit made before the world): what a rule's op is computed on;
+//   over every layer, one put later and the content sync's too (an edit made while the world runs): "pinned".
+// A layer's evaluation sees no pinned byte, its own field's or another's: a formula is computed on what the rules say.
+struct EditRange {
+    uintptr_t addr = 0;
+    uint8_t n = 0;                   // 1 to kSlotBytes
+    uint16_t edited = 0;             // a bit per byte an edit covers: a registry's base is given `game` there (store_pristine)
+    uint16_t pinned = 0;             // of those, the ones over the layers
+    uint8_t game[kSlotBytes] = {};   // the resource's bytes without rules and edits
+    uint8_t under[kSlotBytes] = {};  // what the layers are computed over
+    uint8_t pin[kSlotBytes] = {};    // the pinned bytes' values
+};
+// How these bytes stand from now on (an edit put, changed or given back), written at once: each slot the ranges reach into is folded
+// and written, bytes with no slot are written as they are. No flush, and no other slot is looked at. false: a write did not land
+// (*failed names one; the caller puts back how they stood). *dependent (optional): a formula of the same entry was marked for the
+// next flush, because a value under the layers changed.
+bool store_edit(const std::vector<EditRange>& ranges, uintptr_t* failed, bool* dependent = nullptr);
+// The world ends: every pinned byte lies under the layers from now on, as an edit made before the next world. Writes nothing.
+void store_edits_settle();
+// The block [addr, addr + size) is not the resource's any more (the game has it elsewhere): what store_edit kept for it goes, unwritten.
+void store_edits_forget(uintptr_t addr, size_t size);
+// Every slot inside [addr, addr + size) gets the bytes back that lie under its layers: a world that went away without store_reset
+// writing its slots leaves a resource's own block as rules made it, and the next world's rules would go on once more.
+void store_revert_range(uintptr_t addr, size_t size);
+struct EditWork {  // what store_edit did since the start (tests count it)
+    uint64_t ranges = 0, slots = 0, writes = 0;
+};
+EditWork store_edit_work();
+// An edit that lay under a data pack's value changed or went while the world runs. A pack's "mul" or "add" is counted once, when the
+// packs go on (packs.cpp, gamedata_packs.cpp parse_leaf), so it still holds the old edit: content.cpp applies the packs again at the
+// next Pre. clear: they go on now. Any thread.
+bool store_packs_stale(bool clear = false);
+// Kiln's code guards for an item's edited maxStackSize or itemLevelRange.maxLevel, as for a rule's (a raise given back later would cut
+// saved stacks or levels). offset: in the keen::ItemInfo; value and game: the edit's bytes and the game's.
+void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, const uint8_t* game);
 // resource_rules.cpp follows the store's batches while an edited resource composes the rules' values: the follower gets the address
 // of every slot whose bytes changed in a flush, under the store's lock, once the batch landed. nullptr (the default): a flush reads
 // one relaxed atomic for it and nothing more.

@@ -370,11 +370,18 @@ impl From<&AppHandle> for Sink {
 
 /// The `Progress` a task's work receives: reports become `kiln://task` events (at most ~12 per second, plus every
 /// message or stage change), `canceled()` turns true after `task_cancel`.
-struct TaskProgress {
+pub(crate) struct TaskProgress {
     sink: Sink,
     task: Task,
     cancel: Arc<AtomicBool>,
     last: Instant,
+}
+
+impl TaskProgress {
+    /// What `task_cancel` sets.
+    pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
 }
 
 impl Progress for TaskProgress {
@@ -422,6 +429,34 @@ pub fn spawn_task_to(
     title: String,
     work: impl FnOnce(&mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
 ) -> super::TaskId {
+    let mut p = match new_task(sink, kind, title) {
+        Ok(p) => p,
+        // the data folder is held: announced as failed, with its id
+        Err((task, cancel)) => {
+            let id = task.id.clone();
+            TASKS.lock().unwrap().insert(id.clone(), Entry { task: task.clone(), cancel });
+            emit(sink, &task);
+            return id;
+        }
+    };
+    let id = p.task.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let alone = ALONE_KINDS.contains(&p.task.kind.as_str());
+        let _writing = (!alone).then(crate::state::writing);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if !alone && let Some(e) = crate::snapshot::startup::refusal() { return Err(e); }
+            work(&mut p)
+        }))
+            .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal, "the task panicked (a bug; see launcher.log)")));
+        drop(_writing);
+        end_task(p, out);
+    });
+    id
+}
+
+/// A new task, announced, for whoever runs its work: [`spawn_task_to`], and the background cook, which drives its own
+/// ([`open_task`]). Err: the data folder is held; the failed task, which nobody was told of yet.
+fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Task, Arc<AtomicBool>)> {
     let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let id = format!("{kind}-{n}-{:x}", kiln_manage::util::now_unix());
     let cancel = Arc::new(AtomicBool::new(false));
@@ -446,54 +481,53 @@ pub fn spawn_task_to(
             && let Some(e) = crate::folder::current().held_error()
         {
             let t = Task { state: TaskState::Failed, finished: Some(kiln_manage::util::now_rfc3339()), message: Some(e.message.clone()), error: Some(e), ..task };
-            map.insert(id.clone(), Entry { task: t.clone(), cancel });
-            drop(map);
-            emit(sink, &t);
-            return id;
+            return Err((t, cancel));
         }
         map.insert(id.clone(), Entry { task: task.clone(), cancel: cancel.clone() });
     }
     emit(sink, &task);
     // every task's start and outcome go to launcher.log: the task list lives in memory and ends with the process
     launcher_log("task", &format!("{id} started: {}", task.title));
-    let sink = sink.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut p = TaskProgress { sink: sink.clone(), task, cancel, last: Instant::now() - Duration::from_secs(1) };
-        let alone = ALONE_KINDS.contains(&p.task.kind.as_str());
-        let _writing = (!alone).then(crate::state::writing);
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if !alone && let Some(e) = crate::snapshot::startup::refusal() { return Err(e); }
-            work(&mut p)
-        }))
-            .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal, "the task panicked (a bug; see launcher.log)")));
-        drop(_writing);
-        let mut t = p.task;
-        t.finished = Some(kiln_manage::util::now_rfc3339());
-        match out {
-            Ok(v) => {
-                t.state = TaskState::Done;
-                t.progress = Some(1.0);
-                t.result = Some(v);
-                launcher_log("task", &format!("{} done: {}", t.id, t.message.as_deref().unwrap_or("-")));
-            }
-            Err(e) => {
-                t.state = if e.code == ErrorCode::Canceled { TaskState::Canceled } else { TaskState::Failed };
-                launcher_log("task", &format!(
-                    "{} {}: [{}] {}{} (last step: {})",
-                    t.id,
-                    if t.state == TaskState::Canceled { "canceled" } else { "failed" },
-                    e.code.as_str(),
-                    e.message,
-                    e.detail.as_ref().map(|d| format!(" {d}")).unwrap_or_default(),
-                    t.message.as_deref().unwrap_or("-")
-                ));
-                t.message = Some(e.message.clone());
-                t.error = Some(e);
-            }
+    Ok(TaskProgress { sink: sink.clone(), task, cancel, last: Instant::now() - Duration::from_secs(1) })
+}
+
+/// The task's end: done with its result, failed, or canceled (`ErrorCode::Canceled`).
+fn end_task(p: TaskProgress, out: Result<serde_json::Value, Error>) {
+    let (sink, mut t) = (p.sink, p.task);
+    t.finished = Some(kiln_manage::util::now_rfc3339());
+    match out {
+        Ok(v) => {
+            t.state = TaskState::Done;
+            t.progress = Some(1.0);
+            t.result = Some(v);
+            launcher_log("task", &format!("{} done: {}", t.id, t.message.as_deref().unwrap_or("-")));
         }
-        emit(&sink, &t);
-    });
-    id
+        Err(e) => {
+            t.state = if e.code == ErrorCode::Canceled { TaskState::Canceled } else { TaskState::Failed };
+            launcher_log("task", &format!(
+                "{} {}: [{}] {}{} (last step: {})",
+                t.id,
+                if t.state == TaskState::Canceled { "canceled" } else { "failed" },
+                e.code.as_str(),
+                e.message,
+                e.detail.as_ref().map(|d| format!(" {d}")).unwrap_or_default(),
+                t.message.as_deref().unwrap_or("-")
+            ));
+            t.message = Some(e.message.clone());
+            t.error = Some(e);
+        }
+    }
+    emit(&sink, &t);
+}
+
+/// A task its caller drives on its own thread: None, and nothing said, while the data folder is held. `progress.cancel_flag()` turns true
+/// after `task_cancel`; [`close_task`] ends it.
+pub(crate) fn open_task(sink: &Sink, kind: &str, title: &str) -> Option<TaskProgress> {
+    new_task(sink, kind, title.to_string()).ok()
+}
+
+pub(crate) fn close_task(p: TaskProgress, out: Result<serde_json::Value, Error>) {
+    end_task(p, out)
 }
 
 /// Task kinds that run while the data folder is held: the move itself, the removal of an old copy (it works on the old
@@ -501,19 +535,22 @@ pub fn spawn_task_to(
 pub const ALONE_KINDS: &[&str] = &["data_folder_move", "data_folder_cleanup", "data_folder_undo"];
 
 /// Runs `start` under the task table's lock with the titles of the tasks that run now: the data folder move's check
-/// ("Kiln is still working on: ...") and its hold are one step, so no task starts between them (spawn_task).
+/// ("Kiln is still working on: ...") and its hold are one step, so no task starts between them (spawn_task). The
+/// background cook is left out: nothing waits for it, it stops for whoever comes (commands/cook_ahead.rs).
 pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
     let map = TASKS.lock().unwrap();
-    let running: Vec<String> = map.values().filter(|e| !finished(e.task.state)).map(|e| e.task.title.clone()).collect();
+    let running: Vec<String> = map.values().filter(|e| !finished(e.task.state) && e.task.kind != kiln_manage::cook_ahead::TASK_KIND)
+        .map(|e| e.task.title.clone()).collect();
     let r = start(&running);
     drop(map);
     r
 }
 
-/// Whether a task runs, other than one of `kind`.
+/// Whether a task runs, other than one of `kind`. The background cook is left out, as in [`begin_alone`].
 #[cfg_attr(not(feature = "self-update"), allow(dead_code))]
 pub(crate) fn busy_besides(kind: &str) -> bool {
-    TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && e.task.kind != kind)
+    let beside = |k: &str| k == kind || k == kiln_manage::cook_ahead::TASK_KIND;
+    TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && !beside(&e.task.kind))
 }
 
 /// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).

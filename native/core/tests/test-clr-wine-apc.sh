@@ -31,6 +31,10 @@ if (($#)); then host 600 "$@"; exit; fi
 rc=0
 host 300 empty,mod calls,mod calls,default sleep,mod || rc=$?
 host 100 gc 10 || rc=$?
+# clr_gc.h: under a virtual memory limit that refuses the 16 GB heap range, .NET still starts, with a smaller one. Not
+# 12 GB: Wine 11 takes 8 GB of address space itself, and what is left starts no .NET (with 0.2.0-dev.33.28's settings neither)
+echo "under ulimit -v 16 GB:"
+(ulimit -v $((16 * 1024 * 1024)); host 100 sleep,mod) || rc=$?
 echo "without the guard (reported only):"
 KILN_TEST_NO_APC_GUARD=1 host 100 calls,mod || true
 ((rc == 0)) && echo "PASS: no loop stopped a collection, and none lost a register" || echo "FAIL: rc $rc"

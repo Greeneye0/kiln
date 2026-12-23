@@ -349,7 +349,7 @@ fn discover_save_dirs(install: &GameInstall, roots: &[SteamRoot], guarded: bool)
     }
     let characters = install.path.join("kiln").join("data").join("characters");
     if !guarded && characters.is_dir() {
-        out.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: false });
+        out.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: true });
     }
     (out, incomplete)
 }
@@ -401,6 +401,11 @@ pub fn kiln_world_dirs(install: &GameInstall) -> Vec<SaveDir> {
         .collect()
 }
 
+/// Under `kiln-characters`: the item values that travel with a character (`Persist.Carried`,
+/// `kiln/data/characters/items/<character>.json` and its `.prev`, written since 1.0.0). A backup, a transfer or a stashed
+/// save set made before 1.0.0 holds none, and that says nothing about the ones that are there now.
+pub(super) const CHARACTER_ITEMS: &str = "items/";
+
 /// `saves` with Kiln's character sidecars (`kiln-characters`, as [`save_dirs_in`] has them) and [`kiln_world_dirs`] added,
 /// each label once: what a backup copies and a restore puts back.
 pub fn with_kiln_world_dirs(install: &GameInstall, saves: &[SaveDir]) -> Vec<SaveDir> {
@@ -408,7 +413,7 @@ pub fn with_kiln_world_dirs(install: &GameInstall, saves: &[SaveDir]) -> Vec<Sav
     let characters = install.path.join("kiln").join("data").join("characters");
     let mut kiln = Vec::new();
     if install.kind == GameKind::Client && characters.is_dir() {
-        kiln.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: false });
+        kiln.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: true });
     }
     kiln.extend(kiln_world_dirs(install));
     for d in kiln {
@@ -473,6 +478,10 @@ pub fn list_in(dirs: &[SaveDir]) -> Result<Vec<SaveSlot>> {
     let mut out = Vec::new();
     for d in dirs {
         for (rel, p) in files_of(d)? {
+            // the values of a character's items are part of its record, not a slot of their own
+            if d.label == "kiln-characters" && rel.contains('/') {
+                continue;
+            }
             let md = std::fs::metadata(&p)?;
             let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
             out.push(SaveSlot {

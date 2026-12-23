@@ -95,6 +95,18 @@ void fixture() {
     list_unreadable = false;
 }
 
+// A server's first start: something asked for the vocabulary before the game had listed its programs, less than 2 s before
+// the data packs were applied. A rule that names a config by its name was refused ("unknown config") until the next start.
+void programs_that_come_late_are_read_at_once() {
+    programs_listed = 0;
+    kc::gd_world_ready(kWorld, KILN_WORLD_SERVER);
+    check(declared() == 2, "no programs yet: the vocabulary says it has not seen them");
+    programs_listed = 3;
+    check(declared() == 1, "the programs are read at the next ask, not 2 s later");
+    forget_calls();
+    check(declared() == 1 && game_calls() == 0, "once read, the next look is 2 s away again");
+}
+
 // A world runs: the vocabulary is read from the game's programs and refreshed every 2 s at most (the baseline: the
 // refresh does ask the game while a world runs).
 void world_runs_and_refreshes() {
@@ -229,6 +241,7 @@ gjson clones_status() { return gjson::object(); }
 int main() {
     // in order: one process, as in the game (the vocabulary and the exit are process-wide)
     const struct { const char* name; void (*run)(); } tests[] = {
+        {"programs that come late are read at once", programs_that_come_late_are_read_at_once},
         {"a running world's refresh asks the game", world_runs_and_refreshes},
         {"no refresh or read after the world stopped", no_refresh_after_world_stopped},
         {"the refresh resumes when a new world starts", refresh_resumes_in_a_new_world},

@@ -3,8 +3,8 @@
   "area": "vfx",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/vfx.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/vfx.md:1086": "- **The allocation itself",
-    "docs/re/vfx.md:1112": "## 11. The effects' data",
+    "docs/re/vfx.md:1087": "- **The allocation itself",
+    "docs/re/vfx.md:1113": "## 11. The effects' data",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:14": "public const string RelayRow",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:18": "public const string ScreenRelayRow",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:31": "public const string SurfaceRow",

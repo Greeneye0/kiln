@@ -97,7 +97,11 @@ internal enum RoutineRestore
     VersionNotBumped,
     /// <summary>The plan is defined with a lower version: refused, the assignment stays saved and suspended.</summary>
     Downgrade,
-    /// <summary>The owner mod is not loaded, the plan is not defined, or the book is another world's: removed, at the next revision.</summary>
+    /// <summary>The owner mod is not loaded: the assignment stays saved as it is and waits for the mod. No event.</summary>
+    Wait,
+    /// <summary>The owner mod is loaded and the plan is not defined: refused, the assignment stays saved and suspended.</summary>
+    NotDefined,
+    /// <summary>The book is another world's: removed, at the next revision.</summary>
     Remove,
 }
 
@@ -109,8 +113,8 @@ internal enum RoutineRestore
 /// <param name="Reason">For the event and the log; null for a plain rebind.</param>
 internal readonly record struct RoutineRestoreDecision(RoutineRestore Action, RoutineAssignmentState State, RoutinePlan? Plan, bool NewRevision, string? Reason)
 {
-    /// <summary>An event tells subscribers: every outcome but the plain rebind.</summary>
-    public bool Announced => Action != RoutineRestore.Rebind;
+    /// <summary>An event tells subscribers: every outcome but the plain rebind and the wait for a mod, which change nothing.</summary>
+    public bool Announced => Action is not (RoutineRestore.Rebind or RoutineRestore.Wait);
 }
 
 internal static class RoutineStore
@@ -124,10 +128,11 @@ internal static class RoutineStore
     /// <paramref name="current"/>: the plan defined under the saved key now, or null.</summary>
     public static RoutineRestoreDecision Decide(SavedRoutine saved, bool ownerLoaded, RoutinePlan? current)
     {
-        if (!ownerLoaded) return new(RoutineRestore.Remove, RoutineAssignmentState.Removed, null, true, ReasonOwnerMissing);
+        // a mod that is missing once (an update, a Kiln too old for it, a switched-off mod) must not cost its villagers their work
+        if (!ownerLoaded) return new(RoutineRestore.Wait, RoutineAssignmentState.PendingSpawn, null, false, ReasonOwnerMissing);
         // a key of another mod under this owner cannot be bound: the service refuses it, so it is as if not defined
         if (current == null || RoutineIdentity.ModOf(current.Key) != saved.Owner || current.Key != saved.Key)
-            return new(RoutineRestore.Remove, RoutineAssignmentState.Removed, null, true, ReasonDefinitionMissing);
+            return new(RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, null, false, ReasonDefinitionMissing);
         if (current.Version > saved.PlanVersion) return new(RoutineRestore.Migrate, AfterRestart, current, true, ReasonMigrated);
         if (current.Version < saved.PlanVersion) return new(RoutineRestore.Downgrade, RoutineAssignmentState.VersionMismatch, null, false, ReasonDowngrade);
         if (!string.Equals(current.ContentHash, saved.ContentHash, StringComparison.Ordinal))
@@ -140,8 +145,8 @@ internal static class RoutineStore
     // Restore never clears, and the assignment made from the row at world-ready (S5) carries it back to ManualSuspended.
     private const RoutineAssignmentState AfterRestart = RoutineAssignmentState.PendingSpawn;
 
-    /// <summary>Decides every assignment of a book against the definitions of now and applies it to the book: removed rows
-    /// go, migrated rows take the new version, hash and revision. Returns each row (as it was saved) with its decision, in
+    /// <summary>Decides every assignment of a book against the definitions of now and applies it to the book: another world's
+    /// rows go, migrated rows take the new version, hash and revision, every other row stays as it is. Returns each row (as it was saved) with its decision, in
     /// the book's order. <paramref name="world"/>: the world's id now; a book of another world loses all its rows.</summary>
     public static IReadOnlyList<(SavedRoutine Saved, RoutineRestoreDecision Decision)> Restore(RoutineBook book, string? world, Func<string, bool> ownerLoaded, Func<string, RoutinePlan?> definition)
     {

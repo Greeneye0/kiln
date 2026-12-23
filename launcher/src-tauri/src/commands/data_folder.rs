@@ -679,6 +679,8 @@ pub fn hold_for_move(f: &Folder) -> Result<(), Error> {
         f.set_hold(Hold::Moving);
         Ok(())
     })?;
+    // a background cook holds the folder while it runs: asked to stop, not waited out (kiln_manage::give_way)
+    let _asked = f.located().ok().map(|l| kiln_manage::give_way::ask(&l.dirs.root));
     let until = Instant::now() + DRAIN;
     while crate::state::in_flight() > 0 {
         if Instant::now() > until {

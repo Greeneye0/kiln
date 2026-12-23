@@ -866,6 +866,7 @@ void start_poller() {}
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || (e->kind != KILN_WORLD_SERVER && e->kind != KILN_WORLD_CLIENT)) return;
+    if (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING) store_world(e->kind, e->event == KILN_WORLD_STARTED);
     if (e->event == KILN_WORLD_STOPPING) carry_park("a world is stopping");
     else if (e->event == KILN_WORLD_STARTED) carry_resume();
 }

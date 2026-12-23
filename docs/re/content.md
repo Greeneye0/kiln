@@ -819,7 +819,7 @@ Limits found by defining many blocks at once (whole lab mod set, server 26430253
 
 | What | Limit | Why | Message |
 |---|---|---|---|
-| Template clones | about 730 (12,269 game templates, table of 13,000) | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*` | `the world's template table is full (13000 of 13000)` |
+| Template clones | about 730 (12,269 game templates, table of 13,000); since 0.2.0-dev.33.29 about 4,100 on that build | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*`, so Kiln swaps in a 16,384-record block while it is still empty (docs/re/gamedata.md "Templates") | `the world's template table is full (16384 of 16384)` |
 | New items | 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the map has no room left (count 8192 of 16384)` |
 | New recipes | about 1,550 (4,096 at the load factor) | the same | `the map has no room left (count 4096 of 8192)` |
 | Recipes at one workshop | 512 in all | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
@@ -1082,6 +1082,20 @@ worldtables) can nevertheless have consumed definitions already; a later OnLoad 
 There is no demonstrated single hook after all live registries populate but before every cooker/resource consumer.
 ResourceInit return is too late for merges inside it. Hosted/joined ordering and first-start activation of every
 content kind were not run; the pre-entry definition-only barrier and commit protocol stay in dossier chapter 08.
+
+### Two loader shapes
+**[dis]**, server build 27410843. The frame function (`0x7c68bc`) first runs one step of every registry loader (`0x7c6e45` →
+`0x23e920`), then the start of the world's frame (`0x7c6e77` → `0x6755e0`, which runs the template-info init `0x66b900` once), and
+later SimStep `0x6cccd0`, where Kiln's Pre is. The loaders that were read get their data through one wrapper (`0x8341e0`), keep the
+pointer and skip the request while the pointer is set, so **none of them asks for a resource again in the same world**:
+- **Single:** the pointer is taken in the first call, in the first frame, before a dedicated server's `OnLoad`: the balancing table, the
+  buff collection, the enemy arsenals, the skill tree, the recipe registry. The template table is filled in that frame too.
+- **List:** the first call makes the list of entries and the next one asks for each entry's data, from the second frame on, after a
+  dedicated server's `OnLoad`: items, action sequences, perks.
+
+What is served later under the same key reaches none of them until the next world. A change of the bytes they point to does, except where
+the game made a copy while it loaded (workshop records, the building tables, the maps and sorted lists some registries build). Not every
+loader was followed to its end: loot tables, knowledge, NPC and journal data are open.
 
 ## Loot-roll context (EMBER #13, dev.32.2)
 

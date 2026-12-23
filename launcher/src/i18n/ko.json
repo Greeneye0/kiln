@@ -2466,6 +2466,7 @@
       "selected": "{count}개 선택됨",
       "cooking": "쿡 중",
       "cookAgain": "다시 쿡",
+      "notCooked": "쿡 실패",
       "noProfile": "불러온 프로필이 없습니다. 게임 폴더의 모드가 그대로 로드됩니다.",
       "notReadable": "모드를 읽을 수 없습니다: {error}",
       "reading": "모드를 읽고 있습니다.",
@@ -2834,6 +2835,8 @@
       "settings": "설정",
       "configs": "구성",
       "cookAgain": "다시 쿡",
+      "cooking": "쿡 중",
+      "notCooked": "쿡 실패",
       "useVersion": "{version} 사용",
       "rollBack": "{version}(으)로 되돌리기",
       "rollBackEarlier": "{version}(으)로 되돌리기 (이전 빌드)",
@@ -3529,6 +3532,7 @@
       "overSsh": "{host} (SSH)",
       "since": "{time}부터",
       "updateWord": "업데이트",
+      "updateKiln": "Kiln 업데이트",
       "updateTitle": "Kiln {version} 버전이 나왔습니다",
       "perSecond": "{rate}/초",
       "healthTitle": "초당 스텝 수: 최근 1분 {rate}",
@@ -3886,7 +3890,7 @@
         "keepThose": "{names}은(는) 두고 나머지 제거",
         "addOthers": "나머지만 추가",
         "costsTitle": "{name}은(는) 스킬 비용을 바꿉니다",
-        "costsText": "이 모드로 싸진 스킬에 기대어 탤런트 트리를 찍은 플레이어는 다음에 접속할 때 게임이 트리 전체를 초기화합니다.",
+        "costsText": "이 모드로 싸진 스킬에 기대어 스킬 트리를 찍은 플레이어는 다음에 접속할 때 게임이 트리 전체를 초기화합니다.",
         "charsTitle": "{name}은(는) 플레이어가 접속할 때 캐릭터를 바꿉니다",
         "charsText": "각 플레이어가 다음에 이 서버에 접속할 때 그 캐릭터에 적용됩니다.",
         "worldTitle": "{name}은(는) 플레이어가 접속할 때 월드를 바꿉니다",
@@ -5624,8 +5628,8 @@
         "agree": "동의하고 다운로드"
       },
       "enables": {
-        "amd": "AMD의 FSR 업스케일러(최근 AMD 카드는 FSR 4, 그 외 카드는 FSR 3.1)와 FSR 프레임 생성입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다.",
-        "intel": "Intel의 XeSS 업스케일러(AMD와 NVIDIA 카드에서도 작동)입니다. Kiln이 게임의 FSR 3 옵션 뒤에서 실행합니다."
+        "amd": "AMD의 FSR 업스케일러(최근 AMD 카드는 FSR 4, 그 외 카드는 FSR 3.1)와 FSR 프레임 생성입니다. Kiln이 게임의 FSR 3 옵션 대신 실행합니다.",
+        "intel": "Intel의 XeSS 업스케일러(AMD와 NVIDIA 카드에서도 작동)입니다. Kiln이 게임의 FSR 3 옵션 대신 실행합니다."
       }
     },
     "art": {
@@ -9482,7 +9486,7 @@
     "knowledge": {
       "noBlock": "이 세이브에는 지식 블록이 없습니다.",
       "search": "이름이나 id로 검색",
-      "above": "레벨 이상",
+      "above": "레벨 초과",
       "allLevels": "전체",
       "show": "표시",
       "filter": {
@@ -10349,12 +10353,12 @@
         "shroudforgeOffTitle": {
           "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
         },
-        "shroudforgeOff": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 플레이 페이지에는 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켠 뒤 다시 시작하거나, mods/에서 해당 폴더를 제거하고 모드 추가로 다시 추가하세요.",
+        "shroudforgeOff": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 플레이 페이지에는 추가 버튼이 없습니다. 게임 내 모드 > 모드 > ShroudForge에서 켠 뒤 다시 시작하거나, mods/에서 해당 폴더를 제거하고 모드 추가로 다시 추가하세요.",
         "shroudforgeOffServerTitle": {
           "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
         },
         "shroudforgeOffServer": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 서버에는 게임 내 메뉴가 없으므로 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요.",
-        "mixedShroudforgeOff": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있어 플레이에 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켜고 다시 시작하거나, mods/에서 폴더를 제거하고 모드 추가로 추가하세요.",
+        "mixedShroudforgeOff": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있어 플레이에 추가 버튼이 없습니다. 게임 내 모드 > 모드 > ShroudForge에서 켜고 다시 시작하거나, mods/에서 폴더를 제거하고 모드 추가로 추가하세요.",
         "mixedShroudforgeOffServer": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있으며 서버에는 게임 내 메뉴가 없습니다. mods/에서 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요."
       },
       "kiln-update": {
@@ -10484,7 +10488,7 @@
         "unresolvedBinary": "바이트가 인식된 로더와 일치하지 않아 Kiln이 {files} 파일을 변경하지 않고 그대로 두었습니다.\n제거하거나 교체하기 전에 어떤 설치 프로그램이 배치한 파일인지 확인하세요."
       },
       "unlisted-mods": {
-        "shroudforgeOff": "게임을 시작하고 MODS > Mods > ShroudForge를 엽니다.\n{mods}을(를) 켠 다음 게임을 다시 시작하세요.\n또는 Kiln이 관리하도록 하려면 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하세요.",
+        "shroudforgeOff": "게임을 시작하고 모드 > 모드 > ShroudForge를 엽니다.\n{mods}을(를) 켠 다음 게임을 다시 시작하세요.\n또는 Kiln이 관리하도록 하려면 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하세요.",
         "shroudforgeOffServer": "서버의 mods/에서 {mods}의 수동 폴더를 제거하세요.\n모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 한 뒤 서버를 다시 시작하세요."
       },
       "runtime-in-library": "해당 런타임 DLL 중 프로필에 추가된 항목이 있다면 먼저 프로필에서 제거하세요.\nEnshrouded를 닫은 뒤 설정 > 모드와 프로필 > 라이브러리에서 정리를 눌러 사용하지 않는 복사본을 제거하세요.",
@@ -10748,7 +10752,7 @@
       "serverMods": "제거: {names}",
       "backedUp": "런처 백업으로 옮겨집니다. 서버의 모드 페이지에서 실행 취소로 되돌릴 수 있습니다.",
       "byHand": "누군가 서버에 직접 넣은 모드도 포함합니다.",
-      "skillCosts": "제거되는 모드의 저렴한 스킬에 의존하는 특성 트리를 가진 플레이어는 다음 접속 때 게임이 트리 전체를 초기화합니다.",
+      "skillCosts": "제거되는 모드의 저렴한 스킬에 의존하는 스킬 트리를 가진 플레이어는 다음 접속 때 게임이 트리 전체를 초기화합니다.",
       "changesCharacters": "플레이어가 접속할 때 캐릭터를 바꾸는 모드를 추가합니다.",
       "replaceByHand": "누군가 서버에 직접 넣은 모드를 교체합니다(교체된 모드는 런처 백업으로 옮겨집니다).",
       "doctorRestoreEml": "Kiln이 {file} 파일을 Doctor 백업에 보관하고 {backupFile} 파일에서 복원한 다음 두 게임 파일을 Steam 기록과 다시 비교합니다.",

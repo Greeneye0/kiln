@@ -247,17 +247,24 @@ bool NearMemory::find(uintptr_t target, uintptr_t need, uintptr_t want, uintptr_
         *e_out = e;
         return e - s >= need;
     };
-    // Reserves up to `want` of the usable part [s, e), at the end nearest the target; false when the system refuses.
+    // Reserves up to `want` of the usable part [s, e), at the end nearest the target or, where the system refuses that, at
+    // one of up to 15 places further in: under Wine a query calls memory free that Linux itself has mapped (Wine knows
+    // only its own), so a refusal says nothing about the rest of the run. False when all of them are refused.
+    uint32_t spare_tries = 512;  // of a whole scan
     const auto reserve_in = [&](uintptr_t s, uintptr_t e, bool upward) {
         const uintptr_t len = std::min(std::max(want, need), e - s);
-        const uintptr_t at = upward ? s : e - len;
-        if (!space_.reserve(at, len)) {
-            ++sc->refused;
-            return false;
+        const uintptr_t step = std::max(align_up((e - s - len) / 15, gran), gran);
+        for (uintptr_t off = 0; off <= e - s - len; off += step) {
+            if (off && !spare_tries) break;
+            if (off) --spare_tries;
+            const uintptr_t at = upward ? s + off : e - len - off;
+            if (!space_.reserve(at, len)) continue;
+            *at_out = at;
+            *len_out = len;
+            return true;
         }
-        *at_out = at;
-        *len_out = len;
-        return true;
+        ++sc->refused;
+        return false;
     };
 
     while (up_live || down_live) {

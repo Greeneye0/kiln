@@ -771,14 +771,14 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Draw(page, cell);
         page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
         var listening = Draw(page, cell).Buttons;
-        Assert.Contains("kiln.keys.cancel", listening[0], StringComparison.Ordinal);
+        Assert.Contains("kiln.keys.cancel", listening[1], StringComparison.Ordinal);  // "Add a second key" stands over it
         _clickButtonId = "kiln.keys.cancel";
         Draw(page, cell, mouse: true);
         Assert.Null(_clickButtonId);
         Assert.False(page.Capture.Armed);
         var after = Draw(page, cell, mouse: true).Buttons;
         // the panel's buttons stand on its foot: "Add a second key" is where Cancel was (the last but one, counted from there)
-        Assert.Equal(listening.Count + 1, after.Count);
+        Assert.Equal(listening.Count, after.Count);
         Assert.Contains("kiln.keys.addkey", after[^2], StringComparison.Ordinal);
         now += 300;
         _clickButtonId = "kiln.keys.addkey";  // the second click
@@ -887,11 +887,11 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     // The buttons change size between the two clicks: at 150 % UI scale on a 1080p screen Cancel and Unbind (while the page
-    // listens) are the full buttons and the five after Cancel (Reset to default, Unbind, Add a second key, the owner's Reset,
-    // Show raw ID) the compact ones, so "Add a second key" comes up part of a step higher than Cancel stood (its top more than
-    // half a step from Cancel's) and still reaches into Cancel's place (before 1.0 it was Unbind, and the second click of a
-    // double-click on Cancel's upper edge unbound the key, kiln#378 again). It is held, and a quick click on a button clear of
-    // Cancel's place is a press of its own.
+    // listens, the action having its second key already) are the full buttons and the four after Cancel (Reset to default,
+    // Unbind, the owner's Reset, Show raw ID) the compact ones, so Unbind comes up part of a step higher than Cancel stood
+    // (its top more than half a step from Cancel's) and still reaches into Cancel's place: the second click of a double-click
+    // on Cancel's upper edge unbound the key, kiln#378 again. It is held, and a quick click on a button clear of Cancel's
+    // place is a press of its own.
     [Fact]
     public void The_second_click_of_a_double_click_is_held_also_when_the_buttons_change_size()
     {
@@ -899,6 +899,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var c = Register("resize.c." + Guid.NewGuid().ToString("N"), "F8", "Close the map resized", "Resized");
         Assert.True(KeyBindings.Rebind(b.Id, "F10"));
         Assert.True(KeyBindings.Rebind(c.Id, "F11"));  // the owner keeps a changed key: its Reset stays
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard.extra", "F6"));  // no "Add a second key" in the Keyboard column
         var page = new PageKeys();
         page.SearchForTests("Resized");
         long now = 0;
@@ -923,7 +924,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             Assert.False(page.Capture.Armed);
             Assert.Equal(after, Draw(page, cell, scale: 1.5f, mouse: true).Buttons);
             var places = ButtonPlaces.ToList();
-            Assert.Equal(5, places.Count);
+            Assert.Equal(4, places.Count);
             Assert.All(places, x => Assert.True(Compact(x)));  // the compact ones
             var tokens = UiGameLook.Defaults();
             var full = scale * tokens.Metrics[(int)UiMetric.ButtonHeight];
@@ -931,7 +932,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             var compactStep = scale * (UiKit.CompactButtonHeightUnits + 10);
             // the button the second click lands on: it reaches into Cancel's place, its top more than half a step from Cancel's
             var under = Assert.Single(places, x => x.Y < cancel.Y + full && x.Y + compact > cancel.Y && MathF.Abs(x.Y - cancel.Y) >= compactStep / 2);
-            Assert.EndsWith("##kiln.keys.addkey", under.Id, StringComparison.Ordinal);
+            Assert.EndsWith("##kiln.keys.unbind", under.Id, StringComparison.Ordinal);
             now += 100;
             _clickButtonId = under.Id;  // the second click
             Draw(page, cell, scale: 1.5f, mouse: true);
@@ -2051,5 +2052,117 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _clickButtonId = first;  // a quick click on a cell that stood elsewhere is a press of its own
         Draw(page, mouse: true);
         Assert.Equal((true, a.Id, 0), (page.Capture.Armed, page.Capture.Id, page.Capture.Index));
+    }
+
+    private static string Named(string button) => button[(button.LastIndexOf("##", StringComparison.Ordinal) + 2)..];
+
+    // matenm, in the game (12-23): a click on a cell listens at once and the panel then offered only "Cancel rebind" and
+    // "Unbind", so with a mouse "Add a second key" needed "Cancel rebind" first. It is there while the cell listens too: the
+    // key in the cell stays, the new cell listens, and the click is not its key.
+    [Theory]
+    [InlineData(false, 0x75u, "keyboard.extra", "F6")]
+    [InlineData(true, 0x20Eu, "controller.extra", "Pad:X")]
+    public void Add_a_second_key_while_a_cell_listens_leaves_its_key_and_listens_in_the_new_cell(bool pad, uint press, string slot,
+        string named)
+    {
+        var b = Register("second.listening." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Listening Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        var page = new PageKeys();
+        page.SearchForTests("Second Listening Mod");
+        var device = pad ? KeyDevice.Controller : KeyDevice.Keyboard;
+        var cell = "##kiln.keys." + b.Id + (pad ? ".c" : ".k");
+        Draw(page, mouse: true);
+        _clickButtonId = cell;
+        Draw(page, mouse: true);  // the click that starts listening
+        Assert.Null(_clickButtonId);
+        Assert.Equal((b.Id, device, 0), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        var buttons = Draw(page, mouse: true).Buttons;
+        Assert.Equal(["kiln.keys.addkey", "kiln.keys.cancel", "kiln.keys.unbind"], buttons.Select(Named));
+
+        _clickButtonId = "kiln.keys.addkey";
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Equal((b.Id, device, 1), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        Assert.Null(page.AskedForTests);
+        buttons = Draw(page, mouse: true).Buttons;
+        Assert.Contains(cell + ".1", SelectableIds);
+        Assert.Equal(["kiln.keys.cancel"], buttons.Select(Named));  // the new cell has nothing to unbind
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(["keyboard", "controller"], b.Assignments.Select(x => x.Id));  // nothing written by the click
+
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = press, Down = 1, Captured = 1 });  // the next press is the new cell's
+        Draw(page, mouse: true);
+        page.Answer(true);
+        Assert.Equal(named, b.Assignments.Single(x => x.Id == slot).Key.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Assert.Equal("Pad:Y", b.PadKey.ToString());
+    }
+
+    // "Add a second key" stands over "Cancel rebind" while a cell listens, and the new cell's one button is at the panel's
+    // foot: the second click of a double-click on it lands on no button, at the full size and with the compact ones.
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void The_second_click_of_a_double_click_on_Add_a_second_key_while_listening_lands_on_no_button(float scale)
+    {
+        var b = Register("second.double." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Double Mod");
+        var page = new PageKeys();
+        page.SearchForTests("Second Double Mod");
+        var tokens = UiGameLook.Defaults();
+        var full = tokens.Metrics[(int)UiMetric.ButtonHeight];
+        FakeUiTable.OnSetCursorPos = (_, y) => _cursorY = y;
+        try
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            var s = Draw(page, scale: scale, mouse: true).Scale;
+            float Height((string Id, float Y, uint Flags) p) =>
+                s * ((p.Flags & WidgetsNative.FCompact) != 0 ? UiKit.CompactButtonHeightUnits : full);
+            var add = Assert.Single(ButtonPlaces, p => p.Id.EndsWith("##kiln.keys.addkey", StringComparison.Ordinal));
+            var bottom = add.Y + Height(add);
+            _clickButtonId = "kiln.keys.addkey";
+            Draw(page, scale: scale, mouse: true);
+            Assert.Null(_clickButtonId);
+            Draw(page, scale: scale, mouse: true);
+            Assert.Equal(1, page.Capture.Index);
+            var cancel = Assert.Single(ButtonPlaces);
+            Assert.EndsWith("##kiln.keys.cancel", cancel.Id, StringComparison.Ordinal);
+            Assert.True(cancel.Y >= bottom, $"Cancel rebind at {cancel.Y} reaches into the pressed button's place, to {bottom}");
+        }
+        finally
+        {
+            FakeUiTable.OnSetCursorPos = null;
+            _cursorY = 0;
+        }
+    }
+
+    // Where there is no second key to add, a listening cell offers none: a click modifier, the chat log's one key, the Kiln
+    // menu's key, and a column that has its second key already (on either of its cells; the other column still offers it).
+    [Fact]
+    public void A_listening_cell_without_a_free_second_key_offers_none()
+    {
+        var modifier = KeyBindings.RegisterClickModifier("second.none.mod." + Guid.NewGuid().ToString("N"), "Ctrl", "Place precisely",
+            "None Second Mod");
+        _bindings.Add(modifier);
+        var full = Register("second.none.full." + Guid.NewGuid().ToString("N"), "F9", "Dash", "None Second Mod");
+        Assert.True(KeyBindings.RebindSlot(full.Id, "keyboard.extra", "F7"));
+        var had = KeyBindings.Find(ChatLogKey.Id);
+        var chat = ChatLogKey.Register();  // Kiln's own
+        if (had is null) _bindings.Add(chat);
+        IEnumerable<string> Listening(string search, string id, KeyDevice device, int index = 0)
+        {
+            var page = new PageKeys();
+            page.SearchForTests(search);
+            page.StartCapture(page.Action(id)!, device, index);
+            var buttons = Draw(page, mouse: true).Buttons;
+            Assert.True(page.Capture.Armed);
+            return buttons.Select(Named).ToList();
+        }
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", modifier.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Keyboard, 1));
+        Assert.Contains("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Controller));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening(KilnText.T("keyspage.kiln"), chat.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening(KilnText.T("keyspage.kiln"), KeyBindings.MenuId, KeyDevice.Keyboard));
     }
 }

@@ -83,9 +83,11 @@
 }
 .k-page-fill { overflow: hidden; padding-bottom: 0; }
 .k-page-wide { max-width: none; }
-.k-page-head { flex: none; display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: 6px 16px; }
-.k-page-head > div:first-child { min-width: 0; flex: 1 1 auto; }
-.k-page-head > .k-page-actions { flex: none; }
+/* the actions stand beside the name while the name and its sentence keep 240 px; else they go under them (long button
+   names, a narrow window: the name was squeezed until it broke inside the word) */
+.k-page-head { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 16px; }
+.k-page-head > div:first-child { min-width: 0; flex: 1 1 240px; }
+.k-page-head > .k-page-actions { flex: 0 1 auto; max-width: 100%; margin-left: auto; }
 .k-page-name { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 18px; }
 .k-page-title { margin: 0; font-family: var(--k-font-display); font-weight: 600; font-size: 60px; line-height: .95; color: var(--k-name); overflow-wrap: anywhere; }
 .k-page-meta { padding-bottom: 8px; display: inline-flex; align-items: baseline; gap: 14px; min-width: 0; max-width: 100%; }
@@ -139,6 +141,7 @@
 .k-kv dt { color: var(--k-text-2); white-space: nowrap; }
 .k-kv dd { margin: 0; color: var(--k-text-0); min-width: 0; overflow-wrap: anywhere; }
 .k-kv dd .k-mono { font-size: 15px; }
+.k-kv dd .k-badge { white-space: normal; }
 
 /* ---------------------------------------------------------------- state words (no pills, no chips) */
 .k-pill, .k-badge {
@@ -331,10 +334,12 @@
 .k-table-empty { padding: 14px 8px; }
 /* a sideways table (scrollX): head and rows share one track, as wide as the head's columns need, and scroll as one */
 .k-table-x { display: grid; grid-template-columns: minmax(min-content, 1fr); overflow-x: auto; overscroll-behavior-x: contain; }
-.k-table-gutter > .k-table-head { overflow: hidden; scrollbar-gutter: stable; }
+.k-table-gutter > .k-table-head { overflow: hidden; }
+.k-table-gutter > :is(.k-table-head, .k-table-scroll) { scrollbar-gutter: stable; }
 /* a name with its id beside it, on one line */
 .k-name-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .k-name-id > :first-child { font-size: 18.5px; font-weight: 500; color: var(--k-text-0); flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.k-name-id > :only-child { max-width: 100%; }
 .k-name-id > .k-mono { font-size: 14px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* plain one-line rows (lists that are not tables) */
@@ -366,6 +371,8 @@
 .k-modal-foot:has(.voxel-guard-backup) { flex-wrap: wrap; }
 /* Hidden clash warnings with the optional old .hot cleanup (kiln#346): three actions, long in some languages */
 .k-modal-foot:has([data-testid="foreign-clash-clean-hot"]) { flex-wrap: wrap; }
+/* a footer of buttons alone: they go on a second line before one stands outside the dialog */
+.k-modal-foot:not(:has(> :not(.k-btn))) { flex-wrap: wrap; }
 .k-modal-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 4px 24px 22px; }
 /* the pointed arch: warnings and typed confirmation only */
 .k-arch { position: relative; width: min(500px, 100%); padding: 112px 54px 30px; text-align: center; transform-origin: 50% 100%;

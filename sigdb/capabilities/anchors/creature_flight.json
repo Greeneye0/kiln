@@ -6,7 +6,7 @@
     "docs/re/current-build-riding.md:1": "# Riding qualification",
     "docs/re/flight-body.md:1": "# What a flying creature",
     "mods/tests/current-build-riding-test/ProductionFlight.cs:1": "// SPDX-License-Identifier",
-    "native/services/creature_control/control.cpp:608-610": "void refresh_lab_gates() {",
+    "native/services/creature_control/control.cpp:623-625": "void refresh_lab_gates() {",
     "native/services/creature_control/flight.cpp:231-234": "// A player flies on",
     "native/services/creature_control/flight.cpp:266-277": "bool collider_ready(",
     "native/services/creature_control/flight.cpp:332-352": "bool declared_profile",

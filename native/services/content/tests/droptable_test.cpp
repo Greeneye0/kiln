@@ -218,6 +218,7 @@ bool store_drop(KilnOwner, uintptr_t) { return false; }
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>&) {}
 uint64_t store_generation() { return 0; }
 uint64_t store_flush_count() { return 0; }  // EMBER #3: t_apply_json's line
+bool store_packs_stale(bool) { return false; }  // no field edits here
 bool store_txn_begin(KilnOwner, uint64_t*) { return false; }
 bool store_txn_commit(uint64_t) { return false; }
 TxnOutcome store_txn_rollback(uint64_t, const std::function<void()>&, KilnOwner*, uint32_t*, std::string*) { return TxnOutcome::Cancelled; }

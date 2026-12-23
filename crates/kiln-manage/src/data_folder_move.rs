@@ -1709,6 +1709,7 @@ pub fn move_to(
     let from = located.dirs.root.clone();
     let default = default_root(env)?;
     let style = PathStyle::of(env);
+    let _asked = crate::give_way::ask(&from);
     let (_held, _quick) = take_locks(&from, own)?;
     progress.report(Some(0.0), "checking the new place");
     let (plan, inv) = plan_for(located, env, picked, facts)?;

@@ -141,7 +141,7 @@ public sealed class EndphaseClientCheckMod : Mod
                 break;
             }
             case "spawnring":
-                _ = Spawned(c, me, Template(c.ArgOrDefault(1) ?? "goat"), 1, e => Ring(c, e));
+                _ = Spawned(c, me, Template(c.ArgOrDefault(1) ?? "goat"), 1, e => Ring(c, e), "");
                 break;
             case "many":
             {

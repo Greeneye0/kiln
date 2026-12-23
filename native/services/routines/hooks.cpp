@@ -42,7 +42,10 @@
 //                           into the command list ProcessCommands is about to walk (read only): with a command for him, or
 //                           while he talks with a player, the game's whole worker runs, as under a plain hold, until he has
 //                           been quiet in Idle for kRestAfter updates. Never the command handler alone: the worker seeds
-//                           his random numbers before it calls it.
+//                           his random numbers before it calls it. While a brain drives him the game does not call his
+//                           worker at all (it needs the SteeringAgent the drive took): the book says then whether he is
+//                           still at rest (state.h, Stance), and ProcessCommands gets what was sent to him meanwhile once
+//                           it runs for him again (Kept).
 //   Travel (since 1.0, goTo and job): at a decision the plan's place for the window is walked to the way the game's GoTo
 //                           command walks (SetDecision(WantsRoam), SetState(Roam), the point into currentTargetPosition),
 //                           without a command, so a command the villager takes meanwhile is still a manual one; or, when
@@ -71,6 +74,9 @@ struct Auth {
     // since 0.2.0-dev.32.3 (keep_home): his home at the start of this worker call, to keep; a Reset taken in this call
     bool keep = false, reset = false;
     uint8_t home[12] = {};
+    // since 1.0: the update's own command list while ProcessCommands walks one with a kept command instead
+    const uint8_t* own_list = nullptr;
+    bool swapped = false;
 };
 thread_local Auth t_auth;
 // Inside the game's ProcessCommands on this thread: a SetState now is a command the worker took (Reset or GoTo).
@@ -87,6 +93,10 @@ inline T read(const void* base, uint32_t offset) noexcept {
     T v;
     std::memcpy(&v, static_cast<const char*>(base) + offset, sizeof v);
     return v;
+}
+template <class T>
+inline void put(void* base, uint32_t offset, T v) noexcept {
+    std::memcpy(static_cast<char*>(base) + offset, &v, sizeof v);
 }
 
 inline uint8_t terminal_of(Kind k) noexcept {
@@ -268,15 +278,15 @@ bool Engine::target_dropped(void* ctx) const noexcept {
     return std::fabs(t[0]) <= epsilon && std::fabs(t[1]) <= epsilon && std::fabs(t[2]) <= epsilon;
 }
 
-// Since 1.0: whether this update's command list has one for the villager, walked as ProcessCommands does (S 0x1f6dd0,
-// C 0x45c8a0). Anything odd (no list, no blocks, more events than a list can hold, an end before the count): yes, so the
-// worker runs and nothing sent to him is missed.
-bool Engine::command_waits(void* ctx, uint32_t npc_id) const noexcept {
+// Since 1.0: the villager's command in this update's list, the first, as ProcessCommands finds it (S 0x1f6dd0, C 0x45c8a0).
+// `odd`: no list, no blocks, more events than a list can hold, an end before the count.
+const uint8_t* Engine::command_for(void* ctx, uint32_t npc_id, bool* odd) const noexcept {
+    *odd = true;
     const auto* list = read<const uint8_t*>(ctx, layout.ctx_commands);
-    if (!list) return true;
+    if (!list) return nullptr;
     const uint32_t count = read<uint32_t>(list, layout.commands_count);
-    if (!count) return false;
-    if (count > commands::kMost) return true;
+    if (!count) return *odd = false, nullptr;
+    if (count > commands::kMost) return nullptr;
     const auto* blocks = read<const uint8_t*>(list, layout.commands_blocks);
     const auto block = [blocks](uint16_t number) { return number && blocks ? blocks + (number - 1u) * size_t{commands::kBlock} : nullptr; };
     const uint8_t* b = block(read<uint16_t>(list, layout.commands_first));
@@ -286,9 +296,34 @@ bool Engine::command_waits(void* ctx, uint32_t npc_id) const noexcept {
             at = 0;
             if (!(b = block(read<uint16_t>(b, commands::kNext)))) break;
         }
-        if (read<uint32_t>(b, commands::kHead + at + commands::kNpcId) == npc_id) return true;
+        const uint8_t* event = b + commands::kHead + at;
+        if (read<uint32_t>(event, commands::kNpcId) == npc_id) return *odd = false, event;
     }
-    return !b;
+    *odd = !b;
+    return nullptr;
+}
+
+// Since 1.0: ProcessCommands is about to run for a villager with kept commands: it gets the oldest of them, through a list
+// of one in place of the update's own, so it takes it as it takes any. A command sent to him for this very update came
+// after them and waits its turn.
+void Engine::hand_over(void* ctx) noexcept {
+    const Bind* slot = t_auth.slot;
+    if (!slot || t_auth.ctx != ctx || t_auth.swapped || !slot->kept || !slot->kept->count || !layout.ctx_commands) return;
+    Kept& kept = *slot->kept;
+    bool odd = false;
+    if (const uint8_t* now = command_for(ctx, slot->npc_id, &odd)) {
+        kept.add(now);
+        stats.kept_commands.fetch_add(1, std::memory_order_relaxed);
+    }
+    std::memcpy(kept.block + commands::kHead, kept.events[0], commands::kSize);
+    kept.drop_first();
+    put<uint16_t>(kept.list, layout.commands_first, 1);
+    put<const uint8_t*>(kept.list, layout.commands_blocks, kept.block);
+    put<uint32_t>(kept.list, layout.commands_count, 1);
+    t_auth.own_list = read<const uint8_t*>(ctx, layout.ctx_commands);
+    t_auth.swapped = true;
+    put<const uint8_t*>(ctx, layout.ctx_commands, kept.list);
+    stats.handed_commands.fetch_add(1, std::memory_order_relaxed);
 }
 
 // Since 1.0: whether the game's worker rests in this update of a villager held with KILN_ROUTINES_HOLD_REST_WORKER. Only in
@@ -296,8 +331,11 @@ bool Engine::command_waits(void* ctx, uint32_t npc_id) const noexcept {
 bool Engine::rests(void* ctx, const Bind& slot) noexcept {
     Runtime& rt = *slot.runtime;
     const void* common = layout.ctx_commands ? read<const void*>(ctx, layout.ctx_common) : nullptr;
+    // a command waits: one kept for him, one of this update, or a list that cannot be walked (the worker runs then, so that
+    // nothing sent to him is missed)
+    bool odd = false;
     if (!common || state_of(ctx) != native::Idle || (read<uint8_t>(common, layout.common_flags) & layout.talking) ||
-        command_waits(ctx, slot.npc_id)) {
+        (slot.kept && slot.kept->count) || command_for(ctx, slot.npc_id, &odd) || odd) {
         rt.quiet = 0;
         return false;
     }
@@ -328,9 +366,12 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
         stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
         return WorkerAction::Skip;
     }
-    if (slot->rest_worker && rests(ctx, *slot)) {
-        stats.rested_workers.fetch_add(1, std::memory_order_relaxed);
-        return WorkerAction::Skip;
+    if (slot->rest_worker) {
+        slot->runtime->called = true;
+        if (rests(ctx, *slot)) {
+            stats.rested_workers.fetch_add(1, std::memory_order_relaxed);
+            return WorkerAction::Skip;
+        }
     }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
     t_auth = Auth{ctx, slot, false};
@@ -351,6 +392,7 @@ void Engine::on_worker_after(void* ctx, bool owned) {
         }
     }
     if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
+    if (t_auth.swapped && t_auth.ctx == ctx) put<const uint8_t*>(ctx, layout.ctx_commands, t_auth.own_list);  // defensive: as on_commands_after
     t_auth = Auth{};
 }
 
@@ -753,21 +795,26 @@ void Engine::on_adopt(void* ctx) {
     on_adopt_after(ctx);
 }
 
-bool Engine::on_commands_before() {
+bool Engine::on_commands_before(void* ctx) {
     stats.commands.fetch_add(1, std::memory_order_relaxed);
     const bool outer = t_in_command;
     t_in_command = true;
+    if (!outer) hand_over(ctx);
     return outer;
 }
 
-void Engine::on_commands_after(bool outer) {
+void Engine::on_commands_after(void* ctx, bool outer) {
+    if (!outer && t_auth.swapped && t_auth.ctx == ctx) {
+        put<const uint8_t*>(ctx, layout.ctx_commands, t_auth.own_list);
+        t_auth.swapped = false;
+    }
     t_in_command = outer;
 }
 
 void Engine::on_commands(void* ctx) {
-    const bool outer = on_commands_before();
+    const bool outer = on_commands_before(ctx);
     game.commands_next(ctx);
-    on_commands_after(outer);
+    on_commands_after(ctx, outer);
 }
 
 void Engine::mark(void* ctx, uint32_t record, uint32_t tracker) {

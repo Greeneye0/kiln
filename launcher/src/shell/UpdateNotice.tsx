@@ -26,6 +26,7 @@ import { qk, useDistribution, useGame, useGameStatus, useRuntimeChanges } from "
 import { readyVersion, useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
 import { buildLabel } from "../api/channel";
 import { Button, IconButton, ProgressBar, toast, useTasks, waitTask } from "../ui";
+import { COOK_AHEAD } from "./cookAhead";
 import { updateGame } from "./runtimeChange";
 import { RuntimeFailure } from "./RuntimeFailure";
 import { useRuntimeDownload } from "./runtimeDownload";
@@ -426,7 +427,9 @@ interface RestartPlan {
 function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
   const tasks = useTasks((x) => x.tasks);
   const order = useTasks((x) => x.order);
-  const blocking = order.map((id) => tasks[id]).find((x) => x && (x.state === "running" || x.state === "queued") && x.kind !== "update_install" && x.kind !== "update_switch");
+  const blocking = order.map((id) => tasks[id]).find((x) => x && (x.state === "running" || x.state === "queued") && x.kind !== "update_install" && x.kind !== "update_switch"
+    // the background cook stops for whoever comes: nothing waits for it
+    && x.kind !== COOK_AHEAD);
   const { game } = useGame();
   const gs = useGameStatus(game?.id);
   const unsaved = useUnsavedKind();

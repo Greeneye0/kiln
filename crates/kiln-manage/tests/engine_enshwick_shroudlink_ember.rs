@@ -470,9 +470,21 @@ fn new_engine_sync_preserves_hand_installed_and_modified_folders_and_stages_repl
         control::sync(&dirs, &managed, &[x.clone()], &mut NoProgress).unwrap();
         assert_eq!(std::fs::read(dst.join("local-settings.txt")).unwrap(), b"keep settings");
         assert!(!kept.exists());
-        // Changing a synced file revokes deletion and replacement authority.
+        // The owner's edit of a settings file the mod ships goes and comes back with the mod.
+        let config = dst.join("config.json");
+        assert_eq!(config.is_file(), kind == ModKind::Ember);
+        if config.is_file() {
+            std::fs::write(&config, b"{\"owner\":1}").unwrap();
+            control::sync(&dirs, &managed, &[], &mut NoProgress).unwrap();
+            assert!(!dst.exists());
+            control::sync(&dirs, &managed, &[x.clone()], &mut NoProgress).unwrap();
+            assert_eq!(std::fs::read(&config).unwrap(), b"{\"owner\":1}");
+        }
+        // Changing a synced file that is no settings file revokes deletion and replacement authority (not simply the
+        // folder's first file: its order differs from one file system to the next).
         let synced = std::fs::read_dir(&dst).unwrap().flatten().find(|e| e.file_type().unwrap().is_file()
-            && !e.file_name().to_string_lossy().starts_with('.') && e.file_name() != "local-settings.txt").unwrap().path();
+            && !e.file_name().to_string_lossy().starts_with('.')
+            && e.file_name() != "local-settings.txt" && e.file_name() != "config.json").unwrap().path();
         std::fs::write(&synced, b"edited by the owner").unwrap();
         control::sync(&dirs, &managed, &[], &mut NoProgress).unwrap();
         assert_eq!(std::fs::read(&synced).unwrap(), b"edited by the owner");

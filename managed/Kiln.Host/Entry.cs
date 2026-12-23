@@ -1352,6 +1352,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                            $"heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB, game lines dropped {Interlocked.Read(ref _droppedLines)}");
         (_gc0, _gc1, _gc2, _gcPause) = (g0, g1, g2, pause);
         foreach (var line in _mods.TakeStats(seconds)) Log(LogLevel.Info, "stats: " + line);
+        if (MemoryWarning.Check() is { } shortOfMemory) Log(LogLevel.Warn, shortOfMemory);
         // StatsEverySteps is a minute on a dedicated server and 25 s of a hosted world: these two long lines keep to the minute
         var totals = (now - _totalsSince).TotalSeconds;
         if (totals < 55) return;

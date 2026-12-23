@@ -59,7 +59,7 @@ class Creature(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual(self.written(root), {"format": 1, "tool": "animcook", "out": "cooked", "steps": []})
         (cmd,) = ran
-        self.assertTrue(cmd[1].endswith("animcook.py") or cmd[2].endswith("animcook.py"), cmd)
+        self.assertTrue(cmd[cmd.index("--game") - 1].endswith("animcook.py"), cmd)  # after Python's own options
         self.assertEqual(cmd[-3:], ["recipe", str(root / "assets" / "cook.json"), "--update-manifest"])
         self.assertIn("written", said)
 
