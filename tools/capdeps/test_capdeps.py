@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 def write(root, rel, text):
     p = os.path.join(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as fh:
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:  # as the repository has them
         fh.write(text if isinstance(text, str) else json.dumps(text, indent=2))
 
 
