@@ -1427,10 +1427,26 @@ public sealed class CarriedDeliveryTests : IDisposable
         // the next one, as a running game hands it off
         var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [snapshot.Id], 0x1234, entries);
         var nextBytes = CarriedCodec.Encode(next);
-        var tick = System.Diagnostics.Stopwatch.StartNew();
-        Assert.True(CarriedSync.ClientUpdate(new CarriedUpdate(Hero.Id, hello.Visit, next.Id, nextBytes, false)));
-        tick.Stop();
-        Written();
+        var nextUpdate = new CarriedUpdate(Hero.Id, hello.Visit, next.Id, nextBytes, false);
+        var tickThread = Environment.CurrentManagedThreadId;
+        var fileOps = 0;                                                 // on the tick thread
+        var hook = WorldStore.IoHook;
+        WorldStore.IoHook = _ => { if (Environment.CurrentManagedThreadId == tickThread) fileOps++; };
+        System.Diagnostics.Stopwatch tick;
+        long allocated;
+        try
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            tick = System.Diagnostics.Stopwatch.StartNew();
+            Assert.True(CarriedSync.ClientUpdate(nextUpdate));
+            tick.Stop();
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Written();
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+        }
         Assert.Equal(next.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
         var decode = System.Diagnostics.Stopwatch.StartNew();
         Assert.NotNull(CarriedCodec.Decode(bytes, Hero.Id, out _, out _));
@@ -1439,7 +1455,10 @@ public sealed class CarriedDeliveryTests : IDisposable
             $"carried update {bytes.Length} bytes: tick hand-off {tick.Elapsed.TotalMilliseconds:F3} ms (first call of the process " +
             $"{cold.Elapsed.TotalMilliseconds:F2} ms), writer decode+check+write through {writer.Elapsed.TotalMilliseconds:F1} ms " +
             $"(decode alone {decode.Elapsed.TotalMilliseconds:F1} ms)");
-        Assert.True(tick.Elapsed < writer.Elapsed, $"the tick's part ({tick.Elapsed.TotalMilliseconds} ms) is not its hand-off");
+        // the tick's part is its hand-off: no file of its own, and no decode or copy of the snapshot (either allocates more
+        // than its size). What it allocates says so on a busy machine too; how long it took does not.
+        Assert.Equal(0, fileOps);
+        Assert.True(allocated < bytes.Length / 16, $"the tick thread allocated {allocated} bytes for a {nextBytes.Length}-byte update");
     }
 
     [Fact]

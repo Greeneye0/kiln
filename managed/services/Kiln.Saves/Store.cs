@@ -1175,7 +1175,7 @@ internal sealed unsafe partial class WorldStore
     {
         var force = how == Durability.Forced;
         var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
-        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var t = DiskTime.Clock();
         Io("create");
         // The complete temp file is renamed with this handle still open. A forced manifest's ONE flush must cover its
         // installed name too, not only the temp file's data. Readers only see the complete bytes after the rename.
@@ -1186,14 +1186,14 @@ internal sealed unsafe partial class WorldStore
         disk.Note("creating", path, ms);
         try
         {
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             fs.Write(data);
             fs.Flush(flushToDisk: false);  // drain FileStream's buffer; non-lazy writes use FILE_FLAG_WRITE_THROUGH
             ms = Since(t);
             disk.WriteMs += ms;
             disk.Note("writing", path, ms);
 
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             Io("rename");
             if (how == Durability.Through && OperatingSystem.IsWindows())
                 MoveThrough(tmp, path);
@@ -1205,7 +1205,7 @@ internal sealed unsafe partial class WorldStore
 
             if (force)
             {
-                t = System.Diagnostics.Stopwatch.GetTimestamp();
+                t = DiskTime.Clock();
                 Io("flush");
                 fs.Flush(flushToDisk: true);  // NTFS file data AND metadata, after installing the manifest's final name
                 ms = Since(t);
@@ -1225,7 +1225,7 @@ internal sealed unsafe partial class WorldStore
         }
         finally
         {
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             fs.Dispose();
             ms = Since(t);
             disk.CloseMs += ms;
@@ -1260,7 +1260,7 @@ internal sealed unsafe partial class WorldStore
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool MoveFileExW(string existing, string replacement, uint flags);
 
-    private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t, DiskTime.Clock()).TotalMilliseconds;
 
     internal readonly record struct Header(Guid Guid, uint Revision, uint Unix);
 
