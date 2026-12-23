@@ -2442,14 +2442,18 @@ fn config_host_dir(dirs: &DataDirs, profile: &Profile, install: &GameInstall, mo
     }
 }
 
-/// The profile's native switches into `<configDir>/native.json` (other mods' switches stay).
+/// The profile's native switches into `<configDir>/native.json`; other mods' switches stay (a drop-in's, and that of a
+/// mod taken out of the profile). A profile that lists no native mod has none to add: a file that is there stays as it
+/// is, with the player's comments.
 fn write_native_switches(config_dir: &Path, profile: &Profile) -> Result<()> {
-    let mut st = crate::config::read_native_state(config_dir).unwrap_or_default();
-    st.format = 1;
-    for m in &profile.mods.native {
-        st.mods.insert(m.id.clone(), crate::config::NativeModSwitch { enabled: Some(m.enabled) });
+    if profile.mods.native.is_empty() && config_dir.join(crate::config::NATIVE_STATE).is_file() {
+        return Ok(());
     }
-    crate::config::write_native_state(config_dir, &st)
+    let mut mods = crate::config::native_switches(config_dir);
+    for m in &profile.mods.native {
+        mods.insert(m.id.clone(), crate::config::NativeModSwitch { enabled: Some(m.enabled) });
+    }
+    crate::config::write_native_state(config_dir, &crate::config::NativeUserState { format: 1, mods })
 }
 
 /// chain.ini as the profile wants it: [profile], its late natives and the compat rules (compat::plan). Returns true
