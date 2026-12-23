@@ -216,7 +216,7 @@ static Client client_fixture(const std::string& name) {
     put(c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd", "a local world");
     put(c.saved / "keen games" / "Enshrouded" / "settings.json", "{}");
     put(c.game / "kiln" / "data" / "characters" / "c1.json", "character sidecar");
-    put(c.game / "kiln" / "data" / "characters" / "sub" / "skip.json", "not walked (top only)");
+    put(c.game / "kiln" / "data" / "characters" / "items" / "c1.json", "its item values");
     put(c.game / "kiln" / "data" / "worlds" / "0a1b2c3d" / "manifests" / "7.json", "gen 7");
     put(c.game / "kiln" / "data" / "worlds" / "0a1b2c3d" / "blobs" / "ab" / "abcd", "blob");
     put(c.game / "kiln" / "data" / "worldtables" / "worlds" / "0a1b2c3d.json", "materials");
@@ -267,7 +267,7 @@ static void test_folders() {
     CHECK(!find(c.folders, "steam-111")->recursive);
     CHECK(find(c.folders, "local")->recursive);
     CHECK(find(c.folders, "local")->path == (c.saved / "keen games" / "Enshrouded").lexically_normal());
-    CHECK(!find(c.folders, "kiln-characters")->recursive);
+    CHECK(find(c.folders, "kiln-characters")->recursive);
     CHECK(find(c.folders, "kiln-worlds")->recursive);
     CHECK(!find(c.folders, "kiln-worldtables")->recursive);
     CHECK(find(c.folders, "kiln-terrain")->recursive);
@@ -328,6 +328,7 @@ static void test_first_start_copies_once() {
         {"local/default/world2.ksd", "a local world"},
         {"local/settings.json", "{}"},
         {"kiln-characters/c1.json", "character sidecar"},
+        {"kiln-characters/items/c1.json", "its item values"},
         {"kiln-worlds/0a1b2c3d/manifests/7.json", "gen 7"},
         {"kiln-worlds/0a1b2c3d/blobs/ab/abcd", "blob"},
         {"kiln-worldtables/0a1b2c3d.json", "materials"},
@@ -353,9 +354,8 @@ static void test_first_start_copies_once() {
     const json mk = json::parse(read(e.root / "builds" / (kSha1 + ".json")));
     CHECK(mk["format"] == 1 && mk["build"] == kSha1 && mk["side"] == "client" && mk["outcome"] == "made");
     CHECK(mk["backup"] == "20261204T120000Z-aaaaaaaaaaaa" && mk["kiln"] == "0.2.0-test");
-    CHECK(log.has("20261204T120000Z-aaaaaaaaaaaa") && log.has("10 files"));
+    CHECK(log.has("20261204T120000Z-aaaaaaaaaaaa") && log.has("11 files"));
     CHECK(!fs::exists(made[0] / "steam-111" / "backup"));
-    CHECK(!fs::exists(made[0] / "kiln-characters" / "sub"));
 
     // the next start of this build: nothing copied, the backup named
     g_now += 60;
@@ -413,7 +413,7 @@ static void test_too_big_and_no_room() {
     Result r = run(e);
     CHECK(r.outcome == Outcome::TooBig);
     CHECK(backups_in(e.root).empty());
-    CHECK(r.bytes > 20 && r.files == 10);
+    CHECK(r.bytes > 20 && r.files == 11);
     CHECK(log.has("max_mib"));
     CHECK(json::parse(read(e.root / "builds" / (kSha1 + ".json")))["outcome"] == "too-big");
     CHECK(run(e).outcome == Outcome::Done);  // said once; deleting the marker tries again
@@ -659,7 +659,7 @@ static void test_idle_start_copies_modded_worlds() {
         else ++it;
     }
     // A with Kiln's records of it, the characters beside it; not B, not C, no rolling copy, no other world's records
-    const std::set<std::string> want{"steam-111/world0.ksd", "steam-111/character0.ksd", "local/settings.json", "kiln-characters/c1.json",
+    const std::set<std::string> want{"steam-111/world0.ksd", "steam-111/character0.ksd", "local/settings.json", "kiln-characters/c1.json", "kiln-characters/items/c1.json",
                                      "kiln-worldtables/" + std::string(kWorldA) + ".json", "kiln-terrain/" + std::string(kWorldA) + "/mod.json",
                                      "kiln-terrain/w/witness.bin", "kiln-worldtables/0a1b2c3d.json"};  // the last two: no world's id, so kept
     CHECK_MSG(got == want, join(got));
