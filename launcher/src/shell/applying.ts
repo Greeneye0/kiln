@@ -10,7 +10,7 @@
 import type { Task } from "../api/commands";
 import { useDirectActivations } from "../api/oneActivation";
 import { t } from "../i18n";
-import { useTasks } from "../ui/TaskProgress";
+import { displayTaskTitle, useTasks } from "../ui/TaskProgress";
 
 /** Task kinds that activate a profile in a game folder: library_add (a resumed or first profile, the add itself),
  *  modpack_install, found_add, nexus_install (they put mods into the active profile and write it), crucible_update,
@@ -45,7 +45,7 @@ export function applyingTask(tasks: Record<string, Task>): Task | null {
 
 /** What Play waits for: a running activation-like task, else a guarded activation of this game, else null. */
 export function applyingNow(task: Pick<Task, "kind" | "title"> | null, direct: boolean): Applying | null {
-  if (task) return { what: KILN_TASKS.includes(task.kind) ? "kiln" : UNINSTALL_TASKS.includes(task.kind) ? "uninstall" : "profile", title: task.title || null };
+  if (task) return { what: KILN_TASKS.includes(task.kind) ? "kiln" : UNINSTALL_TASKS.includes(task.kind) ? "uninstall" : "profile", title: task.title ? displayTaskTitle(task.title) : null };
   return direct ? { what: "profile", title: null } : null;
 }
 

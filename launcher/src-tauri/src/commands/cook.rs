@@ -41,8 +41,8 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let python = bundled_python(&app);
     let title = match &mod_id {
-        Some(id) => format!("Cook {id}"),
-        None => "Cook mods".to_string(),
+        Some(id) => format!("Cooking {id}"),
+        None => "Cooking mods".to_string(),
     };
     Ok(spawn_task(&app, "cook_run", title, move |p| {
         cook::refuse_running(super::engines::game_running(&g)?)?;

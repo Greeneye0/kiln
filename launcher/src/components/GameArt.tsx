@@ -21,8 +21,12 @@ export type ArtKind = "editor" | "admin" | "character";
 /** The order the kinds are made in when several need it (one at a time). */
 export const ART_KINDS: readonly ArtKind[] = ["editor", "admin", "character"];
 /** The backend's task titles (commands/app.rs extract_editor_task / extract_map_task / extract_character_task). Compared
- *  with the task feed's titles: not translated here. */
-const TITLE: Record<ArtKind, string> = { editor: "Prepare game art", admin: "Extract map art", character: "Prepare character art" };
+ *  with the task feed's titles: not translated here (matches both ongoing and legacy titles). */
+const TITLES: Record<ArtKind, readonly string[]> = {
+  editor: ["Preparing game art", "Prepare game art"],
+  admin: ["Extracting map art", "Extract map art"],
+  character: ["Preparing character art", "Prepare character art"],
+};
 const FAILED_TEXT: Record<ArtKind, string> = { editor: "gameArt.editorFailed", admin: "gameArt.mapFailed", character: "gameArt.characterFailed" };
 const RETRY_MS = 10 * 60 * 1000;
 
@@ -68,7 +72,7 @@ export function useExtractTask(st?: AssetsStatus, kind: ArtKind = "editor"): Tas
     if (running(byId)) return byId;
     for (const id of s.order) {
       const task = s.tasks[id];
-      if (running(task) && task.kind === "app_assets_import" && task.title === TITLE[kind]) return task;
+      if (running(task) && task.kind === "app_assets_import" && TITLES[kind].includes(task.title)) return task;
     }
     return undefined;
   });
