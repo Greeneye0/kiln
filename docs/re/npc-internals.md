@@ -490,6 +490,35 @@ three writes of `0x13f0ff` and `nextAllowedTargetChangeTime` = 0, so the next pa
 without a target. A target held by kiln.creatures' `target_prefer` (that time = INT64_MAX, "never") is left as it is. Not checked in a
 running game yet: whether a client shows anything odd for an enemy that drops a target this way (the AI-off path already does it).
 
+### 3.8 From how far a foe sees one candidate **[dis]** (wh-sight, 2026-12-22)
+Static, server 27410843 / client 27410447, capstone. For `FoeSight` (docs/kiln/modding/npc-ai.md). The function is `enemy_combat_targets`' inner
+gather by sight, server `0x141fb0`, client `0x384930`: once for each foe, with a loop over the candidates its `movement_sensor` found.
+
+- **The distance.** Before the loop, the foe's own part: `combatCommitmentSetup.view.range` (+0x1f0) x `waterRangeFactor` (+0x1fc) when it stands
+  in water x `nightRangeFactor` (+0x1f8) at night x the world's `enemyPerceptionRangeFactor` (GameSettings +0x64; not for a foe with `Boss`).
+  A sleeping foe (state 0x19) leaves early. In the loop, the candidate's part: x 0.5 when it sneaks (Actor flag 21), then
+  x `knownTargetsRangeFactor` (+0x1f4) only when this foe has an Alarmed slot for it. So six factors on top of the range. The Actor flag `Invisible` isn't read.
+- **Where it is finished:** server `0x1423ab`, client `0x384d2b`. Both branches of the last factor meet there: xmm2 the distance, ebx the
+  candidate, r12b 1 for "alarmed about it already". Then the only call of the distance and angle test (server `0x13ed90`): in sight when the
+  distance is at most xmm2 and the angle fits. Kiln's tap multiplies xmm2 when r12b is 0 and a mod set the candidate; never to infinity, since
+  0 x infinity is no number and the test takes that as in sight.
+- **Which world:** the function's ProgramContext lies in its frame, `[rbp+0x108]` (`[rbp+0x138]` on 26430253 / 26430625); sigdb captures the offset.
+- **The limit above 1:** the sensor's radius is max(`aggroSetup.viewRange`, 64 m), set when it is made (server `0x1018f0`), so nobody beyond it is a candidate.
+- **Not through here:** hearing (`NoiseEvent`), hits, `CallForHelpEvent`, `EnemyIsHelpingEvent`, `EnemyAttackStartedEvent`. The last three ask `Hostile` (3.6).
+
+The place is found once in each of the 11 archived executables: `native/services/npcai/tests/sight_sigdb_test.py`. Not run in a game yet.
+
+### 3.9 Where a creature begins and stops swimming **[dis]** (wh-sight, 2026-12-22)
+Static, server 27410843. One function, `0x1c5cc0`, answers "swim, dive or neither" for a mover each step from its template's `Locomotion`
+(reached through the entity's template slot) and two lengths: the water's depth at its feet, and the height of its feet above the ground below.
+
+- **Begins:** `depth >= waterConfig.minSwimWaterDepth` (`Locomotion` +0x1fc; the compare at `0x1c600f`, client `0x4289ef`).
+- **Stops:** `depth + height <= minSwimWaterDepth` (`0x1c5d1c`): the same number against the water down to the ground, since a swimmer floats.
+- `minDiveWaterDepth` (+0x200) and `divingAutoTriggerMinDistanceToSurface` (+0x204) are read beside it for diving.
+
+So one number decides both and the template has no second one. Kiln's template paths reach it. The field and both compares are checked by
+`native/services/npcai/tests/swim_depth_test.py` on the 11 archived executables. Not tried in a game yet.
+
 ## 4. BehaviourBlock: what it decides to do
 
 ### 4.1 Is there a behaviour tree? **[data] [dis]**

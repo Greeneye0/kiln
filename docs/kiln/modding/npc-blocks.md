@@ -370,6 +370,29 @@ the distance within which a target it sees is engaged at once (`combatCommitment
 build: `viewRange` only sizes the search for candidates (never below 64 m, so `Sight` sets it too beyond that), and `aggroRange` and
 `viewConeHalfAngle` are not read. Details: [creatures.md](../services/creatures.md).
 
+### Where it begins to swim
+A creature without a rider swims from a certain depth of water on. The game has one number for it, `Locomotion.waterConfig.minSwimWaterDepth`, in metres.
+It begins to swim where the water at its feet is at least that deep, and walks again where the water is no deeper than that down to
+the ground. There is no second number, so a gap between the two can't be set. Whether it goes into water at all is another matter: most enemies walk around it.
+
+```csharp
+public override void OnLoad()
+{
+    // every creature of a block of your own
+    Blocks.Define("wader", new CreatureBlock
+    {
+        Body = Bodies.Vukah,
+        AI = AIs.Vukah with { Tune = new Dictionary<string, string> { ["Locomotion.waterConfig.minSwimWaterDepth"] = "1.6" } },
+    });
+}
+
+// one creature that is there already; Ai.Reset(path) gives it its template's number back
+void WadesDeeper(EntityId creature) => Creatures.Of(creature).Ai.Set("Locomotion.waterConfig.minSwimWaterDepth", 1.6);
+```
+
+In a data pack, for a template of your own ([gamedata.md](../services/gamedata.md)): `"fields": { "Locomotion.waterConfig.minSwimWaterDepth": 1.6 }`.
+`minDiveWaterDepth` beside it is the depth for diving. Read from the game's code, not tried in a running game yet.
+
 ## Server and client
 A creature's arsenal, variant and spawn rules belong to the server world. A server writes them as the mod loads. A game client loads mods off the tick
 thread and has a server world only while it hosts one, so there they are written at the first step of a hosted world, before anything of it spawns; a
