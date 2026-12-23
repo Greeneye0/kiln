@@ -63,6 +63,25 @@ class Creature(unittest.TestCase):
         self.assertEqual(cmd[-3:], ["recipe", str(root / "assets" / "cook.json"), "--update-manifest"])
         self.assertIn("written", said)
 
+    def test_a_players_or_servers_copy_gets_no_recipe(self):
+        """The mod's own files are its identity: written on one side only, the server and its players would have different mods."""
+        project = self.mod()
+        game = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, game, True)
+        (game / "enshrouded_server.exe").write_bytes(b"")
+        copies = {"a server's folder": game / "kiln/mods/golem-mod", "a package": game / "elsewhere/golem-mod/.kiln-content/0a1b"}
+        for what, copy in copies.items():
+            __import__("shutil").copytree(project, copy)
+            with self.subTest(what):
+                code, said, ran = self.looks(copy, "--update-manifest")
+                self.assertEqual((code, ran), (0, []), said)
+                self.assertIn("only its author can add one", said)
+                self.assertFalse((copy / "assets/cook.json").exists())
+        with self.subTest("the launcher's cook"), mock.patch.dict("os.environ", {"KILN_COOK_REPLACED": str(game)}):
+            code, said, ran = self.looks(project, "--update-manifest")
+            self.assertEqual((code, ran), (0, []), said)
+            self.assertFalse((project / "assets/cook.json").exists())
+
     def test_the_sound_blocks_recipe_becomes_the_creatures_too(self):
         cue = {"op": "cue", "name": "neigh"}
         root = self.mod({"format": 1, "tool": "soundcook", "out": "cooked", "guidNamespace": "n", "blockSounds": ["cue:neigh"], "steps": [cue]})

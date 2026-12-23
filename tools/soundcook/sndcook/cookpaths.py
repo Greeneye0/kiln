@@ -34,6 +34,7 @@ from pathlib import Path
 COOKED = ("assets", "cooked")
 MANIFEST = ("assets", "assets.json")
 BLOCKS = "blocks"
+GAME_FILES = ("enshrouded.exe", "enshrouded_server.exe", "enshrouded.kfc", "enshrouded_server.kfc")
 OUT_HINT = ' Use "out": "cooked" in assets/cook.json, or "../assets/cooked/<name>" in a recipe of another folder.'
 NAME_HINT = ' Give the step a plain name or stem: no "/", no "..".'
 
@@ -70,6 +71,19 @@ def mod_root(recipe_path):
         if fs_path(d / "kiln.mod.json").is_file():
             return d
     return p.parent.parent
+
+
+def installed(recipe_path):
+    """Whether the mod of this recipe is a player's or a server's copy, not its author's project: the launcher cooks it (KILN_COOK_REPLACED,
+    crates/kiln-manage/src/cook.rs), or it lies in a game's kiln folder or in the folder a .kiln package is unpacked into. There a cook writes
+    into the mod's own files only what every release's cook writes: the other machines of a session may run another one, and the mod's
+    identity has to stay the same on all of them. A link to a project is the project."""
+    if os.environ.get("KILN_COOK_REPLACED"):
+        return True
+    for d in Path(os.path.realpath(mod_root(recipe_path))).parents:
+        if d.name == ".kiln-content" or d.name.lower() == "kiln" and any(fs_path(d.parent / f).is_file() for f in GAME_FILES):
+            return True
+    return False
 
 
 def _no_climb_out_of_a_link(target):

@@ -12,6 +12,7 @@
     modelcook.py looks MODDIR [--mod ID] [--update-manifest] [--check]
                                          the looks a mod's blocks/*.json name, for a mod with no assets/cook.json of modelcook's (that recipe cooks them itself);
                                          for a body or animation with files that no recipe cooks, writes assets/cook.json and cooks it
+                                         (in the author's project only: an installed mod's own files stay as they are)
     modelcook.py skeleton OUT.glb [--body male|female|none]
                                          the player's skeleton to weight against, from your own game, with a body to model around: it stays on your machine
 
@@ -189,7 +190,7 @@ def _runs_animcook(mod_dir):
 
 def _creature(a, real):
     """A body or an animation with files in blocks/*.json and no recipe that cooks it: writes assets/cook.json (or makes the one of the
-    sound blocks, soundcook `blocks`, run the animation cook too) and cooks it. A recipe of the modder's own is not rewritten."""
+    sound blocks, soundcook `blocks`, run the animation cook too) and cooks it. A recipe of the modder's own is not rewritten, and neither is an installed mod (cmd_looks)."""
     if real.exists():
         doc = json.loads(real.read_text(encoding="utf-8-sig"))
         sounds = set(doc.get("blockSounds", []))
@@ -221,7 +222,10 @@ def cmd_looks(a):
     path.parent.mkdir(parents=True, exist_ok=True)
     asked = recipe.load(path, doc)
     if "animcook" in recipe.other_tools(asked) and not _runs_animcook(mod_dir):
-        return _creature(a, real)
+        if not cookpaths.installed(real):
+            return _creature(a, real)
+        print("blocks/*.json have a body or an animation with files, and no recipe of the mod cooks it: only its author can add one "
+              "(kiln cook in the mod's project writes assets/cook.json, which the mod then ships)")
     if not recipe.own_steps(asked):
         print("no looks")
         return 0
